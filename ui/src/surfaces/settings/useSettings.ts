@@ -122,6 +122,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "reviewVoice", name: "Review Voice", line: t("settings.section.reviewVoice") },
     { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
     { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
+    { id: "variables", name: t("settings.label.variables"), line: t("settings.section.variables") },
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
     // Spec 041: programs a project's `.tervin/sidecars.toml` asks Tervin to keep running.
     { id: "sidecars", name: "Sidecars", line: t("settings.section.sidecars") },
@@ -913,17 +914,7 @@ export function mountedLine(runs: readonly api.SealedRun[], project: string): st
   return null;
 }
 
-/**
- * A file's text with every character that would hide or reorder what it says written out, so
- * what a person consents to is what they read: the file arrived with somebody's clone.
- */
-export function plainText(text: string): string {
-  // A literal "<U+" is written out too, so no text in the file reads as one of these escapes.
-  return text.replace(
-    /<(?=U\+)|(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
-    (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
-  );
-}
+export { plainText } from "../../lib/plaintext";
 
 /** The tag an image built from this project's `.tervin/Dockerfile` is given. */
 export function imageTag(project: string): string {

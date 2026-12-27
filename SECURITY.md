@@ -161,7 +161,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Thirty-one, as of this writing, and the test above fails when a thirty-second appears. Twenty-five reach
+Thirty-two, as of this writing, and the test above fails when a thirty-third appears. Twenty-six reach
 something, three of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
@@ -182,7 +182,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/remote.rs` | The host behind the alias you pick in the launch modal for a Task on a host, from your own `~/.ssh/config`, once per press of Launch, of Reconnect or Resume on its card, of an approval of that Task, or of Merge next where the merge queue lands it (spec 045), through `tmux_control`'s `host_command` and so under its rules. Never at startup, on a preview, when a card is drawn or on a timer. `remote/shell.rs` (spec 057) sends through this file: from a host's row in Connections, once per press of Open, Reconnect or End on a shell kept there, on a connection of its own, never one shared with your other `ssh` commands, with agent, X11 and port forwarding off whatever your config says; a jump host on the way follows your config, and the sheet says so. `remote/sessions.rs` (#967) sends through it too, on the same kind of connection: once per press of Ask on a host's row in Connections. It also runs `ssh -G <alias>`, at a preview too, which reads your config and opens no connection of its own, though a `Match exec` there runs its command as at every `ssh`, so `ssh-keygen -F` can read that host's key from this machine's known-hosts files. | At Launch, the command line `'sh' '-s'` and, on standard input, the script the preview showed you byte for byte: the repository path, commit, branch, worktree path and tmux session name on the host, the agent's command line, and the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode attach `tmux_control.rs` describes. At Resume, a script naming the worktree, the session and the CLI's own resume words (`--continue`, `resume --last`). After Fetch branch, `git status --porcelain` on that worktree, whose file names come back to this machine and are shown to you. After an approval, `tmux list-panes`, `git rev-parse --verify HEAD`, `git status --porcelain --ignored` and `git worktree remove`, never `--force`, on that worktree; a pane still running, a commit the merge does not hold, uncommitted work and ignored files there are named and left. For a kept shell: at Open, `'sh' '-s'` and the script its sheet showed byte for byte, which holds the folder and the session name; then, and at Reconnect, the control-mode attach; at End, `tmux kill-session` on that one name. At Ask, `tmux list-sessions`, and then the control-mode attach for the session you pick, whose host key is only the one `ssh` checks. Before every connection after a launch or an Open, the host keys this machine holds for the alias are compared with those recorded then, a local read, and one of them has to be there still, so another key you have since accepted for that host is accepted here too. No key, no environment variable and no file from this machine. The agent there is not gated by Tervin: the only gate is its CLI's own permission prompt, which waits in its pane. A profile argument that turns that prompt off, or can (`--settings`, `--allowedTools`), is refused. Tervin does not read or check the CLI's own settings on the host, and one there can let the agent act without asking. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). On a press in Review or the Graph surface it also runs `proofmesh completeness`, `proofmesh tests --changed` or `proofmesh export` (into a temporary directory it removes) with the same environment. Beside each answer it runs `proofmesh status`, which starts nothing, and on the person's press `proofmesh watch` for the open project, which re-indexes it as it changes, until they stop it or the project closes. The watch is refused for a repository a person trusted Proofmesh to build, since its index then runs the build and may restore packages over the network. A launch the person gives Proofmesh to starts it as the agent's own MCP server, under the agent's environment. | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
-| `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. A tab at the side of the window can show its branch's pull request (`tab_pull_request`): that switch is off until you turn it on in Settings, Layout, `settings.toml` cannot turn it on, and the host reads it before it looks for `gh` and again just before it runs it (`nothing_is_asked_of_gh_while_the_switch_is_off`). With it on, it asks once for each branch a side tab is on in the open project or a worktree Tervin cut from it, and again, once the answer is over two minutes old, when a command ends, the window regains focus or the tabs or their settings change. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing on a timer, nothing at startup but that side tab read where you switched it on, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). The issue sheet of a spec-kit feature (`issues.rs`) uses the same `gh`: it reads the repository's name as GitHub gives it, its issues and labels, and the body of an issue whose title names one of the feature's Tasks, when you open it, and Create issues runs one `gh issue create` per issue it showed, on that press, each read by Tervin Rules first. Launchpad (`issues.rs`) reads that repository's open issues and pull requests when you open or refresh it, and one issue's text when you press Make a Task, and changes nothing there (`an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name or the one a side tab's folder is on, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. On Create issues: each issue's title, labels and body as the sheet showed them, the body on stdin. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
+| `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. A tab at the side of the window can show its branch's pull request (`tab_pull_request`): that switch is off until you turn it on in Settings, Layout, `settings.toml` cannot turn it on, and the host reads it before it looks for `gh` and again just before it runs it (`nothing_is_asked_of_gh_while_the_switch_is_off`). With it on, it asks once for each branch a side tab is on in the open project or a worktree Tervin cut from it, and again, once the answer is over two minutes old, when a command ends, the window regains focus or the tabs or their settings change. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing on a timer, nothing at startup but that side tab read where you switched it on, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). The issue sheet of a spec-kit feature (`issues.rs`) uses the same `gh`: it reads the repository's name as GitHub gives it, its issues and labels, and the body of an issue whose title names one of the feature's Tasks, when you open it, and Create issues runs one `gh issue create` per issue it showed, on that press, each read by Tervin Rules first. Launchpad (`issues.rs`) reads that repository's open issues and pull requests when you open or refresh it, and one issue's text when you press Make a Task, and changes nothing there (`an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name or the one a side tab's folder is on, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. On Create issues: each issue's title, labels and body as the sheet showed them, the body on stdin. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. These presses push nothing. `gh`'s usage reports and update check are switched off. |
 | `tervin-app/src/orbit.rs` | Claude through your own Orbit's workers. Codex receives sanitized code and diffs only when `.orbit/config.yaml` sets `providers.codex.data_policy_eligible: true`. Run, Resume, Verify and Initialise each require your press through Tervin Rules. Doctor runs on a press, and where `.orbit/config.yaml` exists only from the sheet that shows the file, because doctor starts the providers the file names. At startup Tervin only asks `orbit status <run>` for a run whose child has no recorded end. | The repository path and, for an existing run, its id. A new run receives the goal you saw on the sheet on standard input. Orbit's workers have the repository and run what `.orbit/config.yaml` names: the sheet shows the whole file, and Launch is refused if the file or the goal changed since. Tervin's hooks do not cover those actions. |
 | `tervin-app/src/partner.rs` | OpenAI through `codex`, or Meta through `muse`, by the stack's own `stack-partner`, which Tervin starts by its absolute path in the stack's install folder only from the partner sheet, after your press and after Tervin Rules has read the command line. `stack-partner check`, run when the sheet or Settings opens, reaches nothing. | The brief file, for a review the diff `<base>...HEAD`, and whatever the partner reads in the worktree; the sheet names all three, and the commit it read, before Confirm. A press is refused, and nothing starts, when the checkout, that commit, where the diff starts or the brief is no longer what the sheet showed, and the open project never stands in for a Task's checkout that is gone (#937). One moment is left, and Tervin cannot close it: the wrapper reads the brief, HEAD and the diff itself, after it has started and asked the partner's own command for its options, so an edit to the brief or a commit made in that moment is what it uses, for a hand-off as for a review. The wrapper appends one line per run (ids, counts and outcomes) to `<config>/stack/partner-ledger.jsonl` in your Claude config. Tervin passes its own environment, with `PATH` replaced by the search path a login shell builds (as for `gh`, `orbit` and `proofmesh`) and `STACK_PARTNERS` as your login shell has it, unchanged, leaves out the variables that point Git at another repository (`GIT_DIR` and the like), and otherwise sets no `STACK_*` or `CLAUDE_CONFIG_DIR` variable. Tervin's own process opens no connection. |
 | `tervin-app/src/review_voice.rs` | api.github.com, by the review-voice plugin's `queue`, only when you press Ask Review Voice in the Launchpad. It reads and starts no review. The other verbs this file runs open one local SQLite file, with an empty `PATH`. | review-voice's own reads: who you are on GitHub, and searches of your whole account for pull requests that ask for you, are assigned to you or that you reviewed. Those outside the repositories the open project's `.review-voice/config.yaml` lists it counts and leaves out; of the others it reads the reviews and the changed files. Where that file sets `queue.relevance`, it also reads your teams, `CODEOWNERS`, and recent pull requests nobody asked you about. A project that is not the top of its repository is refused, since the file read would be another's. It uses the token `gh auth token` gives it; Tervin passes no token and reads none (`a_queue_is_read_in_the_project_with_no_token_of_tervins_and_partial_output_is_not_an_answer`). |
@@ -195,6 +195,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/preview_guard.rs` | For a local preview, this machine only: the address you opened it on, and any you named with `--also`. For an internet window you opened from the palette, the public sites that page loads, over TLS only, each name looked up by your Mac's own resolver for each connection. It is the proxy that page is given, and it refuses every other address. | What the page sends to the dev server or the sites, with what you type there. Your resolver hears each site's name. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
+| `git-service/src/publish.rs` | The one remote Review showed you, at the addresses it showed, with one `git push` when you press Push in Review. The addresses are read again right before git starts, and git then reads your configuration itself: a program that changes the remote's address in that instant changes where it goes. Tervin Rules reads the command first. It never forces: a push the remote rejects is reported and nothing stronger is offered (`a_push_the_remote_rejects_says_so_and_leaves_the_remote_as_it_was`). Only the window reaches it, so no agent, trigger, `tervin ctl` verb or MCP tool can (`a_commit_and_a_push_are_reached_only_from_the_window`). Drawing what a push would do asks no remote anything. | The one commit shown, and those behind it that the remote has not got, to a branch of the same name, with whatever credentials git's own helpers supply. No tag, no submodule and no other branch. Your own pre-push hook runs, as it does in a terminal, and what it reaches is its own. |
 | `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `fetch` and `push` in it (`gem push`, `docker push`, the `fetch` downloader) to rate the risk; git's own verbs are the next row's since spec 054. It spawns nothing. | Nothing. |
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
@@ -242,7 +243,7 @@ than your history setting, 30 days by default; Blocks and the Ledger are not. An
 stub, with its ids (the agent's own id for the call among them), its date and the answer given, and
 nothing of who asked, what for or why. Raw payloads are stored unredacted so an audit is faithful to what the
 runtime said; redaction happens at export, and an export states that it redacted rather than
-implying the original was clean.
+implying the original was clean. A Thread copied or saved as Markdown (#987) is not redacted, and says so.
 
 **Checkpoints are a second, unencrypted copy of an agent's working files.** Before each prompt to an
 agent with a worktree of its own, and after each command that finishes there, Tervin stores that
@@ -293,6 +294,12 @@ limits: a program that reads a password in raw mode and draws its own masking cl
 well and reads here as an ordinary full-screen program, so the claim is that *this read is not
 echoed* and nothing about passwords in general; and it is a gate on what Tervin persists, not on
 what the program does.
+
+**Covering a key on screen changes the drawing and nothing above** (#981). Settings, Appearance can draw
+dots over what has the shape of a key, a token or a password. It is for somebody looking at the screen:
+the value is still in the terminal's memory and the store, `ctl` and an agent read it as before, a copy
+is asked about and can be allowed, and a value with none of the known shapes is not found. It is off by
+default. Nothing in this file rests on it.
 
 ## Protected folders
 
@@ -1102,6 +1109,18 @@ libyaml, so the code reading a cloned repository's workflow files is C semantics
 syntax. That is written beside the dependency in `block-engine/Cargo.toml`, and it is in Known
 gaps below.
 
+**A workflow may name a command that lists an argument's choices** (`choices_command`, #984). It is in the command
+lines you read before you enable the project's `.tervin/`, and listing, filling or opening the workflow
+runs nothing. A press shows the whole command, the folder and what Tervin Rules says of it; a second press runs it,
+only while the file still says exactly that, only where the rules allow it with nothing to ask, and only once
+the audit log has the row. It runs as you, through `/bin/sh` with no input, for at most 10 seconds and
+64 KiB of output, and what it left running ends with it unless that moved to a session of its own. **That is the whole of the limit: it is not contained**, and a command the rules allow can still read your files.
+What it prints is taken as untrusted: a list keeps lines without the spaces round them, and one with a control, separator or direction character is left out and counted.
+A picked value goes into the workflow's line **unquoted**, as a typed one does, so one that starts with `-` or
+holds a character your shell acts on is pointed out beside the field, and the next screen shows the whole line. An
+extension's workflow cannot name such a command. A saved prompt can, and
+it is one you wrote, so the project's `.tervin/` need not be enabled for it.
+
 ### Sidecars, which a project's `.tervin/` asks Tervin to start
 
 `.tervin/sidecars.toml` names programs to keep running beside a project (spec 041). It is the one
@@ -1350,12 +1369,25 @@ outside the project by a save that reports success and names nothing it left. Th
 built for macOS and Linux; on any other platform the save is refused rather than made by path, and
 Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
+**The file tree makes, renames and trashes one entry at a time** (`crates/tervin-app/src/file_ops.rs`, #989), on
+a press in the window and not through Tervin Rules. The folder the entry is in is resolved, confined to the
+project and the Threads' worktrees, held open and asked where it is, as above; a create and a rename are then
+relative to it, and the entry's own name is never followed. A new name is one name: no `/`, no `..`, no control
+character. A name already on disk may hold one, and is drawn with it spelled out. The kernel refuses a name that is
+taken, a dangling link included, so nothing is overwritten. After a create or a rename the folder is asked where it is
+once more; one found outside is an error that says where the change was made, and unlike a save it is not undone. An
+entry that is, or holds, a Thread's checkout is refused. `.git` and `.tervin` are ordinary folders here, as they are to
+a save. **Deleting is macOS's Trash and nothing else**: where macOS refuses, so does Tervin, and it never unlinks. That
+call takes a path, so a process running as you that swaps a folder in the instant between the kernel's answer and the
+call can have another entry moved. A link is refused, because which of the link and what it names macOS moves was not
+observed.
+
 ### `settings.toml`, which a dotfiles repository can write
 
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
-fields, keybinding overrides, the disclosure level, and from the notices only how long a command runs
+fields, keybinding overrides, the disclosure level, where the quick terminal opens, and from the notices only how long a command runs
 before it is worth one, the sounds and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
@@ -1366,6 +1398,13 @@ file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`)
 the file can move a built-in action to another chord, except the two that answer or change what an
 agent may do; it cannot add a custom binding that types text.
 The file is written owner-only, and a link at its name is followed and stays a link.
+
+### The picture behind the terminal
+
+The picture behind the terminal (#995) is read from the file you pick, once, and only if its bytes are a PNG or a
+JPEG within 20 MB and 50 megapixels. The host opens that dialog, so the web view cannot name a file. Tervin
+keeps an owner-only copy in its own folder, and that copy is all the web view can ask for again. `settings.toml` can
+switch the copy on and off and cannot name a file. No address is ever loaded, and the picture is sent nowhere.
 
 ### The Ghostty config, which can name any file
 
@@ -1506,6 +1545,31 @@ after each turn, so there it works for the first turn at most.
 `crates/tervin-app/tests/secret_address.rs` drives this with a real agent process, real `curl` and a real HTTPS
 server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets
 a tool reach an address on this Mac.
+
+### Sets of variables, whose secrets are in the Keychain
+
+A set is variables you name once and open a terminal tab with, in Settings, Variable sets (#984). `variables.toml`
+beside your other settings holds its plain values, readable by you only, and the **names** of its secrets. A
+secret's value is typed once, goes to your Keychain, and is read back in one place: as the shell is
+started. The window is never sent one, no message or log line is made from one, and the saved session holds the set's
+id. A set cannot make `PATH`, `SHELL` or `HOME` a secret, because what is said when a program does not start
+quotes them. A layout committed to a repository cannot name a set. Where a set or one of its secrets cannot be read,
+the tab starts no shell and says which.
+
+**What it does not protect against:**
+
+- **Every program in that tab.** The value is an ordinary variable there: your shell, whatever you run and
+  whatever that runs can read it, an agent you start by hand included, and any program running as you can read it with `ps` or ask the Keychain.
+- **What a command prints.** `env` puts the value on the screen, in that command's Block and in the saved
+  output described under [Data handling](#data-handling), where nothing recognises it.
+- **A rebuilt Tervin.** The build is not signed, so to macOS each rebuild is another program and the Keychain may
+  ask you before it gives the value.
+- **Memory**, which is not scrubbed.
+
+The tab starts your default terminal profile, so a profile that starts an agent hands it the set. A pane split off
+from the tab does not get it, and neither does an agent started as a Thread. While `tervin daemon` holds the panes, the values
+cross its socket, which only you can open. The tests use a store in
+memory: **no test has written to or read from a real Keychain**.
 
 ### An agent that goes on when Tervin closes
 
@@ -1667,10 +1731,11 @@ download for a checksum to defend and no wire between GitHub and a disk for one 
 on. A build from source is vouched for by the checkout it came from, and a signature would attest
 to an identity the only person building it already has.
 
-**What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the application's
+**What it decides elsewhere: one thing is in the Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
-either re-prompts on every launch or becomes unreadable. Tervin stores no secret of its own and
-writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
+either re-prompts on every launch or becomes unreadable. So Tervin stores no secret of its own, and
+writes to the Keychain only the secrets you type into a [set of variables](#sets-of-variables-whose-secrets-are-in-the-keychain),
+where that prompt after a rebuild is the price: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
 in [Known gaps](#known-gaps) below. Settings, Model providers is one of three places Tervin takes a
@@ -1684,8 +1749,7 @@ every agent in a pane. A leased SCF run's token, which SCF gives and you never s
 the same way until the lease ends. Each value does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
 which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
-second thing worth stealing. A signed release removes the first objection and nothing else, and
-this document will not describe a Keychain Tervin does not write to. Sealing the saved pane output
+second thing worth stealing. A signed release removes the first objection and nothing else. Sealing the saved pane output
 with a key held there was designed (spec 055) and, by the owner's decision of 2026-12-10, is not
 built: that output is unencrypted, as [Data handling](#data-handling) says.
 

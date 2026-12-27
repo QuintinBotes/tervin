@@ -43,11 +43,12 @@ import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import {
   describeError,
-  noteClipboardText,
   useWorkspace,
   type PaneProgressShown,
   type RunningBlock,
 } from "../lib/store";
+import { copyText, useCovered, useMasked } from "../lib/cover";
+import { CoveredLine, CoveredText } from "../design/tervin/Covered";
 import { t } from "../lib/strings";
 import { formatClock, formatDuration, formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
@@ -599,6 +600,7 @@ function StatusMark({ status }: { status: api.BlockStatus }) {
  */
 function RunningRow({ running }: { running: RunningBlock }) {
   const pane = useWorkspace((s) => s.panes[running.paneId]);
+  const masked = useMasked();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -612,9 +614,9 @@ function RunningRow({ running }: { running: RunningBlock }) {
         <StatusMark status="running" />
         <code
           className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[13px]"
-          title={running.command || undefined}
+          title={masked(running.command) || undefined}
         >
-          {running.command || t("block.noCommand")}
+          {masked(running.command) || t("block.noCommand")}
         </code>
         {/* Where it is running, not what the pane is called. Pane titles are all
             "Shell" until something retitles them, and a column of identical chips
@@ -665,6 +667,11 @@ function BlockRow({
 }) {
   const s = useWorkspace();
   const explanation = useGuidedExplanation(block.command, block.cwd, block.host);
+  const masked = useMasked();
+  const copy = (text: string) =>
+    void copyText(text).then((wrote) => {
+      if (wrote === false) s.pushNotice(t("pane.copy.refused"));
+    });
 
   return (
     <div
@@ -719,9 +726,9 @@ function BlockRow({
             expanded body below, so nothing is lost by clipping here. */}
         <code
           className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[13px]"
-          title={block.command || undefined}
+          title={masked(block.command) || undefined}
         >
-          {block.command || t("block.noCommand")}
+          {masked(block.command) || t("block.noCommand")}
         </code>
 
         {block.tests && (
@@ -897,21 +904,14 @@ function BlockRow({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                noteClipboardText(block.command);
-                void navigator.clipboard.writeText(block.command);
-              }}
+              onClick={() => copy(block.command)}
             >
               Copy command
             </Button>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                const text = output ?? block.preview;
-                noteClipboardText(text);
-                void navigator.clipboard.writeText(text);
-              }}
+              onClick={() => copy(output ?? block.preview)}
             >
               Copy output
             </Button>
@@ -1122,6 +1122,7 @@ function OutputRegion({
   const [draft, setDraft] = useState("");
 
   const lines = useMemo(() => splitLines(text), [text]);
+  const covers = useCovered(lines);
   const tooLong = lines.length > ANNOTATABLE_LINES;
   const gutter = numbered && !tooLong;
 
@@ -1246,7 +1247,7 @@ function OutputRegion({
                   {/* A space for an empty line, so the row keeps its height and the
                       numbers beside it stay in step with the output. */}
                   <span data-slot="output-text" className="min-w-0 flex-1 break-words whitespace-pre-wrap select-text">
-                    {line || " "}
+                    {line ? <CoveredLine text={line} spans={covers[index] ?? []} /> : " "}
                   </span>
                 </div>
                 {(endingAt.get(n) ?? []).map((a) => (
@@ -1266,7 +1267,7 @@ function OutputRegion({
           className="m-0 break-words whitespace-pre-wrap select-text"
           style={OUTPUT_BOX}
         >
-          {text}
+          <CoveredText text={text} />
         </pre>
       )}
 

@@ -262,7 +262,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
   const unpushed = view?.repo && view.branch && view.local_head && view.pushed_head !== view.local_head
     ? `${view.pushed_head
       ? `origin/${view.branch} was at ${short(view.pushed_head)} when this clone last saw it, and the branch here is at ${short(view.local_head)}.`
-      : `This clone has not seen ${view.branch} on origin.`} Push it with git push -u origin ${view.branch}; Tervin does not push.`
+      : `This clone has not seen ${view.branch} on origin.`} Push it under Commit and push, in this Task's copy of the repo, or with git push -u origin ${view.branch}.`
     : null;
 
   return {

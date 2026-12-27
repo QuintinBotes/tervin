@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { leaf } from "../lib/panes";
@@ -614,6 +614,21 @@ describe("running a committed workflow", () => {
     expect(getByTestId("workflow-run")).not.toHaveProperty("disabled", true);
     const step = (await findByTestId("workflow-plan-step")).querySelector("pre")!;
     expect(step.textContent).toContain("{{branch}}");
+  });
+
+  it("a_workflow_opened_over_another_starts_with_its_own_value_and_its_own_choices", async () => {
+    const env = { name: "env", description: null };
+    const a = { ...WARP, path: "workflows/a.yaml", name: "A", parameters: [{ ...env, default: "from-a", choices: ["a1"] }] };
+    const b = { ...WARP, path: "workflows/b.yaml", name: "B", parameters: [{ ...env, default: "from-b", choices: ["b1"] }] };
+    const view = await open(listing({ workflows: [RELEASE, a, b] }));
+    const field = () => view.getByTestId("workflow-value-env") as HTMLInputElement;
+
+    act(() => useWorkspace.getState().setWorkflowsOpen(true, a.path));
+    await waitFor(() => expect(field().value).toBe("from-a"));
+    // From the palette, with the first one still on screen.
+    act(() => useWorkspace.getState().setWorkflowsOpen(true, b.path));
+    await waitFor(() => expect(field().value).toBe("from-b"));
+    expect(view.getAllByTestId("workflow-value-env-choice").map((c) => c.textContent)).toEqual(["b1"]);
   });
 
   it("a_directory_nobody_has_enabled_offers_no_way_to_start_anything", async () => {

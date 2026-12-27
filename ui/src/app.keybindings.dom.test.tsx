@@ -321,6 +321,7 @@ const NO_DEFAULT_CHORD = [
   "surface.usage",
   "terminal.copyJoined",
   "terminal.mouse",
+  "terminal.showCovered",
 ];
 
 /**
@@ -412,10 +413,11 @@ describe("which bindings actually do something", () => {
       ["pane.new", "8"],
       ["pane.swap", "9"],
     ];
-    // And the two a terminal answers, each of which says what came of it.
+    // And the three a terminal answers, each of which says what came of it.
     const inTerminal: [string, string, string][] = [
       ["terminal.copyJoined", "u", t("pane.copy.joined.none")],
       ["terminal.mouse", "o", t("pane.mouse.kept")],
+      ["terminal.showCovered", "l", t("cover.none")],
     ];
     const all = [...given, ...panes, ...inTerminal];
     expect(all.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);

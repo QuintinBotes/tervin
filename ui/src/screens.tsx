@@ -462,6 +462,8 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   }),
   agents_unclassified: () => [],
   saved_commands: () => [],
+  saved_prompts: () => [],
+  variable_sets: () => [],
   triggers_list: () => [],
   history_retention: () => null,
   system_load: () => null,

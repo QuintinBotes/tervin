@@ -54,6 +54,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommandDialog } from "@/components/ui/command";
 import * as api from "../lib/api";
+import { covering, mayCopy } from "../lib/cover";
+import { CoveredText } from "../design/tervin/Covered";
 import { parseMarkdown, type MdTarget } from "../lib/markdown";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
 import { formatRunDuration } from "../lib/runrecord";
@@ -274,6 +276,14 @@ export function Notebook() {
       });
       // Null is the dialog being dismissed, which is not an error and gets no message.
       if (typeof destination !== "string") return;
+      if (includeOutput && covering()) {
+        // Read here only to ask about it; the host writes the file from the store.
+        const runs = (current.file?.segments ?? []).flatMap((s) => (s.kind === "cell" ? s.evidence : []));
+        const printed = await Promise.all(
+          runs.filter((run) => run.kind === "block").map((run) => api.blockOutput(run.block_id)),
+        );
+        if (!(await mayCopy([...runs.map((run) => run.command), ...printed].join("\n")))) return;
+      }
       const written = await api.notebookExport(current.path, destination, includeOutput);
       // The path the host used, not the one that went in: a `~/` is expanded on that
       // side, and a sentence naming a path nothing wrote to is a sentence that is wrong.
@@ -992,7 +1002,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
           with the file.
         </span>
         <span className="font-mono text-xs text-muted-foreground select-text break-all">
-          {evidence.command}
+          <CoveredText text={evidence.command} />
         </span>
       </div>
     );
@@ -1010,7 +1020,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
           edited. Shown so the two can be compared rather than assumed equal. */}
       {evidence.command && (
         <span className="font-mono text-xs text-muted-foreground select-text break-all">
-          {evidence.command}
+          <CoveredText text={evidence.command} />
         </span>
       )}
       {(full ?? evidence.preview) && (
@@ -1018,7 +1028,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
           className="font-mono select-text m-0 p-1.5 whitespace-pre-wrap break-all max-h-[16rem] overflow-auto rounded-md border bg-muted text-xs"
           data-testid="notebook-run-output"
         >
-          {full ?? evidence.preview}
+          <CoveredText text={full ?? evidence.preview} />
         </pre>
       )}
       {failed && <span className="text-xs text-foreground">{failed}</span>}

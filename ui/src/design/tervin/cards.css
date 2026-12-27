@@ -35,6 +35,34 @@
     color: var(--terminal-foreground);
   }
 
+  /* Over a key or a password (#981). Opaque: what is under it is still drawn. */
+  .secret-cover {
+    position: absolute;
+    z-index: 5;
+    padding: 0;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .secret-cover,
+  .secret-cover-text {
+    cursor: pointer;
+    color: var(--terminal-muted);
+    background: var(--terminal-card);
+  }
+
+  /* On the chrome a run of dots reads as text, so it takes the colours of what it stands in. */
+  .secret-cover-text:not(.terminal-surface *) {
+    color: inherit;
+    background: none;
+  }
+
+  .secret-cover:hover,
+  .secret-cover-text:hover {
+    text-decoration: underline;
+  }
+
   .block-card-header[data-closed] {
     border-radius: 8px;
   }

@@ -12,6 +12,36 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Completions on Tab, or while you type
+
+- Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by
+  default; on Tab; or while you type.
+- On Tab, two answers or more open the menu. With one or none, or where Tervin cannot tell, your shell gets the Tab,
+  after a wait of a second at most. Tab again in the menu gives it to your shell.
+- While you type, the list is under the line once you pause inside a word. ↓ goes into it, Escape closes it for that
+  prompt, and Return runs what you typed unless you marked a row.
+- The menu has a field that narrows the rows, also by letters in order: `crpk` finds `cherry-pick`. A chosen row types
+  the rest of the word and no Return.
+- Nothing is asked in full-screen programs, at password questions, on another machine, in a terminal profile that runs
+  another program than your login shell, or while text follows the cursor, which includes the grey text of
+  zsh-autosuggestions. Tab and typing do not complete a path below another folder under zsh, or a name that needs
+  quoting: Tab leaves those to your shell.
+
+### The quick terminal opens where you want it
+
+- Settings, Keyboard, under its key: the edge of the screen it opens at, how much of the screen it takes, the screen
+  with the pointer or the main one, whether it hides when you go to another window, and whether it stays above other
+  windows. It starts as it was. In `settings.toml` they are under `[quick_terminal]`.
+- It does not hide while a question of its own is open, such as the one before a paste of several lines.
+- With a Retina screen beside one that is not, it now opens on the screen the pointer is on.
+
+### A picture behind the terminal
+
+- Settings, Appearance: choose a PNG or JPEG from this Mac. It is off until you do. It is drawn dimmed, behind the
+  terminal only, and never blurred. The slider stops where text in the terminal's own colours would be hard to read:
+  sooner for a bright picture on the dark terminal, and for a dark one on the light terminal.
+- Tervin keeps its own copy, so you can move or delete the original. "Remove the copy" deletes it.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;
@@ -67,6 +97,26 @@ marked superseded. Each entry below says what a person who used one of them does
   Dock bounce, all off, and quiet hours. In quiet hours macOS shows a notice when they end. Tervin's own window
   still shows what waits on you.
 - Quitting asks when a command or an agent is running, and names what ends and what goes on without Tervin.
+
+### Files: make, rename and move to the Trash
+
+- Right-click a row in the file tree for New file, New folder, Rename and Move to the Trash. New, at the top, makes
+  one in the folder the tree lists. Nothing that is already there is replaced.
+- An edit you have not saved is named first. A rename takes it along; the Trash loses it, and says so.
+- A link is not moved to the Trash, and neither is anything where macOS has no Trash. Tervin does not delete it
+  another way.
+- **Vim keys** in the file panel's editor, off until you turn them on in Settings. `:w` saves. Every key of the app
+  still works, and Escape closes the panel only when Vim has nothing to leave.
+
+### Commit, push, compare and edit a line in Review
+
+- Commit and push in Review commits what is staged, with your message, and shows every file it takes first. Your
+  hooks and signing run, and what they print is shown. If the staged files changed since you read them, nothing is
+  committed; if a hook changed the commit, it says which files.
+- Push is a button of its own. It shows the remote, the branch and the commits that go, passes Tervin Rules, and
+  never forces: a push the remote rejects is reported as rejected. No agent, trigger or script can press it.
+- Compare shows what a copy of the repo committed since it left any branch, tag or commit.
+- A line in an uncommitted diff can be edited where it is drawn. It is saved to the file, unless the file changed.
 
 ### Extensions that carry palettes, workflows and saved commands
 
@@ -126,6 +176,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
   or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
 
+### Keys and passwords can be covered on screen
+
+- Settings, Appearance, "Keys and passwords on screen" (off). Known shapes of keys, tokens and passwords, and your own
+  regular expressions, are drawn as dots in the terminal, in full-screen programs, on finished commands, in History
+  and in search. Press one to see it for 10 seconds; "Show a covered value" in the palette does it in a pane.
+- Copying or saving one asks first, and a screen reader is not given it.
+- It changes what is drawn. The program did print the value and it is still recorded, and a pattern can miss one.
+  Approvals, agent Threads, Review and the file editor are not covered.
+
 ### A menu on every finished command
 
 - Point at a finished command, or reach it with ⌘↑, and open Actions: copy the command, its output or both,
@@ -166,6 +225,26 @@ marked superseded. Each entry below says what a person who used one of them does
 - Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.
 - Connections, on a host's row: tmux asks that host for its sessions and opens one as tabs.
 - A Task on another machine and a shell that stays there are as they were.
+
+### Choices for a workflow's arguments, sets of variables, and saved prompts
+
+- An argument in a workflow file can offer a list: `choices: [staging, production]`. You can still type any value.
+- Or the lines a command prints: `choices_command: git branch --list | cut -c3-`. Nothing runs it until you
+  press Run it, under the whole command and its folder, and Tervin runs it only where your rules allow it without asking.
+- Settings, Variable sets keeps named variables to open a terminal tab with, from there or from the command palette. A
+  secret in a set is kept in your Keychain and never shown again. Every program in that tab can read it.
+- Saved prompts, in the command palette, keeps prompts for agents with the same arguments. One goes into the
+  composer and is not sent.
+
+### A prompt can use the agent's own commands, and carry more
+
+- Type `/` at the start of a prompt to a running agent to see the commands it reported. Choosing one fills the box and
+  sends nothing.
+- `@` also offers finished commands, past conversations, commits and workflows. You see the text and its size before you
+  send it. Text over 32 KiB is cut and says so. Only commands this window saw start are offered; the rest are in History.
+- Codex takes attachments, as text ahead of your prompt, on the first and on later turns. An image is still refused.
+- A Thread shows the agent's own task list as a count in words, where the agent reports one.
+- Copy as Markdown and Save as Markdown give a Thread as Tervin recorded it. The first lines say what is left out.
 
 ### ⌘N opens a terminal
 

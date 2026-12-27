@@ -39,9 +39,8 @@
 //! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
 //!   sharper version of the same reason: the explorer, the viewer and the writer
 //!   answering to three boundaries would mean a file could be listed, read, and then
-//!   written somewhere none of them was talking about. It is the only write route in
-//!   this module that a path from the webview reaches, and it replaces a file that
-//!   already exists — `confined_to_project` canonicalises, so a path naming nothing is
+//!   written somewhere none of them was talking about. It
+//!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
 //! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
 //!   it has on screen. The same helper for a fourth and fifth time and for the reason
@@ -50,6 +49,9 @@
 //!   anything; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
+//!   the entry goes through the same helper and is then held open; the entry's own name is one
+//!   plain name and never followed (`crate::file_ops`).
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -267,7 +269,8 @@
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
 //!   one *writes*, so the bound is on the other side: the contents are never the
-//!   caller's. Both commands write a document `.tervin/` already holds, so the most this
+//!   caller's. Both commands write a document `.tervin/` already holds, and
+//!   `thread_export` writes a Thread this machine recorded, named by its id, so the most this
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
@@ -369,6 +372,9 @@ pub struct SpawnRequest {
     pub env: Vec<(String, String)>,
     /// Attribute this pane's Blocks to a Thread.
     pub thread_id: Option<String>,
+    /// A set of variables to start it with, by id: its secrets never pass through the window.
+    #[serde(default)]
+    pub variable_set: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -409,6 +415,12 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    // Refused before the pane exists, so one that lacks a variable never opens.
+    if let Some(id) = request.variable_set.clone() {
+        config
+            .env
+            .extend(crate::variable_sets::for_a_pane(id).await?);
+    }
     // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
     config
         .env
@@ -3002,7 +3014,10 @@ pub fn review_read_root(
 }
 
 /// Review names files from the repository top even when the project starts below it.
-fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(PathBuf, String)>> {
+pub(crate) fn review_scope(
+    git: &git_service::GitService,
+    dir: &Path,
+) -> Result<Option<(PathBuf, String)>> {
     let Some(repo) = git.repo_root(dir) else {
         return Ok(None);
     };
@@ -3022,7 +3037,7 @@ fn review_scope(git: &git_service::GitService, dir: &Path) -> Result<Option<(Pat
     Ok(Some((repo, within)))
 }
 
-fn within_scope(within: &str, path: &str) -> Result<()> {
+pub(crate) fn within_scope(within: &str, path: &str) -> Result<()> {
     let file = Path::new(path);
     // `components` skips an interior `.`, so check the spelling git will receive too.
     if path
@@ -4138,7 +4153,7 @@ pub async fn proofmesh_watch_stop(
 /// Tervin's own runs in the middle of it. These are Tauri commands and nothing else: the
 /// control socket and the agents' tools have no way to them, so only a press in the window
 /// settles a conflict.
-async fn in_checkout<T: Send + 'static>(
+pub(crate) async fn in_checkout<T: Send + 'static>(
     state: &AppState,
     root: Option<String>,
     work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
@@ -4146,6 +4161,17 @@ async fn in_checkout<T: Send + 'static>(
         + 'static,
 ) -> Result<T> {
     let _held = state.verdicts.lock().await;
+    at_checkout(state, root, work).await
+}
+
+/// [`in_checkout`] without the verdict lock, for what writes to no checkout.
+pub(crate) async fn at_checkout<T: Send + 'static>(
+    state: &AppState,
+    root: Option<String>,
+    work: impl FnOnce(&git_service::GitService, &crate::review_git::Checkout) -> Result<T>
+        + Send
+        + 'static,
+) -> Result<T> {
     let seen = crate::review_git::Seen::of(state);
     let (git, board, project) = (state.git.clone(), state.work.clone(), state.project_root());
     blocking(move || {
@@ -12606,7 +12632,7 @@ pub async fn path_complete(
 /// it off has to take effect on the next keystroke rather than on the next launch.
 ///
 /// **Never while somebody is only typing.** `while_typing` is the inline suggestion asking at
-/// a pause (#972): that setting was turned on for a menu opened by a key, so it is not read, and
+/// a pause (#972), and completions on Tab or while typing (#993): that setting was turned on for a menu opened by a key, so it is not read, and
 /// the shell itself is started where it can reach no network.
 #[tauri::command]
 pub async fn shell_complete(
@@ -13317,6 +13343,43 @@ pub fn save_project_text(
     Ok(written)
 }
 
+/// Make an empty file or folder in a folder of the open project. Refused where the name is taken.
+///
+/// These three are a person's press on a row of the explorer, so Tervin Rules does not read them,
+/// for the reason [`fs_write_text`] gives.
+#[tauri::command]
+pub async fn fs_create(
+    state: State<'_, Arc<AppState>>,
+    dir: String,
+    name: String,
+    folder: bool,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::create(&dir, &name, folder, &root, &worktrees)).await
+}
+
+/// Give an entry of the open project another name in the folder it is in. Replaces nothing.
+#[tauri::command]
+pub async fn fs_rename(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    name: String,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::rename(&path, &name, &root, &worktrees)).await
+}
+
+/// Move an entry of the open project to macOS's Trash, or refuse. Never an unlink.
+#[tauri::command]
+pub async fn fs_trash(state: State<'_, Arc<AppState>>, path: String) -> Result<()> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let to_trash = crate::file_ops::to_the_trash;
+    blocking(move || crate::file_ops::trash(&path, &root, &worktrees, to_trash)).await
+}
+
 /// Watch one open file, so a change to it is noticed while it is open rather than at Save.
 ///
 /// **The narrowness is the decision.** `crate::open_files` opens with the argument in
@@ -13893,7 +13956,7 @@ fn write_beside_after(
 ///
 /// Up to [`MAX_INTERRUPTIONS`] times, and then the interruption is the answer.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
+pub(crate) fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
     let mut interrupted = 0;
     loop {
         let answer = call();
@@ -13920,7 +13983,7 @@ const MAX_INTERRUPTIONS: u32 = 100;
 /// Open the directory `name`, below `parent` when there is one and by path when there
 /// is not, refusing a last name that is a link.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn open_directory(
+pub(crate) fn open_directory(
     parent: Option<&std::os::fd::OwnedFd>,
     name: &std::ffi::CStr,
 ) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -13943,7 +14006,7 @@ fn open_directory(
 /// Where an open directory is, from the kernel rather than from the name it was opened
 /// by.
 #[cfg(target_os = "macos")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
 
@@ -13959,7 +14022,7 @@ fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
 }
@@ -14380,6 +14443,15 @@ pub async fn quick_terminal_set_chord(
     accelerator: Option<String>,
 ) -> Result<crate::hotkey::HotkeyStatus> {
     set_chord(app, &state, crate::hotkey::Slot::Quick, accelerator).await
+}
+
+/// The quick page has a question of its own on screen, or no longer has one (#990), so losing
+/// focus does not put it away. Only that page: another window has nothing to say about it.
+#[tauri::command]
+pub fn quick_terminal_hold(app: AppHandle, window: tauri::Window, open: bool) {
+    if window.label() == crate::window::QUICK_WINDOW {
+        crate::quick::hold(&app, open);
+    }
 }
 
 async fn set_chord(
@@ -15929,6 +16001,12 @@ fn workspace_view(
                                 name: s.name.clone(),
                                 command: s.command.clone(),
                             })
+                            .chain(w.choice_commands().map(|(argument, command)| {
+                                WorkspaceCommand {
+                                    name: Some(format!("Lists choices for {argument}")),
+                                    command: command.to_string(),
+                                }
+                            }))
                             .collect(),
                         None,
                     ),
@@ -16325,7 +16403,11 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
 /// Shared by [`plan_workflow`] and [`committed_layout`], so the two routes by which a
 /// committed file's text reaches something that acts on it ask the same question in the
 /// same words. A stale answer is refused exactly like none, and worded differently.
-fn require_enabled(store: &block_engine::Store, root: &Path, digest: &str) -> Result<()> {
+pub(crate) fn require_enabled(
+    store: &block_engine::Store,
+    root: &Path,
+    digest: &str,
+) -> Result<()> {
     match crate::state::read_consent(store, root, digest) {
         crate::state::Consent::Given { .. } => Ok(()),
         crate::state::Consent::Stale { .. } => Err(CommandError::new(
@@ -17744,7 +17826,7 @@ fn export_notebook(
 /// filesystem, which is why `../../../etc/passwd` is not a traversal to catch here: it is
 /// simply not in the list. Shared by [`plan_workflow`] and [`export_workflow`] so there
 /// is one answer to "which file is this handle", rather than two that can drift.
-fn workflow_in<'a>(
+pub(crate) fn workflow_in<'a>(
     found: &'a block_engine::workspace_dir::Workspace,
     path: &str,
 ) -> Result<&'a block_engine::Found> {
@@ -18191,8 +18273,9 @@ fn export_run(
 /// The destination is deliberately unconfined — it is the point of the feature, and the
 /// audit at the top of this file carries the argument. What bounds this is the other
 /// argument: the *contents* are never the caller's. Two callers write a document `.tervin/`
-/// already holds and [`export_block`] writes a recorded Block, so the worst this route can
-/// do is put something the user can already read somewhere else on their own disk.
+/// already holds, [`export_block`] writes a recorded Block and `thread_export` a recorded
+/// Thread, so the worst this route can do is put something the user can already read somewhere
+/// else on their own disk.
 ///
 /// Three refusals rather than a best effort, each naming what a reader can act on:
 ///
@@ -18205,7 +18288,7 @@ fn export_run(
 /// No directory is created. The save dialog hands back a path inside a directory that
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
-fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
+pub(crate) fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
     // Not trimmed: a name may end in a space, and without it the path is another file.
     let expanded = shellexpand_tilde(destination);
     if expanded.trim().is_empty() {
@@ -18420,7 +18503,11 @@ fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
 /// The one answer [`confined_to_project`] gives about a path somebody named and
 /// [`replace_beside`] gives about the directory it is holding, so the check before a
 /// write and the check at it cannot come to disagree.
-fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]) -> bool {
+pub(crate) fn inside_project(
+    path: &Path,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> bool {
     contained_by(path, project_root, None) || inside_a_thread_worktree(path, thread_worktrees)
 }
 
@@ -18975,6 +19062,76 @@ pub async fn theme_export(theme: String) -> Result<String> {
 #[tauri::command]
 pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
+}
+
+/// Ask the person for the picture to go behind the terminal, and answer its bytes, or none if
+/// they chose nothing. The host opens the dialog, so the page names no path and can be given
+/// only what a person picked. Nothing is stored until [`terminal_image_keep`].
+#[tauri::command]
+pub async fn terminal_image_choose(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose a PNG or JPEG picture")
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(tauri::ipc::Response::new(Vec::new()));
+        };
+        let path = picked.into_path()?;
+        crate::terminal_image::offer(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
+}
+
+/// Store the picture last chosen, once the page has drawn it, or with `false` let it go.
+#[tauri::command]
+pub async fn terminal_image_keep(window: tauri::WebviewWindow, keep: bool) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::settle(keep, &crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        if keep {
+            terminal_image_changed(&window);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Delete the copy.
+#[tauri::command]
+pub async fn terminal_image_remove(window: tauri::WebviewWindow) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::clear(&crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        terminal_image_changed(&window);
+        Ok(())
+    })
+    .await
+}
+
+/// Every window but the one that did it, which knows, reads the copy again.
+fn terminal_image_changed(window: &tauri::WebviewWindow) {
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, "terminal-image://changed", ());
+        }
+    }
+}
+
+/// The copy's own bytes, never JSON.
+#[tauri::command]
+pub async fn terminal_image_read() -> Result<tauri::ipc::Response> {
+    blocking(|| {
+        crate::terminal_image::read(&crate::terminal_image::stored())
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
 }
 
 // ======================================================== universal search

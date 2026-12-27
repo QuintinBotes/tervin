@@ -57,6 +57,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LivePill } from "../../design/tervin/LivePill";
 import { RoleTile } from "../../design/tervin/roles";
 import { PathComplete } from "../../components/PathComplete";
+import { StagedText } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
 import { useComposer, type PickerGroup } from "./useComposer";
 
@@ -179,6 +180,9 @@ export function Composer() {
             ❯
           </span>
         )}
+        {composer.slashMenu && (
+          <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">{composer.slashMenu}</div>
+        )}
         {/* Above the box so it never covers what is being typed. */}
         {composer.pathQuery && (
           <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40 flex flex-col gap-2">
@@ -250,6 +254,8 @@ export function Composer() {
               </div>
             )}
 
+            {composer.atSources}
+
             <PathComplete
               query={composer.pathQuery.query}
               relativeTo={composer.relativeTo}
@@ -297,8 +303,9 @@ export function Composer() {
             // what it is offering — which is now two places, a Thread and a file, and the
             // index is across both: the Thread rows are options and they come first in the
             // DOM, so this is unchanged by the list above it existing.
-            document
-              .querySelectorAll<HTMLElement>('[role="option"]')
+            // Only this box's own rows: another list can be open elsewhere in the window.
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLElement>('[role="option"]')
               [composer.pickerSelected]?.dispatchEvent(
                 new MouseEvent("mousedown", { bubbles: true }),
               );
@@ -493,9 +500,13 @@ export function Composer() {
                 {/* `key` and not a filter: an attachment is a label in machine
                     vocabulary rather than something to press, and the chip type is what
                     keeps it out of the tab order. The control beside it is the removal. */}
-                <Badge variant="outline" className="font-mono">
-                  {attachment.label}
-                </Badge>
+                {attachment.attachment.kind === "text" ? (
+                  <StagedText attachment={attachment.attachment} />
+                ) : (
+                  <Badge variant="outline" className="font-mono">
+                    {attachment.label}
+                  </Badge>
+                )}
                 <Button
                   variant="ghost"
                   size="xs"

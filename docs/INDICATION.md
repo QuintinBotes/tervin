@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 131 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 139 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 131 expressions and 130 controls, all of them accounted for in
+the tree, and it is current: 139 expressions and 138 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-131 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 131 are below: 130 controls and, as in §1's `.catch` count, one comment
+139 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 139 are below: 138 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -352,6 +352,7 @@ settles it, and nobody has done that hover.
 | `ThreadPanel` · the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains " · second profile under this id", which is `thread.profile.shadowedTag` verbatim, plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu, which is `shell/DefaultAgentChip.tsx` since the v3 cluster and which the census does now reach: grep 3 and `indication.dom.test.tsx` walk `ui/src/shell` beside `ui/src/components`, because a scan scoped to where the components used to live goes quiet at exactly the moment they move | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` · Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
 | `ThreadPanel` · Show earlier events | the read is out | the label changes to "Reading earlier events"; a read that fails is a notice and the button comes back | present |
+| `ThreadRecord` · Copy as Markdown, Save as Markdown | the host is rendering the Thread, or the save dialog is open | the line below, which says how many bytes were copied or written, or why none were | added with the Thread export (#987) |
 | `ThreadPanel` · End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` · Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
@@ -366,6 +367,8 @@ settles it, and nobody has done that hover.
 | `settings/appearance.tsx` · the chrome choices | retired: the Theme row is System, Dark and Light, and none is ever dimmed | none needed | the dimmed Paper and Graphite choices went with the chromes in spec 048 |
 | `settings/controls.tsx` · `BusyButton`, the shared busy-button primitive | nothing of its own: `busy` is a pass-through, and it renders whichever of `SettingsButton`'s two spellings the flag asks for | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Six controls in Settings have this shape, and the union on `SettingsButtonProps` is what stops any of them being dim and silent: `disabled={busy}` does not compile without a reason beside it. `ChoiceRow` beside it is the second pass-through, for a `ToggleGroup` rather than a button, and it has no disabling caller since the chrome pair above it went; the rows under it that name a section file are describing controls whose expression is one of these two | recorded, and it replaced `Choice`, which was `SettingsPanel.tsx`'s and went with that file |
 | `surfaces/review/VerdictBar.tsx` · the verdict's three endings | a verdict is being sent, or the gate is not waiting on one | the reason drawn as text beside each button and joined to it by `aria-describedby`. Three expressions | added by spec 048 phase 7, which redrew the bar on the stock Button |
+| `FileChange.tsx` · Make the file, Make the folder, Rename, Move to the Trash | no new name is typed, or the change is being made | a `title` saying to type a new name first, and the line "Asked for, and waiting for the answer." while it is made. One expression | added by #989 |
+| `FileChange.tsx` · Cancel, Keep it | the change is being made, which it can no longer call off | the same line above it. One expression | added by #989 |
 | `surfaces/review/VerdictBar.tsx` · Pick a lane | a verdict or a pick is being recorded, or the list is being read | the reason drawn as text beside the button by the same `Action`. One expression | added by spec 031 (#127) |
 | `surfaces/review/VerdictBar.tsx` · Show what a lane committed | its diff is being read | the label reads "Reading what Lane B committed". One expression | added by spec 031 (#127) |
 | `surfaces/review/VerdictBar.tsx` · Draft pull request | a draft is being composed | "Composing the draft" drawn as text beside the button by the same `Action`, joined to it by `aria-describedby`. One expression | added by spec 013 T030 |
@@ -400,6 +403,8 @@ settles it, and nobody has done that hover.
 | `DescribeCommand.tsx` · Fill the prompt | there is no answered line on screen | a `title` saying there is no line to fill yet, beside the footer sentence that says ⌘Enter fills only an answered line | added by Describe a command (#566) |
 | `shell/MoreMenu.tsx` · the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn under the three rows, "This build has no opener, so a link cannot be handed to your browser." One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster and the More menu's with spec 048 phase 2, which removed the top bar the identity menu hung from. `shell/Identity.tsx` still decides them, in `useAbout`. Two things changed with the move. The sentence is no longer joined to a row by `aria-describedby`. And the refusal is a `disabled={…}` attribute on a menu item now rather than a `disabled` field on a `KebabItem`, so grep 3 sees it: it is the fifty-third expression, one site for the three rows, where the count used to leave these rows out |
 | `SavedCommands` · Save | name or template is empty | as above | present |
+| `SavedPrompts` · Save | name or text is empty | a `title` naming both, beside the empty field itself. One expression | added by #984 |
+| `ArgumentField` · List the choices, Run it, Cancel | the offer is being read, or the command is running | Run it reads "Running…", for at most the ten seconds the command has; the other two only dim. Three expressions | added by #984 |
 | `ProofmeshFresh` · Keep it fresh | no watch can start here (the host gave no command), or a start or stop is in flight | the note beside the button is the host's sentence saying why no watch can start; in flight, only the dim, for one request. One expression | added by `feat-proofmesh-fresh` (#343) |
 | `LaunchModal` · Code graph (Proofmesh) | Proofmesh is not offered for this launch: a container, `proofmesh` missing or not knowing the project, an agent that takes no server, or `mcp.json` already naming one `proofmesh` | the row's own note, drawn beneath the switch, says which. One expression | added by `feat-proofmesh-views` (#339) |
 | `VerificationRecipe` · Read the recipe | the recipe is being read | the label reads "Reading the recipe from your Proofmesh…" for as long as it is. One expression | added by `feat-proofmesh-agents` (#344) |
@@ -502,7 +507,7 @@ sweep ran, and the last four rows are the re-run's, marked as such:
 | Field | Where it should be drawn | Verdict |
 |---|---|---|
 | `SessionMetadata.mcp_servers` | the Bridge panel, which spec 21.8 builds | recorded — `Capabilities.mcp` is on the capability strip today, so what is *claimed* is honest; what is missing is the per-server detail |
-| `SessionMetadata.slash_commands` | composer autocomplete | recorded — nothing offers slash completion yet, so the field is ahead of a feature rather than behind a drawing |
+| `SessionMetadata.slash_commands` | the menu a `/` opens in both composers | drawn since #987 — the Thread the prompt goes to, and only names that agent reported |
 | `SessionMetadata.instruction_sources` | the project-instructions surface | recorded — `ProjectInstructions.tsx` reads the files itself; this is the runtime's own answer about which it loaded, and the two can differ. Worth reconciling in spec 24's documentation truth pass. |
 | `SessionMetadata.runtime_version` | beside the model line | recorded |
 | `PermissionState.denials` | the permission strip | recorded — the strip states who decides, which is the honesty claim; the list of refused actions is detail behind it |

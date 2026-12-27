@@ -2434,9 +2434,9 @@ fn gate_capabilities(
     caps.plan_mode = CapabilityLevel::partial(
         "Codex reports a plan when it makes one, with `turn/plan/updated`. Tervin does not ask Codex for plan mode.",
     );
-    // Not `Partial`: `send_input` refuses every attachment on this path.
+    // Not `Partial`: an image is refused on this path.
     caps.image_input = CapabilityLevel::unsupported(
-        "Tervin sends text only to Codex's app-server and refuses an attachment rather than dropping it. Name the file's path in the prompt and Codex reads it itself.",
+        "Tervin sends Codex text only and refuses an image rather than dropping it. Name the file's path in the prompt instead.",
     );
     if collab_seen {
         caps.subagents = CapabilityLevel::partial(
@@ -2454,12 +2454,7 @@ impl AgentSession for AppServerSession {
         {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
-        if !attachments.is_empty() {
-            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
-                runtime: "codex".into(),
-                feature: "attachments over the app-server: Tervin does not send them yet".into(),
-            }));
-        }
+        let content = super::runtime::with_attachments(content, &attachments)?;
         match self.claim_turn()? {
             Turn::Claimed => self.start_turn(content).await,
             Turn::Running(turn_id) => self.steer_into(content, turn_id).await,
@@ -2474,12 +2469,7 @@ impl AgentSession for AppServerSession {
         {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
-        if !attachments.is_empty() {
-            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
-                runtime: "codex".into(),
-                feature: "attachments over the app-server: Tervin does not send them yet".into(),
-            }));
-        }
+        let content = super::runtime::with_attachments(content, &attachments)?;
         let turn = self.shared.active_turn.lock().clone();
         match turn {
             Some(turn_id) if !turn_id.is_empty() => self.steer_into(content, turn_id).await,
@@ -2940,7 +2930,7 @@ mod tests {
                 other => panic!("{name}: {other:?}"),
             }
         }
-        // Attachments are refused on this path, so nothing partial is claimed for them.
+        // Images are refused on this path, so nothing partial is claimed for them.
         assert!(matches!(
             caps.image_input,
             CapabilityLevel::Unsupported { .. }

@@ -467,7 +467,7 @@ pub fn blame(
 
 /// Refused while the agent in this checkout says it is mid-turn: what it is about to write
 /// was worked out from the files as they are.
-fn not_mid_turn(checkout: &Checkout) -> Result<()> {
+pub(crate) fn not_mid_turn(checkout: &Checkout) -> Result<()> {
     if checkout.busy {
         return Err(CommandError::new(
             "thread_busy",

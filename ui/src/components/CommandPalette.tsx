@@ -85,7 +85,9 @@ import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
+import { openWithVariables } from "../lib/variablesets";
 import {
   defaultPaneFields,
   describeError,
@@ -389,6 +391,7 @@ export const CATEGORY_COLUMN = 96;
 export const CONTEXT_BOOST = 50;
 
 export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -398,6 +401,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [branches, setBranches] = useState<api.Branch[]>([]);
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
+  const [variableSets, setVariableSets] = useState<api.VariableSet[]>([]);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
 
@@ -497,6 +501,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       .gitLog(RECENT_COMMITS)
       .then((next) => {
         if (!cancelled) setCommits(next);
+      })
+      .catch(() => {});
+    void api
+      .variableSets()
+      .then((next) => {
+        if (!cancelled) setVariableSets(next);
       })
       .catch(() => {});
     void api
@@ -791,6 +801,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         run: () => void s.launchTerminalProfile(profile.id),
       });
     }
+    for (const set of variableSets) {
+      out.push({
+        id: `variables.${set.id}`,
+        label: t("palette.variables", { name: set.name }),
+        category: "Workspace",
+        run: () => openWithVariables(set),
+      });
+    }
     out.push({
       id: "commands.history",
       group: "show",
@@ -806,6 +824,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
+    });
+    out.push({
+      id: "prompts.saved",
+      group: "show",
+      label: t("palette.savedPrompts"),
+      category: "Agents",
+      run: () => s.setSavedPrompts(true),
     });
     // The route to the committed `.tervin/`. It is here and not on a chord or a button
     // because opening a project deliberately does not put this in front of anyone: the
@@ -1070,6 +1095,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", typedOnly: true, run: () => s.showBoard("specs") });
     out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", typedOnly: true, run: () => s.showHistory("runs") });
     out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });
+    out.push({ id: "view.review.commit", label: "Commit and push", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("commit") });
+    out.push({ id: "view.review.compare", label: "Compare with a branch or commit", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("compare") });
     out.push({
       id: "view.review.blame",
       label: "Blame a file",
@@ -1780,7 +1807,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of
@@ -2087,7 +2114,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           fontFamily: entry.mono ? "var(--font-mono)" : undefined,
                         }}
                       >
-                        {typed ? entry.label : (entry.menuLabel ?? entry.label)}
+                        {masked(typed ? entry.label : (entry.menuLabel ?? entry.label))}
                       </span>
                       {/*
                         One right-hand column, filled by whichever of the two the row
@@ -2101,7 +2128,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           {entry.reason}
                         </span>
                       ) : entry.hint ? (
-                        <span style={{ ...HINT, maxWidth: 200 }}>{entry.hint}</span>
+                        <span style={{ ...HINT, maxWidth: 200 }}>{masked(entry.hint)}</span>
                       ) : i === index ? (
                         // What Return does here, on the row it would do it to.
                         <CornerDownLeft aria-hidden className="size-3.5 flex-none text-muted-foreground" />
@@ -2213,16 +2240,18 @@ function contextBoost(s: ReturnType<typeof useWorkspace.getState>): ReadonlySet<
  * letters in order can be found in almost any sentence, so a subsequence over one
  * answers a query about layouts with a row about agent modes. A hint is still matched as
  * a substring above, which is how "running", "⌘W" and an alias expansion are found.
+ *
+ * The completion menu filters its rows with it too (#993).
  */
-export function rank(
-  entries: Entry[],
+export function rank<T extends Pick<Entry, "label" | "category" | "hint" | "reason" | "keys">>(
+  entries: T[],
   query: string,
   boosted: ReadonlySet<string>,
-): Entry[] {
+): T[] {
   const q = query.trim().toLowerCase();
   if (!q) return entries;
 
-  const scored: { entry: Entry; score: number }[] = [];
+  const scored: { entry: T; score: number }[] = [];
   for (const entry of entries) {
     // `reason` is in here for `hint`'s reason: it is the row's right-hand column, and a
     // reader who saw a sentence on a row has only its words to come back with. The

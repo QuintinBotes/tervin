@@ -303,6 +303,13 @@ pub enum Attachment {
     Selection {
         text: String,
     },
+    /// Text the person picked behind `@`: a finished command, a past conversation, a commit
+    /// or a workflow. Sent as it is, with nothing put around it, because the composer showed
+    /// these exact bytes and their size (#987).
+    Text {
+        label: String,
+        text: String,
+    },
     Image {
         media_type: String,
         /// Base64-encoded bytes.
@@ -320,6 +327,7 @@ impl Attachment {
             Self::Selection { text } => {
                 format!("selection ({} chars)", text.chars().count())
             }
+            Self::Text { label, .. } => label.clone(),
             Self::Image { media_type, .. } => format!("image ({media_type})"),
         }
     }
@@ -337,9 +345,22 @@ impl Attachment {
             Self::Selection { text } => {
                 Some(format!("Selected terminal output:\n```\n{text}\n```"))
             }
+            Self::Text { text, .. } => Some(text.clone()),
             Self::Image { .. } => None,
         }
     }
+}
+
+/// A prompt with its attachments before it as their text, in the order they were attached, for a
+/// runtime whose turn is one text. `None` where one has no text: an image, which the caller
+/// refuses in its own words.
+pub(crate) fn with_attachments(content: String, attachments: &[Attachment]) -> Option<String> {
+    let mut parts = attachments
+        .iter()
+        .map(Attachment::to_prompt_text)
+        .collect::<Option<Vec<_>>>()?;
+    parts.push(content);
+    Some(parts.join("\n\n"))
 }
 
 /// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
@@ -1622,6 +1643,24 @@ pub trait AgentSession: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn picked_text_reaches_the_agent_byte_for_byte() {
+        let picked: Attachment = serde_json::from_value(serde_json::json!({
+            "kind": "text", "label": "commit 3f2a91c", "text": "a\n```\nb", "name": "window only",
+        }))
+        .unwrap();
+        assert_eq!(picked.to_prompt_text().as_deref(), Some("a\n```\nb"));
+        assert_eq!(picked.describe(), "commit 3f2a91c");
+        let second = Attachment::Text {
+            label: "b".into(),
+            text: "second".into(),
+        };
+        assert_eq!(
+            with_attachments("why?".into(), &[picked, second]).as_deref(),
+            Some("a\n```\nb\n\nsecond\n\nwhy?")
+        );
+    }
+
     #[test]
     fn each_host_is_classified_by_its_own_words() {
         use tervin_core::ToolKind::*;

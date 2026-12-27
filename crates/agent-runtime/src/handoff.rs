@@ -7,7 +7,7 @@
 //!
 //! Tervin already has the one thing that makes a real handoff possible: a
 //! provider-neutral event stream. Every Thread, whichever agent produced it, is the
-//! same 37 events. A bundle is that stream turned into something another agent can
+//! same 38 events. A bundle is that stream turned into something another agent can
 //! read.
 //!
 //! ## Why it is prose, not a data structure
@@ -2930,6 +2930,7 @@ mod tests {
         let step = |d: &str| PlanStep {
             description: d.into(),
             touches: Vec::new(),
+            status: None,
         };
         let bundle = ContextBundle::from_events(&[
             event(EventPayload::PlanProposed {
@@ -5895,6 +5896,7 @@ mod tests {
                 steps: vec![PlanStep {
                     description: format!("run the tests\n{FORGED_BULLET}"),
                     touches: Vec::new(),
+                    status: None,
                 }],
                 raw_text: None,
             })],

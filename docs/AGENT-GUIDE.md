@@ -275,6 +275,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane. list-blocks and read-block give each command's facts. |
 | Change the font size | refused: The font size is the person's display setting. |
 | Copy the selection with its lines joined | refused: The selection and the clipboard are the person's. read-screen gives the text of a pane the person attached. |
+| Show a covered value on screen | refused: The cover is over what the person's screen draws. read-screen gives the text of a pane the person attached as the program printed it. |
 | Turn mouse reporting off for a pane | refused: Which program hears the person's mouse is the person's choice. |
 | Approve a held request | refused: Only the window grants, by the owner's decision of 2026-11-07. answer takes deny, and a submitted command that needs approval is put to the person. |
 | Refuse a held request | `tervin ctl answer <request-id> deny` |

@@ -387,6 +387,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
   // No chord for either: each is a palette row and a row of the pane's own menu.
   { id: "terminal.copyJoined", label: "Copy with lines joined", keys: "", when: "terminal" },
+  { id: "terminal.showCovered", label: "Show a covered value", keys: "", when: "terminal" },
   { id: "terminal.mouse", label: "Toggle mouse reporting", keys: "", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
@@ -401,7 +402,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
   // time and the same reason as Saved commands and the directory picker: zsh and fish
   // completion is better than anything Tervin would write for arbitrary commands, and
-  // taking Tab would replace something good with something worse. ⌘E is unclaimed by the
+  // taking Tab would replace something good with something worse. A person can choose that Tab
+  // opens the menu too (#993, `terminal/heldtab`), and it is off. ⌘E is unclaimed by the
   // other fifty-one bindings, and `terminal` scope keeps it from shadowing anything
   // outside a pane — there is nothing to complete anywhere else.
   { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },
@@ -636,6 +638,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.copyJoined": { where: "window" },
+  "terminal.showCovered": { where: "window" },
   "terminal.mouse": { where: "window" },
   "terminal.zoomIn": { where: "window" },
   "terminal.zoomOut": { where: "window" },

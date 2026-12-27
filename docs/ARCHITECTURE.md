@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 38 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -119,6 +119,10 @@ list is not held in this repository, so a count of it is a number nothing here c
 added names are not an agent's actions at all. `thread.state` lets the UI render state without
 re-deriving it from every event, and `runtime.unclassified` keeps an unmodelled message labelled
 rather than dropped or guessed at.
+
+A step of `plan.proposed` carries a `status` where the runtime states one, and none where it does not, so
+a plan is not drawn as a list of undone work. `plan.cleared` is the agent emptying its own list (#987): an empty
+`plan.proposed` would have become the Thread's newest plan, which the plan gate and Specs read.
 
 `reasoning.progress` is a meter rather than a message: an estimated token total and the delta that
 arrived with this report, and no text, because the runtime feeding it sends none. It is the one
@@ -454,7 +458,7 @@ each record a connection.
 `tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
 own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
 the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
-Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+Tervin holds no token, pushes nothing here and reads on a Task being chosen, on focus and on Refresh, with
 no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
@@ -602,6 +606,23 @@ such a profile for the same reason. A `Grant` holds the session weakly: a Thread
 `AppState::threads` ends it with no call to make. The value is read under the same lock that ends a grant,
 after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
 one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
+
+`tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
+values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
+is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
+names the set it began from and is refused where that is no longer the one kept. A pane, the session and a saved layout hold the
+set's id alone; Settings is told the plain values and the secrets' names. `pty_spawn` asks `for_a_pane` for the values as the
+last thing before the pane opens, so no answer over IPC carries a secret. `Typed`, the values on their way in, has no `Debug`
+and no `Serialize`. The Keychain is behind the `Secrets` trait, whose test double is in memory: no test reaches the
+real one. A set or a secret that cannot be read refuses the spawn.
+
+`tervin-app/src/saved_prompts.rs` (#984) keeps prompts for agents in `prompts.toml`, with a workflow's `arguments:` and its
+parser's rules. Filling one answers with text, and the window puts it in the composer.
+
+`tervin-app/src/argument_choices.rs` (#984) runs the command that lists an argument's choices, for a workflow or a saved prompt.
+`argument_choices_offer` reads the file again and says the command, the folder and the verdict; `argument_choices_run` is
+handed the first two back and refuses where they are no longer what it would offer. Only `allow` runs. An `ask` is refused
+rather than put on the approval sheet, since a list is never worth a second place to approve in.
 
 `tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
 leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
@@ -1853,6 +1874,15 @@ startup file saved since the answer. Its evidence is one login zsh, started at t
 asked for every name it knows; no question after that starts anything. The window stops asking for a
 pane once a line ran in it that could change what its shell knows.
 
+### A covered key is an element over the grid, and its text is untouched
+
+`ui/src/lib/secrets.ts` (#981) finds keys and passwords by shape, `ui/src/lib/cover.ts` adds the person's
+patterns, run in a worker that is ended after two seconds, and asks before a covered value is copied.
+`ui/src/terminal/gridcover.ts` draws buttons over the grid in xterm's `onRender`, because xterm draws no
+decoration on the alternate screen, and replaces the value in what xterm gives a screen reader. That last
+part reads two private objects of xterm's; `terminal-cover.dom.test.tsx` fails if an upgrade moves them.
+Every copy goes through `copyText`, so a new one that calls `writeClipboard` itself would not ask.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
@@ -2418,6 +2448,18 @@ finds; only a worktree Tervin holds is rebased, never with uncommitted changes, 
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.
 
+**Commit, push, compare and one edited line** (#988) are `git-service/src/publish.rs` and
+`tervin-app/src/review_commit.rs`. A commit takes the index and no path, held to the branch, the HEAD
+and the tree of the index that were drawn; the message goes on standard input. A push sends one commit
+by its full id to a branch of its own name on the remote that was drawn, with no `+` and no force in any
+form, so a branch that moved or a `remote.<name>.push` in the configuration sends nothing else. Both run
+with the person's hooks and signing in force, unlike every read around them, for ten minutes at most;
+both go past publish-guard and Rules as the person's own command, both are one Run, and only a workspace
+window reaches them. A hook may change what a commit holds, so the commit is read back and what differs
+from the drawing is named rather than undone. A push that ended with neither a success nor a rejection is
+`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited line
+is written by Reject's own replacement, only over the blob the drawn diff ended at.
+
 ### Who a commit here would be signed with, and why git is asked rather than read
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
@@ -2569,6 +2611,18 @@ candidate the shell would read as more than one plain word is not offered, becau
 belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
 `suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
 
+**Completions open on ⌘E, and by a setting on Tab or while typing** (#993, `Appearance.completions`).
+Both ask with `while_typing`, so there is no network and no `--help`. `ui/src/terminal/heldtab.ts` holds
+one Tab for at most a second while the shell is asked, and sends it on unless at least two answers came
+that can all be typed as they stand. The next key, a paste or a fill sends the held Tab first, so the
+shell reads them in the order they were pressed, and an answer after that is dropped. A Tab right after
+one the shell got is the shell's too, and so is one in the open menu: the shell that is asked starts
+without the person's configuration, and theirs may know more. `ui/src/terminal/typedmenu.ts` draws
+`shellsuggest`'s answer under the line. It takes ↓ and Escape, and ↑, Return and Tab only once a row is
+marked; and no key at all until the echo of the last one is on the screen, because until then a row
+would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
+says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
+
 ### A mistyped command is put right from names on this machine
 
 `shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it
@@ -2602,8 +2656,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides, the disclosure level, and three things about notices: the length worth one, the sounds and
-the Dock bounce) into the `kv` rows the
+keybinding overrides, the disclosure level, where the quick terminal opens, and three things about notices: the
+length worth one, the sounds and the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2616,7 +2670,8 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
-**The settings history covers the same three rows and nothing else** (#926). `ui/src/lib/settingshistory.ts`
+**The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
+the quick terminal** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -2695,6 +2750,16 @@ real `git worktree add` and the real save path;
 `tervins_own_save_is_not_reported_as_somebody_elses_change` are the two halves that have to hold
 together, and `a_checkout_whose_thread_has_stopped_does_not_claim_that_thread_made_the_change` is
 the attribution the honesty rule is most likely to lose.
+
+### An entry is made, renamed or trashed by its folder, held open
+
+`tervin-app/src/file_ops.rs` is the row menu's three changes (#989). Each resolves the folder an entry is
+in with `confined_to_project`, holds it open and asks the kernel where it is, as `replace_beside` does,
+and never follows the entry's own name, so an act on a link is an act on the link. "Nothing is
+replaced" is the kernel's refusal (`O_EXCL`, `RENAME_EXCL`) and not a look beforehand. The Trash is
+`NSFileManager`'s one call, handed in as a parameter so that no test reaches a person's Trash; its error
+is the refusal and nothing unlinks instead. The unsaved edits are the window's (`components/drafts.ts`),
+so the window is where they are asked about.
 
 ### The text cap is an editor's number now
 
@@ -2891,7 +2956,7 @@ any one surface that reads it.
 `block-engine/src/workspace_dir.rs` walks `.tervin/{workflows/*.yaml, notebooks/*.md, commands.toml,
 layouts/*.json}` from a root passed in and returns plain values; `workflow.rs` parses Warp's
 published format field for field, plus Tervin's own `steps:` for the multi-step case Warp's format
-cannot express; `notebook.rs` parses a markdown document in which a fence is a cell only when its
+cannot express, and `choices:` or `choices_command:` on an argument, of which it runs neither; `notebook.rs` parses a markdown document in which a fence is a cell only when its
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
@@ -3070,6 +3135,12 @@ output may be written into a document, and the sentence saying so goes *in the e
 because the file outlives the window.
 `block_export` is the other route to a file: one command and its output, from a card's menu, composed
 by the host from the Block's id.
+
+**A Thread leaves as Markdown through one renderer** (#987). `thread_export` in `tervin-app/src/thread_export.rs`
+takes a Thread's id and, for Save, the file the person chose, and never the contents, so a file holds what Tervin
+recorded. The text opens with what it leaves out. Recorded text goes inside fences and code spans, with hidden characters
+written as `<U+XXXX>`, so none of it can read as another speaker. Copy and a conversation attached with `@`
+use the same route with no file.
 
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows
@@ -4559,15 +4630,35 @@ again from settings before a write.
 webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
 changed in one window reaches another at its next launch.
 
+### The picture behind the terminal is a copy
+
+`tervin-app/src/terminal_image.rs` (#995). `terminal_image_choose` opens the dialog in the host, so no path crosses
+from the page, and answers the picked file's bytes if they are a PNG or a JPEG of at most 20 MB and 50
+megapixels. The page draws them, and only then does `terminal_image_keep` copy them to
+`data_dir()/terminal-image`, so a damaged file does not take the place of a sound one. `terminal_image_read`
+answers that file, checked again, as raw bytes; a change to it is told to the other windows. **It is a copy because a
+stored path would be one that `settings.toml`, or anything else that writes a setting, could point at another
+file, read at each launch.** The asset protocol stays off, so the web view still reads no local file by itself.
+`ui/src/lib/terminalimage.ts` draws the bytes once on a canvas, measures that canvas and shows it, so what was
+measured is what is behind the text. xterm's ground is clear only while a picture is drawn.
+
 ### The quick terminal is a second window with a page of its own
 
-Spec 035. `tervin-app/src/quick.rs` builds a borderless, always-on-top window labelled `quick` on
+Spec 035. `tervin-app/src/quick.rs` builds a borderless window labelled `quick` on
 the first press of its chord, never before and never from a webview: no capability grants
-`core:window:allow-create`. It spans the work area of the screen the pointer is on, at 40% of its
-height with a floor of ten rows (`quick::HEIGHT_FRACTION`, `quick::MIN_ROWS`), hides on the same
-chord or when it loses focus, and is never closed while the app runs, so its shell keeps running.
-Where the window server actually puts it, over a full-screen application or on which space, is
-unobserved; `frame_for` is the tested half.
+`core:window:allow-create`. It goes away on the same chord and, unless the person says otherwise, when it loses focus, and is never closed
+while the app runs, so its shell keeps running.
+
+**Where it opens is the person's** (#990): the edge, the share of the screen, the pointer's screen or
+the main one, whether losing focus hides it and whether it stays on top. They are one `kv` row,
+`quickTerminal`, and the `[quick_terminal]` table of `settings.toml`, read at each press, so a change needs
+nothing told to the host. With none stored it is the top 40% of the pointer's screen, hiding and on top.
+`screen_for` and `frame_for` are pure and in points: the screens share one space in points, while each
+one's pixels are multiplied by its own factor, so positions in pixels cannot be compared between a 2x
+laptop and a 1x display. The window keeps to the part the menu bar and the Dock leave free, with a floor
+of ten rows or forty columns. Losing focus does not hide it while its pane has a question on screen,
+which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it, over
+a full-screen application or on which space, is unobserved; those two functions are the tested half.
 
 **The window model has two windows, and every decision that names one says which.** The close
 handler decides on the label and never on a count of windows: it used to let `main` close

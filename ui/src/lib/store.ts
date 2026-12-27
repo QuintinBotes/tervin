@@ -184,7 +184,7 @@ export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 const MAX_CHECKPOINTS = 2_000;
 
 /** What Review is showing: the change sets, or one of the git views inside it (spec 013). */
-export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints" | "launchpad";
+export type ReviewView = "changes" | "graph" | "blame" | "stashes" | "rebase" | "checkpoints" | "launchpad" | "commit" | "compare";
 
 /** The checkout (null is the project's own) and file a git view was opened on. */
 export interface ReviewAt {
@@ -422,6 +422,8 @@ export interface Pane {
   program?: string;
   args?: string[];
   env?: [string, string][];
+  /** The set of variables its shell is started with, by id. The host reads the values (#984). */
+  variableSet?: string;
   /**
    * The terminal profile this pane was opened from, when it was opened from one.
    *
@@ -1192,6 +1194,8 @@ export interface CompletionSubject {
   line: string | null;
   /** The pane's directory. Half the question: `git checkout ` answers about a repository. */
   cwd: string | null;
+  /** The shell's answer, where Tab opened the menu and had it already (#993). */
+  answer?: api.ShellCompletions;
 }
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
@@ -1217,6 +1221,10 @@ export interface Appearance {
   letterSpacing: number;
   /** The least contrast terminal text has with what is behind it, 1 to 21. 1 changes nothing. */
   minimumContrast: number;
+  /** Draw the picture in Tervin's folder behind the terminal (#995); see `lib/terminalimage`. */
+  terminalImage: boolean;
+  /** How strongly, in percent. What is drawn is held to the limit computed from the picture. */
+  terminalImageStrength: number;
   /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
   fullScreenPadding: boolean;
   /** Finished commands drawn closer together. */
@@ -1238,11 +1246,24 @@ export interface Appearance {
    */
   commandColours: boolean;
   /**
+   * Cover keys, tokens and passwords where they are drawn (#981); see `lib/cover`. Off by
+   * default: it changes nothing a program printed and nothing that is recorded.
+   */
+  hideSecrets: boolean;
+  /** The person's own patterns, each a regular expression, beside the shapes Tervin knows. */
+  hideSecretPatterns: string[];
+  /**
    * Where no recorded command extends the line, suggest what the shell itself completes it
    * with (#972); see `lib/shellsuggest`. A switch of its own, and off: it starts a shell at a
    * pause in typing, and a completion script can run programs in the pane's folder.
    */
   shellSuggestions: boolean;
+  /**
+   * When the shell's completions are drawn (#993): on ⌘E and nothing else, on Tab as well
+   * (`terminal/heldtab`), or as well at a pause in typing (`terminal/typedmenu`). ⌘E alone by
+   * default: Tab is the shell's, and asking at a pause runs completion scripts nobody asked for.
+   */
+  completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
   /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
@@ -1338,6 +1359,8 @@ export interface Appearance {
    * their text box eating keystrokes.
    */
   composerMode: "native" | "emacs" | "vim";
+  /** Vim keys in the file panel's editor. Off, so that a box of text types. */
+  editorVim: boolean;
   /**
    * Where the tab strip lives.
    *
@@ -1634,6 +1657,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontWeightBold: 700,
   letterSpacing: 0,
   minimumContrast: 1,
+  terminalImage: false,
+  terminalImageStrength: 10,
   fullScreenPadding: true,
   compactCommands: false,
   interfaceZoom: 1,
@@ -1641,7 +1666,10 @@ export const DEFAULT_APPEARANCE: Appearance = {
   gridLigatures: false,
   inlineSuggestions: false,
   commandColours: false,
+  hideSecrets: false,
+  hideSecretPatterns: [],
   shellSuggestions: false,
+  completions: "key",
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",
@@ -1660,6 +1688,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   screenReaderMode: false,
   optionAsMeta: "both",
   composerMode: "native",
+  editorVim: false,
   tabBarPosition: "top",
   tabCycle: "recent",
   sideTabFolder: true,
@@ -1736,6 +1765,9 @@ export function appearanceFromStored(stored: unknown): Appearance {
       ...(rest as Partial<Appearance>),
       terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
       tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      hideSecretPatterns: Array.isArray(rest.hideSecretPatterns)
+        ? rest.hideSecretPatterns.filter((p): p is string => typeof p === "string")
+        : [],
       readouts,
       theme,
     },
@@ -2165,6 +2197,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     // it is on and there is no layer for a keystroke to fall through.
     state.connectionsOpen ||
     state.savedCommandsOpen ||
+    state.savedPromptsOpen ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2186,6 +2219,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.welcomeOpen ||
     state.profileMenuOpen ||
     state.pendingClose !== null ||
+    state.pendingCopy !== null ||
     // The sheet, not the request. The guard exists because a dialog is holding the
     // keyboard; a request being answered in the inspector instead has no dialog, and
     // muting the terminal for it would leave someone unable to type with nothing on
@@ -2488,6 +2522,7 @@ interface WorkspaceState {
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
+  savedPromptsOpen: boolean;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -2632,6 +2667,9 @@ interface WorkspaceState {
    * calls with nothing but the store.
    */
   pendingClose: PendingClose | null;
+  /** Answers whether a copy that holds a covered value is made (#981), while that is asked. */
+  pendingCopy: ((yes: boolean) => void) | null;
+  setPendingCopy: (answer: ((yes: boolean) => void) | null) => void;
   /** Tabs and panes closed in the last `REOPEN_WINDOW_MS`, newest first (#563). */
   recentlyClosed: ClosedArrangement[];
   /**
@@ -3655,6 +3693,7 @@ interface WorkspaceActions {
   setUniversalSearch: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
+  setSavedPrompts: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -5153,6 +5192,7 @@ function paneFromSaved(
     // `pty_spawn` is asked for the user's login shell.
     ...(saved.program ? { program: saved.program, args: saved.args ?? [] } : {}),
     ...(saved.env?.length ? { env: saved.env } : {}),
+    ...(saved.variableSet ? { variableSet: saved.variableSet } : {}),
     ...(saved.profileId ? { profileId: saved.profileId } : {}),
     ...profileAppearance(profiles, saved.profileId),
     ...(saved.remote ? { remote: true } : {}),
@@ -5902,6 +5942,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   connectionsOpen: false,
   tmuxConnections: {},
   savedCommandsOpen: false,
+  savedPromptsOpen: false,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,
@@ -5924,6 +5965,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   panes: {},
   activeTabId: null,
   pendingClose: null,
+  pendingCopy: null,
   recentlyClosed: [],
   broadcast: null,
 
@@ -6214,6 +6256,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
+  setSavedPrompts: (savedPromptsOpen) => set({ savedPromptsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named
@@ -6994,6 +7037,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
+  setPendingCopy: (pendingCopy) => set({ pendingCopy }),
 
   setActiveTab: (activeTabId) =>
     set((s) => {
@@ -9307,7 +9351,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Once, as `pushNotice` does: the rail keys its rows by their text and clears
       // them by it, so the same sentence twice is two rows React cannot tell apart and
       // one dismissal that takes both.
-      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
+      // A list with something done is the agent keeping its place, not a plan to read (#987).
+      const proposes =
+        event.payload.type === "plan.proposed" &&
+        !(Array.isArray(event.payload.steps) && event.payload.steps.some((step: { status?: unknown }) => step?.status === "completed"));
+      const planNotice = proposes ? planReadyNotice() : null;
       const notices =
         planNotice !== null && !s.notices.includes(planNotice)
           ? [...s.notices, planNotice]

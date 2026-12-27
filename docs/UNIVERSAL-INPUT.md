@@ -99,6 +99,10 @@ change what a keystroke does. And no hint ships now: a hint with an unmeasured e
 rate teaches trust in exactly the judgment this page refuses to claim. The first hint
 arrives with its measured error rate written next to it, or it does not arrive.
 
+The completions Tervin can list on Tab or while typing (#993) are not such a hint. They are the
+shell's own answers, off by default; no row is typed until a person marks it, and none is sent with a
+Return. While nothing is marked, Return runs the line as typed.
+
 ## What this does not claim
 
 This is not Warp's feature and does not pretend to be. Tervin does not read intent from

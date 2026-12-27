@@ -72,6 +72,7 @@ import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import "./lib/passwordnotice";
+import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { lineFromEvent } from "./lib/logfeed";
@@ -92,7 +93,7 @@ import {
   checkpointSerialiser,
   clearPane,
   copyJoined,
-  currentLine,
+  showCovered,
   goToBlock,
   goToBookmark,
   paneIdForBackendPane,
@@ -100,6 +101,7 @@ import {
   scrollbackKey,
   hintKey,
   ignoreSuggested,
+  lineToComplete,
   takeSuggestedWord,
   toggleHints,
   togglePaneMouse,
@@ -130,6 +132,7 @@ import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtab
 import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
 import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
 import { cycleTab } from "./surfaces/terminal/tabcycle";
+import { CopyCovered } from "./design/tervin/CopyCovered";
 import { TabMenu } from "./design/tervin/TabMenu";
 import { Shell } from "./shell/Shell";
 import { Button } from "./components/ui/button";
@@ -171,6 +174,7 @@ import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
+import { SavedPrompts } from "./components/SavedPrompts";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
@@ -181,6 +185,7 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { vimTakesEscape } from "./components/vimkeys";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -1354,6 +1359,9 @@ export default function App() {
           e.stopPropagation();
           return;
         }
+        // Escape in the file editor is Vim's while Vim has a mode or a command to leave.
+        const bare = e.key === "Escape" && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+        if (bare && (hit.action ?? hit.id) === "overlay.close" && vimTakesEscape(e.target)) return;
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {
@@ -1501,6 +1509,7 @@ export default function App() {
       {s.universalSearchOpen && <UniversalSearch />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
+      {s.savedPromptsOpen && <SavedPrompts />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
@@ -1518,6 +1527,7 @@ export default function App() {
       {/* Spec 041: an MCP server's question an agent's host relayed; never the approval sheet. */}
       <ThreadForms />
       {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
+      <CopyCovered />
     </>
   );
 }
@@ -1549,6 +1559,7 @@ export function withChord(keymap: Keymap, label: string, action: string): string
  * Tervin has no process table, only the command starts a shell told it about.
  */
 function CloseDialog({ pending }: { pending: PendingClose }) {
+  const masked = useMasked();
   const s = useWorkspace();
   const dismiss = () => s.setPendingClose(null);
   const closing = pending.tabIds ?? [pending.tabId];
@@ -1580,8 +1591,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
           <strong className="text-[16px] font-semibold tracking-[-0.01em]">
             {pending.replaceWith
-              ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
-              : `Close “${pending.title}”?`}
+              ? `Replace “${masked(pending.title)}” with “${pending.replaceWith.config.name}”?`
+              : `Close “${masked(pending.title)}”?`}
           </strong>
         </div>
 
@@ -1591,7 +1602,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           {pending.replaceWith && (
             <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
               {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
-              {pending.replaceWith.shells.join(", ")}.
+              {masked(pending.replaceWith.shells.join(", "))}.
             </p>
           )}
           {pending.running.length > 0 && (
@@ -1614,7 +1625,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                   wordBreak: "break-word",
                 }}
               >
-                {pending.running.join("\n")}
+                {masked(pending.running.join("\n"))}
               </pre>
             </>
           )}
@@ -2048,13 +2059,16 @@ export function waitingPhrase(count: number): string {
  * The empty string while nothing has finished out of sight, which is what makes the
  * arrival of a sentence an announcement rather than a node nothing was watching.
  */
-export function finishedElsewhere(finished: Record<string, FinishedBlock>): string {
+export function finishedElsewhere(
+  finished: Record<string, FinishedBlock>,
+  masked = (text: string) => text,
+): string {
   const all = Object.values(finished);
   const newest = all[all.length - 1];
   if (!newest) return "";
   const others = all.length - 1;
   return (
-    `${newest.command} finished (${newest.status}) in a pane you are not looking at` +
+    `${masked(newest.command)} finished (${newest.status}) in a pane you are not looking at` +
     (others > 0 ? `, and ${others} more` : "")
   );
 }
@@ -2185,6 +2199,7 @@ export function TabStrip({
   /** What selecting a shell tab does, when it is more than making it active. */
   onSelectTab?: (tabId: string) => void;
 } = {}) {
+  const masked = useMasked();
   const s = useWorkspace();
   const keymap = useKeymap();
   // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
@@ -2422,11 +2437,11 @@ export function TabStrip({
               : anyBell
             ? t("app.tabBell")
             : running.length > 1
-              ? `${running.length} commands still running, oldest: ${running[0]!.command}`
+              ? `${running.length} commands still running, oldest: ${masked(running[0]!.command)}`
               : running.length === 1
-                ? `Still running: ${running[0]!.command}`
+                ? `Still running: ${masked(running[0]!.command)}`
                 : finished
-                  ? `Finished (${finished.status}): ${finished.command}`
+                  ? `Finished (${finished.status}): ${masked(finished.command)}`
                   : anyExited
                     ? "A pane in this tab has exited"
                     : undefined;
@@ -2487,12 +2502,12 @@ export function TabStrip({
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         // And for a program's own status report, OSC 7501.
         const programStatus = panes.map((id) => s.panes[id]?.programStatus).find(Boolean);
-        const shown = tabDisplayTitle(tab, s.panes);
+        const shown = masked(tabDisplayTitle(tab, s.panes));
         // What the program actually wrote, before the path was cut to its last segment.
         // The strip shows the segment because sixty characters of `user@host:~/…` is the
         // same sixty characters on every tab; the whole of it is still one hover away,
         // and equal to `shown` whenever nothing was cut.
-        const full = tabFullTitle(tab, s.panes);
+        const full = masked(tabFullTitle(tab, s.panes));
         // A group's name opens each run of its tabs and is the control that collapses it
         // (#572). Collapsed, it never hides the tab on screen or one that wants you.
         const members = tab.group ? s.tabs.filter((t) => t.group === tab.group).length : 0;
@@ -3678,6 +3693,7 @@ function duplicateOf(source: Pane): Pane {
     program: source.program,
     args: source.args,
     env: source.env,
+    variableSet: source.variableSet,
     profileId: source.profileId,
     themeId: source.themeId,
     fontFamily: source.fontFamily,
@@ -3702,6 +3718,7 @@ function paneFromSaved(saved: SavedPane): Pane {
     program: saved.program,
     args: saved.args,
     env: saved.env,
+    variableSet: saved.variableSet,
     profileId: saved.profileId,
     // How it is drawn, decided again by the profile if it is still there. The
     // appearance follows the current configuration everywhere else — a theme
@@ -4299,11 +4316,14 @@ export function dispatchAction(
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);
+      s.setSavedPrompts(false);
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
       s.setPendingClose(null);
+      // The question before a covered value is copied (#981). Escape is a no.
+      s.pendingCopy?.(false);
       return "done";
     }
 
@@ -4347,7 +4367,7 @@ export function dispatchAction(
       if (!pane) return "unhandled";
       s.setCompletionMenu({
         paneId: pane,
-        line: currentLine(pane),
+        line: lineToComplete(pane),
         // The pane's own directory, not the project's: `git checkout ` completes to the
         // branches of the repository it was asked from.
         cwd: s.panes[pane]?.cwd ?? null,
@@ -4474,6 +4494,9 @@ export function dispatchAction(
       return "done";
     case "terminal.copyJoined":
       copyJoined(pane);
+      return "done";
+    case "terminal.showCovered":
+      showCovered(pane);
       return "done";
     case "terminal.mouse":
       togglePaneMouse(pane);

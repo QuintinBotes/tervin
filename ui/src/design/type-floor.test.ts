@@ -57,6 +57,8 @@ const TERMINAL_TEXT = new Set([
   "components/TerminalPane.tsx: useWorkspace(",
   // An inline suggestion is drawn over the grid at the grid's own size (#567).
   "components/TerminalPane.tsx: `${term.options.fontSize",
+  // A cover over a value in the grid, at the grid's own size (#981).
+  "terminal/gridcover.ts: `${fontSize",
   // The Appearance record's field and the resolved pair's, as type annotations.
   "components/TerminalPane.tsx: number",
   "lib/store.ts: number",

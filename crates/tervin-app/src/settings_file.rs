@@ -37,6 +37,8 @@ pub fn path() -> PathBuf {
 enum Kind {
     Bool,
     Str,
+    /// A list of strings, written as an array.
+    Strs,
     /// A CSS font-family list, which the DOM renderer puts into a stylesheet.
     Font,
     Num(f64, f64),
@@ -72,6 +74,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("fontWeightBold", Kind::Int(100, 900)),
     ("letterSpacing", Kind::Int(-2, 8)),
     ("minimumContrast", Kind::Num(1.0, 21.0)),
+    ("terminalImage", Kind::Bool),
+    ("terminalImageStrength", Kind::Int(1, 35)),
     ("fullScreenPadding", Kind::Bool),
     ("compactCommands", Kind::Bool),
     // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.
@@ -80,7 +84,10 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("gridLigatures", Kind::Bool),
     ("inlineSuggestions", Kind::Bool),
     ("commandColours", Kind::Bool),
+    ("hideSecrets", Kind::Bool),
+    ("hideSecretPatterns", Kind::Strs),
     ("shellSuggestions", Kind::Bool),
+    ("completions", Kind::OneOf(&["key", "tab", "typing"])),
     (
         "suggestionAcceptKey",
         Kind::OneOf(&["right", "end", "ctrl+f"]),
@@ -103,6 +110,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("wordSeparators", Kind::Str),
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
+    ("editorVim", Kind::Bool),
     (
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
@@ -183,6 +191,21 @@ const SECTIONS: &[Section] = &[
             ("program", "it decides whether a program may post a macOS notice"),
             ("slack", "it decides what is sent off this machine"),
         ],
+    },
+    Section {
+        table: "quick_terminal",
+        key: crate::quick::SETTING,
+        fields: &[
+            ("edge", Kind::OneOf(&["top", "bottom", "left", "right"])),
+            (
+                "size",
+                Kind::Num(crate::quick::SIZE_BOUNDS.0, crate::quick::SIZE_BOUNDS.1),
+            ),
+            ("screen", Kind::OneOf(&["mouse", "main"])),
+            ("hideOnBlur", Kind::Bool),
+            ("keepOnTop", Kind::Bool),
+        ],
+        kept_out: &[],
     },
 ];
 
@@ -309,6 +332,7 @@ fn describe(kind: Kind) -> String {
     match kind {
         Kind::Bool => "true or false".into(),
         Kind::Str => "a string".into(),
+        Kind::Strs => "a list of strings".into(),
         Kind::Font => "a list of font names, without `;`, `{`, `}`, `<`, `>` or `\\`".into(),
         Kind::Num(lo, hi) => format!("a number from {lo} to {hi}"),
         Kind::Int(lo, hi) => format!("a whole number from {lo} to {hi}"),
@@ -345,6 +369,11 @@ fn check(kind: Kind, value: &Value) -> Result<Json, String> {
     let fits = match (kind, value) {
         (Kind::Bool, Value::Boolean(b)) => Some(Json::Bool(*b.value())),
         (Kind::Str, Value::String(s)) => Some(Json::String(s.value().clone())),
+        (Kind::Strs, Value::Array(list)) => list
+            .iter()
+            .map(|v| v.as_str().map(Json::from))
+            .collect::<Option<Vec<_>>>()
+            .map(Json::Array),
         (Kind::Font, Value::String(s))
             if !s
                 .value()
@@ -568,7 +597,11 @@ fn to_toml(kind: Kind, json: &Json) -> Result<Value, ()> {
             }
             Value::InlineTable(table)
         }
-        Json::Array(_) => return Err(()),
+        Json::Array(list) => Value::Array(
+            list.iter()
+                .map(|v| v.as_str().ok_or(()))
+                .collect::<Result<_, _>>()?,
+        ),
     };
     check(kind, &value).map(|_| value).map_err(|_| ())
 }
@@ -794,6 +827,48 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             text.replace("90", "300")
         );
+    }
+
+    #[test]
+    fn the_patterns_that_cover_a_value_are_read_and_written_back_as_a_list() {
+        let store = store();
+        let text = "[appearance]\nhideSecrets = true\nhideSecretPatterns = ['corp-\\d+'] # ours\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        let after = store.kv_get("appearance").unwrap().unwrap();
+        let row: Json = serde_json::from_str(&after).unwrap();
+        assert_eq!(row["hideSecretPatterns"], serde_json::json!([r"corp-\d+"]));
+        assert!(read("[appearance]\nhideSecretPatterns = [1]\n").is_err());
+        assert!(read("[appearance]\nhideSecretPatterns = 'one'\n").is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, text).unwrap();
+        let mut next = row;
+        next["hideSecretPatterns"] = serde_json::json!([r"corp-\d+", "two"]);
+        write_back(&store, &path, "appearance", Some(&after), &next.to_string());
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("two") && written.contains("# ours"),
+            "{written}"
+        );
+        assert_eq!(apply(&store, &written), Ok(true));
+        assert_eq!(
+            serde_json::from_str::<Json>(&store.kv_get("appearance").unwrap().unwrap()).unwrap(),
+            next
+        );
+    }
+
+    #[test]
+    fn the_quick_terminals_place_is_read_and_a_wrong_one_is_named() {
+        let store = store();
+        let text = "[quick_terminal]\nedge = \"left\"\nsize = 0.5\nhideOnBlur = false\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        assert_eq!(
+            store.kv_get(crate::quick::SETTING).unwrap().unwrap(),
+            r#"{"edge":"left","hideOnBlur":false,"size":0.5}"#
+        );
+        assert!(read("[quick_terminal]\nsize = 1.5\n").is_err());
+        assert!(read("[quick_terminal]\nscreen = \"left\"\n").is_err());
     }
 
     #[test]

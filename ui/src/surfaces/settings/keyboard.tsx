@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import { QuickTerminalLook } from "./quickterminal";
 import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
@@ -866,6 +867,7 @@ export function KeysSection() {
           the keyboard, and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField slot={SUMMON_SLOT} />
       <GlobalHotkeyField slot={QUICK_SLOT} />
+      <QuickTerminalLook />
 
       <Group label="Option as Meta">
         <ChoiceRow
@@ -879,6 +881,20 @@ export function KeysSection() {
           value={s.appearance.optionAsMeta}
           onChange={(optionAsMeta) => s.setAppearance({ optionAsMeta })}
           why={OPTION_AS_META_WHY[s.appearance.optionAsMeta]}
+        />
+      </Group>
+
+      <Group label="Completions" hint={t("settings.completions.where")}>
+        <ChoiceRow
+          label="Show completions"
+          options={[
+            { id: "key" as const, label: "⌘E only" },
+            { id: "tab" as const, label: "On Tab" },
+            { id: "typing" as const, label: "While typing" },
+          ]}
+          value={s.appearance.completions}
+          onChange={(completions) => s.setAppearance({ completions })}
+          why={t(`settings.completions.${s.appearance.completions}`)}
         />
       </Group>
 

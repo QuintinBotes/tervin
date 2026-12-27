@@ -108,6 +108,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { listPanes } from "../lib/panes";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
 import { commitHint } from "./CommandPalette";
@@ -939,7 +940,9 @@ export function UniversalSearch() {
 
   // Hold on to the row that Enter would take, once Enter takes one: rows still arrive above it.
   useEffect(() => {
-    if (phase === "answered" && chosen === null && view.rows[0]) setChosen(view.rows[0].key);
+    const first = view.rows[0];
+    // Only while nothing is chosen: an arrow key pressed before this runs has chosen already.
+    if (phase === "answered" && chosen === null && first) setChosen((now) => now ?? first.key);
   }, [phase, chosen, view.rows]);
 
   // Keeps the selected row on screen when the list is longer than the box, which it very
@@ -1423,6 +1426,7 @@ function Group({
   onHover: (index: number) => void;
   onActivate: (row: Row) => void;
 }) {
+  const masked = useMasked();
   return (
     <div data-testid={`universal-search-group-${section.source}`}>
       {/*
@@ -1492,9 +1496,9 @@ function Group({
                 "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-sm",
                 row.mono && "font-mono",
               )}
-              title={row.label}
+              title={masked(row.label)}
             >
-              {row.label}
+              {masked(row.label)}
             </span>
             {row.place && (
               <span className="flex max-w-[45%] flex-none" title={row.place}>
@@ -1503,7 +1507,7 @@ function Group({
             )}
             {row.hint && (
               <span className="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">
-                {row.hint}
+                {masked(row.hint)}
               </span>
             )}
           </CommandItem>

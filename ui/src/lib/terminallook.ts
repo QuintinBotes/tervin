@@ -15,6 +15,8 @@ export const LOOK_BOUNDS = {
   fontWeightBold: [100, 900],
   letterSpacing: [-2, 8],
   minimumContrast: [1, 21],
+  // Past 35 percent a picture is no background, and its own limit is lower for most.
+  terminalImageStrength: [1, 35],
   interfaceZoom: [0.8, 1.5],
 } as const satisfies Partial<Record<keyof Appearance, readonly [number, number]>>;
 

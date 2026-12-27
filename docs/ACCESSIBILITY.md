@@ -84,6 +84,16 @@ line along its top.
 window is found, and four panes in the landmark rotor would bury the four the workspace
 has.
 
+### A covered value is not in what a screen reader is given
+
+With keys and passwords covered (Settings, Appearance, #981), xterm's rows and its live region say
+"covered" in the value's place, a value that arrives in two halves included, and so does what was on
+screen when the mode was switched on (`neither_the_rows_nor_the_live_region_holds_a_covered_key`,
+`switching_it_on_later_does_not_read_out_what_was_there`). On a card and in History the cover is a
+button named "Covered value. Press to show it for 10 seconds.", reached with Tab, and the value is in no
+text, title or name until it is pressed. In a pane Tab is the shell's, so the action "Show a covered
+value" shows one, and then the rows give it. The live region does not read a shown value out by itself.
+
 ### Unverified, and it is the biggest unknown on this page
 
 Whether any of that is *usable*. Twenty rows of a live grid with buffer-relative line
@@ -358,6 +368,11 @@ names are asserted on the DOM, and how a zoom, a move or a mark is announced is 
   card shows while the keyboard is in that pane or on the card; no chord allows. The brief's
   ⌘⏎ on Allow once is not bound. The modal approval sheet keeps its own order,
   above. Nobody has answered one with VoiceOver.
+- **The completions listed while typing are not announced when they appear** (#993, off by
+  default). The keyboard stays in the terminal's text field; once ↓ marks a row,
+  `aria-activedescendant` names it, held by
+  `a_marked_row_is_typed_with_no_return_and_the_next_return_is_the_shells`. ⌘E's menu takes the
+  keyboard and has a named filter field. Nobody has listened to either.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.
 - **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does

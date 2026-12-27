@@ -1552,6 +1552,8 @@ export interface PaneNestedEvent {
 }
 
 export interface SpawnRequest {
+  /** A {@link VariableSet} to start it with, by id. */
+  variable_set?: string;
   cwd?: string | null;
   /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
   fallback_cwd?: string | null;
@@ -2722,6 +2724,21 @@ export interface WrittenFile {
 export const fsWriteText = (path: string, expected: string, text: string) =>
   invoke<WrittenFile>("fs_write_text", { path, expected, text });
 
+/**
+ * Make an empty file or folder in `dir`, and answer its path. Refused where the name is
+ * already taken: none of these three replaces anything, and each refusal is the host's own
+ * sentence.
+ */
+export const fsCreate = (dir: string, name: string, folder: boolean) =>
+  invoke<string>("fs_create", { dir, name, folder });
+
+/** Rename an entry in the folder it is in, and answer its new path. */
+export const fsRename = (path: string, name: string) =>
+  invoke<string>("fs_rename", { path, name });
+
+/** Move an entry to macOS's Trash. Refused where there is none, and never deleted instead. */
+export const fsTrash = (path: string) => invoke<void>("fs_trash", { path });
+
 /** What a file on disk is now, relative to what the panel opened. */
 export type OpenFileState = "as_opened" | "differs" | "gone";
 
@@ -3595,6 +3612,82 @@ export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
 /** Run `steps`, refused unless they still come to the command line `shown`. */
 export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
   invoke<Rebased>("git_rebase_run", { root, steps, shown });
+
+/** What a commit is held to. Mirrors `StagedId` in `crates/git-service/src/publish.rs`. */
+export interface StagedId {
+  branch: string | null;
+  head: string | null;
+  tree: string;
+}
+
+export interface CommitView extends StagedId {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  files: FileDiff[];
+  identity: GitIdentity;
+}
+
+export interface Committed {
+  /** Null where git ran and what it made could not be read back. */
+  commit: string | null;
+  output: string;
+  note: string | null;
+}
+
+/** Mirrors `PushOffer`. `known` is null for a branch this clone has not seen on the remote. */
+export interface PushOffer {
+  branch: string;
+  head: string;
+  remote: string;
+  urls: string[];
+  address: string;
+  /** Fetched from another address than it is pushed to: `known` is not about where this goes. */
+  apart: boolean;
+  known: string | null;
+  upstream: string | null;
+  count: number;
+  commits: string[];
+  refused: string | null;
+}
+
+export interface PushView {
+  at: string;
+  offer: PushOffer;
+  command: string;
+}
+
+/** `landed` is false where the remote rejected it, and null where nobody saw which. */
+export interface Pushed {
+  landed: boolean | null;
+  output: string;
+  note: string | null;
+}
+
+export interface Compared {
+  with: string;
+  base: string;
+  head: string;
+  files: FileDiff[];
+}
+
+export const gitCommitOffer = (root: string | null) => invoke<CommitView>("git_commit_offer", { root });
+
+/** Commit what is staged, refused unless it is still what was `shown`. */
+export const gitCommit = (root: string | null, at: string, shown: StagedId, message: string) =>
+  invoke<Committed>("git_commit", { root, at, shown, message });
+
+/** Where the branch would be pushed. Asks no remote anything. */
+export const gitPushOffer = (root: string | null) => invoke<PushView>("git_push_offer", { root });
+
+/** Push what was `shown`, refused where it would be another push now. Never forces. */
+export const gitPush = (root: string | null, at: string, shown: PushOffer) => invoke<Pushed>("git_push", { root, at, shown });
+
+export const gitCompare = (root: string | null, name: string) =>
+  invoke<Compared>("git_compare", { root, with: name });
+
+/** Write one line of a file, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`. */
+export const gitEditLine = (path: string, shown: string, line: number, text: string, drawnIn: string, root?: string) =>
+  invoke<void>("git_edit_line", { path, shown, line, text, drawnIn, root: root ?? null });
 
 // ------------------------------------------------------------------ code map
 
@@ -4778,6 +4871,17 @@ export interface ThreadPage {
 export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
   invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
 
+/** A Thread as Markdown: the text where no file was named, or the file it was written to. */
+export interface ThreadExport {
+  markdown: string | null;
+  path: string | null;
+  bytes: number;
+}
+
+/** `thread_export`: the host renders what it recorded; `destination` is a file the person chose. */
+export const threadExport = (threadId: string, destination: string | null) =>
+  invoke<ThreadExport>("thread_export", { threadId, destination });
+
 export interface PreviewRow {
   id: number;
   /** Scheme, host and port: what the grant may reach. */
@@ -5414,6 +5518,9 @@ export const quickTerminalStatus = () => invoke<HotkeyStatus>("quick_terminal_st
 export const quickTerminalSetChord = (accelerator: string | null) =>
   invoke<HotkeyStatus>("quick_terminal_set_chord", { accelerator });
 
+/** The quick page has a question on screen, or no longer has one, so the host keeps it there. */
+export const quickTerminalHold = (open: boolean) => invoke<void>("quick_terminal_hold", { open });
+
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {
   command: string;
@@ -6045,7 +6152,91 @@ export interface WorkflowParameter {
   name: string;
   default: string | null;
   description: string | null;
+  /** Values the author offers, beside a field that takes any. */
+  choices?: string[];
+  /** A command whose lines are the choices. It runs only by {@link argumentChoicesRun}. */
+  choices_command?: string;
 }
+
+/** Where an argument is written: a workflow by its handle, or a saved prompt by its name. */
+export type ArgumentSource = { kind: "workflow"; path: string } | { kind: "prompt"; name: string };
+
+/** What a press would run to fill an argument's list, and what Tervin Rules says of it. */
+export interface ChoicesOffer {
+  command: string;
+  cwd: string;
+  allowed: boolean;
+  reason: string;
+}
+
+export interface ArgumentChoices {
+  choices: string[];
+  /** Lines with a character nobody would see in them, or too long. */
+  left_out: number;
+  truncated: boolean;
+}
+
+/** Runs nothing. */
+export const argumentChoicesOffer = (source: ArgumentSource, argument: string) =>
+  invoke<ChoicesOffer>("argument_choices_offer", { source, argument });
+
+/** The press: the host runs `command` in `cwd` only where they are still what it would offer. */
+export const argumentChoicesRun = (source: ArgumentSource, argument: string, command: string, cwd: string) =>
+  invoke<ArgumentChoices>("argument_choices_run", { source, argument, command, cwd });
+
+// ---------------------------------------------- saved prompts and sets of variables (#984)
+
+/** One `arguments:` entry as its file has it. */
+export interface PromptArgument {
+  name: string;
+  description?: string;
+  default_value?: string | number | boolean;
+  choices?: (string | number | boolean)[];
+  choices_command?: string;
+}
+
+export interface SavedPrompt {
+  name: string;
+  text: string;
+  description?: string;
+  arguments?: PromptArgument[];
+}
+
+export interface SavedPromptView extends SavedPrompt {
+  parameters: WorkflowParameter[];
+}
+
+export const savedPrompts = () => invoke<SavedPromptView[]>("saved_prompts");
+
+/** `replaces` is the name of the prompt being edited, or null for a new one. */
+export const savedPromptSave = (prompt: SavedPrompt, replaces: string | null) =>
+  invoke<void>("saved_prompt_save", { prompt, replaces });
+
+export const savedPromptDelete = (name: string) => invoke<void>("saved_prompt_delete", { name });
+
+/** The text with its holes filled. It is put in the composer and never sent from here. */
+export const savedPromptRender = (name: string, values: [string, string][]) =>
+  invoke<string>("saved_prompt_render", { name, values });
+
+/** A named set of variables. A secret is its name here: its value is never sent to the window. */
+export interface VariableSet {
+  id: string;
+  name: string;
+  variables?: Record<string, string>;
+  secrets?: string[];
+}
+
+export const variableSets = () => invoke<VariableSet[]>("variable_sets");
+
+/**
+ * `typed` holds the secrets typed now, by name, and no command gives one back. `was` is the set as
+ * its edit found it, or null for a new one. This and a delete answer with what they could not take
+ * out of the Keychain, or null.
+ */
+export const variableSetSave = (set: VariableSet, typed: Record<string, string>, was: VariableSet | null) =>
+  invoke<string | null>("variable_set_save", { set, typed, was });
+
+export const variableSetDelete = (id: string) => invoke<string | null>("variable_set_delete", { id });
 
 /** One workflow the project committed, as the surface that offers it needs it. */
 export interface WorkflowView {
@@ -6382,6 +6573,17 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  * keeps this from being a way to read any file on the machine.
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
+
+/** Ask the person for a picture to go behind the terminal (#995): its bytes, none if they chose none. */
+export const terminalImageChoose = () => invoke<ArrayBuffer>("terminal_image_choose");
+
+/** Store the picture last chosen, which this page has drawn, or let it go. */
+export const terminalImageKeep = (keep: boolean) => invoke<void>("terminal_image_keep", { keep });
+
+export const terminalImageRemove = () => invoke<void>("terminal_image_remove");
+
+/** The copy's bytes. It takes no path: what the page can read is that one file. */
+export const terminalImageRead = () => invoke<ArrayBuffer>("terminal_image_read");
 
 // ------------------------------------------------------------ connections
 

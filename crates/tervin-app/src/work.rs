@@ -1782,7 +1782,11 @@ fn as_user(ground: rules_engine::Ground) -> rules_engine::ActionContext {
 }
 
 /// [`permit`] for a line that runs somewhere other than the open project.
-fn permit_at(state: &Arc<AppState>, command: &str, ground: rules_engine::Ground) -> Result<Gate> {
+pub(crate) fn permit_at(
+    state: &Arc<AppState>,
+    command: &str,
+    ground: rules_engine::Ground,
+) -> Result<Gate> {
     let context = as_user(ground);
     let refused =
         |reason: &str| CommandError::new("rules", format!("Tervin Rules stopped it: {reason}"));
@@ -9190,10 +9194,14 @@ pub fn observe_planner(
     thread: &ThreadId,
     event: &tervin_core::TervinEvent,
 ) -> Result<Option<tervin_work::GateRequest>> {
-    if !matches!(
-        event.payload,
-        tervin_core::EventPayload::PlanProposed { .. }
-    ) {
+    let tervin_core::EventPayload::PlanProposed { steps, .. } = &event.payload else {
+        return Ok(None);
+    };
+    // A list with something done is the agent keeping its place, not asking for a yes.
+    if steps
+        .iter()
+        .any(|step| step.status == Some(tervin_core::events::StepStatus::Completed))
+    {
         return Ok(None);
     }
     board

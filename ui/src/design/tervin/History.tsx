@@ -12,6 +12,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMasked } from "@/lib/cover";
 import { cn } from "@/lib/utils";
 import type * as api from "@/lib/api";
 import type { useHistory } from "@/surfaces/history/useHistory";
@@ -194,6 +195,7 @@ export function AboutCard({ history, nothing }: {
   /** The summary's sentence at zero, drawn by the surface, where the empty-state census reads it. */
   nothing: ReactNode;
 }) {
+  const masked = useMasked();
   const Chevron = history.aboutOpen ? ChevronDown : ChevronRight;
   return (
     <section className="flex-none rounded-xl border bg-card">
@@ -232,7 +234,7 @@ export function AboutCard({ history, nothing }: {
                       <span className="w-24 flex-none text-xs">
                         {glyph ? <StateGlyph state={glyph} /> : block.status}
                       </span>
-                      <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs" title={block.command}>{block.command}</span>
+                      <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs" title={masked(block.command)}>{masked(block.command)}</span>
                       <span className="flex-none text-xs tabular-nums">{block.duration}</span>
                     </div>
                   );

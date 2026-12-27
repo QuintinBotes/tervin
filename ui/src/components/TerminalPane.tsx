@@ -74,14 +74,14 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { createPortal } from "react-dom";
 import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
-import { writeClipboard } from "../lib/clipboard";
+import { copyText, holdsCopy, useMasked } from "../lib/cover";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
-import { shellSuggestion } from "../lib/shellsuggest";
+import { QUOTED, shellSuggestion, typeable } from "../lib/shellsuggest";
 import { inlineSuggestion, isAcceptKey, nextWord } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -161,6 +161,7 @@ import {
 import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { rejoin } from "../lib/rejoin";
+import { drawPicture, terminalGround, useTerminalPicture } from "../lib/terminalimage";
 import { cardLook, terminalLook } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
@@ -207,7 +208,10 @@ import {
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { PaneDrawing } from "../terminal/drawing";
+import { HeldTab } from "../terminal/heldtab";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
+import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
+import { GridCover } from "../terminal/gridcover";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
 import { keepMouse, mouseKept } from "../terminal/mousereport";
@@ -239,6 +243,8 @@ interface Props {
   /** Whether the pane is on screen, which an unfocused half of a split is. */
   shown?: boolean;
   onFocus: () => void;
+  /** Told whether this pane has a question on screen, for the quick terminal's window (#990). */
+  onAsking?: (asking: boolean) => void;
 }
 
 /**
@@ -607,6 +613,11 @@ interface Handles {
   suggestion: { line: string; rest: string } | null;
   /** The typed command's colours and the underline of a missing program (#971). */
   colours: PromptColours;
+  /** A Tab waiting for the shell's answer, and the completions under the typed line (#993). */
+  tab: HeldTab;
+  typedMenu: TypedMenu;
+  /** What is drawn over a key or a password, where that is asked for (#981). */
+  cover: GridCover;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1702,6 +1713,7 @@ function submitStep(
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return undefined;
+  handles.tab.release();
   return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
 
@@ -2078,18 +2090,28 @@ function paneMouseKept(paneId: string): boolean {
 }
 
 /** What is selected in a pane's finished commands, which are the page's text and not xterm's. */
-function selectedInCards(paneId: string): string | null {
+function selectedInCards(paneId: string): { text: string; covered: boolean } | null {
   const column = columnsByPane.get(paneId);
   return column ? selectedText(column, window.getSelection()) : null;
 }
 
 /** A pane's selection with the lines a program broke at the edge put back together. */
-function joinedSelection(paneId: string): { text: string; joined: number } | null {
-  const term = handlesByPane.get(paneId)?.term;
-  if (!term) return null;
-  if (term.hasSelection()) return rejoinSelection(term);
+function joinedSelection(paneId: string): { text: string; joined: number; covered: boolean } | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return null;
+  const { term } = handles;
+  if (term.hasSelection()) {
+    const grid = rejoinSelection(term);
+    return grid && { ...grid, covered: handles.cover.isSelected() };
+  }
   const cards = selectedInCards(paneId);
-  return cards === null ? null : rejoin(cards.split("\n"), term.cols, cellWidth(term));
+  return cards && { ...rejoin(cards.text.split("\n"), term.cols, cellWidth(term)), covered: cards.covered };
+}
+
+/** Show the next covered value on a pane's screen, from the bottom up (#981). */
+export function showCovered(paneId: string | null): void {
+  const cover = paneId === null ? null : handlesByPane.get(paneId)?.cover;
+  if (!cover?.showNext()) useWorkspace.getState().pushNotice(t("cover.none"));
 }
 
 /** Copy it. Beside ⌘C rather than in it: a join is a judgement, and ⌘C copies what is there. */
@@ -2097,10 +2119,10 @@ export function copyJoined(paneId: string | null): void {
   const { pushNotice } = useWorkspace.getState();
   const found = paneId === null ? null : joinedSelection(paneId);
   if (!found?.joined) return pushNotice(t("pane.copy.joined.none"));
-  noteClipboardText(found.text);
-  void writeClipboard(found.text).then((wrote) =>
-    pushNotice(wrote ? t("pane.copy.joined.done", { n: found.joined }) : t("pane.copy.refused")),
-  );
+  void copyText(found.text, found.covered).then((wrote) => {
+    if (wrote === undefined) return;
+    pushNotice(wrote ? t("pane.copy.joined.done", { n: found.joined }) : t("pane.copy.refused"));
+  });
 }
 
 /**
@@ -2855,7 +2877,7 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
   }
   const rows = Array.from({ length: term.rows }, (_, i) => buffer.viewportY + i).map((row) => ({
     row,
-    text: buffer.getLine(row)?.translateToString(true) ?? "",
+    text: handles.cover.blankedRow(row),
   }));
   const targets = hintTargets([...cardLinesOnScreen(paneId), ...rows]);
   if (targets.length === 0) {
@@ -2889,6 +2911,8 @@ function cardLinesOnScreen(paneId: string): { row: number; text: string; links: 
   return [...column.querySelectorAll<HTMLElement>("[data-line]")].flatMap((line) => {
     const box = line.getBoundingClientRect();
     if (box.bottom <= view.top || box.top >= view.bottom) return [];
+    // The links of a line with a cover are not what its text on the page would give.
+    if (line.querySelector("[data-cover]")) return [];
     const links = [...line.querySelectorAll<HTMLElement>('[role="link"]')];
     return links.length > 0 ? [{ row: -1, text: line.textContent ?? "", links }] : [];
   });
@@ -2949,9 +2973,8 @@ export function hintKey(paneId: string, event: KeyboardEvent): boolean {
   if (event.shiftKey) {
     void activateLink(match, paneId);
   } else {
-    noteClipboardText(match.text);
-    void writeClipboard(match.text).then((wrote) => {
-      if (!wrote) useWorkspace.getState().pushNotice(t("pane.copy.refused"));
+    void copyText(match.text).then((wrote) => {
+      if (wrote === false) useWorkspace.getState().pushNotice(t("pane.copy.refused"));
     });
   }
   return true;
@@ -3144,20 +3167,22 @@ export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
         step.source === "selection"
           ? handles.term.getSelection()
           : view.line(step.state.row);
+      // One row can hold half of a wrapped value, which its text alone would not show.
+      const covered =
+        step.source === "selection"
+          ? handles.cover.isSelected()
+          : handles.cover.blankedRow(step.state.row) !== text;
       showScrollback(handles, step.state);
       // The same two calls the context menu and copy-on-select make, in the same order.
       // A yank is a copy out of a pane, so it belongs in the list on the same terms as
       // one made with the mouse — the picker's empty state offers "what you copy or paste
       // inside Tervin", and a route that skipped this would be a copy that never appears.
       // A rejected clipboard permission is not worth a dialog over a yank, and that
-      // argument is unchanged. `writeClipboard` is used for the other half of it: the
+      // argument is unchanged. `copyText` is used for the other half of it: the
       // async API is refused often enough in this WebView that "best effort" was
       // frequently no effort, and the synchronous route usually succeeds where it fails.
       // Staying quiet about a refusal is a decision; not trying the second way was not.
-      if (text) {
-        noteClipboardText(text);
-        void writeClipboard(text);
-      }
+      if (text) void copyText(text, covered);
       return true;
     }
   }
@@ -3565,14 +3590,96 @@ function atItsPrompt(handles: Handles | undefined): handles is Handles {
  * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
  */
 function suggestibleLine(paneId: string, handles: Handles, term: Terminal): string | null {
-  if (!useWorkspace.getState().appearance.inlineSuggestions || !atItsPrompt(handles)) return null;
+  if (!useWorkspace.getState().appearance.inlineSuggestions) return null;
+  return afterCursor(term) === "" ? focusedLine(paneId, handles, term) : null;
+}
+
+/** The line at the focused pane's prompt, with no command running and scrolled to the bottom. */
+function focusedLine(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!atItsPrompt(handles)) return null;
   if (!term.textarea || document.activeElement !== term.textarea) return null;
-  const line = currentLine(paneId);
-  if (!line) return null;
   const buffer = term.buffer.active;
-  if (buffer.viewportY !== buffer.baseY) return null;
-  const row = buffer.getLine(buffer.baseY + buffer.cursorY);
-  return row && row.translateToString(true, buffer.cursorX) === "" ? line : null;
+  return buffer.viewportY === buffer.baseY ? currentLine(paneId) || null : null;
+}
+
+/** What is on the cursor's row from the cursor on. */
+function afterCursor(term: Terminal): string {
+  const buffer = term.buffer.active;
+  return buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true, buffer.cursorX) ?? "";
+}
+
+/**
+ * Whether nothing but a right prompt is after the cursor. Text at the right edge with a gap
+ * before it is taken for one: zsh leaves the last column empty after it, unless told not to.
+ */
+function atLineEnd(term: Terminal): boolean {
+  const after = afterCursor(term);
+  return (
+    after === "" ||
+    (after.startsWith("  ") && term.buffer.active.cursorX + after.length >= term.cols - 1)
+  );
+}
+
+/**
+ * The line at the prompt where the shell may be asked about it without ⌘E (#993), or null
+ * wherever that is not certain, and then every key is the shell's.
+ *
+ * Not where the shell drew something below its prompt: that is a listing or a picker of its own,
+ * which Tab and the arrows then belong to. Not in a pane opened on another program than the login
+ * shell, which is the one that would answer. Not under a broadcast, where a key is for every pane.
+ */
+function promptLine(paneId: string, when: Appearance["completions"]): PromptLine | null {
+  const state = useWorkspace.getState();
+  if (state.appearance.completions !== when) return null;
+  const handles = handlesByPane.get(paneId);
+  const pane = state.panes[paneId];
+  if (!pane || !handles?.prompt || !writableBackendId(handles) || handles.takingBack) return null;
+  if (pane.remote || pane.tmuxCc || pane.secureInput) return null;
+  if (state.environment?.completion || state.broadcast?.paneIds.includes(paneId)) return null;
+  const name = (program?: string | null) => program?.split("/").pop();
+  if (pane.program && name(pane.program) !== name(state.environment?.shell)) return null;
+  if (overlayOpen(state) || paneHoldsApproval(state, paneId)) return null;
+  const { term } = handles;
+  const line = focusedLine(paneId, handles, term);
+  if (!line?.trim() || QUOTED.test(line) || !atLineEnd(term)) return null;
+  const buffer = term.buffer.active;
+  for (let y = buffer.cursorY + 1; y < term.rows; y++) {
+    if (buffer.getLine(buffer.baseY + y)?.translateToString(true)) return null;
+  }
+  return { line, cwd: pane.cwd ?? null, prompt: handles.prompt };
+}
+
+/**
+ * Ask what completes the line a Tab was pressed at, or null where it is the shell's to answer.
+ *
+ * As a question nobody pressed ⌘E for: no network and no `--help`, whatever Settings says. The
+ * shell the Tab goes on to is the one that may do more. The menu opens on two answers or more,
+ * and only when each of them can be typed as it stands, so that none is left out of it.
+ */
+function askForTab(paneId: string): Promise<() => boolean> | null {
+  const asked = promptLine(paneId, "tab");
+  if (!asked) return null;
+  return api.shellComplete(asked.line, asked.cwd, true).then((answer) => () => {
+    const now = promptLine(paneId, "tab");
+    if (now?.line !== asked.line || now.prompt !== asked.prompt) return false;
+    const { rows } = typeable(asked.line, answer.candidates);
+    if (rows.length < 2 || rows.length !== answer.candidates.length) return false;
+    useWorkspace
+      .getState()
+      .setCompletionMenu({ paneId, line: asked.line, cwd: asked.cwd, answer });
+    return true;
+  });
+}
+
+/** The line for a menu ⌘E opens. It stands in for a Tab still waiting for its own. */
+export function lineToComplete(paneId: string): string | null {
+  handlesByPane.get(paneId)?.tab.drop();
+  return currentLine(paneId);
+}
+
+/** Give the pane's shell a Tab, for the second press with Tab's menu open. */
+export function giveTab(paneId: string): void {
+  handlesByPane.get(paneId)?.tab.give();
 }
 
 /**
@@ -3639,10 +3746,7 @@ function atEmptyPrompt(paneId: string): boolean {
   const { term } = handles;
   const buffer = term.buffer.active;
   const row = buffer.baseY + buffer.cursorY;
-  if (buffer.getLine(row + 1)?.isWrapped) return false;
-  const after = buffer.getLine(row)?.translateToString(true, buffer.cursorX) ?? "";
-  // zsh leaves the last column empty after a right prompt, unless told not to.
-  return after === "" || (after.startsWith("  ") && buffer.cursorX + after.length >= term.cols - 1);
+  return !buffer.getLine(row + 1)?.isWrapped && atLineEnd(term);
 }
 
 /**
@@ -3774,6 +3878,8 @@ interface ContextMenuState {
   x: number;
   y: number;
   selection: string;
+  /** The selection touches a covered value (#981), which its text alone may not show. */
+  covered: boolean;
   /** The selection holds a line a program broke at the edge, so it can be copied whole. */
   joinable: boolean;
   link: LinkMatch | null;
@@ -3829,12 +3935,14 @@ interface LinkActions {
   notice: (message: string) => void;
 }
 
-export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
+export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
   // host: marking the host would put the line inside the padding, across the output.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const appearance = useWorkspace((s) => s.appearance);
+  const picture = useTerminalPicture(appearance.terminalImage);
+  const pictureRef = useRef<HTMLDivElement | null>(null);
   // What this pane is drawn with, which is not always what the picker says twice over:
   // with "follow the system" on, the theme is whichever half the system is on, and a
   // pane opened from a terminal profile can override the theme and the font on top of
@@ -3999,6 +4107,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
+  const approving = useWorkspace((s) => paneHoldsApproval(s, paneId));
+  const asking = pasteConfirm !== null || openConfirm !== null || approving;
+  useEffect(() => onAsking?.(asking), [asking, onAsking]);
 
   // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop
@@ -4033,6 +4144,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
    * you are reading.
    */
   const [sticky, setSticky] = useState<string | null>(null);
+  const mask = useMasked();
   /**
    * Lines between the bottom of the screen and the live end of the output, or 0.
    *
@@ -4119,8 +4231,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (!selection) return;
       handles.selectionFrom = source;
       if (!appearanceRef.current.copyOnSelect) return;
-      noteClipboardText(selection);
-      void writeClipboard(selection);
+      void copyText(selection, handles.cover.isSelected());
     },
     [paneId],
   );
@@ -4190,7 +4301,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // restored pane arrives before the appearance effect below has run, and that
         // pane is the one most likely to be opened already scrolled up.
         scrollOnUserInput: a.scrollOnInput,
-        theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
+        ...terminalGround(toXtermTheme(findPalette(paneColoursRef.current.paletteId)), a),
         convertEol: false,
         // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
         macOptionIsMeta: a.optionAsMeta === "both",
@@ -4228,8 +4339,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       const optionHeld: OptionHeld = { left: false, right: false };
       // Its parser hooks go when the terminal is disposed, so nothing holds the disposable.
       const kitty = attachKittyKeyboard(term).flags;
+      // Not where the program asked for a Tab in another form than `\t`: it goes as it came.
+      const tab = new HeldTab(
+        (event) =>
+          encodeKey(event, kitty.current, false) === null ? askForTab(paneId) : null,
+        () => !handles.disposed && term.input("\t"),
+      );
+      const typedMenu = new TypedMenu(
+        term,
+        () => promptLine(paneId, "typing"),
+        (text) => typeAtPrompt(paneId, text),
+      );
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
+        // First, because a Tab still waiting goes to the shell before whatever this key sends.
+        if (tab.takes(event) || typedMenu.takes(event)) return false;
         // An inline suggestion is typed only on its accept key, and only while it is drawn;
         // otherwise the key goes on to the shell exactly as before (#567).
         const suggested = isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
@@ -4335,6 +4459,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         markedCommandOpen: false,
         suggestion: null,
         colours: new PromptColours(term, () => promptContext(paneId)),
+        tab,
+        typedMenu,
+        cover: new GridCover(term),
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -4371,7 +4498,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           callback(undefined);
           return;
         }
-        const text = line.translateToString(true);
+        const text = handles.cover.blankedRow(lineNumber - 1);
         const matches = findLinks(text);
         if (matches.length === 0) {
           callback(undefined);
@@ -4448,6 +4575,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       deliverPaste(paneId, text);
     };
     host.addEventListener("paste", onPaste, true);
+
+    // ⌘C over a covered value (#981). Ahead of xterm's own handler, for the paste's reason, and
+    // it lets every other copy go on to it, where it is written inside the key press.
+    const onCopy = (event: ClipboardEvent) => {
+      if (!term.hasSelection()) return;
+      const text = term.getSelection();
+      const covered = handles.cover.isSelected();
+      if (!holdsCopy(text, covered)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void copyText(text, covered).then((wrote) => {
+        if (wrote === false) pushNotice(t("pane.copy.refused"));
+      });
+    };
+    host.addEventListener("copy", onCopy, true);
 
     // Mouse reports and xterm's alt-click cursor move are input this pane made about
     // *this* pane's grid. `Handles.pointerGesture` says why they must not fan out, and
@@ -4532,6 +4674,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       const plain =
         event.button === 0 &&
         event.detail <= 1 &&
+        // A press on a cover shows what is under it.
+        !(event.target as Element).closest(".secret-cover") &&
         !event.altKey &&
         !event.metaKey &&
         !event.ctrlKey &&
@@ -4991,6 +5135,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           program: launched,
           args: startArgs,
           env: startEnv,
+          ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
         },
         (bytes, signedMarks) => {
@@ -5013,7 +5158,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
-        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0);
+        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0 && !pane?.variableSet);
         // Anything but `ssh` is running on this machine, whatever the pane was saved as.
         if (!launched || !hostCommand({ program: launched })) {
           useWorkspace.getState().markPaneLocal(paneId);
@@ -5656,6 +5801,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     });
     const refreshSuggestion = () => {
       handles.suggestion = suggestionFor(paneId, handles, term);
+      // Nor does it draw a covered value, or type one nobody was shown (#981).
+      const { suggestion } = handles;
+      if (suggestion && holdsCopy(suggestion.line + suggestion.rest)) handles.suggestion = null;
       const rest = handles.suggestion?.rest;
       const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!rest || !screen) {
@@ -5682,7 +5830,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (handles.disposed) return;
       refreshPaths(term);
       refreshSuggestion();
+      handles.typedMenu.refresh();
       handles.colours.refresh();
+      handles.cover.refresh();
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -5703,6 +5853,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       // Read and cleared together: one `triggerDataEvent` is one answer, and a flag left
       // standing would make the next reply look like something somebody typed.
       const byUser = handles.userInput;
+      // Text that no key brought, a paste for one, is after a Tab that is still waiting.
+      handles.tab.release();
       const typed = byUser && !handles.pointerGesture;
       handles.userInput = false;
       // xterm answers a question wherever it reads one, and a replay is full of questions
@@ -6534,6 +6686,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       for (const kind of ["mousedown", "mouseup", "mousemove", "wheel"] as const) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
       }
+      host.removeEventListener("copy", onCopy, true);
       host.removeEventListener("mousedown", onExpandClick, true);
       endRectangle();
       host.removeEventListener("mousedown", onPromptPress, true);
@@ -6541,6 +6694,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       ghost.remove();
       // Nothing is drawn while the pane is moving, so nothing answers a key.
       handles.suggestion = null;
+      handles.typedMenu.hide();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
@@ -6578,6 +6732,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
 
       handles.disposed = true;
       handles.colours.dispose();
+      handles.cover.dispose();
       unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
@@ -6614,10 +6769,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   // Apply appearance in place, so a theme or font change is instant and does not
   // disturb the running session.
   useEffect(() => {
+    if (pictureRef.current) drawPicture(pictureRef.current, toXtermTheme(findPalette(paletteId)), appearance);
     const handles = handlesByPane.get(paneId);
     const host = hostRef.current;
     if (!handles || !host) return;
-    applyAppearance(handles.term, appearance, { paletteId, fontFamily, fontSize });
+    applyAppearance(handles.term, handles.cover, appearance, { paletteId, fontFamily, fontSize });
     // A font change alters cell size, so the grid has to be remeasured.
     safeFit(handles, host);
     // And again once a bundled face that was still loading has arrived. A failure leaves
@@ -6630,7 +6786,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // `paletteId` through, so an edit to a custom palette has to re-run this even though
     // every other value is unchanged. Nor is `dark`, which re-runs this because switching
     // it moves the `dark` class, and `toXtermTheme` reads the terminal tokens that selects.
-  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
+    // `picture` is read where it is drawn, and re-runs this when it is loaded or goes.
+  }, [paneId, appearance, picture, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
@@ -6729,13 +6886,18 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // row. A card with nothing drawn under its header resolves to no terminal at all, and
     // the menu says which of the two reasons it is rather than acting on the live one.
     const under = terminalUnder(paneId, event.target);
-    const selection = (under?.term?.getSelection() || selectedInCards(paneId)) ?? "";
-    // Offer to act on whatever is under the pointer, not just the selection.
-    const link = selection ? (findLinks(selection)[0] ?? null) : null;
+    const inGrid = under?.term?.getSelection() ?? "";
+    const inCards = inGrid ? null : selectedInCards(paneId);
+    const selection = inGrid || (inCards?.text ?? "");
+    const covered = inCards?.covered ?? handlesByPane.get(paneId)?.cover.isSelected() ?? false;
+    // Offer to act on whatever is under the pointer, not just the selection. Its row is the
+    // link's own text, so not for one with a covered value in it.
+    const link = selection && !holdsCopy(selection, covered) ? (findLinks(selection)[0] ?? null) : null;
     setMenu({
       x: event.clientX,
       y: event.clientY,
       selection,
+      covered,
       joinable: (joinedSelection(paneId)?.joined ?? 0) > 0,
       link,
       blockId: under?.blockId ?? null,
@@ -6882,6 +7044,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             altScreen && !appearance.fullScreenPadding ? 0 : "14px 16px 16px calc(16px + 3px)",
         }}
       >
+        {/* The picture a person chose (#995), first so everything else is drawn over it. */}
+        <div
+          ref={pictureRef}
+          hidden
+          aria-hidden="true"
+          data-testid="terminal-picture"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            pointerEvents: "none",
+          }}
+        />
+
         {/*
           What this pane is doing to your keystrokes, top edge first and in that order of
           consequence: a password prompt outranks a broadcast, which outranks a reminder of
@@ -6940,7 +7117,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             // structural selector that quietly matched nothing would have made two
             // `blocknav` assertions pass on `null`.
             data-testid="sticky-command"
-            title={sticky}
+            title={mask(sticky)}
           >
             {/* One flex item, not two, and the ellipsis is on it. `.well-mark` is a flex
                 container, so a bare text node would be an anonymous item that
@@ -6948,7 +7125,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
                 was a block box. */}
             <span className="min-w-0 truncate">
               {"$ "}
-              {sticky}
+              {mask(sticky)}
             </span>
           </div>
         )}
@@ -7126,7 +7303,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       {altScreen &&
         !supervisorLost &&
         !(remote && (exited || connecting)) &&
-        !scrollbackView && <AltScreenStrip command={runningCommand} />}
+        !scrollbackView && <AltScreenStrip command={runningCommand && mask(runningCommand)} />}
 
       {/*
         An approval for the Thread running here, at the pane's foot and in normal flow:
@@ -8236,14 +8413,13 @@ function ContextMenu({
       note: !state.selection ? (state.absent ?? "nothing selected") : undefined,
       chord: formatChord("mod+c"),
       run: () => {
-        noteClipboardText(state.selection);
         // Answered rather than fired and forgotten. This was
         // `void navigator.clipboard.writeText(...)` with no rejection handler, and it is
         // the reported bug: WebKit refuses that call when the gesture has been lost, the
         // rejection went nowhere, and the menu closed looking exactly as it does on
-        // success. `writeClipboard` tries the synchronous route as well, and says.
-        void writeClipboard(state.selection).then((wrote) => {
-          if (!wrote) s.pushNotice(t("pane.copy.refused"));
+        // success. `copyText` tries the synchronous route as well, and says.
+        void copyText(state.selection, state.covered).then((wrote) => {
+          if (wrote === false) s.pushNotice(t("pane.copy.refused"));
         });
       },
     },
@@ -8671,11 +8847,10 @@ export async function activateLink(match: LinkMatch, paneId: string): Promise<vo
       // No unambiguous destination exists — the remote and issue tracker are
       // project-specific — so the reference is copied rather than guessed at. Recorded
       // like every other copy out of a pane, and before the write for the same reason.
-      noteClipboardText(match.text);
       // This one says so, unlike the two above: a reference is copied because somebody
       // pressed a menu row for it, the row closes on the press, and a press that silently
       // did nothing is the reported bug in its other form.
-      if (!(await writeClipboard(match.text))) {
+      if ((await copyText(match.text)) === false) {
         useWorkspace.getState().pushNotice(t("pane.copy.refused"));
       }
       return;
@@ -8710,6 +8885,7 @@ async function openThroughHost(
 
 function applyAppearance(
   term: Terminal,
+  cover: GridCover,
   a: Appearance,
   pane: { paletteId: string; fontFamily: string; fontSize: number },
 ): void {
@@ -8718,7 +8894,7 @@ function applyAppearance(
   // React can see that, so it resolves and this applies. The background is the theme's
   // `--terminal`, which `toXtermTheme` reads off the root when it is called.
   const ground = term.options.theme?.background;
-  term.options.theme = toXtermTheme(findPalette(pane.paletteId));
+  Object.assign(term.options, terminalGround(toXtermTheme(findPalette(pane.paletteId)), a));
   if (term.options.theme?.background !== ground) retintCards(term);
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
@@ -8730,6 +8906,8 @@ function applyAppearance(
   term.options.scrollOnUserInput = a.scrollOnInput;
   term.options.wordSeparator = a.wordSeparators;
   term.options.screenReaderMode = a.screenReaderMode;
+  // In the same turn: xterm has just given a screen reader the rows as they are.
+  cover.coverReader();
   setGridLigatures(term, a.gridLigatures);
   setGraphemes(term, a.graphemes);
 }

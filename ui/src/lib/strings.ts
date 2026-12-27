@@ -1958,6 +1958,35 @@ export const STRINGS = {
   "thread.attachment.selection": "selection · {n} chars",
   "thread.attachment.block": "Block · {command}",
 
+  // #987: the agent's own commands, what `@` offers beside files, its task list, the export.
+  "thread.slash.lead": "Commands {agent} reported. Choosing one fills the box; nothing is sent.",
+  "thread.slash.label": "The agent's own commands",
+  "thread.slash.more": "{n} more. Keep typing to narrow them.",
+  "thread.slash.unfit": "{n} not listed: the name hides a character or a space.",
+  "thread.at.lead": "Attach. You see the text and its size before you send it.",
+  "thread.at.label": "Commands, conversations, commits and workflows",
+  "thread.at.commands": "commands",
+  "thread.at.conversations": "conversations",
+  "thread.at.commits": "commits",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Commands this window did not see start are in History.",
+  "thread.at.reading": "Reading",
+  "thread.at.unread": "Could not read {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Show the exact text that will be sent",
+  "thread.tasks.line": "The agent's task list, reported {at}: {count}.",
+  "thread.tasks.ended": "The agent is not working now, so it is not updating this list.",
+  "thread.tasks.prompted": "Not updated since your last prompt.",
+  "thread.tasks.unstated": "no state",
+  "thread.export.copy": "Copy as Markdown",
+  "thread.export.save": "Save as Markdown",
+  "thread.export.why":
+    "What Tervin recorded of this conversation. Leaves out reasoning, what commands and tools returned, and attached text; the first lines say so.",
+  "thread.export.copied": "Copied {n} bytes. The first lines say what is left out.",
+  "thread.export.saved": "Wrote {n} bytes to {path}. The first lines say what is left out.",
+  "thread.export.refused": "The clipboard refused the text, so nothing was copied.",
+  "thread.export.failed": "The conversation could not be exported: {reason}",
+
   "thread.observed.chip": "in a pane",
   "thread.observed.chip.why": "Tervin did not start this session",
   "thread.observed.line":
@@ -2026,6 +2055,42 @@ export const STRINGS = {
   "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
     "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⇧⌘N) opens a window with a fresh shell.",
+  "palette.savedPrompts": "Saved prompts",
+  "palette.variables": "New terminal with {name}",
+  // An argument's choices, saved prompts and sets of variables (#984).
+  "argument.choices": "Choices for {name}",
+  "argument.offer": "List the choices",
+  "argument.again": "List them again",
+  "argument.folder": "Runs in",
+  "argument.allowed": "Tervin Rules allows this command. It runs when you press Run it.",
+  "argument.refused": "Tervin Rules does not allow this command here, so it is not run. {reason} You can type a value yourself.",
+  "argument.run": "Run it",
+  "argument.running": "Running…",
+  "argument.cancel": "Cancel",
+  "argument.listed": "{n, plural, one {# choice listed.} other {# choices listed.}}",
+  "argument.leftOut":
+    "{n, plural, one {# more was left out: it is too long or has a character in it that you would not see.} other {# more were left out: each is too long or has a character in it that you would not see.}}",
+  "argument.truncated": "There were more. Only the first ones are listed.",
+  "argument.flag": "This value starts with -, so a command can read it as an option.",
+  "argument.shell": "This value has a space or a character your shell acts on, and it is not quoted. Read the command on the next screen.",
+  "prompts.label": "Saved prompts",
+  "prompts.toFill": "{n} to fill",
+  "prompts.note": "A prompt goes into the composer in Agents. It is not sent.",
+  "prompts.fill.note": "It goes into the composer after what is there, and is not sent. A part left empty takes its default, or stays as it is written.",
+  "prompts.compose": "Put in the composer",
+  "prompts.edit": "Edit",
+  "prompts.edit.named": "Edit {name}",
+  "prompts.forget": "Forget",
+  "prompts.forget.named": "Forget {name}",
+  "prompts.back": "Back",
+  "prompts.close": "Close",
+  "prompts.name": "Name",
+  "prompts.text": "Text. A part that changes is written {{name}}, or {{name:default}}",
+  "prompts.description": "Description",
+  "prompts.choices": "Choices, one per line",
+  "prompts.command": "Or a command that prints them. It runs only when you press for it",
+  "prompts.save": "Save",
+  "prompts.save.needs": "A prompt needs a name and a text.",
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
@@ -2249,6 +2314,28 @@ export const STRINGS = {
   "pane.copy.joined.done": "{n, plural, one {Copied, with # line break taken out.} other {Copied, with # line breaks taken out.}}",
   "pane.copy.joined.none":
     "Nothing was copied: no selected line was broken at the edge of the pane. Command-C copies the selection as it is.",
+  // Never called protection: it is about what is drawn (#981).
+  "cover.word": "[covered]",
+  "cover.spoken": "covered",
+  "cover.press": "Covered value. Press to show it for 10 seconds.",
+  "cover.none": "There is no covered value on this pane's screen.",
+  "cover.copy.title": "Copy a covered value?",
+  "cover.copy.body":
+    "What you are copying or saving holds a value that is covered on screen, or a line your own patterns have not read. It is written as the program printed it, where other programs can read it.",
+  "cover.copy.yes": "Copy it",
+  "cover.copy.no": "Do not copy",
+  "cover.pattern.invalid": "The pattern {pattern} is not a regular expression Tervin can read, so nothing is covered by it.",
+  "cover.pattern.stopped":
+    "The pattern {pattern} took longer than 2 seconds and was stopped. Nothing is covered by it until you change it or restart Tervin.",
+  "cover.pattern.unavailable":
+    "The pattern {pattern} could not be run, so nothing is covered by it until you change it or restart Tervin.",
+  "cover.settings.switch": "Cover keys, tokens and passwords",
+  "cover.settings.switch.hint":
+    "In the terminal, full-screen programs, command cards, History, search and copied text. A press shows one for 10 seconds, and copying one asks first.",
+  "cover.settings.hint":
+    "This changes what is drawn and nothing else. The program did print the value, it is still recorded in History, and agents and scripts read it as before. A value is found by its shape, so a pattern can miss one. Approvals, agent Threads, Review and the file editor are not covered.",
+  "cover.settings.patterns":
+    "Your own patterns · one regular expression per line, kept as plain text, so write the shape of a value and not the value",
   "pane.mouse.keep": "Keep the mouse from programs here",
   "pane.mouse.give": "Let programs here use the mouse",
   "pane.mouse.kept": "Programs in this pane no longer get the mouse: a drag selects text.",
@@ -2268,6 +2355,36 @@ export const STRINGS = {
   "explorer.menu.label": "Actions for {name}",
   "explorer.menu.open": "Open",
   "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.file": "New file",
+  "explorer.menu.folder": "New folder",
+  "explorer.menu.rename": "Rename",
+  "explorer.menu.trash": "Move to the Trash",
+  "explorer.new": "New",
+  "explorer.new.why": "Make a file or a folder in {name}.",
+  "explorer.change.name": "Name",
+  "explorer.change.cancel": "Cancel",
+  "explorer.change.keep": "Keep it",
+  "explorer.change.file.title": "New file in",
+  "explorer.change.file.go": "Make the file",
+  "explorer.change.folder.title": "New folder in",
+  "explorer.change.folder.go": "Make the folder",
+  "explorer.change.rename.title": "Rename",
+  "explorer.change.rename.go": "Rename",
+  "explorer.change.trash.title": "Move to the Trash:",
+  "explorer.change.trash.go": "Move to the Trash",
+  "explorer.change.trash.folder": "and everything in it.",
+  /* An edit is in no file and in no Trash, so its loss is the half nothing brings back. */
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {There is an unsaved edit here, and it goes too. It is in no file, so Tervin cannot bring it back.} other {There are # unsaved edits here, and they go too. They are in no file, so Tervin cannot bring them back.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {There is an unsaved edit here. It goes to the new name with the file and is still not saved.} other {There are # unsaved edits here. They go to the new name with their files and are still not saved.}}",
+  "explorer.change.busy": "Asked for, and waiting for the answer.",
+  "explorer.change.needsName": "Type a new name first.",
+  "explorer.change.reads": "The name holds a hidden character:",
+  "explorer.change.editLeft":
+    "Tervin still holds an unsaved edit under {path}, where there is no file now. Make a file of that name and open it to have the edit back.",
+  "explorer.change.editThere":
+    "Nothing was renamed. Tervin still holds an unsaved edit under that name, and this one would replace it.",
   "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
@@ -2279,7 +2396,7 @@ export const STRINGS = {
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
-    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert types the path at the prompt with no Return.",
+    "Right-click a row, or press Shift-F10, to open, copy, insert, reveal, make, rename or trash. Insert types the path at the prompt with no Return.",
 
   /* ------------------------------------------------------------------ the file viewer */
 
@@ -2336,6 +2453,7 @@ export const STRINGS = {
   "viewer.refused.copyPath.why": "Copies {path} so you can open it elsewhere",
 
   "viewer.find": "Find",
+  "viewer.vim.missing": "Vim keys are on in Settings and did not load, so this editor has none.",
   "viewer.find.why": "Find and replace in this file",
   "viewer.language.none": "Plain text",
   "viewer.language.none.why":
@@ -2643,6 +2761,15 @@ export const STRINGS = {
     "The font draws the nearest weight it has. The bundled JetBrains Mono has 400 and 500, and its bold is made from them.",
   "settings.minimumContrast.hint":
     "Terminal text closer to its background than this is drawn lighter or darker. 1 leaves every colour as the program set it; 4.5 is the usual figure for body text.",
+  "settings.label.terminalImage": "Picture behind the terminal",
+  "settings.terminalImage.hint":
+    "A PNG or JPEG from this Mac, up to 20 MB. Tervin keeps a copy in its own folder and draws it dimmed, behind the terminal and nowhere else.",
+  "settings.field.terminalImageStrength": "Picture strength",
+  "settings.terminalImage.limit":
+    "{limit}% is the most this picture allows with {palette} before text in the terminal's own colours is hard to read. A pane whose profile has another palette is held to a limit of its own.",
+  "settings.terminalImage.noRoom":
+    "Not drawn with {palette}: at any strength this picture makes one of its colours hard to read. Another palette or picture may have room.",
+  "settings.terminalImage.failed": "Not drawn, so the terminal has its plain colour. {why}",
   "settings.fullScreenPadding.hint":
     "Off gives a program such as vim or htop the whole pane. The pane is resized as the program opens and closes.",
   "settings.interfaceZoom.hint": "The whole window, the terminal included. Command-plus and Command-minus change the terminal font alone.",
@@ -3008,6 +3135,7 @@ export const STRINGS = {
   "settings.label.globalHotkey": "Global hotkey",
   "settings.label.quickTerminalHotkey": "Quick terminal",
   "settings.label.howMuchTervinExplains": "How much Tervin explains",
+  "settings.label.editorVim": "Vim keys in the file editor",
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
@@ -3086,6 +3214,31 @@ export const STRINGS = {
     "The chord in force for every action, and the ones the terminal keeps for itself.",
   "settings.section.shell":
     "The hook that turns what you type into Blocks, and which shells here carry it.",
+  "settings.label.variables": "Variable sets",
+  "settings.section.variables": "Named sets of variables to open a terminal tab with, with secrets in your Keychain.",
+  "settings.variables.hint":
+    "Open one from here or from the command palette. It starts what New terminal starts, your default terminal profile, with the set. A pane you split off from it does not get the set.",
+  "settings.variables.whoReads":
+    "Every program you run in that tab can read all of these, the secrets too, and other programs of yours can look them up while it runs. A command that prints one puts it in the pane's output, which Tervin records. The variables are kept in variables.toml as you type them. A secret is kept in your Keychain and is never shown again.",
+  "settings.variables.new": "New set",
+  "settings.variables.name": "Name",
+  "settings.variables.plain": "Variables, NAME=value on each line. Not for passwords: these are in a file",
+  "settings.variables.line": "Line {n} is not NAME=value.",
+  "settings.variables.twice": "Line {n} names a variable that is there already.",
+  "settings.variables.secret": "Secret's variable name",
+  "settings.variables.secretName": "{name} (secret)",
+  "settings.variables.value": "Value",
+  "settings.variables.replace": "New value, or empty to keep the one it has",
+  "settings.variables.addSecret": "Add a secret",
+  "settings.variables.takeOut": "Take out",
+  "settings.variables.save": "Save",
+  "settings.variables.cancel": "Cancel",
+  "settings.variables.open": "Open a tab",
+  "settings.variables.open.named": "Open a tab with {name}",
+  "settings.variables.edit": "Edit",
+  "settings.variables.edit.named": "Edit {name}",
+  "settings.variables.delete": "Delete",
+  "settings.variables.delete.named": "Delete {name} and its secrets",
   "settings.section.terminals":
     "A saved way to open a terminal: a shell, an SSH host, or tmux.",
   "settings.section.ledger":
@@ -3183,7 +3336,9 @@ export const STRINGS = {
   "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
   "settings.changes.name.commandColours": "Command colours",
+  "settings.changes.name.hideSecrets": "Keys and passwords on screen",
   "settings.changes.name.shellSuggestions": "Suggestions from the shell's completions",
+  "settings.changes.name.completions": "When completions are shown",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
   "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
   "settings.changes.name.blocksEnabled": "Blocks",
@@ -3372,6 +3527,14 @@ export const STRINGS = {
     "Off by default, and only while the server above is on. On, an agent running `tervin mcp` can propose a note about its project and read the notes you approved. It cannot approve one through Tervin: you do that in Diagnostics, and no agent is shown a note before you have. An agent launched in a Worktree runs as you and could mark one approved in Tervin's own files, so that promise holds against agents in a Container or gVisor, as long as no mount you saved for the project reaches Tervin's data folder. It sends no file contents, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.passages.hint":
     "Off by default, and only while both switches above are on. On, an agent running `tervin mcp` can search the text of a project you switched search on for in Diagnostics, and is handed the lines it finds: up to 20 passages of a file each time, as they were when last indexed. That is file contents, going to whichever agent runs the server, so it is its own switch. Off, the search answers with no text. Every search is recorded in the Ledger as an external tool, with its words and how many passages went.",
+  "settings.completions.key":
+    "Tervin asks a shell what completes the line when you press ⌘E, and at no other time. Every Tab is your shell's.",
+  "settings.completions.tab":
+    "Tab waits up to a second while Tervin asks a shell it starts in this folder, with no network. Two answers or more open the menu; otherwise your shell gets the Tab. Tab again in the menu gives it to your shell, whose own configuration can know more. Your completion scripts run at each such Tab, and once more when your shell gets it.",
+  "settings.completions.typing":
+    "When you stop typing inside a word, Tervin asks a shell it starts in this folder, with no network, and lists the answers under the line. Your completion scripts run without a key press, and can run programs there. ↓ goes into the list and Escape closes it; Return runs your line unless you marked a row.",
+  "settings.completions.where":
+    "Tab and typing are left alone in full-screen programs, at password questions, on another machine, and where text follows the cursor or your shell drew something below the line.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
   "settings.mcpSessions.hint":
     "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",
@@ -3451,7 +3614,7 @@ export const STRINGS = {
   "settings.hotkey.hint":
     "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
   "settings.quickHotkey.hint":
-    "A second chord that drops one shell down from the top of the screen, over any application, and puts it away again. The workspace window is not touched.",
+    "A second chord that opens one shell at an edge of the screen, over any application, and puts it away again. The workspace window is not touched.",
   "settings.renderer.hint":
     "WebGL is what holds a streaming build log at frame rate; the DOM renderer is slower and equally correct.",
   "settings.promptEditing.hint":
@@ -3471,6 +3634,8 @@ export const STRINGS = {
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
   "settings.visualBell.hint":
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
+  "settings.editorVim.hint":
+    "In the panel that opens from the file tree. Escape leaves a mode, and in normal mode it closes the panel and keeps your edit. :w is Save.",
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":
@@ -3928,6 +4093,14 @@ export const STRINGS = {
   "card.agent.someone": "The agent",
   "card.agent.excerpt": "As the agent reported it. It may be incomplete.",
   "card.group": "Commands {agent} ran in this pane, outside a command Tervin captured",
+  "typedCompletions.name": "Completions for the word being typed",
+  "typedCompletions.keys": "↓ to choose, esc to close",
+  "typedCompletions.keysMarked": "↵ types it with no Return, esc to close",
+  "typedCompletions.count": "{count} in all",
+  "typedCompletions.quoting": "{count} more need quoting",
+  "completionMenu.filter": "Filter completions",
+  "completionMenu.noMatch": "None of the {count} completions match what you typed here.",
+  "completionMenu.tab": "Tab again leaves it to your shell.",
   "card.correction": "Did you mean",
   "card.correction.title": "Types this at the prompt. No Return is sent with it; your shell's key bindings apply.",
   "card.correction.busy": "There is already text at this prompt, or a command is running, so nothing was typed. Clear the line and press it again.",
@@ -4824,6 +4997,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.screenReader.hint",
   "settings.promptEditing.hint",
   "settings.terminalProfiles.hint",
+  // Who can read a secret, and that a refused command was not run.
+  "settings.variables.whoReads",
+  "argument.refused",
   "settings.modelEndpoint.hint",
   "settings.acpAgent.hint",
   // What a control writes, sends or keeps, and the two rows that say nothing is sent

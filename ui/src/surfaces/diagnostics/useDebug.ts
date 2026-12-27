@@ -8,6 +8,7 @@ import { atLiveEnd, describeBehind } from "../../lib/viewport";
 import { describeError, inspectorVisible, useWorkspace, type BlockDiagnostics } from "../../lib/store";
 import { progressLabel, progressTitle } from "../../components/BlocksPanel";
 import { timeOf } from "../../lib/time";
+import { useMasked } from "../../lib/cover";
 import { t } from "../../lib/strings";
 import type { EmptyProps } from "../../design/tervin/Empty";
 import type { StateWord as PillState } from "../../design/tervin/shapes";
@@ -171,6 +172,7 @@ export function useDebug() {
     return () => { live = false; void off.then((stop) => stop()); };
   }, []);
 
+  const masked = useMasked();
   const reporting = blocks.filter((block) => block.error_count + block.warning_count > 0);
   const reportKey = reporting.map((block) => block.id).join(" ");
   useEffect(() => {
@@ -211,9 +213,9 @@ export function useDebug() {
     const route = d.path === null ? "nowhere" : row.onDisk ? "opens" : "dead";
     const noRoute = t("debug.diagnostic.noRoute", { where });
     return {
-      key: row.key, path: d.path, at, message: d.message, source: d.source,
+      key: row.key, path: d.path, at, message: masked(d.message), source: d.source,
       selected: selected === row.key, onDisk: row.onDisk,
-      title: t("debug.diagnostic.from", { message: d.message, command: row.block.command }),
+      title: t("debug.diagnostic.from", { message: masked(d.message), command: masked(row.block.command) }),
       pathTitle: row.onDisk
         ? t("debug.diagnostic.open", { path: d.path!, line: d.line ?? "numbers" }) : noRoute,
       noRoute, routeWord: ROUTE_WORD[route],
@@ -302,7 +304,7 @@ export function useDebug() {
     logColumns: ["Time", "Event", "Severity", "Message", "Payload"],
     stated: Object.values(s.panes).sort((a, b) => a.id.localeCompare(b.id)).flatMap((pane) =>
       pane.progress === undefined ? [] : [{
-        id: pane.id, name: pane.oscTitle ?? pane.title, event: "osc.progress",
+        id: pane.id, name: masked(pane.oscTitle ?? pane.title), event: "osc.progress",
         label: progressLabel(pane.progress), title: progressTitle(pane.progress),
         attribution: "the program's own number; Tervin draws no bar from it",
       }]),

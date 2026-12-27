@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod argument_choices;
 pub mod block_watch;
 pub mod checkpoints;
 pub mod circuit_breaker;
@@ -46,6 +47,7 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
+pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -86,12 +88,14 @@ pub mod quick;
 pub mod quit;
 pub mod recorder;
 pub mod remote;
+pub mod review_commit;
 pub mod review_git;
 pub mod review_voice;
 pub mod review_voice_run;
 pub mod reviewers;
 pub mod route_cli;
 pub mod routines;
+pub mod saved_prompts;
 pub mod scf;
 pub mod scf_runner;
 pub mod secret_address;
@@ -103,14 +107,17 @@ pub mod stack;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
+pub mod terminal_image;
 pub mod terminfo;
 pub mod text_search;
+pub mod thread_export;
 pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
 pub mod trigger_capture;
 pub mod unknot;
 pub mod usage_by_work;
+pub mod variable_sets;
 pub mod verification;
 pub mod warden;
 pub mod window;
@@ -1533,6 +1540,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::checkpoint_blocks,
             commands::git_rebase_plan,
             commands::git_rebase_run,
+            review_commit::git_commit_offer,
+            review_commit::git_commit,
+            review_commit::git_push_offer,
+            review_commit::git_push,
+            review_commit::git_compare,
+            review_commit::git_edit_line,
             commands::code_map_read,
             // universal search
             commands::search_all,
@@ -1628,6 +1641,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_recent,
             commands::plan_read,
             commands::plan_save,
+            thread_export::thread_export,
             commands::thread_rename,
             commands::thread_forget,
             commands::threads_forget_all,
@@ -1769,6 +1783,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
+            commands::fs_create,
+            commands::fs_rename,
+            commands::fs_trash,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
@@ -1792,6 +1809,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::hotkey_set,
             commands::quick_terminal_status,
             commands::quick_terminal_set_chord,
+            commands::quick_terminal_hold,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
@@ -1821,11 +1839,24 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
+            commands::terminal_image_choose,
+            commands::terminal_image_keep,
+            commands::terminal_image_remove,
+            commands::terminal_image_read,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,
             commands::saved_command_delete,
             commands::saved_command_render,
+            saved_prompts::saved_prompts,
+            saved_prompts::saved_prompt_save,
+            saved_prompts::saved_prompt_delete,
+            saved_prompts::saved_prompt_render,
+            argument_choices::argument_choices_offer,
+            argument_choices::argument_choices_run,
+            variable_sets::variable_sets,
+            variable_sets::variable_set_save,
+            variable_sets::variable_set_delete,
             commands::command_history,
             commands::propose_command_line,
             commands::recent_directories,

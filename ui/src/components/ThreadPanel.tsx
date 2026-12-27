@@ -48,6 +48,8 @@ import { t } from "../lib/strings";
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
+import { StagedText, usePromptMenus } from "./PromptMenus";
+import { ThreadRecord } from "./ThreadRecord";
 import { Shortcut } from "./Shortcut";
 import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
@@ -305,6 +307,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const [pathQuery, setPathQuery] = useState<{ at: number; query: string } | null>(null);
   const [pathSelected, setPathSelected] = useState(0);
   const [pathCount, setPathCount] = useState(0);
+  /** Reads the draft for the slash menu; the hook that owns it is below, with the Thread's facts. */
+  const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
   /**
    * Re-evaluate whether the caret sits inside an `@path` reference.
@@ -318,6 +322,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     (value: string, cursor: number) => {
       const found = route === "agent" ? api.atPathQuery(value, cursor) : null;
       setPathQuery(found);
+      syncSlash.current(value, cursor, route === "agent");
       setPathSelected(0);
     },
     [route],
@@ -332,6 +337,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const chooseRoute = useCallback((next: ComposerRoute) => {
     setRoute(next);
     setPathQuery(null);
+    syncSlash.current("", 0, false);
   }, []);
 
   /**
@@ -713,6 +719,22 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * work arrived in the Deck as a row of unrelated one-turn Threads.
    */
   const continuesThread = thread?.info?.accepts_input === true;
+
+  const menus = usePromptMenus({
+    prompt,
+    setPrompt,
+    inputRef,
+    commands: route === "agent" && continuesThread ? (thread?.info?.metadata?.slash_commands ?? null) : null,
+    agent: profiles.find((p) => p.id === thread?.info?.profile_id)?.name ?? thread?.info?.runtime_id ?? "",
+    current: continuesThread ? (thread?.id ?? null) : null,
+    at: pathQuery,
+    closeAt: () => setPathQuery(null),
+    before: 0,
+    files: pathCount,
+    selected: pathSelected,
+    setSelected: setPathSelected,
+  });
+  syncSlash.current = menus.sync;
 
   /**
    * Everything this prompt carries out of the machine.
@@ -1135,6 +1157,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         <RouteLine key={`route:${thread.id}`} threadId={thread.id} ended={!thread.info?.accepts_input} />
       )}
 
+      {thread && <ThreadRecord key={`record:${thread.id}`} thread={thread} />}
+
       {/* Timeline. */}
       <div
         className="min-h-0 min-w-0 flex-1 overflow-auto p-2"
@@ -1445,15 +1469,19 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
 
         <div className="relative">
           {/* The picker sits above the composer so it never covers what is typed. */}
+          {menus.slashMenu && (
+            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">{menus.slashMenu}</div>
+          )}
           {pathQuery && (
-            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40">
+            <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40 flex flex-col gap-2">
+              {menus.atSources}
               <PathComplete
                 query={pathQuery.query}
                 // Scoped to the focused pane's directory, so `@src/…` in a split means
                 // that pane's `src` rather than the project root's. Falls back to the
                 // whole index when no pane is focused.
                 relativeTo={focusedCwd}
-                selected={pathSelected}
+                selected={pathSelected - menus.sources}
                 onCount={setPathCount}
                 onAccept={acceptPath}
               />
@@ -1473,14 +1501,18 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 e.currentTarget.selectionStart ?? 0,
               )
             }
-            onBlur={() => setPathQuery(null)}
+            onBlur={() => {
+              setPathQuery(null);
+              menus.closeSlash();
+            }}
             onKeyDown={(e) => {
               // While the picker is open it owns the arrows, Tab, and Enter — but
               // only Enter, so Shift-Enter still inserts a newline.
-              if (pathQuery && pathCount > 0) {
+              const rows = pathQuery ? menus.sources + pathCount : menus.slashRows;
+              if (rows > 0) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  setPathSelected((i) => Math.min(i + 1, pathCount - 1));
+                  setPathSelected((i) => Math.min(i + 1, rows - 1));
                   return;
                 }
                 if (e.key === "ArrowUp") {
@@ -1491,12 +1523,16 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 if (e.key === "Escape") {
                   e.preventDefault();
                   setPathQuery(null);
+                  menus.closeSlash();
                   return;
                 }
-                if (e.key === "Enter" && !e.shiftKey) {
+                // A slash command typed whole is sent by the send chord, as any prompt is.
+                const sends = !pathQuery && (e.metaKey || e.ctrlKey);
+                if (e.key === "Enter" && !e.shiftKey && !sends) {
                   // Accepting a completion, not sending the prompt.
                   e.preventDefault();
-                  const list = document.querySelectorAll<HTMLElement>(
+                  // Only this box's own rows: another list can be open elsewhere in the window.
+                  const list = e.currentTarget.parentElement!.querySelectorAll<HTMLElement>(
                     '[role="option"]',
                   );
                   list[pathSelected]?.dispatchEvent(
@@ -1629,11 +1665,15 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         {s.stagedAttachments.length > 0 && (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1">
             {/* Shown before sending, because this is what will leave the machine. */}
-            {s.stagedAttachments.map((attachment, i) => (
-              <Badge key={i} variant="secondary">
-                {describeAttachment(attachment)}
-              </Badge>
-            ))}
+            {s.stagedAttachments.map((attachment, i) =>
+              attachment.kind === "text" ? (
+                <StagedText key={i} attachment={attachment} />
+              ) : (
+                <Badge key={i} variant="secondary">
+                  {describeAttachment(attachment)}
+                </Badge>
+              ),
+            )}
             <Button variant="outline" size="xs" onClick={s.clearAttachments}>
               {t("thread.attachments.clear")}
             </Button>

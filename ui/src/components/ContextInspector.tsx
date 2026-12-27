@@ -78,6 +78,7 @@ import {
   useWorkspace,
   type ThreadView,
 } from "../lib/store";
+import { CoveredText } from "../design/tervin/Covered";
 import { t } from "../lib/strings";
 import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
@@ -347,7 +348,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             a hundred neighbours and this has none, and a command clipped in the one place
             that exists to identify it would defeat the panel. */}
         <code className={COMMAND} data-testid="inspector-block-command">
-          {block.command || t("block.noCommand")}
+          {block.command ? <CoveredText text={block.command} /> : t("block.noCommand")}
         </code>
 
         {/* The outcome, in the order the row draws it so the two readings of one Block
@@ -441,7 +442,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             className="m-0 min-h-0 flex-auto overflow-auto rounded-md border border-terminal-border bg-terminal p-3 font-mono text-xs text-terminal-foreground whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
             data-testid="inspector-block-text"
           >
-            {shown}
+            <CoveredText text={shown} />
           </pre>
         )}
 

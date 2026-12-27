@@ -46,8 +46,10 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
+import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
+import { HideSecrets } from "./hidesecrets";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -366,6 +368,7 @@ export function AppearanceSection() {
       </div>
 
       <TerminalLook />
+      <TerminalImage />
 
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing
@@ -528,6 +531,8 @@ export function AppearanceSection() {
           testId="command-colours"
         />
       </Group>
+
+      <HideSecrets />
 
       <Group
         label={t("settings.label.ligaturesInTheInterface")}
@@ -796,6 +801,12 @@ export function AppearanceSection() {
               ? t("settings.composer.emacs.note")
               : t("settings.composer.native.note")}
         </div>
+        <SwitchRow
+          on={a.editorVim}
+          onChange={(editorVim) => s.setAppearance({ editorVim })}
+          label={t("settings.label.editorVim")}
+          hint={t("settings.editorVim.hint")}
+        />
       </Group>
     </div>
   );

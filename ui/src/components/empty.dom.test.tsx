@@ -121,6 +121,7 @@ import { PasteHistory } from "./PasteHistory";
 import { SpecsSurface } from "../surfaces/specs/SpecsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
+import { SavedPrompts } from "./SavedPrompts";
 import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { BoardSurface } from "../surfaces/board/BoardSurface";
@@ -700,9 +701,9 @@ const SITES: Site[] = [
     says: null,
     kind: "unavailable",
     because:
-      "`EmptyReason` in the same file, which is five branches: no readable command line, " +
-      "an empty prompt, a shell still answering, a driver that failed, and a shell that " +
-      "answered with nothing. Each carries its own reason, which is what this kind owes.",
+      "`EmptyReason` in the same file, which is six branches: no readable command line, " +
+      "an empty prompt, a shell still answering, a driver that failed, a filter that matches " +
+      "no row, and a shell that answered with nothing. Each carries its own reason, which is what this kind owes.",
   },
 
   {
@@ -953,6 +954,13 @@ const SITES: Site[] = [
     says: "Nothing saved yet.",
     kind: "list",
     routes: [{ control: "Save a command" }],
+  },
+
+  {
+    file: "components/SavedPrompts.tsx",
+    says: "No prompt is kept yet.",
+    kind: "list",
+    routes: [{ control: "Keep a prompt" }],
   },
 
   // Settings' three, in the Policy section of the surface composed from the Glow library
@@ -1328,6 +1336,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/ContextInspector.tsx": { sites: true },
   "components/DirectoryJump.tsx": { sites: true },
+  "components/FileChange.tsx": {
+    sites: false,
+    because: "The explorer's bar for one entry: a name to type or a question to answer, and no list.",
+  },
   "components/FileExplorer.tsx": { sites: true },
   "components/HostNote.tsx": {
     sites: false,
@@ -1419,6 +1431,8 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
+  "surfaces/settings/quickterminal.tsx": { sites: false, because: "Choices, a slider and switches; it draws no list." },
+  "surfaces/settings/terminalimage.tsx": { sites: false, because: "A switch, two buttons and a slider; with no picture it says why." },
   "surfaces/settings/terminallook.tsx": { sites: false, because: "Pickers, sliders and switches; it draws no list." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
   "surfaces/settings/bodyparts.tsx": {
@@ -1470,6 +1484,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
   },
+  "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,
     because:
@@ -1482,6 +1497,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
+  "surfaces/settings/variables.tsx": {
+    sites: false,
+    because: "With no set the list is absent, and New set stands under the sentence saying what one is.",
+  },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
@@ -1565,6 +1584,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "components/PromptMenus.tsx": {
+    sites: false,
+    because:
+      "Two menus over a text box, each drawn only while it has a row or a read that failed to " +
+      "name. With neither, `PathComplete` under it says what `@` can still complete.",
+  },
   "surfaces/specs/IssuesSheet.tsx": {
     sites: false,
     because:
@@ -1588,6 +1613,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",
   },
   "components/SavedCommands.tsx": { sites: true },
+  "components/SavedPrompts.tsx": { sites: true },
+  "components/ArgumentField.tsx": {
+    sites: false,
+    because: "One field. With no choices it is a field that takes any text, and a command that printed nothing says 0 lines.",
+  },
   "components/SearchOverlay.tsx": {
     sites: false,
     because:
@@ -1611,6 +1641,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
   "components/ThreadPanel.tsx": { sites: true },
+  "components/ThreadRecord.tsx": {
+    sites: false,
+    because:
+      "An agent that reported no task list has no line here, because nothing says it keeps one. " +
+      "The two export buttons are drawn either way.",
+  },
   "components/Triggers.tsx": { sites: true },
   "components/UniversalSearch.tsx": { sites: true },
   "components/Workflows.tsx": { sites: true },
@@ -2351,6 +2387,15 @@ describe("a surface with no chord names a control that is on screen", () => {
     await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     expect(routeOf(container).text).toContain("Save a command");
     expect(buttons(container)).toContain("Save a command");
+  });
+
+  it("the_saved_prompts_picker_names_the_button_that_keeps_one", async () => {
+    vi.spyOn(api, "savedPrompts").mockResolvedValue([]);
+    render(<SavedPrompts />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
+    expect(routeOf(container).text).toContain("Keep a prompt");
+    expect(buttons(container)).toContain("Keep a prompt");
   });
 
   it("the_notebooks_panel_names_the_button_that_writes_one", async () => {

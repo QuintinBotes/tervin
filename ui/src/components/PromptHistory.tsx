@@ -23,7 +23,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
+import { copyText, useMasked } from "../lib/cover";
+import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -43,6 +45,7 @@ import { Shortcut } from "./Shortcut";
 const SPEAKER_COLUMN = 44;
 
 export function PromptHistory() {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<api.PromptHit[]>([]);
@@ -199,7 +202,7 @@ export function PromptHistory() {
                       whiteSpace: open ? "pre-wrap" : undefined,
                     }}
                   >
-                    {hit.text}
+                    {masked(hit.text)}
                   </span>
                   {hit.project && (
                     <Badge variant="outline" title="Project this was asked in">
@@ -229,8 +232,9 @@ export function PromptHistory() {
                         // Recorded first, as every copy made inside Tervin is: the
                         // paste-history picker offers it back and the two sentences that
                         // say so do not distinguish between surfaces.
-                        noteClipboardText(hit.text);
-                        void navigator.clipboard.writeText(hit.text);
+                        void copyText(hit.text).then((wrote) => {
+                          if (wrote === false) s.pushNotice(t("pane.copy.refused"));
+                        });
                       }}
                     >
                       Copy

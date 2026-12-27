@@ -2433,3 +2433,23 @@ frame had the new colours and size. The screen was locked for those runs.
 - **A release build, other pane sizes, splits, a 1x display, and panes held by the daemon**, which keeps
   a screen of its own for each.
 - **A return seen by a person.** The first frame was read from the canvas and not watched.
+
+## A picture behind the terminal
+
+A picture (#995) needs xterm's `allowTransparency`, which is set only while one is drawn. Taken on 27 December
+2026 in a `WKWebView` in a process of its own, with xterm 6.0.0 and its WebGL addon at 180 by 50 cells: 24 MB of
+short coloured lines written at once, seven times for each, in turns. The picture was 2560 by 1600 at 14%.
+
+| | Output, median | Lowest to highest | One full draw, median |
+| --- | --- | --- | --- |
+| WebGL, plain | 80.3 MB/s | 72.5 to 89.9 | 1.05 ms |
+| WebGL, picture | 77.4 MB/s | 71.6 to 89.6 | 1.00 ms |
+| DOM, plain | 79.5 MB/s | 73.8 to 87.0 | 2.00 ms |
+| DOM, picture | 72.3 MB/s | 53.2 to 80.8 | 1.95 ms |
+
+The medians are 4% and 9% lower with a picture. The runs overlap, and the machine was at a load of 82, so this
+does not say how much of that is the picture. Both renderers drew it behind plain and
+coloured text; `docs/DESIGN.md`, "The one picture", has where WebGL does not.
+
+**What this does not cover**: Tervin's own window and the Blocks in it, a quiet machine, battery use, and
+Chromium.

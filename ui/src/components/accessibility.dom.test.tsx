@@ -756,6 +756,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
   ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
+  ["SavedPrompts", "saved prompts", () => useWorkspace.setState({ savedPromptsOpen: true })],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
   ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
   ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
@@ -1105,7 +1106,7 @@ describe("the keyboard inside an overlay", () => {
     const { container } = render(
       <div role="dialog" aria-modal="true">
         <button data-testid="before">Before</button>
-        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} />
+        <CodeEditor path="/tmp/x.ts" text="const a = 1;" label="x.ts" onChange={() => {}} vim={false} onSave={() => {}} onVimMissing={() => {}} />
         <button data-testid="after">After</button>
       </div>,
     );

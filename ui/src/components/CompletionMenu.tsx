@@ -8,11 +8,19 @@
  * claim the footer makes: the shell's completion ran, and the command on the prompt did
  * not.
  *
- * ## Not on Tab, and the menu is not the reason
+ * ## On ⌘E, and on Tab only where the person chose it
  *
- * `keymap.ts` records the decision three times over: Tab belongs to the shell, whose
- * completion is better than anything Tervin would write for arbitrary commands. This
- * opens on ⌘E and Tab keeps working exactly as it did.
+ * Tab belongs to the shell, whose completion is better than anything Tervin would write for
+ * arbitrary commands, so this opens on ⌘E and Tab keeps working as it did. The setting of #993
+ * lets a Tab open it as well. `terminal/heldtab` then asks first, so the menu arrives with its
+ * answer, and Tab again closes it and goes to the shell: the shell asked here is started without
+ * the person's own configuration, and theirs may know more.
+ *
+ * ## The field filters, and asks nothing
+ *
+ * What is typed here narrows the rows by the palette's own matching and never reaches the prompt
+ * or the shell. It can match inside a word because every row still continues what is at the
+ * prompt: the text there is not replaced, only added to.
  *
  * ## It types the completion with no Return
  *
@@ -39,11 +47,12 @@
  * that is open while a line is being finished.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { t } from "../lib/strings";
-import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { rank } from "./CommandPalette";
+import { giveTab, paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -94,11 +103,19 @@ type Answer =
   // rather than the attempt — see `api.COMPLETION_UNSUPPORTED` and `EmptyReason`.
   | { kind: "failed"; message: string; code: string | null };
 
+/** No rows, and no category in context, each one object so the ranking is not run per render. */
+const NONE: readonly api.ShellCompletion[] = [];
+const NO_BOOST: ReadonlySet<string> = new Set();
+
 export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   const setCompletionMenu = useWorkspace((s) => s.setCompletionMenu);
-  const [answer, setAnswer] = useState<Answer>({ kind: "asking" });
+  const [answer, setAnswer] = useState<Answer>(
+    subject.answer ? { kind: "answered", result: subject.answer } : { kind: "asking" },
+  );
+  const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const filterRef = useRef<HTMLInputElement | null>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
 
   const line = subject.line;
@@ -107,18 +124,17 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   // "what commands exist" is not the question ⌘E was pressed to ask.
   const askable = line !== null && line.trim() !== "";
 
-  // The panel takes the keyboard rather than a filter box, because there is nothing to
-  // type into: the query is the command line the user already typed. Without this the
-  // arrows would reach whatever had focus before the overlay opened.
+  // The filter takes the keyboard, or the panel where there is no line to have rows for.
+  // Without this the arrows would reach whatever had focus before the overlay opened.
   useEffect(() => {
-    panelRef.current?.focus();
+    (filterRef.current ?? panelRef.current)?.focus();
   }, []);
 
   useEffect(() => {
     // The same condition `askable` names, written out so the compiler can see the
     // narrowing: `line` is `string | null` and a boolean computed elsewhere does not
     // carry that.
-    if (line === null || line.trim() === "") return;
+    if (line === null || line.trim() === "" || subject.answer) return;
     let cancelled = false;
     api
       .shellComplete(line, subject.cwd)
@@ -134,7 +150,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     return () => {
       cancelled = true;
     };
-  }, [line, subject.cwd]);
+  }, [line, subject.cwd, subject.answer]);
 
   // Keeps the highlighted row on screen when the list is longer than the panel. Guarded
   // for the one environment without it rather than for a browser: jsdom implements no
@@ -143,7 +159,21 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     selectedRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [selected]);
 
-  const candidates = answer.kind === "answered" ? answer.result.candidates : [];
+  const offered = answer.kind === "answered" ? answer.result.candidates : NONE;
+  const candidates = useMemo(
+    () =>
+      rank(
+        offered.map((candidate) => ({
+          label: candidate.value,
+          category: "",
+          ...(candidate.description ? { hint: candidate.description } : {}),
+          candidate,
+        })),
+        query,
+        NO_BOOST,
+      ).map((row) => row.candidate),
+    [offered, query],
+  );
   // The program that was executed to produce this answer, when one was. Null for every
   // answer a shell gave, which is every answer unless `--help` parsing is on.
   const ranHelp = answer.kind === "answered" ? answer.result.help_program : null;
@@ -176,7 +206,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
+    // Return and the arrows are the input method's while it is composing.
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Tab" && subject.answer && !e.shiftKey) {
+      e.preventDefault();
+      close();
+      giveTab(subject.paneId);
+    } else if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
       e.preventDefault();
       setSelected((i) => Math.min(i + 1, Math.max(0, candidates.length - 1)));
     } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
@@ -242,9 +278,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             // empty panel to read as a broken one.
             <span className="text-xs text-muted-foreground">Asking your shell…</span>
           )}
-          {candidates.length > 0 && (
+          {offered.length > 0 && (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="completion-count">
-              {candidates.length}
+              {query.trim() ? `${candidates.length} of ${offered.length}` : offered.length}
             </span>
           )}
           {/*
@@ -311,6 +347,23 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           </span>
         </div>
 
+        {askable && (
+          <input
+            ref={filterRef}
+            data-testid="completion-filter"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelected(0);
+            }}
+            placeholder={t("completionMenu.filter")}
+            aria-label={t("completionMenu.filter")}
+            spellCheck={false}
+            autoComplete="off"
+            className="flex-none border-b bg-transparent px-4 py-2 font-mono text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
+          />
+        )}
+
         {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
 
         <div className="min-h-0 flex-1 overflow-auto p-1.5">
@@ -370,6 +423,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
             ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
             prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
+            {subject.answer && ` ${t("completionMenu.tab")}`}
           </span>
           <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>
             Close
@@ -623,9 +677,10 @@ function tierVariant(level: api.RiskLevel): "destructive" | "outline" {
 /**
  * Why there is nothing to show, in the words that name a cause rather than an absence.
  *
- * Four different states arrive here and three of them are not "the shell had nothing":
- * Tervin could not read the line, there was no line to read, or the request failed. A
- * single "No completions" would report all four as the shell's answer, which is the
+ * Five different states arrive here and four of them are not "the shell had nothing":
+ * Tervin could not read the line, there was no line to read, the request failed, or the filter
+ * matches none of the rows. A
+ * single "No completions" would report all five as the shell's answer, which is the
  * quiet dishonesty this component's type exists to prevent.
  */
 function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: Answer }) {
@@ -659,6 +714,10 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     // in common is that Tervin has no answer, so that is what the sentence claims.
     return <>Tervin could not complete this line: {answer.message}</>;
   }
+
+  // The shell answered, and the filter let none of it through.
+  const offered = answer.result.candidates.length;
+  if (offered > 0) return <>{t("completionMenu.noMatch", { count: offered })}</>;
 
   const support = answer.result.support;
   if (support.level === "partial" || support.level === "unsupported") {

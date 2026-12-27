@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{check_write, contained, GitError, GitService, StageState, GIT_LIMIT};
+use crate::{check_write, GitError, GitService, StageState};
 
 /// One `<<<<<<<` … `>>>>>>>` region, with each side's lines as git wrote them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -396,7 +396,7 @@ fn read_in(root: &Path, path: &str) -> std::result::Result<Option<Vec<u8>>, Stri
 
 /// `root`'s index under git's own lock, so that no other git changes it between a check
 /// and the write that follows: a pane's `git add` is either seen by the check or refused.
-struct HeldIndex<'a> {
+pub(crate) struct HeldIndex<'a> {
     git: &'a GitService,
     root: &'a Path,
     index: PathBuf,
@@ -404,7 +404,7 @@ struct HeldIndex<'a> {
 }
 
 impl<'a> HeldIndex<'a> {
-    fn take(git: &'a GitService, root: &'a Path) -> crate::Result<Self> {
+    pub(crate) fn take(git: &'a GitService, root: &'a Path) -> crate::Result<Self> {
         let index = git.run(root, &["rev-parse", "--git-path", "index"])?;
         let index = root.join(index.trim_end_matches('\n'));
         let lock = index.with_extension("lock");
@@ -423,17 +423,25 @@ impl<'a> HeldIndex<'a> {
     }
 
     /// `git update-index` with `args`, as the one change made under the lock.
-    fn update(mut self, args: &[&str]) -> crate::Result<()> {
+    fn update(self, args: &[&str]) -> crate::Result<()> {
+        let (git, root) = (self.git, self.root);
+        self.with_copy(|next| {
+            let args = [&["update-index"], args].concat();
+            git.run_on_index(root, &args, next).map(|_| ())
+        })
+    }
+
+    /// `work` on a copy of the index, which becomes the index unless `work` failed.
+    pub(crate) fn with_copy(
+        mut self,
+        work: impl FnOnce(&Path) -> crate::Result<()>,
+    ) -> crate::Result<()> {
         let next = self.index.with_extension("tervin");
         let written = std::fs::copy(&self.index, &next)
             .map_err(GitError::from)
-            .and_then(|_| {
-                let args = [&["update-index"], args].concat();
-                let mut contained = contained(self.root, &args, &[self.root], GIT_LIMIT)?;
-                contained.command.env("GIT_INDEX_FILE", &next);
-                self.git
-                    .answer(self.root, &args, contained, None, GIT_LIMIT)
-            });
+            .and_then(|_| work(&next));
+        // What a git killed while it wrote the copy leaves, which would refuse the next one.
+        let _ = std::fs::remove_file(self.index.with_extension("tervin.lock"));
         if let Err(e) = written {
             let _ = std::fs::remove_file(&next);
             return Err(e);

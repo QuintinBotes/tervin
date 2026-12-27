@@ -1393,18 +1393,11 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
 /// A prompt with its attachments before it as their text. An image is refused, not sent,
 /// until a Muse image turn has been seen (`image_input` is Partial).
 fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
-    let mut text = content;
-    for attachment in attachments {
-        match attachment.to_prompt_text() {
-            Some(part) => text = format!("{part}\n\n{text}"),
-            None => {
-                return Err(RuntimeError::not_sent(MuseRuntime::refuse(
-                    "an image attachment in a Muse Thread yet",
-                )))
-            }
-        }
-    }
-    Ok(text)
+    crate::runtime::with_attachments(content, attachments).ok_or_else(|| {
+        RuntimeError::not_sent(MuseRuntime::refuse(
+            "an image attachment in a Muse Thread yet",
+        ))
+    })
 }
 
 /// One Muse Thread held open over `muse serve`.
