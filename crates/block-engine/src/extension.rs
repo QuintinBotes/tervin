@@ -29,8 +29,9 @@ use std::path::Path;
 /// The manifest's name, at the top of the folder.
 pub const MANIFEST: &str = "extension.toml";
 
-/// The contract this Tervin speaks.
-pub const API: i64 = 1;
+/// The contract this Tervin speaks. 0 is "may change": 1 is a promise to authors, and the owner has
+/// not made it (spec 058, "The owner's to decide", 2).
+pub const API: i64 = 0;
 
 /// The most files one extension may hold. The sheet lists every one for a person to read, and
 /// past a couple of hundred rows nobody does; it is also what a repository's `.git` runs into.
@@ -484,7 +485,7 @@ fn no_direction_marks(document: &impl Serialize) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const GOOD: &str = "[extension]\nid = \"example-dev.colours\"\nversion = \"0.3.0\"\napi = 1\n";
+    const GOOD: &str = "[extension]\nid = \"example-dev.colours\"\nversion = \"0.3.0\"\napi = 0\n";
     const EXPORTED: &str = include_str!("../../../ui/src/design/exported-palette.fixture.json");
     const WORKFLOW: &str = "name: Cut a release\nsteps:\n  - command: git tag {{version}}\n  - command: git push --tags\n";
     const COMMANDS: &str = "[[command]]\nname = \"Logs\"\ncommand = \"tail -f {{file}}\"\n";
@@ -517,11 +518,11 @@ mod tests {
     fn a_manifest_tervin_does_not_understand_is_refused_in_words_that_say_what_to_change() {
         assert_eq!(parse_manifest(GOOD).unwrap().id, "example-dev.colours");
         for (from, to, says) in [
-            ("api = 1", "api = 1\nlicence = \"MIT\"", "licence"),
+            ("api = 0", "api = 0\nlicence = \"MIT\"", "licence"),
             ("[extension]", "[other]\n[extension]", "other"),
-            ("api = 1", "api = 2", "contract 2"),
-            ("api = 1", "api = 0", "contract 0"),
-            ("api = 1", "", "api"),
+            ("api = 0", "api = 1", "contract 1"),
+            ("api = 0", "api = -1", "contract -1"),
+            ("api = 0", "", "api"),
             ("0.3.0", "0.3", "three whole numbers"),
             ("0.3.0", "0.3.+1", "three whole numbers"),
             ("0.3.0", "0.3.0-beta", "three whole numbers"),

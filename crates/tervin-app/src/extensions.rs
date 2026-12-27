@@ -515,7 +515,7 @@ mod tests {
             };
             bench.put(
                 "extension.toml",
-                &format!("[extension]\nid = \"{ID}\"\nversion = \"1.0.0\"\napi = 1\n"),
+                &format!("[extension]\nid = \"{ID}\"\nversion = \"1.0.0\"\napi = 0\n"),
             );
             bench.put("palettes/dusk.json", PALETTE);
             bench.put(

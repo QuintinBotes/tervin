@@ -1212,7 +1212,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
-| Extensions | manifest `api = 1` | not stable | `block-engine/src/extension.rs` parser tests |
+| Extensions | manifest `api = 0` | not stable | `block-engine/src/extension.rs` parser tests |
 
 Both stores ask a file's stamp before opening it for writing, in
 `tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
