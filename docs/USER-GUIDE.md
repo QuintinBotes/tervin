@@ -17,6 +17,16 @@ It is a real terminal: `vim`, `less`, `tmux`, `ssh`, mouse reporting and bracket
 they do elsewhere. ⌘T opens a tab, ⌘D splits the pane, ⌥⌘ and an arrow moves focus between panes,
 and ⌘/ lists every binding as it is bound now. Every binding can be changed in Settings › Keyboard.
 
+**⌘Z in a pane undoes the last split, move, resize or close**, and ⇧⌘Z does it again. A process that
+has ended does not come back: undoing a close opens a new shell in the same place and folder, as
+Reopen closed tab does, for the last close and within a minute of it. Undoing a split closes the pane it made, and asks
+first if something is running there. In a tab that follows a tmux session, tmux arranges the panes.
+
+**If tmux's keys are in your hands**, Settings › Keyboard › tmux keys puts tmux's defaults behind Ctrl-b
+in a pane. It is off until you turn it on, and Ctrl-b twice sends one to the program. Your own bindings
+come first. The keys Tervin has no action for are listed there; after Ctrl-b they go to the program. In
+`settings.toml` the switch is `tmuxKeys` under `[appearance]`.
+
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
 theme's sixteen colours, cursor, scrollback in lines and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.

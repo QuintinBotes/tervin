@@ -9336,11 +9336,25 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
 
 /**
- * The person's permission covers only the screen they attached, for one
- * `tervin ctl read-screen` of this pane within five minutes.
+ * The person's permission covers one `tervin ctl read-screen` of this pane, of the screen they
+ * attached, or one `wait-text`, within five minutes.
  */
 export const ctlAttachScreen = (paneId: string, screen: Screen) =>
   invoke<void>("ctl_attach_screen", { paneId, screen });
+
+/** Take an attach back, and end the wait looking at the pane. False when neither was left. */
+export const ctlTakeScreenBack = (paneId: string) => invoke<boolean>("ctl_take_screen_back", { paneId });
+
+/** The pane's screen as it is now, for the wait looking at it. False once none is. */
+export const ctlWatchedScreen = (paneId: string, screen: Screen) =>
+  invoke<boolean>("ctl_watched_screen", { paneId, screen });
+
+/** Where the host says a `wait-text` began or ended on a pane, by the host's id for it. */
+export const CTL_SCREEN_WATCH_EVENT = "ctl://screen-watch";
+export interface CtlScreenWatch {
+  paneId: string;
+  watching: boolean;
+}
 
 /**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.

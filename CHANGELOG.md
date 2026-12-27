@@ -19,6 +19,16 @@ marked superseded. Each entry below says what a person who used one of them does
   external control is on, Tervin Rules can deny it, and each one is in the audit log.
 - One script can have four such panes open. In a tab that follows a tmux session it opens none, and a notice says so.
 
+### Undo a layout change, and tmux's keys and words
+
+- In a pane, ⌘Z undoes the last split, move, resize or close and ⇧⌘Z does it again. An ended process does not
+  come back: undoing a close opens a new shell in its place, for the last close and within a minute. Undoing a
+  split asks before it ends something running. In a tab that follows a tmux session it says that tmux arranges it.
+- Settings, Keyboard, tmux keys (off) puts tmux's defaults behind Ctrl-b, and lists the ones Tervin has no action for.
+- `tervin ctl` reads tmux's words for the verbs it has, such as `split-window` and `send-keys`, and refuses the others by name.
+- `tervin ctl wait-text` waits for text on a pane you let an agent watch, once, from the pane's menu. The agent is
+  told yes or no and never the text, and Take this screen back in the same menu ends it.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

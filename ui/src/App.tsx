@@ -75,6 +75,8 @@ import "./lib/passwordnotice";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
+import { watchScreen } from "./terminal/sharedscreen";
+import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
@@ -97,6 +99,7 @@ import {
   goToBlock,
   goToBookmark,
   paneIdForBackendPane,
+  terminalIn,
   paneObservability,
   scrollbackKey,
   hintKey,
@@ -971,6 +974,11 @@ export default function App() {
       api.on<{ name: string; path: string }>(api.SCRIPTING_RUN_WORKFLOW_EVENT, (p) => {
         store().setWorkflowsOpen(true, p.path);
       }),
+      // `tervin ctl wait-text` beginning or ending on a pane the person attached (#986).
+      api.on<api.CtlScreenWatch>(api.CTL_SCREEN_WATCH_EVENT, (p) => {
+        const paneId = paneIdForBackendPane(p.paneId);
+        watchScreen(p, paneId ? terminalIn(paneId, null) : null, store().pushNotice);
+      }),
       // An agent someone started in a pane. Arrives before that Thread's events, which
       // the store holds rather than draws until it has been told the Thread exists.
       //
@@ -1226,8 +1234,9 @@ export default function App() {
         keybindings: s.keybindings,
         customKeybindings: s.customKeybindings,
         ghostty: s.ghostty,
+        appearance: { tmuxKeys: s.appearance.tmuxKeys },
       }),
-    [s.keybindings, s.customKeybindings, s.ghostty],
+    [s.keybindings, s.customKeybindings, s.ghostty, s.appearance.tmuxKeys],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
@@ -1681,7 +1690,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               dismiss();
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
-                return endPane(useWorkspace, pending.paneId);
+                endPane(useWorkspace, pending.paneId);
+                return pending.after?.();
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
@@ -1689,6 +1699,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                 s.rememberClosed("tab", id, serialisePane);
                 endTab(useWorkspace, id);
               }
+              pending.after?.();
             }}
           >
             {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
@@ -3753,7 +3764,7 @@ function requestCloseTab(tabId: string): void {
 }
 
 /** Close several tabs with one question about all of them, or with none (#975). */
-export function requestCloseTabs(tabIds: string[]): void {
+export function requestCloseTabs(tabIds: string[], after?: () => void): void {
   const s = useWorkspace.getState();
   const tabs = s.tabs.filter((t) => tabIds.includes(t.id));
   if (tabs.length === 0) return;
@@ -3767,7 +3778,7 @@ export function requestCloseTabs(tabIds: string[]): void {
       s.rememberClosed("tab", tab.id, serialisePane);
       endTab(useWorkspace, tab.id);
     }
-    return;
+    return after?.();
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
   // the tab in front of it read "build" would be asking about a different tab.
@@ -3780,6 +3791,7 @@ export function requestCloseTabs(tabIds: string[]): void {
     title: names.join(", "),
     running,
     unobserved,
+    ...(after ? { after } : {}),
   });
 }
 
@@ -3876,7 +3888,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
  * integration cannot report that anything is running, and "nothing seen" is not
  * "nothing there". Saying so is what stops the quiet answer being read as a safe one.
  */
-function requestClosePane(paneId: string): void {
+function requestClosePane(paneId: string, after?: () => void): void {
   const s = useWorkspace.getState();
   const pane = s.panes[paneId];
   if (!pane) return;
@@ -3888,7 +3900,7 @@ function requestClosePane(paneId: string): void {
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("pane", paneId, serialisePane);
     endPane(useWorkspace, paneId);
-    return;
+    return after?.();
   }
 
   const tabId = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ?? "";
@@ -3901,6 +3913,18 @@ function requestClosePane(paneId: string): void {
     title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
     running,
     unobserved,
+    ...(after ? { after } : {}),
+  });
+}
+
+/** Undo or redo the last change to how the panes stand (#986): the chord and the palette's rows. */
+export function stepPaneLayout(forward: boolean): void {
+  useWorkspace.getState().setSurface("terminal");
+  stepLayout(useWorkspace, forward, {
+    closePane: requestClosePane,
+    closeTab: (tabId, after) => requestCloseTabs([tabId], after),
+    freshPane: makePane,
+    reopen: paneFromSaved,
   });
 }
 
@@ -4173,6 +4197,11 @@ export function dispatchAction(
     case "pane.resize.up":
     case "pane.resize.down":
       s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      return "done";
+    // Held when there is nothing to step to, and said: the chord is bound, and the shell reads no ⌘Z.
+    case "pane.undo":
+    case "pane.redo":
+      stepPaneLayout(action === "pane.redo");
       return "done";
     case "pane.equalize":
       s.equalizeTab();

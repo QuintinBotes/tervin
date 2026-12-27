@@ -39,6 +39,7 @@ import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
 import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
+import { TMUX_KEYS_ABSENT } from "../../lib/tmuxkeys";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
 
 /** The commands the person said not to suggest again, each with the way back (#972). */
@@ -880,6 +881,21 @@ export function KeysSection() {
           onChange={(optionAsMeta) => s.setAppearance({ optionAsMeta })}
           why={OPTION_AS_META_WHY[s.appearance.optionAsMeta]}
         />
+      </Group>
+
+      <Group label={t("settings.label.tmuxKeys")}>
+        <SwitchRow
+          on={s.appearance.tmuxKeys}
+          onChange={(tmuxKeys) => s.setAppearance({ tmuxKeys })}
+          label={t("settings.tmuxKeys.switch")}
+          hint={t("settings.tmuxKeys.hint")}
+          testId="tmux-keys"
+        />
+        {s.appearance.tmuxKeys && (
+          <p className={NOTE} data-testid="tmux-keys-absent">
+            {t("settings.tmuxKeys.absent", { keys: TMUX_KEYS_ABSENT.join("  ") })}
+          </p>
+        )}
       </Group>
 
       {/* #567. Here rather than in the tables below because the accept key is a bare key,

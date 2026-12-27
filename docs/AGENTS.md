@@ -1834,7 +1834,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-eight verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-nine verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1863,6 +1863,7 @@ tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
 tervin ctl read-screen --pane <pane-id>
+tervin ctl wait-text --pane <pane-id> [--timeout <seconds>] <pattern>
 tervin ctl try-command [--pane <pane-id>] "git push --force"
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
@@ -2228,7 +2229,7 @@ group still shows the tab on screen and any tab that wants you.
 ### Reading a pane's screen
 
 `read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
-right-click it and choose **Let an agent read this screen once** (the row is there while external
+right-click it and choose **Let an agent read or watch this screen once** (the row is there while external
 control is on). The window hands Tervin the screen it is drawing, and the next `read-screen` of that
 pane gets it, once, within five minutes; any request spends the attach, so a second read needs a
 second attach. It is the screen and never the scrollback: the rows of the live screen, or of the
@@ -2242,6 +2243,41 @@ read. Without an attach the refusal tells the agent where your menu row is.
 $ tervin ctl read-screen --pane "$TERVIN_PANE"
 {"ok":true,"pane_id":"…","screen":{"lines":["$ cargo test","test result: ok"],"cols":120,"rows":40,"alternate":false,"attached_at":"…"}}
 ```
+
+`wait-text` spends the same attach on waiting: it answers when a line of that pane's screen matches a
+regular expression, and says only whether one did. The window sends Tervin the screen as it changes
+while the wait runs, so the text may be on a screen drawn after you attached it, which is why the
+menu row says "or watch"; none of it is handed out. A notice says when a wait begins, and **Take this
+screen back** in the same menu ends one, as it ends an attach nobody has used. A wait also ends with
+the pane, when the pane starts to read a password, when external control goes off, after its
+`--timeout` (60 seconds, at most 300) and never later than five minutes from your attach. A pattern
+is at most 256 characters, one that would be costly to match is refused, and one pane has one wait
+at a time. It is rated Low and audited, and a rule that denies `read-screen` denies it too.
+
+```sh
+$ tervin ctl wait-text --pane "$TERVIN_PANE" --timeout 120 '^test result: '
+{"ok":true,"pane_id":"…","matched":true}
+```
+
+### tmux's words
+
+A script written for tmux can use tmux's words for the verbs above. They are read by the command
+line and mean the verb beside them, with its rules and its limits:
+
+| tmux | `tervin ctl` |
+|---|---|
+| `split-window [-h] [-c dir]` | `split-pane right`, or `down` without `-h` |
+| `new-window [-c dir]` | `open-tab` |
+| `select-pane -t`, with `-T title` | `focus-pane`, `rename-pane` |
+| `select-window -t`, `rename-window -t` | `focus-tab`, `rename-tab` |
+| `kill-pane -t`, `kill-window -t` | `close-pane`, `close-tab` |
+| `send-keys -t` with keys, a text, or a text and `Enter` | `send-key`, `send-text`, `send-text --submit` |
+| `capture-pane -p -t` | `read-screen` |
+| `display-message -t` | `notify` |
+
+`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` is
+Tervin's own and prints JSON. Any other tmux word or flag is refused by name, with why, rather than
+passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
 
 ### Notices
 
@@ -2357,7 +2393,8 @@ not classify.
 widenings are on, which are off, and which are **not built** — a different word on
 purpose. Command output, file contents and environment have no code path and no setting;
 reporting them as "off" would be a switch claiming a capability Tervin has declined. A
-pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once.
+pane's screen is **per attach**: served by `read-screen` only after you attach that pane, once, or watched once by `wait-text`,
+which is told only whether a text came.
 Form answers are **per form**. Only the sidecar launch that asked can read what you submitted.
 
 ### What a CLI cannot do to a Thread

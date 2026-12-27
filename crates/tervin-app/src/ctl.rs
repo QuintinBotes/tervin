@@ -140,7 +140,9 @@ pub mod discovery;
 mod keys;
 pub mod parity;
 pub mod screen;
+pub mod screen_wait;
 pub mod splits;
+mod tmux_words;
 pub mod watch;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
@@ -983,6 +985,10 @@ impl CtlDeps {
 /// person or ends unanswered: `{ "notice": string | null }`.
 pub const REQUESTS_EVENT: &str = "ctl://requests";
 
+/// The event a `wait-text` beginning or ending on a pane reaches the window on (#986):
+/// `{ "paneId": string, "watching": boolean }`.
+pub const SCREEN_WATCH_EVENT: &str = "ctl://screen-watch";
+
 /// The `notify` closure production uses: the event, and the approval banner a held agent's
 /// request gets.
 pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
@@ -1001,6 +1007,13 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
                 None
             }
             News::Ended(sentence) => Some(sentence.to_string()),
+            News::Watching { pane_id, watching } => {
+                let _ = app.emit(
+                    SCREEN_WATCH_EVENT,
+                    json!({ "paneId": pane_id, "watching": watching }),
+                );
+                return;
+            }
         };
         let _ = app.emit(REQUESTS_EVENT, json!({ "notice": notice }));
     })
@@ -1222,6 +1235,14 @@ enum Request {
     },
     ReadScreen {
         pane_id: String,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    WaitText {
+        pane_id: String,
+        pattern: String,
+        #[serde(default)]
+        timeout_s: Option<u64>,
         #[serde(default)]
         tool: Option<String>,
     },
@@ -1731,6 +1752,7 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
         }
+        state.screens.take_all_back();
         let written = state.store.kv_set(CTL_KEY, "off");
         // Here and not at a program's next check, which could find the switch on again.
         state.programs.end_all(&format!(
@@ -2103,6 +2125,18 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::ReadScreen { pane_id, tool } => {
             screen::read(deps, &pane_id, &clean(tool.as_deref().unwrap_or("")))
         }
+        Request::WaitText {
+            pane_id,
+            pattern,
+            timeout_s,
+            tool,
+        } => screen_wait::wait(
+            deps,
+            &pane_id,
+            &pattern,
+            timeout_s,
+            &clean(tool.as_deref().unwrap_or("")),
+        ),
         Request::FocusPane { pane_id, tool } => {
             window_verb(deps, &pane_id, WindowAct::FocusPane, tool)
         }
@@ -3324,6 +3358,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
         Ok(split) => split,
         Err(problem) => return Some(refused(&problem)),
     };
+    let rest = match tmux_words::translated(&rest) {
+        Ok(ours) => ours.unwrap_or(rest),
+        Err(problem) => return Some(refused(&problem)),
+    };
     let rest = &rest[..];
     let request = match rest.first().map(String::as_str) {
         Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
@@ -3366,6 +3404,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Err(problem) => return Some(refused(&problem)),
         },
         Some(crate::cli::VERB_WAIT_THREAD) => match wait_request(&rest[1..], &WAIT_THREAD) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_WAIT_TEXT) => match wait_text_request(&rest[1..]) {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
@@ -4134,6 +4176,38 @@ fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
     let mut request = json!({ "verb": wait.verb, "timeout_s": timeout_s });
     request[wait.field] = json!(id);
     Ok(request)
+}
+
+/// What `ctl wait-text`'s remaining words ask for: a pane, a pattern and how long to wait. The
+/// pattern is judged by the server, which is what matches it.
+fn wait_text_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_WAIT_TEXT;
+    let (mut pane, mut pattern, mut timeout_s) = (None, None, DEFAULT_WAIT_S);
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::TIMEOUT_FLAG {
+            timeout_s = wait_seconds(words.next())?;
+        } else if word == crate::cli::PANE_FLAG && pane.is_none() {
+            pane = words.next();
+        } else if pattern.is_none() && !word.starts_with('-') {
+            pattern = Some(word);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{verb}` takes; quote a pattern with spaces, and \
+                 write one that starts with a dash as [-]"
+            ));
+        }
+    }
+    let (Some(pane), Some(pattern)) = (pane, pattern) else {
+        return Err(format!(
+            "`{verb}` needs {} <pane-id> and a pattern; the ids come from `{}`",
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        ));
+    };
+    Ok(json!({
+        "verb": verb, "pane_id": pane, "pattern": pattern, "timeout_s": timeout_s, "tool": CLI_TOOL,
+    }))
 }
 
 /// What `ctl split-pane`'s remaining words ask for. The folder is always sent, and whole: the

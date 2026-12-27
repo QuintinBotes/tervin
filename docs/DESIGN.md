@@ -377,7 +377,8 @@ places with its neighbour so the layout keeps its shape. At the edge of the tab 
 moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid
 or as a main pane and a stack, and every shell in them keeps running. Move tab
 earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
-The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
+In a pane ⌘Z undoes the last split, move, resize or close and ⇧⌘Z does it again (#986); in a text
+field both stay the field's own. The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
 Swap pane with next keep their rows in the palette and in Settings with no default chord.
 
 `⌘.` interrupts the turn the active Thread is taking; the Thread is still there afterwards with its

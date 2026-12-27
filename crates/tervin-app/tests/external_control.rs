@@ -4343,6 +4343,7 @@ fn switching_external_control_off_withdraws_what_is_waiting() {
             .push(match news {
                 ctl::News::Asked(_) => None,
                 ctl::News::Ended(said) => Some(said.to_string()),
+                ctl::News::Watching { .. } => panic!("nobody asked for a wait"),
             })
     }));
     ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
@@ -5384,6 +5385,236 @@ fn tervin_ctl_read_screen_prints_the_attached_screen_from_the_real_binary() {
     assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
     let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
     assert_eq!(reply["screen"]["lines"][0], json!("$ echo 漢字"), "{reply}");
+}
+
+// ----------------------------------------------------------------------- wait-text (#986)
+
+fn drawn(line: &str) -> ctl::screen::Screen {
+    ctl::screen::Screen {
+        lines: vec!["$ make".to_string(), line.to_string()],
+        ..screen()
+    }
+}
+
+/// Ask for `pattern` on `pane_id` and, once the wait is looking, do what `while_waiting` does.
+fn wait_text(
+    ws: &Workspace,
+    client: &mut Client,
+    pane_id: &PaneId,
+    pattern: &str,
+    timeout_s: u64,
+    while_waiting: impl FnOnce(),
+) -> Value {
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| {
+            client.call(json!({
+                "verb": "wait-text", "pane_id": pane_id.as_str(), "pattern": pattern,
+                "timeout_s": timeout_s, "tool": "agent-x",
+            }))
+        });
+        let deadline = Instant::now() + TIMEOUT;
+        while !ws.state.screens.watches.watching(pane_id.as_str()) && !asked.is_finished() {
+            assert!(Instant::now() < deadline, "no wait began");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while_waiting();
+        asked.join().expect("the caller failed")
+    })
+}
+
+fn show(ws: &Workspace, pane_id: &PaneId, line: &str) -> bool {
+    tervin_app::commands::watched_screen(&ws.state, pane_id.as_str(), drawn(line))
+}
+
+#[test]
+fn a_wait_sees_text_drawn_after_the_attach_and_answers_only_that_it_came() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    // What the window sends with nobody waiting is kept nowhere.
+    assert!(!show(&ws, &pane_id, "test result: ok"));
+    attach(&ws, &pane_id);
+
+    let reply = wait_text(&ws, &mut client, &pane_id, "^test result: ", 60, || {
+        assert!(show(&ws, &pane_id, "running 12 tests"));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(show(&ws, &pane_id, "test result: ok"));
+    });
+    assert_eq!(
+        reply,
+        json!({ "ok": true, "pane_id": pane_id.as_str(), "matched": true }),
+        "anything more is text the caller was not given"
+    );
+    assert_eq!(
+        rows_for(&ws, "wait-text"),
+        vec![external("requested"), by_tervin("allowed")]
+    );
+    assert!(!show(&ws, &pane_id, "x"), "the window was not told to stop");
+
+    // One attach is one read or one wait.
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(false), "{read}");
+    let again = wait_text(&ws, &mut client, &pane_id, "x", 60, || {});
+    assert_eq!(again["ok"], json!(false), "{again}");
+    assert!(again["error"].as_str().unwrap().contains("not attached"));
+}
+
+#[test]
+fn a_wait_ends_when_the_person_takes_the_screen_back() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "never", 60, || {
+        show(&ws, &pane_id, "running");
+        assert!(ws.state.screens.take_back(pane_id.as_str()));
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+    assert_eq!(reply["ended"], json!("withdrawn"), "{reply}");
+
+    // One taken back before it was used is not there to use, and one there is not is said to be.
+    attach(&ws, &pane_id);
+    assert!(ws.state.screens.take_back(pane_id.as_str()));
+    assert!(!ws.state.screens.take_back(pane_id.as_str()));
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(false), "{read}");
+}
+
+#[test]
+fn a_wait_ends_when_external_control_goes_off() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let _client = ws.serve();
+    attach(&ws, &pane_id);
+    let deps = ws.deps();
+    std::thread::scope(|scope| {
+        // Over a socket of its own, since the one it asked on goes with the switch.
+        let asked = scope.spawn(|| {
+            let (_, stdout, _) = run_ctl(
+                ws.home(),
+                &["wait-text", "--pane", pane_id.as_str(), "never"],
+            );
+            stdout
+        });
+        let deadline = Instant::now() + TIMEOUT;
+        while !ws.state.screens.watches.watching(pane_id.as_str()) {
+            assert!(Instant::now() < deadline, "no wait began");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ctl::apply(&ws.state, deps, false).expect("could not switch it off");
+        while ws.state.screens.watches.watching(pane_id.as_str()) {
+            assert!(Instant::now() < deadline, "the wait outlived the switch");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!asked.join().unwrap().contains("\"matched\":true"));
+    });
+}
+
+#[test]
+fn a_wait_ends_when_the_pane_starts_to_read_a_password() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(&format!("read _go; {PASSWORD_PROMPT}"));
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let reply = wait_text(&ws, &mut client, &pane_id, "Password", 60, || {
+        ws.state
+            .pane_write(&pane_id, b"\n")
+            .expect("could not start the prompt");
+        wait_for_secure_input(&ws.state, &pane_id, true, &output);
+        // On the screen by then, and still not asked about.
+        show(&ws, &pane_id, "Password: ");
+    });
+    assert_eq!(reply["matched"], json!(false), "{reply}");
+    assert_eq!(reply["ended"], json!("secure_input"), "{reply}");
+}
+
+#[test]
+fn a_wait_that_runs_out_says_whether_it_saw_a_screen() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let seen = wait_text(&ws, &mut client, &pane_id, "never", 1, || {
+        show(&ws, &pane_id, "running");
+    });
+    assert_eq!(seen["ended"], json!("timed_out"), "{seen}");
+    attach(&ws, &pane_id);
+    let unseen = wait_text(&ws, &mut client, &pane_id, "never", 1, || {});
+    assert_eq!(unseen["ended"], json!("no_screen"), "{unseen}");
+}
+
+/// The caller's own mistakes do not cost the person their attach.
+#[test]
+fn a_wait_asked_for_wrongly_spends_no_attach() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    attach(&ws, &pane_id);
+    let long = "a".repeat(ctl::screen_wait::MOST_PATTERN + 1);
+    for (pattern, timeout_s) in [("(", 5), (r"(\w{99}){99}", 5), (&long, 5), ("ok", 301)] {
+        let reply = wait_text(&ws, &mut client, &pane_id, pattern, timeout_s, || {});
+        assert_eq!(reply["ok"], json!(false), "{pattern}: {reply}");
+    }
+    let read = on_pane(&mut client, "read-screen", &pane_id);
+    assert_eq!(read["ok"], json!(true), "{read}");
+}
+
+#[test]
+fn a_deny_on_reading_a_screen_refuses_a_wait_on_it_even_one_written_while_it_waited() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let mut client = ws.serve();
+    let deny = || {
+        ws.state.rules.add_rule(rules_engine::PolicyRule::new(
+            "No screens from outside",
+            rules_engine::Pattern::Program {
+                program: "read-screen".to_string(),
+            },
+            rules_engine::Effect::Deny,
+        ));
+    };
+    attach(&ws, &pane_id);
+    let during = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {
+        deny();
+        show(&ws, &pane_id, "ok");
+    });
+    attach(&ws, &pane_id);
+    let after = wait_text(&ws, &mut client, &pane_id, "ok", 60, || {});
+    for reply in [during, after] {
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(reply.get("matched").is_none(), "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|why| why.contains("No screens from outside")),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn tmuxs_words_reach_the_same_verbs_from_the_real_binary() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, _output) = ws.open_shell();
+    let _client = ws.serve();
+    attach(&ws, &pane_id);
+    let (code, stdout, stderr) =
+        run_ctl(ws.home(), &["capture-pane", "-p", "-t", pane_id.as_str()]);
+    assert_eq!(code, Some(cli::EXIT_OK), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).expect("stdout was not JSON");
+    assert_eq!(reply["screen"]["lines"], json!(screen().lines), "{reply}");
+
+    let (code, _, stderr) = run_ctl(ws.home(), &["resize-pane", "-t", pane_id.as_str(), "-Z"]);
+    assert_eq!(code, Some(cli::EXIT_USAGE));
+    assert!(stderr.contains("`resize-pane`"), "{stderr}");
 }
 
 // ------------------------------------------------------------- who the socket answers
@@ -8012,6 +8243,14 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
     answers.add("ctl send-key", send_key(client, &pane_id, &["ctrl-c"]));
     attach(ws, &pane_id);
     answers.add("ctl read-screen", on_pane(client, "read-screen", &pane_id));
+    for (line, name) in [("ready", "ctl wait-text"), ("busy", "ctl wait-text, ended")] {
+        attach(ws, &pane_id);
+        let waited = wait_text(ws, client, &pane_id, "ready", 1, || {
+            show(ws, &pane_id, line);
+        });
+        assert_eq!(waited["matched"], json!(line == "ready"), "{waited}");
+        answers.add(name, waited);
+    }
     answers.add("ctl open-tab", client.call(json!({ "verb": "open-tab" })));
     let refused = on_pane(client, "list-blocks", &PaneId::new());
     assert_eq!(refused["ok"], json!(false), "{refused}");

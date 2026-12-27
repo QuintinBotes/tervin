@@ -5122,6 +5122,7 @@ dependencies = [
  "objc2-web-kit",
  "parking_lot",
  "plist",
+ "regex",
  "reqwest 0.12.28",
  "rules-engine",
  "rusqlite",

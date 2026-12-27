@@ -73,6 +73,8 @@ pub const VERB_WAIT_THREAD: &str = "wait-thread";
 pub const VERB_LIST_BLOCKS: &str = "list-blocks";
 /// A pane's screen, once each time the person attaches that pane (spec 040 T028).
 pub const VERB_READ_SCREEN: &str = "read-screen";
+/// Whether a text came on the screen of a pane the person attached, and never the text (#986).
+pub const VERB_WAIT_TEXT: &str = "wait-text";
 /// What Tervin Rules would answer for a line, with nothing run, held or recorded (#101).
 pub const VERB_TRY_COMMAND: &str = "try-command";
 
@@ -125,6 +127,7 @@ pub const CTL_READING: &[&str] = &[
     VERB_WAIT_BLOCK,
     VERB_LIST_BLOCKS,
     VERB_READ_SCREEN,
+    VERB_WAIT_TEXT,
     VERB_TRY_COMMAND,
     VERB_LIST_THREADS,
     VERB_WAIT_THREAD,
@@ -499,6 +502,33 @@ pub static CTL: WordSpec = WordSpec {
             sentence: "print, as JSON, the screen of one pane as the person saw it when they \
                        attached it from the menu of that pane; one attach serves one read, within \
                        five minutes, and never the scrollback",
+        },
+        VerbSpec {
+            verb: VERB_WAIT_TEXT,
+            flags: &[
+                FlagSpec {
+                    flag: PANE_FLAG,
+                    value: "<pane-id>",
+                    required: true,
+                    sentence: "whose screen to watch",
+                    grammar: "an id exactly as list-panes prints it",
+                },
+                FlagSpec {
+                    flag: TIMEOUT_FLAG,
+                    value: "<seconds>",
+                    required: false,
+                    sentence: "how long to wait before answering that the text did not come",
+                    grammar: "a whole number up to 300; 60 when not given",
+                },
+            ],
+            operands: &[OperandSpec {
+                value: "<pattern>",
+                required: true,
+            }],
+            sentence: "wait until a regular expression matches a line on the screen of a pane \
+                       the person attached as for read-screen, and print, as JSON, only whether \
+                       it did, never the text; it spends the attach, and ends if the person \
+                       takes the screen back",
         },
         VerbSpec {
             verb: VERB_TRY_COMMAND,
@@ -1365,8 +1395,19 @@ pub fn daemon_usage() -> String {
 
 /// `tervin ctl`'s usage, printed by `ctl.rs` on a refusal.
 pub fn ctl_usage() -> String {
-    word_usage(&CTL)
+    format!(
+        "{}\n\n{}\n",
+        word_usage(&CTL).trim_end(),
+        wrap(TMUX_WORDS, USAGE_WIDTH, 0, 0)
+    )
 }
+
+/// What the usage text and `tervin(1)` say about tmux's words (`ctl::tmux_words`), which are
+/// other spellings of the verbs above and so have no rows of their own.
+pub const TMUX_WORDS: &str = "tmux's words for these are read too: split-window, new-window, \
+     select-pane, select-window, kill-pane, kill-window, rename-window, send-keys, capture-pane \
+     -p and display-message, and their short forms. Each needs -t <pane-id>, except the first \
+     two, and does what the verb it names does. One that cannot be honoured is refused by name.";
 
 /// The flags and operands after a verb, spelled once for the usage text.
 ///
@@ -1619,6 +1660,9 @@ pub fn man_page() -> String {
                 }
                 page.push_str(".RE\n");
             }
+        }
+        if word.word == WORD_CTL {
+            page.push_str(&format!(".PP\n{}\n", roff(TMUX_WORDS)));
         }
         page.push_str(".RE\n");
     }
@@ -2120,6 +2164,7 @@ mod tests {
                 VERB_WAIT_BLOCK,
                 VERB_LIST_BLOCKS,
                 VERB_READ_SCREEN,
+                VERB_WAIT_TEXT,
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
                 VERB_SPLIT_PANE,

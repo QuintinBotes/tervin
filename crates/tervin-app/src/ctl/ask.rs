@@ -75,6 +75,8 @@ pub enum News<'a> {
     Asked(&'a ApprovalRequest),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
+    /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
+    Watching { pane_id: &'a str, watching: bool },
 }
 
 pub type Notify = Arc<dyn Fn(News<'_>) + Send + Sync>;

@@ -78,8 +78,16 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     (
         "read-screen",
-        "Only after the person attaches the pane from its menu: one attach serves one read, \
+        "Only after the person attaches the pane from its menu: one attach serves one read or \
+         one wait-text, \
          within five minutes, and never the scrollback. Refused in a pane reading a password.",
+    ),
+    (
+        "wait-text",
+        "Spends the same attach as read-screen and answers only whether a line matched. At most \
+         300 seconds and never past five minutes from the attach; ended by the person taking the \
+         screen back, by a password prompt, and with the pane. A pattern is at most 256 \
+         characters. It shares wait-block's sixteen places.",
     ),
     (
         "try-command",

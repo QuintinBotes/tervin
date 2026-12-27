@@ -94,6 +94,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("cursorBlink", Kind::Bool),
     ("copyOnSelect", Kind::Bool),
     ("focusFollowsMouse", Kind::Bool),
+    ("tmuxKeys", Kind::Bool),
     ("pasteOnClick", Kind::OneOf(&["off", "middle", "right"])),
     ("visualBell", Kind::Bool),
     ("audibleBell", Kind::Bool),

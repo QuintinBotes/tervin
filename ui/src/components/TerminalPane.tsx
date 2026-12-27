@@ -205,7 +205,7 @@ import {
   type FindStop,
 } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
-import { captureScreen } from "../terminal/screen";
+import { attachScreen, screenIsShared, takeScreenBack } from "../terminal/sharedscreen";
 import { PaneDrawing } from "../terminal/drawing";
 import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { cardsAsAnsi } from "../terminal/historyansi";
@@ -2498,7 +2498,7 @@ export function selectAllInPane(paneId: string): void {
  * of its own, so `blockId` is always null and this always answers with the live one. See
  * `terminalUnder`, which is where the id would come from.
  */
-function terminalIn(paneId: string, blockId: string | null): Terminal | null {
+export function terminalIn(paneId: string, blockId: string | null): Terminal | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   return blockId ? null : handles.term;
@@ -8362,12 +8362,24 @@ function ContextMenu({
           return;
         }
         try {
-          await api.ctlAttachScreen(backendId, captureScreen(term));
+          await attachScreen(backendId, term);
           s.pushNotice(t("pane.attachScreen.done"));
         } catch (error) {
           s.pushNotice(describeError(error));
         }
       },
+    });
+  }
+  // Not behind the switch's answer above: what was given can always be taken back.
+  const shared = backendPaneId(paneId);
+  if (shared && screenIsShared(shared)) {
+    items.push({
+      label: t("pane.takeScreenBack"),
+      run: () =>
+        void takeScreenBack(shared).then(
+          (taken) => s.pushNotice(t(taken ? "pane.takeScreenBack.done" : "pane.takeScreenBack.late")),
+          (error) => s.pushNotice(describeError(error)),
+        ),
     });
   }
 

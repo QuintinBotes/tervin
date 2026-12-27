@@ -117,6 +117,11 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("read-screen (once the person attaches the pane)"),
     },
     Row {
+        person: "See some text come on the screen",
+        actions: &[],
+        agent: Agent::Verb("wait-text (once the person attaches the pane)"),
+    },
+    Row {
         person: "Search the scrollback",
         actions: &["search.open", "search.next", "search.prev", "scrollback.vi"],
         agent: Agent::Refused(SCROLLBACK),
@@ -288,6 +293,14 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Refused(
             "Clearing erases what the person may be reading. `clear` sent with send-text \
              --submit clears the screen through the shell, as any command does.",
+        ),
+    },
+    Row {
+        person: "Undo or redo a split, a move, a resize or a close",
+        actions: &["pane.undo", "pane.redo"],
+        agent: Agent::Refused(
+            "The history is of what the person did to their panes, and stepping it moves what \
+             they are reading. An agent asks to close a pane it made with close-pane.",
         ),
     },
     Row {

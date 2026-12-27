@@ -31,7 +31,7 @@ import {
   ACTION_STATUS,
   customBindingLabel,
   DEFAULT_BINDINGS,
-  GHOSTTY_ROW,
+  isLaidUnder,
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
@@ -167,10 +167,10 @@ export function KeyReference() {
           elsewhere: elsewhereFor(custom.action),
         };
       }),
-      // And the Ghostty config's, which are in the keymap and in no list of the person's.
+      // And the Ghostty config's and tmux's, which are in the keymap and in no list of the person's.
       ...keymap
         .all()
-        .filter((binding) => binding.id.startsWith(GHOSTTY_ROW))
+        .filter((binding) => isLaidUnder(binding.id))
         .map((binding) => ({
           binding,
           keys: binding.keys,
