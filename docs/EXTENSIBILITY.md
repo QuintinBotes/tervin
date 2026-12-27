@@ -31,7 +31,7 @@ already arrives from outside the binary along five routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirty-one
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is thirty-nine
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -53,6 +53,9 @@ already arrives from outside the binary along five routes:
   self-reported name. `set-status` (spec 040 T017) promises that a pane's header line from
   outside is drawn under the tool's name and changes no Thread. `read-screen` (spec 040 T028) promises that a pane's screen leaves only
   on the person's attach from that pane's menu, one read each time, never the scrollback.
+  `wait-text` (#986) promises that the same attach, spent on a wait, gives one yes or no about the
+  pane's screens until it ends and none of their text. tmux's words for the verbs are other spellings
+  read by the command line, and no verb of the socket.
   `launch-task` (spec 040 T020) promises that an agent is started from outside only where a rule
   the person wrote allows exactly that request (`match: control`), never by default policy and
   never by putting it to the person, through the one launch path the Launch dialog uses, with
@@ -63,7 +66,9 @@ already arrives from outside the binary along five routes:
   session. `browser-read` (spec 034 US3) promises that an agent reads a preview only what the
   person attached in the main window, once, taken when it asked and handed only to the Thread
   that asked if the page still shows that document; no rule, grant or `ctl` verb attaches it for
-  them. `split-pane` is not built (spec 051 Q7).
+  them. `split-pane` (#924) promises that a script opens a pane only beside its own, which Tervin
+  reads from its process and not from an id, in a directory `open-tab` would take, with nothing
+  typed, the keyboard left where it was, and four at most for one caller.
 - **Sidecars** (spec 041): a program a project's `.tervin/sidecars.toml` names, which Tervin
   starts only on the person's press, after they consented to the digest of the directory's
   bytes and to the SHA-256 of every file in the repository the command line names, after

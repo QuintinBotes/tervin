@@ -918,6 +918,17 @@ person. A pane reading input it does not echo is neither attached nor read
 `a_pane_that_is_not_echoing_serves_no_screen`). Whichever process asks first gets the attach: the
 tool's name is a self-report here as everywhere on the socket.
 
+**`wait-text` spends that attach on one yes or no about later screens** (#986). The menu row says "read
+or watch", since the text waited for may be drawn after the attach. While a wait runs the window sends
+the host the pane's screen as it changes; no line, match or position leaves the host. So one attach
+answers one question about at most five minutes of one pane. A wait ends when the person takes the
+screen back, the pane reads input it does not echo, the pane or its program ends, or external control goes off
+(`a_wait_ends_when_the_person_takes_the_screen_back`,
+`a_wait_ends_when_the_pane_starts_to_read_a_password`). A deny on `read-screen` or `wait-text` refuses
+it, read again before it answers. The pattern is the caller's: it is at most 256 characters, compiled
+under a size limit by a matcher that does not backtrack
+(`a_pattern_whose_cost_is_not_bounded_is_refused_and_an_ordinary_one_is_not`).
+
 **`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.** What the
 verb ends in is a shell, a pane running the shell you configured in a directory the caller named,
 so this is stated rather than left to be found. What holds it is the rule a `tervin://project`
@@ -927,6 +938,18 @@ every external verb leaves whether it was allowed or refused
 (`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There is no
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
+
+**`split-pane` opens a pane beside its caller's own, never one it names** (#924, the owner's answer of
+2026-12-27). The pane is the one the caller's process descends from, read on that request; a caller
+traced to none is refused, a sidecar and a program inside tmux among them
+(`a_split_from_a_caller_in_no_pane_is_refused_whatever_pane_it_names`). The directory passes
+`open-tab`'s containment and is always present. A text, a submit or any other field refuses the
+request, so nothing is typed. It is put to Tervin Rules, rated Moderate, and leaves the two audit
+rows (`a_split_opens_beside_the_callers_own_pane_in_a_folder_that_was_checked_and_audited`). One
+caller may have four such panes open, those its own panes made included; the count is kept in memory,
+so a restart of Tervin starts it again
+(`a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it`). A program running as you
+can still open shells without asking Tervin at all: the cap bounds a script in a loop, not an attacker.
 
 **`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
 refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated

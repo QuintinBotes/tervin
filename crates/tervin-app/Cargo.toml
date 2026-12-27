@@ -41,6 +41,7 @@ uuid.workspace = true
 # `serde`: a quiet hour is stored as the time a clock shows.
 jiff = { workspace = true, features = ["serde"] }
 parking_lot.workspace = true
+regex.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # `tray-icon` is the menu bar extra of slice 18.3, and it is the only feature turned on

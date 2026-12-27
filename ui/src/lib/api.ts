@@ -1610,6 +1610,8 @@ export interface SpawnRequest {
   args?: string[];
   env?: [string, string][];
   thread_id?: string | null;
+  /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
+  split_token?: string | null;
 }
 
 export interface SpawnResponse {
@@ -9662,11 +9664,27 @@ export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
 export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
 
 /**
- * The person's permission covers only the screen they attached, for one
- * `tervin ctl read-screen` of this pane within five minutes.
+ * The person's permission covers one `tervin ctl read-screen` of this pane, of the screen they
+ * attached, or one `wait-text`, within five minutes.
  */
 export const ctlAttachScreen = (paneId: string, screen: Screen) =>
   invoke<void>("ctl_attach_screen", { paneId, screen });
+
+/** Take an attach back, and end the wait looking at the pane. False when neither was left. */
+export const ctlTakeScreenBack = (paneId: string) => invoke<boolean>("ctl_take_screen_back", { paneId });
+
+/** The pane's screen as it is now, for the wait `wait`. False once that one is not looking. */
+export const ctlWatchedScreen = (paneId: string, wait: number, screen: Screen) =>
+  invoke<boolean>("ctl_watched_screen", { paneId, wait, screen });
+
+/** Where the host says a `wait-text` began or ended on a pane, by the host's id for it. */
+export const CTL_SCREEN_WATCH_EVENT = "ctl://screen-watch";
+export interface CtlScreenWatch {
+  paneId: string;
+  /** Which wait, since the end of one can arrive after the next on the pane has begun. */
+  wait: number;
+  watching: boolean;
+}
 
 /**
  * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.
@@ -9696,7 +9714,8 @@ export interface CtlWindowAct {
     | "group-tab"
     | "collapse-group"
     | "expand-group"
-    | "set-status";
+    | "set-status"
+    | "split-pane";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */
@@ -9706,6 +9725,8 @@ export interface CtlWindowAct {
   ending?: boolean;
   /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
   panes?: string[] | null;
+  /** `split-pane` only: a folder the host checked, and the place it holds for the new pane. */
+  split?: { direction: "right" | "down"; cwd: string; token: string } | null;
 }
 
 /**

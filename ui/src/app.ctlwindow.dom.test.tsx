@@ -14,6 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import { terminalIn } from "./components/TerminalPane";
 import { listPanes } from "./lib/panes";
 import { useWorkspace, type Pane } from "./lib/store";
 
@@ -83,7 +84,7 @@ async function fromTheHost(
   verb: api.CtlWindowAct["verb"],
   paneId: string,
   name?: string,
-  close: Pick<api.CtlWindowAct, "ending" | "panes"> = {},
+  close: Pick<api.CtlWindowAct, "ending" | "panes" | "split"> = {},
 ) {
   const handler = handlers.get(api.CTL_WINDOW_EVENT);
   if (!handler) throw new Error("App registered no ctl://window listener");
@@ -190,6 +191,105 @@ describe("a pane or tab verb from outside", () => {
     await fromTheHost("close-tab", secondBackend, undefined, { panes: [secondBackend] });
     expect(useWorkspace.getState().panes[first]).toBeDefined();
     expect(useWorkspace.getState().panes[second]).toBeDefined();
+  });
+
+  const split = { direction: "down" as const, cwd: "/asked", token: "place-1" };
+
+  it("a_split_pane_opens_beside_the_pane_that_asked_and_the_keyboard_stays_where_it_was", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    const { activeTabId, surface } = useWorkspace.getState();
+    await act(async () =>
+      useWorkspace.setState((s) => ({
+        tabs: s.tabs.map((t) => (t.id === tabOf(second)!.id ? { ...t, zoomedPaneId: first } : t)),
+      })),
+    );
+    await fromTheHost("split-pane", secondBackend, undefined, { split });
+    await panesReady(4);
+
+    const s = useWorkspace.getState();
+    const tab = tabOf(second)!;
+    // Beside the one that asked, which is not the focused one, and below it as it said.
+    const root = tab.root!;
+    if (root.type !== "split") throw new Error("the tab is one pane");
+    const half = root.children[1]!;
+    if (half.type !== "split") throw new Error("the asking pane was not split");
+    expect(half.direction).toBe("column");
+    expect(listPanes(half)[0]).toBe(second);
+    expect([s.activeTabId, tab.activePaneId, tab.zoomedPaneId, s.surface]).toEqual([
+      activeTabId,
+      first,
+      first,
+      surface,
+    ]);
+    // Told to the host by the place it held, in the folder it checked, with nothing to type.
+    const [request] = vi.mocked(api.ptySpawn).mock.calls.at(-1)!;
+    expect(request).toMatchObject({ cwd: "/asked", split_token: "place-1" });
+    expect(s.panes[listPanes(half)[1]!]!.heldCommand).toBeUndefined();
+    // The shell that asked is the same one: splitting it did not start it again.
+    expect(spawnCount).toBe(4);
+    expect(s.notices.some((n) => n.includes("agent-x") && n.includes("split-pane"))).toBe(true);
+  });
+
+  /** A pane in front with the keyboard, which is the one that asks. */
+  async function asker(): Promise<{ asking: string; asker: string }> {
+    await mountApp();
+    await panesReady(1);
+    const pane = shell(`/asking-${run}`);
+    await act(async () => useWorkspace.getState().addPane(pane, useWorkspace.getState().addTab()));
+    await panesReady(2);
+    return { asking: pane.id, asker: `backend-${pane.cwd}` };
+  }
+
+  it("a_split_beside_the_focused_pane_leaves_the_keyboard_in_the_composer_or_in_that_pane", async () => {
+    const { asking, asker: from } = await asker();
+    const box = document.querySelector<HTMLElement>("textarea:not(.xterm-helper-textarea)")!;
+    await act(async () => box.focus());
+    await fromTheHost("split-pane", from, undefined, { split });
+    await panesReady(3);
+    expect(document.activeElement).toBe(box);
+
+    // And where the pane itself had it, it still has it after being drawn in a new place.
+    const typing = () => terminalIn(asking, null)!.textarea!;
+    await act(async () => typing().focus());
+    await fromTheHost("split-pane", from, undefined, { split: { ...split, cwd: "/third" } });
+    await panesReady(4);
+    expect(document.activeElement).toBe(typing());
+    expect(tabOf(asking)!.activePaneId).toBe(asking);
+  });
+
+  it("a_pane_closed_before_its_shell_had_started_ends_that_shell", async () => {
+    const { asker: from } = await asker();
+    const closed = vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+    let start = (_: api.SpawnResponse) => {};
+    vi.mocked(api.ptySpawn).mockImplementationOnce(() => new Promise((resolve) => (start = resolve)));
+    await fromTheHost("split-pane", from, undefined, { split });
+    for (let i = 0; i < 60 && vi.mocked(api.ptySpawn).mock.calls.length < 3; i++) await settle(1);
+    expect(api.ptySpawn).toHaveBeenCalledTimes(3);
+    const late = Object.values(useWorkspace.getState().panes).find((p) => p.cwd === "/asked")!;
+    await act(async () => useWorkspace.getState().removePane(late.id));
+    expect(closed).not.toHaveBeenCalled();
+    await act(async () =>
+      start({ pane_id: "late", shell: "zsh", integration_installed: true, integration_note: null }),
+    );
+    await settle();
+    expect(closed).toHaveBeenCalledWith("late");
+  });
+
+  it("a_split_pane_in_a_tab_tmux_arranges_opens_nothing_and_says_why", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    await act(async () =>
+      useWorkspace.setState((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tabOf(second)!.id ? { ...t, tmuxCc: { connectionId: "c", window: "@1" } } : t,
+        ),
+      })),
+    );
+    const before = useWorkspace.getState().tabs;
+    await fromTheHost("split-pane", secondBackend, undefined, { split });
+    expect(useWorkspace.getState().tabs).toBe(before);
+    expect(useWorkspace.getState().notices.some((n) => n.startsWith("No pane was opened"))).toBe(true);
   });
 
   it("a_verb_naming_a_pane_this_window_does_not_hold_changes_nothing", async () => {

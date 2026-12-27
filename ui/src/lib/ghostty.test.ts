@@ -221,6 +221,7 @@ describe("the keys of a Ghostty config", () => {
       keybindings: { "palette.open": "mod+y" },
       customKeybindings: [],
       ghostty: { ...GHOSTTY_OFF, read: { ...read([]), keys } },
+      appearance: { tmuxKeys: false },
     });
     expect(keymap.resolve(press as KeyboardEvent, "terminal")).toBe("palette.open");
     vi.unstubAllGlobals();

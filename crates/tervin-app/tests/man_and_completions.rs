@@ -179,6 +179,11 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
             }
+            "split-pane" => {
+                let ran = run(home.path(), &["ctl", "split-pane", "left"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("right or down"), "{}", ran.stderr);
+            }
             "wait-block" => {
                 let ran = run(home.path(), &["ctl", "wait-block"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
@@ -200,7 +205,8 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
             "focus-pane" | "focus-tab" | "close-pane" | "close-tab" | "rename-pane"
-            | "rename-tab" | "group-tab" | "collapse-group" | "expand-group" | "read-screen" => {
+            | "rename-tab" | "group-tab" | "collapse-group" | "expand-group" | "read-screen"
+            | "wait-text" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
@@ -570,7 +576,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 38] = [
+    const WORDS: [&str; 40] = [
         "zero",
         "one",
         "two",
@@ -609,6 +615,8 @@ fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
         "thirty-five",
         "thirty-six",
         "thirty-seven",
+        "thirty-eight",
+        "thirty-nine",
     ];
     let guide = include_str!("../../../docs/AGENTS.md");
     let stated = format!(
