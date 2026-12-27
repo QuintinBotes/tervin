@@ -647,6 +647,21 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+            {t("settings.label.tabCycle")}
+          </span>
+          <ChoiceRow
+            options={[
+              { id: "recent" as const, label: t("settings.tabCycle.recent") },
+              { id: "position" as const, label: t("settings.tabCycle.position") },
+            ]}
+            value={a.tabCycle}
+            onChange={(tabCycle) => s.setAppearance({ tabCycle })}
+            why={t(`settings.tabCycle.${a.tabCycle}.why`)}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>New terminal</span>
           {/* The two sentences that were per-option tooltips are the one under the row
               now, for the option in force: a `title` is unreadable by touch, by keyboard,

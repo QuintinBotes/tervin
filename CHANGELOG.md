@@ -26,6 +26,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 
+### Tabs you can pin, pick and colour by folder
+
+- Ctrl+Tab goes to the tab you used before this one, and Ctrl+Shift+Tab the other way. Keep Ctrl held to go further
+  back. Settings, Layout can make it go by position. A program in the pane no longer gets those two keys.
+- Pin a tab from its right-click menu or the palette. It stays first, comes back pinned, and Close other tabs leaves it.
+- ⌘-click or ⇧-click picks several tabs, to close, group, pin, colour or move together. One question covers all of them.
+- Give a folder a colour, and every tab open in it or below it shows that colour, unless the tab has its own.
+- The word beside a tab whose name you typed is now "named", since "pinned" is what a pinned tab is.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

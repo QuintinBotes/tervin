@@ -94,6 +94,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
     ),
+    ("tabCycle", Kind::OneOf(&["recent", "position"])),
     ("explorerVisible", Kind::Bool),
     ("explorerSide", Kind::OneOf(&["left", "right"])),
     ("explorerShowHidden", Kind::Bool),

@@ -276,6 +276,8 @@ export interface SavedTab {
   /** The group the tab is in, and whether that group is collapsed (#572). Written only when set. */
   group?: string;
   groupCollapsed?: true;
+  /** The tab was pinned to the front of the strip (#975). Written only when set. */
+  pinned?: true;
 }
 
 export interface SessionSnapshot {
@@ -298,6 +300,7 @@ export interface SnapshotSource {
     colour?: TabColour;
     group?: string;
     groupCollapsed?: boolean;
+    pinned?: boolean;
     /** Present on a tab drawn from a tmux window, whose name it has unless one was typed. */
     tmuxCc?: { connectionId: string; window: string };
   }>;
@@ -369,6 +372,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       ...(tab.colour ? { colour: tab.colour } : {}),
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.group && tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
+      ...(tab.pinned ? { pinned: true as const } : {}),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
       // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
@@ -514,6 +518,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(typeof t.group === "string" && t.group.trim()
           ? { group: t.group.trim(), ...(t.groupCollapsed === true ? { groupCollapsed: true as const } : {}) }
           : {}),
+        ...(t.pinned === true ? { pinned: true as const } : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
@@ -574,6 +579,7 @@ export interface RestoredTab {
   colour?: TabColour;
   group?: string;
   groupCollapsed?: true;
+  pinned?: true;
   paneIds: string[];
 }
 
@@ -754,6 +760,7 @@ export function planRestore(
       ...(tab.colour ? { colour: tab.colour } : {}),
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
+      ...(tab.pinned ? { pinned: true as const } : {}),
       paneIds: idsInTab,
     });
   }

@@ -75,6 +75,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   optionAsMeta: "settings.changes.name.optionAsMeta",
   composerMode: "settings.label.promptEditing",
   tabBarPosition: "settings.changes.name.tabBarPosition",
+  tabCycle: "settings.label.tabCycle",
   explorerSide: "settings.changes.name.explorerSide",
   explorerShowHidden: "settings.changes.name.explorerShowHidden",
   explorerShowIgnored: "settings.changes.name.explorerShowIgnored",
