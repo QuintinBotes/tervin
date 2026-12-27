@@ -42,6 +42,10 @@ function Problem({ children }: { children: ReactNode }) {
 const PANEL = "tervin";
 const OWN = "own";
 
+/** Read again after the change, so what is drawn is what is stored. */
+const choose = (choice: string, command: string | null) =>
+  api.editorChoose(choice, command).then(() => api.editorsList());
+
 function EditorRows() {
   const { value, problem, take } = useHostAnswer(api.editorsList);
   // Null until the person asks for a command of their own, and then what they have typed.
@@ -69,7 +73,7 @@ function EditorRows() {
           onValueChange={(next) => {
             if (next === OWN) return setTyped(value?.command ?? "");
             setTyped(null);
-            take(api.editorChoose(next as string, null));
+            take(choose(next as string, null));
           }}
         >
           <SelectTrigger size="sm" className="min-w-44" aria-label={t("settings.app.editor")} data-testid="settings-editor-choice">
@@ -96,7 +100,7 @@ function EditorRows() {
             variant="ghost"
             size="inline"
             testId="settings-editor-save"
-            onClick={() => take(api.editorChoose(OWN, command).then((now) => (setTyped(null), now)))}
+            onClick={() => take(choose(OWN, command).then((now) => (setTyped(null), now)))}
           >
             {t("settings.app.editor.save")}
           </SettingsButton>

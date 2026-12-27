@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { AppRows } from "./app";
 
@@ -52,6 +52,19 @@ describe("the app's own rows in Settings", () => {
     expect((await view.findByRole("alert")).textContent).toContain("A shell is refused.");
     // Still what was typed, to be put right.
     expect((field as HTMLInputElement).value).toBe("sh -c {file}");
+  });
+
+  it("a_stored_command_is_read_back_from_the_host", async () => {
+    vi.mocked(api.editorsList).mockResolvedValue(editors({ choice: "own", command: "old {file}" }));
+    vi.spyOn(api, "editorChoose").mockResolvedValue(undefined);
+    const view = render(<AppRows />);
+    const field = (await view.findByTestId("settings-editor-command")) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "new {file}" } });
+    vi.mocked(api.editorsList).mockResolvedValue(editors({ choice: "own", command: "new {file}" }));
+    fireEvent.click(view.getByTestId("settings-editor-save"));
+    await waitFor(() => expect(api.editorsList).toHaveBeenCalledTimes(2));
+    expect(field.value).toBe("new {file}");
+    expect(view.queryByRole("alert")).toBeNull();
   });
 
   it("the_login_switch_shows_what_macos_answered_and_not_what_was_pressed", async () => {

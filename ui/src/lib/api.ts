@@ -6371,7 +6371,7 @@ export interface Editors {
 
 export const editorsList = () => invoke<Editors>("editors_list");
 export const editorChoose = (choice: string, command: string | null) =>
-  invoke<Editors>("editor_choose", { choice, command });
+  invoke<void>("editor_choose", { choice, command });
 
 /** Open a file in the chosen editor. Refused with `no_editor` while files open in Tervin. */
 export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
