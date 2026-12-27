@@ -1792,6 +1792,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::hotkey_set,
             commands::quick_terminal_status,
             commands::quick_terminal_set_chord,
+            commands::quick_terminal_hold,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,

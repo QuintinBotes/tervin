@@ -126,6 +126,26 @@ describe("the quick terminal's window", () => {
     expect(useWorkspace.getState().panes[paneId]?.oscTitle).toBe("htop");
   });
 
+  it("a_question_in_the_pane_is_told_to_the_host_and_so_is_its_answer", async () => {
+    const told: boolean[] = [];
+    vi.spyOn(api, "quickTerminalHold").mockImplementation(async (open) => void told.push(open));
+    await mountQuick();
+    await settle(() => listeners.has("pane://title"));
+    expect(told).toEqual([false]);
+
+    // Two lines into a program that did not ask for bracketed paste: the pane asks first.
+    const input = document.querySelector(".xterm-helper-textarea")!;
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { getData: () => "ls\nrm -rf build\n" } });
+    act(() => void input.dispatchEvent(paste));
+    const dialog = document.querySelector('[role="dialog"][aria-label="Confirm paste"]');
+    expect(dialog).not.toBeNull();
+    expect(told).toEqual([false, true]);
+
+    act(() => void (dialog as HTMLElement).click());
+    expect(told).toEqual([false, true, false]);
+  });
+
   it("a_trigger_fires_once_with_the_quick_window_open", async () => {
     await mountQuick();
     await settle(() => listeners.has("pane://title"));

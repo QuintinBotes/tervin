@@ -24,6 +24,9 @@ import { TerminalPane } from "./components/TerminalPane";
 import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
+/** Best-effort: without the host's answer the window hides, and the question is there on its return. */
+const keepWhileAsking = (asking: boolean) => void api.quickTerminalHold(asking).catch(() => {});
+
 /**
  * The quick terminal's one pane.
  *
@@ -85,7 +88,7 @@ export function QuickTerminal() {
       className="bg-terminal text-terminal-foreground"
       style={{ position: "fixed", inset: 0, display: "flex" }}
     >
-      <TerminalPane paneId={paneId} active onFocus={() => {}} />
+      <TerminalPane paneId={paneId} active onFocus={() => {}} onAsking={keepWhileAsking} />
     </div>
   );
 }

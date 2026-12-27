@@ -5414,6 +5414,9 @@ export const quickTerminalStatus = () => invoke<HotkeyStatus>("quick_terminal_st
 export const quickTerminalSetChord = (accelerator: string | null) =>
   invoke<HotkeyStatus>("quick_terminal_set_chord", { accelerator });
 
+/** The quick page has a question on screen, or no longer has one, so the host keeps it there. */
+export const quickTerminalHold = (open: boolean) => invoke<void>("quick_terminal_hold", { open });
+
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {
   command: string;

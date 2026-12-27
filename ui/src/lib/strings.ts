@@ -3451,7 +3451,7 @@ export const STRINGS = {
   "settings.hotkey.hint":
     "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
   "settings.quickHotkey.hint":
-    "A second chord that drops one shell down from the top of the screen, over any application, and puts it away again. The workspace window is not touched.",
+    "A second chord that opens one shell at an edge of the screen, over any application, and puts it away again. The workspace window is not touched.",
   "settings.renderer.hint":
     "WebGL is what holds a streaming build log at frame rate; the DOM renderer is slower and equally correct.",
   "settings.promptEditing.hint":

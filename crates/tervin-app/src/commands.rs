@@ -14382,6 +14382,15 @@ pub async fn quick_terminal_set_chord(
     set_chord(app, &state, crate::hotkey::Slot::Quick, accelerator).await
 }
 
+/// The quick page has a question of its own on screen, or no longer has one (#990), so losing
+/// focus does not put it away. Only that page: another window has nothing to say about it.
+#[tauri::command]
+pub fn quick_terminal_hold(app: AppHandle, window: tauri::Window, open: bool) {
+    if window.label() == crate::window::QUICK_WINDOW {
+        crate::quick::hold(&app, open);
+    }
+}
+
 async fn set_chord(
     app: AppHandle,
     state: &Arc<AppState>,

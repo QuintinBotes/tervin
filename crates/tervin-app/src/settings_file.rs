@@ -184,6 +184,21 @@ const SECTIONS: &[Section] = &[
             ("slack", "it decides what is sent off this machine"),
         ],
     },
+    Section {
+        table: "quick_terminal",
+        key: crate::quick::SETTING,
+        fields: &[
+            ("edge", Kind::OneOf(&["top", "bottom", "left", "right"])),
+            (
+                "size",
+                Kind::Num(crate::quick::SIZE_BOUNDS.0, crate::quick::SIZE_BOUNDS.1),
+            ),
+            ("screen", Kind::OneOf(&["mouse", "main"])),
+            ("hideOnBlur", Kind::Bool),
+            ("keepOnTop", Kind::Bool),
+        ],
+        kept_out: &[],
+    },
 ];
 
 const SILENCES: &str = "it could keep a notice from you, an agent's waiting request among them";
@@ -794,6 +809,19 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             text.replace("90", "300")
         );
+    }
+
+    #[test]
+    fn the_quick_terminals_place_is_read_and_a_wrong_one_is_named() {
+        let store = store();
+        let text = "[quick_terminal]\nedge = \"left\"\nsize = 0.5\nhideOnBlur = false\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        assert_eq!(
+            store.kv_get(crate::quick::SETTING).unwrap().unwrap(),
+            r#"{"edge":"left","hideOnBlur":false,"size":0.5}"#
+        );
+        assert!(read("[quick_terminal]\nsize = 1.5\n").is_err());
+        assert!(read("[quick_terminal]\nscreen = \"left\"\n").is_err());
     }
 
     #[test]

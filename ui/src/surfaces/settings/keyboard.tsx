@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import { QuickTerminalLook } from "./quickterminal";
 import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
@@ -866,6 +867,7 @@ export function KeysSection() {
           the keyboard, and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField slot={SUMMON_SLOT} />
       <GlobalHotkeyField slot={QUICK_SLOT} />
+      <QuickTerminalLook />
 
       <Group label="Option as Meta">
         <ChoiceRow

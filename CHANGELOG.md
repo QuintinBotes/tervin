@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### The quick terminal opens where you want it
+
+- Settings, Keyboard, under its key: the edge of the screen it opens at, how much of the screen it takes, the screen
+  with the pointer or the main one, whether it hides when you go to another window, and whether it stays above other
+  windows. It starts as it was. In `settings.toml` they are under `[quick_terminal]`.
+- It does not hide while a question of its own is open, such as the one before a paste of several lines.
+- With a Retina screen beside one that is not, it now opens on the screen the pointer is on.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

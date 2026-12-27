@@ -239,6 +239,8 @@ interface Props {
   /** Whether the pane is on screen, which an unfocused half of a split is. */
   shown?: boolean;
   onFocus: () => void;
+  /** Told whether this pane has a question on screen, for the quick terminal's window (#990). */
+  onAsking?: (asking: boolean) => void;
 }
 
 /**
@@ -3829,7 +3831,7 @@ interface LinkActions {
   notice: (message: string) => void;
 }
 
-export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
+export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
   // host: marking the host would put the line inside the padding, across the output.
@@ -3999,6 +4001,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
+  const approving = useWorkspace((s) => paneHoldsApproval(s, paneId));
+  const asking = pasteConfirm !== null || openConfirm !== null || approving;
+  useEffect(() => onAsking?.(asking), [asking, onAsking]);
 
   // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop

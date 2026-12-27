@@ -1355,7 +1355,7 @@ Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
-fields, keybinding overrides, the disclosure level, and from the notices only how long a command runs
+fields, keybinding overrides, the disclosure level, where the quick terminal opens, and from the notices only how long a command runs
 before it is worth one, the sounds and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
