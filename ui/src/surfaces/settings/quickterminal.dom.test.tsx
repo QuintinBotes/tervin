@@ -59,4 +59,21 @@ describe("the quick terminal's window in Settings", () => {
     await act(async () => {});
     expect(JSON.parse(row)).toEqual({ ...QUICK_DEFAULT, edge: "left", screen: "main", hideOnBlur: false, size: 0.6 });
   });
+
+  it("shows_what_is_stored_after_the_file_is_saved_and_after_a_choice_that_could_not_be", async () => {
+    let reloaded = () => {};
+    vi.spyOn(api, "on").mockImplementation(async (event, handler) => {
+      if (event === "config://reloaded") reloaded = () => handler({} as never);
+      return () => {};
+    });
+    const view = await mount();
+    row = JSON.stringify({ ...QUICK_DEFAULT, edge: "left" });
+    await act(async () => reloaded());
+    expect(view.container.textContent).toContain("40% of the screen's width");
+
+    vi.mocked(api.settingsSet).mockRejectedValueOnce(new Error("disk full"));
+    fireEvent.click(view.getByText("Top"));
+    await act(async () => {});
+    expect(view.container.textContent).toContain("40% of the screen's width");
+  });
 });

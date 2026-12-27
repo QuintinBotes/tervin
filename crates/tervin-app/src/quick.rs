@@ -54,7 +54,11 @@ pub const ROW_POINTS: f64 = 13.0 * 1.4;
 
 /// The least width of a window at the left or right edge: forty columns of JetBrains Mono at
 /// 13 points, whose advance is 0.6 of the size. Half the width programs are written for.
-pub const MIN_WIDTH: f64 = 40.0 * 13.0 * 0.6;
+pub const MIN_WIDTH: f64 = 40.0 * 13.0 * 0.6 + AROUND.0;
+
+/// What a pane draws around its rows, across and down: the padding `TerminalPane.tsx` gives the
+/// grid (35 and 30 points) and the 34-point header of `PaneHeader.tsx`.
+const AROUND: (f64, f64) = (35.0, 30.0 + 34.0);
 
 /// The side of the screen it opens at.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -161,7 +165,7 @@ pub fn frame_for(free: Rect, edge: Edge, size: f64) -> Rect {
     let size = size.clamp(SIZE_BOUNDS.0, SIZE_BOUNDS.1);
     let height = (free.height * size)
         .round()
-        .max((MIN_ROWS * ROW_POINTS).ceil())
+        .max((MIN_ROWS * ROW_POINTS + AROUND.1).ceil())
         .min(free.height);
     let width = (free.width * size).round().max(MIN_WIDTH).min(free.width);
     match edge {
@@ -461,8 +465,7 @@ mod tests {
         // 40% of 400 points is 160, under ten rows of the default font.
         let short = rect(0.0, 0.0, 800.0, 400.0);
         let frame = frame_for(short, Edge::Top, 0.4);
-        assert_eq!(frame.height, 182.0);
-        assert!(frame.height >= MIN_ROWS * ROW_POINTS);
+        assert_eq!(frame.height, 182.0 + 64.0);
         assert_eq!(frame_for(short, Edge::Left, 0.2).width, MIN_WIDTH);
         let tiny = rect(0.0, 0.0, 300.0, 150.0);
         assert_eq!(frame_for(tiny, Edge::Bottom, 0.4), tiny);

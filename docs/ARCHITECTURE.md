@@ -2616,7 +2616,8 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
-**The settings history covers the same three rows and nothing else** (#926). `ui/src/lib/settingshistory.ts`
+**The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
+the quick terminal** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -4575,7 +4576,7 @@ measured is what is behind the text. xterm's ground is clear only while a pictur
 
 Spec 035. `tervin-app/src/quick.rs` builds a borderless window labelled `quick` on
 the first press of its chord, never before and never from a webview: no capability grants
-`core:window:allow-create`. It goes away on the same chord or when it loses focus, and is never closed
+`core:window:allow-create`. It goes away on the same chord and, unless the person says otherwise, when it loses focus, and is never closed
 while the app runs, so its shell keeps running.
 
 **Where it opens is the person's** (#990): the edge, the share of the screen, the pointer's screen or

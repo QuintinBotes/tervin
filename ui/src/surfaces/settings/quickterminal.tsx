@@ -4,7 +4,7 @@
  * change is in force at the next one.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { ChoiceRow, Group, SwitchRow } from "./controls";
@@ -38,11 +38,18 @@ async function stored(): Promise<QuickLook> {
   }
 }
 
+const said = (e: unknown) => useWorkspace.getState().pushNotice(describeError(e));
+
 export function QuickTerminalLook() {
   const [look, setLook] = useState<QuickLook | null>(null);
   const saving = useRef(Promise.resolve());
-  const said = (e: unknown) => useWorkspace.getState().pushNotice(describeError(e));
-  useEffect(() => void stored().then(setLook, said), []);
+  const reread = useCallback(() => stored().then(setLook, said), []);
+  useEffect(() => {
+    void reread();
+    // A saved `settings.toml` moves the row under this page.
+    const heard = api.on("config://reloaded", () => void reread());
+    return () => void heard.then((stop) => stop(), () => {});
+  }, [reread]);
   if (!look) return null;
 
   const change = (patch: Partial<QuickLook>) => {
@@ -51,7 +58,11 @@ export function QuickTerminalLook() {
     // one at a time, so a slider's steps are stored in the order they were made.
     saving.current = saving.current
       .then(async () => api.settingsSet(KEY, JSON.stringify({ ...(await stored()), ...patch })))
-      .catch(said);
+      .catch((e) => {
+        said(e);
+        // What was not stored is not in force.
+        return reread();
+      });
   };
   const across = look.edge === "left" || look.edge === "right" ? "width" : "height";
 
