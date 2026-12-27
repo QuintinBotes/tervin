@@ -621,12 +621,13 @@ fn a_command_that_ran_and_failed_is_in_the_ledger_as_failed_with_the_status_clau
             assert_eq!(runs.len(), 1, "{runs:?}");
             assert_eq!(runs[0].intent, command);
             assert_eq!(runs[0].outcome, Outcome::Failed);
+            assert_eq!(runs[0].exit_code, Some(code));
         });
     }
 }
 
 #[test]
-fn a_call_claude_stopped_itself_is_never_said_to_have_run() {
+fn a_call_claude_stops_itself_at_once_is_said_to_be_refused_and_never_to_have_run() {
     // Tervin's hook let each go on. The marks are those of `subagent-with-hooks.jsonl`.
     let hook = json!({ "non_execution_kind": "permission-rule",
         "permission_decision": { "decision": "reject", "source": "hook", "reason_type": "hook" } });
@@ -639,6 +640,7 @@ fn a_call_claude_stopped_itself_is_never_said_to_have_run() {
         json!({ "content": "Exit code 2 is what this one gives", "meta": hook }),
         // From a version that does not mark it.
         json!({ "content": "recorder refused probe-a" }),
+        json!({ "content": "Exit code 2 is what this one gives" }),
     ] {
         case(|f| async move {
             let (events, runs) = f.turn(LINE, json!({ "refuses": refused })).await;
@@ -647,6 +649,7 @@ fn a_call_claude_stopped_itself_is_never_said_to_have_run() {
                 assert!(!told.contains(&ran), "{ran} for {refused} in {told:?}");
             }
             assert!(told.contains(&"tool.completed"), "{told:?}");
+            assert_eq!(refusers(&events), [DecisionAuthority::ProviderNative]);
             assert!(runs.is_empty(), "{refused}: {runs:?}");
             assert!(!f.ran());
         });

@@ -68,6 +68,9 @@ def refusal(tool, given, call):
     return None
 
 
+denied = []
+
+
 def act(tool, given):
     call = "toolu_" + uuid.uuid4().hex[:20]
     assistant({"type": "tool_use", "id": call, "name": tool, "input": given})
@@ -98,6 +101,8 @@ def act(tool, given):
     if own and own.get("meta"):
         line["tool_result_meta"] = [{**own["meta"], "id": call}]
     say(line)
+    if why is not None:
+        denied.append({"tool_name": tool, "tool_use_id": call, "tool_input": given})
     assistant({"type": "text", "text": ("Refused: " if why else "Done: ") + out.strip()})
 
 
@@ -112,6 +117,7 @@ for line in sys.stdin:
     content = message["message"]["content"]
     text = content if isinstance(content, str) else "".join(b.get("text", "") for b in content)
     log("HEARD", json.dumps(text))
+    denied.clear()
     # The last one: a launch puts Tervin's own words around the person's.
     run, edit = text.rfind("run: "), text.rfind("edit: ")
     if run > edit:
@@ -122,4 +128,4 @@ for line in sys.stdin:
     else:
         assistant({"type": "text", "text": "Heard."})
     say({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 5, "num_turns": 1,
-         "result": "done", "usage": {"input_tokens": 1, "output_tokens": 1}})
+         "result": "done", "permission_denials": denied, "usage": {"input_tokens": 1, "output_tokens": 1}})

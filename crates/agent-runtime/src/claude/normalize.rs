@@ -74,8 +74,7 @@ struct Asked {
 
 type Report = tokio::sync::oneshot::Sender<Delivery>;
 
-/// A refusal of Tervin's. Its report is `None` where nobody waits for one: its hook gave the
-/// refusal, or the call's result carried it.
+/// A refusal sent over `can_use_tool`. Its report is `None` once the call's result carried it.
 struct Refusal {
     reason: String,
     report: Option<Report>,
@@ -122,6 +121,8 @@ pub struct Normalizer {
     /// What Tervin refused over `can_use_tool`, by call id, until the call's own result says
     /// whether that is what stopped it.
     refusals: HashMap<String, Refusal>,
+    /// Why Tervin's hook refused a call, by call id, until the call's own result.
+    hook_refusals: HashMap<String, String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
     pub raw_sink: Vec<(String, String)>,
     /// Which account this Thread runs as, used in a sign-in message.
@@ -263,6 +264,7 @@ impl Normalizer {
             unsettled: HashMap::new(),
             denials: Vec::new(),
             refusals: HashMap::new(),
+            hook_refusals: HashMap::new(),
             raw_sink: Vec::new(),
             account_hint: None,
             plans_dir: None,
@@ -1596,9 +1598,10 @@ impl Normalizer {
             out.extend(self.let_go(&id));
             // Said to have started only now where nothing said so before and the result shows it
             // ran: a call no hook asked about, or one quicker than the wait for a second
-            // question. A refusal's text is a person's words, and proves nothing.
+            // question. The words of Tervin's own refusal are not a status.
             self.asked.remove(&id);
-            let ran = !refused_by_tervin && ran(value, &id, is_error, &content);
+            let said = if refused_by_tervin { "" } else { &content };
+            let ran = ran(value, &id, is_error, said);
             if ran {
                 self.begin(&id, out);
             }
@@ -1888,7 +1891,8 @@ impl Normalizer {
             // A refusal reads as an error result mentioning permission.
             // Tervin's own is on the timeline already, under its own name, and a command that
             // ran can fail for want of a permission of its own.
-            if is_error && !ran && !refused_by_tervin && mentions_permission(&content) {
+            let shell_ran = ran && is_shell(&name);
+            if is_error && !shell_ran && !refused_by_tervin && mentions_permission(&content) {
                 self.denials.push(summary.clone());
                 out.push(self.event(
                     format!("{name} was not permitted"),
@@ -2283,11 +2287,10 @@ impl Normalizer {
         self.refusals.insert(id, Refusal { reason, report });
     }
 
-    /// Tervin's hook refused call `id`, and what became of that is reported elsewhere.
+    /// Tervin's hook refused call `id`, which the call's result may or may not carry. Apart from
+    /// a refusal over `can_use_tool`, whose sender waits to hear of its own.
     pub fn refused(&mut self, id: &str, reason: String) {
-        let report = None;
-        self.refusals
-            .insert(id.to_string(), Refusal { reason, report });
+        self.hook_refusals.insert(id.to_string(), reason);
     }
 
     /// Forget a refusal that could not be written, which reports it as unheard.
@@ -2297,6 +2300,12 @@ impl Normalizer {
 
     /// Whether call `id` ended with Tervin's refusal, as its result carries it.
     fn settle_refusal(&mut self, id: &str, is_error: bool, content: &str) -> bool {
+        let hook = self.hook_refusals.remove(id);
+        if let Some(reason) = hook.filter(|_| !self.refusals.contains_key(id)) {
+            let report = None;
+            self.refusals
+                .insert(id.to_string(), Refusal { reason, report });
+        }
         let Some(refusal) = self.refusals.get_mut(id) else {
             return false;
         };
@@ -2430,14 +2439,12 @@ pub(crate) fn ran(line: &Value, id: &str, is_error: bool, content: &str) -> bool
     !marked_not_run(line, id) && (!is_error || streams || stated_status(content).is_some())
 }
 
-/// The status Claude Code states for a command that failed, which begins its error's text.
-/// None for 0, which is not a failure.
+/// The status Claude Code states for a command that failed: the first line of its error's text,
+/// and nothing else on it, as a refusal's own words could begin the same. 0 is not a failure.
 fn stated_status(content: &str) -> Option<i32> {
-    let status = content
-        .strip_prefix("Exit code ")?
-        .split_whitespace()
-        .next();
-    status?.parse().ok().filter(|code| *code != 0)
+    let status = content.lines().next()?.strip_prefix("Exit code ")?;
+    let status: std::num::NonZeroU8 = status.trim_end().parse().ok()?;
+    Some(status.get().into())
 }
 
 /// A finished command's exit code, and whether Claude Code stated it. It states one for a
@@ -3173,6 +3180,8 @@ mod tests {
     fn a_status_is_claudes_only_where_it_begins_the_error_of_a_command_that_failed() {
         assert_eq!(exit_of(true, false, "Exit code 101\n2 failed"), (101, true));
         assert_eq!(exit_of(true, false, "Exit code unavailable"), (1, false));
+        assert_eq!(exit_of(true, false, "Exit code 2 is ours"), (1, false));
+        assert_eq!(exit_of(true, false, "Exit code \n2"), (1, false));
         assert_eq!(exit_of(true, false, "2 failed\nExit code 101"), (1, false));
         // What a command that succeeded printed is its own.
         assert_eq!(exit_of(false, false, "Exit code 3"), (0, false));
@@ -5036,6 +5045,70 @@ mod tests {
             }
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_hook_refusal_is_settled_by_the_calls_own_result_and_hides_nobody_elses() {
+        // Review round 1 of failed-run-950.
+        let reason = "Denied by Tervin Rules: blocked";
+        let result = |content: &str, extra: Value| {
+            let mut line = shell_result("t1", true, extra);
+            line["message"]["content"][0]["content"] = content.into();
+            line
+        };
+        let summary = serde_json::json!({"type": "result", "subtype": "success", "permission_denials":
+            [{"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "ls"}}]});
+        let refused = || {
+            let mut n = normalizer();
+            n.asked_by(Asks::Hook);
+            n.ingest(&shell_line("t1", "ls"));
+            n.asked("t1");
+            n.refused("t1", reason.into());
+            n
+        };
+        let denials = |events: &[TervinEvent]| {
+            let all = kinds(events).into_iter();
+            all.filter(|k| *k == "permission.denied").count()
+        };
+
+        // Carried by the result: said by Tervin already, here and in the summary.
+        let mut n = refused();
+        let mut told = n.ingest(&result(reason, serde_json::json!({})));
+        told.extend(n.ingest(&summary));
+        assert_eq!((denials(&told), commands(&told).len()), (0, 0));
+
+        // Not carried yet, so the runtime's own word stands.
+        assert_eq!(denials(&refused().ingest(&summary)), 1);
+
+        // It ran all the same, and printed the refusal's words.
+        let streams = serde_json::json!({"tool_use_result": {"stdout": reason, "stderr": ""}});
+        let told = refused().ingest(&result(reason, streams));
+        assert!(commands(&told).contains(&"command.started"));
+
+        // The permission prompt's sender still hears of its own refusal.
+        let mut n = refused();
+        let (report, mut reported) = tokio::sync::oneshot::channel();
+        n.await_refusal("t1".into(), "Not here.".into(), report);
+        n.refused("t1", reason.into());
+        n.ingest(&result("Not here.", serde_json::json!({})));
+        assert_eq!(reported.try_recv().unwrap(), Delivery::Stopped);
+    }
+
+    #[test]
+    fn a_refused_edit_is_a_refusal_whatever_shape_its_result_has() {
+        let mut n = normalizer();
+        n.ingest(
+            &serde_json::json!({"type": "assistant", "message": {"content": [{
+                "type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": "/a"}
+            }]}}),
+        );
+        let mut line = shell_result(
+            "t1",
+            true,
+            serde_json::json!({"tool_use_result": {"error": "Permission denied"}}),
+        );
+        line["message"]["content"][0]["content"] = "Permission denied".into();
+        assert!(kinds(&n.ingest(&line)).contains(&"permission.denied"));
     }
 
     #[test]
