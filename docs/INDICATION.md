@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 139 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 140 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 139 expressions and 138 controls, all of them accounted for in
+the tree, and it is current: 140 expressions and 139 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-139 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 139 are below: 138 controls and, as in §1's `.catch` count, one comment
+140 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 140 are below: 139 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -382,6 +382,7 @@ settles it, and nobody has done that hover.
 | `surfaces/settings/checks.tsx` · a project's checks | the list is being saved | nothing but the dim, for the length of one write to the board: the fieldset dims what it is saving. One expression | added by spec 001, `feat-factory` |
 | `surfaces/settings/hostplugins.tsx` · Install on a host, and Run under its listed lines | a sequence is running anywhere in the window, or the hosts are being read again after one | nothing but the dim, for the length of the run or the read: the run says where it is on the notice rail and, when it ends, in a sentence under the rows; the read ends with the rows redrawn, and an offer the new answer no longer makes disappears with its Run. Two expressions | added by spec 004 (`feat-plugins-004`) |
 | `surfaces/settings/newerversion.tsx` · Check now | a check, or a change of the switch, has not answered yet | the label changes to "Checking…", for at most the ten seconds a check may take. One expression | added by #928 |
+| `surfaces/settings/keptterminals.tsx` · Stop, on a terminal that keeps running | that terminal, or another in the list, is being ended | the pressed one's label says it is stopping, for at most the few seconds the process that holds it may take; then the row goes, or the reason is drawn. One expression | added by #992 |
 | `surfaces/settings/stack.tsx` · Run stack-doctor | the doctor is running | nothing but the dim, for the length of one run: the lines it printed replace the old ones, under their exit, when it ends. One expression | added by spec 026 (`feat-stack-026`) |
 | `surfaces/settings/acpregistry.tsx` · Read the ACP registry, and an entry's own choice | the registry is being read; for a choice, an added agent is being saved | the first's label changes to say it is reading, for as long as it is; a choice dims while Add beside it says "Adding…". Two expressions | added by spec 033 US5 (#129) |
 | `surfaces/specs/SpecFiles.tsx` · Import tasks.md, Tick what is done in tasks.md | either of them is running | nothing but the dim: the count above them changes when it ends. Two expressions | added by spec 001, `feat-factory` |
