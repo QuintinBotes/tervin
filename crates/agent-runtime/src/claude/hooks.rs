@@ -599,8 +599,13 @@ impl HookHandler for ArbiterHandler {
         if let Some(observer) = &self.observer {
             observer(request, &decision, role.as_deref());
         }
-        if let (Some((calls, call)), HookDecision::NoObjection) = (calls, &decision) {
-            calls.start_soon(call);
+        match (calls, &decision) {
+            (Some((calls, call)), HookDecision::NoObjection) => calls.start_soon(call),
+            // Before the reply, which the call's result can follow at once.
+            (Some((calls, call)), HookDecision::Deny { reason }) => {
+                calls.normalizer.lock().refused(call, reason.clone());
+            }
+            _ => {}
         }
         decision
     }
