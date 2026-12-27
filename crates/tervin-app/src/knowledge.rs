@@ -550,12 +550,15 @@ pub const SWITCHED_OFF: &str = "Search of this project's text is off. Switch it 
     Diagnostics, Project search, and Tervin reads the project's files into an index on this machine.";
 
 pub fn indexing_on(settings: &block_engine::Store, project: &str) -> bool {
-    settings
-        .kv_get(&index_key(project))
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("on")
+    indexing_switch(settings, project).unwrap_or(false)
+}
+
+/// [`indexing_on`], for a caller that must not take a switch it cannot read for one that is off.
+pub fn indexing_switch(
+    settings: &block_engine::Store,
+    project: &str,
+) -> std::result::Result<bool, block_engine::StoreError> {
+    Ok(settings.kv_get(&index_key(project))?.as_deref() == Some("on"))
 }
 
 /// Which of the runs asked for is the one that should finish: the newest.

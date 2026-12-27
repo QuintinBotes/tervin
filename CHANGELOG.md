@@ -28,6 +28,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - The sidebar marks More while you are in one of its places. An open trace in Runs no longer cuts off the Gate,
   and Review's Circuit breaker section is tall enough to read.
 
+### The record no longer says a held or refused call ran
+
+- A Claude Code Thread no longer says a command started, or was only observed, while you are being asked about it.
+  The Thread reads as waiting. The command is said to have started once it is allowed, and a refused one is not.
+  One case is left: Claude can ask a second time, and where it does so more than a second after Tervin's rules
+  let the command go on, the command is already said to have started.
+- A call to one of Tervin's own MCP tools that Tervin refused is in the Ledger as refused, with its reason, and one
+  that failed as failed, which includes a switch Tervin could not read. Both were recorded as succeeded, or not at all.
+
 ### A pane you cannot see gives memory back
 
 - A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to

@@ -4,6 +4,9 @@
 //! every surface answers by. The peer is a stand-in, never the real `claude`: it sends the
 //! `can_use_tool` recorded from 2.1.325 (`tool-deferred.jsonl`, spec 029 R14) and runs the
 //! command only when it is answered `allow`.
+//!
+//! The last tests are what the timeline says of a call meanwhile (#945): there the peer also
+//! runs the hook Tervin gave it, with the shipped binary as its client.
 #![cfg(unix)]
 
 mod throwaway_home;
@@ -20,7 +23,7 @@ use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Patt
 use serde_json::{json, Value};
 use tervin_app::commands::resolve_request;
 use tervin_app::state::AppState;
-use tervin_core::{CapabilityLevel, EventPayload, ThreadId};
+use tervin_core::{CapabilityLevel, EventPayload, TervinEvent, ThreadId, ThreadState};
 
 const LINE: &str = "touch probe-b.txt";
 const RECORDED: &str =
@@ -29,7 +32,8 @@ const RECORDED: &str =
 /// `FAKE_ASK` is the recorded request it sends once prompted. An interrupt is acknowledged and
 /// withdraws the request, as the runtime does. `FAKE_HELPER` leaves a child behind that holds
 /// stdout open after it exits; `FAKE_DEAF` asks once more and then reads nothing; `FAKE_TWICE`
-/// sends its request two times.
+/// sends its request two times; `FAKE_HOOK` announces the call and asks the hook first, as the
+/// runtime does.
 const STAND_IN: &str = r#"import json,os,subprocess,sys
 if '--version' in sys.argv:
  print('2.1.325 (Claude Code)'); sys.exit()
@@ -40,6 +44,12 @@ for line in sys.stdin:
  with open('heard','a') as f: f.write(line)
  m=json.loads(line)
  if m['type']=='user':
+  if os.environ.get('FAKE_HOOK'):
+   call={'id':ask['request']['tool_use_id'],'name':'Bash','input':ask['request']['input']}
+   say({'type':'assistant','message':{'id':'m','role':'assistant','content':[dict(call,type='tool_use')]}})
+   hook=json.load(open(sys.argv[sys.argv.index('--settings')+1]))['hooks']['PreToolUse'][0]['hooks'][0]
+   asked={'hook_event_name':'PreToolUse','cwd':os.getcwd(),'tool_name':'Bash','tool_input':call['input'],'tool_use_id':call['id']}
+   assert subprocess.run([hook['command'],*hook['args']],input=json.dumps(asked),text=True).returncode==0
   if os.environ.get('FAKE_HELPER'): subprocess.Popen(['/bin/sleep','20'],stdin=subprocess.DEVNULL)
   say(ask)
   if os.environ.get('FAKE_TWICE'): say(ask)
@@ -87,8 +97,19 @@ async fn until(what: &str, mut met: impl FnMut() -> bool) {
 
 impl Fixture {
     async fn launch(&self, ask: Value, mode: &str) -> LaunchedSession {
+        self.launch_as(STAND_IN, "go", ask, mode).await
+    }
+
+    /// The stand-in the window tests use, told to run `command`: the call, the hook, the result.
+    async fn launch_running(&self, command: &str) -> LaunchedSession {
+        let peer = include_str!("../../../tests/e2e/fixtures/claude-code.py");
+        self.launch_as(peer, &format!("run: {command}"), json!({}), "")
+            .await
+    }
+
+    async fn launch_as(&self, peer: &str, prompt: &str, ask: Value, mode: &str) -> LaunchedSession {
         let script = self.dir.path().join("stand-in.py");
-        std::fs::write(&script, STAND_IN).unwrap();
+        std::fs::write(&script, peer).unwrap();
         // A discovered Python may be a shell shim, which a kernel shebang cannot run.
         let binary = self.dir.path().join("claude");
         let quoted = |path: &std::path::Path| format!("'{}'", path.display());
@@ -101,7 +122,7 @@ impl Fixture {
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let mut config = LaunchConfig::new(self.thread.clone(), self.dir.path().to_string_lossy())
-            .with_prompt("go");
+            .with_prompt(prompt);
         config.binary = Some(binary.to_string_lossy().into_owned());
         config.permission_mode = Some("manual".into());
         config.env = vec![("FAKE_ASK".into(), ask.to_string())];
@@ -110,6 +131,7 @@ impl Fixture {
         }
         ClaudeCodeRuntime::new()
             .with_arbiter(self.state.arbiter().expect("an arbiter"))
+            .with_executable(env!("CARGO_BIN_EXE_tervin").into())
             .launch(config)
             .await
             .unwrap()
@@ -407,5 +429,156 @@ fn a_session_whose_agent_stopped_reading_still_shuts_down() {
         .await
         .expect("the shutdown never ended")
         .unwrap();
+    });
+}
+
+/// Every event so far, on to `events`.
+fn read(launched: &mut LaunchedSession, events: &mut Vec<TervinEvent>) {
+    events.extend(std::iter::from_fn(|| launched.events.try_recv().ok()));
+}
+
+fn kinds(events: &[TervinEvent]) -> Vec<&'static str> {
+    events.iter().map(|e| e.kind()).collect()
+}
+
+/// Whether each `command.proposed` said Tervin could stop it.
+fn stoppable(events: &[TervinEvent]) -> Vec<bool> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::CommandProposed { risk, .. } => Some(risk.enforceable),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The last state the timeline was given.
+fn state_of(events: &[TervinEvent]) -> Option<ThreadState> {
+    events.iter().rev().find_map(|e| match e.payload {
+        EventPayload::ThreadState { state } => Some(state),
+        _ => None,
+    })
+}
+
+/// Longer than Tervin waits for a second question before it says a call started.
+const PAST_THE_GRACE: Duration = Duration::from_millis(1500);
+
+/// The events of `rm -rf ./docs` once it has been held for longer than a start would take, and
+/// the request that holds it.
+async fn held_removal(f: &Fixture) -> (LaunchedSession, Vec<TervinEvent>, ApprovalRequest) {
+    std::fs::create_dir(f.dir.path().join("docs")).unwrap();
+    let mut launched = f.launch_running("rm -rf ./docs").await;
+    let request = f.held().await;
+    tokio::time::sleep(PAST_THE_GRACE).await;
+    let mut events = Vec::new();
+    read(&mut launched, &mut events);
+    assert!(f.dir.path().join("docs").exists());
+    (launched, events, request)
+}
+
+#[test]
+fn a_held_call_reads_as_waiting_and_starts_only_once_it_is_allowed() {
+    case(|f| async move {
+        let (mut launched, mut events, request) = held_removal(&f).await;
+        let held = kinds(&events);
+        assert!(held.contains(&"tool.requested"), "{held:?}");
+        assert!(!held.contains(&"command.started"), "{held:?}");
+        assert_eq!(stoppable(&events), [true]);
+        assert_eq!(state_of(&events), Some(ThreadState::WaitingForPermission));
+
+        let answered = tervin_core::now();
+        f.answer(&request, ONCE);
+        until("the turn's end", || {
+            read(&mut launched, &mut events);
+            kinds(&events).contains(&"thread.completed")
+        })
+        .await;
+        assert!(!f.dir.path().join("docs").exists());
+        let told: Vec<_> = kinds(&events)
+            .into_iter()
+            .filter(|k| k.starts_with("command."))
+            .collect();
+        assert_eq!(
+            told,
+            ["command.proposed", "command.started", "command.completed"]
+        );
+        // Its Block runs from the answer, without the wait before it.
+        let blocks = tervin_app::agent_blocks::AgentBlocks::new();
+        let block = events
+            .iter()
+            .find_map(|e| blocks.observe(&f.thread, e).finished)
+            .expect("a Block");
+        assert_eq!(block.command, "rm -rf ./docs");
+        assert!(block.started_at >= answered, "{block:?}");
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_refused_call_is_never_said_to_have_started_or_run() {
+    case(|f| async move {
+        let (mut launched, mut events, request) = held_removal(&f).await;
+        f.answer(&request, ApprovalOutcome::Deny { reason: None });
+        until("the turn's end", || {
+            read(&mut launched, &mut events);
+            kinds(&events).contains(&"thread.completed")
+        })
+        .await;
+        tokio::time::sleep(PAST_THE_GRACE).await;
+        launched.session.shutdown_and_wait().await.unwrap();
+        read(&mut launched, &mut events);
+        assert!(f.dir.path().join("docs").exists());
+        let told = kinds(&events);
+        for ran in ["command.started", "command.output", "command.completed"] {
+            assert!(!told.contains(&ran), "{ran} in {told:?}");
+        }
+        // The call, its result and the refusal are all still there.
+        for said in ["command.proposed", "tool.completed", "permission.denied"] {
+            assert!(told.contains(&said), "no {said} in {told:?}");
+        }
+        assert!(f.state.recorder.settle(Duration::from_secs(10)));
+        let runs = f.state.store.recent_runs(10).unwrap();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].run.gate, Gate::EnforcedDeny);
+    });
+}
+
+#[test]
+fn a_call_the_rules_allow_is_said_to_have_started_while_it_still_runs() {
+    case(|f| async move {
+        let mut launched = f.launch_running("sleep 30").await;
+        let mut events = Vec::new();
+        until("a start", || {
+            read(&mut launched, &mut events);
+            state_of(&events) == Some(ThreadState::Executing)
+        })
+        .await;
+        let told = kinds(&events);
+        assert!(told.contains(&"command.started"), "{told:?}");
+        assert!(!told.contains(&"command.completed"), "{told:?}");
+        launched.session.shutdown_and_wait().await.unwrap();
+    });
+}
+
+#[test]
+fn a_call_the_hook_let_go_on_and_claude_asks_about_is_not_started_until_the_person_allows_it() {
+    case(|f| async move {
+        let mut launched = f.launch(recorded(), "FAKE_HOOK").await;
+        let request = f.held().await;
+        tokio::time::sleep(PAST_THE_GRACE).await;
+        let mut events = Vec::new();
+        read(&mut launched, &mut events);
+        let held = kinds(&events);
+        assert!(held.contains(&"command.proposed"), "{held:?}");
+        assert!(!held.contains(&"command.started"), "{held:?}");
+        assert_eq!(state_of(&events), Some(ThreadState::WaitingForPermission));
+
+        f.answer(&request, ONCE);
+        until("a start", || {
+            read(&mut launched, &mut events);
+            kinds(&events).contains(&"command.started")
+        })
+        .await;
+        launched.session.shutdown_and_wait().await.unwrap();
     });
 }

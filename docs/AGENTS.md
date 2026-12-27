@@ -1232,7 +1232,9 @@ arguments name a prompt tool of their own, which then answers instead of Tervin.
 know:
 
 - A call Tervin Rules held at the hook, and you allowed, can be asked about a second time, because
-  Claude Code's own question comes after the hook.
+  Claude Code's own question comes after the hook. Claude Code does not say when a command
+  begins, so the Thread says it started when no question has followed the hook for a second. A question
+  that comes later than that finds it already said to have started.
 - If you have a `PermissionRequest` hook of your own, Claude Code runs it beside this question and
   takes whichever answers first. Your Allow once can come before your hook's refusal, and your
   hook's allow before your answer.

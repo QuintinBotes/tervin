@@ -41,6 +41,35 @@ struct PendingTool {
     /// string it was already handed costs nothing and asserts nothing early.
     plan: Option<String>,
     started_at: tervin_core::Timestamp,
+    /// Whether `command.proposed` and `command.started` have been said of it.
+    proposed: bool,
+    started: bool,
+}
+
+/// Who may ask Tervin about a call after its line arrives, which is before it has run (#945).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asks {
+    /// Nobody: a call is said to have started when it is seen.
+    Nobody,
+    /// The permission prompt, for the calls the runtime wants approved.
+    Prompt,
+    /// The `PreToolUse` hook, for every call, and then the permission prompt.
+    Hook,
+}
+
+/// What is known of one call Tervin may be asked about, by its id: the hook can ask before the
+/// call's own line has been read.
+#[derive(Debug, Default)]
+struct Asked {
+    /// Tervin was asked, so it could have stopped the call.
+    asked: bool,
+    /// When the last question about it was answered with a yes, or its line came where only
+    /// the prompt can ask.
+    allowed_at: Option<tervin_core::Timestamp>,
+    /// Which yes that was, while its start may still be said. Gone once the turn is over.
+    yes: Option<u64>,
+    /// Nothing more is expected to ask, so it starts as soon as its line is here.
+    due: bool,
 }
 
 type Report = tokio::sync::oneshot::Sender<Delivery>;
@@ -58,6 +87,16 @@ pub struct Normalizer {
     cwd: String,
     project: Option<String>,
     pending_tools: HashMap<String, PendingTool>,
+    asks: Asks,
+    /// Calls with no result yet that Tervin was or may be asked about.
+    asked: HashMap<String, Asked>,
+    /// How many yeses there have been, which names each one.
+    yeses: u64,
+    /// Calls waiting for an answer now, and the state to return to once none is.
+    held: std::collections::HashSet<String>,
+    after_hold: Option<ThreadState>,
+    /// Calls the prompt may still ask about and no hook will, for the adapter to start.
+    pub to_start: Vec<String>,
     /// Bash calls run in the background, whose result is the launch and not the end (#303).
     background_calls: std::collections::HashSet<String>,
     state: ThreadState,
@@ -203,6 +242,12 @@ impl Normalizer {
             cwd,
             project,
             pending_tools: HashMap::new(),
+            asks: Asks::Nobody,
+            asked: HashMap::new(),
+            yeses: 0,
+            held: std::collections::HashSet::new(),
+            after_hold: None,
+            to_start: Vec::new(),
             background_calls: std::collections::HashSet::new(),
             state: ThreadState::Starting,
             resume_id: None,
@@ -274,9 +319,157 @@ impl Normalizer {
     }
 
     fn transition(&mut self, next: ThreadState, out: &mut Vec<TervinEvent>) {
+        // Another call being announced does not end the wait for this one's answer.
+        if !self.held.is_empty() && self.state == ThreadState::WaitingForPermission {
+            self.after_hold = Some(next);
+            return;
+        }
         if self.state != next {
             self.state = next;
             out.push(self.event(next.label(), EventPayload::ThreadState { state: next }));
+        }
+    }
+
+    /// Say who may ask Tervin about a call, so none is said to have started before that.
+    pub fn asked_by(&mut self, asks: Asks) {
+        self.asks = asks;
+    }
+
+    /// Tervin was asked whether call `id` may run. Any earlier yes was not the last word.
+    pub fn asked(&mut self, id: &str) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        let asked = self.asked.entry(id.to_string()).or_default();
+        *asked = Asked {
+            asked: true,
+            ..Asked::default()
+        };
+        self.propose(id, &mut out);
+        out
+    }
+
+    /// Call `id` is still waiting for its answer.
+    pub fn held(&mut self, id: &str) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        if self.held.is_empty() {
+            let before = self.state;
+            self.transition(ThreadState::WaitingForPermission, &mut out);
+            self.after_hold = Some(before);
+        }
+        self.held.insert(id.to_string());
+        out
+    }
+
+    /// Nothing waits on an answer about call `id` any more, whatever it was.
+    pub fn let_go(&mut self, id: &str) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        if self.held.remove(id) && self.held.is_empty() {
+            let next = self.after_hold.take();
+            // A turn that ended meanwhile is not put back to work.
+            if let (Some(next), ThreadState::WaitingForPermission) = (next, self.state) {
+                self.transition(next, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Tervin's answer about call `id` was yes. Not yet a start: the runtime may ask again.
+    /// Returns which yes this is, for [`Self::start`].
+    pub fn allowed(&mut self, id: &str) -> u64 {
+        let now = tervin_core::now();
+        self.yeses += 1;
+        let asked = self.asked.entry(id.to_string()).or_default();
+        asked.allowed_at = Some(now);
+        asked.yes = Some(self.yeses);
+        // How long it runs is counted from here and not from before the wait.
+        if let Some(call) = self.pending_tools.get_mut(id) {
+            call.started_at = now;
+        }
+        self.yeses
+    }
+
+    /// The turn is over, so a start not said yet is left to the call's result.
+    fn turn_over(&mut self) {
+        for asked in self.asked.values_mut() {
+            asked.yes = None;
+            asked.due = false;
+        }
+    }
+
+    /// Nothing is expected to ask about call `id` again after that `yes`. Does nothing where
+    /// something has since asked, or the call or its turn is over.
+    pub fn start(&mut self, id: &str, yes: u64) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        if let Some(asked) = self.asked.get_mut(id).filter(|a| a.yes == Some(yes)) {
+            asked.due = true;
+            self.begin(id, &mut out);
+        }
+        out
+    }
+
+    /// Say what shell call `id` wants to run, once, and whether Tervin could stop it.
+    fn propose(&mut self, id: &str, out: &mut Vec<TervinEvent>) {
+        let enforceable = self.asked.get(id).is_some_and(|a| a.asked);
+        let Some(call) = self.pending_tools.get_mut(id) else {
+            return;
+        };
+        let Some(command) = call.command.clone().filter(|_| is_shell(&call.name)) else {
+            return;
+        };
+        if std::mem::replace(&mut call.proposed, true) {
+            return;
+        }
+        let mut risk = rules_engine::classify(&command, &self.cwd);
+        // Only a call Tervin was asked about is one it could have stopped. Saying otherwise
+        // would misrepresent the gate.
+        risk.enforceable = enforceable;
+        out.push(self.event(
+            format!("$ {}", first_line(&command, 120)),
+            EventPayload::CommandProposed {
+                command,
+                cwd: Some(self.cwd.clone()),
+                risk,
+            },
+        ));
+    }
+
+    /// Say shell call `id` started, once.
+    fn begin(&mut self, id: &str, out: &mut Vec<TervinEvent>) {
+        self.propose(id, out);
+        let Some(call) = self.pending_tools.get_mut(id) else {
+            return;
+        };
+        let Some(command) = call.command.clone().filter(|_| is_shell(&call.name)) else {
+            return;
+        };
+        if std::mem::replace(&mut call.started, true) {
+            return;
+        }
+        let mut started = self.event(
+            format!("$ {}", first_line(&command, 120)),
+            EventPayload::CommandStarted {
+                command: command.clone(),
+                block_id: None,
+                allowed: false,
+                call_id: (!id.is_empty() && !self.background_calls.contains(id))
+                    .then(|| id.to_string()),
+                by_person: false,
+            },
+        );
+        // It is said once nothing more can ask, and it began when the last question was answered.
+        started.ts = self.pending_tools[id].started_at;
+        out.push(started);
+
+        if looks_like_tests(&command) {
+            self.transition(ThreadState::Testing, out);
+            out.push(self.event(
+                format!("Running tests: {}", first_line(&command, 80)),
+                EventPayload::TestStarted {
+                    suite: command,
+                    block_id: None,
+                },
+            ));
+        } else {
+            self.transition(ThreadState::Executing, out);
         }
     }
 
@@ -1223,7 +1416,13 @@ impl Normalizer {
                 path: path.clone(),
                 lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
                 plan,
-                started_at: tervin_core::now(),
+                started_at: self
+                    .asked
+                    .get(&id)
+                    .and_then(|a| a.allowed_at)
+                    .unwrap_or_else(tervin_core::now),
+                proposed: false,
+                started: false,
             },
         );
 
@@ -1241,48 +1440,24 @@ impl Normalizer {
 
         match name.as_str() {
             "Bash" | "BashOutput" => {
-                let Some(cmd) = command else { return };
-                let risk = rules_engine::classify(&cmd, &self.cwd);
-                let is_test = looks_like_tests(&cmd);
+                if command.is_none() {
+                    return;
+                }
                 if call_key(&id, &input).is_none() {
                     self.background_calls.insert(id.clone());
                 }
-
-                // The runtime executes this itself, so Tervin observes rather
-                // than gates it. Saying otherwise would misrepresent the gate.
-                let mut risk = risk;
-                risk.enforceable = false;
-
-                out.push(self.event(
-                    format!("$ {}", first_line(&cmd, 120)),
-                    EventPayload::CommandProposed {
-                        command: cmd.clone(),
-                        cwd: Some(self.cwd.clone()),
-                        risk,
+                match self.asks {
+                    Asks::Nobody => self.begin(&id, out),
+                    Asks::Prompt if !self.asked.contains_key(&id) => {
+                        self.allowed(&id);
+                        self.to_start.push(id);
+                    }
+                    // The question, or its answer, can be here before this line.
+                    _ => match self.asked.get(&id) {
+                        Some(asked) if asked.due => self.begin(&id, out),
+                        Some(_) => self.propose(&id, out),
+                        None => {}
                     },
-                ));
-                out.push(self.event(
-                    format!("$ {}", first_line(&cmd, 120)),
-                    EventPayload::CommandStarted {
-                        command: cmd.clone(),
-                        block_id: None,
-                        allowed: false,
-                        call_id: call_key(&id, &input),
-                        by_person: false,
-                    },
-                ));
-
-                if is_test {
-                    self.transition(ThreadState::Testing, out);
-                    out.push(self.event(
-                        format!("Running tests: {}", first_line(&cmd, 80)),
-                        EventPayload::TestStarted {
-                            suite: cmd.clone(),
-                            block_id: None,
-                        },
-                    ));
-                } else {
-                    self.transition(ThreadState::Executing, out);
                 }
             }
 
@@ -1417,7 +1592,28 @@ impl Normalizer {
             let content = tool_result_text(&block);
             let refused_by_tervin = self.settle_refusal(&id, is_error, &content);
 
+            out.extend(self.let_go(&id));
+            // Said to have started only now where nothing said so before and the host does not
+            // say it never ran: a call no hook asked about, or one quicker than the wait for a
+            // second question.
+            let unanswered = self
+                .asked
+                .remove(&id)
+                .is_some_and(|a| a.asked && a.allowed_at.is_none());
+            let known_not_run = if unanswered {
+                not_run(value, &id, is_error)
+            } else {
+                marked_not_run(value, &id)
+            };
+            if !known_not_run {
+                self.begin(&id, out);
+            }
+
             let pending = self.pending_tools.remove(&id);
+            // Its result, its refusal and nothing about a command that ran.
+            let never_ran = pending
+                .as_ref()
+                .is_some_and(|p| p.command.is_some() && !p.started);
             let (name, summary, command, path, lines, plan, started_at) = match pending {
                 Some(p) => (
                     p.name,
@@ -1500,6 +1696,10 @@ impl Normalizer {
             }
 
             match name.as_str() {
+                "Bash" | "BashOutput" if never_ran => {
+                    self.background_calls.remove(&id);
+                }
+
                 "Bash" | "BashOutput" => {
                     let cmd = command.unwrap_or_default();
                     // Keyed as its start was: none for a background call (see `call_key`).
@@ -1732,6 +1932,7 @@ impl Normalizer {
     }
 
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
+        self.turn_over();
         // A snapshot is the session's running total, which the window's last-turn figure is
         // the difference of. `modelUsage` is that total, subagents included; `usage` is this
         // turn's main thread alone. In the recorded two-turn session the second `usage` is
@@ -1998,6 +2199,7 @@ impl Normalizer {
 
     /// Record an interruption requested from Tervin.
     pub fn interrupted(&mut self) -> Vec<TervinEvent> {
+        self.turn_over();
         self.state = ThreadState::Interrupted;
         vec![self.event(
             "Stopped by user",
@@ -2015,24 +2217,36 @@ impl Normalizer {
                 let _ = report.send(Delivery::PassedOn);
             }
         }
+        self.held.clear();
+        // What a call no hook asked about wanted to run, which nothing else will say now.
+        let mut out = Vec::new();
+        let unsaid: Vec<String> = self.pending_tools.keys().cloned().collect();
+        for id in unsaid {
+            self.propose(&id, &mut out);
+        }
+        // Nothing starts after this, whatever was waiting to.
+        self.asked.clear();
+        self.pending_tools.clear();
         if self.state.is_terminal() {
-            return Vec::new();
+            return out;
         }
         self.state = ThreadState::Disconnected;
-        vec![self.event(
+        out.push(self.event(
             "Agent process ended unexpectedly",
             EventPayload::ThreadFailed {
                 reason: detail.to_string(),
                 recoverable: Some(true),
             },
-        )]
+        ));
+        out
     }
 
     /// Record that Tervin ended the process, by a person's press or on its way out. Never
     /// `disconnected`: "unexpectedly" over somebody's own End Thread is false.
     pub fn ended(&mut self, detail: &str) -> Vec<TervinEvent> {
         let mut events = self.disconnected(detail);
-        if let Some(event) = events.last_mut() {
+        let last = events.last_mut();
+        if let Some(event) = last.filter(|e| e.kind() == "thread.failed") {
             self.state = ThreadState::Interrupted;
             event.summary = "Ended from Tervin".to_string();
         }
@@ -2213,6 +2427,15 @@ pub(crate) fn call_key(id: &str, input: &Value) -> Option<String> {
 }
 
 pub(crate) fn not_run(line: &Value, id: &str, is_error: bool) -> bool {
+    let streams = line
+        .get("tool_use_result")
+        .or_else(|| line.get("toolUseResult"))
+        .is_some_and(Value::is_object);
+    marked_not_run(line, id) || (is_error && !streams)
+}
+
+/// Whether the host itself marks call `id` as one it did not run.
+fn marked_not_run(line: &Value, id: &str) -> bool {
     let reject = Value::from("reject");
     let marked = line
         .get("tool_result_meta")
@@ -2226,11 +2449,11 @@ pub(crate) fn not_run(line: &Value, id: &str, is_error: bool) -> bool {
         });
     let denial = line.get("toolDenialKind").is_some_and(|k| !k.is_null())
         || line.pointer("/permissionDecision/decision") == Some(&reject);
-    let streams = line
-        .get("tool_use_result")
-        .or_else(|| line.get("toolUseResult"))
-        .is_some_and(Value::is_object);
-    marked || denial || (is_error && !streams)
+    marked || denial
+}
+
+fn is_shell(tool: &str) -> bool {
+    matches!(tool, "Bash" | "BashOutput")
 }
 
 fn mentions_permission(text: &str) -> bool {
@@ -2561,6 +2784,204 @@ mod tests {
             !proposed.enforceable,
             "an observed action must not claim to be gated"
         );
+    }
+
+    fn shell_line(id: &str, command: &str) -> Value {
+        serde_json::json!({"type": "assistant", "message": {"content": [{
+            "type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}
+        }]}})
+    }
+
+    fn shell_result(id: &str, is_error: bool, extra: Value) -> Value {
+        let mut line = serde_json::json!({"type": "user", "message": {"content": [{
+            "type": "tool_result", "tool_use_id": id, "is_error": is_error, "content": "said"
+        }]}});
+        for (key, value) in extra.as_object().unwrap() {
+            line[key] = value.clone();
+        }
+        line
+    }
+
+    fn commands(events: &[TervinEvent]) -> Vec<&'static str> {
+        let all = kinds(events).into_iter();
+        all.filter(|k| k.starts_with("command.")).collect()
+    }
+
+    /// Whether each `command.proposed` said Tervin could stop it.
+    fn stoppable(events: &[TervinEvent]) -> Vec<bool> {
+        let all = events.iter();
+        all.filter_map(|e| match &e.payload {
+            EventPayload::CommandProposed { risk, .. } => Some(risk.enforceable),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The start the last yes about `id` waits to say.
+    fn start(n: &mut Normalizer, id: &str) -> Vec<TervinEvent> {
+        match n.asked.get(id).and_then(|a| a.yes) {
+            Some(yes) => n.start(id, yes),
+            None => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_call_the_hook_asks_about_before_its_line_is_read_is_still_held_and_then_started() {
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        assert!(n.asked("t1").is_empty());
+        let line = n.ingest(&shell_line("t1", "rm -rf ./docs"));
+        assert_eq!(commands(&line), ["command.proposed"]);
+        assert_eq!(stoppable(&line), [true]);
+        n.allowed("t1");
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
+        // Once, whatever else says it.
+        assert!(start(&mut n, "t1").is_empty());
+
+        // And where the whole wait was over before the line came.
+        n.asked("t2");
+        n.allowed("t2");
+        assert!(start(&mut n, "t2").is_empty());
+        let line = n.ingest(&shell_line("t2", "ls"));
+        assert_eq!(commands(&line), ["command.proposed", "command.started"]);
+    }
+
+    #[test]
+    fn a_second_question_takes_back_the_first_yes() {
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n.ingest(&shell_line("t1", "ls"));
+        n.asked("t1");
+        n.allowed("t1");
+        n.asked("t1");
+        assert!(
+            start(&mut n, "t1").is_empty(),
+            "started under an open question"
+        );
+        n.allowed("t1");
+        assert_eq!(commands(&start(&mut n, "t1")), ["command.started"]);
+    }
+
+    #[test]
+    fn the_wait_after_a_first_yes_does_not_say_the_start_of_a_second_one() {
+        // The second yes may still be on its way to a runtime that has stopped reading.
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n.ingest(&shell_line("t1", "ls"));
+        n.asked("t1");
+        let first = n.allowed("t1");
+        n.asked("t1");
+        let second = n.allowed("t1");
+        assert!(n.start("t1", first).is_empty(), "started by the first yes");
+        assert_eq!(commands(&n.start("t1", second)), ["command.started"]);
+    }
+
+    #[test]
+    fn a_turn_that_ended_is_not_put_back_to_work_by_a_call_that_never_began() {
+        let deferred = serde_json::json!({"type": "result", "subtype": "success",
+            "is_error": false, "stop_reason": "tool_deferred"});
+        type End = Box<dyn Fn(&mut Normalizer) -> Vec<TervinEvent>>;
+        let ends: [(End, ThreadState); 2] = [
+            (
+                Box::new(move |n| n.ingest(&deferred)),
+                ThreadState::Completed,
+            ),
+            (Box::new(|n| n.interrupted()), ThreadState::Interrupted),
+        ];
+        for (end, state) in ends {
+            let mut n = normalizer();
+            n.asked_by(Asks::Hook);
+            n.ingest(&shell_line("t1", "ls"));
+            n.asked("t1");
+            let yes = n.allowed("t1");
+            end(&mut n);
+            assert!(n.start("t1", yes).is_empty(), "started after {state:?}");
+            assert_eq!(n.state(), state);
+            // A call that did run is still said to have, by its result.
+            let ran = n.ingest(&shell_result(
+                "t1",
+                false,
+                serde_json::json!({"tool_use_result": {"stdout": "a", "stderr": ""}}),
+            ));
+            assert!(commands(&ran).contains(&"command.started"));
+        }
+    }
+
+    #[test]
+    fn a_call_no_hook_asked_about_is_observed_and_started_by_the_result_that_shows_it_ran() {
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        let line = n.ingest(&shell_line("t1", "ls"));
+        assert!(commands(&line).is_empty(), "{:?}", kinds(&line));
+        assert!(kinds(&line).contains(&"tool.requested"));
+        let ran = n.ingest(&shell_result(
+            "t1",
+            false,
+            serde_json::json!({"tool_use_result": {"stdout": "a", "stderr": ""}}),
+        ));
+        assert_eq!(
+            commands(&ran),
+            [
+                "command.proposed",
+                "command.started",
+                "command.output",
+                "command.completed"
+            ]
+        );
+        assert_eq!(stoppable(&ran), [false]);
+
+        // One the session ended over is not lost.
+        n.ingest(&shell_line("t2", "make"));
+        let over = n.disconnected("gone");
+        assert_eq!(commands(&over), ["command.proposed"]);
+        assert!(start(&mut n, "t2").is_empty());
+    }
+
+    #[test]
+    fn a_call_the_host_marks_as_not_run_is_never_started() {
+        // The person's own hook refused it after Tervin's had no objection.
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n.ingest(&shell_line("t1", "touch a"));
+        n.asked("t1");
+        n.allowed("t1");
+        let refused = n.ingest(&shell_result(
+            "t1",
+            true,
+            serde_json::json!({"tool_result_meta": [
+                {"id": "t1", "non_execution_kind": "permission-rule"}
+            ]}),
+        ));
+        assert!(commands(&refused).is_empty(), "{:?}", kinds(&refused));
+        assert!(kinds(&refused).contains(&"tool.completed"));
+        assert!(start(&mut n, "t1").is_empty());
+    }
+
+    #[test]
+    fn a_thread_reads_as_waiting_until_the_last_held_call_is_answered() {
+        let mut n = normalizer();
+        n.asked_by(Asks::Hook);
+        n.asked("t1");
+        n.held("t1");
+        n.held("t2");
+        assert_eq!(n.state(), ThreadState::WaitingForPermission);
+        // Another call being announced does not answer them.
+        n.ingest(
+            &serde_json::json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t3", "name": "Read", "input": {"file_path": "/a"}}
+            ]}}),
+        );
+        n.let_go("t1");
+        assert_eq!(n.state(), ThreadState::WaitingForPermission);
+        n.let_go("t2");
+        assert_eq!(n.state(), ThreadState::Reading);
+    }
+
+    #[test]
+    fn a_session_nobody_is_asked_about_says_a_call_started_when_it_is_seen() {
+        let events = normalizer().ingest(&shell_line("t1", "ls"));
+        assert_eq!(commands(&events), ["command.proposed", "command.started"]);
+        assert_eq!(stoppable(&events), [false]);
     }
 
     #[test]
