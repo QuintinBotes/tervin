@@ -51,7 +51,9 @@ impl Project {
         serve(&bin);
         let path_before = std::env::var_os("PATH");
         let mut dirs = vec![bin.clone()];
-        dirs.extend(std::env::split_paths(path_before.as_deref().unwrap_or_default()));
+        dirs.extend(std::env::split_paths(
+            path_before.as_deref().unwrap_or_default(),
+        ));
         std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());
         let state = AppState::new().expect("could not build application state");
         *state.project_root.lock() = root.clone();
@@ -86,7 +88,14 @@ impl Project {
     }
 
     fn sync(&self, name: &str, text: &str) -> Row {
-        lsp::sync(&self.state, "main", &self.at(name), Some(text.into()), false).unwrap()
+        lsp::sync(
+            &self.state,
+            "main",
+            &self.at(name),
+            Some(text.into()),
+            false,
+        )
+        .unwrap()
     }
 
     fn until(&self, name: &str, what: &str, done: impl Fn(&Row) -> bool) -> Row {
@@ -96,7 +105,10 @@ impl Project {
             if done(&row) {
                 return row;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}: {row:?}");
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}: {row:?}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -256,7 +268,9 @@ fn the_server_the_tests_start() {
             },
             Some("initialized") if is("edits") => {
                 say(json!({"id": 1, "method": "workspace/applyEdit", "params": {"edit": {}}}));
-                say(json!({"id": 2, "method": "workspace/configuration", "params": {"items": [{}, {}]}}));
+                say(
+                    json!({"id": 2, "method": "workspace/configuration", "params": {"items": [{}, {}]}}),
+                );
                 say(json!({"id": 3, "method": "terminal/run", "params": {}}));
             }
             Some("initialized") if is("busy") => say(json!({"method": "$/progress", "params":
@@ -423,7 +437,10 @@ fn errors_arrive_whole_from_split_and_joined_frames_at_utf16_places() {
         assert_eq!(report.problems.len(), 1, "{mode}");
         let one = &report.problems[0];
         // The face is two UTF-16 units, the letter one and the space one.
-        assert_eq!((one.from.line, one.from.character, one.to.character), (1, 4, 7));
+        assert_eq!(
+            (one.from.line, one.from.character, one.to.character),
+            (1, 4, 7)
+        );
         assert_eq!((one.severity, one.message.as_str()), ("error", "bad word"));
         assert!(!report.unnumbered);
         if mode == "joined" {
@@ -452,6 +469,8 @@ fn a_silent_server_is_never_one_that_found_nothing() {
     assert_eq!(row.state, "running");
     std::thread::sleep(Duration::from_millis(300));
     assert!(project.state("a.rs").report.is_none());
+    // Before the next takes its turn.
+    drop(project);
     let (project, _) = Project::running("busy", "good");
     let row = project.until("a.rs", "a report", |r| r.report.is_some());
     assert_eq!(row.busy.as_deref(), Some("Indexing"));
@@ -466,7 +485,10 @@ fn a_server_that_answers_when_asked_is_asked_about_each_text() {
     let next = project.sync("a.rs", "bad ");
     assert!(next.version > one.version);
     let row = project.until("a.rs", "the second", |r| r.report.is_some());
-    assert_eq!((row.version, row.report.unwrap().problems.len()), (next.version, 1));
+    assert_eq!(
+        (row.version, row.report.unwrap().problems.len()),
+        (next.version, 1)
+    );
     assert_eq!(project.sent().last().unwrap()["params"]["identifier"], "x");
 }
 
@@ -506,7 +528,14 @@ fn a_question_nobody_answers_ends_and_a_newer_one_ends_it_sooner() {
     let version = row.version.unwrap();
     let (state, path) = (Arc::clone(&project.state), project.at("a.rs"));
     let first = std::thread::spawn(move || {
-        lsp::ask(&state, "main", &path, version, Ask::Hover, Position::default())
+        lsp::ask(
+            &state,
+            "main",
+            &path,
+            version,
+            Ask::Hover,
+            Position::default(),
+        )
     });
     project.until("a.rs", "the first question", |_| {
         project.was_sent("textDocument/hover") == 1
@@ -516,7 +545,9 @@ fn a_question_nobody_answers_ends_and_a_newer_one_ends_it_sooner() {
     assert!(second.unwrap_err().contains("did not answer in 5 seconds"));
     assert!(first.join().unwrap().unwrap_err().contains("newer one"));
     assert!(begun.elapsed() < Duration::from_secs(9));
-    project.until("a.rs", "both cancelled", |_| project.was_sent("$/cancelRequest") == 2);
+    project.until("a.rs", "both cancelled", |_| {
+        project.was_sent("$/cancelRequest") == 2
+    });
 }
 
 #[test]
@@ -549,7 +580,10 @@ fn a_server_that_does_not_keep_to_the_protocol_is_stopped_with_the_reason() {
         project.agree("a.rs");
         project.sync("a.rs", "bad");
         let row = project.until("a.rs", reason, |r| r.state == "stopped");
-        assert!(row.why.as_ref().unwrap().contains(reason), "{mode}: {row:?}");
+        assert!(
+            row.why.as_ref().unwrap().contains(reason),
+            "{mode}: {row:?}"
+        );
         assert!(row.report.is_none());
         // It is not started again by typing, and it is by the person.
         assert_eq!(project.sync("a.rs", "bad ").state, "stopped");
@@ -568,7 +602,10 @@ fn a_server_that_stops_reading_holds_up_nobody_and_costs_one_text() {
     for n in 0..40 {
         last = project.sync("a.rs", &format!("{large}{n}")).version;
     }
-    assert!(begun.elapsed() < Duration::from_secs(10), "a sync waited on the pipe");
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "a sync waited on the pipe"
+    );
     let refused = project.ask(last.unwrap(), Ask::Hover, Position::default());
     assert!(refused.unwrap_err().contains("not read this text"));
     let pid = project.pids()[0];
@@ -631,18 +668,52 @@ fn leaving_a_file_closes_it_and_a_file_outside_the_project_is_not_served() {
 #[test]
 fn an_installed_server_answers() {
     let cases = [
-        ("clangd", "m.c", "int twice(int a);\nint main(void) { return twice(nope); }\n", "nope", "1"),
-        ("pyright-langserver", "m.py", "def twice(a: int) -> int: ...\ntwice(nope)\n", "nope", "1"),
-        ("gopls", "m.go", "package main\nfunc twice(a int) int { return a }\nfunc main() { twice(nope) }\n", "nope", "1"),
-        ("typescript-language-server", "m.ts", "function twice(a: number) { return a }\ntwice(nope)\n", "nope", "1"),
-        ("rust-analyzer", "src/main.rs", "fn twice(a: u8) -> u8 { a }\nfn main() { twice(\"a\"); }\n", "\"a\"", "1"),
+        (
+            "clangd",
+            "m.c",
+            "int twice(int a);\nint main(void) { return twice(nope); }\n",
+            "nope",
+            "1",
+        ),
+        (
+            "pyright-langserver",
+            "m.py",
+            "def twice(a: int) -> int: ...\ntwice(nope)\n",
+            "nope",
+            "1",
+        ),
+        (
+            "gopls",
+            "m.go",
+            "package main\nfunc twice(a int) int { return a }\nfunc main() { twice(nope) }\n",
+            "nope",
+            "1",
+        ),
+        (
+            "typescript-language-server",
+            "m.ts",
+            "function twice(a: number) { return a }\ntwice(nope)\n",
+            "nope",
+            "1",
+        ),
+        (
+            "rust-analyzer",
+            "src/main.rs",
+            "fn twice(a: u8) -> u8 { a }\nfn main() { twice(\"a\"); }\n",
+            "\"a\"",
+            "1",
+        ),
     ];
     for (program, name, text, wrong, right) in cases {
         let project = Project::new("");
         // The test's own stand-in is not what this is about.
         std::fs::remove_file(project.tools.join("rust-analyzer")).unwrap();
         std::fs::create_dir_all(project.root.join("src")).unwrap();
-        std::fs::write(project.root.join("Cargo.toml"), "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+        std::fs::write(
+            project.root.join("Cargo.toml"),
+            "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
         std::fs::write(project.root.join("go.mod"), "module m\n\ngo 1.21\n").unwrap();
         std::fs::write(project.root.join(name), text).unwrap();
         let row = project.state(name);
@@ -664,15 +735,29 @@ fn an_installed_server_answers() {
             character: text.lines().nth(line).unwrap().find("twice").unwrap() as u32,
         };
         let version = row.version.unwrap();
-        let ask = |what| lsp::ask(&project.state, "main", &project.at(name), version, what, call);
-        assert!(ask(Ask::Hover).unwrap().parts[0].text.contains("twice"), "{program}");
+        let ask = |what| {
+            lsp::ask(
+                &project.state,
+                "main",
+                &project.at(name),
+                version,
+                what,
+                call,
+            )
+        };
+        assert!(
+            ask(Ask::Hover).unwrap().parts[0].text.contains("twice"),
+            "{program}"
+        );
         let places = ask(Ask::Definition).unwrap().places;
         assert_eq!(places[0].path, project.at(name), "{program}");
         assert!(places[0].at.line < line as u32);
 
         project.sync(name, &text.replace(wrong, right));
         project.until(name, "no error", |r| {
-            r.report.as_ref().is_some_and(|r| r.problems.iter().all(|p| p.severity != "error"))
+            r.report
+                .as_ref()
+                .is_some_and(|r| r.problems.iter().all(|p| p.severity != "error"))
         });
         eprintln!("{program}: ran");
     }

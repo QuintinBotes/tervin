@@ -903,7 +903,13 @@ fn context(state: &AppState, owner: Owner, name: &str, cwd: &Path) -> ActionCont
 }
 
 /// The two rows every gated launch leaves; the `decided` row's id when it was written.
-pub(crate) fn audit(state: &AppState, actor: &str, line: &str, verdict: &str, reason: &str) -> Option<String> {
+pub(crate) fn audit(
+    state: &AppState,
+    actor: &str,
+    line: &str,
+    verdict: &str,
+    reason: &str,
+) -> Option<String> {
     let _ = state.store.append_audit(
         None,
         actor,

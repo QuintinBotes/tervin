@@ -27,8 +27,8 @@ use parking_lot::Mutex;
 use rules_engine::{ActionContext, Decision};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tervin_core::binaries;
 use terminal_core::process::{self, ChildProcess};
+use tervin_core::binaries;
 
 use crate::state::AppState;
 
@@ -473,7 +473,7 @@ fn place(state: &AppState, path: &str) -> Result<(PathBuf, PathBuf), String> {
         &state.project_root(),
         &state.worktree_roots(),
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.message)?;
     if !target.starts_with(&root) {
         return Err(
             "This file is in a Thread's checkout, and language servers read the project's own folder."
@@ -537,12 +537,15 @@ pub fn switch(
     path: &str,
     shown: Option<(String, Vec<String>, String)>,
 ) -> Result<Row, String> {
-    let (spec, _) = spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
+    let (spec, _) =
+        spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
     let (target, root) = place(state, path)?;
     match shown {
         Some((program, args, folder)) => {
             if root.display().to_string() != folder {
-                return Err("The project changed since this was drawn, so nothing was turned on.".into());
+                return Err(
+                    "The project changed since this was drawn, so nothing was turned on.".into(),
+                );
             }
             let offer = find(spec, &root, &state.worktree_roots(), true).map_err(|a| a.why)?;
             if (&offer.program, &offer.args) != (&program, &args) {
@@ -552,10 +555,9 @@ pub fn switch(
                 ));
             }
             let yes = serde_json::to_string(&Agreed::to(&offer)).map_err(|e| e.to_string())?;
-            state
-                .store
-                .kv_set(&key(spec, &root), &yes)
-                .map_err(|e| format!("Your answer could not be stored ({e}), so nothing was turned on."))?;
+            state.store.kv_set(&key(spec, &root), &yes).map_err(|e| {
+                format!("Your answer could not be stored ({e}), so nothing was turned on.")
+            })?;
             state.language_servers.retire(
                 |s| std::ptr::eq(s.spec, spec) && s.stop.load(Ordering::SeqCst),
                 "",
@@ -591,7 +593,10 @@ pub fn sync(
         return Ok(Row::default());
     };
     if text.len() as u64 > crate::commands::MAX_TEXT_FILE {
-        return Err("This text is larger than the panel's limit, so no language server was given it.".into());
+        return Err(
+            "This text is larger than the panel's limit, so no language server was given it."
+                .into(),
+        );
     }
     let Some((spec, language)) = spec_for(path) else {
         return Ok(Row {
@@ -632,7 +637,8 @@ pub fn ask(
     what: Ask,
     at: Position,
 ) -> Result<Answer, String> {
-    let (spec, _) = spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
+    let (spec, _) =
+        spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
     let (target, root) = place(state, path)?;
     let server = state
         .language_servers
@@ -725,7 +731,7 @@ fn places(state: &AppState, root: &Path, said: &Value) -> Vec<Place> {
                     Err(e) => Place {
                         path: clean(&name, 1000),
                         at,
-                        closed: Some(clean(&e.to_string(), 1000)),
+                        closed: Some(clean(&e.message, 1000)),
                     },
                 },
             )
@@ -873,7 +879,8 @@ impl Servers {
             writing: Mutex::new(None),
             errors: Mutex::new(VecDeque::new()),
         });
-        let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (stdin, stdout, stderr) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let tell = Arc::clone(&self.tell);
         let mine = Arc::clone(&server);
         let watching = std::thread::Builder::new()
@@ -888,7 +895,11 @@ impl Servers {
         let mut begun = Vec::new();
         let thread = || std::thread::Builder::new().name("language-server-io".into());
         if let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) {
-            let (a, b, c) = (Arc::clone(&server), Arc::clone(&server), Arc::clone(&server));
+            let (a, b, c) = (
+                Arc::clone(&server),
+                Arc::clone(&server),
+                Arc::clone(&server),
+            );
             begun.push(thread().spawn(move || a.write(stdin, &queue)));
             begun.push(thread().spawn(move || b.read(stdout)));
             begun.push(thread().spawn(move || c.read_errors(stderr)));
@@ -1013,7 +1024,12 @@ impl Server {
                 "experimental": {"serverStatusNotification": true},
             },
         });
-        self.request(&mut self.inner.lock(), "initialize", params, Waiting::Initialize);
+        self.request(
+            &mut self.inner.lock(),
+            "initialize",
+            params,
+            Waiting::Initialize,
+        );
     }
 
     fn open(
@@ -1069,9 +1085,15 @@ impl Server {
     }
 
     fn forget(&self, inner: &mut Inner, uri: &str) {
-        self.cancel(inner, |w| matches!(w, Waiting::Pull { uri: u, .. } if u == uri));
+        self.cancel(
+            inner,
+            |w| matches!(w, Waiting::Pull { uri: u, .. } if u == uri),
+        );
         if inner.docs.remove(uri).is_some_and(|d| d.opened) {
-            self.notify("textDocument/didClose", json!({"textDocument": {"uri": uri}}));
+            self.notify(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": uri}}),
+            );
         }
     }
 
@@ -1111,7 +1133,10 @@ impl Server {
                 );
             }
             if std::mem::take(&mut doc.saved) {
-                self.notify("textDocument/didSave", json!({"textDocument": {"uri": uri}}));
+                self.notify(
+                    "textDocument/didSave",
+                    json!({"textDocument": {"uri": uri}}),
+                );
             }
             self.pull(inner, &uri);
         }
@@ -1126,7 +1151,10 @@ impl Server {
         let Some(version) = inner.docs.get(uri).filter(|d| d.opened).map(|d| d.version) else {
             return;
         };
-        self.cancel(inner, |w| matches!(w, Waiting::Pull { uri: u, .. } if u == uri));
+        self.cancel(
+            inner,
+            |w| matches!(w, Waiting::Pull { uri: u, .. } if u == uri),
+        );
         let mut params = json!({"textDocument": {"uri": uri}});
         if let Some(identifier) = identifier {
             params["identifier"] = json!(identifier);
@@ -1192,9 +1220,9 @@ impl Server {
         };
         match answered.recv_timeout(ASK_FOR) {
             Ok(answer) => answer,
-            Err(RecvTimeoutError::Disconnected) => {
-                Err("The question was dropped: a newer one was asked, or the server stopped.".into())
-            }
+            Err(RecvTimeoutError::Disconnected) => Err(
+                "The question was dropped: a newer one was asked, or the server stopped.".into(),
+            ),
             Err(RecvTimeoutError::Timeout) => {
                 let mut inner = self.inner.lock();
                 if inner.waiting.remove(&id).is_some() {
@@ -1346,7 +1374,11 @@ impl Server {
     }
 
     fn keep_bounds(&self, born: Instant) {
-        if self.writing.lock().is_some_and(|at| at.elapsed() > WRITE_FOR) {
+        if self
+            .writing
+            .lock()
+            .is_some_and(|at| at.elapsed() > WRITE_FOR)
+        {
             self.end("it stopped reading what Tervin sends");
         }
         let mut inner = self.inner.lock();
@@ -1480,7 +1512,9 @@ impl Server {
                 let sync = &can["textDocumentSync"];
                 let follows = sync.as_i64().or_else(|| sync["change"].as_i64());
                 if !matches!(follows, Some(1 | 2)) {
-                    return self.end("it does not follow a file's edits, so its errors would be about old text");
+                    return self.end(
+                        "it does not follow a file's edits, so its errors would be about old text",
+                    );
                 }
                 let has = |v: &Value| v.is_object() || v == &Value::Bool(true);
                 inner.hover = has(&can["hoverProvider"]);
@@ -1596,7 +1630,9 @@ fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
     if reader.read_exact(&mut body).is_err() {
         return Ok(None);
     }
-    serde_json::from_slice(&body).map(Some).map_err(|_| not_it())
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|_| not_it())
 }
 
 // ------------------------------------------------------------------ what it started
@@ -1703,7 +1739,11 @@ mod tests {
         std::fs::set_permissions(at("rustup"), std::fs::Permissions::from_mode(0o755)).unwrap();
         // As ~/.cargo/bin has it, as Homebrew has it, and a server of its own beside a rustup.
         std::fs::hard_link(at("rustup"), at("linked")).unwrap();
-        std::fs::write(at("script"), "#!/bin/bash\nexec /x/rustup/bin/rust-analyzer").unwrap();
+        std::fs::write(
+            at("script"),
+            "#!/bin/bash\nexec /x/rustup/bin/rust-analyzer",
+        )
+        .unwrap();
         std::fs::write(at("own"), vec![0u8; 8192]).unwrap();
         assert_eq!(rustup_behind(&at("linked")), Some(at("rustup")));
         assert_eq!(rustup_behind(&at("script")), Some(at("rustup")));
