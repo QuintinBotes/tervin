@@ -632,8 +632,20 @@ fn pane_sink(
             // the marks out of the bytes itself and cannot check them, so it is told first, on
             // the channel that keeps the order (#161). Replayed output too, for the same
             // reason: its marks place things on the screen.
-            if !chunk.signed_marks.is_empty() {
-                let marks = serde_json::json!({ "kind": "marks", "marks": chunk.signed_marks });
+            // With them, the ones a shell set up inside this pane's own signed (#994).
+            let mut marks = chunk.signed_marks.clone();
+            let mut read = None;
+            if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                let mut panes = state.panes.write();
+                let pane = panes.get_mut(&chunk.pane_id);
+                if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                    let (far, events) = pane.builder.consume_with_marks(&chunk);
+                    marks.extend(far);
+                    read = Some(events);
+                }
+            }
+            if !marks.is_empty() {
+                let marks = serde_json::json!({ "kind": "marks", "marks": marks });
                 let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
             }
 
@@ -697,10 +709,11 @@ fn pane_sink(
             // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
             // an OSC handler, which is why the bytes above go to the renderer verbatim.
 
-            let events = match state.panes.write().get_mut(&chunk.pane_id) {
-                Some(pane) => pane.builder.consume(&chunk),
-                None => Vec::new(),
-            };
+            let events =
+                read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                    Some(pane) => pane.builder.consume(&chunk),
+                    None => Vec::new(),
+                });
             handle_block_events(&state, &app, events);
         }
         PtyEvent::SecureInput { pane_id, active } => {
@@ -1036,7 +1049,7 @@ fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
 /// secret to signed it (#161), and this pane has none.
 fn managed_command_note(program: &str) -> String {
     format!(
-        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here: only a shell Tervin started can sign what it reports."
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. No Blocks form here by themselves: only a shell Tervin started can sign what it reports."
     )
 }
 
@@ -1554,6 +1567,21 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         &to_emit,
                         crate::state::notification_prefs_in(&store),
                     );
+                });
+            }
+            // Drawn and kept, and nothing else: no Run, dispatch, checkpoint, banner or waiting
+            // `ctl` takes that shell's word for a command (#994).
+            BlockEvent::FarStarted(block) => {
+                let _ = app.emit("block://started", BlockSummary::from(&block));
+            }
+            BlockEvent::FarFinished(block) => {
+                let store = state.store.clone();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = store.upsert_block(&block) {
+                        tracing::warn!("could not persist block {}: {e}", block.id);
+                    }
+                    let _ = app.emit("block://finished", BlockSummary::from(&block));
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -2095,6 +2123,7 @@ fn integration_payload_with(
         }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
+        PaneIntegration::SetUp { env, command } => ("set_up", env, command),
     };
 
     // Only for an alias the config actually names — an invented expansion would be
@@ -2114,6 +2143,7 @@ fn integration_payload_with(
         "configuredTarget": configured,
         "shell": env.shell,
         "command": command,
+        "canSetUp": label != "set_up" && block_engine::far::offered(env),
     })
 }
 
@@ -19882,7 +19912,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(emits, 5, "an emit this test does not know how to read");
+        assert_eq!(emits, 7, "an emit this test does not know how to read");
     }
 
     #[test]

@@ -1351,11 +1351,14 @@ impl Store {
 
     /// One pane's newest Blocks, newest first, reading no output column: what was printed
     /// cannot be served from here, and cannot make the read fail either.
+    ///
+    /// Not what a shell set up inside the pane's own reported (#994), whose host has a space.
     pub fn pane_block_facts(&self, pane_id: &PaneId, limit: usize) -> Result<Vec<BlockFact>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT id, command, status, exit_code, started_at FROM blocks \
-             WHERE pane_id = ?1 ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+             WHERE pane_id = ?1 AND instr(host, ' ') = 0 \
+             ORDER BY started_at DESC, rowid DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![pane_id.as_str(), limit as i64], |row| {
             Ok(BlockFact {
@@ -3616,10 +3619,11 @@ impl Store {
                     -- The status of the most recent run, not the best or the worst one:
                     -- what someone wants to know is whether it worked *last time*.
                     (SELECT b2.status FROM blocks b2
-                      WHERE b2.command = b1.command
+                      WHERE b2.command = b1.command AND instr(b2.host, ' ') = 0
                       ORDER BY b2.started_at DESC LIMIT 1) AS last_status
                FROM blocks b1
-              WHERE TRIM(command) <> ''",
+                -- Not what a set-up shell inside a pane reported (#994): `far::host_name`.
+              WHERE TRIM(command) <> '' AND instr(host, ' ') = 0",
         );
         if project.is_some() {
             sql.push_str(" AND project = ?2");
@@ -10072,6 +10076,32 @@ mod command_history_tests {
         assert_eq!(hits.len(), 2);
         let test = hits.iter().find(|h| h.command == "cargo test").unwrap();
         assert_eq!(test.uses, 5);
+    }
+
+    #[test]
+    fn a_command_a_set_up_shell_reported_is_no_command_that_was_run_here() {
+        let store = Store::open_in_memory().unwrap();
+        let ours = block_at("make", BlockStatus::Failed, None, 5);
+        let mut far = block_at("make", BlockStatus::Succeeded, None, 1);
+        far.pane_id = ours.pane_id.clone();
+        far.host = "ssh build".into();
+        let mut only_there = far.clone();
+        only_there.id = BlockId::new();
+        only_there.command = "reboot".into();
+        for block in [&ours, &far, &only_there] {
+            store.upsert_block(block).unwrap();
+        }
+
+        let hits = store.command_history(None, 10).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!((hits[0].uses, hits[0].failed_last_time()), (1, true));
+        let facts = store.pane_block_facts(&ours.pane_id, 10).unwrap();
+        assert_eq!(facts.len(), 1, "{facts:?}");
+        assert_eq!(facts[0].id, ours.id);
+        assert!(
+            store.get_block(&far.id).unwrap().is_some(),
+            "kept, and drawn"
+        );
     }
 
     #[test]

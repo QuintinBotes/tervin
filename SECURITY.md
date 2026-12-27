@@ -612,6 +612,18 @@ Tervin's hook there by hand, and a shell carrying another terminal's integration
 (`a_second_shell_was_given_no_secret_so_nothing_it_marks_counts`,
 `a_remote_shells_marks_cross_the_connection_and_open_no_block`).
 
+**You can set up a shell inside a pane, and its cards are then that shell's word** (#994). For a bash 5.1 or later
+or a zsh inside `ssh`, a container or another shell, the pane's header offers one line that makes it mark its
+commands. You see the whole line and press once, every time; the host sends exactly that text and one Return
+(`what_is_sent_is_what_was_shown_and_one_return_and_silence_is_said_to_be_a_failure`), only while it sees a prompt
+waiting (`nothing_is_sent_while_a_prompt_is_not_seen_waiting`), and keeps nothing about the host. The line changes
+the running shell and creates no file. bash is told to drop it from its history; zsh keeps it, and may save it to
+its history file there, unless `HIST_IGNORE_SPACE` is set, and the offer says so. The marks carry a token that machine can read, so a program
+there can draw a card that is false: a command that never ran, or a failure shown as a success. Such a card names
+the shell it came from, shows no directory of this Mac and makes no link to a file, and is not in the ledger, your
+command suggestions, `tervin ctl` or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
+program there that imitates one can be sent the line, which holds nothing but its own text and that token.
+
 **The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory
 outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `A-Za-z0-9._-`, as
 `localhost` otherwise, so neither can end the sequence and break a true mark

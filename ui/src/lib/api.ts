@@ -1536,10 +1536,11 @@ export interface PaneUnbelievedEvent {
   state: "unsigned" | "secret_printed";
 }
 
-/** The two states that describe a command line, carrying what it named. */
+/** The states that describe a command line, carrying what it named. */
 export interface PaneNestedEvent {
   paneId: string;
-  state: "entered" | "unreported";
+  /** `set_up`: the shell inside was sent the line that makes it report, and does (#994). */
+  state: "entered" | "unreported" | "set_up";
   kind: NestedKind;
   /** The host, container, image or user the command line named, as typed. */
   target: string | null;
@@ -1549,7 +1550,25 @@ export interface PaneNestedEvent {
   shell: string | null;
   /** The command line that took the prompt elsewhere, as the shell reported it. */
   command: string;
+  /** Whether {@link farShellOffer} may be asked about this shell. */
+  canSetUp: boolean;
 }
+
+/** The line that sets up the shell inside a pane's own, whole, for the person to read (#994). */
+export interface FarShellOffer {
+  line: string;
+  /** The command that led to that shell, and the shell it names if it names one. */
+  command: string;
+  shell: string | null;
+  waitSeconds: number;
+}
+
+/** Make the line for the shell inside this pane's own. Rejects where no prompt is seen waiting. */
+export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shell_offer", { paneId });
+
+/** Send the line that was shown, which the host compares, and wait for the shell to answer it. */
+export const farShellSetUp = (paneId: string, line: string) =>
+  invoke<void>("far_shell_set_up", { paneId, line });
 
 export interface SpawnRequest {
   /** A {@link VariableSet} to start it with, by id. */

@@ -2464,13 +2464,15 @@ fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
 }
 
 /// A Block from the database, or from the watch while it has no row yet.
+///
+/// Not one a shell set up inside a pane's own reported (#994): an agent would read that machine's
+/// word for a command and its status as this one's.
 fn known_block(deps: &CtlDeps, block_id: &str) -> Result<block_engine::Block, Value> {
     let id = BlockId::from_external(block_id);
     match deps.store.get_block(&id) {
-        Ok(Some(block)) => Ok(block),
-        Ok(None) => deps
-            .blocks
-            .get(&id)
+        Ok(kept) => kept
+            .or_else(|| deps.blocks.get(&id))
+            .filter(|block| !block_engine::far::is_far(block))
             .ok_or_else(|| error(format!("No Block {block_id} in this workspace."))),
         Err(e) => Err(error(format!("Block {block_id} could not be read: {e}."))),
     }
