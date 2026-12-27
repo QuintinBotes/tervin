@@ -283,6 +283,25 @@ export function holdReleases(hold: boolean): void {
   held = hold;
 }
 
+/**
+ * `term.clear()`, and the rows it cleared let go of as well.
+ *
+ * `clear` shortens xterm's ring of lines and leaves the old ones in the array behind it, which
+ * after 10,000 lines of output is about 25 MiB nobody can reach (#927). Giving the ring another
+ * capacity is what makes xterm build that array again from the lines it still has. On the ring
+ * and not through the `scrollback` option, which goes through a resize: that drops the scroll
+ * region a program set and has every listener draw, twice for each command.
+ */
+export function clearGrid(term: Terminal): void {
+  term.clear();
+  const core = (term as unknown as { _core?: { buffer?: { lines?: { length: number; maxLength: number } } } })._core;
+  const lines = core?.buffer?.lines;
+  if (!lines) return;
+  const capacity = lines.maxLength;
+  lines.maxLength = lines.length;
+  lines.maxLength = capacity;
+}
+
 const lineOf = (m: IMarker | null) => (m && !m.isDisposed && m.line >= 0 ? m.line : null);
 
 /**
@@ -291,7 +310,7 @@ const lineOf = (m: IMarker | null) => (m && !m.isDisposed && m.line >= 0 ? m.lin
  * `clear` is what drops the rows once the cards hold them. The pane passes its own, which
  * disposes form A's decorations first, as `clearPane` orders it.
  */
-export function attachHistory(paneId: string, term: Terminal, clear: () => void = () => term.clear()): PaneHistory {
+export function attachHistory(paneId: string, term: Terminal, clear: () => void = () => clearGrid(term)): PaneHistory {
   let open: Open[] = [];
   let pendingPrompt: IMarker | null = null;
   let suspended = false;

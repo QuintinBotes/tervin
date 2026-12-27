@@ -840,7 +840,7 @@ function RendererField() {
             setFellBack(rendererFellBack());
             s.pushNotice(
               mode
-                ? `Renderer pinned to ${RENDERER_NAMES[mode]}. Panes opened from now on use it; the ones already open keep the renderer they attached.`
+                ? `Renderer pinned to ${RENDERER_NAMES[mode]}. Panes opened from now on use it; the ones already open keep the renderer they attached${mode === "dom" ? " until they have been out of sight for a minute" : ""}.`
                 : t("settings.notice.rendererAutomatic"),
             );
           }}

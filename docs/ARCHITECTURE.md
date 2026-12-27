@@ -4673,6 +4673,13 @@ A record written by an older build can still name that rung, and `lib/renderer.t
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
 
+**A pane out of sight for a minute lets go of its WebGL context, and only of that** (#927).
+`ui/src/terminal/drawing.ts` disposes the addon and makes another when the layout shows the pane
+again, in a layout effect and drawn at once, so its first frame is the whole one. xterm stays: it
+parses, answers a program's questions and holds the scrollback, which is why nothing asks what is
+running first. Each new context is marked as an attempt like the first one was, and a context
+WebKit took is asked for again only when its pane is next shown.
+
 ### The command card is decorations, and what a decoration cannot do
 
 **Since spec 049 this covers the running command only.** A finished command leaves the grid at the
