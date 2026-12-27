@@ -19,6 +19,11 @@ marked superseded. Each entry below says what a person who used one of them does
   verdict and you had chosen it there.
 - Opening the change of the Task you have chosen no longer lets go of that Task or of the note you had begun.
 
+### A submitted line that is too long for zsh is refused
+
+- zsh can crash on a line of more than about 32,000 characters, and the pane's shell with it. `tervin ctl send-text
+  --submit` refuses such a line in a zsh pane before anything is sent. Put it in a script and submit that.
+
 ### Small faults in the window
 
 - The approval sheet shows all of a long command, and says what a yes covers. History's Decisions shows whole

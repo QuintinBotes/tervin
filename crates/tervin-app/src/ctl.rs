@@ -253,12 +253,22 @@ struct Clearing {
     takes: Option<(&'static [u8], &'static [u8])>,
 }
 
+/// The most zsh is sent as one line. It keeps where each word of a line starts in 16 bits, so with a
+/// word past 32,767 it reads its history from the wrong place and, now and then, dies of it: zsh 5.9
+/// was seen to, with nothing of Tervin's loaded. Under that by room for what it adds of its own.
+const ZSH_LINE_BYTES: usize = 32_000;
+
+/// Whether zsh would count `text` past that. It stores some bytes outside ASCII as two.
+fn too_long_for_zsh(text: &str) -> bool {
+    text.len() + text.bytes().filter(|b| !b.is_ascii()).count() > ZSH_LINE_BYTES
+}
+
 /// How long a shell is given to answer that its line is empty, and then that it took the command.
 /// [`REPLY_TIMEOUT`] has room for both.
 const CLEARED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Have the shell in `pane_id` empty its line and answer that it did, where it can, and give back
-/// what to write before the command. Written again there, because a key can be pressed in between.
+/// Have the shell in `pane_id` empty its line for `text` and answer that it did, where it can, and
+/// give back what to write before the command. Written again there, because a key can be pressed in between.
 ///
 /// An error is why not, as the end of a sentence, and the sentence that says what was written.
 fn clear_line(
@@ -266,6 +276,7 @@ fn clear_line(
     pane_id: &str,
     cwd: &str,
     host: &str,
+    text: &str,
 ) -> Result<Emptied, (String, &'static str)> {
     const NOTHING: &str = "Nothing was sent";
     // A key written to anything but a prompt is input to a program.
@@ -276,6 +287,10 @@ fn clear_line(
     let Some(pane) = row() else {
         return Err((format!("pane {pane_id} is no longer open"), NOTHING));
     };
+    if pane.clear_key.as_deref() == Some("zsh-takes") && too_long_for_zsh(text) {
+        let why = "zsh can crash on a line this long, so it has to be shorter or in a script";
+        return Err((why.to_string(), NOTHING));
+    }
     let clearing = clearing(&pane).map_err(|why| (why, NOTHING))?;
     if clearing.asks.is_empty() {
         return Ok(Emptied {
@@ -2916,7 +2931,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
                 return error(SECURE_INPUT_REFUSAL);
             }
             // Before the order is taken, so a shell that does not answer holds up nobody else.
-            let emptied = match clear_line(deps, pane_id, &pane.cwd, &pane.host) {
+            let emptied = match clear_line(deps, pane_id, &pane.cwd, &pane.host, text) {
                 Ok(emptied) => emptied,
                 Err((why, sent)) => {
                     let said = format!(
