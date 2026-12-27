@@ -64,9 +64,9 @@ export function ArgumentField({
   const matching = choices.filter((c) => c.toLowerCase().includes(needle));
   // Narrowed by typing. A value picked from the list, or one that is not in it, hides nothing.
   const shown = choices.includes(value) || matching.length === 0 ? choices : matching;
-  // Only of a line a command printed, and only on its way to a shell.
+  // Only of a value that came from a list, or may have, and only on its way to a shell.
   const caution =
-    source.kind === "workflow" && listed?.choices.includes(value)
+    source.kind === "workflow" && value && (p.choices_command || choices.includes(value))
       ? value.startsWith("-")
         ? t("argument.flag")
         : SHELL_READS.test(value)

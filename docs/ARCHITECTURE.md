@@ -600,9 +600,11 @@ after the audit row is written and with nothing awaited before the send. A reque
 one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
 
 `tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
-values and the secrets' names; a secret's value is in the login Keychain under the set's id, which is made here and never
-used twice. The window and everything it saves hold the id alone, and `pty_spawn` asks `for_a_pane` for the values as the
-last thing before the pane opens, so no answer over IPC carries one. `Typed`, the values on their way in, has no `Debug`
+values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
+is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
+names the set it began from and is refused where that is no longer the one kept. A pane, the session and a saved layout hold the
+set's id alone; Settings is told the plain values and the secrets' names. `pty_spawn` asks `for_a_pane` for the values as the
+last thing before the pane opens, so no answer over IPC carries a secret. `Typed`, the values on their way in, has no `Debug`
 and no `Serialize`. The Keychain is behind the `Secrets` trait, whose test double is in memory: no test reaches the
 real one. A set or a secret that cannot be read refuses the spawn.
 

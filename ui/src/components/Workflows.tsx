@@ -302,6 +302,8 @@ export function Workflows() {
         />
       ) : mode.kind === "fill" ? (
         <FillForm
+          // Another workflow's values and listed choices are not this one's.
+          key={mode.workflow.path}
           workflow={mode.workflow}
           refusal={refusal}
           onBack={() => {

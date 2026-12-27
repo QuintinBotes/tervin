@@ -133,6 +133,17 @@ describe("saved prompts", () => {
       null,
     );
   });
+
+  it("a_hole_called_constructor_is_a_name_like_any_other", async () => {
+    vi.spyOn(api, "savedPrompts").mockResolvedValue([]);
+    const save = vi.spyOn(api, "savedPromptSave").mockResolvedValue(undefined);
+    const view = render(<SavedPrompts />);
+    fireEvent.click(await view.findByRole("button", { name: "Keep a prompt" }));
+    fireEvent.change(view.getByTestId("saved-prompt-name"), { target: { value: "review" } });
+    fireEvent.change(view.getByTestId("saved-prompt-text"), { target: { value: "Review {{constructor}}" } });
+    fireEvent.click(view.getByTestId("saved-prompt-save"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ name: "review", text: "Review {{constructor}}", arguments: [] }, null));
+  });
 });
 
 describe("sets of variables", () => {
@@ -149,7 +160,7 @@ describe("sets of variables", () => {
 
   it("a_secret_goes_to_the_host_once_and_is_not_on_screen_after", async () => {
     vi.spyOn(api, "variableSets").mockResolvedValue([set]);
-    const save = vi.spyOn(api, "variableSetSave").mockResolvedValue(undefined);
+    const save = vi.spyOn(api, "variableSetSave").mockResolvedValue(null);
     const view = render(<VariablesSection />);
     fireEvent.click(await view.findByRole("button", { name: "Edit staging" }));
     const box = view.getByTestId("variable-set-secret") as HTMLInputElement;
@@ -159,19 +170,27 @@ describe("sets of variables", () => {
     fireEvent.change(box, { target: { value: "s3cret-value" } });
     fireEvent.submit(box.form!);
     await waitFor(() => expect(view.queryByTestId("variable-set-secret")).toBeNull());
-    expect(save).toHaveBeenCalledExactlyOnceWith(set, { DEPLOY_TOKEN: "s3cret-value" });
+    expect(save).toHaveBeenCalledExactlyOnceWith(set, { DEPLOY_TOKEN: "s3cret-value" }, set);
     expect(document.body.innerHTML).not.toContain("s3cret-value");
   });
 
   it("a_line_that_is_not_a_variable_is_named_by_its_number_and_not_repeated", async () => {
     vi.spyOn(api, "variableSets").mockResolvedValue([set]);
-    const save = vi.spyOn(api, "variableSetSave").mockResolvedValue(undefined);
+    const save = vi.spyOn(api, "variableSetSave").mockResolvedValue(null);
     const view = render(<VariablesSection />);
     fireEvent.click(await view.findByRole("button", { name: "Edit staging" }));
     fireEvent.change(view.getByTestId("variable-set-lines"), { target: { value: "A=1\nhunter2" } });
     fireEvent.submit((view.getByTestId("variable-set-secret") as HTMLInputElement).form!);
     expect((await view.findByRole("alert")).textContent).toBe("Line 2 is not NAME=value.");
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("a_secret_the_keychain_would_not_give_up_is_said_after_a_delete", async () => {
+    vi.spyOn(api, "variableSets").mockResolvedValue([set]);
+    vi.spyOn(api, "variableSetDelete").mockResolvedValue("Still in your Keychain: DEPLOY_TOKEN");
+    const view = render(<VariablesSection />);
+    fireEvent.click(await view.findByRole("button", { name: "Delete staging and its secrets" }));
+    expect((await view.findByRole("alert")).textContent).toBe("Still in your Keychain: DEPLOY_TOKEN");
   });
 
   it("a_tab_opened_with_a_set_carries_its_id_and_the_saved_session_does_too", () => {

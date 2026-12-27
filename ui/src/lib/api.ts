@@ -5915,11 +5915,15 @@ export interface VariableSet {
 
 export const variableSets = () => invoke<VariableSet[]>("variable_sets");
 
-/** `typed` holds the secrets typed now, by name. No command gives one back. */
-export const variableSetSave = (set: VariableSet, typed: Record<string, string>) =>
-  invoke<void>("variable_set_save", { set, typed });
+/**
+ * `typed` holds the secrets typed now, by name, and no command gives one back. `was` is the set as
+ * its edit found it, or null for a new one. This and a delete answer with what they could not take
+ * out of the Keychain, or null.
+ */
+export const variableSetSave = (set: VariableSet, typed: Record<string, string>, was: VariableSet | null) =>
+  invoke<string | null>("variable_set_save", { set, typed, was });
 
-export const variableSetDelete = (id: string) => invoke<void>("variable_set_delete", { id });
+export const variableSetDelete = (id: string) => invoke<string | null>("variable_set_delete", { id });
 
 /** One workflow the project committed, as the surface that offers it needs it. */
 export interface WorkflowView {

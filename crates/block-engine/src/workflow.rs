@@ -168,9 +168,10 @@ pub const MAX_CHOICES: usize = 500;
 pub const MAX_CHOICE: usize = 1024;
 
 /// `text` as a value a list may offer, or `None` where it is not one line a person can see whole:
-/// it goes into a command line as written, so a second line would be a second command.
+/// it goes into a command line as written, so a second line would be a second command. Only spaces
+/// are taken off its ends: anything else there is a character nobody was shown.
 pub fn choice(text: &str) -> Option<&str> {
-    let text = text.trim();
+    let text = text.trim_matches(' ');
     (!text.is_empty() && text.len() <= MAX_CHOICE && crate::extension::plain(text)).then_some(text)
 }
 
@@ -543,19 +544,18 @@ impl Argument {
             .iter()
             .enumerate()
             .map(|(i, value)| {
-                value
-                    .as_text()
-                    .as_deref()
-                    .and_then(choice)
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        bad(format!(
-                            "has a choice that cannot be offered, number {}: it is empty, longer \
+                match value {
+                    Scalar::Text(s) => choice(s).map(str::to_string),
+                    other => other.as_text(),
+                }
+                .ok_or_else(|| {
+                    bad(format!(
+                        "has a choice that cannot be offered, number {}: it is empty, longer \
                              than {MAX_CHOICE} bytes, or has a line break, a control or a \
                              direction character in it",
-                            i + 1
-                        ))
-                    })
+                        i + 1
+                    ))
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(command) = command {

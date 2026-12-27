@@ -1093,11 +1093,12 @@ lines you read before you enable the project's `.tervin/`, and listing, filling 
 runs nothing. A press shows the whole command, the folder and what Tervin Rules says of it; a second press runs it,
 only while the file still says exactly that, only where the rules allow it with nothing to ask, and only once
 the audit log has the row. It runs as you, through `/bin/sh` with no input, for at most 10 seconds and
-64 KiB. **That is the whole of the limit: it is not contained**, and a command the rules allow can still read your files.
-What it prints is taken as untrusted: a line with a control, separator or direction character is left out and counted.
+64 KiB of output, and what it left running ends with it unless that moved to a session of its own. **That is the whole of the limit: it is not contained**, and a command the rules allow can still read your files.
+What it prints is taken as untrusted: a list keeps lines without the spaces round them, and one with a control, separator or direction character is left out and counted.
 A picked value goes into the workflow's line **unquoted**, as a typed one does, so one that starts with `-` or
 holds a character your shell acts on is pointed out beside the field, and the next screen shows the whole line. An
-extension's workflow cannot name such a command. A saved prompt can, and it is one you wrote.
+extension's workflow cannot name such a command. A saved prompt can, and
+it is one you wrote, so the project's `.tervin/` need not be enabled for it.
 
 ### Sidecars, which a project's `.tervin/` asks Tervin to start
 
@@ -1423,9 +1424,10 @@ a tool reach an address on this Mac.
 
 A set is variables you name once and open a terminal tab with, in Settings, Variable sets (#984). `variables.toml`
 beside your other settings holds its plain values, readable by you only, and the **names** of its secrets. A
-secret's value is typed once, goes to your login Keychain, and is read back in one place: as the shell is
+secret's value is typed once, goes to your Keychain, and is read back in one place: as the shell is
 started. The window is never sent one, no message or log line is made from one, and the saved session holds the set's
-id. A layout committed to a repository cannot name a set. Where a set or one of its secrets cannot be read,
+id. A set cannot make `PATH`, `SHELL` or `HOME` a secret, because what is said when a program does not start
+quotes them. A layout committed to a repository cannot name a set. Where a set or one of its secrets cannot be read,
 the tab starts no shell and says which.
 
 **What it does not protect against:**
@@ -1438,7 +1440,9 @@ the tab starts no shell and says which.
   ask you before it gives the value.
 - **Memory**, which is not scrubbed.
 
-A pane split off from the tab does not get the set, and neither does an agent Tervin launches. The tests use a store in
+The tab starts your default terminal profile, so a profile that starts an agent hands it the set. A pane split off
+from the tab does not get it, and neither does an agent started as a Thread. While `tervin daemon` holds the panes, the values
+cross its socket, which only you can open. The tests use a store in
 memory: **no test has written to or read from a real Keychain**.
 
 ### An agent that goes on when Tervin closes

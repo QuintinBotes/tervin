@@ -32,7 +32,7 @@ marked superseded. Each entry below says what a person who used one of them does
 - Or the lines a command prints: `choices_command: git branch --list | cut -c3-`. Nothing runs it until you
   press Run it, under the whole command and its folder, and Tervin runs it only where your rules allow it without asking.
 - Settings, Variable sets keeps named variables to open a terminal tab with, from there or from the command palette. A
-  secret in a set is kept in your login Keychain and never shown again. Every program in that tab can read it.
+  secret in a set is kept in your Keychain and never shown again. Every program in that tab can read it.
 - Saved prompts, in the command palette, keeps prompts for agents with the same arguments. One goes into the
   composer and is not sent.
 

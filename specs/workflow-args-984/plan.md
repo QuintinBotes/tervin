@@ -11,7 +11,7 @@ what was sent).
 `block_engine::workflow`, which still writes and runs nothing. A choice is one visible line: a
 control, separator or direction character, an empty one, or too many is a parse error naming the
 argument. The field stays a text field, so a list offers and does not confine. A file without the
-key parses as before.
+keys parses as before; one that already had a key of either name, which was ignored, is now held to it.
 
 ## 2. The lines of a command
 
@@ -36,8 +36,8 @@ key parses as before.
 ## 3. Sets of variables
 
 `variables.toml` in the config folder, owner-only: id, name, plain variables, and the *names* of
-secrets. A secret's value goes to the login Keychain (service `Tervin variable set`, account
-`<set id>/<NAME>`) and is read in one place, `pty_spawn`, which is given a set's id. The window sends
+secrets. A secret's value goes to the Keychain (service `Tervin variable set`, an account of its own
+for each value typed, so a set is whole at every step of a save) and is read in one place, `pty_spawn`, which is given a set's id. The window sends
 a value once when it is typed; no answer, error or log line is made from one, and the type that holds
 it cannot be printed or serialised.
 

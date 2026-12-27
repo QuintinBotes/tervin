@@ -53,7 +53,7 @@ export function SavedPrompts() {
       const text = await api.savedPromptRender(prompt.name, values);
       const now = useWorkspace.getState();
       const draft = now.composerDrafts[now.activeThreadId ?? NEW_THREAD_DRAFT] ?? "";
-      now.setHandoff(draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
+      now.setHandoff(draft ? `${draft}\n\n${text}` : text);
       now.setSurface("agents");
       close();
     });
@@ -209,6 +209,10 @@ const holesIn = (text: string) => [
   ...new Set([...text.matchAll(/\{\{\s*([\p{L}\p{N}_-]+)\s*(?::[^{}]*)?\}\}/gu)].map((m) => m[1]!)),
 ];
 
+/** What was typed for `hole`. Its own: a hole may be called `constructor`. */
+const typedFor = (fields: Record<string, string>, hole: string) =>
+  Object.hasOwn(fields, hole) ? fields[hole]! : "";
+
 function Edit({
   prompt,
   onBack,
@@ -238,8 +242,8 @@ function Edit({
         // Its description and its default are the file's, and stay.
         const { choices: _c, choices_command: _r, ...kept } =
           prompt?.arguments?.find((a) => a.name === hole) ?? { name: hole };
-        const choices = (lists[hole] ?? "").split("\n").map((c) => c.trim()).filter(Boolean);
-        const command = commands[hole]?.trim();
+        const choices = typedFor(lists, hole).split("\n").map((c) => c.trim()).filter(Boolean);
+        const command = typedFor(commands, hole).trim();
         const argument: api.PromptArgument = {
           ...kept,
           ...(choices.length > 0 ? { choices } : {}),
@@ -280,7 +284,7 @@ function Edit({
                 rows={2}
                 data-testid={`saved-prompt-choices-${hole}`}
                 className={`${AREA} text-foreground`}
-                value={lists[hole] ?? ""}
+                value={typedFor(lists, hole)}
                 onChange={(e) => setLists({ ...lists, [hole]: e.target.value })}
               />
             </label>
@@ -289,7 +293,7 @@ function Edit({
               <Input
                 className="font-mono"
                 spellCheck={false}
-                value={commands[hole] ?? ""}
+                value={typedFor(commands, hole)}
                 onChange={(e) => setCommands({ ...commands, [hole]: e.target.value })}
               />
             </label>

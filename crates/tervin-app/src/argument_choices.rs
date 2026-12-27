@@ -230,8 +230,11 @@ fn choices_in(printed: &str) -> Choices {
         left_out: 0,
         truncated: false,
     };
-    // At `\n` alone. A `\r` left inside a line is a character that leaves the line out.
-    for line in printed.split('\n').map(str::trim) {
+    // At `\n`, or the `\r\n` some programs end a line with. A `\r` anywhere else leaves the line out.
+    for line in printed
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).trim_matches(' '))
+    {
         if line.is_empty() || found.choices.iter().any(|c| c == line) {
             continue;
         }
@@ -459,10 +462,12 @@ mod tests {
 
     #[test]
     fn a_line_that_hides_something_is_left_out_and_counted() {
-        let found = choices_in("main\n\n  main\na\rb\n\u{1b}[31mred\n\u{202e}x\n\u{2028}y z\n-rf\nx; rm y\nb\u{FFFD}\n");
+        let found = choices_in(
+            "main\n\n  main\r\na\rb\n\u{1b}[31mred\n\u{202e}x\n\u{2028}y\nz\t\ny z\n-rf\nx; rm y\nb\u{FFFD}\n",
+        );
         // What can be seen is offered as it is: the window names a flag and a shell character.
         assert_eq!(found.choices, ["main", "y z", "-rf", "x; rm y"]);
-        assert_eq!(found.left_out, 4);
+        assert_eq!(found.left_out, 6);
         let many: String = (0..600).map(|n| format!("{n}\n")).collect();
         let found = choices_in(&many);
         assert_eq!((found.choices.len(), found.truncated), (500, true));
@@ -479,6 +484,12 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(why.contains("printed more"), "{why}");
+        // The shell has gone and what it left behind holds the pipe, or holds nothing.
+        let left = "(sleep 2; touch late) & echo main";
+        assert!(lines_of(left, dir.path(), short, 1024).is_err());
+        let quiet = "(sleep 2; touch late) >/dev/null 2>&1 & echo main";
+        let found = lines_of(quiet, dir.path(), LIMIT, 1024).unwrap();
+        assert_eq!(found.choices, ["main"]);
         std::thread::sleep(Duration::from_secs(3));
         assert!(!dir.path().join("late").exists());
         let why = lines_of("echo no such >&2; exit 3", dir.path(), LIMIT, 1024)

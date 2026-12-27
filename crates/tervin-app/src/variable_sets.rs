@@ -1,7 +1,7 @@
 //! Named sets of variables for a terminal tab (#984).
 //!
 //! The person's own, in a file beside `terminals.toml`, and never a project's. The file holds the
-//! plain variables and the *names* of the secrets. A secret's value goes into the login Keychain
+//! plain variables and the *names* of the secrets. A secret's value goes into the person's Keychain
 //! when it is typed and is read in one place, [`environment`], for a pane being started.
 //!
 //! The value is in no answer, error, log line or audit row: [`Typed`], which carries it in, cannot
@@ -23,24 +23,48 @@ static WRITING: Mutex<()> = Mutex::new(());
 /// arguments together, and one of these should not be able to use it up.
 const LONGEST_VALUE: usize = 32 * 1024;
 
+/// A set as the window has it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VariableSet {
-    /// Made here and never used twice, so a new set cannot meet a deleted one's secrets. Empty
-    /// from the window for a set that is new.
+    /// Made here and never used twice. Empty from the window for a set that is new.
     pub id: String,
     pub name: String,
-    /// Names only. Their values are in the Keychain.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+    /// Names only. No answer has a value in it.
+    #[serde(default)]
     pub secrets: Vec<String>,
+}
+
+/// A set as the file has it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Kept {
+    id: String,
+    name: String,
     // Last, because TOML writes a table after the plain keys.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub variables: BTreeMap<String, String>,
+    variables: BTreeMap<String, String>,
+    /// Each secret's name, and the Keychain account its value is under. A value typed again gets a
+    /// new account, so what the file names stays readable until the file names something else.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    secrets: BTreeMap<String, String>,
+}
+
+impl Kept {
+    fn view(&self) -> VariableSet {
+        VariableSet {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            variables: self.variables.clone(),
+            secrets: self.secrets.keys().cloned().collect(),
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct File {
     #[serde(default, rename = "set")]
-    sets: Vec<VariableSet>,
+    sets: Vec<Kept>,
 }
 
 /// A secret as it was typed. No `Debug`, `Display`, `Clone` or `Serialize`, so it cannot be printed
@@ -59,10 +83,6 @@ pub trait Secrets {
 
 fn path() -> PathBuf {
     tervin_core::paths::config_dir().join("variables.toml")
-}
-
-fn account(set: &str, name: &str) -> String {
-    format!("{set}/{name}")
 }
 
 fn refused(why: impl std::fmt::Display) -> CommandError {
@@ -99,8 +119,8 @@ fn write(path: &Path, file: &File) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(refused)?;
     }
-    let header = "# Sets of variables you open a tab with. `secrets` holds names only: their values\n\
-                  # are in your login Keychain. Everything under `variables` is in this file as it\n\
+    let header = "# Sets of variables you open a tab with. `secrets` holds no value: they\n\
+                  # are in your Keychain. Everything under `variables` is in this file as it\n\
                   # is, so a password does not belong there.\n\n";
     tervin_core::paths::write_private(path, format!("{header}{text}")).map_err(refused)
 }
@@ -110,6 +130,16 @@ fn problem(set: &VariableSet) -> Option<String> {
     let name = set.name.trim();
     if name.is_empty() || name.chars().count() > 200 || !block_engine::extension::plain(name) {
         return Some("A set needs a name of one line, at most 200 characters.".into());
+    }
+    // Starting a program reads these, and says what they hold when it cannot.
+    if let Some(name) = set
+        .secrets
+        .iter()
+        .find(|name| ["PATH", "SHELL", "HOME"].contains(&&***name))
+    {
+        return Some(format!(
+            "{name} cannot be a secret: it is in what Tervin says when a program does not start."
+        ));
     }
     let mut seen = Vec::new();
     for name in set.variables.keys().chain(&set.secrets) {
@@ -124,8 +154,8 @@ fn problem(set: &VariableSet) -> Option<String> {
                  digit."
             ));
         }
-        // How a pane finds this Tervin, which a set may not point at another.
-        if name.starts_with("TERVIN_") {
+        // How a pane finds this Tervin, and what the shell hooks are loaded through.
+        if name.starts_with("TERVIN_") || ["ZDOTDIR", "ENV", "XDG_DATA_DIRS"].contains(&&**name) {
             return Some(format!("{name} is one Tervin sets itself."));
         }
         if seen.contains(&name) {
@@ -139,98 +169,121 @@ fn problem(set: &VariableSet) -> Option<String> {
         .map(|(name, _)| format!("The value of {name} is too long, or has a NUL in it."))
 }
 
+/// Take `accounts` out of the Keychain. The names of those that would not go, to be told: the file
+/// does not hold them any more, so nothing else would.
+fn forget<'a>(
+    keychain: &dyn Secrets,
+    accounts: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> Option<String> {
+    let left: Vec<_> = accounts
+        .into_iter()
+        .filter_map(|(name, account)| {
+            let why = keychain.forget(account).err()?;
+            Some(format!("{name} ({account}): {why}"))
+        })
+        .collect();
+    (!left.is_empty()).then(|| {
+        format!(
+            "Still in your Keychain, where Keychain Access lists it under “Tervin variable set”: {}",
+            left.join(" ")
+        )
+    })
+}
+
 /// Keep `set`, and the secrets typed for it. One it already holds and that was not typed again
-/// stays as it is.
+/// stays as it is. `was` is the set as it was read before the edit, so that an edit of an older one
+/// does not take out what another window has put in since.
+///
+/// New values go in first and old ones out last, with the file written between, so a set is whole
+/// at every step. The answer is what could not be taken out of the Keychain afterwards.
 fn save(
     path: &Path,
     keychain: &dyn Secrets,
-    mut set: VariableSet,
+    set: VariableSet,
     typed: &BTreeMap<String, Typed>,
-) -> Result<()> {
+    was: Option<&VariableSet>,
+) -> Result<Option<String>> {
     let _writing = WRITING.lock();
-    set.name = set.name.trim().to_string();
     if let Some(why) = problem(&set) {
         return Err(refused(why));
     }
     let mut file = read(path)?;
     let at = file.sets.iter().position(|s| s.id == set.id);
-    if set.id.is_empty() {
-        set.id = format!("vs_{}", uuid::Uuid::new_v4().simple());
-    } else if at.is_none() {
+    if at.map(|at| file.sets[at].view()).as_ref() != was || at.is_some() == set.id.is_empty() {
         return Err(refused(
-            "That set is not there any more, so nothing was saved.",
+            "That set was changed or deleted since you opened it, so nothing was saved. Cancel, \
+             and edit it again.",
         ));
     }
-    if file
-        .sets
-        .iter()
-        .any(|s| s.name == set.name && s.id != set.id)
-    {
-        return Err(refused(format!(
-            "There is a set called “{}” already.",
-            set.name
-        )));
+    let name = set.name.trim();
+    if file.sets.iter().any(|s| s.name == name && s.id != set.id) {
+        return Err(refused(format!("There is a set called “{name}” already.")));
     }
-    let held = at.map_or(Vec::new(), |at| file.sets[at].secrets.clone());
+    let held = at.map_or_else(BTreeMap::new, |at| file.sets[at].secrets.clone());
+    let mut new = Kept {
+        id: match at {
+            Some(_) => set.id,
+            None => format!("vs_{}", uuid::Uuid::new_v4().simple()),
+        },
+        name: name.to_string(),
+        variables: set.variables,
+        secrets: BTreeMap::new(),
+    };
     for name in &set.secrets {
-        match typed.get(name) {
-            Some(Typed(v)) if v.is_empty() || v.contains('\0') || v.len() > LONGEST_VALUE => {
+        let account = match (typed.get(name), held.get(name)) {
+            (Some(Typed(v)), _) if v.is_empty() || v.contains('\0') || v.len() > LONGEST_VALUE => {
                 return Err(refused(format!(
                     "What was typed for {name} is empty, too long, or has a NUL in it."
                 )))
             }
-            None if !held.contains(name) => return Err(refused(format!("{name} needs a value."))),
-            _ => {}
-        }
+            (Some(_), _) => format!("{}/{name}/{}", new.id, uuid::Uuid::new_v4().simple()),
+            (None, Some(account)) => account.clone(),
+            (None, None) => return Err(refused(format!("{name} needs a value."))),
+        };
+        new.secrets.insert(name.clone(), account);
     }
 
-    // Values first, so the file never names a secret that was not kept. What was put for a name
-    // that is new goes again if a later step fails.
-    let mut put: Vec<&String> = Vec::new();
-    let undo = |put: &[&String]| {
-        for name in put.iter().filter(|name| !held.contains(name)) {
-            let _ = keychain.forget(&account(&set.id, name));
+    let fresh = |(name, account): &(&String, &String)| held.get(*name) != Some(*account);
+    let kept = new
+        .secrets
+        .iter()
+        .filter(fresh)
+        .try_for_each(|(name, account)| {
+            keychain
+                .put(account, &typed[name].0)
+                .map_err(|why| refused(format!("{name} was not kept. {why}")))
+        })
+        .and_then(|()| {
+            match at {
+                Some(at) => file.sets[at] = new.clone(),
+                None => file.sets.push(new.clone()),
+            }
+            write(path, &file)
+        });
+    if let Err(mut failed) = kept {
+        // Every new one, the refused one too: a refusal may have come after it was written.
+        if let Some(left) = forget(keychain, new.secrets.iter().filter(fresh)) {
+            failed.message = format!("{} {left}", failed.message);
         }
-    };
-    for name in &set.secrets {
-        let Some(Typed(value)) = typed.get(name) else {
-            continue;
-        };
-        if let Err(why) = keychain.put(&account(&set.id, name), value) {
-            undo(&put);
-            return Err(refused(format!("{name} was not kept. {why}")));
-        }
-        put.push(name);
+        return Err(failed);
     }
-    for name in held.iter().filter(|name| !set.secrets.contains(name)) {
-        if let Err(why) = keychain.forget(&account(&set.id, name)) {
-            undo(&put);
-            return Err(refused(format!("{name} is still in your Keychain. {why}")));
-        }
-    }
-    match at {
-        Some(at) => file.sets[at] = set.clone(),
-        None => file.sets.push(set.clone()),
-    }
-    write(path, &file).inspect_err(|_| undo(&put))
+    Ok(forget(
+        keychain,
+        held.iter()
+            .filter(|(name, account)| new.secrets.get(*name) != Some(*account)),
+    ))
 }
 
-/// Delete a set, its secrets first: one that would not go keeps the set, which still names it.
-fn delete(path: &Path, keychain: &dyn Secrets, id: &str) -> Result<()> {
+/// Delete a set, then its secrets. The answer is what could not be taken out of the Keychain.
+fn delete(path: &Path, keychain: &dyn Secrets, id: &str) -> Result<Option<String>> {
     let _writing = WRITING.lock();
     let mut file = read(path)?;
-    for name in file
-        .sets
-        .iter()
-        .filter(|s| s.id == id)
-        .flat_map(|s| &s.secrets)
-    {
-        keychain
-            .forget(&account(id, name))
-            .map_err(|why| refused(format!("{name} is still in your Keychain. {why}")))?;
-    }
-    file.sets.retain(|s| s.id != id);
-    write(path, &file)
+    let Some(at) = file.sets.iter().position(|s| s.id == id) else {
+        return Ok(None);
+    };
+    let gone = file.sets.remove(at);
+    write(path, &file)?;
+    Ok(forget(keychain, &gone.secrets))
 }
 
 /// What a pane opened with the set `id` is started with. All of it or a refusal: a tab that came
@@ -243,16 +296,16 @@ fn environment(path: &Path, keychain: &dyn Secrets, id: &str) -> Result<Vec<(Str
              started. Open a new tab.",
         )
     })?;
-    if let Some(why) = problem(set) {
+    if let Some(why) = problem(&set.view()) {
         return Err(refused(format!(
             "The set “{}” cannot be used. {why}",
             set.name
         )));
     }
     let mut env: Vec<_> = set.variables.clone().into_iter().collect();
-    for name in &set.secrets {
+    for (name, account) in &set.secrets {
         let value = keychain
-            .get(&account(id, name))
+            .get(account)
             .and_then(|found| found.ok_or_else(|| "It is not in your Keychain.".to_string()))
             .map_err(|why| {
                 refused(format!(
@@ -274,21 +327,26 @@ pub(crate) async fn for_a_pane(id: String) -> Result<Vec<(String, String)>> {
 /// The sets by name, with the names of their secrets.
 #[tauri::command]
 pub async fn variable_sets() -> Result<Vec<VariableSet>> {
-    blocking(|| read(&path()).map(|file| file.sets)).await
+    blocking(|| read(&path()).map(|file| file.sets.iter().map(Kept::view).collect())).await
 }
 
-/// Save a set. `typed` holds the secrets typed now, and nothing gives one back.
+/// Save a set that was `was` when its edit began. `typed` holds the secrets typed now, and nothing
+/// gives one back. An answer with a sentence in it saved, and left something in the Keychain.
 #[tauri::command]
-pub async fn variable_set_save(set: VariableSet, typed: BTreeMap<String, Typed>) -> Result<()> {
-    blocking(move || save(&path(), &Login, set, &typed)).await
+pub async fn variable_set_save(
+    set: VariableSet,
+    typed: BTreeMap<String, Typed>,
+    was: Option<VariableSet>,
+) -> Result<Option<String>> {
+    blocking(move || save(&path(), &Login, set, &typed, was.as_ref())).await
 }
 
 #[tauri::command]
-pub async fn variable_set_delete(id: String) -> Result<()> {
+pub async fn variable_set_delete(id: String) -> Result<Option<String>> {
     blocking(move || delete(&path(), &Login, &id)).await
 }
 
-/// The person's login Keychain. Each item is one macOS lets this program read without asking; a
+/// The person's default Keychain, which is the login one unless they chose another. Each item is one macOS lets this program read without asking; a
 /// build with another signature is another program to macOS, which then asks the person.
 struct Login;
 
@@ -417,7 +475,7 @@ mod tests {
     impl Memory {
         fn check(&self, account: &str) -> std::result::Result<(), String> {
             match self.refuses {
-                Some(name) if account.ends_with(name) => Err("No.".into()),
+                Some(name) if account.contains(name) => Err("No.".into()),
                 _ => Ok(()),
             }
         }
@@ -461,28 +519,37 @@ mod tests {
             .collect()
     }
 
+    /// Save a new set and read it back as the window would.
+    fn saved(path: &Path, keychain: &Memory, secrets: &[(&str, &str)]) -> VariableSet {
+        let names: Vec<_> = secrets.iter().map(|(name, _)| *name).collect();
+        let left = save(path, keychain, set("", &names), &typed(secrets), None).unwrap();
+        assert_eq!(left, None);
+        read(path).unwrap().sets.last().unwrap().view()
+    }
+
+    fn values(keychain: &Memory) -> Vec<String> {
+        keychain.items.lock().values().cloned().collect()
+    }
+
+    fn value(path: &Path, keychain: &Memory, id: &str, name: &str) -> String {
+        let env = environment(path, keychain, id).unwrap();
+        env.into_iter().find(|(k, _)| k == name).unwrap().1
+    }
+
     #[test]
     fn a_secret_is_in_the_tab_and_in_no_file_or_answer() {
         let dir = tempfile::tempdir().unwrap();
         let (path, keychain) = (dir.path().join("variables.toml"), Memory::default());
-        save(
-            &path,
-            &keychain,
-            set("", &["TOKEN"]),
-            &typed(&[("TOKEN", VALUE)]),
-        )
-        .unwrap();
+        let told = saved(&path, &keychain, &[("TOKEN", VALUE)]);
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("TOKEN") && !text.contains(VALUE), "{text}");
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        // What the window is told.
-        let sets = read(&path).unwrap().sets;
-        assert!(!serde_json::to_string(&sets).unwrap().contains(VALUE));
+        assert!(!serde_json::to_string(&told).unwrap().contains(VALUE));
 
-        let env = environment(&path, &keychain, &sets[0].id).unwrap();
+        let env = environment(&path, &keychain, &told.id).unwrap();
         let out = std::process::Command::new("/bin/sh")
             .args([
                 "-c",
@@ -501,55 +568,126 @@ mod tests {
     fn a_tab_whose_set_or_secret_is_gone_starts_nothing_and_says_which() {
         let dir = tempfile::tempdir().unwrap();
         let (path, keychain) = (dir.path().join("variables.toml"), Memory::default());
-        save(
-            &path,
-            &keychain,
-            set("", &["TOKEN"]),
-            &typed(&[("TOKEN", VALUE)]),
-        )
-        .unwrap();
-        let id = read(&path).unwrap().sets[0].id.clone();
+        let id = saved(&path, &keychain, &[("TOKEN", VALUE)]).id;
         keychain.items.lock().clear();
         let why = environment(&path, &keychain, &id).unwrap_err().message;
         assert!(why.contains("TOKEN") && why.contains("Staging"), "{why}");
-        delete(&path, &keychain, &id).unwrap();
+        assert_eq!(delete(&path, &keychain, &id).unwrap(), None);
         let why = environment(&path, &keychain, &id).unwrap_err().message;
         assert!(why.contains("nothing was started"), "{why}");
     }
 
     #[test]
-    fn an_edit_keeps_a_secret_not_typed_again_and_forgets_one_taken_out() {
+    fn an_edit_keeps_a_secret_not_typed_again_and_forgets_one_taken_out_or_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let (path, keychain) = (dir.path().join("variables.toml"), Memory::default());
-        let both = typed(&[("A", "one"), ("B", "two")]);
-        save(&path, &keychain, set("", &["A", "B"]), &both).unwrap();
-        let id = read(&path).unwrap().sets[0].id.clone();
-        save(&path, &keychain, set(&id, &["A"]), &typed(&[])).unwrap();
-        let held: Vec<_> = keychain.items.lock().clone().into_iter().collect();
-        assert_eq!(held, [(format!("{id}/A"), "one".to_string())]);
+        let was = saved(&path, &keychain, &[("A", "one"), ("B", "two")]);
+        let id = was.id.clone();
+        save(&path, &keychain, set(&id, &["A"]), &typed(&[]), Some(&was)).unwrap();
+        assert_eq!(values(&keychain), ["one"]);
+        let was = set(&id, &["A"]);
         // A name that is new has to come with its value.
-        assert!(save(&path, &keychain, set(&id, &["A", "C"]), &typed(&[])).is_err());
-        // One made after it is deleted starts with nothing of its.
+        assert!(save(
+            &path,
+            &keychain,
+            set(&id, &["A", "C"]),
+            &typed(&[]),
+            Some(&was)
+        )
+        .is_err());
+        let again = typed(&[("A", "three")]);
+        save(&path, &keychain, set(&id, &["A"]), &again, Some(&was)).unwrap();
+        assert_eq!(value(&path, &keychain, &id, "A"), "three");
+        assert_eq!(values(&keychain), ["three"]);
         delete(&path, &keychain, &id).unwrap();
-        assert!(keychain.items.lock().is_empty());
-        save(&path, &keychain, set("", &["A"]), &both).unwrap();
-        assert_ne!(read(&path).unwrap().sets[0].id, id);
+        assert!(values(&keychain).is_empty());
+        assert_ne!(saved(&path, &keychain, &[("A", "one")]).id, id);
     }
 
     #[test]
-    fn a_keychain_that_refuses_leaves_the_file_and_nothing_half_kept() {
+    fn a_keychain_that_refuses_a_new_value_leaves_the_set_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("variables.toml");
-        let keychain = Memory {
-            refuses: Some("/B"),
-            ..Memory::default()
-        };
+        let mut keychain = Memory::default();
+        let was = saved(&path, &keychain, &[("A", "one"), ("B", "two")]);
+        let before = std::fs::read_to_string(&path).unwrap();
+        keychain.refuses = Some("/B/");
         let both = typed(&[("A", VALUE), ("B", VALUE)]);
-        let why = save(&path, &keychain, set("", &["A", "B"]), &both)
-            .unwrap_err()
-            .message;
-        assert!(why.contains('B') && !why.contains(VALUE), "{why}");
-        assert!(keychain.items.lock().is_empty() && !path.exists());
+        let why = save(
+            &path,
+            &keychain,
+            set(&was.id, &["A", "B"]),
+            &both,
+            Some(&was),
+        )
+        .unwrap_err()
+        .message;
+        // It could not be told whether B went in, so that is said, and never what it was.
+        assert!(
+            why.contains("B was not kept") && why.contains("Still in"),
+            "{why}"
+        );
+        assert!(!why.contains(VALUE), "{why}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(values(&keychain), ["one", "two"]);
+        keychain.refuses = None;
+        assert_eq!(value(&path, &keychain, &was.id, "A"), "one");
+    }
+
+    #[test]
+    fn a_save_whose_file_cannot_be_written_loses_no_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, keychain) = (dir.path().join("variables.toml"), Memory::default());
+        let was = saved(&path, &keychain, &[("A", "one"), ("B", "two")]);
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |m| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(m)).unwrap();
+        mode(0o500);
+        let again = typed(&[("A", VALUE)]);
+        let failed = save(&path, &keychain, set(&was.id, &["A"]), &again, Some(&was));
+        let deleted = delete(&path, &keychain, &was.id);
+        mode(0o700);
+        assert!(failed.is_err() && deleted.is_err());
+        assert_eq!(values(&keychain), ["one", "two"]);
+        assert_eq!(value(&path, &keychain, &was.id, "B"), "two");
+    }
+
+    #[test]
+    fn a_secret_that_would_not_go_is_named_after_the_set_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("variables.toml");
+        let mut keychain = Memory::default();
+        let was = saved(&path, &keychain, &[("A", "one"), ("B", "two")]);
+        keychain.refuses = Some("/B/");
+        let left = delete(&path, &keychain, &was.id).unwrap().unwrap();
+        assert!(left.contains("B (") && !left.contains("two"), "{left}");
+        assert!(read(&path).unwrap().sets.is_empty());
+    }
+
+    #[test]
+    fn an_edit_of_a_set_another_window_changed_takes_nothing_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, keychain) = (dir.path().join("variables.toml"), Memory::default());
+        let was = saved(&path, &keychain, &[("A", "one")]);
+        let more = typed(&[("B", "two")]);
+        save(
+            &path,
+            &keychain,
+            set(&was.id, &["A", "B"]),
+            &more,
+            Some(&was),
+        )
+        .unwrap();
+        let why = save(
+            &path,
+            &keychain,
+            set(&was.id, &["A"]),
+            &typed(&[]),
+            Some(&was),
+        )
+        .unwrap_err()
+        .message;
+        assert!(why.contains("nothing was saved"), "{why}");
+        assert_eq!(values(&keychain), ["one", "two"]);
     }
 
     #[test]
@@ -558,7 +696,7 @@ mod tests {
         let path = dir.path().join("variables.toml");
         let edit = format!("[[set]]\nid = \"{VALUE}\n");
         std::fs::write(&path, &edit).unwrap();
-        let why = save(&path, &Memory::default(), set("", &[]), &typed(&[]))
+        let why = save(&path, &Memory::default(), set("", &[]), &typed(&[]), None)
             .unwrap_err()
             .message;
         assert!(why.contains("line 2") && !why.contains(VALUE), "{why}");
@@ -567,7 +705,18 @@ mod tests {
 
     #[test]
     fn a_name_no_shell_could_use_or_that_is_tervins_own_is_refused() {
-        for name in ["", "1A", "A-B", "A=B", "É", "TERVIN_SOCKET", "REGION"] {
+        for name in [
+            "",
+            "1A",
+            "A-B",
+            "A=B",
+            "É",
+            "TERVIN_SOCKET",
+            "REGION",
+            "ZDOTDIR",
+            "PATH",
+            "SHELL",
+        ] {
             assert!(problem(&set("x", &[name])).is_some(), "{name}");
         }
         assert_eq!(problem(&set("x", &["_a1"])), None);

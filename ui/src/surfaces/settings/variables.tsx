@@ -16,7 +16,8 @@ import { ITEM, LIST, LabelledInput, NOTE, TEXTAREA } from "./bodyparts";
 import { Group } from "./controls";
 
 interface Draft {
-  id: string;
+  /** The set as it was read, which the host compares: another window may have changed it since. */
+  was: api.VariableSet | null;
   name: string;
   lines: string;
   /** `held` is a name whose value is in the Keychain already, so it may be left empty. */
@@ -24,7 +25,7 @@ interface Draft {
 }
 
 const draftOf = (set: api.VariableSet): Draft => ({
-  id: set.id,
+  was: set,
   name: set.name,
   lines: Object.entries(set.variables ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"),
   secrets: (set.secrets ?? []).map((name) => ({ key: name, name, held: true })),
@@ -38,11 +39,13 @@ export function VariablesSection() {
   const load = () => api.variableSets().then(setSets, (e) => setProblem(describeError(e)));
   useEffect(() => void load(), []);
 
-  async function attempt(act: () => Promise<void>) {
+  async function attempt(act: () => Promise<string | null>) {
     setProblem(null);
     try {
-      await act();
+      const left = await act();
       await load();
+      // Done, and something it should have taken out of the Keychain is still there.
+      setProblem(left);
     } catch (e) {
       setProblem(describeError(e));
     }
@@ -52,16 +55,17 @@ export function VariablesSection() {
     event.preventDefault();
     if (!draft) return;
     const form = new FormData(event.currentTarget);
-    const variables: Record<string, string> = {};
+    const variables = new Map<string, string>();
     for (const [i, line] of draft.lines.split("\n").entries()) {
       if (!line.trim()) continue;
       const at = line.indexOf("=");
-      if (at < 1) {
+      const name = line.slice(0, at).trim();
+      if (at < 1 || variables.has(name)) {
         // By its number: the line may be a password somebody pasted without its name.
-        setProblem(t("settings.variables.line", { n: i + 1 }));
+        setProblem(t(at < 1 ? "settings.variables.line" : "settings.variables.twice", { n: i + 1 }));
         return;
       }
-      variables[line.slice(0, at).trim()] = line.slice(at + 1);
+      variables.set(name, line.slice(at + 1));
     }
     const typed: Record<string, string> = {};
     for (const secret of draft.secrets) {
@@ -70,8 +74,10 @@ export function VariablesSection() {
     }
     const secrets = draft.secrets.map((secret) => secret.name.trim());
     void attempt(async () => {
-      await api.variableSetSave({ id: draft.id, name: draft.name, variables, secrets }, typed);
+      const set = { id: draft.was?.id ?? "", name: draft.name, variables: Object.fromEntries(variables), secrets };
+      const left = await api.variableSetSave(set, typed, draft.was);
       setDraft(null);
+      return left;
     });
   }
 
@@ -98,7 +104,7 @@ export function VariablesSection() {
                 <Button size="sm" variant="ghost" aria-label={t("settings.variables.edit.named", { name: set.name })} onClick={() => { setProblem(null); setDraft(draftOf(set)); }}>
                   {t("settings.variables.edit")}
                 </Button>
-                <Button size="sm" variant="ghost" aria-label={t("settings.variables.delete.named", { name: set.name })} onClick={() => void attempt(async () => { await api.variableSetDelete(set.id); if (draft?.id === set.id) setDraft(null); })}>
+                <Button size="sm" variant="ghost" aria-label={t("settings.variables.delete.named", { name: set.name })} onClick={() => void attempt(async () => { const left = await api.variableSetDelete(set.id); if (draft?.was?.id === set.id) setDraft(null); return left; })}>
                   {t("settings.variables.delete")}
                 </Button>
               </div>
@@ -107,14 +113,14 @@ export function VariablesSection() {
         )}
         {!draft && (
           <div className="flex">
-            <Button size="sm" variant="outline" onClick={() => { setProblem(null); setDraft({ id: "", name: "", lines: "", secrets: [] }); }}>
+            <Button size="sm" variant="outline" onClick={() => { setProblem(null); setDraft({ was: null, name: "", lines: "", secrets: [] }); }}>
               {t("settings.variables.new")}
             </Button>
           </div>
         )}
         {draft && (
           // Another set is another form, so a value typed for one is never saved with the next.
-          <form key={draft.id} className="flex max-w-[68ch] min-w-0 flex-col gap-3" onSubmit={save}>
+          <form key={draft.was?.id} className="flex max-w-[68ch] min-w-0 flex-col gap-3" onSubmit={save}>
             <LabelledInput label={t("settings.variables.name")} testId="variable-set-name" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
             <label className={`flex min-w-0 flex-col gap-1 ${NOTE}`}>
               {t("settings.variables.plain")}
