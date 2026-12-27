@@ -4883,6 +4883,56 @@ export interface SavedParameter {
  * eventually disagree about `${HOME}` or `awk '{print $1}'`, and the disagreement would
  * show up as a corrupted command.
  */
+/** One file of an extension (spec 058). Mirrors `extensions::FileView`. */
+export interface ExtensionFile {
+  path: string;
+  bytes: number;
+  adds: "manifest" | "palette" | "workflow" | "commands" | "nothing";
+  /** What the palette or the workflow is called. */
+  name: string | null;
+  commands: WorkspaceCommand[];
+}
+
+/** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
+export interface ExtensionSheet {
+  folder: string;
+  id: string;
+  version: string;
+  files: ExtensionFile[];
+  digest: string;
+  replaces: boolean;
+}
+
+/** One installed extension. Mirrors `extensions::Row`. */
+export interface ExtensionRow {
+  id: string;
+  folder: string;
+  version: string;
+  /** Whether Tervin has a record of installing it. One it has none for cannot be removed here. */
+  ours: boolean;
+  /** Why nothing of it is used, or null when it is in use. */
+  problem: string | null;
+  files: ExtensionFile[];
+  /** Only while it is in use. `registerExtensionPalettes` checks each one. */
+  palettes: unknown[];
+}
+
+export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
+
+/** Read a folder: what is in it and a digest of all of it. Installs nothing. */
+export const extensionInspect = (folder: string) =>
+  invoke<ExtensionSheet>("extension_inspect", { folder });
+
+/** Install the folder if it still holds what the sheet listed, and replaces what it said. */
+export const extensionInstall = (sheet: ExtensionSheet) =>
+  invoke<ExtensionRow[]>("extension_install", {
+    folder: sheet.folder,
+    digest: sheet.digest,
+    replaces: sheet.replaces,
+  });
+
+export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
+
 export interface SavedCommandView {
   id: string;
   name: string;
@@ -4890,6 +4940,8 @@ export interface SavedCommandView {
   description: string | null;
   uses: number;
   parameters: SavedParameter[];
+  /** The extension it came from, or null for one the person saved. */
+  extension: string | null;
 }
 
 export const savedCommands = () => invoke<SavedCommandView[]>("saved_commands");
@@ -5723,6 +5775,8 @@ export interface WorkflowView {
   /** Shells the author says these are valid for; empty means any. */
   shells: string[];
   bytes: number;
+  /** The extension it came from, whose installing was the consent; null for the project's. */
+  extension: string | null;
 }
 
 export interface WorkflowList {
@@ -5756,9 +5810,13 @@ export interface WorkflowPlan {
   /** Every hole still standing anywhere in the plan, each named once. */
   unfilled: string[];
   digest: string;
+  extension: string | null;
 }
 
-/** Every workflow in the open project's `.tervin/`, and the answer that stands for it. */
+/**
+ * Every workflow in the open project's `.tervin/`, and the answer that stands for it, then the
+ * ones the person's extensions add, which that answer is not about.
+ */
 export const workflows = () => invoke<WorkflowList>("workflows");
 
 /**

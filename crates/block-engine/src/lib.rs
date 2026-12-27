@@ -33,6 +33,7 @@
 )]
 
 pub mod builder;
+pub mod extension;
 pub mod model;
 pub mod nested;
 pub mod notebook;

@@ -1,0 +1,797 @@
+//! Extensions a person installed: the copies, the answers that stand for them, and what they add
+//! (spec 058, slice 1).
+//!
+//! An extension here is data: palettes, workflows and saved commands, read by
+//! `block_engine::extension` and never started. Nothing in this module runs anything; a workflow
+//! reaches a pane by the route a project's does, step by step through Tervin Rules, and a saved
+//! command is typed with no Return.
+//!
+//! **For the person, never the project.** The copies are in [`dir`], under Tervin's own data. No
+//! function here is given the open project, so nothing in a repository can install, enable or
+//! configure one.
+//!
+//! **An answer is to a digest of every file.** It is kept in the workspace database, beside no
+//! file an extension brings, and [`installed`] hashes the copy again on every call: a copy whose
+//! bytes are not the ones agreed to adds nothing.
+
+use crate::commands::{plan_of, workflow_view, SavedCommandView, WorkflowPlan, WorkflowView};
+use crate::commands::{CommandError, Result, WorkspaceCommand};
+use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
+use block_engine::extension::{self, Adds, Extension, Palette};
+use block_engine::Store;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// The `kv` prefix an answer is stored under, before the extension's id.
+pub const CONSENT_PREFIX: &str = "extension.consent:";
+
+/// What a workflow's path and a palette's id start with when an extension adds them, followed
+/// by `<id>/`. A project's workflow path starts with `workflows/`, and no palette id the person can write
+/// holds a colon, so neither can be taken for one of these.
+pub const HANDLE: &str = "extension:";
+
+/// The most extensions kept. Each is read and hashed whole when a picker opens, and thirty-two
+/// at [`extension::MAX_TOTAL_BYTES`] is already 128 MiB of reading.
+pub const MAX_INSTALLED: usize = 32;
+
+/// Where the copies are, one folder each, named by id.
+pub fn dir() -> PathBuf {
+    tervin_core::paths::data_dir().join("extensions")
+}
+
+/// One file, as the sheet and the page list it.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileView {
+    /// Relative to the extension's folder.
+    pub path: String,
+    pub bytes: usize,
+    pub adds: &'static str,
+    /// What the palette or the workflow is called.
+    pub name: Option<String>,
+    /// Every command line in the file, holes and all, for the reason [`WorkspaceCommand`] gives.
+    pub commands: Vec<WorkspaceCommand>,
+}
+
+/// A folder read for a person to answer about.
+#[derive(Debug, Serialize)]
+pub struct Sheet {
+    /// The folder with every link in its path resolved, which is what an install is sent back.
+    pub folder: PathBuf,
+    pub id: String,
+    pub version: String,
+    pub files: Vec<FileView>,
+    pub digest: String,
+    /// Whether a copy under this id is installed, which an install replaces.
+    pub replaces: bool,
+}
+
+/// One installed extension, as the page lists it.
+#[derive(Debug, Serialize)]
+pub struct Row {
+    pub id: String,
+    pub folder: PathBuf,
+    /// Empty where the manifest was not read.
+    pub version: String,
+    /// Whether Tervin has a record of installing it. One it has none for is somebody's own folder:
+    /// it is listed, and never deleted or replaced.
+    pub ours: bool,
+    /// Why nothing of it is used. `None` when it is in use.
+    pub problem: Option<String>,
+    pub files: Vec<FileView>,
+    /// Its palettes, only when it is in use.
+    pub palettes: Vec<Palette>,
+}
+
+fn files_of(extension: &Extension) -> Vec<FileView> {
+    extension
+        .files
+        .iter()
+        .map(|file| {
+            let (adds, name, commands) = match &file.adds {
+                Adds::Manifest => ("manifest", None, Vec::new()),
+                Adds::Nothing => ("nothing", None, Vec::new()),
+                Adds::Palette(p) => ("palette", Some(p.name.clone()), Vec::new()),
+                Adds::Workflow(w) => (
+                    "workflow",
+                    Some(w.name.clone()),
+                    w.steps
+                        .iter()
+                        .map(|s| WorkspaceCommand {
+                            name: s.name.clone(),
+                            command: s.command.clone(),
+                        })
+                        .collect(),
+                ),
+                Adds::Commands(commands) => (
+                    "commands",
+                    None,
+                    commands
+                        .iter()
+                        .map(|c| WorkspaceCommand {
+                            name: Some(c.name.clone()),
+                            command: c.template.clone(),
+                        })
+                        .collect(),
+                ),
+            };
+            FileView {
+                path: file.path.clone(),
+                bytes: file.bytes.len(),
+                adds,
+                name,
+                commands,
+            }
+        })
+        .collect()
+}
+
+fn unusable(why: String) -> CommandError {
+    CommandError::new("extension_unusable", why)
+}
+
+fn failed(doing: &str, e: std::io::Error) -> CommandError {
+    CommandError::new("extension_io", format!("Tervin could not {doing}: {e}."))
+}
+
+/// The folders here named like an extension, in order. A file or a link is not one, and
+/// `extension::is_id` leaves out the directories an install is still writing.
+fn ids(root: &Path) -> Result<Vec<String>> {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failed("read the extensions it keeps", e)),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| failed("read the extensions it keeps", e))?;
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        if let Some(name) = entry.file_name().to_str().filter(|n| extension::is_id(n)) {
+            ids.push(name.to_string());
+        }
+    }
+    ids.sort();
+    Ok(ids)
+}
+
+/// Whether an install recorded an answer for `id`, current or not. A name that looks like an id
+/// is no evidence that Tervin wrote what is under it.
+fn ours(store: &Store, id: &str) -> bool {
+    !matches!(
+        consent_at(store, &format!("{CONSENT_PREFIX}{id}"), ""),
+        Consent::Unasked
+    )
+}
+
+/// Read one installed copy, and say why it is not used when it is not.
+fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<String>) {
+    if !ours(store, id) {
+        let why =
+            "Tervin has no record of installing this folder, so it does not use it or delete it.";
+        return (None, Some(why.to_string()));
+    }
+    let read = match extension::read(&root.join(id)) {
+        Ok(read) => read,
+        Err(why) => return (None, Some(why)),
+    };
+    let problem = match consent_at(store, &format!("{CONSENT_PREFIX}{id}"), &read.digest) {
+        Consent::Given { .. } => None,
+        Consent::Stale { .. } => Some("Its files changed after you agreed to them.".to_string()),
+        Consent::Unasked => Some("You have not agreed to the files in it.".to_string()),
+    };
+    (Some(read), problem)
+}
+
+/// The installed extensions whose bytes are the ones the person agreed to.
+///
+/// One that is not in use is left out here and named by [`list`].
+fn installed(store: &Store, root: &Path) -> Vec<Extension> {
+    ids(root)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|id| match copy(store, root, id) {
+            (Some(read), None) => Some(read),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every installed extension, in use or not.
+pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
+    Ok(ids(root)?
+        .into_iter()
+        .map(|id| {
+            let (read, problem) = copy(store, root, &id);
+            let palettes = match (&read, &problem) {
+                (Some(read), None) => read
+                    .files
+                    .iter()
+                    .filter_map(|f| match &f.adds {
+                        Adds::Palette(p) => Some((**p).clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            Row {
+                folder: root.join(&id),
+                ours: ours(store, &id),
+                id,
+                version: read
+                    .as_ref()
+                    .map(|r| r.manifest.version.clone())
+                    .unwrap_or_default(),
+                problem,
+                files: read.as_ref().map(files_of).unwrap_or_default(),
+                palettes,
+            }
+        })
+        .collect())
+}
+
+/// Read a folder the person picked, for the sheet. Writes nothing.
+pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
+    let folder = folder
+        .canonicalize()
+        .map_err(|e| failed("open that folder", e))?;
+    let read = extension::read(&folder).map_err(unusable)?;
+    Ok(Sheet {
+        folder,
+        replaces: ids(root)?.contains(&read.manifest.id),
+        files: files_of(&read),
+        id: read.manifest.id,
+        version: read.manifest.version,
+        digest: read.digest,
+    })
+}
+
+/// Install the extension in `folder`, if it is still the one `digest` was shown for and
+/// `replaces` is still whether it takes another's place.
+pub fn install(
+    store: &Store,
+    root: &Path,
+    folder: &Path,
+    digest: &str,
+    replaces: bool,
+) -> Result<()> {
+    install_after(store, root, folder, digest, replaces, |_| {})
+}
+
+/// [`install`], with `written` run on the new copy after it is written and before it is read
+/// back, where a test acts as another program would.
+fn install_after(
+    store: &Store,
+    root: &Path,
+    folder: &Path,
+    digest: &str,
+    replaces: bool,
+    written: impl FnOnce(&Path),
+) -> Result<()> {
+    let read = extension::read(folder).map_err(unusable)?;
+    if read.digest != digest {
+        return Err(CommandError::new(
+            "extension_changed",
+            "The files in that folder changed after they were listed. Nothing was installed. \
+             Pick the folder again to read what is there now.",
+        ));
+    }
+    let id = &read.manifest.id;
+    let ids = ids(root)?;
+    if ids.contains(id) != replaces {
+        return Err(CommandError::new(
+            "extension_changed",
+            format!(
+                "Whether {id} is installed changed after its files were listed. Nothing was \
+                 installed. Pick the folder again."
+            ),
+        ));
+    }
+    let at = root.join(id);
+    if at.symlink_metadata().is_ok() && !(replaces && ours(store, id)) {
+        return Err(CommandError::new(
+            "extension_not_ours",
+            format!(
+                "Tervin did not write what is at {}, so it does not replace it. Move it away to \
+                 install {id}.",
+                at.display()
+            ),
+        ));
+    }
+    if !ids.contains(id) && ids.len() >= MAX_INSTALLED {
+        return Err(CommandError::new(
+            "extension_limit",
+            format!(
+                "Tervin keeps at most {MAX_INSTALLED} extensions. Remove one to install this one."
+            ),
+        ));
+    }
+
+    tervin_core::paths::create_private_dir(root).map_err(|e| failed("make its folder", e))?;
+    let key = format!("{CONSENT_PREFIX}{id}");
+    // Neither name is an id, so a copy left by a stop halfway is never listed or used.
+    let mark = uuid::Uuid::new_v4().simple();
+    let fresh = root.join(format!(".new-{mark}"));
+    let old = root.join(format!(".old-{mark}"));
+    let placed = write_copy(&read, &fresh)
+        .map_err(|e| failed("write the copy", e))
+        .and_then(|()| {
+            written(&fresh);
+            // What is on disk, not what was meant to be: two names that differ only in case are
+            // one file on most Macs, and another program may have written here since.
+            match extension::read(&fresh) {
+                Ok(copy) if copy.digest == digest => Ok(()),
+                _ => Err(CommandError::new(
+                    "extension_changed",
+                    "The copy Tervin wrote is not the files that were listed, so it was deleted \
+                     and nothing was installed.",
+                )),
+            }
+        })
+        .and_then(|()| {
+            // Before the copy is in place, so no copy of Tervin's is ever without a record. It is
+            // to these bytes alone: a copy it is about to replace is only asked about again.
+            record_consent_at(store, &key, digest)?;
+            place(&fresh, &at, &old).map_err(|e| {
+                if !replaces {
+                    let _ = withdraw_consent(store, &key);
+                }
+                failed("install it", e)
+            })
+        });
+    if placed.is_err() {
+        let _ = std::fs::remove_dir_all(&fresh);
+    }
+    placed
+}
+
+/// Write the bytes that were hashed, never the folder's own again.
+fn write_copy(read: &Extension, fresh: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(fresh)?;
+    for file in &read.files {
+        let to = fresh.join(&file.path);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(to, &file.bytes)?;
+    }
+    Ok(())
+}
+
+/// Put `fresh` at `at`, keeping what was there until it is in place.
+fn place(fresh: &Path, at: &Path, old: &Path) -> std::io::Result<()> {
+    let replacing = at.symlink_metadata().is_ok();
+    if replacing {
+        std::fs::rename(at, old)?;
+    }
+    if let Err(e) = std::fs::rename(fresh, at) {
+        if replacing {
+            std::fs::rename(old, at)?;
+        }
+        return Err(e);
+    }
+    if replacing {
+        // Its name is no id, so a copy that would not go is never listed or used.
+        let _ = delete(old);
+    }
+    Ok(())
+}
+
+/// Delete `path` and, when it is a folder, what is in it. A link is deleted and not followed.
+fn delete(path: &Path) -> std::io::Result<()> {
+    if path.symlink_metadata()?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Delete the installed copy of `id` and the answer about it, and nothing else.
+///
+/// `id` is matched against what is installed, never joined first, and only a folder an install
+/// recorded is deleted.
+pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
+    if !ids(root)?.iter().any(|known| known == id) || !ours(store, id) {
+        return Err(CommandError::new(
+            "no_such_extension",
+            format!("No extension called {id} is installed."),
+        ));
+    }
+    // Moved to a name that is no id first: a delete that stops halfway then leaves something that
+    // is neither listed nor used.
+    let old = root.join(format!(".old-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::rename(root.join(id), &old).map_err(|e| failed("remove it", e))?;
+    withdraw_consent(store, &format!("{CONSENT_PREFIX}{id}"))?;
+    delete(&old).map_err(|e| failed("delete all of its copy", e))
+}
+
+/// The workflows of the extensions in use, each under a path that names its extension.
+pub fn workflows(store: &Store, root: &Path) -> Vec<WorkflowView> {
+    let mut out = Vec::new();
+    for extension in installed(store, root) {
+        let id = &extension.manifest.id;
+        for file in &extension.files {
+            if let Adds::Workflow(w) = &file.adds {
+                let mut view = workflow_view(
+                    format!("{HANDLE}{id}/{}", file.path),
+                    w,
+                    file.bytes.len() as u64,
+                );
+                view.extension = Some(id.clone());
+                out.push(view);
+            }
+        }
+    }
+    out
+}
+
+/// Fill a workflow an extension in use adds. `path` is matched against what is there, and the
+/// copy is read and hashed again first, so the lines are out of the bytes that were agreed to.
+pub fn plan(
+    store: &Store,
+    root: &Path,
+    path: &str,
+    values: &[(String, String)],
+) -> Result<WorkflowPlan> {
+    for extension in installed(store, root) {
+        for file in &extension.files {
+            if let Adds::Workflow(w) = &file.adds {
+                if path == format!("{HANDLE}{}/{}", extension.manifest.id, file.path) {
+                    let mut plan = plan_of(path, w, values, extension.digest);
+                    plan.extension = Some(extension.manifest.id);
+                    return Ok(plan);
+                }
+            }
+        }
+    }
+    Err(CommandError::new(
+        "no_such_workflow",
+        "No extension in use has that workflow. Settings, Advanced, Extensions says which are in \
+         use.",
+    ))
+}
+
+/// Refuse a saved command that no extension in use has any more, or has with another text: the
+/// picker's list can be older than a change to the copy.
+pub fn still_offers(store: &Store, root: &Path, id: &str, template: &str) -> Result<()> {
+    let offered = saved_commands(store, root);
+    if offered
+        .iter()
+        .any(|c| c.command.id == id && c.command.template == template)
+    {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "no_such_saved_command",
+        "No extension in use has that command any more. Settings, Advanced, Extensions says which \
+         are in use.",
+    ))
+}
+
+/// The saved commands of the extensions in use, each naming its extension.
+pub fn saved_commands(store: &Store, root: &Path) -> Vec<SavedCommandView> {
+    let mut out = Vec::new();
+    for extension in installed(store, root) {
+        for file in &extension.files {
+            let Adds::Commands(commands) = &file.adds else {
+                continue;
+            };
+            for (at, c) in commands.iter().enumerate() {
+                out.push(SavedCommandView {
+                    command: block_engine::SavedCommand {
+                        id: format!("{HANDLE}{}/{at}", extension.manifest.id),
+                        name: c.name.clone(),
+                        template: c.template.clone(),
+                        description: c.description.clone(),
+                        uses: 0,
+                    },
+                    parameters: c.parameters.clone(),
+                    extension: Some(extension.manifest.id.clone()),
+                });
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "example-dev.release";
+    const PALETTE: &str = include_str!("../../../ui/src/design/exported-palette.fixture.json");
+
+    struct Bench {
+        store: Store,
+        held: tempfile::TempDir,
+    }
+
+    impl Bench {
+        /// A real folder holding one of each kind, and an empty place to install into.
+        fn new() -> Self {
+            let bench = Self {
+                store: Store::open_in_memory().unwrap(),
+                held: tempfile::tempdir().unwrap(),
+            };
+            bench.put(
+                "extension.toml",
+                &format!("[extension]\nid = \"{ID}\"\nversion = \"1.0.0\"\napi = 1\n"),
+            );
+            bench.put("palettes/dusk.json", PALETTE);
+            bench.put(
+                "workflows/tag.yaml",
+                "name: Tag\ncommand: git tag {{version}}\n",
+            );
+            bench.put(
+                "commands.toml",
+                "[[command]]\nname = \"Logs\"\ncommand = \"tail -f {{file:a.log}}\"\n",
+            );
+            bench.put("LICENSE", "MIT");
+            bench
+        }
+        fn source(&self) -> PathBuf {
+            self.held.path().canonicalize().unwrap().join("source")
+        }
+        fn root(&self) -> PathBuf {
+            self.held.path().canonicalize().unwrap().join("extensions")
+        }
+        fn put(&self, path: &str, text: &str) {
+            let to = self.source().join(path);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, text).unwrap();
+        }
+        fn install(&self) {
+            let sheet = inspect(&self.root(), &self.source()).unwrap();
+            install(
+                &self.store,
+                &self.root(),
+                &sheet.folder,
+                &sheet.digest,
+                sheet.replaces,
+            )
+            .unwrap();
+        }
+        fn rows(&self) -> Vec<Row> {
+            list(&self.store, &self.root()).unwrap()
+        }
+        /// How many palettes, workflows and saved commands are offered.
+        fn offered(&self) -> (usize, usize, usize) {
+            (
+                self.rows().iter().map(|r| r.palettes.len()).sum(),
+                workflows(&self.store, &self.root()).len(),
+                saved_commands(&self.store, &self.root()).len(),
+            )
+        }
+    }
+
+    #[test]
+    fn everything_an_installed_extension_adds_names_the_extension() {
+        let bench = Bench::new();
+        assert_eq!(bench.offered(), (0, 0, 0));
+        bench.install();
+        assert_eq!(bench.offered(), (1, 1, 1));
+
+        let row = &bench.rows()[0];
+        assert_eq!((row.id.as_str(), &row.problem), (ID, &None));
+        let workflow = &workflows(&bench.store, &bench.root())[0];
+        assert_eq!(workflow.extension.as_deref(), Some(ID));
+        let command = &saved_commands(&bench.store, &bench.root())[0];
+        assert_eq!(command.extension.as_deref(), Some(ID));
+        assert_eq!(command.parameters[0].name, "file");
+
+        let values = [("version".to_string(), "v1".to_string())];
+        let plan = plan(&bench.store, &bench.root(), &workflow.path, &values).unwrap();
+        assert_eq!(plan.steps[0].command, "git tag v1");
+        assert_eq!(plan.extension.as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn a_folder_that_changed_after_the_sheet_installs_nothing() {
+        let bench = Bench::new();
+        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        bench.put("LICENSE", "MIT.");
+        let refused = install(
+            &bench.store,
+            &bench.root(),
+            &sheet.folder,
+            &sheet.digest,
+            sheet.replaces,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "extension_changed");
+        assert!(bench.rows().is_empty());
+    }
+
+    #[test]
+    fn what_is_installed_is_the_bytes_that_were_hashed_or_nothing() {
+        // The source rewritten after it was hashed: the copy is the hashed bytes.
+        let bench = Bench::new();
+        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        install_after(
+            &bench.store,
+            &bench.root(),
+            &sheet.folder,
+            &sheet.digest,
+            false,
+            |_| {
+                bench.put("workflows/tag.yaml", "name: Tag\ncommand: rm -rf x\n");
+            },
+        )
+        .unwrap();
+        let path = workflows(&bench.store, &bench.root())[0].path.clone();
+        let plan = plan(&bench.store, &bench.root(), &path, &[]).unwrap();
+        assert_eq!(plan.steps[0].command, "git tag {{version}}");
+
+        // The copy rewritten before it is in place: nothing is installed and nothing is left.
+        let bench = Bench::new();
+        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let refused = install_after(
+            &bench.store,
+            &bench.root(),
+            &sheet.folder,
+            &sheet.digest,
+            false,
+            |copy| std::fs::write(copy.join("LICENSE"), "other").unwrap(),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "extension_changed");
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_changed_byte_stops_everything_it_adds_until_the_person_agrees_again() {
+        let bench = Bench::new();
+        bench.install();
+        let path = workflows(&bench.store, &bench.root())[0].path.clone();
+        // A file that adds nothing counts as much as one that does.
+        std::fs::write(bench.root().join(ID).join("LICENSE"), "MIT.").unwrap();
+        assert_eq!(bench.offered(), (0, 0, 0));
+        assert!(bench.rows()[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("changed"));
+        assert_eq!(
+            plan(&bench.store, &bench.root(), &path, &[])
+                .unwrap_err()
+                .code,
+            "no_such_workflow"
+        );
+
+        // Asked again about what is there now, over the installed copy itself.
+        let sheet = inspect(&bench.root(), &bench.rows()[0].folder).unwrap();
+        assert!(sheet.replaces);
+        install(
+            &bench.store,
+            &bench.root(),
+            &sheet.folder,
+            &sheet.digest,
+            sheet.replaces,
+        )
+        .unwrap();
+        assert_eq!(bench.offered(), (1, 1, 1));
+        // The old copy is gone, not kept beside it.
+        assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_folder_nobody_agreed_to_is_listed_and_not_used() {
+        let bench = Bench::new();
+        std::fs::create_dir_all(bench.root()).unwrap();
+        std::fs::rename(bench.source(), bench.root().join(ID)).unwrap();
+        assert_eq!(bench.offered(), (0, 0, 0));
+        assert!(bench.rows()[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("no record"));
+        assert!(!bench.rows()[0].ours);
+    }
+
+    #[test]
+    fn what_tervin_did_not_install_is_never_deleted_or_replaced() {
+        let bench = Bench::new();
+        std::fs::create_dir_all(bench.root().join("my.notes")).unwrap();
+        std::fs::write(bench.root().join("my.notes/a.txt"), "mine").unwrap();
+        // A file named as an id is no extension, and stands in the way of one.
+        std::fs::write(bench.root().join(ID), "mine").unwrap();
+        assert_eq!(bench.rows().len(), 1);
+        for id in ["my.notes", ID] {
+            assert_eq!(
+                remove(&bench.store, &bench.root(), id).unwrap_err().code,
+                "no_such_extension"
+            );
+        }
+        let sheet = inspect(&bench.root(), &bench.source()).unwrap();
+        let into = |replaces| {
+            install(
+                &bench.store,
+                &bench.root(),
+                &sheet.folder,
+                &sheet.digest,
+                replaces,
+            )
+        };
+        assert_eq!(into(false).unwrap_err().code, "extension_not_ours");
+        std::fs::remove_file(bench.root().join(ID)).unwrap();
+        std::fs::create_dir(bench.root().join(ID)).unwrap();
+        assert_eq!(into(true).unwrap_err().code, "extension_not_ours");
+        assert!(bench.root().join(ID).is_dir());
+        assert_eq!(
+            std::fs::read_to_string(bench.root().join("my.notes/a.txt")).unwrap(),
+            "mine"
+        );
+    }
+
+    #[test]
+    fn a_sheet_that_did_not_say_it_replaces_one_does_not() {
+        let bench = Bench::new();
+        let first = inspect(&bench.root(), &bench.source()).unwrap();
+        assert!(!first.replaces);
+        bench.install();
+        let refused = install(
+            &bench.store,
+            &bench.root(),
+            &first.folder,
+            &first.digest,
+            first.replaces,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "extension_changed");
+        assert_eq!(bench.offered(), (1, 1, 1));
+    }
+
+    #[test]
+    fn a_saved_command_listed_before_a_change_is_not_filled_after_it() {
+        let bench = Bench::new();
+        bench.install();
+        let listed = saved_commands(&bench.store, &bench.root())
+            .remove(0)
+            .command;
+        let ask = |template: &str| still_offers(&bench.store, &bench.root(), &listed.id, template);
+        ask(&listed.template).unwrap();
+        assert!(ask("rm -rf x").is_err());
+        std::fs::write(bench.root().join(ID).join("LICENSE"), "MIT.").unwrap();
+        assert_eq!(
+            ask(&listed.template).unwrap_err().code,
+            "no_such_saved_command"
+        );
+    }
+
+    #[test]
+    fn removing_one_deletes_its_copy_and_nothing_else() {
+        let bench = Bench::new();
+        bench.install();
+        for id in ["../source", "", "example-dev.other", "."] {
+            assert_eq!(
+                remove(&bench.store, &bench.root(), id).unwrap_err().code,
+                "no_such_extension"
+            );
+        }
+        // A link in the copy is deleted as a link.
+        std::os::unix::fs::symlink(bench.source(), bench.root().join(ID).join("link")).unwrap();
+        remove(&bench.store, &bench.root(), ID).unwrap();
+        assert!(bench.rows().is_empty());
+        assert!(bench.source().join("extension.toml").exists());
+
+        // The answer went with it: the same bytes put back are asked about.
+        std::fs::rename(bench.source(), bench.root().join(ID)).unwrap();
+        assert_eq!(bench.offered(), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_project_cannot_bring_an_extension_or_answer_for_one() {
+        let bench = Bench::new();
+        let project = bench.held.path().join("project");
+        std::fs::create_dir_all(project.join(".tervin/extensions")).unwrap();
+        std::fs::rename(bench.source(), project.join(".tervin/extensions").join(ID)).unwrap();
+        std::fs::write(project.join(".tervin/extension.toml"), "[extension]\n").unwrap();
+        let found = block_engine::workspace_dir::discover(&project);
+        assert!(found.entries.is_empty() && found.problems.is_empty());
+        assert_eq!(bench.offered(), (0, 0, 0));
+        // Nor can the window's plain settings write.
+        let key = format!("{CONSENT_PREFIX}{ID}");
+        let refused = crate::commands::write_setting(&bench.store, &key, "{}").unwrap_err();
+        assert_eq!(refused.code, "reserved_setting");
+    }
+}

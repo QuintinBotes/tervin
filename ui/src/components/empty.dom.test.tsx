@@ -1357,6 +1357,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "One page of rows; a read that failed is a sentence in the row's own place.",
   },
   "surfaces/settings/rules.tsx": { sites: true },
+  "surfaces/settings/extensions.tsx": {
+    sites: false,
+    because: "With none installed it is one catalogue sentence above the Install button, which is the way out of it.",
+  },
   "surfaces/settings/sidecars.tsx": {
     sites: false,
     because:

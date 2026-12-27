@@ -118,7 +118,8 @@
 //!   produced, and nothing is ever joined onto it. A path naming a file that is not one
 //!   of the workflows found is refused by name, so `../../../etc/passwd` is not a
 //!   traversal to catch: it is simply not in the list. What the command then reads is a
-//!   file discovery already read.
+//!   file discovery already read. One that starts with `extension:` is matched the same way
+//!   against the extensions in use.
 //! - [`notebook_open`] and [`notebook_plan`] — the same rule and the same reason: `path`
 //!   is the handle discovery produced for one of the notebooks it found, matched against
 //!   that listing and never joined. A path it does not hold is refused; a file that *is*
@@ -256,6 +257,9 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
+//! - [`extension_inspect`] and [`extension_install`] — `folder` is the one the person picked,
+//!   anywhere they keep files. It is read whole with no link followed below it, answered about
+//!   only when it holds an `extension.toml` Tervin can use, and never written to.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -3537,6 +3541,56 @@ pub async fn warden_probe(
             },
             shown.as_deref(),
         ))
+    })
+    .await
+}
+
+/// The extensions the person installed, each hashed again as it is read (spec 058).
+#[tauri::command]
+pub async fn extension_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let store = state.store.clone();
+    blocking(move || crate::extensions::list(&store, &crate::extensions::dir())).await
+}
+
+/// Read a folder the person picked: every file in it, what each adds, and a digest of them all.
+/// Installs nothing.
+#[tauri::command]
+pub async fn extension_inspect(folder: String) -> Result<crate::extensions::Sheet> {
+    blocking(move || crate::extensions::inspect(&crate::extensions::dir(), Path::new(&folder)))
+        .await
+}
+
+/// Copy the extension in `folder` into Tervin's own, if its files are still the ones `digest` was
+/// listed for. Starts nothing.
+#[tauri::command]
+pub async fn extension_install(
+    state: State<'_, Arc<AppState>>,
+    folder: String,
+    digest: String,
+    replaces: bool,
+) -> Result<Vec<crate::extensions::Row>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extensions::install(&store, &root, Path::new(&folder), &digest, replaces)?;
+        crate::extensions::list(&store, &root)
+    })
+    .await
+}
+
+/// Delete the installed copy of an extension, and the answer about it.
+#[tauri::command]
+pub async fn extension_remove(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<Vec<crate::extensions::Row>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let root = crate::extensions::dir();
+        crate::extensions::remove(&store, &root, &id)?;
+        crate::extensions::list(&store, &root)
     })
     .await
 }
@@ -12234,8 +12288,11 @@ pub struct SavedCommandView {
     /// implementation in TypeScript would eventually disagree with this one, and the
     /// disagreement would show up as a corrupted command.
     pub parameters: Vec<block_engine::Parameter>,
+    /// The extension it came from. `None` for one the person saved.
+    pub extension: Option<String>,
 }
 
+/// The commands the person saved, then the ones their extensions add.
 #[tauri::command]
 pub async fn saved_commands(state: State<'_, Arc<AppState>>) -> Result<Vec<SavedCommandView>> {
     let store = state.store.clone();
@@ -12247,7 +12304,12 @@ pub async fn saved_commands(state: State<'_, Arc<AppState>>) -> Result<Vec<Saved
             .map(|command| SavedCommandView {
                 parameters: block_engine::saved::parameters(&command.template),
                 command,
+                extension: None,
             })
+            .chain(crate::extensions::saved_commands(
+                &store,
+                &crate::extensions::dir(),
+            ))
             .collect())
     })
     .await
@@ -12461,6 +12523,9 @@ pub async fn saved_command_render(
 ) -> Result<String> {
     let store = state.store.clone();
     blocking(move || {
+        if id.starts_with(crate::extensions::HANDLE) {
+            crate::extensions::still_offers(&store, &crate::extensions::dir(), &id, &template)?;
+        }
         // Recorded even if the user never sends the line: they reached for it, which is
         // what the ranking is trying to measure.
         let _ = store.record_saved_command_use(&id);
@@ -13711,6 +13776,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::extensions::CONSENT_PREFIX, "extension_install"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -15263,7 +15329,7 @@ pub fn triggers_test(pattern: String, sample: String) -> TriggerTest {
 /// Carried to the UI in full, unrendered and unquoted. Consent to a committed directory
 /// is consent to command lines, and a listing that summarised them — "3 steps" — would
 /// be asking the user to approve a number.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceCommand {
     /// A workflow step's title, or a saved command's name. Absent where the file gives
     /// none, which is common and not a defect.
@@ -15702,6 +15768,8 @@ pub struct WorkflowView {
     /// what Warp's format means by an empty list.
     pub shells: Vec<String>,
     pub bytes: u64,
+    /// The extension it came from, whose installing was the consent. `None` for a project's.
+    pub extension: Option<String>,
 }
 
 /// Every workflow in the open project's `.tervin/`, with the answer that stands for it.
@@ -15734,17 +15802,53 @@ pub struct WorkflowPlan {
     /// fails at the prompt rather than running with an argument missing, and this is
     /// what lets the surface say so before rather than after.
     pub unfilled: Vec<String>,
-    /// The fingerprint `.tervin/` had when these lines were produced.
+    /// The fingerprint `.tervin/`, or the extension, had when these lines were produced.
     pub digest: String,
+    /// The extension it came from. `None` for a project's.
+    pub extension: Option<String>,
 }
 
-/// List the workflows this project committed.
+/// List the workflows this project committed, then the ones the person's extensions add.
 #[tauri::command]
 pub async fn workflows(state: State<'_, Arc<AppState>>) -> Result<WorkflowList> {
     let root = state.project_root();
     let store = state.store.clone();
     // A directory walk and a database read, so off the UI thread.
-    blocking(move || Ok(workflow_list(&store, &root))).await
+    blocking(move || {
+        let mut list = workflow_list(&store, &root);
+        list.workflows.extend(crate::extensions::workflows(
+            &store,
+            &crate::extensions::dir(),
+        ));
+        Ok(list)
+    })
+    .await
+}
+
+/// One workflow as a listing shows it.
+pub(crate) fn workflow_view(path: String, w: &block_engine::Workflow, bytes: u64) -> WorkflowView {
+    WorkflowView {
+        path,
+        name: w.name.clone(),
+        description: w.description.clone(),
+        tags: w.tags.clone(),
+        format: w.format,
+        steps: w
+            .steps
+            .iter()
+            .map(|s| WorkspaceCommand {
+                name: s.name.clone(),
+                command: s.command.clone(),
+            })
+            .collect(),
+        parameters: w.parameters.clone(),
+        unused_arguments: w.unused_arguments.clone(),
+        unrecognised: w.unrecognised.clone(),
+        source_url: w.source_url.clone(),
+        shells: w.shells.clone(),
+        bytes,
+        extension: None,
+    }
 }
 
 /// Read `.tervin/` and describe the workflows in it.
@@ -15768,27 +15872,7 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
                 let block_engine::Document::Workflow(w) = &e.document else {
                     return None;
                 };
-                Some(WorkflowView {
-                    path: relative(&e.path),
-                    name: w.name.clone(),
-                    description: w.description.clone(),
-                    tags: w.tags.clone(),
-                    format: w.format,
-                    steps: w
-                        .steps
-                        .iter()
-                        .map(|s| WorkspaceCommand {
-                            name: s.name.clone(),
-                            command: s.command.clone(),
-                        })
-                        .collect(),
-                    parameters: w.parameters.clone(),
-                    unused_arguments: w.unused_arguments.clone(),
-                    unrecognised: w.unrecognised.clone(),
-                    source_url: w.source_url.clone(),
-                    shells: w.shells.clone(),
-                    bytes: e.bytes,
-                })
+                Some(workflow_view(relative(&e.path), w, e.bytes))
             })
             .collect(),
         problems: found
@@ -15852,7 +15936,13 @@ pub async fn workflow_plan(
 ) -> Result<WorkflowPlan> {
     let root = state.project_root();
     let store = state.store.clone();
-    blocking(move || plan_workflow(&store, &root, &path, &values)).await
+    blocking(move || {
+        if path.starts_with(crate::extensions::HANDLE) {
+            return crate::extensions::plan(&store, &crate::extensions::dir(), &path, &values);
+        }
+        plan_workflow(&store, &root, &path, &values)
+    })
+    .await
 }
 
 /// [`workflow_plan`] without the Tauri wrapper, so tests drive real files and a real
@@ -15882,6 +15972,16 @@ fn plan_workflow(
         ));
     };
 
+    Ok(plan_of(path, workflow, values, found.digest.clone()))
+}
+
+/// Fill `workflow`'s holes, and name the ones still standing.
+pub(crate) fn plan_of(
+    path: &str,
+    workflow: &block_engine::Workflow,
+    values: &[(String, String)],
+    digest: String,
+) -> WorkflowPlan {
     let steps = block_engine::workflow::fill(workflow, values);
     let mut unfilled: Vec<String> = Vec::new();
     for step in &steps {
@@ -15891,15 +15991,15 @@ fn plan_workflow(
             }
         }
     }
-
-    Ok(WorkflowPlan {
+    WorkflowPlan {
         path: path.to_string(),
         name: workflow.name.clone(),
         format: workflow.format,
         steps,
         unfilled,
-        digest: found.digest,
-    })
+        digest,
+        extension: None,
+    }
 }
 
 // ============================================================ notebooks

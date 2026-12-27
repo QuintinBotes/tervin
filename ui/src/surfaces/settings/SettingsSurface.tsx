@@ -46,6 +46,7 @@ import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { SidecarsSection } from "./sidecars";
+import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
 import { BoardRulesSection } from "./boardrules";
 import { ChangesSection } from "./changes";
@@ -139,6 +140,8 @@ function GroupBody({ id }: { id: string }) {
       return <LedgerSection />;
     case "sidecars":
       return <SidecarsSection key={projectRoot} />;
+    case "extensions":
+      return <ExtensionsSection />;
     case "macos":
       // The capability rows. The Notification Center rows are under Notifications, so no
       // row is listed in two places.

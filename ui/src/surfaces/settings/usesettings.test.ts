@@ -123,6 +123,7 @@ describe("the section model", () => {
         "bridge",
         "changes",
         "checks",
+        "extensions",
         "hosts",
         "integrations",
         "isolation",

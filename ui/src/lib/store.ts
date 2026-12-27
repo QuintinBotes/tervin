@@ -16,6 +16,8 @@ import {
   findPalette,
   paletteExists,
   registerCustomPalettes,
+  registerExtensionPalettes,
+  EXTENSION_HANDLE,
   resolvePalette,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
@@ -2575,6 +2577,10 @@ interface WorkspaceState {
    * third would be a product decision arriving through a settings row.
    */
   customPalettes: TerminalPalette[];
+  /** The extensions installed (spec 058), in use or not, as the host last read them. */
+  extensions: api.ExtensionRow[];
+  /** The palettes of the ones in use. Kept in step by `setExtensions`, its one writer. */
+  extensionPalettes: TerminalPalette[];
   /**
    * The terminal profiles in force, as `terminals.toml` says they are.
    *
@@ -3976,6 +3982,10 @@ interface WorkspaceActions {
    * using should not change what is on screen.
    */
   saveCustomPalette: (palette: TerminalPalette) => string | null;
+  /** Take the host's listing of the installed extensions, and register their palettes. */
+  setExtensions: (rows: api.ExtensionRow[]) => void;
+  /** Read them again, where what they add is about to be offered: a copy can change at any time. */
+  refreshExtensions: () => Promise<void>;
   /**
    * Forget a palette the user wrote.
    *
@@ -5818,6 +5828,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   appearance: DEFAULT_APPEARANCE,
   disclosure: DEFAULT_DISCLOSURE,
   customPalettes: [],
+  extensions: [],
+  extensionPalettes: [],
   terminalProfiles: null,
   defaultTerminalLaunch: null,
   layouts: null,
@@ -7666,6 +7678,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (after !== before) reportColorScheme(appearance, system);
   },
 
+  setExtensions: (rows) => {
+    const before = get().extensions;
+    set({ extensions: rows, extensionPalettes: registerExtensionPalettes(rows) });
+    // One that is gone cannot be what the workspace is drawn in, as with a deleted palette. One
+    // that is only not in use keeps the choice, which holds again once it is agreed to.
+    const { themeId } = get().appearance;
+    const gone = before.some(
+      (b) => themeId.startsWith(`${EXTENSION_HANDLE}${b.id}/`) && !rows.some((r) => r.id === b.id),
+    );
+    if (gone) get().setAppearance({ themeId: DEFAULT_PALETTE_ID });
+  },
+
+  refreshExtensions: async () => {
+    try {
+      get().setExtensions(await api.extensionList());
+    } catch {
+      // What was offered stays; the host checks again before anything of it is used.
+    }
+  },
+
   saveCustomPalette: (palette) => {
     // Appended after the others with any earlier version of itself removed, so editing a
     // palette keeps its place in the picker rather than moving it to the end.
@@ -7789,6 +7821,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       set({ systemAppearance: "unreadable" });
     }
 
+    // Before the appearance record for the custom palettes' reason below, and in a `try` of its
+    // own: a listing that failed must not cost the rest. Settings reads it again and says why.
+    try {
+      const known = get().extensions;
+      const rows = await api.extensionList();
+      get().setExtensions(rows);
+      for (const { id, problem } of rows) {
+        // Once, not again each time `settings.toml` is reloaded.
+        if (problem !== null && !known.some((k) => k.id === id && k.problem !== null)) {
+          get().pushNotice(t("extensions.notice", { id, why: problem }));
+        }
+      }
+    } catch {
+      // Nothing is registered, and a stored palette that resolves to nothing is said below.
+    }
+
     try {
       // Before the appearance record, not after, and the order is load-bearing. The
       // stored `themeId` can name a custom palette, and the picker resolves it the
@@ -7879,7 +7927,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // nothing selected against colours nobody chose. Two ways in: a custom palette
         // deleted while another machine's sync had it, and `paper`, which spec 20.4
         // renamed `parchment` because that word now names a chrome.
-        if (!resolvePalette(appearance.themeId).matched) {
+        const unused = get().extensions.some(
+          (x) => x.problem !== null && appearance.themeId.startsWith(`${EXTENSION_HANDLE}${x.id}/`),
+        );
+        // An extension's that is installed and not in use has had its own notice above.
+        if (!unused && !resolvePalette(appearance.themeId).matched) {
           get().pushNotice(
             `The stored terminal palette ${JSON.stringify(appearance.themeId)} is not ` +
               `installed here, so panes are drawn in ${findPalette(DEFAULT_PALETTE_ID).name}. ` +

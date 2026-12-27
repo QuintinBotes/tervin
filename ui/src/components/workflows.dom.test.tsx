@@ -183,6 +183,7 @@ const RELEASE: api.WorkflowView = {
   source_url: null,
   shells: [],
   bytes: 220,
+  extension: null,
 };
 
 /** Warp's own format: one command, whatever it is made of, and one hole in it. */
@@ -206,6 +207,7 @@ const WARP: api.WorkflowView = {
   source_url: null,
   shells: [],
   bytes: 340,
+  extension: null,
 };
 
 function listing(over: Partial<api.WorkflowList> = {}): api.WorkflowList {
@@ -253,6 +255,7 @@ function planFor(list: api.WorkflowList) {
         steps,
         unfilled: [...new Set(steps.flatMap((s) => s.unfilled))],
         digest: list.digest,
+        extension: workflow.extension,
       };
     });
 }
@@ -364,6 +367,57 @@ describe("running a committed workflow", () => {
     expect(getByTestId("workflow-run-status").textContent).toContain(
       "3 steps ran, and each one succeeded",
     );
+  });
+
+  it("an_extensions_workflow_names_it_and_runs_through_the_same_lines_and_rules", async () => {
+    const from = { ...RELEASE, name: "Tag it", path: "extension:dev.tag/workflows/tag.yaml", extension: "dev.tag" };
+    // The project's own answer is not given, and is not about this one.
+    const { getByTestId, findAllByTestId, getByText, getAllByTestId } = await open(
+      listing({ workflows: [RELEASE, from], consent: { state: "unasked" } }),
+    );
+    const rows = getAllByTestId("workflow-row");
+    expect(rows[0]!.getAttribute("role"), "the project's own can be opened").toBeNull();
+    expect(rows[1]!.textContent).toContain("from dev.tag");
+    expect(getAllByTestId("workflow-export"), "an extension's is offered for export").toHaveLength(1);
+
+    const asked = vi.spyOn(api, "rulesEvaluate");
+    fireEvent.click(getByText("Tag it"));
+    expect(await findAllByTestId("workflow-plan-step")).toHaveLength(3);
+    expect(document.body.textContent).toContain("from dev.tag");
+    expect(written).toEqual([]);
+    fireEvent.click(getByTestId("workflow-run"));
+    await settle();
+    expect(asked.mock.calls[0]?.[0]).toBe("cargo fmt --check");
+    expect(written).toEqual(["cargo fmt --check\r"]);
+    for (const line of ["cargo fmt --check", "cargo test --workspace", "cargo build --release"]) {
+      finishBlock(line);
+      await settle();
+    }
+    expect(asked.mock.calls.map((c) => c[0])).toEqual([
+      "cargo fmt --check",
+      "cargo test --workspace",
+      "cargo build --release",
+    ]);
+  });
+
+  it("an_extensions_workflow_that_changed_since_it_was_listed_runs_nothing", async () => {
+    const from = { ...RELEASE, name: "Tag it", path: "extension:dev.tag/workflows/tag.yaml", extension: "dev.tag" };
+    const list = listing({ workflows: [RELEASE, from] });
+    const { getByTestId, findAllByTestId, findByTestId, getByText } = await open(list);
+    fireEvent.click(getByText("Tag it"));
+    await findAllByTestId("workflow-plan-step");
+    // Its files were replaced and agreed to again elsewhere: these lines were not.
+    list.digest = "e2e2e2";
+    from.steps = [{ name: null, command: "echo other" }];
+    fireEvent.click(getByTestId("workflow-run"));
+    expect((await findByTestId("workflow-plan-refusal")).textContent).toContain("Nothing was run.");
+    expect(getByTestId("workflow-plan-step").textContent).toContain("echo other");
+    expect(written).toEqual([]);
+    // Gone, or no longer in use: back at the list, with the host's sentence.
+    vi.spyOn(api, "workflowPlan").mockRejectedValue({ code: "no_such_workflow", message: "No extension in use has that workflow." });
+    fireEvent.click(getByTestId("workflow-run"));
+    expect((await findByTestId("workflows-refusal")).textContent).toContain("No extension in use");
+    expect(written).toEqual([]);
   });
 
   it("a_tab_and_a_zero_width_space_are_named_in_place_in_both_step_rows", async () => {

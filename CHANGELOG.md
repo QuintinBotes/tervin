@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Extensions that carry palettes, workflows and saved commands
+
+- Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
+  What it adds is listed under its name, and Remove deletes Tervin's copy.
+- If a file in the installed copy changes, the extension is not used until you have read it again.
+- Extensions run no programs. One that names a program is refused.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

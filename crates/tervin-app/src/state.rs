@@ -3555,8 +3555,17 @@ pub fn record_consent(
     project_root: &Path,
     digest: &str,
 ) -> Result<Consent, block_engine::StoreError> {
+    record_consent_at(store, &consent_key(project_root), digest)
+}
+
+/// [`record_consent`], for the answer stored under `key`.
+pub fn record_consent_at(
+    store: &Store,
+    key: &str,
+    digest: &str,
+) -> Result<Consent, block_engine::StoreError> {
     let (at, json) = consent_record(digest);
-    store.kv_set(&consent_key(project_root), &json)?;
+    store.kv_set(key, &json)?;
     Ok(Consent::Given { at })
 }
 
