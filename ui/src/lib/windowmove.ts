@@ -80,7 +80,7 @@ const tabOf = (tabs: Tab[], what: MoveWhat): Tab | undefined =>
     : tabs.find((tab) => tab.root && listPanes(tab.root).includes(what.paneId));
 
 /** Why this cannot be moved now, in words, or null. `to` null is a new window. */
-export function whyNotMoved(what: MoveWhat, to: string | null): string | null {
+function whyNotMoved(what: MoveWhat, to: string | null): string | null {
   const { tabs, panes } = useWorkspace.getState();
   const tab = tabOf(tabs, what);
   if (!tab?.root) return t("windowMove.nothing");

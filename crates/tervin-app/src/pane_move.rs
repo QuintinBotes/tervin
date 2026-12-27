@@ -376,6 +376,7 @@ pub fn begin(
         }
         routes.push(route);
     }
+    let moving = panes.clone();
     let id = state.moves.next.fetch_add(1, Ordering::Relaxed) + 1;
     under_way.insert(
         id,
@@ -403,6 +404,14 @@ pub fn begin(
     };
     for route in &routes {
         route.hold(Arc::clone(&full));
+    }
+    // A window that closed since the entry was made gave back panes that were not held yet.
+    let over = !state.moves.under_way.lock().contains_key(&id);
+    if over {
+        for (pane, route) in moving.iter().zip(&routes) {
+            route.release(state, pane, None);
+        }
+        return Err(refused("pane_move_returned", "The other window closed."));
     }
     let watched = Arc::downgrade(state);
     std::thread::spawn(move || {

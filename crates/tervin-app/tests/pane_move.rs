@@ -1,7 +1,7 @@
 //! A running pane going from one window to another (#980), with real shells on real PTYs.
 //!
 //! The windows are the two ends of real Tauri channels: what a page does with the bytes is
-//! `ui/src/lib/windowmove.dom.test.ts`. What is claimed here is the host's half: one process
+//! `ui/src/app.windowmove.dom.test.tsx`. What is claimed here is the host's half: one process
 //! throughout, every byte once and in order, and a pane that is always some window's.
 //!
 //! `HOME` is moved first and one test runs at a time, as in `keep_running.rs`.
@@ -111,13 +111,12 @@ impl App {
             },
         );
         self.state.moves.route(id.clone(), Arc::clone(&route));
-        let mut config = PtyConfig::command(
+        let config = PtyConfig::command(
             id.clone(),
             "/bin/sh",
             vec!["-c".into(), script.into()],
             Some(cwd),
         );
-        config.env = vec![("PS1".into(), "ready> ".into())];
         self.state
             .terminals
             .spawn(config, Arc::new(move |event| route.event(event)))
@@ -399,7 +398,7 @@ fn a_program_that_ends_while_its_pane_moves_is_reported_ended_once_and_after_its
 fn the_shell_that_arrives_is_the_process_that_left() {
     for kept in [false, true] {
         let app = App::new(kept);
-        let (id, main) = app.pane("exec /bin/sh");
+        let (id, main) = app.pane("PS1='ready> ' exec /bin/sh");
         until("a prompt", || main.text().contains("ready> "));
         app.write(&id, "mine=980; echo pid=$$.\n");
         until("the pid", || {
