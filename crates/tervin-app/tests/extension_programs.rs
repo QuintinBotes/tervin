@@ -571,6 +571,7 @@ impl Decoys {
             .spawn()
             .unwrap();
         let data = tervin_core::paths::data_dir();
+        // macOS's own perl by its path: another first on PATH may be built without `syscall`.
         let reads = r#"my $s = pack("Q", 1 << 20); my $b = "\0" x (1 << 20); syscall(202, pack("i3", 1, 49, $ARGV[0]), 3, $b, $s, 0, 0) == 0 or die "$!\n"; print $b =~ /(decoy-environment)/ or die "not in it\n""#;
         let script = format!(
             "#!/bin/sh\ntry() {{ name=$1; shift; if said=$(\"$@\" 2>&1 </dev/null); then echo \"$name did $said\"; else echo \"$name refused $said\"; fi; }}\n{{\n\
@@ -580,9 +581,9 @@ impl Decoys {
              try tervins head -c 6 '{data}/workspace.sqlite3'\n\
              try beside ls '{sockets}'\n\
              try copy touch '{copy}/new'\n\
-             try unix perl -MSocket -e 'socket(S, PF_UNIX, SOCK_STREAM, 0); connect(S, sockaddr_un($ARGV[0])) or die \"$!\\n\"; print <S>' '{beside}'\n\
+             try unix /usr/bin/perl -MSocket -e 'socket(S, PF_UNIX, SOCK_STREAM, 0); connect(S, sockaddr_un($ARGV[0])) or die \"$!\\n\"; print <S>' '{beside}'\n\
              try tcp nc -v 127.0.0.1 {port}\n\
-             try environment perl -e '{reads}' {pid}\n\
+             try environment /usr/bin/perl -e '{reads}' {pid}\n\
              }} > \"$1/said.tmp\"\nmv \"$1/said.tmp\" \"$1/said\"\necho $$ >> \"$1/started\"\nexec sleep 30\n",
             home = home.display(),
             data = data.display(),
