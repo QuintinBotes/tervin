@@ -2044,8 +2044,15 @@ export interface SlackCells {
   includeCommand: boolean;
 }
 
+/** When macOS notices wait: times of day as a clock shows them, over midnight or not. */
+export interface QuietHours {
+  on: boolean;
+  from: string;
+  to: string;
+}
+
 /**
- * Which system notifications Tervin posts.
+ * Which system notifications Tervin posts, and how.
  *
  * Three switches rather than one, and the split is the point. The single "notifications
  * off" people reach for would take the approval banner with it — the one notification
@@ -2055,8 +2062,10 @@ export interface SlackCells {
  * question about a command about to run are not the same request.
  */
 export interface NotificationPrefs {
-  /** A command that ran over thirty seconds finishing while you were somewhere else. */
+  /** A command that ran `longCommandSecs` or longer finishing while you were somewhere else. */
   longCommand: boolean;
+  /** How long a command must run before it is worth a notice, on Slack too (#976). */
+  longCommandSecs: number;
   /** An agent asking for permission. */
   approval: boolean;
   /** A Thread reaching a state it will not leave. */
@@ -2066,6 +2075,13 @@ export interface NotificationPrefs {
    * notice rail shows every one either way.
    */
   program: boolean;
+  /** A command asking for a password in a pane you are away from. */
+  password: boolean;
+  /** Which kinds make macOS's own notification sound. All off until switched on. */
+  sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
+  /** The Dock icon bounces once with a notice. */
+  dockBounce: boolean;
+  quietHours: QuietHours;
   /**
    * The Slack column (spec 015). Optional here only because a row stored before it existed
    * has none; the host always sends it, every cell off until switched on.

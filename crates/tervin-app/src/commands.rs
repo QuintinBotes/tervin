@@ -533,10 +533,11 @@ pub async fn pty_spawn(
         Arc::new(AtomicBool::new(true)),
     );
 
-    state
-        .terminals
-        .spawn(config, sink)
-        .map_err(|e| CommandError::new("pty_spawn", e))?;
+    state.terminals.spawn(config, sink).map_err(|e| {
+        // Nothing runs in it, and quitting would ask about it (#976).
+        state.forget_pane(&pane_id);
+        CommandError::new("pty_spawn", e)
+    })?;
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -687,6 +688,9 @@ fn pane_sink(
                     SECURE_INPUT_EVENT,
                     serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
                 );
+                if active {
+                    crate::notices::password_asked(&state, &app, &pane_id);
+                }
             }
         }
         PtyEvent::Exited { pane_id, exit_code } => {
@@ -1240,7 +1244,7 @@ fn notify_long_command(
     // Present by construction: the rule above is false for a Block with no duration.
     let ran_for = crate::macos::notify::describe_duration(block.duration_ms.unwrap_or(0));
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         title: format!("{outcome} after {ran_for}"),
         // The directory as well as the command, because the command alone does not say
         // which of several panes it was: `cargo test` is the same sentence in every
@@ -1255,7 +1259,8 @@ fn notify_long_command(
         // one another silently.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(crate::notices::Kind::LongCommand, &prefs, &banner);
 }
 
 /// Say that a Thread has stopped, once, and only when it really has.
@@ -1309,7 +1314,7 @@ fn notify_thread_end(
         return;
     }
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         // "Thread completed", "Thread failed", "Thread interrupted", "Thread
         // disconnected" — the Deck's own words for the same four states, so a banner and
         // the surface behind it do not describe one event two ways.
@@ -1329,7 +1334,8 @@ fn notify_thread_end(
         // Nothing to answer: a Thread that has stopped is a fact, not a question.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(crate::notices::Kind::ThreadEnd, &prefs, &banner);
 }
 
 /// Where every open pane of the calling window sits, sent whenever that changes (#151).
@@ -1356,7 +1362,7 @@ pub fn pane_places(
 /// map is locked across the decision and the record so that two notifications from one
 /// pane arriving together cannot both pass the ten-second check.
 fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
-    use crate::macos::notify::{self, program};
+    use crate::macos::notify::program;
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         // No window means nothing a click could bring forward, and nothing to have been
         // looking away from: `notify_long_command`'s reason.
@@ -1371,25 +1377,18 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     );
     let mut last = state.program_banners.lock();
     let since = last.get(pane_id).map(|at| at.elapsed());
-    if !program::should_notify_program(state.notification_prefs(), focused, since) {
+    let prefs = state.notification_prefs();
+    if !program::should_notify_program(prefs, focused, since) {
         return;
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let place = {
-        let places = state.pane_places.lock();
-        places
-            .values()
-            .flatten()
-            .find(|p| p.pane_id == pane_id.as_str())
-            .cloned()
-    };
-    let _ = notify::post(&program::banner(
-        pane_id.as_str(),
-        place.as_ref(),
-        title,
-        body,
-    ));
+    let place = state.pane_place(pane_id);
+    crate::notices::deliver(
+        crate::notices::Kind::Program,
+        &prefs,
+        &program::banner(pane_id.as_str(), place.as_ref(), title, body),
+    );
 }
 
 /// A notice a pane asked for, by OSC 9, 99 or 777 or by `tervin ctl notify` (#558): one path,
@@ -11996,7 +11995,7 @@ pub async fn notification_settings(
 
 /// Record which notifications the user wants.
 ///
-/// Takes all four together rather than one switch at a time, because they are stored as
+/// Takes all of them together rather than one switch at a time, because they are stored as
 /// one row: a per-switch command would read, modify and write, and two of them racing
 /// would lose one of the answers.
 #[tauri::command]
@@ -12004,9 +12003,26 @@ pub async fn notification_settings_save(
     state: State<'_, Arc<AppState>>,
     prefs: crate::macos::notify::NotificationPrefs,
 ) -> Result<NotificationSettings> {
-    state
-        .set_notification_prefs(prefs)
-        .map_err(CommandError::from)?;
+    let held = Arc::clone(&state);
+    // Into `settings.toml` as well, as `settings_set` does and under the same lock: the file
+    // is applied at every launch, and would put back a length changed only here.
+    blocking(move || {
+        let _guard = crate::settings_file::lock();
+        let key = crate::state::NOTIFICATIONS_KEY;
+        let before = held.store.kv_get(key).ok().flatten();
+        let hours = held.notification_prefs().quiet_hours;
+        held.set_notification_prefs(prefs)
+            .map_err(CommandError::from)?;
+        if hours != prefs.quiet_hours {
+            crate::notices::quiet_hours_changed(&prefs.quiet_hours);
+        }
+        if let Some(after) = held.store.kv_get(key).map_err(CommandError::from)? {
+            let path = crate::settings_file::path();
+            crate::settings_file::write_back(&held.store, &path, key, before.as_deref(), &after);
+        }
+        Ok(())
+    })
+    .await?;
     notification_settings(state).await
 }
 

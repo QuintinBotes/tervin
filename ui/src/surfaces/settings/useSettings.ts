@@ -344,7 +344,9 @@ export function isNotification(row: api.MacosRow): boolean {
  * `macos.rs` calls the id stable across releases and the label not, so a reworded row
  * must not silently lose its control.
  */
-export function notifyKey(rowId: string): Exclude<keyof api.NotificationPrefs, "slack"> | null {
+export function notifyKey(
+  rowId: string,
+): "longCommand" | "approval" | "threadEnd" | "program" | "password" | null {
   switch (rowId) {
     case "notify_long_command":
       return "longCommand";
@@ -352,6 +354,8 @@ export function notifyKey(rowId: string): Exclude<keyof api.NotificationPrefs, "
       return "approval";
     case "notify_thread_end":
       return "threadEnd";
+    case "notify_password":
+      return "password";
     case "notify_program":
       return "program";
     // Every other row, including the two notification rows that are stated absences.

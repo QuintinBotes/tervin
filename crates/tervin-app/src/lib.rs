@@ -63,6 +63,7 @@ pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
+pub mod notices;
 pub mod open_files;
 pub mod orbit;
 pub mod origin;
@@ -82,6 +83,7 @@ pub mod providers;
 pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
+pub mod quit;
 pub mod recorder;
 pub mod remote;
 pub mod review_git;
@@ -1246,6 +1248,9 @@ pub fn run() -> anyhow::Result<()> {
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
 
+            // ⌘Q and every other Quit asks first when something runs (#976).
+            quit::install(&banner_state);
+
             // Keep Mac Awake is taken again before the menu is built, so the menu's first
             // checkmark is already the assertion actually held (spec 050).
             macos::keep_awake::restore(&menu_bar_state);
@@ -1865,6 +1870,8 @@ pub fn run() -> anyhow::Result<()> {
         // Here rather than in a `Drop` because the registry is process-global and the
         // run loop is the only thing that observes the process ending at all.
         if matches!(event, tauri::RunEvent::Exit) {
+            // A banner quiet hours still hold would come from a Tervin that is gone.
+            macos::notify::drop_waiting();
             // First, while everything these agents' rows are written with is still there (#911).
             let going_on =
                 tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));

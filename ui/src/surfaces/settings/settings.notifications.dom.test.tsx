@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import * as api from "../../lib/api";
+import { NoticeOptions } from "./notices";
 import { NotificationMatrix } from "./notifications";
 
 afterEach(() => {
@@ -27,9 +28,21 @@ const OFF: api.SlackCells = {
   includeCommand: false,
 };
 
+const PREFS: api.NotificationPrefs = {
+  longCommand: true,
+  longCommandSecs: 30,
+  approval: true,
+  threadEnd: true,
+  program: false,
+  password: true,
+  sounds: { approval: false, password: false, threadEnd: false, longCommand: false, program: false },
+  dockBounce: false,
+  quietHours: { on: false, from: "22:00:00", to: "07:00:00" },
+};
+
 function settings(slack: Partial<api.SlackCells> = {}): api.NotificationSettings {
   return {
-    prefs: { longCommand: true, approval: true, threadEnd: true, program: false, slack: { ...OFF, ...slack } },
+    prefs: { ...PREFS, slack: { ...OFF, ...slack } },
     authorisation: "granted",
     systemNotice: null,
   };
@@ -180,5 +193,53 @@ describe("the delivery log", () => {
   it("an_empty_log_says_nothing_was_sent", async () => {
     await open({ log: [] });
     expect((await screen.findByTestId("delivery-log")).textContent).toContain("Nothing has been sent");
+  });
+});
+
+describe("how a macOS notice arrives", () => {
+  async function options(prefs: Partial<api.NotificationPrefs> = {}) {
+    const held = { ...settings(), prefs: { ...PREFS, ...prefs } };
+    vi.spyOn(api, "notificationSettings").mockResolvedValue(held);
+    const save = vi
+      .spyOn(api, "notificationSettingsSave")
+      .mockImplementation(async (next) => ({ ...held, prefs: next }));
+    const view = render(<NoticeOptions />);
+    await view.findByTestId("notice-quiet");
+    return { view, save };
+  }
+
+  it("draws_every_sound_and_the_dock_bounce_off_until_one_is_switched_on", async () => {
+    const { save } = await options();
+    const switches = screen.getAllByRole("switch");
+    expect(switches).toHaveLength(7);
+    for (const one of switches) expect(one.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(within(screen.getByTestId("notice-sound-password")).getByRole("switch"));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({ ...PREFS, sounds: { ...PREFS.sounds, password: true } }),
+    );
+  });
+
+  it("shows_a_length_from_the_settings_file_that_is_not_one_of_the_choices", async () => {
+    await options({ longCommandSecs: 45 });
+    expect(screen.getByTestId("notice-length").textContent).toContain("45 seconds");
+  });
+
+  it("saves_a_quiet_hour_when_its_field_is_left_and_never_an_incomplete_one", async () => {
+    const { save } = await options({ quietHours: { ...PREFS.quietHours, on: true } });
+    const from = screen.getByTestId("notice-quiet-from") as HTMLInputElement;
+    expect(from.value).toBe("22:00");
+    fireEvent.change(from, { target: { value: "" } });
+    fireEvent.blur(from);
+    expect(from.value).toBe("22:00");
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(from, { target: { value: "23:30" } });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.blur(from);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        ...PREFS,
+        quietHours: { on: true, from: "23:30", to: "07:00:00" },
+      }),
+    );
   });
 });

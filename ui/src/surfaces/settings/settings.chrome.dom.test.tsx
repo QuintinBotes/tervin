@@ -167,7 +167,7 @@ describe("a choice among alternatives", () => {
         appearance: { ...useWorkspace.getState().appearance, explorerVisible: true },
       });
     });
-    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(9);
+    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(10);
 
     // The theme's three, the terminal colours' two, and the palette grid's previews.
     const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(

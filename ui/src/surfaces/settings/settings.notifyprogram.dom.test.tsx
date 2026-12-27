@@ -30,10 +30,22 @@ const STATUS: api.MacosStatus = {
   groups: [{ title: "Notification Center", rows: [PROGRAM_ROW] }],
 };
 
+const PREFS: api.NotificationPrefs = {
+  longCommand: true,
+  longCommandSecs: 30,
+  approval: true,
+  threadEnd: true,
+  program: false,
+  password: true,
+  sounds: { approval: false, password: false, threadEnd: false, longCommand: false, program: false },
+  dockBounce: false,
+  quietHours: { on: false, from: "22:00:00", to: "07:00:00" },
+};
+
 /** What the host answers for a profile that has never opened Settings. */
 function fresh(authorisation: api.NotificationSettings["authorisation"]): api.NotificationSettings {
   return {
-    prefs: { longCommand: true, approval: true, threadEnd: true, program: false },
+    prefs: PREFS,
     authorisation,
     systemNotice:
       authorisation === "refused"
@@ -68,7 +80,7 @@ describe("the switch for a program's notifications", () => {
     expect(toggle(view).getAttribute("aria-checked")).toBe("false");
   });
 
-  it("writes_the_program_field_with_the_other_three_left_as_they_were", async () => {
+  it("writes_the_program_field_with_the_others_left_as_they_were", async () => {
     const save = vi
       .spyOn(api, "notificationSettingsSave")
       .mockImplementation(async (prefs) => ({ ...fresh("granted"), prefs }));
@@ -78,9 +90,7 @@ describe("the switch for a program's notifications", () => {
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
-        longCommand: true,
-        approval: true,
-        threadEnd: true,
+        ...PREFS,
         program: true,
       }),
     );

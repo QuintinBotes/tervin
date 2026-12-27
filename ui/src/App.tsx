@@ -45,6 +45,7 @@ import {
   paneHoldsApproval,
   newPaneCwd,
   panePlaces,
+  passwordWaits,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -70,6 +71,7 @@ import type { SavedPane, TabColour } from "./lib/session";
 import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
+import "./lib/passwordnotice";
 import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
@@ -1027,6 +1029,8 @@ export default function App() {
       // answer to say so in, and a Thread whose checkpoints went with its copy of the repo.
       api.on<api.BlockCheckpoint>("block://checkpoint", (checkpoint) => store().noteCheckpoint(checkpoint)),
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
+      // #976: its pane is in another window, which marks its own tab.
+      api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
@@ -2387,6 +2391,7 @@ export function TabStrip({
         const anyProgramBlocked = panes.some(
           (id) => s.panes[id]?.programStatus?.state === "blocked",
         );
+        const anyPassword = panes.some((id) => passwordWaits(s, id));
         const running = runningInPanes(s, panes);
         // One per tab: the marker has one slot, and with a split the first pane to report
         // is as good an answer as any — both are in the tab the user is being sent to.
@@ -2420,11 +2425,16 @@ export function TabStrip({
                     : undefined;
         // The program's sentence stands alone or after the bell's and the Thread's, never
         // in place of them and never worded as theirs.
-        const activity = !anyProgramBlocked
+        const activityBesidesPassword = !anyProgramBlocked
           ? activityBesidesProgram
           : anyBell || anyThreadWaiting
             ? `${activityBesidesProgram}. ${t("app.tabProgramBlocked")}`
             : t("app.tabProgramBlocked");
+        const activity = !anyPassword
+          ? activityBesidesPassword
+          : anyBell || anyThreadWaiting || anyProgramBlocked
+            ? `${activityBesidesPassword}. ${t("app.tabPassword")}`
+            : t("app.tabPassword");
         /**
          * The same ladder as a shape and a colour, in that order.
          *
@@ -2457,6 +2467,8 @@ export function TabStrip({
             ? { glyph: "[?]", tone: "amber" }
           : anyProgramBlocked
             ? { glyph: "[>]", tone: "amber" }
+          : anyPassword
+            ? { glyph: "[*]", tone: "amber" }
           : running.length > 0
             ? { glyph: "[…]", tone: "teal" }
             : finished
@@ -2507,6 +2519,7 @@ export function TabStrip({
           tab.id !== s.activeTabId &&
           !anyBell &&
           !anyThreadWaiting &&
+          !anyPassword &&
           !anyProgramBlocked;
         const withChip = (node: React.ReactNode) => (
           <Fragment key={tab.id}>

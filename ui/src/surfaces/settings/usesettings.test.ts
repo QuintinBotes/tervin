@@ -197,11 +197,12 @@ describe("what a runtime said about itself", () => {
 
 describe("which half of the macOS table a row belongs to", () => {
   it("splits_on_the_id_the_host_calls_stable_and_not_on_the_group_it_arrived_in", () => {
-    // The six Notification Center rows, by the prefix `macos.rs` gives them.
+    // The seven Notification Center rows, by the prefix `macos.rs` gives them.
     for (const id of [
       "notify_approval",
       "notify_thread_end",
       "notify_long_command",
+      "notify_password",
       "notify_program",
       "notify_time_sensitive",
       "notify_focus_filter",
@@ -213,10 +214,11 @@ describe("which half of the macOS table a row belongs to", () => {
     }
   });
 
-  it("gives_a_switch_only_to_the_four_notifications_tervin_actually_posts", () => {
+  it("gives_a_switch_only_to_the_five_notifications_tervin_actually_posts", () => {
     expect(notifyKey("notify_long_command")).toBe("longCommand");
     expect(notifyKey("notify_approval")).toBe("approval");
     expect(notifyKey("notify_thread_end")).toBe("threadEnd");
+    expect(notifyKey("notify_password")).toBe("password");
     expect(notifyKey("notify_program")).toBe("program");
     // The two notification rows that are stated absences get none: a switch over a
     // capability this build does not have is the control that does nothing.
