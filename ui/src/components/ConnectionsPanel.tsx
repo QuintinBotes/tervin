@@ -46,7 +46,7 @@ import {
   type LaunchConfiguration,
 } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
-import { asksFirst, questionsOf, type LayoutExtras } from "../lib/templates";
+import { asksFirst, byWindow, finished, otherWindows, questionsOf, type TemplateDraft } from "../lib/templates";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { TemplateEditor } from "./TabTemplates";
@@ -857,7 +857,26 @@ function LaunchConfigurations({
 
   async function save() {
     if (!naming) return;
-    if (await s.saveLayout(naming.name, naming.commands, undefined, naming.extras)) setNaming(null);
+    try {
+      const extras = await finished(naming.template, Object.values(naming.commands));
+      if (await s.saveLayout(naming.name, naming.commands, undefined, extras)) setNaming(null);
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  /** List the other windows' panes, each with its field. What is typed meanwhile is kept. */
+  async function everyWindow(on: boolean) {
+    const set = (everyWindow: boolean, others?: SavedPane[]) =>
+      setNaming((was) => was && { ...was, template: { ...was.template, everyWindow }, others: others ?? was.others });
+    set(on, on ? undefined : []);
+    if (!on) return;
+    try {
+      set(true, (await otherWindows()).flatMap((held) => held.panes));
+    } catch (e) {
+      set(false, []);
+      s.pushNotice(describeError(e));
+    }
   }
 
   return (
@@ -873,11 +892,12 @@ function LaunchConfigurations({
 
       {naming && (
         <ArrangementEditor
-          panes={[...draft.panes, ...(naming.extras.others ?? []).flatMap((held) => held.panes)]}
+          panes={[...draft.panes, ...naming.others]}
           naming={naming}
           onChange={setNaming}
           onSave={() => void save()}
           onCancel={() => setNaming(null)}
+          onEveryWindow={(on) => void everyWindow(on)}
         />
       )}
 
@@ -928,7 +948,7 @@ function LaunchConfigurations({
               <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                 {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
               </span>
-              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, extras: {} })}>
+              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, template: { kinds: {}, everyWindow: false }, others: [] })}>
                 Save this arrangement
               </Button>
             </>
@@ -944,7 +964,9 @@ interface ArrangementDraft {
   name: string;
   commands: Record<string, string>;
   /** Every other window, and the questions that make it a template (#982). */
-  extras: LayoutExtras;
+  template: TemplateDraft;
+  /** The other windows' panes as the form lists them. Saving asks for them again. */
+  others: SavedPane[];
 }
 
 /**
@@ -970,7 +992,7 @@ function ArrangementRow({
   // Said before the launch rather than after it: what this names and this machine no
   // longer has is the one thing about a saved arrangement that can go stale on its own.
   const missing = unavailableProfiles(config, profileIds);
-  const windows = new Set(config.tabs.map((tab) => tab.window ?? 0)).size;
+  const windows = byWindow(config).length;
   const asks = asksFirst(config);
 
   return (
@@ -1017,12 +1039,14 @@ function ArrangementEditor({
   onChange,
   onSave,
   onCancel,
+  onEveryWindow,
 }: {
   panes: SavedPane[];
   naming: ArrangementDraft;
   onChange: (naming: ArrangementDraft) => void;
   onSave: () => void;
   onCancel: () => void;
+  onEveryWindow: (on: boolean) => void;
 }) {
   return (
     <div className={EDITOR}>
@@ -1069,16 +1093,15 @@ function ArrangementEditor({
 
       <TemplateEditor
         commands={naming.commands}
-        value={naming.extras}
-        onChange={(extras) => onChange({ ...naming, extras })}
-      />
-
-      {!asksFirst(naming.extras) && (
+        value={naming.template}
+        onChange={(template) => onChange({ ...naming, template })}
+        onEveryWindow={onEveryWindow}
+      >
         <span className="text-xs text-pretty text-muted-foreground">
           A command saved here is typed onto that pane's prompt when the arrangement opens,
           with the cursor after it. Tervin does not send it.
         </span>
-      )}
+      </TemplateEditor>
     </div>
   );
 }

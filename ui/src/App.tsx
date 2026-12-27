@@ -721,12 +721,10 @@ export default function App() {
       void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
-      const restored = await s.restoreSession(paneFromSaved);
-      if (!restored) {
-        // A window opened for a layout holds that; any other gets its one pane (#982).
-        const opening = await openWindowOpening();
-        if (!opening.opened) s.ensureFirstPane(await heldIfAgent(makePane(opening.cwd, "window")));
-      }
+      // A window opened for a layout holds that and no older session under its label (#982).
+      const opening = await openWindowOpening();
+      const restored = opening.opened || (!opening.cwd && (await s.restoreSession(paneFromSaved)));
+      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane(opening.cwd, "window")));
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the
@@ -922,10 +920,9 @@ export default function App() {
       api.on<{ cwd: string | null }>(api.CTL_OPEN_TAB_EVENT, (p) => {
         const s = store();
         s.setSurface("terminal");
-        // Built first, while the pane it may start beside is still the focused one.
-        const fresh = makePane(p.cwd ?? undefined, "tab");
+        // The tab first: a script that names no directory starts in the project, not beside a person.
         s.addTab();
-        s.addPane(fresh);
+        s.addPane(makePane(p.cwd ?? undefined, "tab"));
       }),
       // Another window is saving a layout of every window, and asks what this one holds (#982).
       api.on<{ id: string }>(api.ARRANGEMENT_ASK_EVENT, ({ id }) => {
@@ -3011,7 +3008,7 @@ export function TabStrip({
       <button
         className="tv-tab"
         onClick={() => runAction("terminal.new", null)}
-        title={withChord(keymap, opens.label, opens.action)}
+        title={withChord(keymap, opens.label, "terminal.new")}
         aria-label={opens.label}
         style={{ padding: "0 6px" }}
       >
@@ -4374,6 +4371,8 @@ export function dispatchAction(
       s.setCommandHistory(false);
       s.setDescribeCommand(false);
       dismissCommandFile();
+      // A template whose questions are open: nothing of it is there yet, so there is nothing to undo.
+      useWorkspace.setState({ tabTemplate: null });
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);

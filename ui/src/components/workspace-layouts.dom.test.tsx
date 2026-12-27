@@ -275,7 +275,7 @@ describe("a committed layout's review (spec 051, T041)", () => {
       JSON.stringify({ ...JSON.parse(layout([{ id: "a", cwd: "src", command }])), opensIn: "worktree", questions: [{ name: "port" }] });
     text = asks("serve {{port}}");
     answers = { src: { written: "src", resolved: `${W}/src` } };
-    const place = { repo: W, path: `${W}-feat`, branch: "feat", base: null };
+    const place = { repo: W, path: `${W}-feat`, branch: "feat", base: null, commit: "c0ffee" };
     const fill = vi.spyOn(api, "templateFill").mockResolvedValue({ commands: ["serve 80"], folder: null, worktree: place });
     // The commit that was cut has no `src`, so the pane opens at its root.
     const cut = vi.spyOn(api, "templateWorktreeCut").mockResolvedValue({ root: `${W}-feat`, answers: [missing("src")] });
@@ -320,6 +320,49 @@ describe("a committed layout's review (spec 051, T041)", () => {
     await press("Open and run 1 command");
     expect(cut).toHaveBeenCalledExactlyOnceWith(place, ["src"]);
     expect(openedPanes().map((p) => p.cwd)).toEqual([`${W}-feat`]);
+  });
+
+  it("a_committed_template_runs_nothing_where_the_worktree_is_not_what_was_read", async () => {
+    const place = { repo: W, path: `${W}-feat`, branch: "feat", base: null, commit: "c0ffee" };
+    text = JSON.stringify({ ...JSON.parse(layout([{ id: "a", cwd: "src", command: "make" }])), opensIn: "worktree" });
+    answers = { src: { written: "src", resolved: `${W}/src` } };
+    vi.spyOn(api, "templateFill").mockResolvedValue({ commands: ["make"], folder: null, worktree: place });
+    vi.spyOn(api, "gitBranches").mockResolvedValue([]);
+    const cut = vi.spyOn(api, "templateWorktreeCut");
+    const region = await review();
+    const press = (name: string) =>
+      act(async () => {
+        fireEvent.click(within(region).getByRole("button", { name }));
+        for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+      });
+
+    // In that commit `src` is a link to another folder: opened there, and only offered.
+    cut.mockResolvedValue({ root: `${W}-feat`, answers: [{ written: "src", resolved: `${W}-feat/lib` }] });
+    await press("Review");
+    await press("Open and run 1 command");
+    expect(openedPanes().map((p) => [p.cwd, p.pendingCommand])).toEqual([[`${W}-feat/lib`, "make"]]);
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("another folder");
+  });
+
+  it("a_committed_template_opens_nothing_when_the_project_changed_while_the_worktree_was_made", async () => {
+    const place = { repo: W, path: `${W}-feat`, branch: "feat", base: null, commit: "c0ffee" };
+    text = JSON.stringify({ ...JSON.parse(layout([{ id: "a", cwd: "", command: "make" }])), opensIn: "worktree" });
+    vi.spyOn(api, "templateFill").mockResolvedValue({ commands: ["make"], folder: null, worktree: place });
+    vi.spyOn(api, "gitBranches").mockResolvedValue([]);
+    vi.spyOn(api, "templateWorktreeCut").mockImplementation(async () => {
+      // There and back again: the answers were asked for across a change either way.
+      for (const project_root of [OTHER, W]) useWorkspace.setState({ environment: { project_root } as api.ShellEnvironment });
+      return { root: `${W}-feat`, answers: [] };
+    });
+    const region = await review();
+    for (const name of ["Review", "Open and run 1 command"]) {
+      await act(async () => {
+        fireEvent.click(within(region).getByRole("button", { name }));
+        for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+    expect(openedPanes()).toEqual([]);
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("was made and is still there");
   });
 
   it("a_refused_command_is_shown_refused_and_is_not_typed", async () => {

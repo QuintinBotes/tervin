@@ -10,6 +10,10 @@ describe("where a new window, tab and pane start", () => {
     }
   });
 
+  it("where_you_are_working_is_a_choice_of_its_own_and_not_the_default", () => {
+    expect(chosenFolder({ ...START_FOLDERS, newPaneFolder: "focused" }, "pane", AT)).toBe("/w/src");
+  });
+
   it("each_place_reads_its_own_setting_and_no_other", () => {
     const set = { newWindowFolder: "home", newTabFolder: "project", newPaneFolder: "~/notes" };
     expect(chosenFolder(set, "window", AT)).toBe("/h");

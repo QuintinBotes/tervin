@@ -14,7 +14,6 @@ import { Switch } from "@/components/ui/switch";
 import { Literal } from "@/design/tervin/Literal";
 import * as api from "../lib/api";
 import type { LaunchConfiguration } from "../lib/layouts";
-import type { SessionSnapshot } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import {
@@ -23,12 +22,14 @@ import {
   byWindow,
   commandsOf,
   fillTemplate,
-  otherWindows,
+  kindOf,
+  placesIn,
   QUESTION_KINDS,
   questionsOf,
-  type LayoutExtras,
+  starts,
   type Question,
   type QuestionKind,
+  type TemplateDraft,
   type TemplateFields,
 } from "../lib/templates";
 import { ArgumentField } from "./ArgumentField";
@@ -134,7 +135,8 @@ export function WorktreeNote({ place }: { place: api.WorktreePlace }) {
     <p className="m-0 text-xs" data-testid="template-worktree">
       {t("template.worktree.makes")} <Literal text={place.path} /> {t("template.worktree.on")}{" "}
       <Literal text={place.branch} />, {t("template.worktree.from")}{" "}
-      {place.base === null ? t("template.worktree.head") : <Literal text={place.base} />}.{" "}
+      {place.base === null ? t("template.worktree.head") : <Literal text={place.base} />} (
+      <Literal text={place.commit.slice(0, 10)} />).{" "}
       {t("template.worktree.stays")}
     </p>
   );
@@ -154,6 +156,13 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
   const [problem, setProblem] = useState<string | null>(null);
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const close = () => useWorkspace.setState({ tabTemplate: null });
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
 
   /** Run `work` with the panel held, and keep its refusal where the person is looking. */
   async function hold(work: () => Promise<void>) {
@@ -173,16 +182,25 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
 
   const place = filled?.worktree ?? null;
   const root = filled?.folder?.root ?? place?.path ?? null;
-  const config = filled && answered(template, filled.commands, root);
-  const commands = filled?.commands.length ?? 0;
+  const config = filled && answered(template, filled.commands, root, project);
+  const commands = config?.panes.filter(starts).length ?? 0;
 
   const open = () =>
     hold(async () => {
       if (!filled || !config) return;
+      if (!place) {
+        close();
+        openAnswered(config, true, root ?? project);
+        return;
+      }
       // The path git answered with, which on macOS can be spelled another way than the one shown.
-      const at = place ? (await api.templateWorktreeCut(place, [])).root : root;
+      const at = (await api.templateWorktreeCut(place, [])).root;
+      if (!live.current) {
+        useWorkspace.getState().pushNotice(t("template.worktree.leftUnopened", { path: at }));
+        return;
+      }
       close();
-      openAnswered(place ? answered(template, filled.commands, at) : config, true, at);
+      openAnswered(answered(template, filled.commands, at, null), true, at);
     });
 
   return (
@@ -218,7 +236,7 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
                       <Literal mono={false} text={pane.name ?? pane.title} />
                       <span className="text-muted-foreground">
                         {" "}
-                        {t("template.in")} <Literal text={under(pane.cwd, held.projectRoot, project)} />
+                        {t("template.in")} <Literal text={pane.cwd} />
                       </span>
                     </span>
                     {pane.program && (
@@ -230,6 +248,11 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
                       <pre className="m-0 rounded-md border bg-muted p-1.5 text-xs break-all whitespace-pre-wrap">
                         <Literal text={pane.command} testId="template-command" />
                       </pre>
+                    )}
+                    {pane.command && !starts(pane) && (
+                      <span className={QUIET} data-testid="template-offered">
+                        {t("template.offered")}
+                      </span>
                     )}
                   </div>
                 ))}
@@ -262,116 +285,76 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
   );
 }
 
-/** Where a pane saved under one project root opens in the one that is open now, as `toTabs` has it. */
-function under(cwd: string, from: string | undefined, to: string | null): string {
-  if (!from || !to) return cwd;
-  return cwd === from || cwd.startsWith(`${from}/`) ? to + cwd.slice(from.length) : cwd;
-}
-
 /**
  * The part of the save form that makes an arrangement a template, or gives it every window.
  *
- * The places for an answer are found by the host, by the scanner that will fill them.
+ * The places for an answer are found by the host, by the scanner that will fill them, and again when
+ * it is saved. `children` is what the form says of a command when the arrangement asks nothing.
  */
 export function TemplateEditor({
   commands,
   value,
   onChange,
+  onEveryWindow,
+  children,
 }: {
   commands: Record<string, string>;
-  value: LayoutExtras;
-  onChange: (value: LayoutExtras) => void;
+  value: TemplateDraft;
+  onChange: (value: TemplateDraft) => void;
+  onEveryWindow: (on: boolean) => void;
+  children: ReactNode;
 }) {
   const [names, setNames] = useState<string[]>([]);
   const [windows, setWindows] = useState(1);
-  const lines = JSON.stringify(Object.values(commands).filter((c) => c.includes("{{")));
+  const lines = JSON.stringify(Object.values(commands));
   useEffect(() => {
     let live = true;
-    api.templateQuestions(JSON.parse(lines) as string[]).then(
-      (found) => live && setNames(found),
-      () => {},
-    );
+    // Save asks again and says why where it cannot: this list is only what is drawn meanwhile.
+    placesIn(JSON.parse(lines) as string[], value.opensIn).then((found) => live && setNames(found), () => {});
     return () => {
       live = false;
     };
-  }, [lines]);
+  }, [lines, value.opensIn]);
   useEffect(() => {
     api.workspaceWindows().then((labels) => setWindows(labels.length), () => {});
   }, []);
 
-  const questions = value.questions ?? [];
-  // A name found for the first time is asked about: a `{{branch}}` nobody declared would be typed as is.
-  const known = useRef(new Set<string>());
-  useEffect(() => {
-    const kept = questions.filter((q) => names.includes(q.name));
-    const added = names.filter((name) => !known.current.has(name));
-    added.forEach((name) => known.current.add(name));
-    if (added.length === 0 && kept.length === questions.length) return;
-    onChange({ ...value, questions: [...kept, ...added.map((name) => ({ name, kind: kindFor(name) }))] });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [names]);
-
-  const place = value.opensIn ?? "saved";
-  const asksItself = questionsOf({ opensIn: value.opensIn }).map((q) => q.name);
-
-  async function everyWindow(on: boolean) {
-    let others: SessionSnapshot[] = [];
-    try {
-      if (on) others = await otherWindows();
-    } catch (e) {
-      useWorkspace.getState().pushNotice(describeError(e));
-      return;
-    }
-    onChange({ ...value, others });
-  }
-
+  const asks = value.opensIn !== undefined || names.some((name) => kindOf(value, name) !== "none");
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Choice
         label={t("template.opensIn")}
-        value={place}
+        value={value.opensIn ?? "saved"}
         options={(["saved", "folder", "worktree"] as const).map((id) => [id, t(`template.opensIn.${id}`)])}
         onChange={(next) =>
           onChange({ ...value, opensIn: next === "saved" ? undefined : (next as "folder" | "worktree") })
         }
       />
-      {names
-        .filter((name) => !asksItself.includes(name))
-        .map((name) => (
-          <Choice
-            key={name}
-            label={`{{${name}}}`}
-            value={questions.find((q) => q.name === name)?.kind ?? "none"}
-            options={[
-              ...QUESTION_KINDS.map((kind): [string, string] => [kind, t(`template.kind.${kind}`)]),
-              ["none", t("template.kind.none")],
-            ]}
-            onChange={(kind) => {
-              const others = questions.filter((q) => q.name !== name);
-              onChange({
-                ...value,
-                questions: kind === "none" ? others : [...others, { name, kind: kind as QuestionKind }],
-              });
-            }}
-          />
-        ))}
+      {names.map((name) => (
+        <Choice
+          key={name}
+          label={`{{${name}}}`}
+          value={kindOf(value, name)}
+          options={[
+            ...QUESTION_KINDS.map((kind): [string, string] => [kind, t(`template.kind.${kind}`)]),
+            ["none", t("template.kind.none")],
+          ]}
+          onChange={(kind) =>
+            onChange({ ...value, kinds: { ...value.kinds, [name]: kind as QuestionKind | "none" } })
+          }
+        />
+      ))}
       {windows > 1 && (
         <label className="flex min-w-0 items-center gap-2 text-xs">
-          <Switch
-            checked={(value.others?.length ?? 0) > 0}
-            onCheckedChange={(on) => void everyWindow(on)}
-            aria-label={t("template.everyWindow")}
-          />
+          <Switch checked={value.everyWindow} onCheckedChange={onEveryWindow} aria-label={t("template.everyWindow")} />
           {t("template.everyWindow")}
         </label>
       )}
       <span className={QUIET}>{t("template.editorHint", { example: "{{name}}" })}</span>
+      {!asks && children}
     </div>
   );
 }
-
-const kindFor = (name: string): QuestionKind =>
-  QUESTION_KINDS.find((kind) => kind !== "text" && kind === name.toLowerCase()) ?? "text";
 
 function Choice({
   label,

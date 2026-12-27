@@ -2659,12 +2659,13 @@ export const STRINGS = {
   "settings.newTab.gone": "a layout that is gone",
   "settings.newTab.why":
     "What New tab opens. New terminal and the + button always open a terminal. A layout from this list is one you saved; its commands are typed or shown to you first, as when you open it yourself.",
+  "settings.folder.default": "Default",
   "settings.folder.focused": "Where you are working",
   "settings.folder.project": "The open project",
   "settings.folder.home": "Your home folder",
   "settings.folder.choose": "Choose a folder…",
   "settings.folder.why":
-    "A setting you change goes before the folder of your default terminal profile. If the folder is gone, the terminal starts in the open project.",
+    "Default is the folder of your default terminal profile. Without one, a tab and a pane start where you are working, and a window in the open project. If a folder you choose here is gone, the terminal starts in the open project.",
   "settings.label.newTabOpens": "New tab opens",
   "settings.label.newWindowFolder": "New window starts in",
   "settings.label.newTabFolder": "New tab starts in",
@@ -3142,13 +3143,19 @@ export const STRINGS = {
   "template.worktree.from": "starting from",
   "template.worktree.head": "the commit that is checked out now",
   "template.worktree.stays": "Tervin never removes it.",
+  "template.worktree.leftUnopened":
+    "The worktree at {path} was made and is still there. Nothing was opened in it and no command was run, because its review was closed or the project changed first.",
+  "template.worktree.elsewhere":
+    "No command was run. In the new worktree, {path} leads to another folder than the one you saw. Each command is offered in its terminal.",
+  "template.offered": "Not run. It is offered in its terminal, and you press Return.",
+  "template.noShell": "Its shell did not start.",
   "template.worktree.dirs":
     "A pane whose folder is not in that commit opens at the root of the worktree.",
   "template.asksFirst":
     "This layout asks before it opens. With your answers in it, everything it would open and run is shown here first.",
   "template.startsNothing": "No command is started.",
   "template.starts":
-    "Each command above is run in its own terminal, after Tervin Rules has read it. A tab that opens behind another starts its commands when you first go to it.",
+    "Each command above, except where it says otherwise, is run in its own terminal, after Tervin Rules has read it. A tab that opens behind another starts its commands when you first go to it.",
   "template.open": "Open",
   "template.openAndStart": "Open and run {n, plural, one {# command} other {# commands}}",
   "template.review": "Review",
@@ -3794,7 +3801,7 @@ export const STRINGS = {
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.layouts.hint":
-    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours.",
+    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours, except in an arrangement that asks you something first: that one shows every command and runs them when you press Open.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",

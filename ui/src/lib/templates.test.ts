@@ -8,9 +8,11 @@ import {
   byWindow,
   committedCommands,
   fillTemplate,
+  finished,
   otherWindows,
   questionsOf,
   templateFields,
+  unsavable,
   withCommands,
   withExtras,
 } from "./templates";
@@ -96,10 +98,36 @@ describe("answers", () => {
       opensIn: "folder",
       panes: [pane("p", { cwd: "/w/ui", command: "a {{x}}" }), pane("q", { cwd: "/etc" }), pane("r", { cwd: "/work" })],
     });
-    const plain = answered(template, ["a 1"], "/new");
+    const plain = answered(template, ["a 1"], "/new", "/w");
     expect(asksFirst(plain)).toBe(false);
     expect(plain.panes.map((p) => p.cwd)).toEqual(["/new/ui", "/etc", "/work"]);
     expect(plain.panes[0]!.command).toBe("a 1");
+  });
+
+  it("a_template_that_only_asks_says_every_folder_in_full_so_no_later_window_can_move_one", () => {
+    const template = layout({ projectRoot: "/old", questions: [{ name: "x", kind: "text" }], panes: [pane("p", { cwd: "/old/ui" })] });
+    const plain = answered(template, [], null, "/now");
+    expect(plain.panes[0]!.cwd).toBe("/now/ui");
+    expect(plain.projectRoot).toBeUndefined();
+  });
+
+  it("a_place_is_asked_about_by_its_name_unless_somebody_said_otherwise", async () => {
+    vi.spyOn(api, "templateQuestions").mockResolvedValue(["branch", "port", "Names"]);
+    const draft = { opensIn: undefined, kinds: { Names: "none" as const }, everyWindow: false };
+    expect((await finished(draft, ["x {{branch}}"])).questions).toEqual([
+      { name: "branch", kind: "branch" },
+      { name: "port", kind: "text" },
+    ]);
+    // The worktree asks for its branch itself.
+    expect((await finished({ ...draft, opensIn: "worktree" }, ["x {{branch}}"])).questions).toEqual([{ name: "port", kind: "text" }]);
+  });
+
+  it("a_layout_the_reader_would_refuse_is_not_saved", () => {
+    const many = Array.from({ length: 17 }, (_, i) => ({ name: `q${i}`, kind: "text" as const }));
+    const held = { version: SESSION_VERSION, savedAt: "", tabs: [], panes: [], activeTabIndex: 0 };
+    expect(unsavable({ questions: many })).toContain("at most 16");
+    expect(unsavable({ others: Array.from({ length: 8 }, () => held) })).toContain("at most 8 windows");
+    expect(unsavable({ questions: many.slice(0, 16), others: Array.from({ length: 7 }, () => held) })).toBeNull();
   });
 
   it("a_committed_layouts_commands_are_replaced_in_the_order_they_were_read", () => {
@@ -133,16 +161,33 @@ describe("several windows", () => {
     expect([here!.activeTabIndex, there!.activeTabIndex]).toEqual([0, 0]);
   });
 
+  it("the_lowest_window_is_the_one_it_is_opened_from_and_one_left_with_no_pane_is_not_opened", () => {
+    const only = layout({
+      tabs: [
+        { title: "t", tree: leaf("p"), activePaneId: "p", window: 1 },
+        { title: "again", tree: leaf("p"), activePaneId: "p", window: 3 },
+      ],
+    });
+    expect(byWindow(only)).toHaveLength(1);
+    expect(byWindow(only)[0].panes.map((p) => p.id)).toEqual(["p"]);
+    const { notes } = fromCommitted(JSON.stringify(only), "/w");
+    expect(JSON.stringify(notes)).not.toContain("another window");
+  });
+
   it("saving_every_window_numbers_their_tabs_and_keeps_the_commands_typed_for_their_panes", () => {
     const held: SessionSnapshot = {
       version: SESSION_VERSION,
       savedAt: "",
       tabs: [{ title: "u", tree: leaf("q"), activePaneId: "q" }],
       panes: [pane("q")],
-      activeTabIndex: 0,
+      activeTabIndex: 1,
     };
+    held.tabs.push({ title: "front", tree: leaf("r"), activePaneId: "r" });
+    held.panes.push(pane("r"));
     const all = withExtras(layout(), { q: " tail -f log " }, { others: [held] });
-    expect(all.tabs.map((t) => t.window)).toEqual([undefined, 1]);
+    expect(all.tabs.map((t) => t.window)).toEqual([undefined, 1, 1]);
+    const read = parseLayout("layout:a", "a", JSON.stringify(all))!;
+    expect(byWindow(read)[1]!.activeTabIndex, "the tab that was in front there").toBe(1);
     expect(all.panes.find((p) => p.id === "q")!.command).toBe("tail -f log");
   });
 

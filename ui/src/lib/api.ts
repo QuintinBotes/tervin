@@ -9924,6 +9924,8 @@ export interface WorktreePlace {
   path: string;
   branch: string;
   base: string | null;
+  /** The commit it starts from, in full. */
+  commit: string;
 }
 
 export interface TemplateFilled {

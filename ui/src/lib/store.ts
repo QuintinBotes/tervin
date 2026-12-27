@@ -109,7 +109,7 @@ import {
   type SavedLayouts,
 } from "./layouts";
 import { chosenFolder, START_FOLDERS, type NewPlace } from "./startfolder";
-import { asksFirst, byWindow, withExtras, type LayoutExtras, type WindowOpening } from "./templates";
+import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, type WindowOpening } from "./templates";
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
@@ -8895,6 +8895,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return false;
     }
 
+    const refused = unsavable(extras);
+    if (refused) {
+      get().pushNotice(refused);
+      return false;
+    }
+
     const here = fromWorkspace(get(), {
       id: newLayoutId(),
       name: trimmed,
@@ -8951,9 +8957,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       set({ tabTemplate: layout });
       return;
     }
-    const [config, ...others] = byWindow(layout) as [LaunchConfiguration, ...LaunchConfiguration[]];
+    const [config, ...others] = byWindow(layout);
     for (const other of others) {
-      const opening: WindowOpening = { layout: other };
+      // Said in full now: the project is the process's, and can be another one once that window reads.
+      const project = get().environment?.project_root ?? null;
+      const opening: WindowOpening = { layout: pinned(other, project), root: project };
       void api.windowNew(JSON.stringify(opening)).catch((e: unknown) => get().pushNotice(describeError(e)));
     }
     // `null` rather than `[]` when the set has not been read: an unread file is not an

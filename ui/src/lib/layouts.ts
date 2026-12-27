@@ -195,7 +195,7 @@ export function parseLayout(
  * outside the old root is left as it was: it was never the project's (US7 AS3). Lexical
  * only, so `/projector` is not inside `/proj`.
  */
-function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
+export function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
   if (!from || !to || from === to) return cwd;
   if (cwd === from) return to;
   return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
@@ -617,6 +617,8 @@ export function fromCommitted(
   }
 
   const notes: ReviewText[] = [];
+  // Numbered as `byWindow` opens them: by the tabs that are left with a pane.
+  const windows = [...new Set([...owner.values()].map((index) => windowOf(tabs[index]!.raw.window)))].sort((a, b) => a - b);
   for (const [index, tab] of tabs.entries()) {
     const title = titleOf(tab.raw);
     const ids = leaves[index]!;
@@ -653,8 +655,9 @@ export function fromCommitted(
     }
     if (ids.length === 0) notes.push([...tabAt(index, title), " holds no pane, so it is not opened."]);
     if (holds) {
-      if (windowOf(tab.raw.window) > 0) {
-        notes.push([...tabAt(index, title), ` opens in another window, number ${windowOf(tab.raw.window) + 1} of this layout.`]);
+      if (windows.indexOf(windowOf(tab.raw.window)) > 0) {
+        const number = windows.indexOf(windowOf(tab.raw.window)) + 1;
+        notes.push([...tabAt(index, title), ` opens in another window, number ${number} of this layout.`]);
       }
       for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
         notes.push([
@@ -749,6 +752,7 @@ export function fromCommitted(
               tree,
               activePaneId: typeof tab.activePaneId === "string" ? tab.activePaneId : null,
               ...(windowOf(tab.window) ? { window: windowOf(tab.window) } : {}),
+              ...(tab.front === true ? { front: true as const } : {}),
             };
           }),
           panes: panes.map((pane) => ({

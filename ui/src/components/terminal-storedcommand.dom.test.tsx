@@ -16,10 +16,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability, reconnectPane } from "./TerminalPane";
+import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneAtPrompt, paneObservability, reconnectPane } from "./TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_stored";
@@ -161,6 +161,18 @@ describe("a command stored with a launch configuration", () => {
     offer()!.action!.onSelect();
     expect(written()).toEqual(["npm run dev"]);
     expect(offer()!.leaving).toBe(false);
+  });
+
+  it("a_key_whose_echo_has_not_come_back_is_enough_to_call_the_prompt_taken", async () => {
+    // A reviewed line submitted now would join what was typed (#982). The shell here echoes nothing.
+    paneWith(undefined);
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(paneAtPrompt(PANE)).toBe(true));
+    const input = document.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+    fireEvent.keyDown(input, { key: "r", keyCode: 82 });
+    await waitFor(() => expect(written()).toEqual(["r"]));
+    expect(paneAtPrompt(PANE)).toBe(false);
   });
 
   it("is_withdrawn_when_its_pane_is_closed", async () => {

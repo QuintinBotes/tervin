@@ -167,7 +167,7 @@ describe("a tab template", () => {
   });
 
   it("a_worktree_is_named_before_it_is_made_and_made_only_by_the_press", async () => {
-    const place = { repo: "/w", path: "/w-feat", branch: "feat", base: null };
+    const place = { repo: "/w", path: "/w-feat", branch: "feat", base: null, commit: "c0ffee" };
     vi.mocked(api.templateFill).mockResolvedValue({ commands: [], folder: null, worktree: place });
     useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, newTabOpens: "worktree" } });
     const terminal = vi.fn();
@@ -186,7 +186,7 @@ describe("a tab template", () => {
     vi.mocked(api.templateFill).mockResolvedValue({
       commands: [],
       folder: null,
-      worktree: { repo: "/w", path: "/w-feat", branch: "feat", base: null },
+      worktree: { repo: "/w", path: "/w-feat", branch: "feat", base: null, commit: "c0ffee" },
     });
     vi.mocked(api.templateWorktreeCut).mockRejectedValue({ code: "git", message: "git said no" });
     const view = render(<TabTemplates template={{ ...TEMPLATE, opensIn: "worktree", questions: undefined }} />);
@@ -195,6 +195,57 @@ describe("a tab template", () => {
     expect(view.getByTestId("template-problem").textContent).toContain("git said no");
     expect(opened()).toEqual([]);
     expect(api.windowNew).not.toHaveBeenCalled();
+  });
+});
+
+describe("what is not started", () => {
+  const one = (rest: object): LaunchConfiguration => ({
+    ...TEMPLATE,
+    tabs: [TEMPLATE.tabs[0]!],
+    panes: [{ ...TEMPLATE.panes[0]!, ...rest }],
+  });
+
+  it("a_command_with_a_character_drawn_as_an_escape_is_counted_out_and_offered", async () => {
+    vi.mocked(api.templateFill).mockResolvedValue({ ...FILLED, commands: ["serve \u2800 80"] });
+    const view = render(<TabTemplates template={one({})} />);
+    await press(view);
+    expect(view.getByTestId("template-offered").textContent).toContain("Not run");
+    expect(view.getByTestId("template-go").textContent).toBe("Open");
+    await press(view);
+    expect(opened()[0]!.pendingCommand).toBe("serve \u2800 80");
+    expect(pane.submit).not.toHaveBeenCalled();
+  });
+
+  it("a_command_whose_shell_did_not_start_says_so_and_is_not_waited_for", async () => {
+    pane.observe = () => ({ kind: "no-shell" });
+    vi.mocked(api.templateFill).mockResolvedValue({ ...FILLED, commands: ["serve '80'"] });
+    const view = render(<TabTemplates template={one({})} />);
+    await press(view);
+    await press(view);
+    const id = opened()[0]!.id;
+    act(() => {
+      useWorkspace.getState().setPaneConnecting(id, true);
+      useWorkspace.getState().setPaneConnecting(id, false);
+    });
+    await waitFor(() => expect(notices()).toContain("did not start"), { timeout: 3_000 });
+    expect(pane.submit).not.toHaveBeenCalled();
+  });
+
+  it("a_panel_closed_while_the_worktree_was_being_made_opens_nothing_in_it", async () => {
+    vi.mocked(api.templateFill).mockResolvedValue({
+      commands: ["serve '80'"],
+      folder: null,
+      worktree: { repo: "/w", path: "/w-feat", branch: "feat", base: null, commit: "c0ffee" },
+    });
+    let made: (at: api.DirectoryAnswers) => void = () => {};
+    vi.mocked(api.templateWorktreeCut).mockReturnValue(new Promise((done) => (made = done)));
+    const view = render(<TabTemplates template={{ ...one({}), opensIn: "worktree" }} />);
+    await press(view);
+    await press(view);
+    view.unmount();
+    await act(async () => made({ root: "/w-feat", answers: [] }));
+    expect(opened()).toEqual([]);
+    expect(notices()).toContain("/w-feat was made and is still there");
   });
 });
 
@@ -213,6 +264,10 @@ describe("what New tab opens", () => {
 });
 
 describe("a window opened for a layout", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "windowLabel").mockReturnValue("main-2");
+  });
+
   const plain: LaunchConfiguration = {
     ...TEMPLATE,
     opensIn: undefined,
@@ -239,5 +294,11 @@ describe("a window opened for a layout", () => {
   it("starts_where_it_was_told_when_it_was_given_only_a_folder", async () => {
     vi.spyOn(api, "windowOpeningTake").mockResolvedValue(JSON.stringify({ cwd: "/w/src" }));
     expect(await openWindowOpening()).toEqual({ opened: false, cwd: "/w/src" });
+  });
+
+  it("an_opening_that_could_not_be_read_is_said_and_not_taken_for_none", async () => {
+    vi.spyOn(api, "windowOpeningTake").mockRejectedValue({ code: "x", message: "No answer." });
+    expect((await openWindowOpening()).opened).toBe(false);
+    expect(notices()).toContain("No answer.");
   });
 });

@@ -127,6 +127,32 @@ function buttonNamed(container: HTMLElement, label: string): HTMLButtonElement {
 }
 
 describe("saving the arrangement you are in", () => {
+  it("what_is_typed_while_the_other_windows_answer_is_kept_and_their_panes_are_listed", async () => {
+    listing([]);
+    threePaneWorkspace();
+    vi.spyOn(api, "workspaceWindows").mockResolvedValue(["main", "main-2"]);
+    let answer: (p: api.ArrangementAnswer) => void = () => {};
+    vi.spyOn(api, "on").mockImplementation(async (_event, handler) => {
+      answer = handler as typeof answer;
+      return () => {};
+    });
+    const ask = vi.spyOn(api, "arrangementAsk").mockResolvedValue(undefined);
+
+    const { container, getByLabelText, findByLabelText, findByRole } = render(<ConnectionsPanel />);
+    await waitFor(() => expect(api.workspaceList).toHaveBeenCalled());
+    fireEvent.click(buttonNamed(container, "Save this arrangement"));
+    fireEvent.click(await findByRole("switch", { name: "Every window, not only this one" }));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    fireEvent.change(getByLabelText("Arrangement name"), { target: { value: "All of it" } });
+    answer({
+      id: ask.mock.calls[0]![0],
+      window: "main-2",
+      arrangement: { tabs: [{ title: "x" }], panes: [{ id: "far", title: "Far", cwd: "/w" }] },
+    });
+    expect(await findByLabelText("Command for Far")).toBeTruthy();
+    expect((getByLabelText("Arrangement name") as HTMLInputElement).value).toBe("All of it");
+  });
+
   it("a_place_for_an_answer_is_asked_about_and_saved_as_the_kind_its_name_says", async () => {
     listing([]);
     threePaneWorkspace();

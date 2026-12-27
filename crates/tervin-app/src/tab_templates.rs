@@ -58,6 +58,8 @@ pub struct Place {
     pub branch: String,
     /// The branch it starts from, or `None` for the commit checked out now.
     pub base: Option<String>,
+    /// The commit that is, in full: a branch can move between the review and the press.
+    pub commit: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,9 +71,15 @@ pub struct Filled {
     pub worktree: Option<Place>,
 }
 
-/// Stands where an answer goes while the quotes around it are counted. A private-use code point,
-/// which no command has a reason to hold; one that does is refused.
-const MARK: char = '\u{E982}';
+/// Stand where an answer goes while what is around it is read: one written bare, and one written in
+/// quotes. Private-use code points, which no command has a reason to hold; one that does is refused.
+const BARE: char = '\u{E982}';
+const QUOTED: char = '\u{E983}';
+
+/// What PowerShell reads as a quote beside the two every shell has.
+const CURLY_QUOTES: [char; 8] = [
+    '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}', '\u{201C}', '\u{201D}', '\u{201E}', '\u{201F}',
+];
 
 fn refused(message: impl std::fmt::Display) -> CommandError {
     CommandError::new("template_answer", message)
@@ -136,18 +144,24 @@ fn folder_at(written: &str) -> std::result::Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Whether every shell reads `value` as one word with no quotes round it.
+fn bare(value: &str) -> bool {
+    value.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
+        && value.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-' | '@' | ':' | '+')
+        })
+}
+
 /// `value` as one word of a command line in sh, bash, zsh, fish and PowerShell.
 ///
-/// Single quotes keep everything literal in all five, apart from the quote itself and, in fish, a
-/// backslash; those have no spelling they share, so a value with one does not go into a command.
+/// Single quotes keep everything literal in all five, apart from the quote itself, the curly ones
+/// that PowerShell takes for it and, in fish, a backslash. Those have no spelling the five share,
+/// so a value with one does not go into a command.
 fn word(name: &str, value: &str) -> Result<String> {
-    if value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
-    {
+    if bare(value) {
         return Ok(value.to_string());
     }
-    if value.contains(['\'', '\\']) {
+    if value.contains(['\'', '\\']) || value.contains(CURLY_QUOTES) {
         return Err(refused(format!(
             "The answer to `{name}` holds a quote or a backslash, which shells do not write in one \
              way, so it cannot go into a command."
@@ -156,17 +170,24 @@ fn word(name: &str, value: &str) -> Result<String> {
     Ok(format!("'{value}'"))
 }
 
-/// Refuse a command that puts an answer where quoting it would not keep it one word.
+/// Refuse a command that puts an answer where it would not stay one word.
 ///
-/// Inside double quotes a single-quoted `$(…)` runs. A backslash and a backtick are refused in the
-/// whole command, because the shells do not agree on what either does to a quote after it.
-fn places_are_bare(command: &str, names: &[&str]) -> Result<()> {
-    let marks: Vec<(String, String)> = names
+/// An answer is a whole word, or joined to plain text such as `--branch=` or `:8080`: next to a `$` it
+/// is a variable's name, before a `>` a number is a file descriptor, and inside double quotes a
+/// single-quoted `$(...)` runs. Text after a quoted answer is refused because PowerShell starts a
+/// new argument there. A backslash and a backtick are refused in the whole command, because the shells do
+/// not agree on what either does to a quote after it, and so are `((` and `[[`, where bash
+/// evaluates the text of a quoted word.
+fn places_are_words(command: &str, words: &[(String, String)]) -> Result<()> {
+    let marks: Vec<(String, String)> = words
         .iter()
-        .map(|name| (name.to_string(), MARK.to_string()))
+        .map(|(name, word)| {
+            let mark = if word.starts_with('\'') { QUOTED } else { BARE };
+            (name.clone(), mark.to_string())
+        })
         .collect();
     let marked = saved::render(command, &marks);
-    if !marked.contains(MARK) {
+    if !marked.contains([BARE, QUOTED]) {
         return Ok(());
     }
     let no = |why: &str| {
@@ -175,16 +196,58 @@ fn places_are_bare(command: &str, names: &[&str]) -> Result<()> {
              template."
         )))
     };
-    if command.contains(MARK) {
+    if command.contains([BARE, QUOTED]) {
         return no("holds a character that cannot be shown");
     }
-    if command.contains(['\\', '`']) {
-        return no("holds a backslash or a backtick");
+    if command.contains(['\\', '`']) || command.contains(CURLY_QUOTES) {
+        return no("holds a backslash, a backtick or a curly quote");
     }
+    if command.contains("((") || command.contains("[[") {
+        return no("holds `((` or `[[`");
+    }
+    let chars: Vec<char> = marked.chars().collect();
+    let plain = |c: char| {
+        c == BARE
+            || c.is_ascii_alphanumeric()
+            || matches!(c, '_' | '.' | '/' | '-' | '@' | ':' | '+')
+    };
     let mut quote = None;
-    for c in marked.chars() {
+    for (i, &c) in chars.iter().enumerate() {
         match quote {
-            _ if c == MARK && quote.is_some() => return no("asks for an answer inside quotes"),
+            _ if c == BARE || c == QUOTED => {
+                if quote.is_some() {
+                    return no("asks for an answer inside quotes");
+                }
+                let start = chars[..i]
+                    .iter()
+                    .rposition(|c| c.is_whitespace())
+                    .map_or(0, |at| at + 1);
+                let before = &chars[start..i];
+                let after: Vec<char> = chars[i + 1..]
+                    .iter()
+                    .copied()
+                    .take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | ')'))
+                    .collect();
+                // PowerShell reads one dash as the start of a parameter's name, up to the quote.
+                let opens = match before {
+                    [] => true,
+                    ['-', '-', ..] => true,
+                    ['-', ..] => c == BARE,
+                    [first, ..] => {
+                        *first == BARE
+                            || first.is_ascii_alphanumeric()
+                            || matches!(first, '.' | '/')
+                    }
+                };
+                if !opens || !before.iter().all(|&c| c == '=' || plain(c)) {
+                    return no("joins an answer to text that a shell can read as more than text");
+                }
+                if (c == QUOTED && !after.is_empty())
+                    || !after.iter().all(|&c| c == QUOTED || plain(c))
+                {
+                    return no("has text right after an answer that cannot stay one word with it");
+                }
+            }
             Some(open) if c == open => quote = None,
             None if c == '\'' || c == '"' => quote = Some(c),
             _ => {}
@@ -195,11 +258,9 @@ fn places_are_bare(command: &str, names: &[&str]) -> Result<()> {
 
 /// Each command with the answers in it. All of them, or the first reason there is none.
 fn fill(commands: &[String], answers: &[(&Answer, String)]) -> Result<Vec<String>> {
-    let names: Vec<&str> = answers.iter().map(|(a, _)| a.name.as_str()).collect();
     commands
         .iter()
         .map(|command| {
-            places_are_bare(command, &names)?;
             let used = saved::parameters(command);
             let mut words = Vec::new();
             for (answer, value) in answers {
@@ -207,6 +268,7 @@ fn fill(commands: &[String], answers: &[(&Answer, String)]) -> Result<Vec<String
                     words.push((answer.name.clone(), word(&answer.name, value)?));
                 }
             }
+            places_are_words(command, &words)?;
             Ok(saved::render(command, &words))
         })
         .collect()
@@ -239,6 +301,12 @@ fn place(git: &GitService, project: &Path, branch: &str, base: Option<&str>) -> 
             "This repository has no branch named {base}."
         )));
     }
+    let commit = match base {
+        // Named in full, so a tag of the same name is not what it starts from.
+        Some(base) => git.commit_at(&repo, &format!("refs/heads/{base}")),
+        None => git.head_commit(&repo),
+    }
+    .ok_or_else(|| refused("There is no commit yet for a worktree to start from."))?;
     let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
     else {
         return Err(refused(format!(
@@ -259,6 +327,7 @@ fn place(git: &GitService, project: &Path, branch: &str, base: Option<&str>) -> 
         path,
         branch: branch.to_string(),
         base: base.map(str::to_string),
+        commit,
     })
 }
 
@@ -325,16 +394,12 @@ pub fn cut(
     let now = place(git, project, &value_of(&branch)?, shown.base.as_deref())?;
     if now != *shown {
         return Err(refused(
-            "The open project changed since this was shown, so no worktree was made.",
+            "The open project, or the commit to start from, changed since this was shown, so no worktree \
+             was made. Go back and review it again.",
         ));
     }
-    let base = match &shown.base {
-        // Named in full, so a tag of the same name is not what it starts from.
-        Some(base) => format!("refs/heads/{base}"),
-        None => "HEAD".to_string(),
-    };
     let made = git
-        .add_worktree_from(&shown.repo, &shown.path, &shown.branch, &base)
+        .add_worktree_from(&shown.repo, &shown.path, &shown.branch, &shown.commit)
         .map_err(CommandError::from)?;
     let root = PathBuf::from(made.path);
     let answers = committed_directories(&root, dirs)?;
@@ -480,7 +545,7 @@ mod tests {
 
     #[test]
     fn an_answer_with_no_spelling_every_shell_shares_is_refused() {
-        for value in ["it's", "a\\b", "'; touch gone; '"] {
+        for value in ["it's", "a\\b", "'; touch gone; '", "O\u{2019}Brien; x"] {
             assert!(one("echo {{x}}", Kind::Text, value).is_err(), "{value}");
         }
     }
@@ -517,7 +582,41 @@ mod tests {
             one("echo \"a b\" {{x}}", Kind::Text, "c d").unwrap(),
             "echo \"a b\" 'c d'"
         );
-        // Not asked about, so left as it was written.
+    }
+
+    #[test]
+    fn an_answer_is_a_whole_word_or_joined_to_plain_text_only() {
+        for command in [
+            "echo ${{x}}",
+            "echo a${{x}}",
+            "echo {{x}}>out",
+            "echo {{x}}=1",
+            "cat <<{{x}}",
+            "echo ~{{x}}",
+            "[[ {{x}} -eq 1 ]]",
+            "echo $(( {{x}} ))",
+        ] {
+            assert!(one(command, Kind::Text, "item").is_err(), "{command}");
+        }
+        for (command, value, line) in [
+            ("ssh -p{{x}} box", "22", "ssh -p22 box"),
+            ("open {{x}}:80/a", "box", "open box:80/a"),
+            (
+                "git switch --to={{x}}; ls",
+                "a b",
+                "git switch --to='a b'; ls",
+            ),
+            ("ssh {{x}}", "me@box", "ssh me@box"),
+        ] {
+            assert_eq!(one(command, Kind::Text, value).unwrap(), line);
+        }
+        // In PowerShell a quoted start ends the argument, and `-p'a b'` is a name and a value.
+        assert!(one("open {{x}}:80", Kind::Text, "a b").is_err());
+        assert!(one("ssh -p{{x}}", Kind::Text, "a b").is_err());
+    }
+
+    #[test]
+    fn a_command_nobody_is_asked_about_is_left_as_it_was_written() {
         assert_eq!(
             one("docker ps --format '{{y}}'", Kind::Text, "v").unwrap(),
             "docker ps --format '{{y}}'"
@@ -571,6 +670,24 @@ mod tests {
         ));
         // The branch and the folder are there now, so a second press makes nothing.
         assert!(cut(&git, &root, &shown, &[]).is_err());
+    }
+
+    #[test]
+    fn a_worktree_starts_from_the_commit_that_was_shown_or_is_not_made() {
+        let (_dir, root) = repo();
+        let git = GitService::new();
+        for base in [None, Some("main")] {
+            let shown = place(&git, &root, "feat", base).unwrap();
+            let moved = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(["commit", "-q", "--allow-empty", "-m", "two"])
+                .current_dir(&root)
+                .status()
+                .unwrap();
+            assert!(moved.success());
+            assert!(cut(&git, &root, &shown, &[]).is_err(), "{base:?}");
+            assert!(!shown.path.exists());
+        }
     }
 
     #[test]

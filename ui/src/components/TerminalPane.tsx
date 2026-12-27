@@ -533,7 +533,7 @@ interface Handles {
    * One entry, not a list: the previous prompt's line has been submitted and is no
    * longer being edited, so nothing would ever read it.
    */
-  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean; /** A set-up shell's, so no line is read at it (#994). */ far?: boolean } | null;
+  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean; /** A key has, which its row may not show yet. */ typed?: boolean; /** A set-up shell's, so no line is read at it (#994). */ far?: boolean } | null;
   /**
    * The prompt a `133;C` has already opened a Block on, or null.
    *
@@ -1846,8 +1846,12 @@ export function paneFramesPaste(paneId: string): boolean {
  * `submit` is `submitStep`, and `lib/steprunner.ts` appends the carriage return — see
  * that file's header, and `submitToPane` above.
  */
-/** Whether the pane's shell is reading a line: nothing typed before that reaches its prompt. */
-export const paneAtPrompt = (paneId: string): boolean => atEmptyPrompt(paneId);
+/**
+ * Whether the pane's shell is reading a line and nobody has typed at this prompt. A key on its way to
+ * the shell is not on the row yet, and a line submitted then would join it.
+ */
+export const paneAtPrompt = (paneId: string): boolean =>
+  atEmptyPrompt(paneId) && !handlesByPane.get(paneId)?.prompt?.typed;
 
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
@@ -1881,6 +1885,7 @@ function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
     // rather than asserted, because the alternative to a check here is a `!`.
     const target = writableBackendId(handles);
     if (target) void api.ptyWrite(target, bytes);
+    if (target && handles.prompt) handles.prompt.typed = true;
   }
 }
 
@@ -5876,6 +5881,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       if (typed && paneHoldsApproval(useWorkspace.getState(), paneId)) return;
       // The line at this prompt has been handed over; what the row holds now may be a program's.
       if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
+      if (handles.prompt && typed) handles.prompt.typed = true;
       const bytes = new TextEncoder().encode(data);
       // Kept for the session that is on its way back. Not fanned out yet either: this may
       // be a password, and the answer is what says so.

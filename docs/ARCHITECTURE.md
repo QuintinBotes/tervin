@@ -3266,18 +3266,21 @@ says the same).
 carry the number of the `window` it opens in. There is no second model of a pane and no SQLite step: a layout
 without the fields reads and opens as it did, also one with `{{x}}` in a command. `ui/src/lib/templates.ts` reads the
 fields, all or nothing, and refuses a `choices_command`. `tervin-app/src/tab_templates.rs` decides what an answer
-may be and puts it into the commands: one plain line, no leading `-` or space for a branch or a host, single-quoted
-as one word. It refuses a value with a quote or a backslash, a place inside quotes, and a command with a
-backslash or a backtick, because no one spelling of those is right in every shell. `template_fill` writes nothing;
-`template_worktree_cut` is the press, makes the worktree beside the repository only where it was shown, and nothing removes
-it. Beside the repository, not under Tervin's own worktrees, because `project_root_for` does not follow a pane into those.
+may be and puts it into the commands: one plain line, no leading `-` or space for a branch or a host, and one word,
+single-quoted where it needs to be. An answer is a whole word or joined to plain text, as in `--branch=`: `${{x}}` would
+make it a variable's name. It refuses a value with a quote or a backslash, a place inside quotes, and a command with a
+backslash, a backtick, `((` or `[[`, because no one spelling of those is right in every shell. `template_fill` writes nothing;
+`template_worktree_cut` is the press, makes the worktree beside the repository only where it was shown and at the commit that was
+shown, and nothing removes it. Beside the repository, not under Tervin's own worktrees, because `project_root_for` does not follow a pane into those.
 
 `openLayout` is the one door: it hands a template to the panel that asks, and other windows' tabs to `window_new`,
 which holds the opening until that window takes it, once. The commands of an answered template go through
 `lib/steprunner.ts`, one run for each pane (`ui/src/components/templatestart.ts`), under the argument that module has
 already: every line was on screen before the press. A committed template does the same in the review above, which checks the file,
-the directories and the filled commands again at Open. A layout with no question still only offers its commands,
-and a pane on another machine keeps that offer in a template too.
+the directories and the filled commands again at Open, watches the project until the panes open, and runs nothing where a
+directory leads to another place in the new worktree than the one that was drawn. A layout with no question still only offers its commands,
+and a pane on another machine, or a command with a character
+the review draws as an escape, keeps that offer in a template too.
 
 **A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
 guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a

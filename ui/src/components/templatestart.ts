@@ -6,7 +6,7 @@
  * has: every command was on screen, whole, before the press.
  */
 
-import { WORKTREE_TAB, byWindow, takeOpening, type WindowOpening } from "../lib/templates";
+import { WORKTREE_TAB, byWindow, starts, takeOpening, type WindowOpening } from "../lib/templates";
 import type { LaunchConfiguration } from "../lib/layouts";
 import * as api from "../lib/api";
 import { describeStepRun, livePorts, startStepRun, type StepRun } from "../lib/steprunner";
@@ -22,7 +22,7 @@ import { paneAtPrompt, stepPaneAccess } from "./TerminalPane";
  * `root` is the folder or the worktree it opens in: a pane whose own folder is not there opens at it.
  */
 export function openAnswered(config: LaunchConfiguration, start: boolean, root: string | null): void {
-  const [here, ...others] = byWindow(config) as [LaunchConfiguration, ...LaunchConfiguration[]];
+  const [here, ...others] = byWindow(config);
   for (const layout of others) {
     const opening: WindowOpening = { layout, start, root };
     void api
@@ -45,11 +45,11 @@ function openHere(config: LaunchConfiguration, start: boolean, root: string | nu
   }
   if (!start) return;
   for (const pane of opened) {
-    // A pane on another machine keeps the offer a layout always made: no prompt there is one
-    // Tervin can see, so there is no moment to submit a line at.
-    if (!pane.pendingCommand || pane.remote) continue;
+    const command = pane.pendingCommand;
+    // What is not started keeps the offer a layout always made: see `starts`.
+    if (!command || !starts({ id: pane.id, title: pane.title, cwd: pane.cwd, remote: pane.remote, command })) continue;
     before.clearPendingCommand(pane.id);
-    void startIn(pane.id, pane.pendingCommand, pane.name ?? pane.title);
+    void startIn(pane.id, command, pane.name ?? pane.title);
   }
 }
 
@@ -59,11 +59,22 @@ const NOT_SHOWN_MS = 500;
 async function startIn(paneId: string, command: string, title: string): Promise<void> {
   const notStarted = (reason: string) =>
     useWorkspace.getState().pushNotice(t("template.notStarted", { command, title, reason }));
-  while (stepPaneAccess.observe(paneId).kind === "no-shell") {
-    const pane = useWorkspace.getState().panes[paneId];
-    // Closed, or ended, before it was ever at a prompt: there is nothing left to say it about.
-    if (!pane || pane.exited) return;
-    await new Promise((resolve) => setTimeout(resolve, NOT_SHOWN_MS));
+  // Its shell is asked for when its tab is first shown. One that was asked for and did not start is
+  // told from one nobody has looked at by having been connecting, which a look in between can miss.
+  let asked = false;
+  const stop = useWorkspace.subscribe((s) => {
+    asked ||= s.panes[paneId]?.connecting === true;
+  });
+  try {
+    while (stepPaneAccess.observe(paneId).kind === "no-shell") {
+      const pane = useWorkspace.getState().panes[paneId];
+      // Closed, or ended, before it was ever at a prompt: there is nothing left to say it about.
+      if (!pane || pane.exited) return;
+      if (asked && !pane.connecting) return notStarted(t("template.noShell"));
+      await new Promise((resolve) => setTimeout(resolve, NOT_SHOWN_MS));
+    }
+  } finally {
+    stop();
   }
   const unready = await readyForLine(paneId);
   if (unready) return notStarted(unready);
@@ -104,9 +115,12 @@ async function startIn(paneId: string, command: string, title: string): Promise<
 
 /** Open what this window was made for, and answer the folder its first pane starts in otherwise. */
 export async function openWindowOpening(): Promise<{ opened: boolean; cwd?: string }> {
-  const opening = await takeOpening();
+  const opening = await takeOpening().catch((e: unknown) => {
+    useWorkspace.getState().pushNotice(describeError(e));
+    return null;
+  });
   if (opening?.layout) openHere(opening.layout, opening.start === true, opening.root ?? null);
-  return { opened: useWorkspace.getState().tabs.length > 0, cwd: opening?.cwd };
+  return { opened: opening?.layout !== undefined && useWorkspace.getState().tabs.length > 0, cwd: opening?.cwd };
 }
 
 /** Another window, starting where this one is working when Settings says so. */

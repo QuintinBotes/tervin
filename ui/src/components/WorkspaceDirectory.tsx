@@ -61,7 +61,7 @@ import {
 } from "../lib/layouts";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
-import { asksFirst, committedCommands, fillTemplate, withCommands } from "../lib/templates";
+import { asksFirst, committedCommands, fillTemplate, starts, withCommands } from "../lib/templates";
 import { formatBytes } from "./BlocksPanel";
 import { openLabel, startingValues, startsSentence, TemplateQuestions, WorktreeNote } from "./TabTemplates";
 import { openAnswered } from "./templatestart";
@@ -780,7 +780,7 @@ function ReviewPane({
       )}
       {pane.command !== null && (
         <div className={LINE}>
-          <span className={SUBNAME}>{typed ? (runs ? "Runs" : "Typed, not run") : runs ? "Not run" : "Not typed"}</span>
+          <span className={SUBNAME}>{!typed ? "Not typed" : runs && !escapes(pane.command) ? "Runs" : "Typed, not run"}</span>
           <Literal text={pane.command} testId="layout-review-command" />
         </div>
       )}
@@ -792,7 +792,7 @@ function ReviewPane({
       {typed && escapes(pane.command!) && (
         <div className={SENTENCE} data-testid="layout-review-typed-as-written">
           {runs
-            ? "A command with a code point drawn as U+XXXX is not run."
+            ? "A command with a code point drawn as U+XXXX is not run. It is offered in its terminal, with the character itself."
             : "Each code point drawn as U+XXXX here is typed as the character itself."}
         </div>
       )}
@@ -848,6 +848,16 @@ function inWorktree(drawn: Drawn, place: api.WorktreePlace): api.DirectoryAnswer
       "resolved" in answer ? { ...answer, resolved: place.path + answer.resolved.slice(from.length) } : answer,
     ),
   };
+}
+
+/** The first directory that leads to another place in the worktree than the review drew, or null. */
+function leadsElsewhere(drawn: api.DirectoryAnswers, there: api.DirectoryAnswers): string | null {
+  const within = (at: api.DirectoryAnswers, i: number) => {
+    const answer = at.answers[i]!;
+    return "resolved" in answer ? answer.resolved.slice(at.root.length) : "";
+  };
+  const i = there.answers.findIndex((answer, i) => "resolved" in answer && within(there, i) !== within(drawn, i));
+  return i < 0 ? null : there.answers[i]!.written;
 }
 
 function fillFor(drawn: Drawn, values: Record<string, string>): Promise<api.TemplateFilled> {
@@ -967,32 +977,43 @@ function LayoutReview({
 
   /** Open an answered template: the last thing the press does, after every check that `open` makes. */
   async function openTemplate(drawn: Drawn, shown: Answered) {
+    // Watched to the end, a change and its reversal included: git can take a while over a worktree.
+    let moved = false;
+    const stop = useWorkspace.subscribe((s) => {
+      moved ||= (s.environment?.project_root ?? null) !== drawn.w;
+    });
     setChecking(true);
     try {
       const now = await fillFor(drawn, shown.values);
       if (!live.current) return;
-      if (JSON.stringify(now) !== JSON.stringify(shown.filled)) {
-        setSaid(["Nothing was opened: since this review was drawn, what the answers lead to changed. It is asked again below."]);
-        await load();
-        return;
-      }
-      if (windowRoot() !== drawn.w) {
+      if (moved || JSON.stringify(now) !== JSON.stringify(shown.filled)) {
+        setSaid(["Nothing was opened: since this review was drawn, the project or what the answers lead to changed. It is asked again below."]);
         await load();
         return;
       }
       const place = shown.filled.worktree;
-      if (place) {
-        // The answers for the worktree that is there now. A directory its commit does not have
-        // opens at the worktree's root, as the note under it said.
-        const cut = await api.templateWorktreeCut(place, drawn.sent);
-        openAnswered(answeredReview(drawn, shown.filled, cut).review.config!, true, cut.root);
-      } else {
-        openAnswered(shown.review.config!, true, shown.filled.folder?.root ?? null);
+      if (!place) {
+        openAnswered(shown.review.config!, true, shown.filled.folder?.root ?? drawn.read.root);
+        onOpened();
+        return;
       }
+      const cut = await api.templateWorktreeCut(place, drawn.sent);
+      const say = useWorkspace.getState().pushNotice;
+      if (!live.current || moved) {
+        say(t("template.worktree.leftUnopened", { path: cut.root }));
+        if (live.current) onOpened();
+        return;
+      }
+      // A directory that commit does not have opens at the root, as the note under the worktree said.
+      // One that leads elsewhere there is not the folder that was read, so nothing is run in it.
+      const elsewhere = leadsElsewhere(inWorktree(drawn, place), cut);
+      openAnswered(answeredReview(drawn, shown.filled, cut).review.config!, elsewhere === null, cut.root);
+      if (elsewhere !== null) say(t("template.worktree.elsewhere", { path: elsewhere }));
       onOpened();
     } catch (error) {
       if (live.current) setSaid(["Nothing was opened: ", { untrusted: describeError(error), ltr: true }]);
     } finally {
+      stop();
       if (live.current) setChecking(false);
     }
   }
@@ -1090,7 +1111,7 @@ function LayoutReview({
   const drawn = reading.state === "drawn" ? reading : null;
   const review = answered?.review ?? drawn?.review ?? null;
   const asking = drawn !== null && answered === null && asksFirst(drawn.review.asks) && drawn.review.config !== null;
-  const starts = answered?.review.config?.panes.filter((pane) => pane.command).length ?? 0;
+  const count = answered?.review.config?.panes.filter(starts).length ?? 0;
   const rootsAgree = drawn !== null && drawn.dirs.root === drawn.read.root;
   const canOpen = review !== null && review.config !== null && rootsAgree && !checking && !asking;
 
@@ -1178,7 +1199,7 @@ function LayoutReview({
       <div data-testid="layout-review-footer" className="flex min-w-0 flex-none items-center gap-3 border-t px-6 py-3">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           {canOpen && answered
-            ? `Open asks the host again, and opens these only if nothing above has changed. ${startsSentence(starts)}`
+            ? `Open asks the host again, and opens these only if nothing above has changed. ${startsSentence(count)}`
             : asking
             ? t("template.asksFirst")
             : canOpen
@@ -1199,7 +1220,7 @@ function LayoutReview({
         {asking && !checking && rootsAgree && (
           <Button onClick={() => void answer(drawn)}>{t("template.review")}</Button>
         )}
-        {canOpen && <Button onClick={() => void open(drawn!)}>{answered ? openLabel(starts) : "Open"}</Button>}
+        {canOpen && <Button onClick={() => void open(drawn!)}>{answered ? openLabel(count) : "Open"}</Button>}
       </div>
     </div>
   );

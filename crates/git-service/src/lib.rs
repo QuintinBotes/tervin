@@ -792,8 +792,15 @@ impl GitService {
 
     /// The commit checked out in the repository containing `dir`, if it has one.
     pub fn head_commit(&self, dir: &Path) -> Option<String> {
+        self.commit_at(dir, "HEAD")
+    }
+
+    /// The commit a full ref name, or `HEAD`, leads to now. Not for a name somebody typed: that can be
+    /// an option.
+    pub fn commit_at(&self, dir: &Path, full_ref: &str) -> Option<String> {
+        let commit = format!("{full_ref}^{{commit}}");
         let out = self
-            .run(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+            .run(dir, &["rev-parse", "--verify", "-q", &commit])
             .ok()?;
         Some(out.trim().to_string()).filter(|sha| !sha.is_empty())
     }

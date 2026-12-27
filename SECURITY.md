@@ -1146,10 +1146,13 @@ through its review, and only while the project's `.tervin/` is enabled. Your ans
 first, and the review then shows each command as it would be submitted, each folder, each window and the worktree. One press
 opens them, after the file, the folders and the filled commands were read again and are the same. Each command is then put
 to Tervin Rules and typed with a Return in a terminal of its own. An answer is a value: control and direction characters are
-refused, a branch or a host that starts with `-` is refused, and in a command it is one quoted word or it is
-refused. **The command around it is the file's own**: `sh -c {{x}}` runs what you answer, and `ssh {{host}}` goes where
+refused, a branch or a host that starts with `-` is refused, and in a command it is one word, quoted where it needs to be, or it is
+refused: also where the command joins it to a `$`, puts it inside quotes, or holds `((` or `[[`. **The command around it is the file's own**: `sh -c {{x}}` runs what you answer, and `ssh {{host}}` goes where
 you say. A layout cannot name a command that lists answers. The worktree is made with your repository's own Git hooks, as
-`git worktree add` does, and Tervin never removes it. A layout with no questions still only types its commands.
+`git worktree add` does, and Tervin never removes it. It starts at the commit you were shown, and if a folder leads elsewhere in it, or you
+closed the review or changed project meanwhile, nothing is run. **What Tervin cannot see is input another program sends to that
+new terminal in the moment before the line**, such as `tervin ctl send-text`: keys you type there stop it, that does not. A layout with
+no questions still only types its commands.
 
 **A workflow may name a command that lists an argument's choices** (`choices_command`, #984). It is in the command
 lines you read before you enable the project's `.tervin/`, and listing, filling or opening the workflow

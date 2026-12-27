@@ -7,8 +7,8 @@
  */
 
 import * as api from "./api";
-import { visibleRuns, type LaunchConfiguration } from "./layouts";
-import { buildSnapshot, SESSION_VERSION, type SavedPane, type SessionSnapshot, type SnapshotSource } from "./session";
+import { rebase, visibleRuns, type LaunchConfiguration } from "./layouts";
+import { buildSnapshot, MAX_LAYOUT_WINDOWS, SESSION_VERSION, type SavedPane, type SessionSnapshot, type SnapshotSource } from "./session";
 import { deserialise, listPanes } from "./panes";
 
 export const QUESTION_KINDS = ["text", "folder", "branch", "host"] as const;
@@ -121,21 +121,39 @@ export function fillTemplate(
 export const commandsOf = (config: LaunchConfiguration): string[] =>
   config.panes.flatMap((pane) => (pane.command ? [pane.command] : []));
 
-/** A template with its questions answered: a plain layout, its panes under `root` when it has one. */
-export function answered(config: LaunchConfiguration, commands: string[], root: string | null): LaunchConfiguration {
-  const { questions: _asked, opensIn: _where, projectRoot: from, ...plainLayout } = config;
+/**
+ * A template with its questions answered: a plain layout with every folder said in full, in `root`
+ * or, with none, in `project`. It carries no project of its own, so a window that opens it later
+ * cannot move a folder that was read.
+ */
+export function answered(
+  config: LaunchConfiguration,
+  commands: string[],
+  root: string | null,
+  project: string | null,
+): LaunchConfiguration {
+  const { questions: _asked, opensIn: _where, ...plainLayout } = config;
   let next = 0;
-  const panes = config.panes.map((pane) => {
-    const filled: SavedPane = pane.command ? { ...pane, command: commands[next++]! } : { ...pane };
-    if (root === null) return filled;
-    // Outside the saved project it was never the project's, and stays where it is.
-    if (!from) filled.cwd = root;
-    else if (pane.cwd === from || pane.cwd.startsWith(`${from}/`)) filled.cwd = root + pane.cwd.slice(from.length);
-    return filled;
-  });
-  // The saved root is kept where nothing moved it, so a second clone still opens in its own folders.
-  return { ...plainLayout, panes, ...(root === null && from ? { projectRoot: from } : {}) };
+  const panes = config.panes.map((pane) => (pane.command ? { ...pane, command: commands[next++]! } : pane));
+  // Saved outside any project, it was never the project's: with a root chosen it opens there.
+  if (root !== null && !config.projectRoot) {
+    return { ...plainLayout, panes: panes.map((pane) => ({ ...pane, cwd: root })) };
+  }
+  return pinned({ ...plainLayout, panes }, root ?? project);
 }
+
+/** `config` with the folders of its project at `project`, and no project left to move them again. */
+export function pinned(config: LaunchConfiguration, project: string | null): LaunchConfiguration {
+  const { projectRoot, ...rest } = config;
+  return { ...rest, panes: config.panes.map((pane) => ({ ...pane, cwd: rebase(pane.cwd, projectRoot, project) })) };
+}
+
+/**
+ * Whether Open starts a pane's command. Not on another machine, where no prompt is one Tervin can
+ * see, and not one with a character the review draws as an escape. Those are offered, as a layout
+ * with no questions offers all of them.
+ */
+export const starts = (pane: SavedPane): boolean => Boolean(pane.command) && !pane.remote && plain(pane.command);
 
 /** Text of a committed layout with its commands filled, read next by `fromCommitted` like any other. */
 export function withCommands(text: string, commands: string[]): string {
@@ -160,27 +178,36 @@ function mapCommands(text: string, change: (command: string) => string): string 
 
 // ---------------------------------------------------------------- several windows
 
-/** What a layout opens in one window: its tabs, and only the panes they hold. */
-export function byWindow(config: LaunchConfiguration): LaunchConfiguration[] {
-  const windows = [...new Set(config.tabs.map((tab) => tab.window ?? 0))].sort((a, b) => a - b);
-  if (windows.length < 2) return [config];
+/**
+ * What a layout opens in each window: its tabs, and only the panes they hold. The first is the
+ * window it is opened from, which is the lowest number that holds a pane.
+ */
+export function byWindow(config: LaunchConfiguration): [LaunchConfiguration, ...LaunchConfiguration[]] {
+  if (config.tabs.every((tab) => !tab.window)) return [config];
   const active = config.tabs[config.activeTabIndex];
   // A pane belongs to the first tab that names it, as in `planRestore`: in two windows it would
   // open, and start its command, twice.
+  const known = new Set(config.panes.map((pane) => pane.id));
   const owner = new Map<string, number>();
   for (const tab of config.tabs) {
     const tree = deserialise(tab.tree, (id) => id);
-    for (const id of tree ? listPanes(tree) : []) if (!owner.has(id)) owner.set(id, tab.window ?? 0);
+    for (const id of tree ? listPanes(tree) : []) {
+      if (known.has(id) && !owner.has(id)) owner.set(id, tab.window ?? 0);
+    }
   }
-  return windows.map((window) => {
+  // Only a window that is left with a pane: another would open on a terminal nobody saved.
+  const [first = 0, ...others] = [...new Set(owner.values())].sort((a, b) => a - b);
+  const held = (window: number): LaunchConfiguration => {
     const tabs = config.tabs.filter((tab) => (tab.window ?? 0) === window);
+    const front = active && tabs.includes(active) ? tabs.indexOf(active) : tabs.findIndex((tab) => tab.front);
     return {
       ...config,
-      tabs: tabs.map(({ window: _in, ...tab }) => tab),
+      tabs: tabs.map(({ window: _in, front: _front, ...tab }) => tab),
       panes: config.panes.filter((pane) => owner.get(pane.id) === window),
-      activeTabIndex: Math.max(0, active ? tabs.indexOf(active) : 0),
+      activeTabIndex: Math.max(0, front),
     };
-  });
+  };
+  return [held(first), ...others.map(held)];
 }
 
 /** What a new window is handed: a layout, whether its reviewed commands start, or just a folder. */
@@ -195,7 +222,9 @@ export interface WindowOpening {
 
 /** Take what this window was opened with. Null for the first window, a restored one and a reload. */
 export async function takeOpening(): Promise<WindowOpening | null> {
-  const text = await api.windowOpeningTake().catch(() => null);
+  // The first window is never made by another, and its launch need not wait to hear so.
+  if (api.windowLabel() === "main") return null;
+  const text = await api.windowOpeningTake();
   return text ? (JSON.parse(text) as WindowOpening) : null;
 }
 
@@ -234,7 +263,7 @@ export async function otherWindows(): Promise<SessionSnapshot[]> {
   return [...waiting].sort().map((label) => found.get(label)!).filter((held) => held.tabs.length > 0);
 }
 
-/** What the save form adds to an arrangement: other windows, and what makes it a template. */
+/** What saving adds to an arrangement: other windows, and what makes it a template. */
 export interface LayoutExtras extends TemplateFields {
   others?: SessionSnapshot[];
 }
@@ -248,7 +277,13 @@ export function withExtras(
     ...config,
     tabs: [
       ...config.tabs,
-      ...others.flatMap((held, i) => held.tabs.map((tab) => ({ ...tab, window: i + 1 }))),
+      ...others.flatMap((held, i) =>
+        held.tabs.map((tab, at) => ({
+          ...tab,
+          window: i + 1,
+          ...(at === held.activeTabIndex ? { front: true as const } : {}),
+        })),
+      ),
     ],
     panes: [
       ...config.panes,
@@ -261,6 +296,48 @@ export function withExtras(
     ],
     ...(questions?.length ? { questions } : {}),
     ...(opensIn ? { opensIn } : {}),
+  };
+}
+
+/** Why a layout with these cannot be saved, in the reader's own words, so none is saved unreadable. */
+export function unsavable(extras: LayoutExtras): string | null {
+  if ((extras.others?.length ?? 0) >= MAX_LAYOUT_WINDOWS) {
+    return `A layout holds at most ${MAX_LAYOUT_WINDOWS} windows, so it was not saved.`;
+  }
+  const read = templateFields({ questions: extras.questions, opensIn: extras.opensIn });
+  return "problem" in read ? `This layout's ${read.problem}, so it was not saved.` : null;
+}
+
+/** What the save form holds. The questions are found when it is saved, in the commands as they are then. */
+export interface TemplateDraft {
+  opensIn?: TemplateFields["opensIn"];
+  /** What a person chose for a place, where that is not what its name says. */
+  kinds: Record<string, QuestionKind | "none">;
+  everyWindow: boolean;
+}
+
+/** What a place asks for until somebody says otherwise. */
+export const kindOf = (draft: TemplateDraft, name: string): QuestionKind | "none" =>
+  draft.kinds[name] ?? QUESTION_KINDS.find((kind) => kind !== "text" && kind === name.toLowerCase()) ?? "text";
+
+/** The places for an answer that a person has a choice about: not the ones `opensIn` asks itself. */
+export async function placesIn(commands: string[], opensIn: TemplateFields["opensIn"]): Promise<string[]> {
+  const asking = commands.filter((command) => command.includes("{{"));
+  if (asking.length === 0) return [];
+  const own = questionsOf({ opensIn }).map((q) => q.name);
+  return (await api.templateQuestions(asking)).filter((name) => !own.includes(name));
+}
+
+/** The draft as it is saved: its questions, and the other windows as they are now. */
+export async function finished(draft: TemplateDraft, commands: string[]): Promise<LayoutExtras> {
+  const places = await placesIn(commands, draft.opensIn);
+  return {
+    opensIn: draft.opensIn,
+    questions: places.flatMap((name) => {
+      const kind = kindOf(draft, name);
+      return kind === "none" ? [] : [{ name, kind }];
+    }),
+    others: draft.everyWindow ? await otherWindows() : [],
   };
 }
 

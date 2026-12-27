@@ -285,10 +285,12 @@ export interface SavedTab {
    * layout has it; a session is one window's. An older Tervin opens every tab in one window.
    */
   window?: number;
+  /** The tab in front in a window of its own; `activeTabIndex` says it for the first one. */
+  front?: true;
 }
 
 /** The most windows one layout opens: each is a webview, and nobody arranges more by hand. */
-const MAX_LAYOUT_WINDOWS = 8;
+export const MAX_LAYOUT_WINDOWS = 8;
 
 /** `window` as read from disk: 0, the window the layout is opened from, for anything unusable. */
 export function windowOf(value: unknown): number {
@@ -544,6 +546,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
           : {}),
         ...(t.pinned === true ? { pinned: true as const } : {}),
         ...(windowOf(t.window) ? { window: windowOf(t.window) } : {}),
+        ...(t.front === true ? { front: true as const } : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }

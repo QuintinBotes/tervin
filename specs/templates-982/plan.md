@@ -50,5 +50,5 @@ open one with its questions unasked.
 
 ## Settings
 
-`newTabOpens` (`terminal`), `newWindowFolder` (`project`), `newTabFolder` and `newPaneFolder`
-(`focused`): the defaults are what happens today. New terminal (⌘N) and `+` always open a terminal.
+`newTabOpens` (`terminal`), `newWindowFolder`, `newTabFolder` and `newPaneFolder` (`default`): the
+defaults are what happens today. New terminal (⌘N) and `+` always open a terminal.
