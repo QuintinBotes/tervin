@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { installBrowserGaps } from "../../app.harness";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
-import { TerminalLook } from "./terminallook";
+import { TerminalLook, TerminalMouse } from "./terminallook";
 
 beforeAll(installBrowserGaps);
 beforeEach(() => {
@@ -33,6 +33,13 @@ it("each_row_writes_its_own_field", () => {
     fullScreenPadding: false,
     compactCommands: true,
   });
+});
+
+it("the_mouse_rows_write_theirs", () => {
+  render(<TerminalMouse />);
+  fireEvent.click(screen.getByRole("switch", { name: "The pane under the pointer takes the keyboard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Right-click" }));
+  expect(appearance()).toEqual({ ...DEFAULT_APPEARANCE, focusFollowsMouse: true, pasteOnClick: "right" });
 });
 
 it("a_menu_shows_a_value_the_file_set_that_is_not_one_of_its_rows", () => {

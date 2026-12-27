@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Group, SwitchRow } from "./controls";
+import { ChoiceRow, Group, SwitchRow } from "./controls";
 
 const RANGE = "w-full max-w-xs accent-primary";
 
@@ -137,6 +137,36 @@ export function TerminalLook() {
           on={a.compactCommands}
           onChange={(compactCommands) => s.setAppearance({ compactCommands })}
           label={t("settings.label.compactCommands")}
+        />
+      </div>
+    </>
+  );
+}
+
+/** What the mouse does in a pane (#978), beside Copy on select. */
+export function TerminalMouse() {
+  const s = useWorkspace();
+  const a = s.appearance;
+  return (
+    <>
+      <SwitchRow
+        on={a.focusFollowsMouse}
+        onChange={(focusFollowsMouse) => s.setAppearance({ focusFollowsMouse })}
+        label={t("settings.label.focusFollowsMouse")}
+        hint={t("settings.focusFollowsMouse.hint")}
+      />
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <span>{t("settings.label.pasteOnClick")}</span>
+        <ChoiceRow
+          label={t("settings.label.pasteOnClick")}
+          options={[
+            { id: "off", label: "Off" },
+            { id: "middle", label: "Middle-click" },
+            { id: "right", label: "Right-click" },
+          ]}
+          value={a.pasteOnClick}
+          onChange={(pasteOnClick) => s.setAppearance({ pasteOnClick })}
+          why={t(`settings.pasteOnClick.${a.pasteOnClick}`)}
         />
       </div>
     </>

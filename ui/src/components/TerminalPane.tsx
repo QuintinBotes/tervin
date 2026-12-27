@@ -158,6 +158,7 @@ import {
 } from "../lib/renderer";
 import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
+import { rejoin } from "../lib/rejoin";
 import { cardLook, terminalLook } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
@@ -205,7 +206,9 @@ import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { PaneDrawing } from "../terminal/drawing";
 import { cardsAsAnsi } from "../terminal/historyansi";
-import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
+import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
+import { keepMouse, mouseKept } from "../terminal/mousereport";
+import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../terminal/selection";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
 import { Button } from "./ui/button";
@@ -2195,6 +2198,64 @@ export function pasteIntoPane(
 }
 
 /**
+ * Paste the clipboard into a pane, for the routes that raise no `paste` event: the pane's menu
+ * and a paste click. Read here and handed over, so it is noted here as `onPaste` notes ⌘V's,
+ * with the pane, which is what keeps a password out of the list. Then `pasteIntoPane`, for the
+ * same framing and the same question.
+ */
+function pasteClipboard(paneId: string): void {
+  void navigator.clipboard.readText().then(
+    (text) => {
+      if (!text) return;
+      noteClipboardText(text, paneId);
+      pasteIntoPane(paneId, text);
+    },
+    () => useWorkspace.getState().pushNotice(t("pane.paste.refused")),
+  );
+}
+
+/** Keep the mouse from the programs in a pane, or give it back, and say which. */
+export function togglePaneMouse(paneId: string | null): void {
+  const term = paneId === null ? undefined : handlesByPane.get(paneId)?.term;
+  const keep = !!term && !mouseKept(term);
+  const done = !!term && keepMouse(term, keep);
+  useWorkspace
+    .getState()
+    .pushNotice(t(!done ? "pane.mouse.none" : keep ? "pane.mouse.kept" : "pane.mouse.given"));
+}
+
+function paneMouseKept(paneId: string): boolean {
+  const term = handlesByPane.get(paneId)?.term;
+  return !!term && mouseKept(term);
+}
+
+/** What is selected in a pane's finished commands, which are the page's text and not xterm's. */
+function selectedInCards(paneId: string): string | null {
+  const column = columnsByPane.get(paneId);
+  return column ? selectedText(column, window.getSelection()) : null;
+}
+
+/** A pane's selection with the lines a program broke at the edge put back together. */
+function joinedSelection(paneId: string): { text: string; joined: number } | null {
+  const term = handlesByPane.get(paneId)?.term;
+  if (!term) return null;
+  if (term.hasSelection()) return rejoinSelection(term);
+  const cards = selectedInCards(paneId);
+  return cards === null ? null : rejoin(cards.split("\n"), term.cols, cellWidth(term));
+}
+
+/** Copy it. Beside ⌘C rather than in it: a join is a judgement, and ⌘C copies what is there. */
+export function copyJoined(paneId: string | null): void {
+  const { pushNotice } = useWorkspace.getState();
+  const found = paneId === null ? null : joinedSelection(paneId);
+  if (!found?.joined) return pushNotice(t("pane.copy.joined.none"));
+  noteClipboardText(found.text);
+  void writeClipboard(found.text).then((wrote) =>
+    pushNotice(wrote ? t("pane.copy.joined.done", { n: found.joined }) : t("pane.copy.refused")),
+  );
+}
+
+/**
  * The command that reaches a remote pane's host again, or null where this window has none.
  *
  * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
@@ -3713,6 +3774,8 @@ interface ContextMenuState {
   x: number;
   y: number;
   selection: string;
+  /** The selection holds a line a program broke at the edge, so it can be copied whole. */
+  joinable: boolean;
   link: LinkMatch | null;
   /**
    * The finished Block the press landed in, or null for the live shell.
@@ -4130,6 +4193,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
         macOptionIsMeta: a.optionAsMeta === "both",
         rightClickSelectsWord: false,
+        // Option is a widened click or a rectangle here (`onExpandClick`), and a rectangle one
+        // cell wide would otherwise send the shell arrow keys.
+        altClickMovesCursor: false,
         // What counts as a word for double-click. Configurable because a shell
         // command line tokenises differently from prose.
         wordSeparator: a.wordSeparators,
@@ -4424,12 +4490,16 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // same event. Stopping it there also settles the chord's other meaning — xterm's
     // alt-click-moves-cursor runs from a mouseup listener it only registers while
     // handling a mousedown of its own, so a mousedown it never sees cannot move the
-    // shell's cursor as well. One gesture, one result.
+    // shell's cursor as well. One gesture, one result. A drag from there is a rectangle, and
+    // xterm is given the press after all: see `rectangleFrom`.
     //
     // `preventDefault` and `focus` are the first two things xterm's own handler does and
     // they are repeated here because it no longer runs: without them the click moves
     // focus to the document body and the next keystroke never reaches the shell.
+    let endRectangle = () => {};
     const onExpandClick = (event: MouseEvent) => {
+      if (startsRectangle(event)) return;
+      endRectangle();
       if (!event.altKey || event.button !== 0) return;
       // A program that has asked for mouse reporting owns the mouse. Taking its clicks
       // would be Tervin deciding what Option-click means inside vim.
@@ -4444,6 +4514,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       event.stopPropagation();
       selectSpan(term, span);
       term.focus();
+      endRectangle = rectangleFrom(event);
       // The half `term.focus()` cannot do. React 19 delegates `mousedown` at the root
       // container in the bubble phase, so the `stopPropagation` above — thrown during
       // capture, on a descendant — stops the surface's own `onMouseDown={onFocus}` from
@@ -6458,6 +6529,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
       }
       host.removeEventListener("mousedown", onExpandClick, true);
+      endRectangle();
       host.removeEventListener("mousedown", onPromptPress, true);
       host.removeEventListener("mouseup", onPromptRelease, true);
       ghost.remove();
@@ -6632,21 +6704,30 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     };
   }, [menu]);
 
+  /** Whether this press is the paste click. The program's own, where it has the mouse. */
+  const pastesOnClick = (button: "middle" | "right", event: React.MouseEvent) =>
+    appearance.pasteOnClick === button &&
+    // Control-click raises the menu's event with the first button, and still means the menu.
+    event.button === (button === "middle" ? 1 : 2) &&
+    handlesByPane.get(paneId)?.term.modes.mouseTrackingMode === "none";
+
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
+    if (pastesOnClick("right", event)) return pasteClipboard(paneId);
     // Which terminal the press landed in, before anything is read. On form B this surface
     // contains the column as well as the live shell, and answering for the live terminal
     // about a press inside a card would report the wrong selection and expand the wrong
     // row. A card with nothing drawn under its header resolves to no terminal at all, and
     // the menu says which of the two reasons it is rather than acting on the live one.
     const under = terminalUnder(paneId, event.target);
-    const selection = under?.term?.getSelection() ?? "";
+    const selection = (under?.term?.getSelection() || selectedInCards(paneId)) ?? "";
     // Offer to act on whatever is under the pointer, not just the selection.
     const link = selection ? (findLinks(selection)[0] ?? null) : null;
     setMenu({
       x: event.clientX,
       y: event.clientY,
       selection,
+      joinable: (joinedSelection(paneId)?.joined ?? 0) > 0,
       link,
       blockId: under?.blockId ?? null,
       absent: under?.absent ?? null,
@@ -6743,7 +6824,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // one. The cast is what every inline custom property costs; it is on the whole
         // object because a per-key one is not expressible.
       } as React.CSSProperties}
-      onMouseDown={onFocus}
+      onMouseDown={(event) => {
+        onFocus();
+        // On the press, where X11 terminals paste too.
+        if (!pastesOnClick("middle", event)) return;
+        event.preventDefault();
+        pasteClipboard(paneId);
+      }}
       onContextMenu={onContextMenu}
     >
       {/*
@@ -8147,16 +8234,7 @@ function ContextMenu({
       label: "Paste",
       chord: formatChord("mod+v"),
       run: () => {
-        // The one route that does not raise a `paste` event — it reads the clipboard and
-        // hands the text over itself — so it records here or the list quietly misses
-        // whatever was pasted through this menu. Through `pasteIntoPane`, because a paste
-        // is a paste however it was asked for: the same framing and the same gate as one
-        // made with ⌘V, rather than raw bytes down the PTY with neither.
-        void navigator.clipboard.readText().then((text) => {
-          if (!text) return;
-          noteClipboardText(text);
-          pasteIntoPane(paneId, text);
-        });
+        pasteClipboard(paneId);
       },
     },
     {
@@ -8170,6 +8248,8 @@ function ContextMenu({
       run: () => selectAllUnder(paneId, state.blockId),
     },
   ];
+
+  if (state.joinable) items.splice(1, 0, { label: t("pane.copy.joined"), run: () => copyJoined(paneId) });
 
   // Only when the pointer landed on a recognised kind. A "Select word" here would name
   // what a double-click already does, and a "Select line" what a triple-click does; the
@@ -8225,6 +8305,10 @@ function ContextMenu({
     // `pane 1` for as long as it existed; the header names it, this names the header.
     { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
     { label: "Clear terminal", run: () => clearPane(paneId) },
+    {
+      label: t(paneMouseKept(paneId) ? "pane.mouse.give" : "pane.mouse.keep"),
+      run: () => togglePaneMouse(paneId),
+    },
   );
 
   if (chrome) {

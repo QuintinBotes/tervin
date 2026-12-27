@@ -388,6 +388,8 @@ function Divider({
           : "h-[5px] cursor-row-resize after:absolute after:inset-x-0 after:-inset-y-[5px] after:cursor-row-resize after:content-['']",
       )}
       onPointerDown={onPointerDown}
+      // The tab's every split, as ⌃⌘= does: one gesture and its chord, one result.
+      onDoubleClick={() => useWorkspace.getState().equalizeTab()}
       role="separator"
       aria-orientation={direction === "row" ? "vertical" : "horizontal"}
       aria-label="Resize panes"

@@ -87,6 +87,7 @@ import {
   backendPaneId,
   checkpointSerialiser,
   clearPane,
+  copyJoined,
   currentLine,
   goToBlock,
   paneIdForBackendPane,
@@ -94,6 +95,7 @@ import {
   scrollbackKey,
   hintKey,
   toggleHints,
+  togglePaneMouse,
   selectAllInPane,
   serialisePane,
   stepPaneAccess,
@@ -4362,6 +4364,12 @@ export function dispatchAction(
     case "terminal.clear":
       if (pane) clearPane(pane);
       else s.pushNotice(t("app.notice.noPaneToClear"));
+      return "done";
+    case "terminal.copyJoined":
+      copyJoined(pane);
+      return "done";
+    case "terminal.mouse":
+      togglePaneMouse(pane);
       return "done";
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);

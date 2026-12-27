@@ -1997,6 +1997,16 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.paste.refused": "The clipboard could not be read, so nothing was pasted. Command-V pastes it.",
+  "pane.copy.joined": "Copy with lines joined",
+  "pane.copy.joined.done": "{n, plural, one {Copied, with # line break taken out.} other {Copied, with # line breaks taken out.}}",
+  "pane.copy.joined.none":
+    "Nothing was copied: no selected line was broken at the edge of the pane. Command-C copies the selection as it is.",
+  "pane.mouse.keep": "Keep the mouse from programs here",
+  "pane.mouse.give": "Let programs here use the mouse",
+  "pane.mouse.kept": "Programs in this pane no longer get the mouse: a drag selects text.",
+  "pane.mouse.given": "Programs in this pane get the mouse again when they ask for it.",
+  "pane.mouse.none": "There is no terminal here whose mouse could be changed.",
   "pane.duplicate.noCommand":
     "Nothing was duplicated. Tervin no longer has a command that reaches this pane's host, and a shell here would be on this machine.",
   "pane.link.remoteFile":
@@ -2372,6 +2382,14 @@ export const STRINGS = {
   "settings.field.letterSpacing": "Terminal letter spacing",
   "settings.field.minimumContrast": "Smallest contrast",
   "settings.field.interfaceZoom": "Interface size",
+  "settings.label.focusFollowsMouse": "The pane under the pointer takes the keyboard",
+  "settings.focusFollowsMouse.hint":
+    "When the pointer moves into it, and not while anything is open over the panes, a button is held or you are typing in a text box.",
+  "settings.label.pasteOnClick": "Paste with a click",
+  "settings.pasteOnClick.off": "Right-click opens the pane's menu.",
+  "settings.pasteOnClick.middle": "Middle-click pastes as Command-V does, unless the program in the pane uses the mouse.",
+  "settings.pasteOnClick.right":
+    "Right-click pastes as Command-V does, unless the program in the pane uses the mouse. Control-click opens the pane's menu.",
   "settings.label.fullScreenPadding": "Margin around full-screen programs",
   "settings.label.compactCommands": "Compact finished commands",
   "settings.fontWeight.hint":

@@ -39,9 +39,10 @@
  * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
 
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
 import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
+import { followPointer } from "../../lib/focusfollows";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
@@ -88,6 +89,8 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   const setActivePane = useWorkspace((s) => s.setActivePane);
   const resizeFocusedSplit = useWorkspace((s) => s.resizeFocusedSplit);
   const moveFocusedDivider = useWorkspace((s) => s.moveFocusedDivider);
+  const followsMouse = useWorkspace((s) => s.appearance.focusFollowsMouse);
+  useEffect(() => (followsMouse ? followPointer() : undefined), [followsMouse]);
   const layout = useTerminalSurface();
   const keymap = useKeymap();
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";

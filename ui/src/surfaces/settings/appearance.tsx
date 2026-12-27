@@ -45,7 +45,7 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
-import { TerminalLook } from "./terminallook";
+import { TerminalLook, TerminalMouse } from "./terminallook";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -436,6 +436,7 @@ export function AppearanceSection() {
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
           label={t("settings.label.copyOnSelect")}
         />
+        <TerminalMouse />
         <SwitchRow
           on={a.scrollOnInput}
           onChange={(scrollOnInput) => s.setAppearance({ scrollOnInput })}

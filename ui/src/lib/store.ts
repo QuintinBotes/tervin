@@ -1214,6 +1214,13 @@ export interface Appearance {
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
+  /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
+  focusFollowsMouse: boolean;
+  /**
+   * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
+   * and never while the program in the pane has the mouse.
+   */
+  pasteOnClick: "off" | "middle" | "right";
   /**
    * Show a program's bell: a pulse on the pane border, and a marker on the tab when
    * the pane that rang was not the focused one.
@@ -1594,6 +1601,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
+  focusFollowsMouse: false,
+  pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
   clipboardWrites: "ask",
