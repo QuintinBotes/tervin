@@ -58,10 +58,11 @@ sh scripts/libghostty-vt.sh   # once, and after `cargo clean`: the library the p
 pnpm app                 # dev app, hot reload (tauri dev)
 pnpm app:build           # .app and .dmg
 
-# The process that holds the pseudo-terminals, which the app starts itself (#992), so the
-# shells in its panes outlive a restart on a Rust edit. An edit that moves the protocol
-# version makes the next start ask before it closes what the old one holds.
-tervin daemon status     # also: start, stop
+# Optional, and worth doing before a session of Rust edits: the pseudo-terminals move
+# into a process the watcher's restart cannot take with it. The window still restarts
+# on every Rust edit; the shells in its panes no longer die with it. Needs a `tervin`
+# on your PATH, and it is that binary's protocol version the app then has to match.
+tervin daemon start      # also: status, stop
 
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
