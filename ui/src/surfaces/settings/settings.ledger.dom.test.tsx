@@ -182,14 +182,14 @@ describe("the whole-ledger export that does not exist", () => {
     expect(control.getAttribute("title")).toBeNull();
     const reason = view.getByTestId("ledger-export").querySelector('[data-slot="disabled-reason"]')!;
     expect(reason.textContent).toBe(
-      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
+      "No route exports the ledger as a whole; one trace can be copied in Runs, as Markdown or an unsigned in-toto statement.",
     );
     expect(control.getAttribute("aria-describedby")).toBe(reason.id);
 
     // And the row says the same fact in its own clause, which is what a reader who never
     // reaches the control still gets.
     expect(view.getByTestId("ledger-export").textContent).toContain(
-      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
+      "No route exports the ledger as a whole; one trace can be copied in Runs, as Markdown or an unsigned in-toto statement.",
     );
   });
 

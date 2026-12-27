@@ -19,6 +19,15 @@ marked superseded. Each entry below says what a person who used one of them does
   verdict and you had chosen it there.
 - Opening the change of the Task you have chosen no longer lets go of that Task or of the note you had begun.
 
+### Small faults in the window
+
+- The approval sheet shows all of a long command, and says what a yes covers. History's Decisions shows whole
+  commands too, and Command history draws each line of a command that has several.
+- A row with no exit status reads "Ended, no exit status" in Runs as well, and is no longer called a success.
+- An agent whose request Tervin holds is under Waiting on you only, and not under Running as well.
+- The sidebar marks More while you are in one of its places. An open trace in Runs no longer cuts off the Gate,
+  and Review's Circuit breaker section is tall enough to read.
+
 ### A pane you cannot see gives memory back
 
 - A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to

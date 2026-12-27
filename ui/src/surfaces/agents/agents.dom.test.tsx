@@ -742,6 +742,27 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(view.querySelectorAll('[data-testid="agents-row"]')).toHaveLength(3);
   });
 
+  it("an_agent_whose_request_is_held_is_not_running_as_well", () => {
+    // Claude Code's hook asks while the Thread's own state still says it is executing.
+    const running = (over: Partial<api.ApprovalRequest>) => {
+      const view = show([agent("ask", { state: "executing" })], [request(over)]);
+      const drawn = groupOf(view, "Running") !== null;
+      cleanup();
+      return drawn;
+    };
+    expect(running({})).toBe(false);
+    // Tervin only watched this one, or its clock has run out: the agent did go on.
+    expect(running({ interceptable: false })).toBe(true);
+    expect(running({ holds_until: new Date(Date.now() - 1000).toISOString() })).toBe(true);
+  });
+
+  it("the_waiting_glyph_stands_only_beside_a_count_above_zero", () => {
+    const glyph = (view: HTMLElement) => view.querySelector('[data-testid="approval-inbox"] h2 svg');
+    expect(glyph(show([agent("run")]))).toBeNull();
+    cleanup();
+    expect(glyph(show([agent("ask")], [request()]))).not.toBeNull();
+  });
+
   it("an_open_orbit_question_is_a_waiting_row_that_says_parked_and_nothing_is_running", async () => {
     vi.spyOn(api, "orbitRuns").mockResolvedValue([{
       task_id: "task_a", run_id: "orb-20261217-044000-a1b2c3", mode: "supervised", state: "BLOCKED",

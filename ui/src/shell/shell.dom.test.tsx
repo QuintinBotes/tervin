@@ -160,6 +160,9 @@ describe("one sidebar, and nothing else", () => {
       expect(closed[0]!.getAttribute("aria-label") ?? closed[0]!.textContent).toContain(
         surface.primary ? surface.label : `More, on ${surface.label}`,
       );
+      // The attribute the row's colours are keyed on: `aria-current` draws nothing, and this
+      // test passed for as long as More carried that alone.
+      expect([...nav().querySelectorAll("[data-active]")], `${surface.id} is drawn as marked`).toEqual([closed[0]]);
 
       const menu = openMore();
       const open = [...nav().querySelectorAll("[aria-current]"), ...menu.querySelectorAll("[aria-current]")];

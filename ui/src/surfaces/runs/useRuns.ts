@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, ledgerVerify, runList, runTrace, runTraceMarkdown,
+import { GATE_LABEL, gateWasEnforceable, ledgerVerify, outcomeLabel, runList, runTrace, runTraceMarkdown,
   runTraceStatement,
   type LedgerVerification, type RunFilter, type SealedRun, type Trace } from "../../lib/api";
 import { writeClipboard } from "../../lib/clipboard";
@@ -182,7 +182,7 @@ export function useRuns() {
     taskId, specHash, setTaskId, setSpecHash, reading, problem, selectedId,
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,
     rows: runs.map((run) => ({
-      id: run.id, intent: run.intent, actor: actor(run), outcome: OUTCOME_LABEL[run.outcome],
+      id: run.id, intent: run.intent, actor: actor(run), outcome: outcomeLabel(run),
       gate: GATE_LABEL[run.gate],
       // Unknown, not "no", for a gate this build cannot read.
       enforceable: run.gate === "unreadable" ? null : gateWasEnforceable(run.gate),

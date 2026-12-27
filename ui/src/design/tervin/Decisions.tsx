@@ -187,7 +187,7 @@ function DecisionRow({ row, stop }: { row: Row; stop: Ledger["stopRowAction"] })
       </td>
       <td className={cell}>
         <span title={row.does}>
-          <span className="block max-w-[48ch] overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={row.intentWhy}>
+          <span className="block max-w-[64ch] font-mono [overflow-wrap:anywhere] whitespace-pre-wrap" title={row.intentWhy}>
             {row.intent}
           </span>
           {row.refusal && (

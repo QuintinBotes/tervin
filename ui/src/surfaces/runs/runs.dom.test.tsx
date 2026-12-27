@@ -375,7 +375,7 @@ describe("Runs and the observed trace", () => {
     expect(view.queryByText("intent page-0")).toBeNull();
   });
 
-  it("states_the_event_bound_unreadable_rows_and_every_missing_phase_without_deriving_a_causal_chain", async () => {
+  it("states_the_event_bound_unreadable_rows_and_every_missing_record_without_deriving_a_causal_chain", async () => {
     const selected = traces.alpha as Trace;
     selected.event_rows_read = 1000;
     selected.event_limit_reached = true;
@@ -386,11 +386,37 @@ describe("Runs and the observed trace", () => {
     expect(content).toContain("999 could not be decoded");
     expect(content).toContain("The read reached its limit; more Thread events may remain.");
     expect(content).toContain("No Role was recorded on this Run.");
-    expect(content).toContain("Task linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
-    expect(content).toContain("Spec linkage was not recorded on this Run; phase 3's Board launch records it for new attempts.");
-    expect(content).toContain("Cost was not recorded; phase 4 adds the cost basis.");
-    expect(content).toContain("Nested timelines belong to phase 5; this build records no parent Run links.");
+    expect(content).toContain("No Task was recorded on this Run. A launch from the Board records one.");
+    expect(content).toContain("No Spec was recorded on this Run.");
+    expect(content).toContain("No cost was recorded on this Run.");
+    expect(content).toContain("Tervin records no link from one Run to another, so none is drawn here.");
+    // A build plan's words are not the reader's.
+    expect(content).not.toMatch(/phase \d/i);
     expect(content).toContain("2026-09-18T08:00:00Z");
+  });
+
+  it("a_run_with_no_exit_status_is_never_called_a_success_in_the_list_or_the_trace", async () => {
+    const view = await show();
+    // `alpha` recorded an exit status of 0; the same row without one says only that it ended.
+    expect(view.getByLabelText("Recorded runs").textContent).toContain("Succeeded");
+    view.unmount();
+    listing = () => [{ ...run("alpha", 2), outcome: "ok", exit_code: null }];
+    traces.alpha = { ...(traces.alpha as Trace), run: { ...(traces.alpha as Trace).run, outcome: "ok", exit_code: null } };
+    const again = await show();
+    await select(again);
+    for (const place of [again.getByLabelText("Recorded runs"), again.getByTestId("run-trace")]) {
+      expect(place.textContent).toContain("Ended, no exit status");
+      expect(place.textContent).not.toContain("Succeeded");
+    }
+  });
+
+  it("an_open_trace_moves_the_times_under_the_command_so_the_gate_keeps_its_column", async () => {
+    const view = await show();
+    const heads = () => within(view.getByLabelText("Recorded runs")).getAllByRole("columnheader").map((th) => th.textContent);
+    expect(heads()).toEqual(["Run", "Actor", "Outcome", "Gate", "Started", "Duration"]);
+    await select(view);
+    expect(heads()).toEqual(["Run", "Actor", "Outcome", "Gate"]);
+    expect(view.getByRole("button", { name: /intent alpha/ }).textContent).toContain("2026-09-18T09:00:00Z");
   });
 
   it("does_not_call_zero_retained_events_nothing_happened_or_claim_retention_was_observed", async () => {

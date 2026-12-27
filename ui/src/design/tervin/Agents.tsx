@@ -32,7 +32,7 @@ import { AttentionBadge, StateGlyph } from "./StateGlyph";
 export function GroupHeading({ label, count, waiting }: { label: string; count: number; waiting?: boolean }) {
   return (
     <h2 className="m-0 mt-2.5 flex items-center gap-2 text-sm font-semibold first:mt-0">
-      {waiting && <Pause aria-hidden className="size-4 text-attention-text" />}
+      {waiting && count > 0 && <Pause aria-hidden className="size-4 text-attention-text" />}
       {label}
       <span className="text-xs font-normal text-muted-foreground" data-testid="agents-group-count">
         {count}
@@ -373,7 +373,7 @@ export function AgentRowView({ row, run }: { row: AgentRow; run?: ReactNode }) {
 /** The rows of one group, on one card. */
 export function AgentGroup({ rows, label, run }: { rows: AgentRow[]; label: string; run?: ReactNode }) {
   return (
-    <section aria-label={label} className="flex flex-col rounded-xl border bg-card text-card-foreground">
+    <section aria-label={label} className="flex flex-none flex-col overflow-hidden rounded-xl border bg-card text-card-foreground">
       {rows.map((row) => (
         <AgentRowView key={row.id} row={row} run={run} />
       ))}

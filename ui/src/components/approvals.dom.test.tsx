@@ -542,9 +542,20 @@ describe("what the sheet says before a decision is taken", () => {
     expect(container.textContent).toContain(
       "goes to the audit log as your decision, and Settings lists any it could not write",
     );
+    expect(container.textContent).not.toContain("this path");
     // Not a Ledger row: a refusal of a held request writes none (037, review round 3 finding 3).
     expect(container.textContent).not.toContain("Ledger");
-    expect(container.textContent).toContain("the rule matched this path, not the program");
+    expect(container.textContent).toContain("Allowing this allows this exact action and no other");
+  });
+
+  it("gives_the_box_the_height_of_the_whole_command", () => {
+    // jsdom lays nothing out: this holds the copy the height comes from, not the height.
+    const command = `curl ${"https://example.test/a/long/path ".repeat(20)}`.trim();
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), action: command }] });
+    const { getByTestId } = render(<ApprovalSheet />);
+    const box = getByTestId("approval-action") as HTMLTextAreaElement;
+    expect(box.value).toBe(command);
+    expect(box.parentElement!.getAttribute("data-line")).toBe(command);
   });
 
   it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {

@@ -82,7 +82,8 @@ describe("the one line under the Specs title", () => {
     // where the files are and when Tervin writes one.
     const { title, line } = specsHeader(null, "Claude Code");
     expect(title).toBe("Specs");
-    expect(line).toContain(".tervin/specs");
+    // Both folders `spec_list` reads.
+    expect(line).toContain("under .tervin/specs in this project, and spec-kit's under specs");
     expect(line).toContain("writes one only when you press Save");
     expect(line).not.toContain("Claude Code");
   });
