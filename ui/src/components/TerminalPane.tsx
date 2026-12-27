@@ -161,6 +161,7 @@ import {
 import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { rejoin } from "../lib/rejoin";
+import { drawPicture, terminalGround, useTerminalPicture } from "../lib/terminalimage";
 import { cardLook, terminalLook } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
@@ -242,6 +243,8 @@ interface Props {
   /** Whether the pane is on screen, which an unfocused half of a split is. */
   shown?: boolean;
   onFocus: () => void;
+  /** Told whether this pane has a question on screen, for the quick terminal's window (#990). */
+  onAsking?: (asking: boolean) => void;
 }
 
 /**
@@ -3932,12 +3935,14 @@ interface LinkActions {
   notice: (message: string) => void;
 }
 
-export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
+export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
   // host: marking the host would put the line inside the padding, across the output.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const appearance = useWorkspace((s) => s.appearance);
+  const picture = useTerminalPicture(appearance.terminalImage);
+  const pictureRef = useRef<HTMLDivElement | null>(null);
   // What this pane is drawn with, which is not always what the picker says twice over:
   // with "follow the system" on, the theme is whichever half the system is on, and a
   // pane opened from a terminal profile can override the theme and the font on top of
@@ -4102,6 +4107,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
+  const approving = useWorkspace((s) => paneHoldsApproval(s, paneId));
+  const asking = pasteConfirm !== null || openConfirm !== null || approving;
+  useEffect(() => onAsking?.(asking), [asking, onAsking]);
 
   // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop
@@ -4293,7 +4301,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // restored pane arrives before the appearance effect below has run, and that
         // pane is the one most likely to be opened already scrolled up.
         scrollOnUserInput: a.scrollOnInput,
-        theme: toXtermTheme(findPalette(paneColoursRef.current.paletteId)),
+        ...terminalGround(toXtermTheme(findPalette(paneColoursRef.current.paletteId)), a),
         convertEol: false,
         // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
         macOptionIsMeta: a.optionAsMeta === "both",
@@ -6761,6 +6769,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   // Apply appearance in place, so a theme or font change is instant and does not
   // disturb the running session.
   useEffect(() => {
+    if (pictureRef.current) drawPicture(pictureRef.current, toXtermTheme(findPalette(paletteId)), appearance);
     const handles = handlesByPane.get(paneId);
     const host = hostRef.current;
     if (!handles || !host) return;
@@ -6777,7 +6786,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // `paletteId` through, so an edit to a custom palette has to re-run this even though
     // every other value is unchanged. Nor is `dark`, which re-runs this because switching
     // it moves the `dark` class, and `toXtermTheme` reads the terminal tokens that selects.
-  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
+    // `picture` is read where it is drawn, and re-runs this when it is loaded or goes.
+  }, [paneId, appearance, picture, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
@@ -7034,6 +7044,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             altScreen && !appearance.fullScreenPadding ? 0 : "14px 16px 16px calc(16px + 3px)",
         }}
       >
+        {/* The picture a person chose (#995), first so everything else is drawn over it. */}
+        <div
+          ref={pictureRef}
+          hidden
+          aria-hidden="true"
+          data-testid="terminal-picture"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            pointerEvents: "none",
+          }}
+        />
+
         {/*
           What this pane is doing to your keystrokes, top edge first and in that order of
           consequence: a password prompt outranks a broadcast, which outranks a reminder of
@@ -8869,7 +8894,7 @@ function applyAppearance(
   // React can see that, so it resolves and this applies. The background is the theme's
   // `--terminal`, which `toXtermTheme` reads off the root when it is called.
   const ground = term.options.theme?.background;
-  term.options.theme = toXtermTheme(findPalette(pane.paletteId));
+  Object.assign(term.options, terminalGround(toXtermTheme(findPalette(pane.paletteId)), a));
   if (term.options.theme?.background !== ground) retintCards(term);
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;

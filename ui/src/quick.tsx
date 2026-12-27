@@ -25,6 +25,9 @@ import { CopyCovered } from "./design/tervin/CopyCovered";
 import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
+/** Best-effort: without the host's answer the window hides, and the question is there on its return. */
+const keepWhileAsking = (asking: boolean) => void api.quickTerminalHold(asking).catch(() => {});
+
 /**
  * The quick terminal's one pane.
  *
@@ -36,6 +39,9 @@ export function QuickTerminal() {
   const appearance = useWorkspace((s) => s.appearance);
   const systemAppearance = useWorkspace((s) => s.systemAppearance);
   const [paneId, setPaneId] = useState<string | null>(null);
+  const [paneAsks, setPaneAsks] = useState(false);
+  const copyAsks = useWorkspace((s) => s.pendingCopy != null);
+  useEffect(() => keepWhileAsking(paneAsks || copyAsks), [paneAsks, copyAsks]);
 
   // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
   // A layout effect for `App`'s reason: the pane reads the `dark` class in its own effects.
@@ -86,7 +92,7 @@ export function QuickTerminal() {
       className="bg-terminal text-terminal-foreground"
       style={{ position: "fixed", inset: 0, display: "flex" }}
     >
-      <TerminalPane paneId={paneId} active onFocus={() => {}} />
+      <TerminalPane paneId={paneId} active onFocus={() => {}} onAsking={setPaneAsks} />
       <CopyCovered />
     </div>
   );

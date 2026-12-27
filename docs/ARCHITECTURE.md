@@ -2652,8 +2652,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides, the disclosure level, and three things about notices: the length worth one, the sounds and
-the Dock bounce) into the `kv` rows the
+keybinding overrides, the disclosure level, where the quick terminal opens, and three things about notices: the
+length worth one, the sounds and the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2666,7 +2666,8 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
-**The settings history covers the same three rows and nothing else** (#926). `ui/src/lib/settingshistory.ts`
+**The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
+the quick terminal** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -4619,15 +4620,35 @@ again from settings before a write.
 webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
 changed in one window reaches another at its next launch.
 
+### The picture behind the terminal is a copy
+
+`tervin-app/src/terminal_image.rs` (#995). `terminal_image_choose` opens the dialog in the host, so no path crosses
+from the page, and answers the picked file's bytes if they are a PNG or a JPEG of at most 20 MB and 50
+megapixels. The page draws them, and only then does `terminal_image_keep` copy them to
+`data_dir()/terminal-image`, so a damaged file does not take the place of a sound one. `terminal_image_read`
+answers that file, checked again, as raw bytes; a change to it is told to the other windows. **It is a copy because a
+stored path would be one that `settings.toml`, or anything else that writes a setting, could point at another
+file, read at each launch.** The asset protocol stays off, so the web view still reads no local file by itself.
+`ui/src/lib/terminalimage.ts` draws the bytes once on a canvas, measures that canvas and shows it, so what was
+measured is what is behind the text. xterm's ground is clear only while a picture is drawn.
+
 ### The quick terminal is a second window with a page of its own
 
-Spec 035. `tervin-app/src/quick.rs` builds a borderless, always-on-top window labelled `quick` on
+Spec 035. `tervin-app/src/quick.rs` builds a borderless window labelled `quick` on
 the first press of its chord, never before and never from a webview: no capability grants
-`core:window:allow-create`. It spans the work area of the screen the pointer is on, at 40% of its
-height with a floor of ten rows (`quick::HEIGHT_FRACTION`, `quick::MIN_ROWS`), hides on the same
-chord or when it loses focus, and is never closed while the app runs, so its shell keeps running.
-Where the window server actually puts it, over a full-screen application or on which space, is
-unobserved; `frame_for` is the tested half.
+`core:window:allow-create`. It goes away on the same chord and, unless the person says otherwise, when it loses focus, and is never closed
+while the app runs, so its shell keeps running.
+
+**Where it opens is the person's** (#990): the edge, the share of the screen, the pointer's screen or
+the main one, whether losing focus hides it and whether it stays on top. They are one `kv` row,
+`quickTerminal`, and the `[quick_terminal]` table of `settings.toml`, read at each press, so a change needs
+nothing told to the host. With none stored it is the top 40% of the pointer's screen, hiding and on top.
+`screen_for` and `frame_for` are pure and in points: the screens share one space in points, while each
+one's pixels are multiplied by its own factor, so positions in pixels cannot be compared between a 2x
+laptop and a 1x display. The window keeps to the part the menu bar and the Dock leave free, with a floor
+of ten rows or forty columns. Losing focus does not hide it while its pane has a question on screen,
+which the page tells the host with `quick_terminal_hold`. Where the window server actually puts it, over
+a full-screen application or on which space, is unobserved; those two functions are the tested half.
 
 **The window model has two windows, and every decision that names one says which.** The close
 handler decides on the label and never on a count of windows: it used to let `main` close

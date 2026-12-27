@@ -1387,7 +1387,7 @@ observed.
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any
 program running as you, or a dotfiles repository you clone and link, can write it. So it reaches the
 store only through two lists in `crates/tervin-app/src/settings_file.rs`: the appearance record's
-fields, keybinding overrides, the disclosure level, and from the notices only how long a command runs
+fields, keybinding overrides, the disclosure level, where the quick terminal opens, and from the notices only how long a command runs
 before it is worth one, the sounds and the Dock bounce. Nothing that
 loosens a guard is on them: the rules and their switches, Touch ID, the Bridge, consent to a project,
 what may leave the machine, agents' permissions, the clipboard grants and whether a program may ask
@@ -1398,6 +1398,13 @@ file is applied (`a_consent_or_grant_key_in_the_file_is_ignored_and_said_to_be`)
 the file can move a built-in action to another chord, except the two that answer or change what an
 agent may do; it cannot add a custom binding that types text.
 The file is written owner-only, and a link at its name is followed and stays a link.
+
+### The picture behind the terminal
+
+The picture behind the terminal (#995) is read from the file you pick, once, and only if its bytes are a PNG or a
+JPEG within 20 MB and 50 megapixels. The host opens that dialog, so the web view cannot name a file. Tervin
+keeps an owner-only copy in its own folder, and that copy is all the web view can ask for again. `settings.toml` can
+switch the copy on and off and cannot name a file. No address is ever loaded, and the picture is sent nowhere.
 
 ### The Ghostty config, which can name any file
 

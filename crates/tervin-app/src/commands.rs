@@ -14444,6 +14444,15 @@ pub async fn quick_terminal_set_chord(
     set_chord(app, &state, crate::hotkey::Slot::Quick, accelerator).await
 }
 
+/// The quick page has a question of its own on screen, or no longer has one (#990), so losing
+/// focus does not put it away. Only that page: another window has nothing to say about it.
+#[tauri::command]
+pub fn quick_terminal_hold(app: AppHandle, window: tauri::Window, open: bool) {
+    if window.label() == crate::window::QUICK_WINDOW {
+        crate::quick::hold(&app, open);
+    }
+}
+
 async fn set_chord(
     app: AppHandle,
     state: &Arc<AppState>,
@@ -19051,6 +19060,76 @@ pub async fn theme_export(theme: String) -> Result<String> {
 #[tauri::command]
 pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
+}
+
+/// Ask the person for the picture to go behind the terminal, and answer its bytes, or none if
+/// they chose nothing. The host opens the dialog, so the page names no path and can be given
+/// only what a person picked. Nothing is stored until [`terminal_image_keep`].
+#[tauri::command]
+pub async fn terminal_image_choose(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose a PNG or JPEG picture")
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(tauri::ipc::Response::new(Vec::new()));
+        };
+        let path = picked.into_path()?;
+        crate::terminal_image::offer(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
+}
+
+/// Store the picture last chosen, once the page has drawn it, or with `false` let it go.
+#[tauri::command]
+pub async fn terminal_image_keep(window: tauri::WebviewWindow, keep: bool) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::settle(keep, &crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        if keep {
+            terminal_image_changed(&window);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Delete the copy.
+#[tauri::command]
+pub async fn terminal_image_remove(window: tauri::WebviewWindow) -> Result<()> {
+    blocking(move || {
+        crate::terminal_image::clear(&crate::terminal_image::stored())
+            .map_err(|why| CommandError::new("terminal_image", why))?;
+        terminal_image_changed(&window);
+        Ok(())
+    })
+    .await
+}
+
+/// Every window but the one that did it, which knows, reads the copy again.
+fn terminal_image_changed(window: &tauri::WebviewWindow) {
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, "terminal-image://changed", ());
+        }
+    }
+}
+
+/// The copy's own bytes, never JSON.
+#[tauri::command]
+pub async fn terminal_image_read() -> Result<tauri::ipc::Response> {
+    blocking(|| {
+        crate::terminal_image::read(&crate::terminal_image::stored())
+            .map(tauri::ipc::Response::new)
+            .map_err(|why| CommandError::new("terminal_image", why))
+    })
+    .await
 }
 
 // ======================================================== universal search

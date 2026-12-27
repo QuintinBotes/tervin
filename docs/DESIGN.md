@@ -151,6 +151,36 @@ There is one terminal surface, and the alternate screen does not change it. The 
 second, darker ground for a program that took the alternate screen. Spec 048 has one `--terminal`
 per theme.
 
+### The one picture
+
+**A person may put one picture behind the terminal, and it is the only one in the interface** (#995, the
+owner's exception of 2026-12-27). It is off until somebody chooses a PNG or a JPEG from their Mac in
+Settings, Appearance. Its limits are the exception:
+
+- **Behind the terminal's grid only.** The pane's header, the command cards, the strips over the grid and every
+  other surface keep their own opaque ground.
+  `a_picture_is_drawn_behind_the_terminal_and_on_no_other_surface` in `design/tailwind-usage.test.ts` fails on
+  any file but `lib/terminalimage.ts` that writes a background picture, and on any but the terminal's pane that
+  asks for it.
+- **No blur**, of the picture or of anything else: `nothing_is_blurred`, in the same file.
+- **Dimmed, with a limit that is computed.** The picture is drawn over `--terminal` at a strength in percent. Of
+  the pixels drawn, the least and the most of red, green and blue are measured, and the slider stops at the last
+  percent where, over both ends, the terminal's two inks keep 4.5:1 and each palette colour that clears 3:1 on
+  the plain ground still clears it. The brightest part decides under the dark theme and the darkest under the
+  light one. A picture holding both black and white stops at 14% on the dark terminal and at 11% on the light
+  one, with the default palette; no picture goes past 35%. What is drawn is held to the limit again in each
+  pane, so a number in `settings.toml` cannot pass it.
+  `text_keeps_its_contrast_over_every_part_of_the_picture_at_the_limit` walks every shipped palette.
+- **A palette may leave no room.** Tervin Light on the light terminal has a colour at the edge already, so a
+  picture with black in it is not drawn there, and Settings says so.
+- **What the limit does not hold**: a palette colour under 3:1 on the plain ground, which loses a little more;
+  `--path`; dim text; and the 256 and 24-bit colours a program picks itself.
+- **WebGL draws the plain ground behind italic and faint text**, a few cells of it, because its addon fills every
+  cell that has such an attribute. The text there has its full contrast.
+- **A picture that is gone or cannot be read is no picture.** The terminal has its plain colour and Settings says
+  why. The copy is read when a window opens, when the switch goes on and when another window changes it, so one
+  deleted behind Tervin's back is seen at the next of those.
+
 ## The attention colour means "waiting on you"
 
 **`--attention` is a neon magenta, `#ff5fc4` in both themes, and it marks one thing: an agent that
@@ -489,6 +519,7 @@ Emoji first, and the rest of the brief's list, in its words:
 
 - No emoji, no chat bubbles, no icons in coloured circles.
 - No glass and no decorative gradients. Glow is only for something running.
+- No picture behind anything but the terminal, and none there until a person chooses it.
 - Never show state by colour alone; pair it with a glyph, shape, or word.
 - No looping animation unless something is running. Respect prefers-reduced-motion.
 - No progress bars with a made-up end point. Show a count instead.

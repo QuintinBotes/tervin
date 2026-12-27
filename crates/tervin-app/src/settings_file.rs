@@ -74,6 +74,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("fontWeightBold", Kind::Int(100, 900)),
     ("letterSpacing", Kind::Int(-2, 8)),
     ("minimumContrast", Kind::Num(1.0, 21.0)),
+    ("terminalImage", Kind::Bool),
+    ("terminalImageStrength", Kind::Int(1, 35)),
     ("fullScreenPadding", Kind::Bool),
     ("compactCommands", Kind::Bool),
     // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.
@@ -189,6 +191,21 @@ const SECTIONS: &[Section] = &[
             ("program", "it decides whether a program may post a macOS notice"),
             ("slack", "it decides what is sent off this machine"),
         ],
+    },
+    Section {
+        table: "quick_terminal",
+        key: crate::quick::SETTING,
+        fields: &[
+            ("edge", Kind::OneOf(&["top", "bottom", "left", "right"])),
+            (
+                "size",
+                Kind::Num(crate::quick::SIZE_BOUNDS.0, crate::quick::SIZE_BOUNDS.1),
+            ),
+            ("screen", Kind::OneOf(&["mouse", "main"])),
+            ("hideOnBlur", Kind::Bool),
+            ("keepOnTop", Kind::Bool),
+        ],
+        kept_out: &[],
     },
 ];
 
@@ -839,6 +856,19 @@ mod tests {
             serde_json::from_str::<Json>(&store.kv_get("appearance").unwrap().unwrap()).unwrap(),
             next
         );
+    }
+
+    #[test]
+    fn the_quick_terminals_place_is_read_and_a_wrong_one_is_named() {
+        let store = store();
+        let text = "[quick_terminal]\nedge = \"left\"\nsize = 0.5\nhideOnBlur = false\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        assert_eq!(
+            store.kv_get(crate::quick::SETTING).unwrap().unwrap(),
+            r#"{"edge":"left","hideOnBlur":false,"size":0.5}"#
+        );
+        assert!(read("[quick_terminal]\nsize = 1.5\n").is_err());
+        assert!(read("[quick_terminal]\nscreen = \"left\"\n").is_err());
     }
 
     #[test]

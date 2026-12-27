@@ -2732,6 +2732,15 @@ export const STRINGS = {
     "The font draws the nearest weight it has. The bundled JetBrains Mono has 400 and 500, and its bold is made from them.",
   "settings.minimumContrast.hint":
     "Terminal text closer to its background than this is drawn lighter or darker. 1 leaves every colour as the program set it; 4.5 is the usual figure for body text.",
+  "settings.label.terminalImage": "Picture behind the terminal",
+  "settings.terminalImage.hint":
+    "A PNG or JPEG from this Mac, up to 20 MB. Tervin keeps a copy in its own folder and draws it dimmed, behind the terminal and nowhere else.",
+  "settings.field.terminalImageStrength": "Picture strength",
+  "settings.terminalImage.limit":
+    "{limit}% is the most this picture allows with {palette} before text in the terminal's own colours is hard to read. A pane whose profile has another palette is held to a limit of its own.",
+  "settings.terminalImage.noRoom":
+    "Not drawn with {palette}: at any strength this picture makes one of its colours hard to read. Another palette or picture may have room.",
+  "settings.terminalImage.failed": "Not drawn, so the terminal has its plain colour. {why}",
   "settings.fullScreenPadding.hint":
     "Off gives a program such as vim or htop the whole pane. The pane is resized as the program opens and closes.",
   "settings.interfaceZoom.hint": "The whole window, the terminal included. Command-plus and Command-minus change the terminal font alone.",
@@ -3576,7 +3585,7 @@ export const STRINGS = {
   "settings.hotkey.hint":
     "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
   "settings.quickHotkey.hint":
-    "A second chord that drops one shell down from the top of the screen, over any application, and puts it away again. The workspace window is not touched.",
+    "A second chord that opens one shell at an edge of the screen, over any application, and puts it away again. The workspace window is not touched.",
   "settings.renderer.hint":
     "WebGL is what holds a streaming build log at frame rate; the DOM renderer is slower and equally correct.",
   "settings.promptEditing.hint":

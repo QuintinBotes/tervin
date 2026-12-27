@@ -107,6 +107,7 @@ pub mod stack;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
+pub mod terminal_image;
 pub mod terminfo;
 pub mod text_search;
 pub mod thread_watch;
@@ -1806,6 +1807,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::hotkey_set,
             commands::quick_terminal_status,
             commands::quick_terminal_set_chord,
+            commands::quick_terminal_hold,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
@@ -1835,6 +1837,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::reveal_path,
             commands::theme_export,
             commands::theme_import,
+            commands::terminal_image_choose,
+            commands::terminal_image_keep,
+            commands::terminal_image_remove,
+            commands::terminal_image_read,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,

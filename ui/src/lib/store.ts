@@ -1221,6 +1221,10 @@ export interface Appearance {
   letterSpacing: number;
   /** The least contrast terminal text has with what is behind it, 1 to 21. 1 changes nothing. */
   minimumContrast: number;
+  /** Draw the picture in Tervin's folder behind the terminal (#995); see `lib/terminalimage`. */
+  terminalImage: boolean;
+  /** How strongly, in percent. What is drawn is held to the limit computed from the picture. */
+  terminalImageStrength: number;
   /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
   fullScreenPadding: boolean;
   /** Finished commands drawn closer together. */
@@ -1653,6 +1657,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontWeightBold: 700,
   letterSpacing: 0,
   minimumContrast: 1,
+  terminalImage: false,
+  terminalImageStrength: 10,
   fullScreenPadding: true,
   compactCommands: false,
   interfaceZoom: 1,
