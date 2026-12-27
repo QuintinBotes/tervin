@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FOUND_LABEL, FOUND_ROW } from "../../design/tervin/Settings";
 import { ChoiceRow, Group, SwitchRow } from "./controls";
 
 const RANGE = "w-full max-w-xs accent-primary";
@@ -155,8 +156,8 @@ export function TerminalMouse() {
         label={t("settings.label.focusFollowsMouse")}
         hint={t("settings.focusFollowsMouse.hint")}
       />
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <span>{t("settings.label.pasteOnClick")}</span>
+      <div {...FOUND_ROW} className="flex min-w-0 flex-wrap items-start gap-2">
+        <span {...FOUND_LABEL}>{t("settings.label.pasteOnClick")}</span>
         <ChoiceRow
           label={t("settings.label.pasteOnClick")}
           options={[

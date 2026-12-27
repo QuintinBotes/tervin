@@ -14293,6 +14293,9 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
     (crate::newer_version::KEY, "newer_version_switch"),
+    (crate::editor::KEY, "editor_choose"),
+    (crate::editor::COMMAND_KEY, "editor_choose"),
+    (crate::dock_icon::KEY, "dock_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -18470,7 +18473,7 @@ fn reveal_in_file_manager(path: &Path) -> Result<()> {
 }
 
 /// Resolve `requested`, decide whether it may be opened without asking, and open it.
-fn decide_and_open(
+pub(crate) fn decide_and_open(
     requested: &str,
     project_root: &Path,
     home: Option<&Path>,
@@ -18617,7 +18620,7 @@ pub(crate) fn confined_to_project(
     Ok(resolved)
 }
 
-fn shellexpand_tilde(path: &str) -> String {
+pub(crate) fn shellexpand_tilde(path: &str) -> String {
     match path.strip_prefix("~/") {
         Some(rest) => dirs::home_dir()
             .map(|h| h.join(rest).display().to_string())

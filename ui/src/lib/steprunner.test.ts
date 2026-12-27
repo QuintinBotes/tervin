@@ -1200,6 +1200,13 @@ describe("who a sequence asks Tervin Rules as", () => {
         "Install on a host: the Run button under every line of the sequence, which " +
         "`lib/hostinstall.ts` composed from another host's listing (spec 004, US4).",
     },
+    {
+      file: "components/CommandFileSheet.tsx",
+      trigger: false,
+      consent:
+        "Run on a `.command` file opened from Finder, under the whole of its text and the " +
+        "one line submitted (#985). The host reads the file again before the write.",
+    },
     // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
     // same Run button under the same lines. The surface is retired and the caller left
     // with it, which is a row leaving this table rather than a rule changing.

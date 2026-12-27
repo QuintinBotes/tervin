@@ -2214,6 +2214,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     // A text box whose Return asks the model; it must not reach the shell under it.
     state.describeCommandOpen ||
+    // A Return meant for Cancel or Run must not reach the shell under it.
+    state.commandFile !== null ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2609,6 +2611,8 @@ interface WorkspaceState {
   commandHistoryOpen: boolean;
   /** The box that asks a model endpoint for one command line from a description (#566). */
   describeCommandOpen: boolean;
+  /** The `.command` file from Finder that is on screen, waiting for Run or Cancel (#985). */
+  commandFile: api.CommandFile | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -5955,6 +5959,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   openFiles: [],
   commandHistoryOpen: false,
   describeCommandOpen: false,
+  commandFile: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,

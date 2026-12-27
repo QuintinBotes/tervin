@@ -180,6 +180,7 @@ import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { CommandFileSheet, dismissCommandFile, showNextCommandFile } from "./components/CommandFileSheet";
 import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
@@ -725,6 +726,8 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      // One that Tervin was opened with has waited for the tabs of the last session.
+      void showNextCommandFile();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -835,6 +838,12 @@ export default function App() {
       }).then((unlisten) => {
         // One held before this window listened, or before it was reloaded, sends nothing more.
         void store().refreshApprovals();
+        return unlisten;
+      }),
+      // A `.command` file from Finder (#985). Asked for once listening as well, because the one
+      // Tervin was launched with was queued before this window could hear of it.
+      api.on(api.COMMAND_FILE_EVENT, () => void showNextCommandFile()).then((unlisten) => {
+        void showNextCommandFile();
         return unlisten;
       }),
       // A check may be waiting on a person, whichever surface is open.
@@ -1516,6 +1525,19 @@ export default function App() {
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.describeCommandOpen && <DescribeCommand />}
+      {s.commandFile && (
+        <CommandFileSheet
+          file={s.commandFile}
+          openTab={(cwd) => {
+            const store = useWorkspace.getState();
+            store.setSurface("terminal");
+            store.addTab();
+            const pane = makePane(cwd);
+            store.addPane(pane);
+            return pane.id;
+          }}
+        />
+      )}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -4248,6 +4270,11 @@ export function dispatchAction(
       s.setPalette(true);
       return "done";
     case "search.open":
+      // On Settings the key searches Settings (#985), which has a field of its own.
+      if (s.surface === "settings") {
+        document.querySelector<HTMLElement>('[data-testid="settings-search"]')?.focus();
+        return "done";
+      }
       s.setSurface("terminal");
       s.setSearch(true);
       return "done";
@@ -4313,6 +4340,7 @@ export function dispatchAction(
       // Command history, which is the same shape: a filter box over a list.
       s.setCommandHistory(false);
       s.setDescribeCommand(false);
+      dismissCommandFile();
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);

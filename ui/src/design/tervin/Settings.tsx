@@ -28,16 +28,39 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "./PageHeader";
 import { StateGlyph, type GlyphState } from "./StateGlyph";
 
-export function SettingsPage({ children }: { children: ReactNode }) {
+/**
+ * What makes a piece of the page findable by the search in its header: the row, its label and
+ * its explanation, marked on the elements that draw them. There is no list of rows anywhere, so
+ * a row built from these pieces is found and one that is not built from them fails
+ * `every_control_on_the_page_is_in_a_row_the_search_finds`.
+ */
+export const FOUND_ROW = { "data-settings-row": "" } as const;
+export const FOUND_LABEL = { "data-settings-label": "" } as const;
+export const FOUND_LINE = { "data-settings-line": "" } as const;
+
+export function SettingsPage({
+  search,
+  results,
+  children,
+}: {
+  /** The search field, at the header's right. */
+  search?: ReactNode;
+  /** What the search found. While it is drawn the page stays mounted under it, hidden. */
+  results?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section
       aria-label={t("settings.field.settings")}
       data-testid="settings-surface"
       className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-sm text-foreground"
     >
-      <PageHeader title={t("settings.field.settings")} />
+      <PageHeader title={t("settings.field.settings")}>{search}</PageHeader>
       <div className="min-h-0 flex-1 overflow-auto px-5 pb-10">
-        <div className="mx-auto flex w-full max-w-[720px] flex-col">{children}</div>
+        {results && <div className="mx-auto flex w-full max-w-[720px] flex-col pt-4">{results}</div>}
+        <div data-settings-page hidden={!!results} className="mx-auto w-full max-w-[720px] flex-col [&:not([hidden])]:flex">
+          {children}
+        </div>
       </div>
     </section>
   );
@@ -87,13 +110,14 @@ export function SettingsRow({
 }) {
   return (
     <div
+      {...FOUND_ROW}
       data-testid={testId}
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t py-3"
     >
       <div className="flex min-w-0 flex-[1_1_15rem] flex-col gap-0.5">
-        <span className="font-medium">{label}</span>
+        <span {...FOUND_LABEL} className="font-medium">{label}</span>
         {description && (
-          <span className={cn("text-xs text-muted-foreground", mono && "font-mono break-all")}>
+          <span {...FOUND_LINE} className={cn("text-xs text-muted-foreground", mono && "font-mono break-all")}>
             {description}
           </span>
         )}
@@ -300,8 +324,8 @@ function RuleField({
   placeholder?: string;
 }) {
   return (
-    <label className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1 text-xs text-muted-foreground">
-      {label}
+    <label {...FOUND_ROW} className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1 text-xs text-muted-foreground">
+      <span {...FOUND_LABEL}>{label}</span>
       <Input
         value={value}
         placeholder={placeholder}
@@ -348,13 +372,16 @@ export function RuleForm<K extends string>({
     <div data-testid="settings-rule-form" className="flex flex-col gap-3 border-t py-3">
       <div className="flex flex-wrap items-end gap-3">
         <RuleField label={t("settings.rules.form.name")} value={name} onChange={onName} testId="settings-rule-name" />
-        <Segmented
-          label={t("settings.rules.form.match")}
-          testId="settings-rule-kind"
-          value={kind}
-          options={kinds}
-          onChange={onKind}
-        />
+        <div {...FOUND_ROW} className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <span {...FOUND_LABEL}>{t("settings.rules.form.match")}</span>
+          <Segmented
+            label={t("settings.rules.form.match")}
+            testId="settings-rule-kind"
+            value={kind}
+            options={kinds}
+            onChange={onKind}
+          />
+        </div>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <RuleField label={t("settings.rules.form.pattern")} value={text} onChange={onText} testId="settings-rule-pattern" mono />
@@ -384,12 +411,12 @@ export function RuleForm<K extends string>({
 /** "Agents started outside Tervin", with the eye glyph Observed carries everywhere. */
 export function ObservedNote() {
   return (
-    <div data-testid="settings-observed" className="flex flex-col gap-0.5 border-t py-3">
-      <span className="inline-flex items-center gap-2 font-medium">
+    <div {...FOUND_ROW} data-testid="settings-observed" className="flex flex-col gap-0.5 border-t py-3">
+      <span {...FOUND_LABEL} className="inline-flex items-center gap-2 font-medium">
         <Eye aria-hidden className="size-3.5 text-muted-foreground" />
         {t("settings.observed.title")}
       </span>
-      <span className="text-xs text-muted-foreground">{t("settings.observed.line")}</span>
+      <span {...FOUND_LINE} className="text-xs text-muted-foreground">{t("settings.observed.line")}</span>
     </div>
   );
 }
@@ -462,10 +489,10 @@ export function Fold({
       className="group/fold border-t"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-x-4 gap-y-2 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <summary {...FOUND_ROW} className="flex cursor-pointer list-none items-center justify-between gap-x-4 gap-y-2 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-medium">{name}</span>
-          <span className="text-xs text-muted-foreground">{line}</span>
+          <span {...FOUND_LABEL} className="font-medium">{name}</span>
+          <span {...FOUND_LINE} className="text-xs text-muted-foreground">{line}</span>
         </span>
         <span className="inline-flex h-8 flex-none items-center gap-1.5 px-3 text-[13px] font-medium">
           {open ? t("settings.group.hideLabel") : t("settings.group.showLabel")}
@@ -486,6 +513,7 @@ export function GroupRow({
   name,
   line,
   open,
+  searching = false,
   onToggle,
   children,
 }: {
@@ -493,6 +521,8 @@ export function GroupRow({
   name: string;
   line: string;
   open: boolean;
+  /** Mount the body out of sight, so the search reads its rows as they are drawn. */
+  searching?: boolean;
   onToggle: () => void;
   children?: ReactNode;
 }) {
@@ -516,8 +546,13 @@ export function GroupRow({
           />
         </Button>
       </SettingsRow>
-      {open && (
-        <div id={body} className="flex flex-col gap-5 pt-2 pb-6 pl-4">
+      {(open || searching) && (
+        <div
+          id={body}
+          data-settings-group={id}
+          hidden={!open}
+          className="flex-col gap-5 pt-2 pb-6 pl-4 [&:not([hidden])]:flex"
+        >
           {children}
         </div>
       )}

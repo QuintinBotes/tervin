@@ -6559,6 +6559,70 @@ export type OpenOutcome =
 export const openPath = (path: string, confirmed = false) =>
   invoke<OpenOutcome>("open_path", { path, confirmed });
 
+/** An editor Tervin knows. No `path` and no `unproven` means it was looked for and is not there. */
+export interface EditorRow {
+  id: string;
+  name: string;
+  path: string | null;
+  /** Why it could not be looked for. */
+  unproven: string | null;
+}
+
+/** Mirrors `editor.rs`: `choice` is `tervin`, an editor's id, or `own` for `command`. */
+export interface Editors {
+  choice: string;
+  command: string;
+  editors: EditorRow[];
+}
+
+export const editorsList = () => invoke<Editors>("editors_list");
+export const editorChoose = (choice: string, command: string | null) =>
+  invoke<void>("editor_choose", { choice, command });
+
+/** Open a file in the chosen editor. Refused with `no_editor` while files open in Tervin. */
+export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
+  invoke<OpenOutcome>("open_in_editor", { path, line, column, confirmed });
+
+/** macOS's answer about starting Tervin at login, changed first when `on` is given. */
+export interface LoginItem {
+  on: boolean;
+  said: string | null;
+  available: boolean;
+}
+export const loginItem = (on: boolean | null = null) => invoke<LoginItem>("login_item", { on });
+
+/** Whether the Dock icon is hidden, and why it cannot be. */
+export interface DockIcon {
+  hidden: boolean;
+  /** What is stored, which the next start tries again. */
+  wanted: boolean;
+  refused: string | null;
+}
+export const dockIcon = (hidden: boolean | null = null) => invoke<DockIcon>("dock_icon", { hidden });
+
+/** A `.command` file opened from Finder. Mirrors `command_file::Shown`. */
+export interface CommandFile {
+  id: number;
+  path: string;
+  target: string | null;
+  text: string | null;
+  refused: string | null;
+  /** The program that brought it, or an empty string where macOS's mark names none. */
+  from_internet: string | null;
+  rules: string | null;
+  line: string;
+  cwd: string;
+  seal: string;
+}
+export const COMMAND_FILE_EVENT = "command-file://opened";
+export const commandFileNext = () => invoke<CommandFile | null>("command_file_next");
+/** Raise what Tervin Rules ask about in the file, for the shell in `pane`: the requests to wait for. */
+export const commandFileAsk = (id: number, seal: string, pane: string) =>
+  invoke<string[]>("command_file_ask", { id, seal, pane });
+export const commandFileCheck = (id: number, seal: string, pane: string) =>
+  invoke<void>("command_file_check", { id, seal, pane });
+export const commandFileClose = (id: number) => invoke<void>("command_file_close", { id });
+
 /**
  * Show a path in Finder, with the item selected.
  *

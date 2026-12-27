@@ -2696,8 +2696,33 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
+**The app around the terminal** (#985) is four modules, each holding one decision and its commands.
+
+- `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
+  for with `tervin_core::binaries`, then inside the application, and "not found" is said only of
+  `NotInstalled`. The file goes in as one argument of an argument vector, always as the absolute path
+  `open_path`'s own decision resolved, so its name is never an option or a second word. A person's own
+  command is split once, before a file is put in it; one that names a shell, or puts the file in a
+  word with a space, is refused, because the name would be parsed again. `settings.toml` may choose
+  among the known editors and cannot name a program.
+- `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
+  setting, read again after every change, so a refusal is never drawn as on.
+- `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
+  two together are the window's way back. Opening Tervin again brings the window back as well.
+- `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
+  Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
+  `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
+  `command_file_ask` first raises what the rules ask about in the text, for the directory that tab's
+  shell stands in. The host reads the file again just before
+  that write and holds it to a digest of what was shown. A change between that read and the shell's
+  own is not seen: the shell opens the file by name, and a private copy would change `$0`. The
+  type is declared as an alternate viewer, so Tervin does not become its default application.
+
+The search in Settings has no list of rows. `useSettingsSearch.ts` mounts every group out of sight and
+reads the elements the shared row pieces mark, so a new row is found by being drawn.
+
 **The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
-the quick terminal** (#926). `ui/src/lib/settingshistory.ts`
+the quick terminal, the editor or the Dock icon** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -5569,7 +5594,8 @@ prompt with no newline, because the command was written at one time and read at 
 person at the keyboard gets the last word. The exception is not "some surfaces are trusted": it is
 that a picker's safeguard, reading the line at your prompt before you send it, is unavailable for a
 thing that cannot be read there, and then the consent moves earlier and covers the whole of what
-will be sent. There is one, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
+will be sent. There is one, used by a workflow, a notebook and a `.command` file shown whole on its
+sheet, and a second needs an argument this good. `ui/src/lib/steprunner.ts`
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.

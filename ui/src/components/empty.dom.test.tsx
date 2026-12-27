@@ -685,6 +685,13 @@ const SITES: Site[] = [
 
   {
     file: "components/CommandPalette.tsx",
+    // Limited to one kind (#985); `palette.limit.dom.test.tsx` reads the sentence.
+    says: "palette.limit.empty",
+    kind: "no-match",
+  },
+
+  {
+    file: "components/CommandPalette.tsx",
     says: null,
     kind: "prompt",
     because:
@@ -1277,6 +1284,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "Orbit's consent sheet for one Task: the goal, the file and the command it shows, with a refusal in its own alert; no list that can be empty.",
   },
+  "components/CommandFileSheet.tsx": {
+    sites: false,
+    because: "One file, shown whole or with the reason it is not; its warnings are drawn only where there are any.",
+  },
   "components/LaunchModal.tsx": {
     sites: false,
     because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
@@ -1410,6 +1421,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because:
       "Reviewers are named in the person's `reviewers.toml`, which Tervin only reads, so a file " +
       "that names none reads as one plain line, with no control to offer.",
+  },
+  "surfaces/settings/app.tsx": {
+    sites: false,
+    because: "Three settings. The editors not found are named in a note, and one that could not be looked for in another.",
   },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/integrations.tsx": {
