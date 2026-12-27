@@ -4919,9 +4919,22 @@ export interface ExtensionAsk {
   reason: string;
 }
 
+/** What macOS keeps a program from. Mirrors `extension_program::ConfinementView`. */
+export interface ExtensionConfinement {
+  /** Why the author says it needs the network, or null where it is kept from it. */
+  network: string | null;
+  /** Why the author says it cannot be confined, or null where it is. */
+  unconfined: string | null;
+  /** Whether Tervin saw macOS do it since it was opened. Nothing says that macOS does before that. */
+  checked: boolean;
+  /** Why no confined program starts here, once that is known. */
+  failed: string | null;
+}
+
 /** Mirrors `extension_program::ProgramView`. */
 export interface ExtensionProgram {
   command: string;
+  confinement: ExtensionConfinement;
   asks: ExtensionAsk[];
 }
 
@@ -4934,6 +4947,8 @@ export interface ExtensionProgramRow {
   running: boolean;
   note: string;
   unmet: string[];
+  /** Null only where nothing says it: a copy that cannot be read and was never started. */
+  confinement: ExtensionConfinement | null;
   /** Read with the command and the digest, so a row is never two versions at once. */
   asks: ExtensionAsk[];
   /** The asks that are switched off. */

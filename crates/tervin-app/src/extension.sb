@@ -1,7 +1,8 @@
 ;; What an extension's program may touch when Tervin starts it through /usr/bin/sandbox-exec.
 ;; Parameters, each a real path (/private/tmp, not /tmp): EXT its installed copy, TMP a folder of
 ;; its own, SOCK Tervin's control socket. NET=1 leaves the network open.
-;; Not built into Tervin. ../confinement.md says what was measured with it, and measure.py measures it.
+;; confine.rs compiles it in. specs/058-extensions/confinement.md says what was measured with it, and
+;; confinement/measure.py beside that measures this file.
 (version 1)
 (deny default)
 

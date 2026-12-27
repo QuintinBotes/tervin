@@ -78,8 +78,17 @@ const press = (name: string | RegExp) =>
     fireEvent.click(screen.getByRole("button", { name }));
   });
 
+const UNCONFINED = "It reads your cluster's settings\u200b";
+const confinement = (over: Partial<api.ExtensionConfinement> = {}): api.ExtensionConfinement => ({
+  network: null,
+  unconfined: null,
+  checked: false,
+  failed: null,
+  ...over,
+});
 const PROGRAM: api.ExtensionProgram = {
   command: "bin/status --watch",
+  confinement: confinement({ unconfined: UNCONFINED }),
   asks: [
     { ask: "show status", means: "Show one line of text.", reason: "Shows the cluster\u200b" },
     { ask: "read pane.cwd", means: "Read the folder of every pane.", reason: "It follows the folder" },
@@ -92,6 +101,7 @@ const program = (over: Partial<api.ExtensionProgramRow> = {}): api.ExtensionProg
   running: false,
   note: "Not started.",
   unmet: [],
+  confinement: PROGRAM.confinement,
   asks: PROGRAM.asks,
   withdrawn: [],
   shown: null,
@@ -283,6 +293,9 @@ describe("Extensions in Settings", () => {
     await press("Install from a folder");
     const said = screen.getByTestId("extension-sheet-program").textContent ?? "";
     expect(said).toContain("Runs a program as you. Tervin does not stop what that program does on its own.");
+    // Before anything else about it, with the author's reason.
+    expect(said.indexOf("Runs a program as you.")).toBe(0);
+    expect(said).toContain("The author's reason: It reads your cluster's settingsU+200B");
     expect(said).toContain("Installing does not start it.");
     expect(said).toContain("does not know what it wrote elsewhere");
     expect(said).toContain("bin/status --watch");
@@ -297,6 +310,50 @@ describe("Extensions in Settings", () => {
     expect(start, "an install started it").not.toHaveBeenCalled();
     expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("Runs a program");
     expect(screen.getByTestId(`extension-${ID}`).textContent).not.toContain("Data only");
+  });
+
+  it("says_that_macos_keeps_a_program_from_anything_only_after_the_check_passed", async () => {
+    const kept = "macOS keeps";
+    const network = { network: "It asks a server" };
+    const failed = "Tervin tried on this Mac. In its confined run, reading a file was not refused. So it does not start.";
+    const cases: [Partial<api.ExtensionConfinement>, string][] = [
+      [{}, "does not start it if the check fails."],
+      [
+        { checked: true },
+        "macOS keeps this program from your files and from the network. Tervin checked that on this Mac when it started. " +
+          "The program can read its own folder and those of macOS, Xcode and Homebrew, and write to a folder of its own.",
+      ],
+      [network, "Runs a program that can use the network, including servers on this Mac,"],
+      [
+        { ...network, checked: true },
+        "It can use the network, including servers on this Mac. macOS keeps it from your files.",
+      ],
+      [{ failed }, failed],
+      [{ ...network, failed }, "It asks to use the network, including servers on this Mac."],
+    ];
+    vi.spyOn(api, "extensionInspect").mockImplementation(async () => sheet({ program: { ...PROGRAM, confinement: now } }));
+    vi.spyOn(api, "extensionPrograms").mockImplementation(async () => [
+      program({ confinement: now, unmet: now.failed ? [now.failed] : [] }),
+    ]);
+    picked.mockResolvedValue("/picked/dusk");
+    let now = confinement();
+    for (const [over, sentence] of cases) {
+      now = confinement(over);
+      await show([row({ program: { ...PROGRAM, confinement: now } })]);
+      const drawn = [screen.getByTestId(`extension-program-${ID}`).textContent ?? ""];
+      expect(screen.queryByRole("button", { name: `Start the program of ${ID}` }) === null).toBe(now.failed !== null);
+      await press("Install from a folder");
+      drawn.push(screen.getByTestId("extension-sheet-program").textContent ?? "");
+      for (const said of drawn) {
+        expect(said).toContain(sentence);
+        expect(said.split(sentence), "said once").toHaveLength(2);
+        expect(said.includes(kept)).toBe(now.checked);
+        expect(said).not.toContain("Runs a program as you.");
+        expect(said.includes("The author's reason: It asks a server")).toBe(now.network !== null);
+      }
+      expect(document.body.textContent).not.toMatch(/\bsafe\b|verified|trusted|approved|sandbox|permission/i);
+      cleanup();
+    }
   });
 
   it("starts_on_a_press_with_the_digest_it_showed_and_each_ask_has_a_switch", async () => {

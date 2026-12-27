@@ -19,8 +19,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
   The list and the row show the whole commit. Tervin connects when you press the button and never to look for an update.
-- An extension can also run a program, as you. Tervin does not stop what that program does on its own. It
-  starts only when you press Start on its row, and keeps running when you change project.
+- An extension can also run a program. It starts only when you press Start on its row, and keeps running when you
+  change project.
+- macOS keeps that program from your files and the network. Tervin checks that on your Mac before the first start, and
+  if the check fails the program does not start. An author can ask for the network, or to run unconfined, and you
+  read the reason before you install. Tervin does not stop what an unconfined program does on its own.
 - What the program may ask Tervin for is listed with a switch for each: show a status, rows, a form or a badge,
   and read which folder each pane is in. It cannot ask to answer an approval or to read what a pane printed.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.

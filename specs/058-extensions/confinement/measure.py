@@ -12,6 +12,7 @@ import ctypes, errno, json, os, shutil, signal, socket, statistics, subprocess, 
 import threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+PROFILE = os.path.join(HERE, "../../../crates/tervin-app/src/extension.sb")
 
 
 # --- The acts. Each runs in a process of its own, in the scratch tmp folder, and raises if it failed. ---
@@ -244,7 +245,7 @@ def main():
 
     def sandbox(net=0):
         return ["/usr/bin/sandbox-exec", "-D", "EXT=%s/ext" % work, "-D", "TMP=%s/tmp" % work,
-                "-D", "SOCK=%s/tervin.sock" % work, "-D", "NET=%d" % net, "-f", HERE + "/extension.sb"]
+                "-D", "SOCK=%s/tervin.sock" % work, "-D", "NET=%d" % net, "-f", PROFILE]
 
     def ask(name, wrap):
         argv = wrap + [sys.executable, work + "/ext/measure.py", "--one", work, name, *map(str, ports), str(victim.pid), label]

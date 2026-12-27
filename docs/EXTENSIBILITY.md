@@ -93,10 +93,15 @@ already arrives from outside the binary along five routes:
   is drawn in the pane's header under the extension's name and the rest on its row in Settings (#956). It
   cannot say that something was approved or waits, and it has no slot on a Task, because nothing it may
   ask for names one. A
-  refusal has `refused`, one word to branch on, beside its sentence. It is given no more than that,
-  and Tervin does not stop what it does on its own ([SECURITY.md](../SECURITY.md)). It must not write
+  refusal has `refused`, one word to branch on, beside its sentence. It must not write
   into its own folder, which would change the files that were agreed to and stop it, and each file is
   at most 256 KiB. The contract is `0`: it may change without notice.
+- **What that program can touch** (#964): on macOS, its own copy, the tools of macOS, Xcode and Homebrew, and one private
+  folder that is its `HOME` and `TMPDIR`. Not the person's files, so not `~/.gitconfig` or `~/.kube/config`, and not the
+  network. Two keys of `[program]` change that, each with the author's reason, which the person reads first:
+  `network = "…"` opens the network alone, and `unconfined = "…"` opens everything, with a warning. One that is not `unconfined`
+  starts only where Tervin saw macOS confine one since it was opened. `PATH` is Homebrew's and macOS's directories.
+  [SECURITY.md](../SECURITY.md) says what this does not promise.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
