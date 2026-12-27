@@ -110,6 +110,9 @@ def scenario_commands():
             "availableCommands": [{"name": n, "description": "d"} for n in names]}})
     offer(["review", "compact"])
     offer(["not-yours"], "another-session")
+    update({"sessionUpdate": "plan", "entries": [{"content": "Mine", "status": "pending"}]})
+    notify("session/update", {"sessionId": "another-session",
+                              "update": {"sessionUpdate": "plan", "entries": []}})
     if os.environ.get("FAKE_WITHDRAW"):
         offer([])
     return "end_turn"
@@ -956,17 +959,21 @@ async fn a_full_turn_produces_the_expected_event_stream() {
 
 /// The composer offers what this list holds, so a command the agent took back must leave it.
 #[tokio::test]
-async fn the_commands_an_agent_offers_are_its_newest_list_and_no_other_sessions() {
+async fn the_commands_and_the_plan_of_another_session_do_not_replace_this_ones() {
     for (withdraw, expected) in [(false, vec!["review", "compact"]), (true, vec![])] {
         let fixture = Fixture::new();
         let env = withdraw
             .then(|| ("FAKE_WITHDRAW".to_string(), "1".to_string()))
             .into_iter()
             .collect();
-        let Some((_, launched)) = run_scenario(&fixture, "commands", env, arbiter()).await else {
+        let Some((events, launched)) = run_scenario(&fixture, "commands", env, arbiter()).await
+        else {
             return; // No Python; nothing to prove here.
         };
         assert_eq!(launched.session.session_metadata().slash_commands, expected);
+        let seen = kinds(&events);
+        assert!(seen.contains(&"plan.proposed"), "{seen:?}");
+        assert!(!seen.contains(&"plan.cleared"), "{seen:?}");
         let _ = launched.session.shutdown().await;
     }
 }

@@ -9190,10 +9190,14 @@ pub fn observe_planner(
     thread: &ThreadId,
     event: &tervin_core::TervinEvent,
 ) -> Result<Option<tervin_work::GateRequest>> {
-    if !matches!(
-        event.payload,
-        tervin_core::EventPayload::PlanProposed { .. }
-    ) {
+    let tervin_core::EventPayload::PlanProposed { steps, .. } = &event.payload else {
+        return Ok(None);
+    };
+    // A list with something done is the agent keeping its place, not asking for a yes.
+    if steps
+        .iter()
+        .any(|step| step.status == Some(tervin_core::events::StepStatus::Completed))
+    {
         return Ok(None);
     }
     board

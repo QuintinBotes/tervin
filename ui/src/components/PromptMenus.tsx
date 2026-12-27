@@ -37,14 +37,15 @@ export function AtSources({
   query,
   current,
   selected,
-  onCount,
+  onRows,
   onAccept,
 }: {
   query: string;
   /** The Thread the prompt goes to, which is not a past conversation. */
   current: string | null;
   selected: number;
-  onCount: (count: number) => void;
+  /** The rows now drawn, by key, so a highlight can follow the row it is on. */
+  onRows: (keys: string[]) => void;
   onAccept: (picked: PickedText) => void;
 }) {
   const [commands, setCommands] = useState<AtRow[]>([]);
@@ -97,9 +98,10 @@ export function AtSources({
     ...listed.flatMap((kind) => kind.filter((row) => row.name.toLowerCase().includes(typed)).slice(0, EACH)),
   ];
   const count = rows.length;
+  const keys = JSON.stringify(rows.map((row) => row.key));
   // Before paint: a row that is drawn and not yet counted is one Return does not press.
-  useLayoutEffect(() => onCount(count), [count, onCount]);
-  useLayoutEffect(() => () => onCount(0), [onCount]);
+  useLayoutEffect(() => onRows(JSON.parse(keys) as string[]), [keys, onRows]);
+  useLayoutEffect(() => () => onRows([]), [onRows]);
 
   const accept = (row: AtRow) => {
     if (reading !== null) return;
@@ -252,24 +254,34 @@ export function usePromptMenus({
   const [sources, setSources] = useState(0);
   useEffect(watchPasswordQuestions, []);
 
-  const place = useRef({ sources: 0, before, files });
+  const place = useRef({ keys: [] as string[], before, files });
   place.current.before = before;
   place.current.files = files;
-  // Rows arriving above the highlighted file move the highlight with it: Return must not press
-  // something that took its place after it was read.
-  const onCount = useCallback(
-    (count: number) => {
-      const was = place.current;
-      const moved = count - was.sources;
-      was.sources = count;
-      setSources(count);
-      const { before: above, files: below } = was;
-      if (below > 0 && moved !== 0) {
-        setSelected((i) => (i >= above + count - moved ? i + moved : Math.min(i, above + count + below - 1)));
-      }
+  // Rows arrive late and above others. The highlight stays on the row it was on: Return must
+  // not press something that took its place after it was read.
+  const onRows = useCallback(
+    (keys: string[]) => {
+      const { keys: was, before: above, files: below } = place.current;
+      place.current.keys = keys;
+      setSources(keys.length);
+      setSelected((i) => {
+        if (i < above) return i;
+        const last = Math.max(0, above + keys.length + below - 1);
+        const held = was[i - above];
+        if (held === undefined) return below > 0 ? Math.min(i + keys.length - was.length, last) : Math.min(i, last);
+        const now = keys.indexOf(held);
+        return now >= 0 ? above + now : Math.min(i, last);
+      });
     },
     [setSelected],
   );
+
+  // An agent can change its commands between turns, when nothing else asks for them.
+  const refresh = useWorkspace((s) => s.refreshThreadInfo);
+  const asking = slash !== null && commands !== null;
+  useEffect(() => {
+    if (asking && current) void refresh(current);
+  }, [asking, current, refresh]);
 
   const offered = slash !== null && commands !== null ? slashMatches(commands, slash) : null;
   const names = offered?.names ?? [];
@@ -309,10 +321,11 @@ export function usePromptMenus({
         query={at.query}
         current={current}
         selected={selected - before}
-        onCount={onCount}
+        onRows={onRows}
         onAccept={(picked) => {
           // The `@word` was the search and not the prompt's words, so it goes with the pick.
-          const end = inputRef.current?.selectionStart ?? prompt.length;
+          // Its end is counted and not read off the caret, which may have moved while it was read.
+          const end = at.at + 1 + at.query.length;
           stage(picked);
           closeAt();
           write(prompt.slice(0, at.at) + prompt.slice(end), at.at);

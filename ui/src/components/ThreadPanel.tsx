@@ -1531,7 +1531,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 if (e.key === "Enter" && !e.shiftKey && !sends) {
                   // Accepting a completion, not sending the prompt.
                   e.preventDefault();
-                  const list = document.querySelectorAll<HTMLElement>(
+                  // Only this box's own rows: another list can be open elsewhere in the window.
+                  const list = e.currentTarget.parentElement!.querySelectorAll<HTMLElement>(
                     '[role="option"]',
                   );
                   list[pathSelected]?.dispatchEvent(

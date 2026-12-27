@@ -303,8 +303,9 @@ export function Composer() {
             // what it is offering — which is now two places, a Thread and a file, and the
             // index is across both: the Thread rows are options and they come first in the
             // DOM, so this is unchanged by the list above it existing.
-            document
-              .querySelectorAll<HTMLElement>('[role="option"]')
+            // Only this box's own rows: another list can be open elsewhere in the window.
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLElement>('[role="option"]')
               [composer.pickerSelected]?.dispatchEvent(
                 new MouseEvent("mousedown", { bubbles: true }),
               );

@@ -54,7 +54,23 @@ describe("what @ attaches", () => {
     expect(picked.text).toContain("$ cargo test\n");
     expect(picked.text).toContain("FAILED here\n```");
     expect(picked.text).toMatch(/Cut by Tervin: this is the last \d+ of 65548 bytes\.$/);
-    expect(byteLength(picked.text)).toBeLessThan(MAX_ATTACHED + 300);
+    expect(byteLength(picked.text)).toBeLessThanOrEqual(MAX_ATTACHED);
+  });
+
+  it("stays_within_its_bound_when_the_text_is_all_backticks_and_says_so", async () => {
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([block("b1", "x")]);
+    vi.spyOn(api, "blockOutput").mockResolvedValue("`".repeat(32_000));
+    const { text } = await (await commandRows("", 3))[0]!.read();
+    expect(byteLength(text)).toBeLessThanOrEqual(MAX_ATTACHED);
+    expect(text).toContain("of 32000 bytes.");
+  });
+
+  it("says_when_tervin_itself_recorded_only_part_of_the_output_or_none", async () => {
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([block("b1", "x", { output_truncated: true })]);
+    vi.spyOn(api, "blockOutput").mockResolvedValue("");
+    const { text } = await (await commandRows("", 3))[0]!.read();
+    expect(text).toContain("Tervin recorded only part of this output.");
+    expect(text).toContain("(Tervin recorded no output)");
   });
 
   it("writes_out_hidden_characters_and_cannot_be_ended_by_the_output", async () => {

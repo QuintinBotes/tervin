@@ -421,9 +421,17 @@ impl Normalizer {
                         },
                     ));
                     self.transition(ThreadState::Planning, &mut out);
-                } else {
+                } else if entries.is_empty() {
                     // ACP sends the whole list each time, so an empty one empties it.
                     out.push(self.event("Task list cleared", EventPayload::PlanCleared {}));
+                } else {
+                    // Entries with nothing in them to read say nothing about the list before.
+                    out.push(self.event(
+                        "A task list Tervin could not read",
+                        EventPayload::RuntimeUnclassified {
+                            source_type: "acp/plan".to_string(),
+                        },
+                    ));
                 }
             }
 
@@ -1118,6 +1126,15 @@ mod tests {
             json!({"sessionId":"s1","update":{"sessionUpdate":"plan","entries":[]}}),
         );
         assert!(cleared.iter().any(|e| e.kind() == "plan.cleared"));
+        // A list nobody could read is not an emptied one.
+        for unreadable in [json!([{"content": "  "}]), json!([{"content": 7}])] {
+            let events = feed(
+                &mut n,
+                json!({"sessionId":"s1","update":{"sessionUpdate":"plan","entries":unreadable}}),
+            );
+            assert!(!events.iter().any(|e| e.kind() == "plan.cleared"));
+            assert!(events.iter().any(|e| e.kind() == "runtime.unclassified"));
+        }
     }
 
     #[test]

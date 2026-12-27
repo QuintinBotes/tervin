@@ -482,14 +482,23 @@ impl CodexNormalizer {
                 let Some(plan) = params.get("plan").and_then(|p| p.as_array()) else {
                     return Vec::new();
                 };
-                self.task_list(
-                    plan.iter()
-                        .filter_map(|s| {
-                            let status = s.get("status").and_then(|v| v.as_str());
-                            Some((s.get("step")?.as_str()?, status))
-                        })
-                        .map(|(step, status)| (step, status.and_then(StepStatus::reported))),
-                )
+                // A sub-agent's list is its own, as its token count is.
+                let thread = params.get("threadId").and_then(|v| v.as_str());
+                if thread.is_some()
+                    && self.codex_session.is_some()
+                    && thread != self.codex_session.as_deref()
+                {
+                    return vec![self
+                        .unclassified("turn/plan/updated of another thread", &params.to_string())];
+                }
+                self.task_list(plan.iter().map(|s| {
+                    let status = s.get("status").and_then(|v| v.as_str());
+                    let step = s.get("step").and_then(|v| v.as_str());
+                    (
+                        step.unwrap_or_default(),
+                        status.and_then(StepStatus::reported),
+                    )
+                }))
             }
             // Reported from the `thread/start` answer instead, which every launch waits on.
             // The session reads the resolution notice itself: it knows which requests are open.
@@ -909,11 +918,11 @@ impl CodexNormalizer {
             Item::Plan {
                 items: Some(items), ..
             } => self.task_list(items.iter().map(|item| {
-                let status = match item.completed {
+                let status = item.completed.map(|done| match done {
                     true => StepStatus::Completed,
                     false => StepStatus::Pending,
-                };
-                (item.text.as_str(), Some(status))
+                });
+                (item.text.as_str(), status)
             })),
 
             Item::Plan { text, .. } if completed && !text.trim().is_empty() => vec![self.event(
@@ -1175,7 +1184,9 @@ impl CodexNormalizer {
         &mut self,
         tasks: impl Iterator<Item = (&'a str, Option<StepStatus>)>,
     ) -> Vec<TervinEvent> {
+        let mut listed = 0;
         let steps: Vec<PlanStep> = tasks
+            .inspect(|_| listed += 1)
             .filter(|(text, _)| !text.trim().is_empty())
             .map(|(text, status)| PlanStep {
                 description: text.trim().to_string(),
@@ -1183,6 +1194,9 @@ impl CodexNormalizer {
                 status,
             })
             .collect();
+        if steps.is_empty() && listed > 0 {
+            return vec![self.unclassified("a task list with no words", "")];
+        }
         if steps.is_empty() {
             return vec![self.event("Task list cleared", EventPayload::PlanCleared {})];
         }
@@ -1281,8 +1295,9 @@ struct Usage {
 struct TodoItem {
     #[serde(default)]
     text: String,
+    /// `None` where the item does not say, which is not that it is still to do.
     #[serde(default)]
-    completed: bool,
+    completed: Option<bool>,
 }
 
 /// A thread item.
@@ -2040,6 +2055,17 @@ mod tests {
             &serde_json::json!({"threadId":"t","turnId":"u","plan":[]}),
         );
         assert_eq!(kinds(&cleared), vec!["plan.cleared"]);
+        let unreadable = n.app_server_notification(
+            "turn/plan/updated",
+            &serde_json::json!({"threadId":"t","turnId":"u","plan":[{"words":"?"}]}),
+        );
+        assert_eq!(kinds(&unreadable), vec!["runtime.unclassified"]);
+        n.app_server_thread("mine");
+        let of_another = n.app_server_notification(
+            "turn/plan/updated",
+            &serde_json::json!({"threadId":"sub","turnId":"u","plan":[]}),
+        );
+        assert_eq!(kinds(&of_another), vec!["runtime.unclassified"]);
     }
 
     fn statuses(event: &TervinEvent) -> Vec<Option<StepStatus>> {
@@ -2067,6 +2093,10 @@ mod tests {
                 [Some(first), Some(StepStatus::Pending)]
             );
         }
+        let unsaid = n.line(
+            r#"{"type":"item.updated","item":{"id":"i","type":"todo_list","items":[{"text":"Read"}]}}"#,
+        );
+        assert_eq!(statuses(&unsaid[0]), [None]);
     }
 
     #[test]

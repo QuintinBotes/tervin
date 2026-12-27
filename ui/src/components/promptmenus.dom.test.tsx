@@ -157,6 +157,74 @@ describe.each(COMPOSERS)("in %s", (_name, mount) => {
     expect(attachments).toEqual([expect.objectContaining({ kind: "text", text: shown })]);
   });
 
+  it("rows_that_arrive_late_leave_the_highlight_on_the_row_it_was_on", async () => {
+    let arrive: (rows: api.BlockSummary[]) => void = () => {};
+    vi.spyOn(api, "blocksQuery").mockReturnValue(new Promise((done) => (arrive = done)));
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      { id: "old", task_title: "build it", agent: { display_name: "Codex" } } as api.StoredThread,
+    ]);
+    vi.spyOn(api, "threadExport").mockResolvedValue({ markdown: "# C\n\n---\n\nwords\n", path: null, bytes: 1 });
+    hold(thread("thr_a", []));
+    mount();
+    await type("say @build");
+    await waitFor(() => expect(options()).toHaveLength(1));
+    await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());
+    await act(async () =>
+      arrive([{ id: "b1", pane_id: "p1", command: "build", exit_code: 0, status: "succeeded" } as unknown as api.BlockSummary]),
+    );
+    await waitFor(() => expect(options()).toHaveLength(2));
+    await press("Enter");
+    expect((await screen.findByTestId("staged-text")).textContent).toContain("build it");
+  });
+
+  it("return_presses_this_boxs_row_and_not_one_of_another_list", async () => {
+    const elsewhere = document.createElement("button");
+    elsewhere.setAttribute("role", "option");
+    const pressed = vi.fn();
+    elsewhere.addEventListener("mousedown", pressed);
+    document.body.prepend(elsewhere);
+    hold(thread("thr_a", ["compact"]));
+    mount();
+    await type("/");
+    await press("Enter");
+    elsewhere.remove();
+    expect(pressed).not.toHaveBeenCalled();
+    expect(box().value).toBe("/compact ");
+  });
+
+  it("text_after_the_word_is_kept_when_the_caret_moved_while_the_pick_was_read", async () => {
+    let arrive: (output: string) => void = () => {};
+    vi.spyOn(api, "blocksQuery").mockResolvedValue([
+      { id: "b1", pane_id: "p1", command: "build", exit_code: 0, status: "succeeded" } as unknown as api.BlockSummary,
+    ]);
+    vi.spyOn(api, "blockOutput").mockReturnValue(new Promise((done) => (arrive = done)));
+    hold(thread("thr_a", []));
+    mount();
+    const draft = "Explain @build without changes";
+    const field = box();
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      set.call(field, draft);
+      field.setSelectionRange(14, 14);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await waitFor(() => expect(options()).toHaveLength(1));
+    await press("Enter");
+    field.setSelectionRange(draft.length, draft.length);
+    await act(async () => arrive("out"));
+    await waitFor(() => expect(box().value).toBe("Explain  without changes"));
+  });
+
+  it("a_slash_asks_again_what_the_agent_offers_now", async () => {
+    hold(thread("thr_a", ["review"]));
+    mount();
+    await act(async () => {});
+    const withdrawn = thread("thr_a", []);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(withdrawn.info);
+    await type("/");
+    await waitFor(() => expect(screen.queryByTestId("slash-menu")).toBeNull());
+  });
+
   it("a_kind_that_could_not_be_read_is_named_and_not_drawn_as_none", async () => {
     vi.spyOn(api, "gitGraph").mockRejectedValue(new Error("not a repository"));
     hold(thread("thr_a", []));

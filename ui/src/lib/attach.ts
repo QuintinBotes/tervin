@@ -65,12 +65,16 @@ function fenced(body: string): string {
  * where some of it was left behind.
  */
 function compose(lead: string, head: string, body: string, keep: "start" | "end"): string {
-  const cut = bounded(body, MAX_ATTACHED - byteLength(head), keep);
-  const said =
-    cut.of === null
-      ? ""
-      : `\nCut by Tervin: this is the ${keep === "start" ? "first" : "last"} ${byteLength(cut.text)} of ${cut.of} bytes.`;
-  return `${lead}\n${fenced(head + cut.text)}${said}`;
+  for (let room = MAX_ATTACHED; ; room = Math.floor(room * 0.9)) {
+    const cut = bounded(body, room, keep);
+    const said =
+      cut.of === null
+        ? ""
+        : `\nCut by Tervin: this is the ${keep === "start" ? "first" : "last"} ${byteLength(cut.text)} of ${cut.of} bytes.`;
+    const text = `${lead}\n${fenced(head + cut.text)}${said}`;
+    // The fence grows with the backticks inside it, so only the finished text can be measured.
+    if (byteLength(text) <= MAX_ATTACHED || room === 0) return text;
+  }
 }
 
 /** How a finished command ended, as recorded; no code is invented for one that has none. */
@@ -131,9 +135,9 @@ export async function commandRows(query: string, most: number): Promise<AtRow[]>
           label: `command: ${name}`,
           name,
           text: compose(
-            `A command that ran in a terminal and its output (${ended(block)}):`,
+            `A command Tervin recorded, and its output (${ended(block)}):${block.output_truncated ? "\nTervin recorded only part of this output." : ""}`,
             line,
-            output || "(it printed nothing)",
+            output || "(Tervin recorded no output)",
             "end",
           ),
         };
@@ -161,7 +165,7 @@ export async function conversationRows(current: string | null): Promise<AtRow[]>
             kind: "text",
             label: "conversation",
             name,
-            text: compose(`${head.trim()}\n`, "", rest.join("\n---\n").trim(), "end"),
+            text: compose(`${bounded(head.trim(), MAX_ATTACHED / 4, "start").text}\n`, "", rest.join("\n---\n").trim(), "end"),
           };
         },
       };

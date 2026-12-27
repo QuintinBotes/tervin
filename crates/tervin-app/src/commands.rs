@@ -17813,8 +17813,9 @@ fn export_run(
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
 pub(crate) fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
-    let expanded = shellexpand_tilde(destination.trim());
-    if expanded.is_empty() {
+    // Not trimmed: `a.md ` is another file than `a.md`, and only one of them was chosen.
+    let expanded = shellexpand_tilde(destination);
+    if expanded.trim().is_empty() {
         return Err(CommandError::new(
             "bad_destination",
             "No file was named, so nothing was written.",

@@ -80,7 +80,7 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
     // Whether the last thing written was a list row, which a heading needs a blank line after.
     let mut rows = false;
     for event in &page.events {
-        let at = event.ts.format("%Y-%m-%d %H:%M:%S UTC");
+        let at = event.ts.as_jiff().strftime("%Y-%m-%d %H:%M:%S UTC");
         let said = match &event.payload {
             EventPayload::UserPrompted { text } => Some(("Prompt", text)),
             EventPayload::AgentMessage {
@@ -104,6 +104,8 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
             EventPayload::ReasoningProgress { .. }
             | EventPayload::SubagentProgress { .. }
             | EventPayload::CommandOutput { .. }
+            // Its one line is a line some command printed.
+            | EventPayload::DiagnosticDetected { .. }
             | EventPayload::CostUpdated { .. }
             | EventPayload::ThreadState { .. } => {
                 updates += 1;
@@ -132,7 +134,7 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
     let mut head = format!(
         "# Conversation recorded by Tervin\n\nTitle: {}\nAgent: {}\nStarted: {}\n\n\
          This is what Tervin recorded, not proof of all that happened. Prompts and messages are as \
-         recorded; Tervin shortens very long ones when it records them and marks the cut. \
+         recorded; Tervin shortens very long ones when it records them. \
          Everything else is one line per event. \
          Nothing was redacted: a secret in a prompt or a message is here as it was written.\n\nLeft out:\n\n\
          - what commands printed, and what tools and file reads returned\n\
@@ -140,11 +142,14 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
          - the runtime's raw messages\n",
         inline(&thread.task_title),
         inline(&thread.agent.display_name),
-        thread.created_at.format("%Y-%m-%d %H:%M:%S UTC"),
+        thread.created_at.as_jiff().strftime("%Y-%m-%d %H:%M:%S UTC"),
     );
     for (n, what) in [
         (reasoning, "reasoning messages"),
-        (updates, "progress, output, state and usage events"),
+        (
+            updates,
+            "progress, output, diagnostic, state and usage events",
+        ),
         (
             page.omitted,
             "older events, not read because there are too many",
@@ -154,6 +159,9 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
         if n > 0 {
             head.push_str(&format!("- {n} {what}\n"));
         }
+    }
+    if store.has_unstored(id) {
+        head.push_str("- events that could not be stored since Tervin started\n");
     }
     head.push_str("- events already removed by the history limit in Settings, if any\n\n---\n\n");
     if body.is_empty() {
@@ -222,6 +230,7 @@ fn is_hidden(c: char) -> bool {
                 | 0x200B..=0x200F
                 | 0x2028..=0x202E
                 | 0x2060..=0x206F
+                | 0x2800
                 | 0x3164
                 | 0xFE00..=0xFE0F
                 | 0xFEFF
@@ -288,6 +297,17 @@ mod tests {
                 },
             ),
             ("m", message("Done.\n", false)),
+            (
+                "error: private value",
+                EventPayload::DiagnosticDetected {
+                    diagnostic_id: tervin_core::DiagnosticId::new(),
+                    severity: tervin_core::events::Severity::Error,
+                    message: "error: private value".into(),
+                    path: None,
+                    line: None,
+                    source: None,
+                },
+            ),
         ]);
         let text = export(&store, &id, None).unwrap().markdown.unwrap();
         assert!(
@@ -297,7 +317,7 @@ mod tests {
         assert!(text.contains("```text\nDone.\n```"), "{text}");
         assert!(text.contains("` Read src/parser.rs `"), "{text}");
         // Left out, and said to be.
-        assert!(!text.contains("private thought"), "{text}");
+        assert!(!text.contains("private"), "{text}");
         assert!(text.contains("- 1 reasoning messages"), "{text}");
     }
 
@@ -339,6 +359,12 @@ mod tests {
             (file.to_str(), copied.bytes)
         );
         assert!(saved.markdown.is_none());
+        // Another file than the one above, however alike they look.
+        let spaced = format!("{} ", file.display());
+        std::fs::write(&file, "mine").unwrap();
+        export(&store, &id, Some(&spaced)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+        assert!(std::path::Path::new(&spaced).exists());
         assert_eq!(
             export(&store, &id, Some("thread.md")).unwrap_err().code,
             "bad_destination"

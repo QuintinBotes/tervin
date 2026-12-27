@@ -866,6 +866,27 @@ fn a_plan_proposed_under_a_supervised_spec_opens_one_plan_gate_and_holds_the_spe
     let Some((thread, plan)) = run_planner(&f, &planner) else {
         return;
     };
+    // A list with something ticked off reports progress; it does not ask for a yes.
+    let gate = open_plan_gates(&f).remove(0);
+    let mut ticked = plan.clone();
+    if let tervin_core::EventPayload::PlanProposed { steps, .. } = &mut ticked.payload {
+        steps[0].status = Some(tervin_core::events::StepStatus::Completed);
+    }
+    f.board
+        .answer_gate(
+            &gate.id,
+            tervin_work::GateAnswer::Declined,
+            tervin_core::now(),
+        )
+        .unwrap();
+    assert!(
+        tervin_app::work::observe_planner(&f.board, &thread, &ticked)
+            .unwrap()
+            .is_none()
+    );
+    assert!(tervin_app::work::observe_planner(&f.board, &thread, &plan)
+        .unwrap()
+        .is_some());
     // The same plan seen again, as a second window's pump or a repeated update would.
     tervin_app::work::observe_planner(&f.board, &thread, &plan).unwrap();
 

@@ -2097,13 +2097,17 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
         return;
     };
 
-    // Another session's mode, as a sub-agent's, would stand for this one's on a resume.
-    if matches!(update, SessionUpdate::ModeUpdated { .. })
-        && names_another_session(&conn.shared, params)
-    {
+    // Another session's mode, as a sub-agent's, would stand for this one's on a resume, and
+    // its plan would replace this one's.
+    let what = match update {
+        SessionUpdate::ModeUpdated { .. } => Some("mode"),
+        SessionUpdate::Plan { .. } => Some("plan"),
+        _ => None,
+    };
+    if let Some(what) = what.filter(|_| names_another_session(&conn.shared, params)) {
         conn.shared.note(
             Severity::Info,
-            "The agent reported the mode of another session, which is not this one's.",
+            format!("The agent reported the {what} of another session, which is not this one's."),
         );
         return;
     }

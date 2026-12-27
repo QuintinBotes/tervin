@@ -526,6 +526,14 @@ async fn start(
     fork: bool,
     runtime: &CodexRuntime,
 ) -> Result<LaunchedSession> {
+    // Refused as a later turn refuses it: neither way of running Codex sends one, and a prompt
+    // that went without it would ask about something Codex never got.
+    if !config.attachments.is_empty() {
+        return Err(RuntimeError::Unsupported {
+            runtime: "codex".to_string(),
+            feature: "attachments: Tervin does not send them to Codex yet".to_string(),
+        });
+    }
     // Resolved once, against Tervin's own directory, and used for everything after: Codex
     // reads a relative `cwd` against the directory its child already runs in, so `repo`
     // spawned in `/w/repo` and sent as `repo` means `/w/repo/repo` to it.
@@ -2620,6 +2628,24 @@ mod tests {
         // Thread rather than a control that can only fail.
         let (_dir, launched) = first_turn_named_no_thread().await;
         assert!(!launched.session.accepts_input());
+    }
+
+    #[tokio::test]
+    async fn a_launch_with_an_attachment_is_refused_and_not_sent_without_it() {
+        for mode in [None, Some(EXEC_MODE.to_string())] {
+            let mut config = LaunchConfig::new(
+                tervin_core::ThreadId::new(),
+                std::env::temp_dir().display().to_string(),
+            )
+            .with_prompt("review this");
+            config.permission_mode = mode;
+            config.attachments = vec![Attachment::Text {
+                label: "commit 1".to_string(),
+                text: "diff".to_string(),
+            }];
+            let error = CodexRuntime::new().launch(config).await.err().unwrap();
+            assert!(format!("{error}").contains("attachments"), "{error}");
+        }
     }
 
     #[tokio::test]

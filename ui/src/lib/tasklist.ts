@@ -31,15 +31,18 @@ function tasksOf(event: TervinEvent): AgentTaskList["tasks"] {
 
 export function agentTaskList(thread: ThreadView): AgentTaskList | null {
   let prompted = false;
+  let restarted = false;
   for (let i = thread.events.length - 1; i >= 0; i -= 1) {
     const event = thread.events[i]!;
     if (event.payload.type === "user.prompted") prompted = true;
+    // A resumed session starts "working" with no turn, on a list from the one before.
+    if (event.payload.type === "thread.started") restarted = true;
     if (event.payload.type === "plan.cleared") return null;
     if (event.payload.type !== "plan.proposed") continue;
     const tasks = tasksOf(event);
     if (!tasks.some((task) => task.state !== null)) continue;
     const working = thread.info?.running === true && (turnInFlight(thread.state) || thread.info.turn_active);
-    return { tasks, at: event.ts, stale: !working ? "ended" : prompted ? "prompted" : null };
+    return { tasks, at: event.ts, stale: !working ? "ended" : prompted ? "prompted" : restarted ? "ended" : null };
   }
   return null;
 }

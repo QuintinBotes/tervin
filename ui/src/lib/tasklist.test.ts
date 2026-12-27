@@ -25,6 +25,8 @@ it("counts_what_the_agent_reported_in_words_and_offers_no_fraction", () => {
 it("is_not_live_once_the_turn_ended_the_process_went_or_a_prompt_came_after_it", () => {
   expect(agentTaskList(thread([list], false))!.stale).toBe("ended");
   expect(agentTaskList({ ...thread([list]), info: null })!.stale).toBe("ended");
+  // A resumed session is "working" before any turn, on the list of the one before.
+  expect(agentTaskList(thread([list, event("thread.started")]))!.stale).toBe("ended");
   expect(agentTaskList(thread([list, event("user.prompted")]))!.stale).toBe("prompted");
 });
 
