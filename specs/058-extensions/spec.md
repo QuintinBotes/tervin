@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Nothing here is built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slice 1 is built (#952); nothing else is.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -19,7 +19,7 @@ A folder with an `extension.toml`. It holds one or both of:
 [extension]
 id = "example-dev.cluster-status"
 version = "0.3.0"
-api = 1                                   # the contract it was written for
+api = 0                                   # the contract it was written for; 0 may change
 
 [program]
 command = ["bin/cluster-status", "--watch"]
@@ -132,7 +132,7 @@ an interface to version and an engine that moves monthly. Slice 9 decides whethe
    Triggers and layouts follow. MCP servers, agents and routing rules are left out, because their
    user-level files have no consent step today.
 2. **The numbered contract is a promise** on a pre-1.0 product, and reverses the 2026-12-10 decision
-   that sidecars' vocabulary is not stable. Default: slices 4 and 5 ship as `api = 0`, "may change",
+   that sidecars' vocabulary is not stable. Default: slices 1 to 7 ship as `api = 0`, "may change",
    and slice 8 asks before it becomes 1.
 3. **Who runs the first catalogue**, and holds its key. Slice 10 does not start without an answer.
 4. **Which design.** Slice 2 follows the redesign the owner picks.

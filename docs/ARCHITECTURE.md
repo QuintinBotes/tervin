@@ -1212,6 +1212,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
 | Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 | Project sidecars | — | not stable | `block-engine/src/sidecar_file.rs` parser tests |
+| Extensions | manifest `api = 0` | not stable | `block-engine/src/extension.rs` parser tests |
 
 Both stores ask a file's stamp before opening it for writing, in
 `tervin-core/src/schema_stamp.rs`, because asking through an ordinary connection is a
@@ -2839,6 +2840,22 @@ pull that changes a byte makes it stale. The file is unusable whole when a row i
 `cwd` that is not lexically inside the project, an unknown `restart`, or a control or direction
 character in a name, program or argument. The route scan reads `sidecar_file.rs` too; starting one is
 `tervin-app`'s.
+
+**An extension is the same kind of text, installed for the person** (spec 058, #952). A folder with
+an `extension.toml` carries terminal palettes, workflows and saved commands.
+`block-engine/src/extension.rs` reads one whole, through `workspace_dir.rs`'s opener and parsers, and
+is in the route scan above; it refuses a link, a special file, a key it does not know and a manifest
+naming a program, and its digest covers each file's path, length and bytes. `tervin-app/src/extensions.rs`
+installs: it reads the picked folder, compares the digest with the one the person was shown, writes
+the bytes it hashed under Tervin's data directory, reads that copy back, records the consent under
+`extension.consent:<id>`, a key `settings_set` refuses, and only then gives the copy its place at
+`extensions/<id>/`. A folder there with no such record is somebody's own: listed, never used, replaced
+or deleted. Every
+later read hashes again, and a copy whose digest is not the recorded one is listed and not used.
+Nothing on that path is given a project's directory, so a clone cannot install, answer for or
+configure one. What one adds is addressed as `extension:<id>/…`, which is how every list names its
+source; a workflow's steps take the one route `steprunner.ts` has. The AppleScript `run workflow`
+reads the project's directory only.
 
 `.tervin/routing.toml`, `Member::Routing` (spec 002), is read by `block-engine/src/routing_file.rs`
 into rules of `id`, `keywords`, `categories`, `agent` and `enabled` and nothing else, inside the

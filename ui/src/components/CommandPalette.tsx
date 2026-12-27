@@ -83,6 +83,7 @@ import { makeTaskFromPane } from "../lib/blocktask";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
+import { EXTENSION_HANDLE } from "../design/themes";
 import { t } from "../lib/strings";
 import {
   defaultPaneFields,
@@ -446,6 +447,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // pays for it and the second reads nothing at all.
   useEffect(() => {
     if (!s.layouts) void s.refreshLayouts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Read at every opening: an extension's copy can change at any time, and one that did is not
+  // in use, so its workflows get no row.
+  useEffect(() => {
+    void s.refreshExtensions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1518,6 +1526,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               ? "no runnable cells"
               : plural(entry.commands.length, "cell")) + (enabled ? "" : " · reading only"),
           run: () => s.setNotebooksOpen(true, entry.path),
+        });
+      }
+    }
+
+    // The same row for a workflow an extension adds (spec 058). It opens the panel too, which
+    // reads the extension again before it draws a line.
+    for (const extension of s.extensions) {
+      if (extension.problem !== null) continue;
+      for (const file of extension.files) {
+        if (file.adds !== "workflow") continue;
+        const path = `${EXTENSION_HANDLE}${extension.id}/${file.path}`;
+        out.push({
+          id: `workflow.${path}`,
+          label: file.name ?? file.path,
+          category: "Workflow",
+          hint: `${t("extensions.from", { id: extension.id })} · ${plural(file.commands.length, "command line")}`,
+          run: () => s.setWorkflowsOpen(true, path),
         });
       }
     }

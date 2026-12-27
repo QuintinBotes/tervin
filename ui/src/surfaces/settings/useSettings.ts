@@ -125,6 +125,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
     // Spec 041: programs a project's `.tervin/sidecars.toml` asks Tervin to keep running.
     { id: "sidecars", name: "Sidecars", line: t("settings.section.sidecars") },
+    // Spec 058: folders of data the person installed, never a project's.
+    { id: "extensions", name: "Extensions", line: t("settings.section.extensions") },
     { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
     { id: "macos", name: "macOS", line: t("settings.section.macos") },
     // #926: here because it covers Appearance, Readouts, Keyboard and how much is explained.

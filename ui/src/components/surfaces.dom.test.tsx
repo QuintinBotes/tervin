@@ -1443,6 +1443,7 @@ describe("SavedCommands", () => {
         { name: "env", default: "staging" },
         { name: "service", default: null },
       ],
+      extension: null,
       ...over,
     };
   }
@@ -1460,6 +1461,30 @@ describe("SavedCommands", () => {
     render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
     expect(document.body.textContent).toContain("2 to fill");
+  });
+
+  it("a_command_from_an_extension_names_it_and_is_not_forgotten_one_at_a_time", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([
+      view(),
+      view({ id: "extension:dev.ops/0", name: "logs", extension: "dev.ops" }),
+    ]);
+    render(<SavedCommands />);
+    await waitFor(() => expect(document.body.textContent).toContain("from dev.ops"));
+    expect(document.querySelectorAll('[title="Forget this command"]')).toHaveLength(1);
+    // Still named on the screen that fills it in.
+    (document.querySelectorAll('[data-testid="saved-commands-result"]')[1] as HTMLElement).click();
+    await waitFor(() => expect(document.body.textContent).toContain("This is what will be typed"));
+    expect(document.body.textContent).toContain("from dev.ops");
+  });
+
+  it("the_preview_fills_a_hole_written_with_spaces_as_the_host_does", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([
+      view({ template: "echo {{ env }} {{ env : dev }} ${HOME}", parameters: [{ name: "env", default: null }] }),
+    ]);
+    const { findByTestId } = render(<SavedCommands />);
+    fireEvent.click(await findByTestId("saved-commands-result"));
+    fireEvent.change(await findByTestId("saved-command-value-env"), { target: { value: "staging" } });
+    expect(document.querySelector("pre")!.textContent).toBe("echo staging staging ${HOME}");
   });
 
   it("states that Enter sends no Return and that the shell's key bindings apply", async () => {

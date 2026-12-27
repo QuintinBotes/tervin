@@ -51,7 +51,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommandDialog } from "@/components/ui/command";
 import { Literal } from "@/design/tervin/Literal";
+import { EXTENSION_HANDLE } from "../design/themes";
 import * as api from "../lib/api";
+import { t } from "../lib/strings";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
 import {
   describeStepRun,
@@ -73,7 +75,7 @@ type Mode =
   /** Filling in one workflow's holes. Only reached when it has any. */
   | { kind: "fill"; workflow: api.WorkflowView }
   /** Reading the lines that would be submitted, before anything is. */
-  | { kind: "plan"; workflow: api.WorkflowView; plan: api.WorkflowPlan };
+  | { kind: "plan"; workflow: api.WorkflowView; values: [string, string][]; plan: api.WorkflowPlan };
 
 export function Workflows() {
   const s = useWorkspace();
@@ -123,7 +125,7 @@ export function Workflows() {
       setRefusal(null);
       try {
         const plan = await api.workflowPlan(workflow.path, values);
-        setMode({ kind: "plan", workflow, plan });
+        setMode({ kind: "plan", workflow, values, plan });
       } catch (e) {
         // The two the host raises by name are answerable here rather than in the rail:
         // "not enabled" has a route, and "no such workflow" means this listing is out of
@@ -172,8 +174,10 @@ export function Workflows() {
     const path = s.workflowFocus;
     if (!list || !path) return;
     s.setWorkflowsOpen(true, null);
-    if (list.consent.state !== "given") return;
     const workflow = list.workflows.find((w) => w.path === path);
+    // The project's answer is not about an extension's, which was answered for at its install.
+    const extensions = path.startsWith(EXTENSION_HANDLE);
+    if (!extensions && list.consent.state !== "given") return;
     if (workflow) {
       choose(workflow);
     } else {
@@ -182,7 +186,9 @@ export function Workflows() {
       // said rather than silently ignored — otherwise the panel opens on its list and
       // looks like the row did nothing.
       setRefusal(
-        `${path} is not in this project's .tervin/ any more. This list was read just now.`,
+        extensions
+          ? `${path} is not in an extension in use any more. This list was read just now.`
+          : `${path} is not in this project's .tervin/ any more. This list was read just now.`,
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -213,6 +219,32 @@ export function Workflows() {
       setExported(describeError(e));
     }
   }, []);
+
+  /**
+   * Run what is drawn. An extension's is read again first: one whose files changed, or that was
+   * removed, since its lines were listed runs nothing, and the lines as they are now are drawn.
+   */
+  async function runReviewed(workflow: api.WorkflowView, values: [string, string][], plan: api.WorkflowPlan) {
+    if (plan.extension !== null) {
+      setRefusal(null);
+      try {
+        const now = await api.workflowPlan(plan.path, values);
+        if (now.digest !== plan.digest) {
+          setMode({ kind: "plan", workflow, values, plan: now });
+          setRefusal(t("extensions.planChanged", { id: plan.extension }));
+          return;
+        }
+      } catch (e) {
+        setMode({ kind: "list" });
+        setRefusal(describeError(e));
+        return;
+      }
+      // Another press, or another panel, may have started one while this was read.
+      const going = useWorkspace.getState().stepRun;
+      if (going !== null && going.outcome === null) return;
+    }
+    start(plan);
+  }
 
   function start(plan: api.WorkflowPlan) {
     if (!paneId) {
@@ -281,10 +313,14 @@ export function Workflows() {
       ) : mode.kind === "plan" ? (
         <PlanView
           plan={mode.plan}
+          refusal={refusal}
           paneId={paneId}
           inFlight={inFlight}
-          onBack={() => setMode({ kind: "list" })}
-          onRun={() => start(mode.plan)}
+          onBack={() => {
+            setRefusal(null);
+            setMode({ kind: "list" });
+          }}
+          onRun={() => void runReviewed(mode.workflow, mode.values, mode.plan)}
         />
       ) : (
         <ListView
@@ -346,7 +382,7 @@ function ListView({
     </div>
   );
 
-  if (!list.present || (list.workflows.length === 0 && list.problems.length === 0)) {
+  if (list.workflows.length === 0 && list.problems.length === 0) {
     return (
       <>
         {said}
@@ -366,7 +402,7 @@ function ListView({
   return (
     <>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-        {!enabled && (
+        {!enabled && list.present && (
           <div
             className="flex min-w-0 flex-col gap-1.5 py-2 px-2.5 border-b"
             data-testid="workflows-not-enabled"
@@ -414,7 +450,7 @@ function ListView({
           <Row
             key={workflow.path}
             workflow={workflow}
-            enabled={enabled}
+            enabled={enabled || workflow.extension !== null}
             onChoose={onChoose}
             onExport={onExport}
           />
@@ -495,6 +531,9 @@ function Row({
         </span>
         {/* What the file actually is. A Warp file is one command however many lines it
             spans; only a `steps:` file has a step that a later one waits on. */}
+        {workflow.extension !== null && (
+          <Badge variant="outline">{t("extensions.from", { id: workflow.extension })}</Badge>
+        )}
         <Badge variant="outline">
           {workflow.format === "warp"
             ? "Warp format · one command"
@@ -509,7 +548,7 @@ function Row({
             button would otherwise export the file *and* open the fill screen behind it.
             Offered whether or not `.tervin/` is enabled — writing a copy of a file the
             user can already read is not the thing consent is about. */}
-        <Button
+        {workflow.extension === null && <Button
           variant="ghost" size="sm"
           data-testid="workflow-export"
           onClick={(e) => {
@@ -519,7 +558,7 @@ function Row({
           onKeyDown={(e) => e.stopPropagation()}
         >
           Export to a file
-        </Button>
+        </Button>}
       </div>
       {workflow.description && <div className="text-xs text-muted-foreground">{workflow.description}</div>}
       {!enabled && (
@@ -572,6 +611,9 @@ function FillForm({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 gap-2 overflow-auto">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span>{workflow.name}</span>
+          {workflow.extension !== null && (
+            <span className="text-xs text-muted-foreground">{t("extensions.from", { id: workflow.extension })}</span>
+          )}
           {workflow.description && <span className="text-xs text-muted-foreground">{workflow.description}</span>}
         </div>
 
@@ -632,12 +674,14 @@ function FillForm({
 /** Every line this run would submit, in order, before one of them is. */
 function PlanView({
   plan,
+  refusal,
   paneId,
   inFlight,
   onBack,
   onRun,
 }: {
   plan: api.WorkflowPlan;
+  refusal: string | null;
   paneId: string | null;
   inFlight: StepRun | null;
   onBack: () => void;
@@ -655,6 +699,9 @@ function PlanView({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 gap-2 overflow-auto">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span>{plan.name}</span>
+          {plan.extension !== null && (
+            <span className="text-xs text-muted-foreground">{t("extensions.from", { id: plan.extension })}</span>
+          )}
           <span className="text-xs text-muted-foreground">
             {plan.format === "warp"
               ? "Warp format: one command, which either succeeds or does not."
@@ -681,6 +728,12 @@ function PlanView({
             </div>
           ))}
         </div>
+
+        {refusal && (
+          <span role="status" className="text-xs text-foreground" data-testid="workflow-plan-refusal">
+            {refusal}
+          </span>
+        )}
 
         {plan.unfilled.length > 0 && (
           <span className="text-xs text-foreground" data-testid="workflow-plan-unfilled">

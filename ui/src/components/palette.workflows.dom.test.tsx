@@ -70,6 +70,7 @@ function workflow(): api.WorkflowView {
     source_url: null,
     shells: [],
     bytes: 240,
+    extension: null,
   };
 }
 
@@ -189,6 +190,7 @@ beforeEach(() => {
     steps: STEPS.map((command) => ({ name: null, command, unfilled: [] })),
     unfilled: [],
     digest: "fixture-digest",
+    extension: null,
   }));
   vi.spyOn(api, "notebooks").mockImplementation(async () => ({
     project_root: PROJECT,
@@ -346,6 +348,31 @@ describe("workflows and notebooks in the command palette", () => {
     expect(api.rulesEvaluate).not.toHaveBeenCalled();
   });
 
+  it("an_extensions_workflow_is_found_under_its_name_and_one_not_in_use_is_not", async () => {
+    const view = await workspace();
+    const file: api.ExtensionFile = {
+      path: "workflows/tag.yaml",
+      bytes: 40,
+      adds: "workflow",
+      name: "Tag a build",
+      commands: [{ name: null, command: "git tag {{version}}" }],
+    };
+    const row: api.ExtensionRow = {
+      id: "example-dev.tag", folder: "/x", version: "1.0.0", ours: true, problem: null, files: [file], palettes: [],
+    };
+    act(() => useWorkspace.getState().setExtensions([row]));
+    search(view, "Tag a build");
+    expect(paletteRows(view)[0]).toEqual({
+      category: "Workflow",
+      label: "Tag a build",
+      hint: "from example-dev.tag · 1 command line",
+    });
+    act(() => useWorkspace.getState().setExtensions([{ ...row, problem: "Its files changed." }]));
+    search(view, "Tag a buil");
+    expect(paletteRows(view).filter((r) => r.label === "Tag a build")).toEqual([]);
+    expect(written).toEqual([]);
+  });
+
   it("a_workflow_row_says_it_is_not_enabled_and_opening_it_asks_for_no_command_lines", async () => {
     // The gate is the host's, and the palette is a route to the panel rather than around
     // it: a directory nobody has read cannot have its lines rendered, so the row says so
@@ -399,6 +426,7 @@ describe("workflows and notebooks in the command palette", () => {
       })),
       unfilled: [],
       digest: "fixture-digest",
+      extension: null,
     }));
     const view = await workspace();
 

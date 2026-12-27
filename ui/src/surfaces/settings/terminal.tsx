@@ -381,7 +381,9 @@ export function TerminalProfilesSection() {
   const profiles = config?.profiles ?? [];
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const choices = [...PALETTES, ...s.customPalettes];
+  const choices = [...PALETTES, ...s.customPalettes, ...s.extensionPalettes];
+  const refresh = s.refreshExtensions;
+  useEffect(() => void refresh(), [refresh]);
   /** Set when the read below came back with nothing, so "loading" cannot be shown for ever. */
   const [unreadable, setUnreadable] = useState(false);
   const asked = useRef(false);

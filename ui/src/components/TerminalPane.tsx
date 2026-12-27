@@ -3797,6 +3797,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   // `registerCustomPalettes`, never mutated, so identity is the right comparison — and it
   // moves on a save, a delete and the startup load, none of which is a per-frame event.
   const paletteRegistry = useWorkspace((s) => s.customPalettes);
+  const extensionPalettes = useWorkspace((s) => s.extensionPalettes);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
   const program = useWorkspace((s) => s.panes[paneId]?.program ?? null);
@@ -6545,7 +6546,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // `paletteId` through, so an edit to a custom palette has to re-run this even though
     // every other value is unchanged. Nor is `dark`, which re-runs this because switching
     // it moves the `dark` class, and `toXtermTheme` reads the terminal tokens that selects.
-  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry]);
+  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to

@@ -773,6 +773,12 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
       rejected.push(`palette ${JSON.stringify(p.id)} uses the id of a built-in palette`);
       continue;
     }
+    // Taken by what an extension adds, so neither can be drawn under the other's name. No palette
+    // written or imported here can have such an id; only a hand-edited store can.
+    if (p.id.startsWith(EXTENSION_HANDLE)) {
+      rejected.push(`palette ${JSON.stringify(p.id)} uses an id kept for extensions`);
+      continue;
+    }
     if (registered.some((r) => r.id === p.id)) {
       rejected.push(`palette ${JSON.stringify(p.id)} is listed twice`);
       continue;
@@ -785,9 +791,34 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
   return { registered, rejected, migrated };
 }
 
-/** Every palette that can be applied: the fifteen that ship, then the registered ones. */
+/** What the id of an extension's palette starts with. Mirrors `extensions::HANDLE` in the host. */
+export const EXTENSION_HANDLE = "extension:";
+
+/** The palettes of the extensions in use. Replaced whole, as the custom registry is. */
+let extensionPalettes: TerminalPalette[] = [];
+
+/**
+ * Replace the palettes extensions add (spec 058), and return them.
+ *
+ * Kept apart from the person's own list, which is written to the settings store: these belong to
+ * the extension and go with it. Each name ends in the extension's id, so every picker that prints
+ * a name says where it came from, and each id holds the extension's, so none can take the place
+ * of a shipped palette or one the person wrote.
+ */
+export function registerExtensionPalettes(
+  extensions: ReadonlyArray<{ id: string; palettes: readonly unknown[] }>,
+): TerminalPalette[] {
+  extensionPalettes = extensions.flatMap(({ id, palettes }) =>
+    palettes
+      .filter((p): p is TerminalPalette => describePaletteProblem(p) === null)
+      .map((p) => ({ ...p, id: `${EXTENSION_HANDLE}${id}/${p.id}`, name: `${p.name} · ${id}` })),
+  );
+  return extensionPalettes;
+}
+
+/** Every palette that can be applied: the shipped ones, the person's, then the extensions'. */
 export function allPalettes(): TerminalPalette[] {
-  return [...PALETTES, ...customPalettes];
+  return [...PALETTES, ...customPalettes, ...extensionPalettes];
 }
 
 /**
@@ -799,7 +830,7 @@ export function allPalettes(): TerminalPalette[] {
  * it does.
  */
 export function paletteExists(id: string): boolean {
-  return PALETTES.some((p) => p.id === id) || customPalettes.some((p) => p.id === id);
+  return allPalettes().some((p) => p.id === id);
 }
 
 /**
@@ -831,7 +862,7 @@ export const RENAMED_PALETTES: Readonly<Record<string, string>> = {
  * `findPalette`. A workspace that stored `paper` before the rename lands here.
  */
 export function resolvePalette(id: string): { palette: TerminalPalette; matched: boolean } {
-  const found = PALETTES.find((p) => p.id === id) ?? customPalettes.find((p) => p.id === id);
+  const found = allPalettes().find((p) => p.id === id);
   return found ? { palette: found, matched: true } : { palette: PALETTES[0]!, matched: false };
 }
 

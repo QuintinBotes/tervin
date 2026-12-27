@@ -75,6 +75,14 @@ already arrives from outside the binary along five routes:
   (owner decision, 2026-12-10), so the first condition for calling this an extension point a
   third party can build on is unmet: a sidecar written today may need changing tomorrow.
 
+- **Extensions** (spec 058, #952): a folder with an `extension.toml` that a person installs for
+  themselves, outside any project. Today it carries data and nothing else: terminal palettes,
+  workflows and saved commands, read by the parsers `.tervin/` and imported palettes already
+  have. The person is shown every file and what it adds, and agrees to a digest over all of
+  them; a changed byte puts the whole extension out of use until they are asked again. Everything
+  it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
+  does. A manifest that names a program is refused, because this Tervin runs none.
+
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
 first-party is not capability — it is *the process and the pixels*. Everything above
@@ -140,12 +148,14 @@ is which is the point of this page:
   pixels Tervin did not draw, and no date changes that. The refusal is now an entry on
   this page, re-affirmable like every other refusal — finding it attractive again
   means arguing with this page, not rediscovering the idea.
-- **A sandboxed, out-of-process API is no-for-now, not never.** The bar for revisiting,
-  written down so a future argument starts here instead of from scratch: a post-1.0
-  surface somebody is prepared to keep stable; execution outside the process; every
-  action through the same Rules gate as `tervin ctl`, with the same audit attribution;
-  and no plugin-drawn chrome inside Tervin's window. Nothing meets the first condition
-  today, and the burden of proof sits with the API, not with the absence.
+- **Extensions outside Tervin's process are allowed, in slices** (owner decision, 2026-12-27,
+  spec 058). This page said no-for-now until that day, and the bar it wrote down still holds for
+  every slice: execution outside the process; every action through the same Rules gate as
+  `tervin ctl`, with the same audit attribution; and no extension-drawn chrome inside Tervin's
+  window. The fourth condition, a surface somebody is prepared to keep stable, is met by a number:
+  a manifest names the contract it was written for, and Tervin refuses a number it does not speak.
+  The first slice is data only and starts no process. Programs are a later slice with a plan of
+  their own, and nothing on this page says they are built.
 - **The bar has been cleared once, by MCP.** `tervin mcp` serves the Ledger to an agent
   over stdio, and it is recorded here because this page asked to be argued with rather
   than routed around. It meets all four conditions: the surface is a published protocol

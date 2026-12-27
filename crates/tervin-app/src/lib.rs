@@ -39,6 +39,7 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extensions;
 pub mod gates;
 pub mod grill;
 pub mod handoff_snapshots;
@@ -1462,6 +1463,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::unknot_bundle,
             commands::warden_probe,
             commands::proofmesh_watch_start,
+            commands::extension_list,
+            commands::extension_inspect,
+            commands::extension_install,
+            commands::extension_remove,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,

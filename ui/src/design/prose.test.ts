@@ -746,6 +746,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/sidecars.tsx":
     "Sidecars draws no literal clause: each row's sentences (its note, why it stopped, each " +
     "unmet condition, the capability) are the host's `sidecar::list`, which `sidecars.rs` holds.",
+  "surfaces/settings/extensions.tsx":
+    "Extensions draws no literal clause: a row's line is a count of what the extension adds or the " +
+    "host's reason it is not in use, which `settings.extensions.dom.test.tsx` holds.",
   "surfaces/settings/stack.tsx":
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +

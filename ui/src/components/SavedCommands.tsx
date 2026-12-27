@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { Runs } from "@/design/tervin/Literal";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -192,14 +193,18 @@ export function SavedCommands() {
                     className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
                     title={view.template}
                   >
-                    {view.template}
+                    <Runs text={view.template} />
                   </span>
+                  {view.extension !== null && (
+                    <Badge variant="outline">{t("extensions.from", { id: view.extension })}</Badge>
+                  )}
                   {view.parameters.length > 0 && (
                     <Badge variant="outline" title={view.parameters.map((p) => p.name).join(", ")}>
                       {view.parameters.length} to fill
                     </Badge>
                   )}
-                  <Button
+                  {/* An extension's goes when the extension is removed, not one at a time. */}
+                  {view.extension === null && <Button
                     variant="ghost"
                     size="xs"
                     title="Forget this command"
@@ -212,7 +217,7 @@ export function SavedCommands() {
                     }}
                   >
                     Forget
-                  </Button>
+                  </Button>}
                 </div>
                 {view.description && (
                   <div className="text-xs text-muted-foreground">{view.description}</div>
@@ -276,9 +281,10 @@ function FillForm({
     (p) => [p.name, values[p.name] ?? ""] as [string, string],
   );
   // Shown live, because the point of the confirmation step is seeing the actual line.
-  const preview = command.parameters.reduce(
-    (line, p) => line.replaceAll(holeOf(p), values[p.name] || holeOf(p)),
-    command.template,
+  // Spaces inside a hole are the host's to ignore (`saved::hole_at`), so `{{ env }}` is `env` here too.
+  const preview = command.template.replace(
+    /\{\{([^{}]*)\}\}/g,
+    (hole, body: string) => values[body.split(":")[0]!.trim()] || hole,
   );
   const unfilled = command.parameters.filter((p) => !values[p.name]);
 
@@ -286,6 +292,9 @@ function FillForm({
     <>
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
         <span className="text-xs font-medium text-muted-foreground">{command.name}</span>
+        {command.extension !== null && (
+          <Badge variant="outline">{t("extensions.from", { id: command.extension })}</Badge>
+        )}
         <span className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
           {command.description ?? ""}
         </span>
@@ -318,7 +327,7 @@ function FillForm({
         <div className="mt-2 flex min-w-0 flex-col gap-1">
           <span className="text-xs text-muted-foreground">This is what will be typed</span>
           <pre className="m-0 rounded-md border bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap select-text">
-            {preview}
+            <Runs text={preview} />
           </pre>
           {unfilled.length > 0 && (
             // Stated rather than silently emptied. An unfilled hole is sent as its
@@ -429,11 +438,4 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
       </div>
     </>
   );
-}
-
-/** The hole as it appears in the template, for the live preview. */
-function holeOf(p: api.SavedParameter): string {
-  return p.default === null || p.default === undefined
-    ? `{{${p.name}}}`
-    : `{{${p.name}:${p.default}}}`;
 }

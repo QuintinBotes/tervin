@@ -702,7 +702,7 @@ describe("a picker opened over another surface shows the pane it filled", () => 
 
   it("a_saved_command_filled_from_another_surface_shows_the_pane_it_landed_in", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([
-      { id: "cmd_pwd", name: "where am I", template: "pwd", description: null, uses: 0, parameters: [] },
+      { id: "cmd_pwd", name: "where am I", template: "pwd", description: null, uses: 0, parameters: [], extension: null },
     ]);
     vi.spyOn(api, "savedCommandRender").mockResolvedValue("pwd");
     focusOnPane({ surface: "board", savedCommandsOpen: true });

@@ -1,0 +1,218 @@
+/**
+ * Extensions the person installed (spec 058), under Settings, Advanced.
+ *
+ * Installing is two presses with the whole folder drawn between them: the pick reads the folder,
+ * and Install sends back the digest of what was drawn, so what is copied is what was read here or
+ * nothing. The file list is an outsider's words, so it is drawn through `Literal`.
+ *
+ * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
+ * only" is what this Tervin can install at all, and is not a finding about the files.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Literal } from "@/design/tervin/Literal";
+import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
+import { SettingsButton } from "./controls";
+
+/** What a file adds, in a sentence. */
+function addsLine(file: api.ExtensionFile): string {
+  switch (file.adds) {
+    case "manifest":
+      return t("extensions.adds.manifest");
+    case "palette":
+      return t("extensions.adds.palette");
+    case "workflow":
+      return t("extensions.adds.workflow", { n: file.commands.length });
+    case "commands":
+      return t("extensions.adds.commands", { n: file.commands.length });
+    case "nothing":
+      return t("extensions.adds.nothing");
+  }
+}
+
+/** What an extension in use adds, counted. */
+function summary(files: api.ExtensionFile[]): string {
+  const count = (adds: api.ExtensionFile["adds"]) => files.filter((f) => f.adds === adds).length;
+  return t("extensions.summary", {
+    palettes: count("palette"),
+    workflows: count("workflow"),
+    commands: files.filter((f) => f.adds === "commands").flatMap((f) => f.commands).length,
+  });
+}
+
+function Sheet({
+  sheet,
+  onInstall,
+  onCancel,
+}: {
+  sheet: api.ExtensionSheet;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
+  const title = t("extensions.sheet.title", { id: sheet.id, version: sheet.version });
+  return (
+    <section aria-label={title} data-testid="extension-sheet" className="flex min-w-0 flex-col gap-3 border-t py-3 text-sm">
+      <h3 className="m-0 text-sm font-medium">{title}</h3>
+      <Literal text={sheet.folder} />
+      <p className="m-0">{t("extensions.sheet.what", { n: sheet.files.length })}</p>
+      {sheet.replaces && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {sheet.files.map((file) => (
+          <li key={file.path} data-testid="extension-file" className="flex min-w-0 flex-col gap-1 border-t pt-2">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <Literal text={file.path} />
+              <span className="text-xs text-muted-foreground">{t("extensions.bytes", { n: file.bytes })}</span>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {addsLine(file)} {file.name !== null && <Literal text={file.name} mono={false} />}
+            </span>
+            {file.commands.map((command, i) => (
+              <div key={i} className="flex min-w-0 flex-col gap-0.5 pl-4">
+                {command.name !== null && (
+                  <span className="text-xs text-muted-foreground">
+                    <Literal text={command.name} mono={false} />
+                  </span>
+                )}
+                <pre className="m-0 rounded-md border bg-muted p-1.5 font-mono text-xs break-all whitespace-pre-wrap">
+                  <Literal text={command.command} preserveNewlines />
+                </pre>
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-xs break-all text-muted-foreground">
+        {t("extensions.sheet.digest", { digest: sheet.digest })}
+      </p>
+      <div className="flex gap-2">
+        <SettingsButton variant="primary" size="inline" testId="extension-install-yes" onClick={onInstall}>
+          {t("extensions.sheet.install")}
+        </SettingsButton>
+        <SettingsButton variant="ghost" size="inline" testId="extension-install-no" onClick={onCancel}>
+          {t("extensions.sheet.cancel")}
+        </SettingsButton>
+      </div>
+    </section>
+  );
+}
+
+export function ExtensionsSection() {
+  const rows = useWorkspace((s) => s.extensions);
+  const [sheet, setSheet] = useState<api.ExtensionSheet | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  /** Whether the host has answered, without which an empty list is not "none". */
+  const [listed, setListed] = useState(false);
+  const busy = useRef(false);
+
+  /** One request at a time; a second press while one runs does nothing. A refusal is said here. */
+  const doing = useCallback(async (what: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSaid(null);
+    try {
+      await what();
+    } catch (e) {
+      setSaid(describeError(e));
+    } finally {
+      busy.current = false;
+    }
+  }, []);
+
+  // Read again on open: the copies are files, and one may have changed since the launch.
+  useEffect(() => {
+    void doing(async () => {
+      useWorkspace.getState().setExtensions(await api.extensionList());
+      setListed(true);
+    });
+  }, [doing]);
+
+  const read = (folder: string) => doing(async () => setSheet(await api.extensionInspect(folder)));
+
+  async function pick() {
+    const picked = await open({ directory: true, multiple: false, title: t("extensions.pick") });
+    if (typeof picked === "string") await read(picked);
+  }
+
+  const install = (from: api.ExtensionSheet) =>
+    doing(async () => {
+      // Closed whatever the answer: a refusal is about files that are not the ones drawn.
+      setSheet(null);
+      useWorkspace.getState().setExtensions(await api.extensionInstall(from));
+      setSaid(t("extensions.installed", { id: from.id }));
+    });
+
+  const remove = (id: string) =>
+    doing(async () => {
+      useWorkspace.getState().setExtensions(await api.extensionRemove(id));
+      setSaid(t("extensions.removed", { id }));
+    });
+
+  return (
+    <div className="flex min-w-0 flex-col" data-testid="extensions-section">
+      <SettingsNote>{t("extensions.about")}</SettingsNote>
+      {said && (
+        <p role="status" className="m-0 py-2 text-sm whitespace-pre-wrap">
+          <Literal text={said} mono={false} preserveNewlines />
+        </p>
+      )}
+      {sheet ? (
+        <Sheet sheet={sheet} onInstall={() => void install(sheet)} onCancel={() => setSheet(null)} />
+      ) : (
+        <>
+          {listed && rows.length === 0 && <SettingsNote>{t("extensions.none")}</SettingsNote>}
+          {rows.map((row) => (
+            <SettingsRow
+              key={row.id}
+              testId={`extension-${row.id}`}
+              label={
+                <>
+                  {row.id} {row.version} <Badge variant="outline">{t("extensions.dataOnly")}</Badge>
+                </>
+              }
+              description={
+                row.problem === null ? (
+                  summary(row.files)
+                ) : (
+                  <>
+                    {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
+                  </>
+                )
+              }
+            >
+              {row.ours && row.problem !== null && (
+                <SettingsButton
+                  variant="ghost"
+                  size="inline"
+                  label={t("extensions.again.label", { id: row.id })}
+                  onClick={() => void read(row.folder)}
+                >
+                  {t("extensions.again")}
+                </SettingsButton>
+              )}
+              {row.ours && (
+                <SettingsButton
+                  variant="ghost"
+                  size="inline"
+                  label={t("extensions.remove.label", { id: row.id })}
+                  onClick={() => void remove(row.id)}
+                >
+                  {t("extensions.remove")}
+                </SettingsButton>
+              )}
+            </SettingsRow>
+          ))}
+          <div className="border-t py-3">
+            <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>
+              {t("extensions.pick")}
+            </SettingsButton>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

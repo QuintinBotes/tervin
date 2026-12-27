@@ -12,7 +12,7 @@
  * actual work rather than at a swatch.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MAX_INACTIVE_PANE_DIM, terminalIsDark, useWorkspace } from "../../lib/store";
 import { PASTE_HISTORY_CAP } from "../../lib/pasteboard";
 import { restoreClaim } from "../../lib/session";
@@ -25,7 +25,7 @@ import {
   resetRendererFallback,
   type RendererMode,
 } from "../../lib/renderer";
-import { PALETTES, findPalette, terminalSurface } from "../../design/themes";
+import { EXTENSION_HANDLE, PALETTES, findPalette, terminalSurface } from "../../design/themes";
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
@@ -97,8 +97,10 @@ export function AppearanceSection() {
   // does not depend on what the operating system is doing.
   const applied = findPalette(a.themeId);
   const appliedIsCustom = s.customPalettes.some((p) => p.id === applied.id);
+  const refresh = s.refreshExtensions;
+  useEffect(() => void refresh(), [refresh]);
   /** Every palette that can be applied. */
-  const choices = [...PALETTES, ...s.customPalettes];
+  const choices = [...PALETTES, ...s.customPalettes, ...s.extensionPalettes];
   // The terminal surface every swatch below is drawn on, which is the one in force.
   const surface = terminalSurface(terminalIsDark(a, s.systemAppearance));
 
@@ -171,7 +173,14 @@ export function AppearanceSection() {
                       and this card is 196px wide. Without it a long name pushed the
                       measurement beside it out of the card, which is the one thing in
                       the footer worth reading. */}
-                  <span className="min-w-0 overflow-hidden text-xs text-ellipsis whitespace-nowrap">
+                  {/* An extension's wraps instead: its name ends in where it came from. */}
+                  <span
+                    className={
+                      p.id.startsWith(EXTENSION_HANDLE)
+                        ? "min-w-0 text-xs break-words"
+                        : "min-w-0 overflow-hidden text-xs text-ellipsis whitespace-nowrap"
+                    }
+                  >
                     {p.name}
                   </span>
                   <div className="min-h-0 min-w-0 flex-1" />

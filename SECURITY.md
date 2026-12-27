@@ -1129,6 +1129,25 @@ says that is stored: a row on the Task it names, under Tervin's name for the sid
 decides nothing and carries no command. A form's answer goes
 only to the run that asked, and the sheet says not to type a password into it.
 
+### Extensions, which a person installs from a folder
+
+An extension (spec 058, #952) is a folder of data: terminal palettes, workflows and saved commands.
+Tervin starts no program from one, and refuses a manifest that names one. Before anything is
+installed the person sees every file, every command line in it and a SHA-256 over all the paths and
+bytes; what is copied is the bytes that were hashed, and the copy is hashed again on each read. A
+folder with a symbolic link in it, a special file, a key Tervin does not know, a control or direction
+character in a command, or more than the bounds in `extension.rs` is refused whole; any other
+character that draws nothing is drawn by its code point. A folder picked through a link is read
+where it leads, and the sheet names that place. A hard link cannot be told from a file and is read as
+one. A project cannot install or enable one.
+
+**What it does not do.** Nobody has reviewed the files, and the sheet says so. Installing is the
+consent that a workflow's lines may be offered. The copy is read again when Run is pressed, each line
+is still put to Tervin Rules when it is run, and a saved command is typed without a Return. A program running as you can write Tervin's
+data directory and its database, so it can put an extension there and the answer for it too; the
+digest catches a change to the files alone. A palette already drawn in an open window stays until
+the extensions are next read.
+
 ### The files Tervin writes for you
 
 Four commands replace a file somebody is editing: a project file from the file panel, an agent's
