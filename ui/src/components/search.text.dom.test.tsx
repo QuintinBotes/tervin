@@ -93,6 +93,7 @@ describe("searching the text of the project's files", () => {
     act(() => run.found({ root: "/work/p", files: 40, hits: [hit("src/b.rs", 9, "quokka()")] }));
     await act(async () => run.end({ files: 41, matches: 2 }));
     expect(count()).toBe("2 matches");
+    expect(rows()).toHaveLength(2);
     expect(bound()).toBe("41 files read. Files git ignores and hidden files, such as .env, are not searched.");
     await waitFor(() => expect(screen.queryByText("Searching…")).toBeNull());
     expect(screen.queryByTestId("universal-search-stop")).toBeNull();
@@ -131,7 +132,7 @@ describe("searching the text of the project's files", () => {
     );
     expect(bound()).toBe(
       "It stopped at 20 matches. Choose only Text in files for up to 500. 9 files read. Left out: 1 file over 4 MB, " +
-        "2 files that are not UTF-8 text, 1 file or folder that could not be read, 1 folder more than 24 levels down, " +
+        "2 files that are not UTF-8 text, 1 file or folder that could not be read, what is inside 1 folder 24 levels down, " +
         "3 lines over 64 KB. 1 file has more matching lines than are shown. " +
         "Files git ignores and hidden files, such as .env, are not searched.",
     );
@@ -141,6 +142,48 @@ describe("searching the text of the project's files", () => {
     expect(runs[1]!.options.limit).toBe(500);
     await act(async () => runs[1]!.end({ stopped: "time" }));
     expect(bound()).toContain("It ran out of time after 20 seconds");
+  });
+
+  it("a_search_that_found_nothing_speaks_only_for_what_it_read", async () => {
+    render(<UniversalSearch />);
+    const run = await ask("quokka");
+    await act(async () => run.end({ files: 9, too_large: 1 }));
+    expect(group().textContent).toContain("No line of the files that were read matches “quokka”.");
+  });
+
+  it("enter_does_nothing_until_the_rows_are_the_answer_to_the_query", async () => {
+    render(<UniversalSearch />);
+    const input = screen.getByTestId("universal-search-input");
+    const run = await ask("alpha");
+    act(() => run.found({ root: "/work/p", files: 1, hits: [hit("alpha.rs", 1, "alpha")] }));
+    fireEvent.change(input, { target: { value: "beta" } });
+    expect(rows()).toHaveLength(1);
+    // Nor is there anything of this query's to stop.
+    expect(screen.queryByTestId("universal-search-stop")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+
+    await waitFor(() => expect(runs).toHaveLength(2));
+    await act(async () => runs[1]!.found({ root: "/work/p", files: 1, hits: [hit("beta.rs", 1, "beta")] }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(useWorkspace.getState().markdownFile).toBe("/work/p/beta.rs");
+  });
+
+  it("another_project_is_searched_again", async () => {
+    render(<UniversalSearch />);
+    await ask("quokka");
+    act(() => useWorkspace.setState((s) => ({ environment: { ...s.environment, project_root: "/work/other" } as never })));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    expect(runs[0]!.stop).toHaveBeenCalled();
+  });
+
+  it("only_blocks_with_match_case_says_why_there_is_no_group", async () => {
+    render(<UniversalSearch />);
+    await ask("quokka");
+    fireEvent.click(screen.getByTestId("universal-search-kind-blocks"));
+    fireEvent.click(screen.getByTestId("universal-search-mode-caseSensitive"));
+    await waitFor(() => expect(screen.queryByTestId("universal-search-group-text")).toBeNull());
+    expect(screen.getByTestId("universal-search-modes").textContent).toContain("Blocks");
   });
 
   it("the_modes_reach_the_search_and_the_stores_that_have_neither_are_not_asked", async () => {
@@ -173,13 +216,12 @@ describe("searching the text of the project's files", () => {
     });
     render(<UniversalSearch />);
     const run = await ask("quokka");
-    act(() => run.found({ root: "/work/p", files: 1, hits: [hit("a.rs", 1, "quokka")] }));
+    // Nobody has moved to it: it is the first row, and the one Enter takes.
     await screen.findByText("Name the quokka");
-    fireEvent.keyDown(screen.getByTestId("universal-search-input"), { key: "ArrowDown" });
     const selected = () => document.querySelector("[data-testid='universal-search-result'][aria-selected='true']")?.textContent;
     expect(selected()).toContain("Name the quokka");
     act(() => run.found({ root: "/work/p", files: 2, hits: [hit("b.rs", 1, "quokka"), hit("c.rs", 1, "quokka")] }));
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(2);
     expect(selected()).toContain("Name the quokka");
   });
 });
@@ -228,5 +270,10 @@ describe("opening a line of a file", () => {
     act(() => useWorkspace.getState().setMarkdownFile("/work/p/other.md", 30));
     await waitFor(() => expect(screen.getByTestId("file-view")).toBeTruthy());
     expect(document.querySelector("[aria-current='location']")?.textContent).toBe("30row 30");
+
+    // A carriage return alone ends a line here, as it does in the editor and in the search.
+    vi.mocked(api.fsReadText).mockImplementation(async (path) => ({ path, bytes: 20, text: "a\rb\nquokka\n", not_writable: "read only" }));
+    act(() => useWorkspace.getState().setMarkdownFile("/work/p/old.txt", 3));
+    await waitFor(() => expect(document.querySelector("[aria-current='location']")?.textContent).toBe("3quokka"));
   });
 });

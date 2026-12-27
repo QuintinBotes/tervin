@@ -174,6 +174,15 @@ fn search_within(
             report.unreadable += 1;
             continue;
         };
+        // The walk lets a hidden file in where an ignore file names it: `!.env`. That is right
+        // for a list of names, and not for what the file says.
+        let below = entry.path().strip_prefix(root).unwrap_or(entry.path());
+        if below
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+        {
+            continue;
+        }
         let Some(kind) = entry.file_type() else {
             continue;
         };
@@ -188,12 +197,7 @@ fn search_within(
             continue;
         }
         // A name that is not UTF-8 could be shown and never opened.
-        let Some(path) = entry
-            .path()
-            .strip_prefix(root)
-            .ok()
-            .and_then(|p| p.to_str())
-        else {
+        let Some(path) = below.to_str() else {
             report.unreadable += 1;
             continue;
         };
@@ -223,8 +227,7 @@ fn search_within(
         let mut here = 0;
         // A byte order mark is not a character of the first line.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        // `lines` and not a split: a file's last newline does not begin another line.
-        for (at, line) in text.lines().enumerate() {
+        for (at, line) in lines(text).enumerate() {
             report.stopped = ended();
             if report.stopped.is_some() {
                 break 'files;
@@ -236,15 +239,15 @@ fn search_within(
             let Some(m) = pattern.regex.find(line) else {
                 continue;
             };
-            // Asked only once there is one more, so a bound that was met exactly is not
-            // reported as one that cut something off.
-            if report.matches == limit {
-                report.stopped = Some(Stopped::Matches);
-                break 'files;
-            }
+            // Both are asked only once there is one more, so a bound that was met exactly is
+            // not reported as one that cut something off.
             if here == per_file {
                 report.cut_files += 1;
                 break;
+            }
+            if report.matches == limit {
+                report.stopped = Some(Stopped::Matches);
+                break 'files;
             }
             here += 1;
             report.matches += 1;
@@ -257,6 +260,25 @@ fn search_within(
     }
     found(report.files, waiting);
     report
+}
+
+/// The lines of a file, numbered as the editor that opens it numbers them: a carriage return
+/// alone ends one too, which `str::lines` does not say. A last break begins no other line.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let line = &rest[..end];
+        let after = &rest[end..];
+        rest = after
+            .strip_prefix("\r\n")
+            .or_else(|| after.get(1..))
+            .unwrap_or_default();
+        Some(line)
+    })
 }
 
 enum Unread {
@@ -362,6 +384,35 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_file_an_ignore_file_lets_in_is_still_not_read() {
+        let dir = tree(&[
+            (".gitignore", b"!.env\n!.private/\n"),
+            (".env", b"SECRET=quokka\n"),
+            (".private/a.txt", b"quokka\n"),
+            ("src/.env", b"quokka\n"),
+            ("a.txt", b"quokka\n"),
+        ]);
+        // The walk does yield it, so what leaves it out is this search.
+        assert!(walker(dir.path(), MAX_DEPTH).any(|e| e.unwrap().path().ends_with(".env")));
+        let (hits, report) = run(dir.path(), &plain("quokka"), 100);
+        assert_eq!(places(&hits), [("a.txt", 1)]);
+        assert_eq!(report.files, 1);
+    }
+
+    #[test]
+    fn lines_are_numbered_as_the_editor_numbers_them() {
+        let all = |text| lines(text).collect::<Vec<_>>();
+        assert_eq!(all("a\rb\r\nc\n\nd\n"), ["a", "b", "c", "", "d"]);
+        assert_eq!(all("é"), ["é"]);
+        assert!(all("").is_empty());
+        let dir = tree(&[("a.txt", b"first\rsecond\nquokka\n")]);
+        assert_eq!(
+            places(&run(dir.path(), &plain("quokka"), 9).0),
+            [("a.txt", 3)]
+        );
+    }
+
+    #[test]
     fn a_file_is_read_as_it_is_now() {
         let dir = tree(&[("a.txt", b"nothing\n")]);
         assert_eq!(run(dir.path(), &plain("quokka"), 100).1.matches, 0);
@@ -457,6 +508,14 @@ mod tests {
         let (hits, report) = run(dir.path(), &plain("quokka"), 1);
         assert_eq!(hits.len(), 1);
         assert_eq!(report.stopped, Some(Stopped::Matches));
+
+        // One file reaching both bounds at once is said as both.
+        let dir = tree(&[("a.txt", many.as_bytes()), ("b.txt", many.as_bytes())]);
+        let (_, report) = run(dir.path(), &plain("quokka"), 5);
+        assert_eq!(
+            (report.cut_files, report.stopped),
+            (1, Some(Stopped::Matches))
+        );
     }
 
     #[test]

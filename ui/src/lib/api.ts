@@ -6803,13 +6803,19 @@ export function textSearch(
   const channel = new Channel<TextFound>();
   channel.onmessage = onFound;
   const { regex, caseSensitive, limit } = options;
+  let ended = false;
   return {
     done: invoke<TextReport>("text_search", {
       request: { id, query, regex, case_sensitive: caseSensitive, limit },
       onFound: channel,
+    }).finally(() => {
+      ended = true;
     }),
     // A stop that is not delivered costs the rest of a bounded search and nothing on screen.
-    stop: () => void invoke("text_search_stop", { id }).catch(() => {}),
+    // One for a search that has ended is not sent: the host would keep it for a start.
+    stop: () => {
+      if (!ended) void invoke("text_search_stop", { id }).catch(() => {});
+    },
   };
 }
 

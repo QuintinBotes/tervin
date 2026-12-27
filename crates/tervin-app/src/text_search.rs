@@ -42,12 +42,17 @@ type Stops = Mutex<HashMap<String, Arc<AtomicBool>>>;
 /// The searches that are running, by id.
 static STOPS: LazyLock<Stops> = LazyLock::new(Stops::default);
 
+/// Flags kept before the ones nobody holds are let go: far more than the stops that can be
+/// waiting for their search to start, at a hundred bytes each.
+const MAX_STOPS: usize = 1024;
+
 /// The flag of the search called `id`, made by whichever of its start and its stop comes
 /// first: the two are separate calls, and nothing says they arrive in order.
 fn stop_flag(stops: &Stops, id: &str) -> Arc<AtomicBool> {
     let mut stops = stops.lock();
-    // A stop that came after its search had ended leaves a flag nobody holds.
-    if stops.len() > 64 {
+    // A stop that crossed its search's end leaves a flag nobody holds, and so does one still
+    // ahead of its start. The window makes the first seldom, so by this many they are old.
+    if stops.len() > MAX_STOPS {
         stops.retain(|_, flag| Arc::strong_count(flag) > 1);
     }
     stops.entry(id.to_string()).or_default().clone()
@@ -132,6 +137,12 @@ mod tests {
         assert_eq!(run("two"), (None, 1));
         assert_eq!(run("one"), (Some(grep::Stopped::Asked), 0));
         assert!(stops.lock().is_empty(), "an ended search leaves nothing");
+
+        // Nor does it matter how many others were stopped before it began.
+        for n in 0..100 {
+            stop_flag(&stops, &n.to_string()).store(true, Ordering::Relaxed);
+        }
+        assert_eq!(run("0"), (Some(grep::Stopped::Asked), 0));
     }
 
     #[test]

@@ -1914,7 +1914,7 @@ export const STRINGS = {
   "search.stopped": "You stopped this search, so the rest was not read.",
 
   "search.text.heading": "Text in files",
-  "search.text.none": "No file in the open project has a line that matches “{query}”.",
+  "search.text.none": "No line of the files that were read matches “{query}”.",
   "search.text.none.yet": "No match yet.",
   "search.text.reading": "{n, plural, one {# file} other {# files}} read so far.",
   "search.text.read": "{n, plural, one {# file} other {# files}} read.",
@@ -1929,7 +1929,7 @@ export const STRINGS = {
   "search.text.left.binary": "{n, plural, one {# file that is} other {# files that are}} not UTF-8 text",
   "search.text.left.unreadable":
     "{n, plural, one {# file or folder} other {# files or folders}} that could not be read",
-  "search.text.left.deep": "{n, plural, one {# folder} other {# folders}} more than 24 levels down",
+  "search.text.left.deep": "what is inside {n, plural, one {# folder} other {# folders}} 24 levels down",
   "search.text.left.lines": "{n, plural, one {# line} other {# lines}} over 64 KB",
   "search.text.filtered":
     "Not searched: a file's text says nothing about who wrote it, where or when. {named} {n, plural, one {is} other {are}} set. Clear it to search the files again.",
@@ -1952,6 +1952,10 @@ export const STRINGS = {
   "search.scrollback.heading": "Scrollback across panes",
   "search.scrollback.none":
     "No pane has a terminal yet, so there is no scrollback to search. A tab that has never been on screen has not started a shell.",
+  "search.scrollback.empty":
+    "No line that was read in the open terminals matches “{query}”. What a command printed in a pane that has closed is under Blocks.",
+  "search.scrollback.covered":
+    "That line is in a finished command's card, which is out of view while what is running takes up the whole pane.",
   "search.scrollback.closed": "That pane has closed, so its scrollback is no longer there.",
   "search.scrollback.gone": "That line is no longer in the pane: it was cleared, or scrolled out of what the pane keeps.",
   "search.scrollback.find": "{chord} searches the pane in front of you and all of it.",
@@ -4397,6 +4401,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "search.scrollback.bound",
   "search.scrollback.filtered",
   "search.scrollback.none",
+  "search.scrollback.empty",
+  "search.scrollback.covered",
   "search.scrollback.closed",
   "search.prompt.noThread",
   // The key sheet: why a row has no chord, and the invariant that an unanswered chord

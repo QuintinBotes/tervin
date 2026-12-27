@@ -524,6 +524,7 @@ interface ScrollbackAnswer extends TerminalAnswer {
 
 const NO_PANES: ScrollbackAnswer = {
   hits: [],
+  open: 0,
   panes: 0,
   secret: 0,
   inPart: 0,
@@ -572,6 +573,13 @@ export function UniversalSearch() {
   const stop = useRef(() => {});
   const [failure, setFailure] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  /**
+   * How far the box is with the query in it. `waiting`: every row is still the last query's.
+   * `asked`: the files' and the terminals' are this one's. `answered`: the host's stores' too.
+   */
+  const [phase, setPhase] = useState<"waiting" | "asked" | "answered">("waiting");
+  // The host answers for the project that is open, so another one is another question.
+  const project = s.environment?.project_root;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
 
@@ -623,6 +631,7 @@ export function UniversalSearch() {
   useEffect(() => {
     const wantedText = query.trim();
     setChosen(null);
+    setPhase("waiting");
     if (!wantedText) {
       setResults(null);
       setScrollback(null);
@@ -641,6 +650,7 @@ export function UniversalSearch() {
       forgetTerminalTexts();
     };
     const handle = setTimeout(() => {
+      setPhase("asked");
       const request = toRequest(filters);
       const wanted = (kind: ContentKind) => filters.kinds.length === 0 || filters.kinds.includes(kind);
       const alone = (kind: ContentKind) => filters.kinds.length === 1 && wanted(kind);
@@ -730,6 +740,9 @@ export function UniversalSearch() {
                 setResults(null);
                 setFailure(describeError(error));
               });
+      void stores.then(() => {
+        if (!cancelled) setPhase("answered");
+      });
       void Promise.all([panes, stores]).then(() => {
         if (!cancelled) setSearching(false);
       });
@@ -739,7 +752,7 @@ export function UniversalSearch() {
       clearTimeout(handle);
       stopText();
     };
-  }, [query, filters, modes, findChord]);
+  }, [query, filters, modes, findChord, project]);
 
   const view = useMemo(() => {
     const sections: DrawnSection[] = [];
@@ -793,8 +806,8 @@ export function UniversalSearch() {
           s.setActivePane(hit.paneId);
           // Closed, or printed past, between the search and the click. Said, rather than a
           // row that did nothing when it was pressed.
-          const shown = revealTerminalHit(hit);
-          if (!shown) s.pushNotice(t(shown === null ? "search.scrollback.gone" : "search.scrollback.closed"));
+          const came = revealTerminalHit(hit);
+          if (came !== "shown") s.pushNotice(t(`search.scrollback.${came}`));
         },
       }));
       rows.push(...drawn);
@@ -812,18 +825,16 @@ export function UniversalSearch() {
         // never going to be read, so saying they are missing would name the wrong reason.
         unavailable:
           scrollback.unavailable ??
-          (scrollback.panes + scrollback.secret === 0 ? t("search.scrollback.none") : null),
+          (scrollback.open === 0 ? t("search.scrollback.none") : null),
         running: scrollback.running,
         // Never permanent: every reason this group has nothing is a reason that goes
         // away — open a pane, or clear the filter it cannot answer.
         permanent: false,
         partial:
-          scrollback.unavailable !== null || scrollback.panes + scrollback.secret === 0
+          scrollback.unavailable !== null || scrollback.open === 0
             ? null
             : scrollbackBound(scrollback, findChord),
-        empty: (query) =>
-          `No line in the open terminals matches “${query}”. A command whose pane has closed is ` +
-          `under Blocks, searched by the same query.`,
+        empty: (query) => t(scrollback.running ? "search.text.none.yet" : "search.scrollback.empty", { query }),
         rows: drawn,
       });
     };
@@ -920,8 +931,16 @@ export function UniversalSearch() {
     return { sections, rows };
   }, [results, scrollback, text, findChord, s]);
   const index = Math.max(0, view.rows.findIndex((row) => row.key === chosen));
-  const running = scrollback?.running === true || (text !== null && text.report === null && text.unavailable === null);
+  // Not while it waits: what runs then is the last query's, and it has been stopped.
+  const running =
+    phase !== "waiting" &&
+    (scrollback?.running === true || (text !== null && text.report === null && text.unavailable === null));
   const choose = (at: number) => setChosen(view.rows[Math.max(0, Math.min(at, view.rows.length - 1))]?.key ?? null);
+
+  // Hold on to the row that Enter would take, once Enter takes one: rows still arrive above it.
+  useEffect(() => {
+    if (phase === "answered" && chosen === null && view.rows[0]) setChosen(view.rows[0].key);
+  }, [phase, chosen, view.rows]);
 
   // Keeps the selected row on screen when the list is longer than the box, which it very
   // often is: five sources at `PER_SOURCE_LIMIT` apiece, plus `SCROLLBACK_ROWS_PER_PANE`
@@ -949,9 +968,11 @@ export function UniversalSearch() {
    *
    * Nothing rather than a fallback: with no row selected there is nothing this box knows
    * enough about to act on, and the palette's offer to type the query at a prompt belongs
-   * to the palette. See the header.
+   * to the palette. See the header. And nothing until the rows are this query's: Enter
+   * straight after typing would otherwise open, or put at a prompt, what the last one found.
    */
   function activateSelected() {
+    if (phase !== "answered") return;
     const row = view.rows[index];
     if (row) activate(row);
   }
@@ -1027,6 +1048,12 @@ export function UniversalSearch() {
         />
 
         <div className="min-h-0 flex-1 overflow-auto">
+          {/* Said with no group on screen as well: with only Blocks chosen, this is why. */}
+          {(modes.regex || modes.caseSensitive) && (
+            <div className={NOTE} data-testid="universal-search-modes">
+              {t("search.mode.stores")}
+            </div>
+          )}
           {view.sections.length === 0 ? (
             // What is searched, and nothing about what the box will do afterwards. A group
             // that could not be asked prints the reason under its own heading, and a source
@@ -1046,11 +1073,6 @@ export function UniversalSearch() {
               {failure !== null && (
                 <div data-slot="empty" className={NOTE} data-testid="universal-search-failure">
                   {failure} Blocks, prompts, file names and commits were not searched.
-                </div>
-              )}
-              {(modes.regex || modes.caseSensitive) && (
-                <div className={NOTE} data-testid="universal-search-modes">
-                  {t("search.mode.stores")}
                 </div>
               )}
               {view.sections.map((section) => (

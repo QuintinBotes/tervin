@@ -135,6 +135,8 @@ describe("the wrapper of the search through files", () => {
     expect(Object.keys(request).sort()).toEqual(requestFields("TextSearch", TEXT_SEARCH_RS).sort());
     expect(request).toMatchObject({ query: "a  b", regex: true, case_sensitive: false, limit: 7 });
     expect(calls[1]!.args).toEqual({ id: request.id });
+    run.stop();
+    expect(calls).toHaveLength(2);
   });
 
   it("the_bounds_its_sentences_name_are_the_ones_the_host_holds", async () => {

@@ -96,7 +96,8 @@ export function FileView({ text, at = null }: { text: string; at?: { line: numbe
   // counts newlines and every editor numbers what comes before them — so it goes, and
   // its *absence* is reported instead, at the bottom, the way `git diff` reports it.
   const complete = text.endsWith("\n");
-  const lines = text.split("\n");
+  // The breaks the editor counts, so that a line number means the same line in both.
+  const lines = text.split(/\r\n?|\n/);
   if (complete) lines.pop();
 
   // The gutter is as wide as the widest number it will hold, in `ch`: one advance of the

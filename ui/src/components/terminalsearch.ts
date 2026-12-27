@@ -28,9 +28,9 @@
 
 import type { Terminal } from "@xterm/xterm";
 import { historyCards } from "../terminal/history";
-import { cardMatches, forgetTexts, lineText, loadTexts, patternOf, searchedInPart } from "../terminal/historyfind";
+import { cardMatches, type CardMatch, forgetTexts, lineText, loadTexts, patternOf, searchedInPart } from "../terminal/historyfind";
 import { useWorkspace } from "../lib/store";
-import { paneTerminal, searchablePanes, standAt } from "./TerminalPane";
+import { cardsAreCovered, paneTerminal, searchablePanes, standAt } from "./TerminalPane";
 
 /** One line of one pane that matched, and where it was. */
 export interface TerminalHit {
@@ -44,6 +44,9 @@ export interface TerminalHit {
 /** What a search across the panes read, and what it did not. */
 export interface TerminalAnswer {
   hits: TerminalHit[];
+  /** Panes there are to search. */
+  open: number;
+  /** Panes read so far. */
   panes: number;
   /** Panes left out because they are reading input they do not echo. */
   secret: number;
@@ -56,6 +59,12 @@ export interface TerminalAnswer {
  * the frame it lands in is still drawn on time.
  */
 const SLICE_MS = 8;
+
+/**
+ * How often a pane is read again because a command ended while it was being read. Once is
+ * enough unless commands that fill the pane follow each other without a pause.
+ */
+const READS = 3;
 
 /** Rows between two looks at the clock. Each is a string xterm builds, in microseconds. */
 const ROWS_PER_LOOK = 64;
@@ -77,8 +86,7 @@ export async function searchTerminals(
   const pattern = patternOf(query, { caseSensitive: options.caseSensitive });
   const open = searchablePanes();
   const secret = (id: string) => Boolean(useWorkspace.getState().panes[id]?.secureInput);
-  const readable = open.filter((id) => !secret(id));
-  let answer: TerminalAnswer = { hits: [], panes: readable.length, secret: open.length - readable.length, inPart: 0 };
+  let answer: TerminalAnswer = { hits: [], open: open.length, panes: 0, secret: 0, inPart: 0 };
   if (!pattern) return answer;
   onAnswer(answer);
 
@@ -89,27 +97,39 @@ export async function searchTerminals(
     since = performance.now();
   };
 
-  for (const paneId of readable) {
+  for (const paneId of open) {
     if (stopped()) break;
-    // It may have come to a password since the search began.
+    // A pane can come to a password during any pause, so this is asked after each of them.
+    const over = () => stopped() || secret(paneId);
+    const newest = () => historyCards(paneId).at(-1)?.key;
+    let found: TerminalHit[] = [];
+    let ended = true;
+    // A command that ends in a pause moves its lines into a card, which would give each twice.
+    for (let read = 0; ended && read < READS && !over(); read++) {
+      const before = newest();
+      const inGrid = await gridHits(paneId, pattern, perPane, pause, over);
+      const cards = () => cardHits(paneId, query, options.caseSensitive, perPane - inGrid.length, pause, over);
+      let inCards = await cards();
+      // The first lines of a long command are read from the store only where a match in them
+      // would be among the newest.
+      if (inCards.passedOver && !over()) {
+        if (await loadOnce(paneId)) inCards = await cards();
+        since = performance.now();
+      }
+      found = [...inGrid, ...inCards.hits];
+      ended = newest() !== before;
+    }
     if (secret(paneId)) {
-      answer = { ...answer, panes: answer.panes - 1, secret: answer.secret + 1 };
-      continue;
+      answer = { ...answer, secret: answer.secret + 1 };
+    } else {
+      answer = {
+        ...answer,
+        hits: [...answer.hits, ...found],
+        // A pane that Stop ended part way is not one that was searched.
+        panes: answer.panes + (stopped() ? 0 : 1),
+        inPart: answer.inPart + historyCards(paneId).filter(searchedInPart).length,
+      };
     }
-    const found = await gridHits(paneId, pattern, perPane, pause, stopped);
-    const cards = () => cardHits(paneId, query, options, perPane - found.length, pause);
-    let inCards = await cards();
-    // The first lines of a long command are read from the store only where the lines at hand
-    // did not already fill this pane's share.
-    if (found.length + inCards.length < perPane && historyCards(paneId).some(searchedInPart) && !stopped()) {
-      if (await loadOnce(paneId)) inCards = await cards();
-      since = performance.now();
-    }
-    answer = {
-      ...answer,
-      hits: [...answer.hits, ...found, ...inCards],
-      inPart: answer.inPart + historyCards(paneId).filter(searchedInPart).length,
-    };
     if (!stopped()) onAnswer(answer);
   }
   return answer;
@@ -121,7 +141,7 @@ async function gridHits(
   pattern: RegExp,
   limit: number,
   pause: () => Promise<void>,
-  stopped: () => boolean,
+  over: () => boolean,
 ): Promise<TerminalHit[]> {
   const hits: TerminalHit[] = [];
   let term = paneTerminal(paneId);
@@ -131,39 +151,46 @@ async function gridHits(
     const line = lineAt(term, row);
     if (line.text && pattern.test(line.text)) hits.push({ paneId, text: line.text, at: { kind: "grid", line: line.row } });
     row = line.row - 1;
-    if (++looked % ROWS_PER_LOOK !== 0 || row < 0) continue;
+    // The alternate screen is one screen of rows, read in one go: xterm marks no line of it.
+    if (++looked % ROWS_PER_LOOK !== 0 || row < 0 || term.buffer.active.type !== "normal") continue;
     // Output can arrive in the pause and move every row, so the place is held by a marker,
     // which xterm moves with its line. One that has gone was trimmed, and all above it too.
     const buffer = term.buffer.active;
     const mark = term.registerMarker(row - (buffer.baseY + buffer.cursorY));
     await pause();
-    if (stopped()) break;
     term = paneTerminal(paneId);
-    row = !mark || mark.isDisposed ? -1 : mark.line;
+    // Nor is a row of this buffer one of a full-screen program that has started since.
+    row = over() || !mark || mark.isDisposed || term?.buffer.active.type !== "normal" ? -1 : mark.line;
     mark?.dispose();
   }
   return hits;
 }
 
-/** The matching lines of one pane's finished commands, the newest command and line first. */
+/**
+ * The matching lines of one pane's finished commands, the newest command and line first, and
+ * whether a command with lines not at hand was passed over on the way to them.
+ */
 async function cardHits(
   paneId: string,
   query: string,
-  options: { caseSensitive: boolean; stopped: () => boolean },
+  caseSensitive: boolean,
   limit: number,
   pause: () => Promise<void>,
-): Promise<TerminalHit[]> {
+  over: () => boolean,
+): Promise<{ hits: TerminalHit[]; passedOver: boolean }> {
   const hits: TerminalHit[] = [];
+  let passedOver = false;
   // The array is replaced and never changed, so a command that ends in a pause is not seen.
   for (const card of [...historyCards(paneId)].reverse()) {
-    if (hits.length >= limit || options.stopped()) break;
-    for (const { key, line } of cardMatches([card], query, options).reverse()) {
+    if (hits.length >= limit || over()) break;
+    for (const { key, line } of cardMatches([card], query, { caseSensitive }).reverse()) {
       if (hits.length >= limit) break;
       hits.push({ paneId, text: lineText(card, line).trimEnd(), at: { kind: "card", key, line } });
     }
+    passedOver ||= hits.length < limit && searchedInPart(card);
     await pause();
   }
-  return hits;
+  return { hits, passedOver };
 }
 
 /** The line that row is part of: its text, and the row it begins on. */
@@ -173,7 +200,8 @@ function lineAt(term: Terminal, row: number): { row: number; text: string } {
   // `false` rather than xterm's trim: a row that wrapped is full, so the spaces at its end
   // are text a program wrote. The join is trimmed once, at the end.
   let text = buffer.getLine(row)?.translateToString(false) ?? "";
-  for (let next = row + 1; buffer.getLine(next)?.isWrapped; next++) {
+  // Bounded by the length: a full buffer answers for the row past its end with its first one.
+  for (let next = row + 1; next < buffer.length && buffer.getLine(next)?.isWrapped; next++) {
     text += buffer.getLine(next)!.translateToString(false);
   }
   return { row, text: text.trimEnd() };
@@ -193,30 +221,47 @@ export function forgetTerminalTexts(): void {
   if (!useWorkspace.getState().searchOpen) forgetTexts();
 }
 
-/**
- * Show a line that was found: `false` when its pane has closed, `null` when the pane is there
- * and no longer holds the line.
- */
-export function revealTerminalHit({ paneId, text, at }: TerminalHit): boolean | null {
+/** What opening a line came to. `covered` is a card behind a program that fills the pane. */
+export type Revealed = "shown" | "covered" | "gone" | "closed";
+
+/** Show a line that was found, by its text: output may have moved it since. */
+export function revealTerminalHit({ paneId, text, at }: TerminalHit): Revealed {
   const term = paneTerminal(paneId);
-  if (!term) return false;
+  if (!term) return "closed";
   if (at.kind === "grid") {
     // Rows only move up, as output trims the ones above them.
     for (let row = Math.min(at.line, term.buffer.active.length - 1); row >= 0; row--) {
       const line = lineAt(term, row);
       if (line.text === text) {
         term.scrollToLine(line.row);
-        return true;
+        return "shown";
       }
       row = line.row;
     }
-  } else if (historyCards(paneId).some((card) => card.key === at.key)) {
-    standAt(paneId, "", at, false);
-    return true;
   }
-  // Its command has ended since, which is what moves a line from the grid into a card.
-  const moved = cardMatches(historyCards(paneId), text, { caseSensitive: true }).at(-1);
-  if (!moved) return null;
-  standAt(paneId, "", { kind: "card", ...moved }, false);
-  return true;
+  const line = lineInCards(paneId, text, at);
+  if (!line) return "gone";
+  standAt(paneId, "", { kind: "card", ...line }, false);
+  return cardsAreCovered(paneId) ? "covered" : "shown";
+}
+
+/**
+ * Where a line is among a pane's finished commands: where it was, or the newest line that
+ * says exactly the same. A command that ends moves its lines from the grid into a card, and
+ * its record, when it arrives, takes the prompt's rows out of the count.
+ */
+function lineInCards(paneId: string, text: string, at: TerminalHit["at"]): CardMatch | null {
+  const cards = historyCards(paneId);
+  const own = at.kind === "card" ? cards.find((card) => card.key === at.key) : undefined;
+  if (own && at.kind === "card") {
+    const held = lineText(own, at.line).trimEnd();
+    // Empty is a line read from the store and let go since. Its count is the record's, which
+    // does not move, so the card is asked to read up to it.
+    if (held === text || (held === "" && own.block)) return { key: at.key, line: at.line };
+  }
+  const same = (among: typeof cards) =>
+    cardMatches(among, text, { caseSensitive: true })
+      .filter((m) => lineText(among.find((c) => c.key === m.key)!, m.line).trimEnd() === text)
+      .at(-1);
+  return (own && same([own])) ?? same(cards) ?? null;
 }

@@ -19,10 +19,11 @@ Two commands, in `tervin-app/src/text_search.rs`. Nothing else protected changes
 ## The search (`file-index/src/grep.rs`)
 
 - The name index's own walk (`walker`), run now over the files as they are. Nothing is stored. So it leaves out what
-  git ignores, every hidden file (`.env` included) and the folders macOS guards, and follows no link. Each file is
+  git ignores, every hidden file (`.env` included, also where an ignore
+  file lets it in) and the folders macOS guards, and follows no link. Each file is
   opened by `CheckedDir`, which refuses a link at every step, as the project's word index already does.
-- Bounds, each said on screen when it was reached: 4 MiB a file (what the file panel opens), 64 KiB a line, 200 or
-  fewer characters of a line sent, 500 results and a tenth of the asked number from one file, 20 seconds, 24 folders
+- Bounds, each said on screen when it was reached: 4 MiB a file (what the file panel opens), 64 KiB a line, about
+  200 characters of a line sent, 500 results, and from one file a tenth of the asked number or five, the larger, 20 seconds, 24 folders
   deep. Files that are not UTF-8 text, or hold a NUL, are counted and left out.
 - `regex`, which cannot backtrack, with a cap on the compiled pattern. A stop is looked for at every line.
 
@@ -31,7 +32,8 @@ Two commands, in `tervin-app/src/text_search.rs`. Nothing else protected changes
 - Every row of every pane's grid and every finished command's card, newest first, in slices of 8 ms so typing is not
   blocked. Text above what a long card holds is read by the find bar's own `loadTexts`, with its bounds.
 - Nothing goes to the host. What is kept in React is the few matched lines that are drawn.
-- A full-screen program: what it is drawing. A pane that is reading a password: not searched, and said.
+- A full-screen program: what it is drawing. A pane that is reading a password, or comes to one
+  while it is searched: nothing is taken from it, and said.
 - No regular expression: JavaScript's engine can hang the window on one (SECURITY.md has the measurement for ⌘F).
   The group says so and names ⌘F.
 

@@ -1511,6 +1511,11 @@ export function searchablePanes(): string[] {
   return [...handlesByPane].filter(([, h]) => !h.disposed).map(([paneId]) => paneId);
 }
 
+/** Whether a pane's cards are out of view, because what is running fills the pane. */
+export function cardsAreCovered(paneId: string): boolean {
+  return Boolean(columnsByPane.get(paneId)?.hidden);
+}
+
 /** A pane's terminal, for the search across panes to read, or null once it has closed. */
 export function paneTerminal(paneId: string): Terminal | null {
   const handles = handlesByPane.get(paneId);
