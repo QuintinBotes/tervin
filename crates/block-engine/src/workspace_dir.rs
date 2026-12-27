@@ -1174,6 +1174,11 @@ fn open_without_links(
 /// The bound is on the read itself: a file that grew after `fstat` is refused rather than
 /// read to its end (spec 051 review round 1, finding 5).
 pub(crate) fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
+    read_up_to(handle, MAX_MEMBER_BYTES)
+}
+
+/// [`read_bounded`], with the caller's own bound in place of [`MAX_MEMBER_BYTES`].
+pub(crate) fn read_up_to(handle: OwnedFd, limit: u64) -> Result<Vec<u8>, Trouble> {
     use std::io::Read;
     let unreadable = |detail: String| Trouble::Unreadable { detail };
     let stat =
@@ -1184,20 +1189,17 @@ pub(crate) fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
         ));
     }
     let size = u64::try_from(stat.st_size).unwrap_or(u64::MAX);
-    if size > MAX_MEMBER_BYTES {
-        return Err(Trouble::TooLarge {
-            bytes: size,
-            limit: MAX_MEMBER_BYTES,
-        });
+    if size > limit {
+        return Err(Trouble::TooLarge { bytes: size, limit });
     }
     let mut bytes = Vec::new();
     std::fs::File::from(handle)
-        .take(MAX_MEMBER_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| unreadable(e.to_string()))?;
-    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+    if bytes.len() as u64 > limit {
         return Err(unreadable(format!(
-            "it grew past {MAX_MEMBER_BYTES} bytes while it was being read, so it was not used"
+            "it grew past {limit} bytes while it was being read, so it was not used"
         )));
     }
     Ok(bytes)

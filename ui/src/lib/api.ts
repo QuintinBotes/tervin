@@ -4921,9 +4921,22 @@ export interface ExtensionAsk {
   reason: string;
 }
 
+/** What macOS keeps a program from. Mirrors `extension_program::ConfinementView`. */
+export interface ExtensionConfinement {
+  /** Why the author says it needs the network, or null where it is kept from it. */
+  network: string | null;
+  /** Why the author says it cannot be confined, or null where it is. */
+  unconfined: string | null;
+  /** Whether Tervin saw macOS do it since it was opened. Nothing says that macOS does before that. */
+  checked: boolean;
+  /** Why no confined program starts here, once that is known. */
+  failed: string | null;
+}
+
 /** Mirrors `extension_program::ProgramView`. */
 export interface ExtensionProgram {
   command: string;
+  confinement: ExtensionConfinement;
   asks: ExtensionAsk[];
 }
 
@@ -4936,6 +4949,8 @@ export interface ExtensionProgramRow {
   running: boolean;
   note: string;
   unmet: string[];
+  /** Null only where nothing says it: a copy that cannot be read and was never started. */
+  confinement: ExtensionConfinement | null;
   /** Read with the command and the digest, so a row is never two versions at once. */
   asks: ExtensionAsk[];
   /** The asks that are switched off. */
@@ -4947,6 +4962,49 @@ export interface ExtensionProgramRow {
 export interface ExtensionOrigin {
   address: string;
   commit: string;
+  /** What the person wrote for it. Null in a record from before Tervin kept that. */
+  revision: string | null;
+  /** GitHub's number for the repository. Null is "not known". */
+  repository: number | null;
+}
+
+/** Where an extension's files are read from. Mirrors `extensions::Source`. */
+export type ExtensionSource = ExtensionOrigin | { folder: string };
+
+/** One side of a changed file. Mirrors `extension_update::Side`. */
+export interface ExtensionFileSide {
+  bytes: number;
+  sha256: string;
+  executable: boolean;
+}
+
+/** A file an update changes. Mirrors `extension_update::FileChange`. */
+export interface ExtensionFileChange {
+  path: string;
+  /** Null for a file that is new. */
+  was: ExtensionFileSide | null;
+  /** Null for one that is gone. */
+  now: ExtensionFileSide | null;
+  /** Whether `hunks` is the whole difference, and why not. */
+  shown: "text" | "same_bytes" | "not_text" | "too_long" | "not_compared";
+  hunks: Hunk[];
+}
+
+/** What differs from the copy in use. Mirrors `extension_update::Changes`. */
+export interface ExtensionChanges {
+  /** The version in use. */
+  version: string;
+  publisher: "same_folder" | "same_repository" | "another_repository" | "elsewhere" | "not_known";
+  from: ExtensionSource | null;
+  /** `off` is one the person switched off before, which stays off. */
+  asks: (ExtensionAsk & { off: boolean })[];
+  dropped: string[];
+  command: { was: string | null; now: string | null } | null;
+  files: ExtensionFileChange[];
+  /** What it would reach that the version in use does not, or null. */
+  wider: ExtensionConfinement | null;
+  /** Why Git could not compare the text, or null. */
+  not_compared: string | null;
 }
 
 /** A folder read for the person to answer about. Mirrors `extensions::Sheet`. */
@@ -4960,7 +5018,23 @@ export interface ExtensionSheet {
   program: ExtensionProgram | null;
   files: ExtensionFile[];
   digest: string;
-  replaces: boolean;
+  /** Which install this replaces, as the host named it, or null for none. Sent back as it is. */
+  replaces: string | null;
+  /** Null where nothing is installed or that copy is not in use. */
+  update: ExtensionChanges | null;
+  /** The catalogue whose entry these files are, by their digest. Null where none was asked. */
+  listed: string | null;
+}
+
+/** That a catalogue revoked an installed extension's files. Mirrors `extension_catalogue::Revocation`. */
+export interface ExtensionRevocation {
+  sha256: string;
+  by: string;
+  /** The catalogue's words. */
+  reason: string;
+  at: string;
+  /** Whether the person turned the extension on again over this one. */
+  on: boolean;
 }
 
 /** One installed extension. Mirrors `extensions::Row`. */
@@ -4976,8 +5050,11 @@ export interface ExtensionRow {
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
-  /** Only while it is in use. Null for one from a folder. `at` is when it was installed. */
-  origin: (ExtensionOrigin & { at: string }) | null;
+  /** Only while it is in use. Null where Tervin has no record of it. `at` is when it was installed. */
+  origin: (ExtensionSource & { at: string }) | null;
+  /** The version the last update replaced, which Tervin keeps. */
+  previous: { version: string; digest: string; origin: (ExtensionSource & { at: string }) | null } | null;
+  revoked: ExtensionRevocation[];
 }
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
@@ -4995,6 +5072,15 @@ export const extensionInstall = ({ folder, origin, digest, replaces }: Extension
   origin
     ? invoke<ExtensionRow[]>("extension_install_fetched", { origin, digest, replaces })
     : invoke<ExtensionRow[]>("extension_install", { folder, digest, replaces });
+
+/** Read where an installed one came from again, once. This connects for a Git address. `at` is the
+ * row's, so a press never reads a source the row does not show. */
+export const extensionCheck = (id: string, at: string, revision: string | null) =>
+  invoke<ExtensionSheet>("extension_check", { id, at, revision });
+
+/** Put back the version an update replaced, if it is still the one with `digest`. */
+export const extensionGoBack = (id: string, digest: string) =>
+  invoke<ExtensionRow[]>("extension_go_back", { id, digest });
 
 export const extensionRemove = (id: string) => invoke<ExtensionRow[]>("extension_remove", { id });
 
@@ -5017,6 +5103,62 @@ export const extensionContributions = () => invoke<ContributionsSnapshot>("exten
 
 export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
   invoke<void>("extension_form_answer", { id, formId, answer });
+
+/** Turn a revoked extension on again, over the revocations its row showed. Starts nothing. */
+export const extensionTurnOn = (id: string, revoked: ExtensionRevocation[]) =>
+  invoke<ExtensionRow[]>("extension_turn_on", { id, revoked });
+
+/** One extension a catalogue lists. Mirrors `extension_catalogue::Entry`. */
+export interface CatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  repository: string;
+  commit: string;
+  sha256: string;
+  licence: string;
+}
+
+/** A catalogue the person added, as it was last read. Mirrors `extension_catalogue::Catalogue`. */
+export interface Catalogue {
+  address: string;
+  /** The fingerprint that was agreed to. */
+  key: string;
+  number: number;
+  commit: string;
+  at: string;
+  entries: CatalogueEntry[];
+  /** Why a later read was stopped, or null where the last one was not. */
+  stopped: { at: string; why: string } | null;
+}
+
+/** What is shown before a catalogue is added. Mirrors `extension_catalogue::Sheet`. */
+export interface CatalogueSheet {
+  address: string;
+  commit: string;
+  key: string;
+  number: number;
+  entries: number;
+}
+
+/** What is kept. Connects to nothing. */
+export const catalogueList = () => invoke<Catalogue[]>("catalogue_list");
+
+/** Read an address, for its key to be shown. This connects, and adds nothing. */
+export const catalogueLook = (address: string) => invoke<CatalogueSheet>("catalogue_look", { address });
+
+export const catalogueAdd = (address: string, key: string, commit: string) =>
+  invoke<void>("catalogue_add", { address, key, commit });
+
+/** Read an added one again. This connects. A read that was stopped is on its row, not an error. */
+export const catalogueRead = (address: string) => invoke<void>("catalogue_read", { address });
+
+export const catalogueRemove = (address: string) => invoke<void>("catalogue_remove", { address });
+
+/** Read an entry's files for the sheet. This connects, and refuses files with another digest. */
+export const catalogueFetch = (address: string, id: string, sha256: string) =>
+  invoke<ExtensionSheet>("catalogue_fetch", { address, id, sha256 });
 
 export interface SavedCommandView {
   id: string;

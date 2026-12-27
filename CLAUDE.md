@@ -565,6 +565,7 @@ apart from the pixels a turning spinner changes between any two runs.
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) — written for an agent in a pane: finding `tervin ctl`, waiting, asking for approval, the parity table
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
+- [docs/EXTENSION-API.md](docs/EXTENSION-API.md): the contract an extension is written against, number 0, held to the code by a test
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
 - [docs/TESTING.md](docs/TESTING.md): what `node scripts/warden.mjs` feeds Warden about this tree, and the six things it deliberately does not claim
 - [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule and the testing standard

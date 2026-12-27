@@ -204,6 +204,17 @@ pub const AGENT_FLAG: &str = "--agent";
 /// A category the rules' `categories` are matched against.
 pub const CATEGORY_FLAG: &str = "--category";
 
+/// The word that makes, checks and packs an extension's folder; `extension_cli.rs` dispatches
+/// on it (spec 058).
+pub const WORD_EXTENSION: &str = "extension";
+pub const VERB_EXTENSION_NEW: &str = "new";
+pub const VERB_EXTENSION_CHECK: &str = "check";
+pub const VERB_EXTENSION_PACK: &str = "pack";
+/// The id `extension new` writes into the manifest.
+pub const ID_FLAG: &str = "--id";
+/// `extension new` with a program in it rather than data.
+pub const PROGRAM_FLAG: &str = "--program";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints or installs Tervin's terminfo entry, answered by [`run_subcommand`].
 pub const WORD_TERMINFO: &str = "terminfo";
@@ -1052,6 +1063,61 @@ pub static ROUTE: WordSpec = WordSpec {
     ],
 };
 
+/// The folder each verb of [`EXTENSION`] is about.
+const FOLDER: &[OperandSpec] = &[OperandSpec {
+    value: "<folder>",
+    required: true,
+}];
+
+/// `tervin extension`, whose dispatch lives in `extension_cli.rs` (spec 058).
+pub static EXTENSION: WordSpec = WordSpec {
+    word: WORD_EXTENSION,
+    sentence: "write an extension: make its folder, check it as Tervin would, pack it; nothing \
+               in the folder is run",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_EXTENSION_NEW,
+            flags: &[
+                FlagSpec {
+                    flag: ID_FLAG,
+                    value: "<publisher.name>",
+                    required: true,
+                    sentence: "the id the manifest is written with",
+                    grammar: "a publisher and a name with a dot between them, in lowercase \
+                              letters, digits and hyphens",
+                },
+                FlagSpec {
+                    flag: PROGRAM_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "that it starts from the example with a program instead of the one \
+                               with a palette, a workflow and saved commands",
+                    grammar: "",
+                },
+            ],
+            operands: FOLDER,
+            sentence: "make the folder with a small extension in it that works; refused where \
+                       there is anything at that path",
+        },
+        VerbSpec {
+            verb: VERB_EXTENSION_CHECK,
+            flags: &[],
+            operands: FOLDER,
+            sentence: "read the folder as an install would, and print what each file adds, what \
+                       its program may ask for, its SHA-256 and any warnings, or why Tervin \
+                       would refuse it",
+        },
+        VerbSpec {
+            verb: VERB_EXTENSION_PACK,
+            flags: &[],
+            operands: FOLDER,
+            sentence: "check it, then write its files as one tar archive in this directory, the \
+                       same bytes for the same files, and print the SHA-256 of the archive; \
+                       Tervin does not install from an archive yet",
+        },
+    ],
+};
+
 /// Every word the binary answers before the app starts. The one list.
 pub static SURFACE: &[&WordSpec] = &[
     &DAEMON,
@@ -1059,6 +1125,7 @@ pub static SURFACE: &[&WordSpec] = &[
     &MCP,
     &PREVIEW,
     &ROUTE,
+    &EXTENSION,
     &MAN,
     &TERMINFO,
     &COMPLETIONS,
@@ -2014,6 +2081,7 @@ mod tests {
                 WORD_MCP,
                 WORD_PREVIEW,
                 WORD_ROUTE,
+                WORD_EXTENSION,
                 WORD_MAN,
                 WORD_TERMINFO,
                 WORD_COMPLETIONS

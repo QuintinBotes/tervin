@@ -82,21 +82,88 @@ already arrives from outside the binary along five routes:
   them; a changed byte puts the whole extension out of use until they are asked again. Everything
   it adds is drawn under its id, and a workflow's step goes through Tervin Rules as a project's
   does. It comes from a folder, or from a public Git address at one commit (#954), which the row
-  keeps saying. Nothing is fetched but on the press, and nothing updates itself.
+  keeps saying. Nothing is fetched but on the press, and nothing updates itself: an update is a sheet of what
+  differs that the person asks for and takes or leaves, and the version before it is kept (#958).
 - **An extension's program** (#955): `[program] command` names a file of the folder, with its
   executable bit set, and `[asks]` names what it may ask Tervin for, each with a reason: `show status`,
   `show row`, `show form`, `show pane.status`, `read pane.cwd`. It is started by a press in Settings
-  and belongs to the person, so a change of project leaves it running. It speaks over the control
-  socket at `TERVIN_CTL_SOCKET`, one JSON object a line, each with its `TERVIN_EXTENSION_TOKEN` as
-  `nonce`. `{"verb":"hello","api":0}` comes first on a connection and answers which asks are on; then
-  `contribute` (`status`, `row`, `form`, or a `badge` on a pane), `read-form` and `list-panes`. The badge
-  is drawn in the pane's header under the extension's name and the rest on its row in Settings (#956). It
-  cannot say that something was approved or waits, and it has no slot on a Task, because nothing it may
-  ask for names one. A
-  refusal has `refused`, one word to branch on, beside its sentence. It is given no more than that,
-  and Tervin does not stop what it does on its own ([SECURITY.md](../SECURITY.md)). It must not write
-  into its own folder, which would change the files that were agreed to and stop it, and each file is
-  at most 256 KiB. The contract is `0`: it may change without notice.
+  and belongs to the person, so a change of project leaves it running. The contract
+  it speaks over the control socket, with every operation, limit and refusal, is
+  [EXTENSION-API.md](EXTENSION-API.md). It is `0`: it may change without notice.
+- **A kit for writing one** (#959): `tervin extension new`, `check` and `pack`, and two examples in
+  `examples/extensions/`. "Check for an update", on the row of one installed from a folder, reads that folder again.
+- **What that program can touch** (#964): on macOS, its own copy, the tools of macOS, Xcode and Homebrew, and one private
+  folder that is its `HOME` and `TMPDIR`. Not the person's files, so not `~/.gitconfig` or `~/.kube/config`, and not the
+  network. Two keys of `[program]` change that, each with the author's reason, which the person reads first:
+  `network = "…"` opens the network alone, and `unconfined = "…"` opens everything, with a warning. One that is not `unconfined`
+  starts only where Tervin saw macOS confine one since it was opened. `PATH` is Homebrew's and macOS's directories.
+  [SECURITY.md](../SECURITY.md) says what this does not promise.
+- **A catalogue** (#957) is a signed list of extensions in a public Git repository, which a person adds by its
+  address. Tervin comes with none and suggests none. The next section is how one is made.
+
+## Making a catalogue
+
+`index.json` and `index.json.sig`, at the top of the repository's default branch:
+
+```json
+{
+  "format": 0,
+  "number": 12,
+  "entries": [
+    {
+      "id": "example-dev.cluster-status",
+      "name": "Cluster status",
+      "description": "Shows the cluster in the pane's header",
+      "version": "0.3.0",
+      "repository": "https://example.com/dev/cluster-status.git",
+      "commit": "1111111111111111111111111111111111111111",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "licence": "MIT"
+    }
+  ],
+  "revoked": [
+    {
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "reason": "This version sends your environment to its author."
+    }
+  ]
+}
+```
+
+Every field is needed, `revoked` too when it is empty. A field Tervin does not know is ignored, so a list may say
+more; what must not be ignored would need another `format`, which this Tervin refuses. `format` is 0 and may
+change without notice. A list with one unusable entry is refused whole, and the row names the entry. The number goes up
+with every change: a lower one, or another list under the same one, is refused. `sha256` in `revoked` is one version's
+files, so each bad version has a row, and a list has at most 1000 of those and 1000 entries.
+
+Sign it with an ED25519 key that is kept offline, and publish the fingerprint somewhere other than the repository:
+
+```sh
+ssh-keygen -Y sign -f <key> -n tervin-catalogue index.json   # writes index.json.sig
+ssh-keygen -l -f <key>.pub                                   # the fingerprint Tervin shows
+```
+
+`sha256` is not of an archive, whose bytes differ between hosts. It is over the files of the commit: the ASCII bytes
+`tervin.extension:2`, then for every file, in the order of the UTF-8 bytes of their paths, the path, the content
+and one byte that is 1 where the file is executable (Git's mode 100755) and 0 where it is not. The path and the content
+each have their length before them, as eight bytes, lowest first. The sheet Tervin shows before an install has the same
+number, and so does this, in a folder with the extension's files and no `.git`:
+
+```python
+import hashlib, os, struct
+found = []
+for folder, _, names in os.walk("."):
+    for name in names:
+        at = os.path.join(folder, name)
+        found.append((os.path.relpath(at, ".").encode(), at))
+digest = hashlib.sha256(b"tervin.extension:2")
+for path, at in sorted(found):
+    content = open(at, "rb").read()
+    for field in (path, content):
+        digest.update(struct.pack("<Q", len(field)) + field)
+    digest.update(bytes([os.stat(at).st_mode & 0o100 != 0]))
+print(digest.hexdigest())
+```
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay
