@@ -27,7 +27,8 @@ pub const PANEL: &str = "tervin";
 /// The person's own command.
 pub const OWN: &str = "own";
 
-/// Every word [`KEY`] may hold, for `settings_file`.
+/// Every choice `settings_file` may read. [`OWN`] is not one: a file a program can write must not
+/// put back a command the person had turned away from.
 /// `every_choice_is_one_the_settings_file_reads` holds it to [`EDITORS`].
 pub const CHOICES: &[&str] = &[
     PANEL,
@@ -45,7 +46,6 @@ pub const CHOICES: &[&str] = &[
     "pycharm",
     "rustrover",
     "goland",
-    OWN,
 ];
 
 struct Editor {
@@ -163,9 +163,26 @@ const SHELLS: &[&str] = &[
     "tcsh",
     "fish",
     "pwsh",
+    "nu",
+    "xonsh",
+    "elvish",
     "eval",
     "osascript",
 ];
+
+fn is_shell(program: &Path) -> bool {
+    program
+        .file_name()
+        .is_some_and(|name| SHELLS.iter().any(|shell| name.eq_ignore_ascii_case(shell)))
+}
+
+/// Whether a part of the name after a colon is a number, which an editor that reads `file:12:3`
+/// takes for a line: `a:12` at line 7 would open a file called `a`.
+fn reads_as_a_line(file: &str) -> bool {
+    file.split(':')
+        .skip(1)
+        .any(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
 
 /// Where a person's applications are.
 fn application_dirs() -> Vec<PathBuf> {
@@ -266,7 +283,7 @@ pub async fn editor_choose(
 }
 
 fn choose(store: &block_engine::Store, choice: &str, command: Option<&str>) -> Result<()> {
-    if !CHOICES.contains(&choice) {
+    if choice != OWN && !CHOICES.contains(&choice) {
         return Err(CommandError::new(
             "unknown_editor",
             format!("Tervin knows no editor called {choice}. Nothing was changed."),
@@ -298,11 +315,7 @@ fn own_argv(command: &str) -> Result<Vec<String>> {
         return refuse("The command must start with a program, not with the file.");
     }
     // Any word, because `env sh -c` and `nohup bash` start one too.
-    if let Some(shell) = words.iter().find(|word| {
-        Path::new(word)
-            .file_name()
-            .is_some_and(|name| SHELLS.iter().any(|shell| name == *shell))
-    }) {
+    if let Some(shell) = words.iter().find(|word| is_shell(Path::new(word))) {
         return Err(CommandError::new(
             "editor_command",
             format!(
@@ -325,8 +338,21 @@ fn own_argv(command: &str) -> Result<Vec<String>> {
              line is read again by the program that takes it.",
         );
     }
-    if !words.iter().any(|word| word.contains("{file}")) {
-        words.push("{file}".to_string());
+    match words.iter().filter(|word| word.contains("{file}")).count() {
+        0 => words.push("{file}".to_string()),
+        1 => {}
+        _ => return refuse("Write {file} once: it is the one file that was pressed."),
+    }
+    // First in its word, or the value of a long option, so that the word begins with the file's
+    // own `/` or with an option the person wrote in full.
+    let stands_first = |word: &String| {
+        word.split_once("{file}").is_none_or(|(before, after)| {
+            !after.contains("{file}")
+                && (before.is_empty() || (before.starts_with("--") && before.ends_with('=')))
+        })
+    };
+    if !words.iter().all(stands_first) {
+        return refuse("{file} must begin its word, or follow a long option such as `--file=`.");
     }
     Ok(words)
 }
@@ -383,9 +409,20 @@ fn argv(
         let program = crate::commands::shellexpand_tilde(&program);
         (program.clone(), on_path(&program), words)
     } else {
-        let editor = EDITORS.iter().find(|e| e.id == choice).ok_or_else(|| {
-            CommandError::new("no_editor", "No editor is chosen in Settings, Advanced.")
-        })?;
+        let editor = EDITORS
+            .iter()
+            .find(|e| e.id == choice)
+            .ok_or_else(no_editor)?;
+        if reads_as_a_line(file) && editor.args.iter().any(|w| w.starts_with("{file}:")) {
+            return Err(CommandError::new(
+                "editor_path",
+                format!(
+                    "{} would read the number after a colon in this file's name as a line, so it \
+                     was not opened there.",
+                    editor.name
+                ),
+            ));
+        }
         (
             editor.name.to_string(),
             locate(editor, apps, on_path),
@@ -397,7 +434,10 @@ fn argv(
         Located::NotInstalled => {
             return Err(CommandError::new(
                 "editor_not_found",
-                format!("{name} was not found on this Mac. Choose another editor in Settings."),
+                format!(
+                    "No program to open files with was found for {name}. Choose another editor \
+                     in Settings."
+                ),
             ))
         }
         Located::Unproven { reason } => {
@@ -407,11 +447,22 @@ fn argv(
             ))
         }
     };
+    // A link called `edit` can lead to one, and what starts is what it leads to.
+    if program.canonicalize().is_ok_and(|real| is_shell(&real)) {
+        return Err(CommandError::new(
+            "editor_command",
+            format!("{name} is a shell, which would run the file. Choose an editor in Settings."),
+        ));
+    }
     let words = words
         .iter()
         .map(|word| filled(word, file, line, column))
         .collect();
     Ok((program, words))
+}
+
+fn no_editor() -> CommandError {
+    CommandError::new("no_editor", "No editor is chosen in Settings, Advanced.")
 }
 
 /// How long a start is watched for an immediate failure. An editor's command line tool hands the
@@ -465,6 +516,10 @@ pub async fn open_in_editor(
     let state = state.inner().clone();
     blocking(move || {
         let (choice, own) = read(&state.store)?;
+        // Before the place is judged: a question about an editor nobody chose has no answer.
+        if choice == PANEL {
+            return Err(no_editor());
+        }
         decide_and_open(
             &path,
             &state.project_root(),
@@ -498,7 +553,7 @@ mod tests {
     #[test]
     fn every_choice_is_one_the_settings_file_reads() {
         let known: Vec<&str> = EDITORS.iter().map(|e| e.id).collect();
-        assert_eq!(&CHOICES[1..CHOICES.len() - 1], known);
+        assert_eq!(&CHOICES[1..], known);
     }
 
     /// The real start, with a script that writes down what it was given.
@@ -540,6 +595,10 @@ mod tests {
             "env bash -c {file}",
             "tmux new-window 'vim {file}'",
             "{file}",
+            "nu -c {file}",
+            "code -{file}",
+            "code +{line}{file}",
+            "code {file} {file}",
             "code 'unclosed",
             "  ",
         ] {
@@ -549,6 +608,22 @@ mod tests {
             own_argv("mvim --remote").unwrap(),
             ["mvim", "--remote", "{file}"]
         );
+        assert!(own_argv("edit --file={file}").is_ok());
+        assert!(own_argv("edit {file}:{line}").is_ok());
+
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("edit");
+        std::os::unix::fs::symlink("/bin/sh", &link).unwrap();
+        let refused = argv(
+            OWN,
+            link.to_str().unwrap(),
+            &[],
+            &binaries::locate,
+            &link,
+            1,
+            1,
+        );
+        assert_eq!(refused.unwrap_err().code, "editor_command");
     }
 
     #[test]
@@ -560,6 +635,10 @@ mod tests {
                 .1
         };
         assert_eq!(of("vscode"), ["--goto", "/w/a b.rs:7:2"]);
+        // `/w/a:12` at line 7 would be read as line 12 of `/w/a`.
+        let numbered = |id: &str| argv(id, "", &[], &found, Path::new("/w/a:12"), 7, 1);
+        assert!(numbered("vscode").is_err() && numbered("zed").is_err());
+        assert!(numbered("idea").is_ok());
         assert_eq!(of("bbedit"), ["+7", "/w/a b.rs"]);
         assert_eq!(of("idea"), ["--line", "7", "--column", "2", "/w/a b.rs"]);
     }
@@ -604,5 +683,6 @@ mod tests {
         assert!(choose(&store, OWN, Some("sh -c {file}")).is_err());
         assert_eq!(store.kv_get(COMMAND_KEY).unwrap(), None);
         assert!(choose(&store, "emacs", None).is_err());
+        assert!(!CHOICES.contains(&OWN));
     }
 }

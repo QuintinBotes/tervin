@@ -22,7 +22,7 @@ const editors = (over: Partial<api.Editors> = {}): api.Editors => ({
 beforeEach(() => {
   vi.spyOn(api, "editorsList").mockResolvedValue(editors());
   vi.spyOn(api, "loginItem").mockResolvedValue({ on: false, said: null, available: true });
-  vi.spyOn(api, "dockIcon").mockResolvedValue({ hidden: false, refused: null });
+  vi.spyOn(api, "dockIcon").mockResolvedValue({ hidden: false, wanted: false, refused: null });
 });
 afterEach(() => {
   cleanup();
@@ -86,14 +86,42 @@ describe("the app's own rows in Settings", () => {
   });
 
   it("the_dock_icon_cannot_be_hidden_without_a_way_back_and_can_always_be_shown", async () => {
-    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: false, refused: "The menu bar item is not there." });
+    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: false, wanted: false, refused: "The menu bar item is not there." });
     const view = render(<AppRows />);
     expect((await view.findByTestId("settings-dock-refused")).textContent).toContain("menu bar item is not there");
     expect(view.queryByTestId("settings-dock-switch")).toBeNull();
     cleanup();
-    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: true, refused: "The menu bar item is not there." });
+    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: true, wanted: true, refused: "The menu bar item is not there." });
     const stored = render(<AppRows />);
     fireEvent.click(await stored.findByTestId("settings-dock-switch"));
     expect(api.dockIcon).toHaveBeenLastCalledWith(false);
+  });
+
+  it("a_stored_hide_that_did_not_happen_is_told_from_a_hidden_icon_and_can_be_taken_back", async () => {
+    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: false, wanted: true, refused: "The menu bar item is not there." });
+    const view = render(<AppRows />);
+    expect((await view.findByTestId("settings-dock-stored")).textContent).toContain("next start");
+    vi.mocked(api.dockIcon).mockResolvedValue({ hidden: false, wanted: false, refused: null });
+    fireEvent.click(view.getByTestId("settings-dock-keep"));
+    expect(api.dockIcon).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(view.queryByTestId("settings-dock-stored")).toBeNull());
+  });
+
+  it("coming_back_to_the_window_reads_again_what_macos_may_have_changed", async () => {
+    const view = render(<AppRows />);
+    const login = await view.findByTestId("settings-login-switch");
+    // A change still out is not overtaken by the read.
+    let answer!: (item: api.LoginItem) => void;
+    vi.mocked(api.loginItem).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    fireEvent.click(login);
+    const asked = vi.mocked(api.loginItem).mock.calls.length;
+    fireEvent.focus(window);
+    expect(api.loginItem).toHaveBeenCalledTimes(asked);
+    answer({ on: false, said: "Waiting for approval in System Settings.", available: true });
+    await view.findByTestId("settings-login-said");
+
+    vi.mocked(api.loginItem).mockResolvedValue({ on: true, said: null, available: true });
+    fireEvent.focus(window);
+    await waitFor(() => expect(login.getAttribute("aria-checked")).toBe("true"));
   });
 });

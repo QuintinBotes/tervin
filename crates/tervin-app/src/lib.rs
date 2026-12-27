@@ -1840,6 +1840,7 @@ pub fn run() -> anyhow::Result<()> {
             login_item::login_item,
             dock_icon::dock_icon,
             command_file::command_file_next,
+            command_file::command_file_ask,
             command_file::command_file_check,
             command_file::command_file_close,
             commands::theme_export,

@@ -6388,6 +6388,8 @@ export const loginItem = (on: boolean | null = null) => invoke<LoginItem>("login
 /** Whether the Dock icon is hidden, and why it cannot be. */
 export interface DockIcon {
   hidden: boolean;
+  /** What is stored, which the next start tries again. */
+  wanted: boolean;
   refused: string | null;
 }
 export const dockIcon = (hidden: boolean | null = null) => invoke<DockIcon>("dock_icon", { hidden });
@@ -6408,7 +6410,11 @@ export interface CommandFile {
 }
 export const COMMAND_FILE_EVENT = "command-file://opened";
 export const commandFileNext = () => invoke<CommandFile | null>("command_file_next");
-export const commandFileCheck = (id: number, seal: string) => invoke<void>("command_file_check", { id, seal });
+/** Raise what Tervin Rules ask about in the file, for the shell in `pane`: the requests to wait for. */
+export const commandFileAsk = (id: number, seal: string, pane: string) =>
+  invoke<string[]>("command_file_ask", { id, seal, pane });
+export const commandFileCheck = (id: number, seal: string, pane: string) =>
+  invoke<void>("command_file_check", { id, seal, pane });
 export const commandFileClose = (id: number) => invoke<void>("command_file_close", { id });
 
 /**

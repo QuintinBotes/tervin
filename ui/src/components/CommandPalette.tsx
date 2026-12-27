@@ -184,7 +184,8 @@ export function limitOf(query: string): { kind: PaletteKind | null; words: strin
   const colon = query.indexOf(":");
   const name = query.slice(0, Math.max(colon, 0)).trim().toLowerCase();
   const kind = KINDS.find((each) => each.toLowerCase() === name) ?? null;
-  return kind ? { kind, words: query.slice(colon + 1).trimStart() } : { kind: null, words: query };
+  // `file://` begins an address, not a search for a file.
+  return kind && !query.startsWith("//", colon + 1) ? { kind, words: query.slice(colon + 1).trimStart() } : { kind: null, words: query };
 }
 
 /**
@@ -2090,7 +2091,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           </CommandEmpty>
         ) : results.length === 0 && kind !== null ? (
           <CommandEmpty data-testid="palette-empty">
-            {t("palette.limit.empty", { kind, words: words.trim() })}
+            {kind === "Text" && words.trim().length < 3
+              ? t("palette.limit.short")
+              : t("palette.limit.empty", { kind, words: words.trim() })}
           </CommandEmpty>
         ) : results.length === 0 ? (
           <CommandEmpty data-testid="palette-empty">

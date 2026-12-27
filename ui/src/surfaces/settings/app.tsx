@@ -4,7 +4,7 @@
  * refuse the second, and Tervin refuses the third while there is no other way back.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -19,16 +19,35 @@ import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { SettingRow, SettingsButton } from "./controls";
 
-/** Read once, and replaced by what the host answers to each change. */
+/** Read again whenever the window is come back to, and replaced by the answer to each change. */
 function useHostAnswer<T>(read: () => Promise<T>) {
   const [value, setValue] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const take = (asked: Promise<T>) => {
+  // The last question asked, and the last one answered: a slower, earlier answer is dropped.
+  const asked = useRef(0);
+  const answered = useRef(0);
+  const ask = (answer: Promise<T>) => {
+    const mine = ++asked.current;
+    const ifLast = <A,>(set: (got: A) => void) => (got: A) => {
+      if (mine !== asked.current) return;
+      answered.current = mine;
+      set(got);
+    };
+    answer.then(ifLast(setValue), ifLast((e) => setProblem(describeError(e))));
+  };
+  const take = (answer: Promise<T>) => {
     setProblem(null);
-    asked.then(setValue, (e) => setProblem(describeError(e)));
+    ask(answer);
   };
   useEffect(() => {
     take(read());
+    // A login item is approved, and an editor installed, outside Tervin. Not while a change is
+    // still out, whose answer this would drop, and what went wrong before stays on screen.
+    const again = () => {
+      if (answered.current === asked.current) ask(read());
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return { value, problem, take };
@@ -161,7 +180,15 @@ function DockRow() {
             onChange={(hidden) => take(api.dockIcon(hidden))}
           />
         )}
+        {value?.wanted && !value.hidden && (
+          <SettingsButton variant="ghost" size="inline" testId="settings-dock-keep" onClick={() => take(api.dockIcon(false))}>
+            {t("settings.app.dock.keep")}
+          </SettingsButton>
+        )}
       </SettingRow>
+      {value?.wanted && !value.hidden && (
+        <SettingsNote testId="settings-dock-stored">{t("settings.app.dock.stored")}</SettingsNote>
+      )}
       {value?.refused && <SettingsNote testId="settings-dock-refused">{value.refused}</SettingsNote>}
       {problem && <Problem>{problem}</Problem>}
     </>

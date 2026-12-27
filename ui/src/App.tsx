@@ -721,6 +721,8 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      // One that Tervin was opened with has waited for the tabs of the last session.
+      void showNextCommandFile();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -1833,7 +1833,7 @@ export function paneFramesPaste(paneId: string): boolean {
  * that file's header, and `submitToPane` above.
  */
 /** Whether the pane's shell is reading a line: nothing typed before that reaches its prompt. */
-export const paneAtPrompt = (paneId: string): boolean => atItsPrompt(handlesByPane.get(paneId));
+export const paneAtPrompt = (paneId: string): boolean => atEmptyPrompt(paneId);
 
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,

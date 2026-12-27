@@ -83,9 +83,15 @@ describe("the palette limited to one kind", () => {
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
 
+  it("too_few_characters_for_a_text_search_is_not_said_to_be_no_match", async () => {
+    const { view } = await open("text: ab");
+    expect(view.getByTestId("palette-empty").textContent).toContain("three characters");
+  });
+
   it("a_colon_after_anything_else_is_part_of_the_words", () => {
     expect(limitOf("fix: retry")).toEqual({ kind: null, words: "fix: retry" });
     expect(limitOf("http://x")).toEqual({ kind: null, words: "http://x" });
+    expect(limitOf("file:///tmp/x")).toEqual({ kind: null, words: "file:///tmp/x" });
     expect(limitOf("ssh host: a:b")).toEqual({ kind: "SSH host", words: "a:b" });
   });
 });

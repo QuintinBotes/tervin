@@ -48,6 +48,9 @@ beforeEach(() => {
   openTab.mockClear();
   useWorkspace.setState({
     commandFile: null,
+    bootstrapped: true,
+    pendingApprovals: [],
+    lastApprovalAnswer: null,
     notices: [],
     stepRun: null,
     panes: { pane: { id: "pane", title: "Shell", cwd: "/w", threadId: null, exited: false, exitCode: null, bell: false } },
@@ -55,6 +58,8 @@ beforeEach(() => {
   vi.spyOn(api, "on").mockResolvedValue(() => {});
   vi.spyOn(api, "commandFileNext").mockResolvedValue(null);
   vi.spyOn(api, "commandFileClose").mockResolvedValue(undefined);
+  vi.spyOn(api, "commandFileAsk").mockResolvedValue([]);
+  vi.spyOn(api, "rulesPending").mockResolvedValue([]);
   vi.spyOn(api, "commandFileCheck").mockResolvedValue(undefined);
   vi.spyOn(api, "rulesEvaluate").mockResolvedValue({
     decision: { decision: "allow" },
@@ -107,10 +112,10 @@ describe("a .command file from Finder", () => {
     const view = render(<CommandFileSheet file={FILE} openTab={openTab} />);
     await act(async () => {
       fireEvent.click(view.getByTestId("command-file-run"));
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 200));
     });
     expect(openTab).toHaveBeenCalledWith("/w");
-    expect(api.commandFileCheck).toHaveBeenCalledWith(7, "seal");
+    expect(api.commandFileCheck).toHaveBeenCalledWith(7, "seal", "backend");
     expect(pane.submit).toHaveBeenCalledExactlyOnceWith("pane", `${FILE.line}\r`, 3, null);
     expect(vi.mocked(api.commandFileCheck).mock.invocationCallOrder[0]!).toBeLessThan(pane.submit.mock.invocationCallOrder[0]!);
     expect(api.commandFileClose).toHaveBeenCalledWith(7);
@@ -162,5 +167,73 @@ describe("a .command file from Finder", () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(api.commandFileClose).toHaveBeenCalledWith(7);
     expect(useWorkspace.getState().commandFile?.id).toBe(8);
+  });
+
+  const answered = (requestId: string, result: string) =>
+    useWorkspace.setState({ lastApprovalAnswer: { requestId, result, command: null, origin: null } as never });
+
+  it("what_the_rules_ask_about_in_the_file_waits_for_every_answer", async () => {
+    vi.mocked(api.commandFileAsk).mockResolvedValue(["r1", "r2"]);
+    const run = runCommandFile(FILE, openTab);
+    await vi.waitFor(() => expect(api.rulesPending).toHaveBeenCalled());
+    expect(api.commandFileAsk).toHaveBeenCalledWith(7, "seal", "backend");
+    answered("r2", "approved");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.rulesEvaluate).not.toHaveBeenCalled();
+    answered("r1", "approved");
+    await run;
+    expect(pane.submit).toHaveBeenCalledOnce();
+  });
+
+  it.each(["denied", "re_evaluate"])("a_%s_request_about_the_file_stops_it_and_ends_the_others", async (result) => {
+    vi.mocked(api.commandFileAsk).mockResolvedValue(["r1", "r2"]);
+    vi.mocked(api.rulesPending).mockResolvedValue([{ id: "r2" }] as never);
+    const resolve = vi.fn(async () => null);
+    useWorkspace.setState({ resolveApproval: resolve as never });
+    const run = runCommandFile(FILE, openTab);
+    await vi.waitFor(() => expect(useWorkspace.getState().pendingApprovals).toHaveLength(1));
+    answered("r1", result);
+    await run;
+    expect(resolve).toHaveBeenCalledExactlyOnceWith("r2", expect.objectContaining({ outcome: "deny" }));
+    expect(pane.submit).not.toHaveBeenCalled();
+    expect(notices()).toContain("not approved");
+  });
+
+  it("a_line_begun_in_the_new_tab_while_the_file_was_read_again_is_not_joined", async () => {
+    vi.mocked(api.commandFileCheck).mockImplementation(async () => {
+      pane.atPrompt = false;
+    });
+    await runCommandFile(FILE, openTab);
+    expect(pane.submit).not.toHaveBeenCalled();
+    expect(notices()).toContain("empty prompt");
+  });
+
+  it("nothing_is_shown_before_the_last_session_is_back", async () => {
+    vi.mocked(api.commandFileNext).mockResolvedValue(FILE);
+    useWorkspace.setState({ bootstrapped: false });
+    await showNextCommandFile();
+    expect(api.commandFileNext).not.toHaveBeenCalled();
+    useWorkspace.setState({ bootstrapped: true });
+    await showNextCommandFile();
+    expect(useWorkspace.getState().commandFile?.id).toBe(7);
+  });
+
+  it("a_slow_read_does_not_bring_back_a_file_that_was_put_away", async () => {
+    let late!: (file: api.CommandFile) => void;
+    vi.mocked(api.commandFileNext)
+      .mockReturnValueOnce(new Promise((r) => (late = r)))
+      .mockResolvedValueOnce(FILE)
+      .mockResolvedValue(null);
+    const slow = showNextCommandFile();
+    await showNextCommandFile();
+    dismissCommandFile();
+    late(FILE);
+    await slow;
+    expect(useWorkspace.getState().commandFile).toBeNull();
+  });
+
+  it("a_direction_character_in_what_the_host_says_is_named", () => {
+    const view = render(<CommandFileSheet file={{ ...FILE, from_internet: "Saf\u202Eari" }} openTab={openTab} />);
+    expect(view.getByTestId("command-file-warning").textContent).not.toContain("\u202E");
   });
 });

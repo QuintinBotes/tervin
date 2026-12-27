@@ -520,7 +520,7 @@ export function livePorts(access: PaneAccess): StepPorts {
 }
 
 /** Cancellation, shared between the driver and whatever it is currently waiting on. */
-interface RunControl {
+export interface RunControl {
   cancelled: boolean;
   /** Register a wake-up for a wait in progress. Returns an unregister. */
   onCancel(fn: () => void): () => void;
@@ -1179,8 +1179,8 @@ const NOT_A_DECISION = new Set(["unconfirmed", "unavailable", "once_only", "not_
 const ANSWERED_ELSEWHERE_MS = 1_000;
 
 /** Wait for one request to be answered, or for the run to be called off. */
-function waitForAnswer(
-  ports: StepPorts,
+export function waitForAnswer(
+  ports: Pick<StepPorts, "watchApprovals">,
   requestId: string,
   control: RunControl,
 ): Promise<ApprovalAnswer | "cancelled"> {

@@ -195,7 +195,7 @@ const SCALARS: &[(&str, &str, Kind)] = &[
         "disclosureLevel",
         Kind::OneOf(&["guided", "standard", "expert"]),
     ),
-    // `own` starts the command the person typed in Settings, which this file cannot name.
+    // Never `own`: this file can neither name a command nor turn a stored one back on.
     (
         "editor",
         crate::editor::KEY,
@@ -524,6 +524,9 @@ fn write_back_once(
         }
         if let Ok(value) = to_toml(*kind, &Json::String(after.to_string())) {
             put(doc.as_table_mut(), name, value);
+        } else {
+            // A value the file may not hold: the old one left there would undo it at the next save.
+            doc.as_table_mut().remove(name);
         }
     } else if let Some(section) = section {
         // A row that is not an object says nothing about which fields moved; reading it as
@@ -803,7 +806,22 @@ mod tests {
         let at = |key: &str| store.kv_get(key).unwrap().unwrap();
         assert_eq!(at(crate::editor::KEY), "zed");
         assert_eq!(at(crate::dock_icon::KEY), crate::dock_icon::HIDE);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "disclosure = \"expert\"\neditor = \"zed\"\n").unwrap();
+        write_back(
+            &store,
+            &path,
+            crate::editor::KEY,
+            Some("zed"),
+            crate::editor::OWN,
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "disclosure = \"expert\"\n"
+        );
         for refused in [
+            "editor = \"own\"\n",
             "editor = \"sh -c {file}\"\n",
             "editor_command = \"vim\"\n",
             "start_at_login = true\n",

@@ -1376,18 +1376,25 @@ Opening a `.command` file in Tervin (#985) shows it and runs nothing. The sheet 
 a link leads to, its whole text with every character that draws nothing named, whether macOS marked it
 as from the internet, and what Tervin Rules say about the text. A file over 64 KB, one that is
 not text, one that is not executable, one whose path holds a control, invisible or direction character, and one a deny
-rule matches are shown with the reason and no Run. On Run its quoted path is submitted in a new tab
-through the same gate as a workflow's step. Just before that the host reads it again and refuses if
-the bytes, the file it leads to, its mode or the internet mark changed
-(`crates/tervin-app/src/command_file.rs`).
+rule matches are shown with the reason and no Run. On Run a new tab opens, and the rules read the text
+again for the directory its shell stands in. What they ask about becomes an ordinary permission
+request, with Touch ID where you turned that on. The path, in single quotes, then goes through the same
+gate as a workflow's step. Just before it is submitted the host reads the file again and refuses if
+the bytes, the file it leads to, its mode or the internet mark changed, or if the rules now ask about
+something you were not asked (`crates/tervin-app/src/command_file.rs`). Nothing is submitted unless the
+new tab's prompt is empty.
 
 **What that does not cover.** The rules read the text of a shell script. For another program's script
 they say they cannot. What the file starts is not gated. A program that changes the file between the second read
-and the shell's own read, a moment later, is not seen.
+and the shell's own read, a moment later, is not seen. The answers to the requests are waited for by the
+window, as a workflow's are for its own steps; the host does not hold the write to them.
 
 An editor is started with an argument vector, never through a shell, and the file is one argument that
-begins with `/` (`crates/tervin-app/src/editor.rs`). Your own command may not name a shell. A file
-outside the project asks first, as it does for the default application.
+begins with `/` or follows a long option you wrote, such as `--file=`
+(`crates/tervin-app/src/editor.rs`). Your own command may not name a shell Tervin knows, nor a link to one. A
+script or another wrapper of your own is trusted: what it does with the file's name is not seen.
+`settings.toml` can choose a known editor and can neither name your own command nor choose it. A file
+outside the project and your home folder asks first, as it does for the default application.
 
 ### The Ghostty config, which can name any file
 

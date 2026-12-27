@@ -2630,8 +2630,10 @@ file does not reset its setting; the row keeps what it last held.
 - `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
   two together are the window's way back. Opening Tervin again brings the window back as well.
 - `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
-  Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for its first prompt and hands
-  `lib/steprunner.ts` the one line, the file's quoted path. The host reads the file again just before
+  Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
+  `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
+  `command_file_ask` first raises what the rules ask about in the text, for the directory that tab's
+  shell stands in. The host reads the file again just before
   that write and holds it to a digest of what was shown. A change between that read and the shell's
   own is not seen: the shell opens the file by name, and a private copy would change `$0`. The
   type is declared as an alternate viewer, so Tervin does not become its default application.

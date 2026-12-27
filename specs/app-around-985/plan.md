@@ -13,7 +13,8 @@ Settings and the palette's limit. Four add IPC commands, and this plan is about 
 | `login_item` | `login_item.rs` | Reads, and with `on` changes, whether macOS starts Tervin at login |
 | `dock_icon` | `dock_icon.rs` | Reads, and with `hidden` changes, whether the Dock icon is hidden |
 | `command_file_next` | `command_file.rs` | The `.command` file this window has to show, read whole |
-| `command_file_check` | `command_file.rs` | Reads it again and refuses unless it is the file that was shown |
+| `command_file_ask` | `command_file.rs` | Raises what the rules ask about in its text, for the new tab's shell (added after the review) |
+| `command_file_check` | `command_file.rs` | Reads it again and refuses unless it is the file that was shown and nothing new is asked |
 | `command_file_close` | `command_file.rs` | Forgets it |
 
 ## Editor
@@ -28,7 +29,7 @@ Settings and the palette's limit. Four add IPC commands, and this plan is about 
   `{line}` and `{column}` are replaced inside one word. Refused: a shell anywhere in it, a
   placeholder in a word with a space or in the program's place. Both would make the name a line that is parsed again.
 - The own command is not read from `settings.toml`: a file a program can write must not name a
-  program Tervin starts. The choice among known editors is.
+  program Tervin starts. The choice among known editors is, and `own` is not one of those.
 
 ## Start at login
 
@@ -54,7 +55,9 @@ a person can hide it in macOS's own settings, which Tervin cannot see, so the ro
 - On the press a new tab is opened and `lib/steprunner.ts` submits the one line, the quoted path. It
   is the one place that presses Return, and its reason holds: the whole file was shown before.
 - `command_file_check` runs just before the write. It refuses when the bytes, the resolved path, the
-  executable bit or the quarantine mark changed, or when a deny rule matches the text or the line.
+  mode or the quarantine mark changed, when a deny rule matches the text, or when the rules ask about
+  something the person was not asked. Both it and `command_file_ask` read the rules for the directory and
+  machine of the new tab's shell.
 - Limit: a program that changes the file between that check and the shell's own read is not seen.
   The shell opens the file by its name, and a private copy would change `$0`, which most of these files use.
 

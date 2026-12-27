@@ -7,6 +7,7 @@
 use crate::commands::{CommandError, Result};
 use crate::state::AppState;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -34,8 +35,10 @@ fn wanted(store: &block_engine::Store) -> Result<bool> {
 
 #[derive(Debug, Serialize)]
 pub struct DockIcon {
-    /// What is stored.
+    /// Whether it is hidden now, which macOS or [`NO_WAY_BACK`] can keep from being what is stored.
     pub hidden: bool,
+    /// What is stored, and so what the next start tries.
+    pub wanted: bool,
     /// Why it cannot be hidden now, whatever is stored.
     pub refused: Option<&'static str>,
 }
@@ -61,7 +64,8 @@ pub async fn dock_icon(
         put(&app, hide);
     }
     Ok(DockIcon {
-        hidden: wanted(&state.store)?,
+        hidden: HIDDEN.load(Ordering::SeqCst),
+        wanted: wanted(&state.store)?,
         refused,
     })
 }
@@ -77,11 +81,11 @@ pub fn apply(app: &AppHandle, state: &AppState) {
     }
 }
 
+/// Whether the icon is hidden now. macOS starts an application with its icon showing.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
 #[cfg(target_os = "macos")]
 fn put(app: &AppHandle, hide: bool) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    /// Whether the icon is hidden now. macOS starts an application with its icon showing.
-    static HIDDEN: AtomicBool = AtomicBool::new(false);
     if HIDDEN.swap(hide, Ordering::SeqCst) == hide {
         return;
     }

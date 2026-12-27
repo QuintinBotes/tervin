@@ -34,6 +34,8 @@ struct Waiting {
     id: u64,
     path: PathBuf,
     window: String,
+    /// What the rules asked the person about where the new tab stands, once they were asked.
+    asked: Option<Vec<Ask>>,
 }
 
 static QUEUE: parking_lot::Mutex<Vec<Waiting>> = parking_lot::Mutex::new(Vec::new());
@@ -62,11 +64,28 @@ pub fn opened(app: &AppHandle, state: &AppState, path: PathBuf) {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             path,
             window: window.clone(),
+            asked: None,
         });
     }
     // A window still loading hears nothing and asks when it has loaded.
     let _ = app.emit_to(window.as_str(), OPENED_EVENT, ());
     crate::hotkey::summon_window(app, &window);
+}
+
+/// The files a closed window was still to show go to the front one, so none is lost or holds a place.
+pub fn window_closed(app: &AppHandle, label: &str) {
+    let next = Some(crate::window::front_workspace(app))
+        .filter(|next| next != label)
+        .unwrap_or_else(|| crate::window::MAIN_WINDOW.to_string());
+    hand_over(&mut QUEUE.lock(), label, &next);
+    let _ = app.emit_to(next.as_str(), OPENED_EVENT, ());
+}
+
+fn hand_over(queue: &mut [Waiting], from: &str, to: &str) {
+    for waiting in queue.iter_mut().filter(|w| w.window == from) {
+        waiting.window = to.to_string();
+        waiting.asked = None;
+    }
 }
 
 /// What the window draws. A file that will not be run still says what it is and where.
@@ -83,7 +102,8 @@ pub struct Shown {
     pub refused: Option<String>,
     /// macOS marked it as from the internet, with the program that brought it when it says one.
     pub from_internet: Option<String>,
-    /// What Tervin Rules ask about in the text, or why they could not read it.
+    /// What Tervin Rules ask about in the text, or why they could not read it. As they stand in
+    /// [`Shown::cwd`]; they are put to the text again where the new tab stands.
     pub rules: Option<String>,
     /// The line that will be submitted.
     pub line: String,
@@ -131,7 +151,13 @@ fn read_into(
     if !meta.is_file() {
         return Err("This is not a file.".into());
     }
-    shown.from_internet = quarantine(&file);
+    let mark = quarantine(&file)
+        .map_err(|e| format!("macOS's mark on files from the internet could not be read: {e}"))?;
+    shown.from_internet = mark.as_ref().map(|value| {
+        // `flags;time;program;id`.
+        let value = String::from_utf8_lossy(value);
+        value.split(';').nth(2).unwrap_or_default().to_string()
+    });
     let mut bytes = Vec::new();
     // From the handle and past the limit by one, so a file that grows is caught by what was read.
     file.take(MOST_BYTES + 1)
@@ -152,10 +178,10 @@ fn read_into(
     shown.text = Some(text.clone());
 
     #[cfg(unix)]
-    let executable = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 != 0;
+    let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions());
     #[cfg(not(unix))]
-    let executable = true;
-    if !executable {
+    let mode = 0o111;
+    if mode & 0o111 == 0 {
         return Err(
             "The file is not marked as a program, so your shell would refuse to run it. \
              `chmod +x` marks it."
@@ -164,17 +190,22 @@ fn read_into(
     }
     // The line is typed at a prompt, where a control character is a key, and fish reads a
     // backslash inside quotes as the other shells do not.
-    let Some(name) = real
-        .to_str()
-        .filter(|name| !name.contains(|c: char| c.is_control() || c == '\\'))
-    else {
+    let typed = |path: &Path| {
+        path.to_str()
+            .filter(|name| !name.contains(|c: char| c.is_control() || c == '\\'))
+            .map(str::to_string)
+    };
+    // The link's own name as well, because it is what the person reads.
+    let Some(name) = typed(path).and(typed(&real)) else {
         return Err(
             "The file's name or folder holds a character that cannot be typed safely at a \
              prompt. Rename it first."
                 .into(),
         );
     };
-    shown.line = shell_words::quote(name).into_owned();
+    // Always inside single quotes, where no shell reads anything: a name with braces or a `~` in
+    // it is several words, or another one, to a shell that is given it bare.
+    shown.line = format!("'{}'", name.replace('\'', "'\\''"));
     shown.cwd = dirs::home_dir()
         .map(|home| home.display().to_string())
         .unwrap_or_else(|| "/".into());
@@ -183,7 +214,9 @@ fn read_into(
     for part in [
         name.as_bytes(),
         text.as_bytes(),
-        shown.from_internet.as_deref().unwrap_or("-").as_bytes(),
+        &mode.to_le_bytes(),
+        &[u8::from(mark.is_some())],
+        mark.as_deref().unwrap_or_default(),
     ] {
         // Each with its length, so moving a byte from one to the next is another seal.
         seal.update((part.len() as u64).to_le_bytes());
@@ -202,26 +235,59 @@ fn read_into(
                  name and not what it does."
             ));
         }
-        None => {
-            // The whole, which is how a command over several lines reads, and then each line: a
-            // rule written as a prefix or an exact command is held to the start of what it is
-            // given, and would see only the first line of a file.
-            for part in std::iter::once(text.as_str()).chain(text.lines().map(str::trim)) {
-                match rules(part) {
-                    Decision::Deny { reason, .. } => {
-                        return Err(format!(
-                            "Tervin Rules refuse a command in this file: {reason}"
-                        ))
-                    }
-                    Decision::RequireApproval { request } => {
-                        shown.rules.get_or_insert(request.reason);
-                    }
-                    Decision::Allow { .. } => {}
-                }
-            }
-        }
+        None => shown.rules = asks(&text, rules)?.into_iter().next().map(|ask| ask.reason),
     }
     Ok(())
+}
+
+/// One thing the rules ask about in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Ask {
+    /// The whole text, or the one line a rule about how a line begins holds back.
+    part: String,
+    reason: String,
+}
+
+/// How many lines may each be asked about by themselves before the file is refused instead.
+const MOST_ASKS: usize = 8;
+
+/// What the rules ask about in `text`, or why they refuse it.
+///
+/// The whole is read, which is how a command over several lines reads, and then each line: a rule
+/// written as a prefix or an exact command is held to the start of what it is given, and would
+/// see only the first line of a file. Where the whole is asked about, that one question covers it.
+fn asks(text: &str, rules: &dyn Fn(&str) -> Decision) -> std::result::Result<Vec<Ask>, String> {
+    let mut whole = false;
+    let mut found: Vec<Ask> = Vec::new();
+    for (at, part) in std::iter::once(text)
+        .chain(text.lines().map(str::trim))
+        .enumerate()
+    {
+        match rules(part) {
+            Decision::Deny { reason, .. } => {
+                return Err(format!(
+                    "Tervin Rules refuse a command in this file: {reason}"
+                ))
+            }
+            Decision::RequireApproval { request }
+                if !whole && found.iter().all(|ask| ask.part != part) =>
+            {
+                whole = at == 0;
+                found.push(Ask {
+                    part: part.to_string(),
+                    reason: request.reason,
+                });
+            }
+            _ => {}
+        }
+    }
+    if found.len() > MOST_ASKS {
+        return Err(format!(
+            "Tervin Rules ask about {} lines of this file one by one. Run it yourself in a pane.",
+            found.len()
+        ));
+    }
+    Ok(found)
 }
 
 /// The program a first line names when it is not a shell the rules can read.
@@ -235,12 +301,11 @@ fn other_language(text: &str) -> Option<String> {
     (!["sh", "bash", "zsh", "dash", "ksh"].contains(&program.as_str())).then_some(program)
 }
 
-/// macOS's mark on a file that came from the internet: the name of the program that brought it,
-/// or an empty string where it names none. The value is `flags;time;program;id`.
+/// macOS's whole mark on a file that came from the internet, or `None` where there is none.
 #[cfg(target_os = "macos")]
-fn quarantine(file: &std::fs::File) -> Option<String> {
+fn quarantine(file: &std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
     use std::os::fd::AsRawFd;
-    let mut value = [0u8; 1024];
+    let mut value = vec![0u8; 4096];
     // SAFETY: the name is a C string and the buffer's own length is what is passed.
     let read = unsafe {
         libc::fgetxattr(
@@ -253,17 +318,20 @@ fn quarantine(file: &std::fs::File) -> Option<String> {
         )
     };
     if read < 0 {
-        // Too long to read is still marked; only "no such attribute" is not.
-        let gone = std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOATTR);
-        return (!gone).then(String::new);
+        let why = std::io::Error::last_os_error();
+        return match why.raw_os_error() {
+            // No such mark, or a disk that keeps none.
+            Some(libc::ENOATTR | libc::ENOTSUP) => Ok(None),
+            _ => Err(why),
+        };
     }
-    let value = String::from_utf8_lossy(&value[..read as usize]).into_owned();
-    Some(value.split(';').nth(2).unwrap_or_default().to_string())
+    value.truncate(read as usize);
+    Ok(Some(value))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn quarantine(_: &std::fs::File) -> Option<String> {
-    None
+fn quarantine(_: &std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
+    Ok(None)
 }
 
 fn shown(state: &AppState, id: u64, path: &Path) -> Shown {
@@ -301,31 +369,23 @@ pub async fn command_file_next(
     blocking(move || Ok(Some(shown(&state, id, &path)))).await
 }
 
-/// Read the file again, just before its line is submitted, and refuse unless it is what `seal`
-/// was shown for. Records the person's answer to what the rules asked about.
-#[tauri::command]
-pub async fn command_file_check(
-    state: State<'_, Arc<AppState>>,
-    id: u64,
-    seal: String,
-) -> Result<()> {
-    let Some(path) = QUEUE
-        .lock()
-        .iter()
-        .find(|w| w.id == id)
-        .map(|w| w.path.clone())
-    else {
-        return Err(CommandError::new(
-            "command_file_gone",
-            "This file is no longer waiting to be run.",
-        ));
-    };
-    let state = state.inner().clone();
-    blocking(move || check(&state, &shown(&state, id, &path), &seal)).await
+fn gone() -> CommandError {
+    CommandError::new(
+        "command_file_gone",
+        "This file is no longer waiting to be run.",
+    )
 }
 
-fn check(state: &AppState, now: &Shown, seal: &str) -> Result<()> {
-    if let Some(why) = &now.refused {
+/// The file read again and held to `seal`: its text, for the rules, or `None` where it is in a
+/// language they do not read.
+fn still(path: &Path, seal: &str) -> Result<Option<String>> {
+    // The rules are put to it by the caller, for the pane it will run in.
+    let allow = |_: &str| Decision::Allow {
+        reason: String::new(),
+        matched_rule: None,
+    };
+    let now = read(path, &allow);
+    if let Some(why) = now.refused {
         return Err(CommandError::new("command_file_refused", why));
     }
     if now.seal != seal {
@@ -334,34 +394,117 @@ fn check(state: &AppState, now: &Shown, seal: &str) -> Result<()> {
             "The file changed after you read it, so it was not run. Open it again to read it.",
         ));
     }
-    state
-        .store
-        .append_audit(
-            None,
-            "user",
-            &now.line,
-            "decided",
-            Some("approved"),
-            Some("user"),
-            None,
-            None,
-            Some(&format!(
-                "Read whole and pressed Run (sha256 {seal}).{}",
-                now.rules
-                    .as_ref()
-                    .map(|asked| format!(" {asked}"))
-                    .unwrap_or_default()
-            )),
-        )
-        .map(|_| ())
-        // As for a step: what Tervin submits is not submitted unrecorded.
-        .map_err(|_| CommandError::new("not_recorded", crate::recorder::NOT_RECORDED))
+    Ok(now.text.filter(|text| other_language(text).is_none()))
+}
+
+/// The person asking, where the shell in `pane` stands.
+fn standing_in(state: &AppState, pane: &str) -> Result<ActionContext> {
+    let (host, ground) = crate::commands::line_place(state, None, Some(pane))?;
+    if !crate::commands::may_be_here(&host) {
+        return Err(CommandError::new(
+            "command_file_elsewhere",
+            "The new tab's shell is on another machine, and the file is on this one.",
+        ));
+    }
+    let mut ctx = ActionContext::user(ground.cwd.clone());
+    ctx.ground = ground;
+    ctx.host = host;
+    Ok(ctx)
+}
+
+fn asked_in(state: &AppState, ctx: &ActionContext, text: Option<&str>) -> Result<Vec<Ask>> {
+    let answer = |part: &str| {
+        state
+            .rules
+            .preview(part, ctx, tervin_core::Answering::Policy)
+            .decision
+    };
+    text.map_or(Ok(Vec::new()), |text| asks(text, &answer))
+        .map_err(|why| CommandError::new("command_file_refused", why))
+}
+
+/// Put what the rules ask about in the file to the person, as requests like any other: answered
+/// on the approval sheet, by Touch ID where that is on, and recorded there. The ids to wait for.
+#[tauri::command]
+pub async fn command_file_ask(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: u64,
+    seal: String,
+    pane: String,
+) -> Result<Vec<String>> {
+    let path = waiting(id, window.label(), |w| w.path.clone())?;
+    let state = state.inner().clone();
+    let label = window.label().to_string();
+    blocking(move || {
+        let text = still(&path, &seal)?;
+        crate::commands::await_step_place(&state, &tervin_core::PaneId::from_external(&pane))?;
+        let ctx = standing_in(&state, &pane)?;
+        let asked = asked_in(&state, &ctx, text.as_deref())?;
+        waiting(id, &label, |w| w.asked = Some(asked.clone()))?;
+        let mut held = Vec::new();
+        for ask in &asked {
+            match state
+                .rules
+                .evaluate(&ask.part, rules_engine::ActionKind::Command, &ctx)
+            {
+                Decision::RequireApproval { request } => held.push(request.id.to_string()),
+                Decision::Allow { .. } => {}
+                Decision::Deny { reason, .. } => {
+                    return Err(CommandError::new("command_file_refused", reason))
+                }
+            }
+        }
+        Ok(held)
+    })
+    .await
+}
+
+/// Read the file again, just before its line is submitted, and refuse unless it is what `seal`
+/// was shown for and the rules ask about nothing the person was not asked.
+#[tauri::command]
+pub async fn command_file_check(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: u64,
+    seal: String,
+    pane: String,
+) -> Result<()> {
+    let (path, asked) = waiting(id, window.label(), |w| (w.path.clone(), w.asked.clone()))?;
+    let state = state.inner().clone();
+    blocking(move || {
+        let text = still(&path, &seal)?;
+        let now = asked_in(&state, &standing_in(&state, &pane)?, text.as_deref())?;
+        if now
+            .iter()
+            .any(|ask| !asked.as_ref().is_some_and(|asked| asked.contains(ask)))
+        {
+            return Err(CommandError::new(
+                "command_file_rules",
+                "Tervin Rules changed while the file waited, so it was not run. Open it again.",
+            ));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// One waiting file of `window`'s.
+fn waiting<T>(id: u64, window: &str, of: impl FnOnce(&mut Waiting) -> T) -> Result<T> {
+    QUEUE
+        .lock()
+        .iter_mut()
+        .find(|w| w.id == id && w.window == window)
+        .map(of)
+        .ok_or_else(gone)
 }
 
 /// Forget a file, run or not.
 #[tauri::command]
-pub fn command_file_close(id: u64) {
-    QUEUE.lock().retain(|w| w.id != id);
+pub fn command_file_close(window: tauri::Window, id: u64) {
+    QUEUE
+        .lock()
+        .retain(|w| w.id != id || w.window != window.label());
 }
 
 #[cfg(test)]
@@ -425,6 +568,86 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_runs_the_file_that_was_shown_and_no_other_its_name_could_mean() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["one", "two", "$HOME", "it"] {
+            file(
+                dir.path(),
+                &format!("{name}.command"),
+                b"#!/bin/sh\necho wrong\n",
+            );
+        }
+        for shell in ["zsh", "bash", "sh"] {
+            let located = tervin_core::binaries::locate(shell);
+            let Some(shell) = located.path() else {
+                continue;
+            };
+            for name in ["{one,two}", "it's", "`one`", "$HOME", "*", "~", "a b"] {
+                let shown = file(
+                    dir.path(),
+                    &format!("{name}.command"),
+                    b"#!/bin/sh\necho \"right $#\"\n",
+                );
+                let line = read(&shown, &rules).line;
+                let ran = std::process::Command::new(shell)
+                    .args(["-c", &line])
+                    .output()
+                    .unwrap();
+                assert_eq!(String::from_utf8_lossy(&ran.stdout), "right 0\n", "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_thing_the_rules_ask_about_is_put_to_the_person_once() {
+        let ask = |text: &str| asks(text, &rules).unwrap();
+        assert_eq!(ask("echo hi\nls\n"), []);
+        // Asked about as a whole, so not a second time for the line that is the reason.
+        let whole = ask("cd /tmp\nsudo rm -rf /var/x\n");
+        assert_eq!(whole.len(), 1);
+        assert_eq!(whole[0].part, "cd /tmp\nsudo rm -rf /var/x\n");
+
+        // A rule about how a line begins: every line it holds back, and no more than a person reads.
+        let engine = RulesEngine::new();
+        engine.add_rule(PolicyRule::new(
+            "ask",
+            Pattern::Prefix {
+                prefix: "make".into(),
+            },
+            Effect::RequireApproval,
+        ));
+        let prefix = |text: &str| {
+            let ctx = ActionContext::user("/tmp");
+            engine
+                .preview(text, &ctx, tervin_core::Answering::Policy)
+                .decision
+        };
+        let parts: Vec<_> = asks("echo\nmake a\n make a\nmake b\n", &prefix)
+            .unwrap()
+            .into_iter()
+            .map(|ask| ask.part)
+            .collect();
+        assert_eq!(parts, ["make a", "make b"]);
+        let many: String = (0..=MOST_ASKS).map(|n| format!("make {n}\n")).collect();
+        assert!(asks(&format!("echo\n{many}"), &prefix).is_err());
+    }
+
+    #[test]
+    fn a_closed_window_leaves_its_files_to_another_and_a_window_answers_for_its_own() {
+        let waiting = |id, window: &str| Waiting {
+            id,
+            path: PathBuf::new(),
+            window: window.into(),
+            asked: Some(Vec::new()),
+        };
+        let mut queue = [waiting(1, "main-2"), waiting(2, "main")];
+        hand_over(&mut queue, "main-2", "main");
+        assert!(queue.iter().all(|w| w.window == "main"));
+        assert!(queue[0].asked.is_none() && queue[1].asked.is_some());
+        assert!(super::waiting(u64::MAX, "main", |_| ()).is_err());
+    }
+
+    #[test]
     fn a_file_that_changed_after_it_was_read_has_another_seal() {
         let dir = tempfile::tempdir().unwrap();
         let path = file(dir.path(), "a.command", b"echo one\n");
@@ -436,6 +659,11 @@ mod tests {
 
         std::fs::write(&path, "echo two\n").unwrap();
         assert_ne!(read(&link, &rules).seal, first.seal);
+
+        // The mode, though it may still be run.
+        let words = read(&link, &rules).seal;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_ne!(read(&link, &rules).seal, words);
 
         // The same words behind a link that was turned to another file.
         let other = file(dir.path(), "b.command", b"echo one\n");
@@ -478,6 +706,9 @@ mod tests {
             assert_eq!(got.line, "");
         }
         let plain = file(dir.path(), "plain.command", b"echo hi\n");
+        let link = dir.path().join("a\tb.command");
+        symlink(&plain, &link).unwrap();
+        assert!(read(&link, &rules).refused.is_some());
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(read(&plain, &rules).refused.unwrap().contains("chmod"));
     }
@@ -503,20 +734,25 @@ mod tests {
         let before = read(&path, &rules);
         assert_eq!(before.from_internet, None);
         let name = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
-        let value = b"0083;00000000;Safari;";
-        let set = unsafe {
-            libc::setxattr(
-                name.as_ptr(),
-                c"com.apple.quarantine".as_ptr(),
-                value.as_ptr().cast(),
-                value.len(),
-                0,
-                0,
-            )
+        let mark = |value: &[u8]| {
+            let set = unsafe {
+                libc::setxattr(
+                    name.as_ptr(),
+                    c"com.apple.quarantine".as_ptr(),
+                    value.as_ptr().cast(),
+                    value.len(),
+                    0,
+                    0,
+                )
+            };
+            assert_eq!(set, 0);
         };
-        assert_eq!(set, 0);
+        mark(b"0083;00000000;Safari;");
         let after = read(&path, &rules);
         assert_eq!(after.from_internet.as_deref(), Some("Safari"));
         assert_ne!(after.seal, before.seal);
+        // The same program, and another mark.
+        mark(b"0081;00000001;Safari;");
+        assert_ne!(read(&path, &rules).seal, after.seal);
     }
 }

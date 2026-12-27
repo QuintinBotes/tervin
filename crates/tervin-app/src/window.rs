@@ -135,6 +135,7 @@ pub fn closed(app: &AppHandle, label: &str) {
     let state = std::sync::Arc::clone(&app.state::<std::sync::Arc<crate::state::AppState>>());
     // At once, before the webview's last `pagehide` save can arrive: see `workspace_save`.
     state.closed_windows.lock().insert(label.to_string());
+    crate::command_file::window_closed(app, label);
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
     tauri::async_runtime::spawn_blocking(move || forget_window(&state, &label));
