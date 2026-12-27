@@ -7741,7 +7741,8 @@ pub struct RecentThread {
 /// Accumulation is the cost of never forcing a removal, so it is made visible rather
 /// than left to be discovered.
 ///
-/// Only branches under [`git_service::THREAD_BRANCH_PREFIX`] are reported. A worktree
+/// Reported are the checkouts Tervin holds, a Task's among them whatever its branch is called
+/// (#944), and any other on a branch under [`git_service::THREAD_BRANCH_PREFIX`]. A worktree
 /// the user made themselves is theirs and is not Tervin's to list as leftovers.
 #[tauri::command]
 pub async fn thread_worktrees(state: State<'_, Arc<AppState>>) -> Result<Vec<KeptWorktree>> {
@@ -7864,7 +7865,8 @@ fn recorded_checkout(
     Some((place, task.branch?))
 }
 
-/// The Thread worktrees git lists, each marked with whether it is in `registered`.
+/// The worktrees git lists that are in `registered` or on a Thread's branch, each marked with
+/// whether it is in `registered`.
 pub fn kept_worktrees(
     git: &git_service::GitService,
     project_root: &Path,
@@ -7877,19 +7879,18 @@ pub fn kept_worktrees(
         .worktrees(&repo)
         .map_err(CommandError::from)?
         .into_iter()
-        .filter(|w| {
-            w.branch
-                .as_deref()
-                .is_some_and(|b| b.starts_with(git_service::THREAD_BRANCH_PREFIX))
-        })
-        .map(|w| {
+        .filter_map(|w| {
             let path = PathBuf::from(&w.path);
-            KeptWorktree {
-                in_use: registered.iter().any(|r| r == &path),
-                uncommitted: git.status(&path).map(|s| s.files.len()).ok(),
-                branch: w.branch.unwrap_or_default(),
-                path: w.path,
-            }
+            let in_use = registered.contains(&path);
+            let branch = w.branch.unwrap_or_default();
+            (in_use || branch.starts_with(git_service::THREAD_BRANCH_PREFIX)).then(|| {
+                KeptWorktree {
+                    in_use,
+                    uncommitted: git.status(&path).map(|s| s.files.len()).ok(),
+                    branch,
+                    path: w.path,
+                }
+            })
         })
         .collect())
 }

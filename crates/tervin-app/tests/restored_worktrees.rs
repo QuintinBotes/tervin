@@ -149,6 +149,39 @@ fn a_checkout_tervin_recorded_is_readable_again_after_a_restart() {
     assert!(listed[0].in_use, "Review would call it a leftover");
 }
 
+/// A Task's branch is not named as a Thread's is, so what lists its checkout is that Tervin
+/// holds it (#944). One of the same shape that Tervin does not hold is somebody else's.
+#[test]
+fn what_a_task_in_progress_has_not_committed_is_listed_for_review() {
+    let _serial = one_at_a_time();
+    let home = home();
+    let project = repo(home.path(), "project");
+    let state = restarted(&project);
+    let cut_for_task = |branch: &str| {
+        let id = ThreadId::new();
+        let at = tervin_core::paths::worktrees_dir().join(id.as_str());
+        let made = state.git.add_worktree_from(&project, &at, branch, "HEAD");
+        let path = PathBuf::from(made.unwrap().path);
+        std::fs::write(path.join("sub/file"), "the agent's\n").unwrap();
+        let at = ThreadWorktree {
+            cwd: path.clone(),
+            path,
+            repo: project.clone(),
+            branch: branch.into(),
+        };
+        (id, at)
+    };
+    let (id, at) = cut_for_task("task/t-1");
+    cut_for_task("task/somebody-elses");
+    state.worktrees.write().insert(id, at.clone());
+
+    let listed = held_worktrees(&state).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(Path::new(&listed[0].path), at.path);
+    assert_eq!(listed[0].branch, "task/t-1");
+    assert_eq!((listed[0].in_use, listed[0].uncommitted), (true, Some(1)));
+}
+
 #[test]
 fn a_task_keeps_its_checkout_readable_after_the_agent_history_is_deleted() {
     let _serial = one_at_a_time();
