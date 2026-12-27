@@ -48,6 +48,9 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Pixels two pictures of one pane may differ by: its cursor, which blinks, and is a block or an
  * outline by whether the window has the keyboard. One cell is 705 here; a line
  * of text moved or lost differs in more, and there is never only one.
+ *
+ * Counts here are as on a display of two pixels to the point, whatever this one has: the same
+ * picture on CI's, which has one, is a quarter of them.
  */
 const CURSOR = 1_000;
 
@@ -110,7 +113,9 @@ const openEye = () =>
           if (px[i] !== ground[0] || px[i + 1] !== ground[1] || px[i + 2] !== ground[2]) ink++;
           if (before && (px[i] !== before[i] || px[i + 1] !== before[i + 1] || px[i + 2] !== before[i + 2])) unlike++;
         }
-        return { ms, webgl: true, width, height, ink, ground, unlike: before?.length === px.length ? unlike : null };
+        const each = (2 / devicePixelRatio) ** 2;
+        const differ = before?.length === px.length ? unlike * each : null;
+        return { ms, webgl: true, width, height, ink: ink * each, ground, unlike: differ };
       },
     };
   });
@@ -376,10 +381,12 @@ async function settled(phase: string) {
   });
 
   after(async () => {
-    // One window for every spec: ⌃C and `q`, so that closing these panes has nothing to ask about.
+    // One window for every spec: ⌃C and `q`, so that closing these panes has nothing to ask about,
+    // and ⌃C again, because a `q` left at the prompt of the pane that stays is typed into the next spec.
     for (const pane of (await paneIds()).slice(1)) {
       await typeInNamedPane(pane, "\x03");
       await typeInNamedPane(pane, "q");
+      await typeInNamedPane(pane, "\x03");
     }
     await pause(1_000);
     await keepOnlyOnePane();

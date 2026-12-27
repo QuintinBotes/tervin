@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { ask, openAgentsSurface } from "./agents";
+import { ask, openAgentsSurface, selectAgentProfile } from "./agents";
 import { appBinaryPath, profileHome } from "./app";
 import { ipc, waitForWorkspace } from "./ipc";
 
@@ -83,7 +83,10 @@ describe("an agent driving a preview", () => {
     const { discovered } = await ipc<{ discovered: { runtime_id: string; path: string | null }[] }>("agents_discovery");
     expect(discovered.find((d) => d.runtime_id === "claude-code")?.path).toContain(claude);
 
+    // One window for every spec: another's agent may be chosen, and its Thread the one in front.
     await openAgentsSurface();
+    await $('[data-testid="agents-new-thread"]').click();
+    await selectAgentProfile("Claude Code", "claude");
     await ask("run: true");
     await browser.waitUntil(async () => /^RAN 0/m.test(fs.readFileSync(log, "utf8")), {
       timeout: 60_000,
@@ -100,11 +103,13 @@ describe("an agent driving a preview", () => {
     await browser.waitUntil(
       () =>
         browser.execute(() => {
-          const thread = window.document.querySelector<HTMLElement>("[role=dialog] input[type=radio]");
-          thread?.click();
-          return thread !== null;
+          // By its agent, which no other spec runs: another's Thread can be offered first.
+          const offered = window.document.querySelectorAll<HTMLElement>("[role=dialog] label");
+          const mine = Array.from(offered).find((l) => l.innerText.includes("Claude Code"));
+          mine?.querySelector<HTMLElement>("input[type=radio]")?.click();
+          return mine !== undefined;
         }),
-      { timeout: 10_000, timeoutMsg: "the grant sheet offered no Thread" },
+      { timeout: 10_000, timeoutMsg: "the grant sheet did not offer the stand-in's Thread" },
     );
     await press("[role=dialog]", "Start");
     await browser.waitUntil(
