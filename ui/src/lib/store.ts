@@ -9707,7 +9707,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
-    const title = promptText ? summarise(promptText, 48) : "Thread";
+    // What was attached stands before it, counted in characters as Rust counts them (#1001).
+    const attached = typeof prompt?.payload.attached === "number" ? prompt.payload.attached : 0;
+    const typed = promptText && Array.from(promptText).slice(attached).join("");
+    const title = typed ? summarise(typed, 48) : "Thread";
     const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,

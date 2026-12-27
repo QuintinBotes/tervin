@@ -163,7 +163,8 @@ opening you removed, and whose sending Tervin could not confirm, is served as ty
 a refusal or an error are withheld too, since they can repeat what was sent, and so are another runtime's in a Thread whose rows
 show an attachment. What this does not cover: an agent can quote what it was given, in its replies (`disclosure.agent_messages`),
 its plan steps and its commands; and output in the typed part of a prompt is typed text to Tervin, whether you pasted it, reused
-an earlier prompt from the prompt history or Tervin composed it.
+an older prompt whose row does not say what was attached, or Tervin composed it. The prompt history keeps and gives back
+only what you typed (`what_was_attached_to_a_prompt_is_not_given_back_as_what_the_person_typed`).
 
 `crates/tervin-app/tests/nothing_leaves_this_machine.rs` keeps that a fact rather than an
 intention. It **enumerates** every outbound construct in `crates/*/src`, `reqwest`, a `TcpStream`,
