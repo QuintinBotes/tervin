@@ -260,14 +260,15 @@ pub fn prune_history(
     store: &Store,
     snapshots: &crate::handoff_snapshots::HandoffSnapshots,
     days: u32,
+    held: &[tervin_core::ThreadId],
 ) -> std::result::Result<usize, StoreError> {
     let id = tasks.start(
         TaskKind::HistoryRetention,
         format!("Prune agent history older than {days} days"),
     );
-    // At startup, before this process has launched anything, so no session is held.
+    // At startup, before this process has launched anything, so no session is held here.
     let none = RwLock::new(std::collections::HashMap::<tervin_core::ThreadId, ()>::new());
-    match snapshots.prune(store, days, &none) {
+    match snapshots.prune(store, days, &none, held) {
         Ok(removed) => {
             tasks.succeeded(&id, Some(TaskProgress::new(removed as u64, "events")), None);
             Ok(removed)
@@ -519,6 +520,7 @@ mod tests {
             &store,
             &crate::handoff_snapshots::HandoffSnapshots::default(),
             30,
+            &[],
         )
         .expect("the prune should succeed");
         assert_eq!(removed, 2);

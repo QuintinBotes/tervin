@@ -292,6 +292,10 @@ impl AcpRuntime {
                 "Tervin has not seen an ACP agent copy a conversation. \
                  Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
             ),
+            hold: CapabilityLevel::unsupported(
+                "Tervin keeps only Codex running when it closes, not an ACP agent yet. Resume the \
+                 Thread when you open Tervin again.",
+            ),
             // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
             // Observed: `the_filesystem_capability_is_confined_to_the_project` finds the file

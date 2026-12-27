@@ -700,6 +700,8 @@ export interface Capabilities {
   /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). `unsupported` everywhere until a surface lists them. */
   skills: CapabilityLevel;
   interrupt: CapabilityLevel;
+  /** Whether its agent can go on when Tervin closes (#911). */
+  hold: CapabilityLevel;
 }
 
 export interface AgentProfile {
@@ -728,6 +730,8 @@ export interface AgentProfile {
   secrets_from_env?: string[];
   /** A secret its agent uses by a local address and is never given (#916). Names only. */
   secret_address?: SecretAddress | null;
+  /** Whether a new Thread under it goes on when Tervin closes (#911). Absent is off. */
+  keep_on_quit?: boolean;
   model?: string | null;
   permission_mode?: string | null;
   badge?: string | null;
@@ -4541,6 +4545,21 @@ export const threadStop = (threadId: string) =>
  */
 export const threadResume = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_resume", { threadId });
+
+/** Where a Thread kept past a quit stands, in the host's words (#911). */
+export interface HeldThread {
+  thread_id: string;
+  /** `lost`: what held it is gone, and nobody saw the agent end. `kept`: left as it was. */
+  standing: "back" | "ended" | "lost" | "other_tervin" | "other_build" | "kept";
+  said: string;
+  can_stop: boolean;
+  can_resume: boolean;
+  /** Whether something else had the agent while Tervin was closed. */
+  others: boolean;
+}
+
+/** Take back the agents that went on while Tervin was closed, and say where the others stand. */
+export const threadsTakeBack = () => invoke<HeldThread[]>("threads_take_back");
 
 /**
  * Copy a Thread's conversation into a new Thread with a worktree of its own, cut at the last

@@ -508,6 +508,10 @@ impl ClaudeCodeRuntime {
                 "Tervin has not seen Claude Code copy a conversation into another worktree. \
                  Use Copy context bundle in the Thread's menu and paste it into a new Thread.",
             ),
+            hold: CapabilityLevel::unsupported(
+                "Tervin keeps only Codex running when it closes, not Claude Code yet. Resume the \
+                 Thread when you open Tervin again.",
+            ),
             // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
             // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,

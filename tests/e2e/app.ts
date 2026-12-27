@@ -334,6 +334,35 @@ async function stopApp(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
 }
 
 /**
+ * Quit the application as ⌘Q does: `terminate:`, which runs the host's own exit and waits for it.
+ *
+ * Asked of the one process this run started, by its id, and never of an application by its name,
+ * which on a developer's machine is theirs too.
+ */
+export async function quitApp(): Promise<void> {
+  const pid = appPid();
+  if (pid === null) throw new Error("there is no application to quit");
+  const script =
+    `ObjC.import("AppKit"); $.NSRunningApplication` +
+    `.runningApplicationWithProcessIdentifier(${pid}).terminate`;
+  const asked = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], {
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  if (asked.trim() !== "true") throw new Error(`macOS did not ask pid ${pid} to quit: ${asked}`);
+  await until(`the application (pid ${pid}) to quit`, () => appPid() === null, 30_000);
+}
+
+/** Start the application {@link quitApp} ended, and point this session at it. */
+export async function reopenApp(): Promise<void> {
+  const port = browser.options.port;
+  if (!port) throw new Error("this session has no port, so the app cannot be reached to restart");
+  await startApp(port);
+  await browser.reloadSession();
+  await pinWindow();
+}
+
+/**
  * Whether `port` can be bound right now.
  *
  * Asked by binding it, because that is the question the app's embedded server asks
@@ -546,10 +575,6 @@ export async function pinWindow(): Promise<void> {
  * different scenario rather than a blunter one.
  */
 export async function relaunchApp(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
-  const port = browser.options.port;
-  if (!port) throw new Error("this session has no port, so the app cannot be reached to restart");
   await stopApp(signal);
-  await startApp(port);
-  await browser.reloadSession();
-  await pinWindow();
+  await reopenApp();
 }

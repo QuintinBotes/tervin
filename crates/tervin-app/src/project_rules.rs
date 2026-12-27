@@ -428,6 +428,49 @@ pub fn answer(
 /// Nothing is taken out here, whether the file dropped a rule, went away or can no longer be
 /// used: that is [`reload`]'s, which the window shows.
 pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Ground) {
+    for root in &roots(rules, ground) {
+        if let Some(within) = root.to_str() {
+            let _ = put_in_force_first(rules, recorder, root, within);
+        }
+    }
+}
+
+/// [`meet`], or why a file it would have read cannot be: a rule in it may deny the action, and
+/// nobody can say (#911).
+pub fn meet_all(
+    rules: &RulesEngine,
+    recorder: &Recorder,
+    ground: &rules_engine::Ground,
+) -> Result<(), String> {
+    // Where the action stands decides which files speak for it, so a place that cannot be read is
+    // not one with no file.
+    let stands = [&ground.repository, &ground.worktree_root];
+    let stands = (stands.into_iter().flatten().map(Path::new))
+        .chain(ground.held_to.as_deref())
+        .chain([Path::new(&ground.cwd)]);
+    for place in stands {
+        match std::fs::canonicalize(place) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{}: {e}", place.display()));
+            }
+            _ => {}
+        }
+    }
+    for root in &roots(rules, ground) {
+        let read = match root.to_str() {
+            Some(within) => put_in_force_first(rules, recorder, root, within),
+            None => listed(root).map_or(Ok(()), |read| read.map(drop)),
+        };
+        read.map_err(|why| format!("{}: {why}", root.display()))?;
+    }
+    Ok(())
+}
+
+/// Every directory whose rules file speaks for an action standing at `ground`.
+fn roots(
+    rules: &RulesEngine,
+    ground: &rules_engine::Ground,
+) -> std::collections::BTreeSet<PathBuf> {
     let here = std::fs::canonicalize(&ground.cwd).ok();
     let mapped = here.as_deref().and_then(|here| mapped_place(ground, here));
     // Never the home directory or above it: a project lives below them.
@@ -464,11 +507,7 @@ pub fn meet(rules: &RulesEngine, recorder: &Recorder, ground: &rules_engine::Gro
             }
         }
     }
-    for root in &roots {
-        if let Some(within) = root.to_str() {
-            put_in_force_first(rules, recorder, root, within);
-        }
-    }
+    roots
 }
 
 /// Where `here`, canonical, stands in the repository a Thread's worktree holding it was cut
@@ -501,8 +540,13 @@ pub fn same_files(theirs: &Path, cwd: &Path, ours: &Path) -> bool {
 }
 
 /// [`meet`]'s half for one root: its denies and asks. Nothing is deleted here; a stale approval
-/// is [`reload`]'s to drop.
-fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, within: &str) {
+/// is [`reload`]'s to drop. An error is a file that is there and cannot be used.
+fn put_in_force_first(
+    engine: &RulesEngine,
+    recorder: &Recorder,
+    root: &Path,
+    within: &str,
+) -> Result<(), String> {
     let queue_row = |all: &[&PolicyRule]| {
         MET.fetch_add(1, SeqCst);
         let mut row = crate::recorder::audit_row(
@@ -517,9 +561,10 @@ fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, wi
     };
     loop {
         let edits = engine.edits();
-        let Some(Ok((_, _, rules))) = read_now(root, within) else {
-            return;
+        let Some(read) = read_now(root, within) else {
+            return Ok(());
         };
+        let (_, _, rules) = read?;
         // An approval is the database's to say, and a copy of it here could be one another Tervin
         // withdrew; its allows wait for the window's reload, which reads it (#629).
         let next: Vec<PolicyRule> = rules
@@ -528,7 +573,7 @@ fn put_in_force_first(engine: &RulesEngine, recorder: &Recorder, root: &Path, wi
             .collect();
         // Read again only when an edit was put in force meanwhile, and each is a person's.
         if next.is_empty() || engine.meet_rules(within, next, edits, queue_row) {
-            return;
+            return Ok(());
         }
     }
 }

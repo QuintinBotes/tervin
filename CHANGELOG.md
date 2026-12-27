@@ -20,6 +20,18 @@ marked superseded. Each entry below says what a person who used one of them does
   now given WebGL again when you go back to it.
 - The lines of a finished command are no longer kept a second time once its card holds them.
 
+### A Codex Thread can go on when Tervin closes
+
+- Settings, Agent tools has a switch per Codex profile, not on until you turn it on, "Keep running when Tervin
+  closes". A new Thread you then start in a worktree of its own goes on after you quit. Open Tervin within a day
+  to go on with it. This has been seen with a stand-in for Codex and not with a real turn.
+- **Nothing is answered while Tervin is closed.** What the agent asks waits, and is put to you under the rules
+  as they are when you open Tervin again. An approval from before the quit does not carry over.
+- **Any program that runs as you may be able to reach the agent meanwhile**, and approve what it asks.
+  `SECURITY.md` says why, and it is why this is off.
+- A resumed or forked Thread, a Task's, one in your own files and every other agent end with Tervin, as before.
+  So does a kept one whose record could not be stored whole. Do not update Tervin while one is kept.
+
 ### Settings lists Muse's plugins too
 
 - Settings, Agent tools shows the plugins Muse reports beside Claude's and Codex's, and Muse's skills for the

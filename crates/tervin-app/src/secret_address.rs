@@ -545,6 +545,10 @@ pub fn refuse_elsewhere(profile: &AgentProfile) -> Result<()> {
 // ------------------------------------------------------------------ what may be set up
 
 fn checked(profile: &AgentProfile, route: &SecretAddress) -> Result<()> {
+    crate::holds::refuse_secret(&AgentProfile {
+        secret_address: Some(route.clone()),
+        ..profile.clone()
+    })?;
     if profile.endpoint.is_some() || profile.binary.trim().is_empty() {
         return Err(refused(format!(
             "`{}` starts no program, so there is nothing to give an address to.",

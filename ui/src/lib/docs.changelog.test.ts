@@ -136,6 +136,8 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   // A bullet saying a runtime loads a skill is the claim this capability exists to bound.
   skills: /\bskills?\b/i,
   interrupt: null,
+  // A bullet saying a runtime keeps running when Tervin closes is the claim this bounds.
+  hold: /\bkeeps? (?:on )?running\b/i,
 };
 
 /** The runtimes, as the adapter that declares them and the name prose calls them. */

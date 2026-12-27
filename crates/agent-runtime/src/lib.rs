@@ -53,6 +53,8 @@ pub mod acp;
 pub mod claude;
 pub mod codex;
 pub mod handoff;
+pub mod hold;
+pub mod holder;
 pub mod instructions;
 pub mod isolation;
 pub mod local;

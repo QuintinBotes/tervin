@@ -218,7 +218,7 @@ fn retention_spares_a_held_session_and_a_row_that_has_no_events_yet() {
     }
 
     let sessions = RwLock::new(HashMap::from([(held.id.clone(), ())]));
-    let removed = snapshots.prune(&store, 30, &sessions).unwrap();
+    let removed = snapshots.prune(&store, 30, &sessions, &[]).unwrap();
 
     assert_eq!(removed, 1, "only the ended Thread's event goes");
     assert!(store.get_thread(&held.id).unwrap().is_some());
@@ -260,7 +260,7 @@ fn a_pruned_thread_loses_its_snapshots_even_while_its_pump_writes_the_row_back()
                 }
             })
         };
-        snapshots.prune(&store, 30, &no_sessions()).unwrap();
+        snapshots.prune(&store, 30, &no_sessions(), &[]).unwrap();
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         pump.join().unwrap();
         assert!(

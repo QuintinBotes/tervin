@@ -1703,6 +1703,53 @@ carry no running-total or local execution proof, so Usage leaves those reports a
 The window's cost sum and terminal readout use runtime-reported money. The ledger continues
 to seal its stored cost JSON bytes.
 
+### A Codex Thread can go on when Tervin closes, and nothing is answered meanwhile
+
+Spec 056 (#911), for a Codex app-server Thread the person starts in the composer, in a worktree of its
+own, under a profile whose `keep_on_quit` is on. It is off by default, and the capability `hold` is
+`Partial` until a real Codex turn is seen to do it. The process that holds the agent is
+`agent-runtime/src/holder.rs`, its protocol and the window's end of it `hold.rs`, Codex's half
+`AgentSession::detach` and `hand_over` and `AgentRuntime::take_back`, and the app's half
+`tervin-app/src/holds.rs`.
+
+- `tervin --tervin-hold …` is one process per agent, in a session of its own, dispatched in `main.rs`
+  before a window or database exists. It is the agent's parent, so an exit status is read and never
+  guessed. It writes to the agent only what an owner sent, and holds no rules, so with no window
+  open nothing can answer a question.
+- **Only a `Detach` leaves an agent running.** An owner's connection that ends any other way, a crash
+  included, makes the holder end the agent. One nobody comes back to is ended after 24 hours. A line
+  still on its way to the agent holds a `Detach` up, and Codex's half refuses one while anything it was
+  sent has no answer or a turn that was told to stop still runs.
+- Output is numbered by byte. An owner says how far it handled it, and the next one is sent the rest,
+  with the time the holder read each piece. Past 64 MiB unhandled the holder stops reading and the agent
+  waits on its own pipe. A single line past 32 MiB is discarded, and said.
+- **A holder that goes is "lost", not an exit**: `End::Lost` becomes `ThreadState::Disconnected`. A
+  frozen one is lost after 10 s, and its agent may be running.
+- Ending an agent is a closed stdin, 3 s, then a kill of its process group. What is left in the group is
+  reported and `shutdown_and_wait` is then an error; a command that left the group is not seen. Output
+  something else still held open 1 s after the exit is reported as cut, not as complete.
+- Who may attach is read from the kernel for every message: the path of Tervin's own program file, not
+  now descended from the agent, and refused if that cannot be read, which is every platform but macOS. **It narrows
+  and is not a boundary.** A program running as the same person can get inside Tervin's own process.
+- The adapter's state and the output are in the holder's memory only. On disk there is a socket, an
+  empty lock file and one record, all `0600`. The record (`holds/<thread>.json` in the data folder) has
+  ids, paths and the two processes' ids with start times, and no title, prompt, output or environment.
+- **At a quit an agent is let go whole or ended** (`holds::quit`, five seconds in all, before anything
+  else ends). An answer already given is sent first and none is taken after; every event, Block, Run and
+  audit row must have been stored since the Thread began (`recorder::Rows::not_stored`); a request nobody
+  answered is recorded as `left_waiting`, which is no refusal. The launch record then leaves the Thread's
+  row, so a Tervin that knows nothing of this cannot resume it. If any step fails the agent is ended, as
+  every agent was before, and the next window says why.
+- **It is taken back by the same build, once** (`threads_take_back`). The worktree is checked as a Resume
+  checks it, and the rules are read again strictly, from the store and from each project's file. One that
+  cannot be read leaves the agent where it is, unanswered. What was asked is then asked again under those
+  rules; no approval or grant from before the quit is carried. An approval of a held Thread's request
+  reads them again too, so a deny another Tervin saved is met.
+- **`holds::refuse` is asked by every path that could touch a held agent's session, worktree or record**:
+  start, resume, fork, forget, prune, checkpoint restore and worktree removal. A process is looked for by
+  its id and start time together, and none that Tervin no longer holds is signalled. "Could not check"
+  refuses as "still running" does.
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability

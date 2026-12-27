@@ -87,6 +87,7 @@ export const NOT_CONFIRMED: Record<string, string> = {
   unconfirmed: t("approval.notConfirmed.unconfirmed"),
   unavailable: t("approval.notConfirmed.unavailable"),
   once_only: t("approval.notConfirmed.onceOnly"),
+  not_now: t("approval.notConfirmed.notNow"),
 };
 
 /**

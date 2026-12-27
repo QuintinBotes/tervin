@@ -20,25 +20,27 @@
 use super::normalize::CodexNormalizer;
 use super::runtime::codex_capabilities;
 use crate::acp::protocol::{classify, Incoming};
+use crate::hold::{self, End, Link, Piece, Taken};
 use crate::runtime::{
     check_form, check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment,
-    FormAsker, FormField, FormFieldKind, FormReply, FormRequest, LaunchConfig, LaunchedSession,
-    PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
-    SessionMetadata,
+    FormAsker, FormField, FormFieldKind, FormReply, FormRequest, HeldState, LaunchConfig,
+    LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError,
+    Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tervin_core::events::{DecisionAuthority, Severity};
 use tervin_core::{
     AgentIdentity, Capabilities, CapabilityLevel, EventPayload, PermissionLevel, TervinEvent, Tier,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch, OwnedRwLockReadGuard, RwLock};
 
 /// How long `initialize` may take before Tervin falls back to `exec`.
 ///
@@ -70,6 +72,15 @@ const INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// stderr lines kept as diagnostics; the same bound as the exec path.
 const MAX_DIAGNOSTICS: usize = 40;
 
+/// The longest line read from a held Codex (#911, spec 056 D3). Half of what its holder keeps,
+/// so one line can never fill that and stop the agent for good; a command's whole output, the
+/// longest thing Codex puts on a line, is far below it.
+const MOST_LINE: usize = 32 * 1024 * 1024;
+
+/// How much a held Codex prints between two reports that it was handled, which is what lets
+/// its holder forget it: small beside what the holder keeps, and not a message per line.
+const TELL_EVERY: u64 = 256 * 1024;
+
 /// Why every approval is declined in this slice, said wherever it is read.
 pub const NO_GATE: &str = "Tervin declines every approval Codex asks for until the Tervin \
     Rules gate is wired to the app-server. Actions inside Codex's sandbox are observed.";
@@ -81,7 +92,7 @@ const ERR_INVALID_REQUEST: i64 = -32600;
 
 /// The sandbox a Thread runs in. Only the two that keep Codex asking have a variant:
 /// `danger-full-access` would remove the reason it asks at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SandboxMode {
     WorkspaceWrite,
     ReadOnly,
@@ -154,6 +165,80 @@ pub enum Opened {
     Unavailable(String),
 }
 
+/// Where Codex's stdin is: a pipe of this process's own, or its holder's (#911).
+enum Input {
+    Pipe(tokio::process::ChildStdin),
+    Held(Arc<Link>),
+}
+
+/// What a session has only while its Codex is held.
+struct Held {
+    link: Arc<Link>,
+    /// Set first when the agent is being handed over: nothing new is sent to it.
+    leaving: watch::Sender<bool>,
+    /// Read-locked by each call that sends Codex something, so a hand-over waits for its
+    /// answer and for the event that answer adds.
+    sends: RwLock<()>,
+    /// Read-locked by each approval from the reader that saw it to its last event.
+    approvals: Arc<RwLock<()>>,
+    /// Messages to Codex whose outcome is not known, one whose caller has gone included. With
+    /// one of those the agent is not handed over.
+    unsettled: AtomicUsize,
+    /// The turn a person stopped. While it runs, it is this window's to end.
+    interrupted: Mutex<Option<String>>,
+    /// Set when the reader stops and open approvals are left open.
+    let_go: watch::Sender<bool>,
+    reader: Mutex<Option<tokio::task::JoinHandle<ReadTo>>>,
+    /// What Codex asked and nobody answered, in order, while what it printed unattended is
+    /// still being read: a later line can say it was withdrawn. `None` once that is read.
+    replay: Mutex<Option<Vec<Asked>>>,
+    /// When the line being read was printed, while catching up.
+    printed: Mutex<Option<tervin_core::Timestamp>>,
+}
+
+/// Where the reader of a held Codex stopped.
+struct ReadTo {
+    /// The start of the first line it did not handle.
+    through: u64,
+    /// Inside a line past [`MOST_LINE`], whose rest is not read either.
+    dropping: bool,
+}
+
+/// One request from Codex, kept whole so it can be asked after a hand-over.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Asked {
+    id: Value,
+    method: String,
+    params: Value,
+    /// When it was asked, for one read while catching up.
+    at: Option<tervin_core::Timestamp>,
+    /// Already on the timeline from before the hand-over.
+    again: bool,
+}
+
+/// What a later line of Codex's depends on, handed to the next Tervin of the same build.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    codex_thread: Option<String>,
+    model: Option<String>,
+    sandbox: SandboxMode,
+    pending_mode: Option<SandboxMode>,
+    applying_mode: Option<SandboxMode>,
+    active_turn: Option<String>,
+    next_id: u64,
+    open: Vec<Asked>,
+    seen: HashSet<String>,
+    decided: HashSet<String>,
+    declined_items: HashSet<String>,
+    accepted_items: HashSet<String>,
+    waiting: bool,
+    bridge_confirmed: bool,
+    collab_seen: bool,
+    steered: bool,
+    dropping: bool,
+    normalizer: super::normalize::Saved,
+}
+
 struct Shared {
     tervin_thread: tervin_core::ThreadId,
     cwd: String,
@@ -167,13 +252,15 @@ struct Shared {
     pending_mode: Mutex<Option<SandboxMode>>,
     /// The one a `turn/start` now in flight carries; in force once that turn starts.
     applying_mode: Mutex<Option<SandboxMode>>,
-    events: mpsc::UnboundedSender<TervinEvent>,
+    /// Taken away when a held Codex is handed over, so its reader sees the end.
+    events: Mutex<Option<mpsc::UnboundedSender<TervinEvent>>>,
     /// Whole bodies of what was kept as unclassified, for the host's event store.
-    raws: mpsc::UnboundedSender<(String, String)>,
+    raws: Mutex<Option<mpsc::UnboundedSender<(String, String)>>>,
     normalizer: Mutex<CodexNormalizer>,
     pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>,
     next_id: AtomicU64,
-    stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    stdin: tokio::sync::Mutex<Option<Input>>,
+    held: Option<Held>,
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     stderr_lines: Mutex<Vec<String>>,
     codex_thread: Mutex<Option<String>>,
@@ -224,18 +311,21 @@ struct Shared {
 struct ServerRequests {
     open: HashMap<String, (Value, RequestKind)>,
     closed: bool,
+    /// How many were admitted, which numbers them in the order Codex asked.
+    admitted: usize,
 }
 
 /// Stop must answer in the vocabulary of the request that is still open.
 enum RequestKind {
-    Approval,
+    /// Kept whole and numbered where the agent is held, to be asked again after a hand-over.
+    Approval(Option<Box<(usize, Asked)>>),
     Form,
 }
 
 impl RequestKind {
     fn cancel(self) -> Value {
         match self {
-            Self::Approval => Decision::Cancel.result(),
+            Self::Approval(_) => Decision::Cancel.result(),
             Self::Form => form_result(FormReply::Cancelled),
         }
     }
@@ -261,9 +351,67 @@ enum Settled {
 }
 
 impl Shared {
+    /// A session with nothing on the other end yet.
+    fn new(
+        config: &LaunchConfig,
+        arbiter: Option<Arc<dyn PermissionArbiter>>,
+        forms: Option<Arc<dyn FormAsker>>,
+        events: mpsc::UnboundedSender<TervinEvent>,
+        raws: mpsc::UnboundedSender<(String, String)>,
+        cost_model: Option<String>,
+    ) -> Self {
+        Shared {
+            tervin_thread: config.thread_id.clone(),
+            cwd: config.cwd.clone(),
+            sandbox: Mutex::new(SandboxMode::ReadOnly),
+            read_only_held: held_read_only(config),
+            pending_mode: Mutex::new(None),
+            applying_mode: Mutex::new(None),
+            events: Mutex::new(Some(events)),
+            raws: Mutex::new(Some(raws)),
+            normalizer: Mutex::new(
+                CodexNormalizer::new(
+                    AgentIdentity::new("codex", "Codex", Tier::Structured),
+                    config.thread_id.clone(),
+                    config.cwd.clone(),
+                    config.project_name(),
+                )
+                .with_app_server_cost_model(cost_model)
+                // Drained by `Shared::emit`, on every batch of events.
+                .keeping_raw(),
+            ),
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            stdin: tokio::sync::Mutex::new(None),
+            held: None,
+            diagnostics: Mutex::new(Vec::new()),
+            stderr_lines: Mutex::new(Vec::new()),
+            codex_thread: Mutex::new(None),
+            model: Mutex::new(None),
+            active_turn: Mutex::new(None),
+            running: AtomicBool::new(true),
+            stopped: AtomicBool::new(false),
+            arbiter,
+            forms,
+            requests: tokio::sync::Mutex::new(ServerRequests::default()),
+            cancelled: tokio::sync::Notify::new(),
+            decided: Mutex::new(HashSet::new()),
+            bridge_confirmed: AtomicBool::new(false),
+            waiting: AtomicBool::new(false),
+            collab_seen: AtomicBool::new(false),
+            steered: AtomicBool::new(false),
+            skills: Mutex::new(Vec::new()),
+            skills_asked: AtomicU64::new(0),
+            seen: Mutex::new(HashSet::new()),
+            declined_items: Mutex::new(HashSet::new()),
+            accepted_items: Mutex::new(HashSet::new()),
+            stop: Mutex::new(None),
+        }
+    }
+
     /// Take a request in. A session that is closing answers it `cancel` at once,
     /// if the pipe is still there to answer on; a duplicate id is not answered again.
-    async fn admit(&self, id: &Value, kind: RequestKind) -> bool {
+    async fn admit(&self, id: &Value, mut kind: RequestKind) -> bool {
         let mut requests = self.requests.lock().await;
         if !self.seen.lock().insert(id.to_string()) {
             return false;
@@ -272,6 +420,10 @@ impl Shared {
             // After shutdown closed the pipe nothing can be sent, and the process is going.
             let _ = self.reply(id, kind.cancel()).await;
             return false;
+        }
+        requests.admitted += 1;
+        if let RequestKind::Approval(Some(kept)) = &mut kind {
+            kept.0 = requests.admitted;
         }
         requests.open.insert(id.to_string(), (id.clone(), kind));
         true
@@ -355,6 +507,11 @@ impl Shared {
     /// which Tervin can no longer say what Codex was told.
     async fn terminate(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+        self.end().await;
+    }
+
+    /// [`Self::terminate`], with the end it leads to still to be reported as it is seen.
+    async fn end(&self) {
         self.cancel_open(true).await;
         drop(self.stdin.lock().await.take());
         if let Some(stop) = self.stop.lock().take() {
@@ -368,6 +525,15 @@ impl Shared {
             Severity::Error,
             format!("Tervin decided `{action}` and could not deliver the answer to Codex."),
         );
+        if self.held.is_some() {
+            // Said before anyone knows how it ends: a holder that went also fails a delivery,
+            // and its agent may be running.
+            return self
+                .end_unseen(format!(
+                    "Tervin's answer about `{action}` could not reach Codex, so Tervin is ending the agent rather than leaving it in a state Tervin cannot vouch for."
+                ))
+                .await;
+        }
         let events = {
             let n = self.normalizer.lock();
             vec![n.event(
@@ -384,11 +550,27 @@ impl Shared {
         self.terminate().await;
     }
 
+    /// End a held agent and say why, leaving how it ended to [`watch_held`].
+    async fn end_unseen(&self, why: String) {
+        let event = self
+            .normalizer
+            .lock()
+            .event(why.clone(), diagnostic(Severity::Error, why, "codex"));
+        self.emit(vec![event]);
+        self.end().await;
+    }
+
     fn emit(&self, events: Vec<TervinEvent>) {
         for raw in self.normalizer.lock().take_raws() {
-            let _ = self.raws.send(raw);
+            if let Some(raws) = &*self.raws.lock() {
+                let _ = raws.send(raw);
+            }
         }
-        for event in events {
+        let printed = self.held.as_ref().and_then(|held| *held.printed.lock());
+        for mut event in events {
+            if let Some(at) = printed {
+                event.ts = at;
+            }
             if matches!(
                 event.payload,
                 EventPayload::ThreadState {
@@ -397,10 +579,32 @@ impl Shared {
             ) {
                 self.waiting.store(true, Ordering::SeqCst);
             }
-            let _ = self
-                .events
-                .send(event.with_thread(self.tervin_thread.clone()));
+            if let Some(events) = &*self.events.lock() {
+                let _ = events.send(event.with_thread(self.tervin_thread.clone()));
+            }
         }
+    }
+
+    /// When the line about to be read was printed, if that was before this window had the agent.
+    fn printing(&self, ms: u64) {
+        if let Some(held) = &self.held {
+            let late = ms > 0 && held.replay.lock().is_some();
+            *held.printed.lock() = late.then(|| printed_at(ms)).flatten();
+        }
+    }
+
+    /// One line of stderr: a diagnostic about the runtime, and what an exit is explained by.
+    fn note_stderr(&self, line: String) {
+        if line.trim().is_empty() {
+            return;
+        }
+        {
+            let mut kept = self.stderr_lines.lock();
+            kept.push(line.clone());
+            let excess = kept.len().saturating_sub(MAX_DIAGNOSTICS);
+            kept.drain(..excess);
+        }
+        self.note(Severity::Warning, line);
     }
 
     fn note(&self, severity: Severity, message: impl Into<String>) {
@@ -420,10 +624,16 @@ impl Shared {
         let mut line = message.to_string();
         line.push('\n');
         let written = tokio::time::timeout(WRITE_TIMEOUT, async {
-            stdin.write_all(line.as_bytes()).await?;
-            stdin.flush().await
+            match stdin {
+                Input::Pipe(stdin) => {
+                    stdin.write_all(line.as_bytes()).await?;
+                    stdin.flush().await
+                }
+                Input::Held(link) => link.write(line).await.map_err(std::io::Error::other),
+            }
         })
         .await;
+        self.unsettled(!matches!(written, Ok(Ok(()))));
         match written {
             Ok(result) => Ok(result?),
             Err(_) => Err(RuntimeError::Protocol(format!(
@@ -444,6 +654,10 @@ impl Shared {
         params: Value,
         timeout: std::time::Duration,
     ) -> Result<Value> {
+        // Counted off only by an answer, so a caller that gives up or is dropped leaves it
+        // counted. The skills are only read, and the next window reads them again.
+        let counted = method != "skills/list";
+        self.unsettled(counted);
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id, tx);
@@ -458,7 +672,11 @@ impl Shared {
             self.pending.lock().remove(&id);
             return Err(e);
         }
-        match tokio::time::timeout(timeout, rx).await {
+        let answer = tokio::time::timeout(timeout, rx).await;
+        if let (Ok(Ok(_)), true, Some(held)) = (&answer, counted, &self.held) {
+            held.unsettled.fetch_sub(1, Ordering::SeqCst);
+        }
+        match answer {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(message))) => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
             Ok(Err(_)) => Err(RuntimeError::SessionEnded),
@@ -479,18 +697,77 @@ impl Shared {
         let shared = self.clone();
         let asked = shared.skills_asked.fetch_add(1, Ordering::SeqCst) + 1;
         tokio::spawn(async move {
-            let answer = shared
-                .request(
-                    "skills/list",
-                    json!({ "cwds": [shared.cwd] }),
-                    REQUEST_TIMEOUT,
-                )
-                .await;
+            let read = shared.request(
+                "skills/list",
+                json!({ "cwds": [shared.cwd] }),
+                REQUEST_TIMEOUT,
+            );
+            let answer = tokio::select! {
+                // Before anything is written, once the agent is being handed over.
+                biased;
+                () = shared.left() => return,
+                answer = read => answer,
+            };
             let mut skills = shared.skills.lock();
             if shared.skills_asked.load(Ordering::SeqCst) == asked {
                 *skills = answer.map(|a| enabled_skills(&a)).unwrap_or_default();
             }
         });
+    }
+
+    /// Taken by each call that sends Codex something and kept until it is done, so an agent is
+    /// never handed over with one half made. Refused, before anything is sent, once it is going.
+    async fn sending(&self) -> Result<Option<tokio::sync::RwLockReadGuard<'_, ()>>> {
+        let Some(held) = &self.held else {
+            return Ok(None);
+        };
+        let guard = held.sends.read().await;
+        if *held.leaving.borrow() {
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "Tervin is quitting, and this agent goes on without it: send this when Tervin is open again.".into(),
+            )));
+        }
+        Ok(Some(guard))
+    }
+
+    /// Whether something is still to be asked once what was printed unattended is read.
+    fn asks_later(&self) -> bool {
+        let replay = self.held.as_ref().map(|held| held.replay.lock());
+        replay.is_some_and(|replay| replay.as_ref().is_some_and(|open| !open.is_empty()))
+    }
+
+    /// Returns once open approvals are to be left for the next Tervin to ask.
+    async fn let_go(&self) {
+        let Some(held) = &self.held else {
+            return std::future::pending().await;
+        };
+        let _ = held.let_go.subscribe().wait_for(|gone| *gone).await;
+    }
+
+    /// Returns once the agent is being handed over.
+    async fn left(&self) {
+        match &self.held {
+            Some(held) => drop(held.leaving.subscribe().wait_for(|gone| *gone).await),
+            None => std::future::pending().await,
+        }
+    }
+
+    fn unsettled(&self, is: bool) {
+        if let Some(held) = self.held.as_ref().filter(|_| is) {
+            held.unsettled.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Returns once what a held Codex printed unattended is read, or it is over.
+    async fn read_up(&self) {
+        while self
+            .held
+            .as_ref()
+            .is_some_and(|h| h.replay.lock().is_some())
+            && self.running.load(Ordering::SeqCst)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 
     /// Returns whether the answer reached the pipe.
@@ -544,186 +821,60 @@ pub async fn open(
     // Inside `workspace-write` Codex edits files and runs commands without asking, so a Role
     // that asks or only plans, or holds neither `edit` nor `shell`, is launched where a
     // change has to be asked for, and stays there.
-    let read_only_held =
-        config.permission_level != PermissionLevel::AsRules || config.role_writes_nothing();
-    let sandbox = if read_only_held {
+    let sandbox = if held_read_only(config) {
         SandboxMode::ReadOnly
     } else {
         chosen
     };
 
-    let mut command = tokio::process::Command::new(program);
-    crate::runtime::apply_env(&mut command, &config.env);
-    let mut child = command
-        .args(&config.extra_args)
-        .arg("app-server")
-        .current_dir(&config.cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                crate::path::not_installed(binary, &config.env)
-            } else {
-                RuntimeError::Launch {
-                    runtime: "codex".into(),
-                    source: e,
+    // A held one is for a new Thread on this machine; the caller asks `held` which it got.
+    let hold = config.hold.as_ref();
+    let hold = hold.filter(|_| config.container.is_none() && resume.is_none());
+    let mut args = config.extra_args.clone();
+    args.push("app-server".into());
+    let source = match hold {
+        Some(hold) => {
+            let failed = |why: String| RuntimeError::Launch {
+                runtime: "codex".into(),
+                source: std::io::Error::other(why),
+            };
+            hold::start(hold, &config.env, &config.cwd, program, &args)
+                .await
+                .map_err(|e| match e {
+                    None => crate::path::not_installed(binary, &config.env),
+                    Some(why) => failed(why),
+                })?;
+            match hold::take(hold).await {
+                Ok(taken) => Source::Held(taken),
+                Err(why) => {
+                    let ended = hold::stop_unowned(hold).await.map(drop);
+                    return Err(failed(why).once_ended(ended.map_err(RuntimeError::Protocol)));
                 }
             }
-        })?;
-
-    let stdin = child.stdin.take();
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| RuntimeError::Protocol("child stdout was not piped".into()))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".into()))?;
+        }
+        None => Source::Child(spawn(config, binary, program, &args)?),
+    };
 
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (raws_tx, raws_rx) = mpsc::unbounded_channel();
     let launch_model = config.model.as_deref().filter(|m| !m.trim().is_empty());
     // A resume or fork can inherit usage from a model this process never saw.
     let cost_model = launch_model.filter(|_| resume.is_none()).map(str::to_owned);
-    let shared = Arc::new(Shared {
-        tervin_thread: config.thread_id.clone(),
-        cwd: config.cwd.clone(),
-        sandbox: Mutex::new(sandbox),
-        read_only_held,
-        pending_mode: Mutex::new(None),
-        applying_mode: Mutex::new(None),
-        events: events_tx,
-        raws: raws_tx,
-        normalizer: Mutex::new(
-            CodexNormalizer::new(
-                AgentIdentity::new("codex", "Codex", Tier::Structured),
-                config.thread_id.clone(),
-                config.cwd.clone(),
-                config.project_name(),
-            )
-            .with_app_server_cost_model(cost_model)
-            // Drained by `Shared::emit`, on every batch of events.
-            .keeping_raw(),
-        ),
-        pending: Mutex::new(HashMap::new()),
-        next_id: AtomicU64::new(1),
-        stdin: tokio::sync::Mutex::new(stdin),
-        diagnostics: Mutex::new(Vec::new()),
-        stderr_lines: Mutex::new(Vec::new()),
-        codex_thread: Mutex::new(None),
-        model: Mutex::new(None),
-        active_turn: Mutex::new(None),
-        running: AtomicBool::new(true),
-        stopped: AtomicBool::new(false),
-        arbiter,
-        forms,
-        requests: tokio::sync::Mutex::new(ServerRequests::default()),
-        cancelled: tokio::sync::Notify::new(),
-        decided: Mutex::new(HashSet::new()),
-        bridge_confirmed: AtomicBool::new(false),
-        waiting: AtomicBool::new(false),
-        collab_seen: AtomicBool::new(false),
-        steered: AtomicBool::new(false),
-        skills: Mutex::new(Vec::new()),
-        skills_asked: AtomicU64::new(0),
-        seen: Mutex::new(HashSet::new()),
-        declined_items: Mutex::new(HashSet::new()),
-        accepted_items: Mutex::new(HashSet::new()),
-        stop: Mutex::new(None),
-    });
-
-    tokio::spawn(read_stdout(stdout, shared.clone()));
-    let stderr_read = {
-        let shared = shared.clone();
-        tokio::spawn(async move {
-            // Diagnostics about the runtime, never protocol: stdout is the protocol.
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if line.trim().is_empty() {
-                    continue;
-                }
-                {
-                    let mut kept = shared.stderr_lines.lock();
-                    kept.push(line.clone());
-                    let excess = kept.len().saturating_sub(MAX_DIAGNOSTICS);
-                    kept.drain(..excess);
-                }
-                shared.note(Severity::Warning, line);
-            }
-        })
-    };
-
-    let (stop_tx, stop_rx) = oneshot::channel::<()>();
-    let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
-    let pid = child.id();
-    {
-        let shared = shared.clone();
-        // For a container launch the child is the docker client: `reaped` waits for the
-        // container's removal too (008, A1 part 4).
-        let container = config.container.clone();
-        let worktree = config.cwd.clone();
-        tokio::spawn(async move {
-            let finished = tokio::select! {
-                status = child.wait() => Some(status),
-                _ = stop_rx => None,
-            };
-            let unasked = finished.is_some();
-            let status = match finished {
-                Some(status) => status,
-                None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
-                    Ok(status) => status,
-                    Err(_) => {
-                        let _ = child.kill().await;
-                        child.wait().await
-                    }
-                },
-            };
-            shared.running.store(false, Ordering::SeqCst);
-            shared.pending.lock().clear();
-            // Its reason is read from stderr, here and by a launch waiting on `reaped`, so the
-            // last line is in before either looks (#131). A stop that was asked for says no
-            // reason and does not wait.
-            if unasked {
-                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
-            }
-            let (published, _) =
-                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
-            let _ = reaped_tx.send(Some(published));
-            if shared.stopped.load(Ordering::SeqCst) {
-                return;
-            }
-            // Gone without being asked to. A turn in flight did not finish; say why in
-            // Codex's own words where it left any.
-            let said = shared.stderr_lines.lock().clone();
-            let process = crate::isolation::exited_process(container.as_ref(), "codex app-server");
-            let exit = match status {
-                Ok(s) => format!("{process} exited ({s})"),
-                Err(e) => format!("{process} could not be reaped: {e}"),
-            };
-            // A container launch's stderr is the docker client's, so its line is said as
-            // the client's exit's; a bare launch's is Codex's own and stands alone.
-            let reason = match crate::runtime::reason_from_stderr(&said) {
-                Some(line) if container.is_some() => format!("{exit}: {line}"),
-                Some(line) => line,
-                None => exit,
-            };
-            let events = {
-                let n = shared.normalizer.lock();
-                vec![n.event(
-                    format!("Failed: {reason}"),
-                    EventPayload::ThreadFailed {
-                        reason,
-                        recoverable: None,
-                    },
-                )]
-            };
-            shared.emit(events);
-        });
-    }
+    let parts = connect(
+        config,
+        source,
+        Shared {
+            sandbox: Mutex::new(sandbox),
+            ..Shared::new(config, arbiter, forms, events_tx, raws_tx, cost_model)
+        },
+        None,
+    )?;
+    let Connected {
+        shared,
+        stop: stop_tx,
+        reaped: reaped_rx,
+        pid,
+    } = parts;
 
     // A container launch's guard holds the stop sender until hand-over (A1 part 6).
     let mut guard = match config.container.clone() {
@@ -891,6 +1042,447 @@ pub async fn open(
     }))
 }
 
+/// Whether the Role keeps this Thread in the read-only sandbox for its life.
+fn held_read_only(config: &LaunchConfig) -> bool {
+    config.permission_level != PermissionLevel::AsRules || config.role_writes_nothing()
+}
+
+/// The process a session is about to read.
+enum Source {
+    Child(tokio::process::Child),
+    Held(Taken),
+}
+
+fn spawn(
+    config: &LaunchConfig,
+    binary: &str,
+    program: &str,
+    args: &[String],
+) -> Result<tokio::process::Child> {
+    let mut command = tokio::process::Command::new(program);
+    crate::runtime::apply_env(&mut command, &config.env);
+    command
+        .args(args)
+        .current_dir(&config.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                crate::path::not_installed(binary, &config.env)
+            } else {
+                RuntimeError::Launch {
+                    runtime: "codex".into(),
+                    source: e,
+                }
+            }
+        })
+}
+
+struct Connected {
+    shared: Arc<Shared>,
+    stop: oneshot::Sender<()>,
+    reaped: crate::runtime::Reaped,
+    /// The child's, where it is one.
+    pid: Option<u32>,
+}
+
+/// Start reading `source` into `shared`, and watching for its end.
+fn connect(
+    config: &LaunchConfig,
+    source: Source,
+    mut shared: Shared,
+    replay: Option<(Vec<Asked>, bool)>,
+) -> Result<Connected> {
+    let (stop, stop_rx) = oneshot::channel::<()>();
+    let (reaped_tx, reaped) = watch::channel(None);
+    let mut child = match source {
+        Source::Child(child) => child,
+        Source::Held(taken) => {
+            let link = taken.link;
+            shared.stdin = tokio::sync::Mutex::new(Some(Input::Held(link.clone())));
+            let (open, dropping) = replay.unwrap_or_default();
+            shared.held = Some(Held {
+                link: link.clone(),
+                leaving: watch::channel(false).0,
+                unsettled: AtomicUsize::new(0),
+                interrupted: Mutex::new(None),
+                sends: RwLock::new(()),
+                approvals: Arc::default(),
+                let_go: watch::channel(false).0,
+                reader: Mutex::new(None),
+                replay: Mutex::new(Some(open)),
+                printed: Mutex::new(None),
+            });
+            let shared = Arc::new(shared);
+            let from = ReadTo {
+                through: taken.through,
+                dropping,
+            };
+            let reader = tokio::spawn(read_held(taken.pieces, shared.clone(), link.clone(), from));
+            if let Some(held) = &shared.held {
+                *held.reader.lock() = Some(reader);
+            }
+            tokio::spawn(watch_held(shared.clone(), link, stop_rx, reaped_tx));
+            return Ok(Connected {
+                shared,
+                stop,
+                reaped,
+                pid: None,
+            });
+        }
+    };
+    shared.stdin = tokio::sync::Mutex::new(child.stdin.take().map(Input::Pipe));
+    let shared = Arc::new(shared);
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stdout was not piped".into()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".into()))?;
+    let pid = child.id();
+    tokio::spawn(read_stdout(stdout, shared.clone()));
+    let stderr_read = {
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            // Diagnostics about the runtime, never protocol: stdout is the protocol.
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                shared.note_stderr(line);
+            }
+        })
+    };
+
+    {
+        let shared = shared.clone();
+        // For a container launch the child is the docker client: `reaped` waits for the
+        // container's removal too (008, A1 part 4).
+        let container = config.container.clone();
+        let worktree = config.cwd.clone();
+        tokio::spawn(async move {
+            let finished = tokio::select! {
+                status = child.wait() => Some(status),
+                _ = stop_rx => None,
+            };
+            let unasked = finished.is_some();
+            let status = match finished {
+                Some(status) => status,
+                None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
+                    Ok(status) => status,
+                    Err(_) => {
+                        let _ = child.kill().await;
+                        child.wait().await
+                    }
+                },
+            };
+            shared.running.store(false, Ordering::SeqCst);
+            shared.pending.lock().clear();
+            // Its reason is read from stderr, here and by a launch waiting on `reaped`, so the
+            // last line is in before either looks (#131). A stop that was asked for says no
+            // reason and does not wait.
+            if unasked {
+                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
+            }
+            let (published, _) =
+                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+            let _ = reaped_tx.send(Some(published));
+            if shared.stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            // Gone without being asked to. A turn in flight did not finish; say why in
+            // Codex's own words where it left any.
+            let said = shared.stderr_lines.lock().clone();
+            let process = crate::isolation::exited_process(container.as_ref(), "codex app-server");
+            let exit = match status {
+                Ok(s) => format!("{process} exited ({s})"),
+                Err(e) => format!("{process} could not be reaped: {e}"),
+            };
+            // A container launch's stderr is the docker client's, so its line is said as
+            // the client's exit's; a bare launch's is Codex's own and stands alone.
+            let reason = match crate::runtime::reason_from_stderr(&said) {
+                Some(line) if container.is_some() => format!("{exit}: {line}"),
+                Some(line) => line,
+                None => exit,
+            };
+            let events = {
+                let n = shared.normalizer.lock();
+                vec![n.event(
+                    format!("Failed: {reason}"),
+                    EventPayload::ThreadFailed {
+                        reason,
+                        recoverable: None,
+                    },
+                )]
+            };
+            shared.emit(events);
+        });
+    }
+    Ok(Connected {
+        shared,
+        stop,
+        reaped,
+        pid,
+    })
+}
+
+/// A held Codex's end, as its holder read it. A holder that went and said nothing is the one
+/// ending that is not one: the agent was lost sight of, and that is all that is said.
+async fn watch_held(
+    shared: Arc<Shared>,
+    link: Arc<Link>,
+    stop: oneshot::Receiver<()>,
+    reaped: watch::Sender<Option<std::result::Result<(), String>>>,
+) {
+    let end = tokio::select! {
+        biased;
+        end = link.ended() => end,
+        _ = stop => {
+            link.stop();
+            let end = tokio::time::timeout(hold::ENDS, link.ended()).await;
+            end.unwrap_or_else(|_| {
+                // Still connected and silent, so its reader is told that nothing more comes.
+                if let Some(held) = &shared.held {
+                    held.let_go.send_replace(true);
+                }
+                End::Lost
+            })
+        }
+    };
+    shared.running.store(false, Ordering::SeqCst);
+    shared.pending.lock().clear();
+    // The reader first: its last lines come before what is said of the end. It has all it will
+    // get, so it finishes.
+    let reader = shared.held.as_ref().and_then(|h| h.reader.lock().take());
+    if let Some(reader) = reader {
+        let _ = reader.await;
+    }
+    use crate::hold::LOST;
+    let _ = reaped.send(Some(match &end {
+        End::Exited(ended) if ended.left => Err(format!(
+            "the agent ended, and something it started (process group {}) is still running or could not be checked",
+            link.agent.pid
+        )),
+        End::Exited(_) => Ok(()),
+        End::Lost => Err(LOST.into()),
+    }));
+    // A loss is said whoever asked for the end. After a hand-over there is nobody to say it to.
+    if end != End::Lost && shared.stopped.load(Ordering::SeqCst) {
+        return;
+    }
+    let event = match end {
+        End::Lost => {
+            shared.note(Severity::Error, LOST);
+            shared.normalizer.lock().event(
+                LOST,
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::Disconnected,
+                },
+            )
+        }
+        End::Exited(ended) => {
+            let away = if ended.unattended {
+                " while Tervin was closed"
+            } else {
+                ""
+            };
+            let cut = if ended.cut {
+                ", and something it started was still printing"
+            } else {
+                ""
+            };
+            let exit = format!("codex app-server exited{away} ({}{cut})", ended.describe());
+            let said = shared.stderr_lines.lock().clone();
+            let reason = crate::runtime::reason_from_stderr(&said)
+                .map_or(exit.clone(), |line| format!("{exit}: {line}"));
+            let failed = EventPayload::ThreadFailed {
+                reason: reason.clone(),
+                recoverable: None,
+            };
+            let mut event = shared
+                .normalizer
+                .lock()
+                .event(format!("Failed: {reason}"), failed);
+            event.ts = printed_at(ended.at).unwrap_or(event.ts);
+            event
+        }
+    };
+    shared.emit(vec![event]);
+}
+
+fn printed_at(ms: u64) -> Option<tervin_core::Timestamp> {
+    tervin_core::Timestamp::from_timestamp_millis(i64::try_from(ms).ok()?)
+}
+
+/// Go on with a held Codex another run of this same build handed over: no handshake and no
+/// prompt, because this is the process it was. Returns the host's own part of the state.
+pub async fn take_back(
+    config: &LaunchConfig,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    forms: Option<Arc<dyn FormAsker>>,
+) -> Result<(LaunchedSession, Value)> {
+    let hold = config
+        .hold
+        .as_ref()
+        .ok_or_else(|| RuntimeError::Protocol("nothing says where this agent is held".into()))?;
+    let taken = hold::take(hold).await.map_err(RuntimeError::Protocol)?;
+    let read = serde_json::from_value::<(Saved, Value)>(taken.state.clone());
+    let (saved, host) = match read {
+        Ok(read) => read,
+        Err(e) => {
+            // Given back as it was: letting go of it any other way would end the agent.
+            let (through, state) = (taken.through, taken.state.clone());
+            let _ = taken.link.detach(through, state).await;
+            return Err(RuntimeError::Protocol(format!(
+                "what was kept of this Thread could not be read: {e}"
+            )));
+        }
+    };
+    let (events, events_rx) = mpsc::unbounded_channel();
+    let (raws, raws_rx) = mpsc::unbounded_channel();
+    let open: HashSet<String> = saved.open.iter().map(|a| a.id.to_string()).collect();
+    let mut shared = Shared {
+        sandbox: Mutex::new(saved.sandbox),
+        pending_mode: Mutex::new(saved.pending_mode),
+        applying_mode: Mutex::new(saved.applying_mode),
+        next_id: AtomicU64::new(saved.next_id),
+        codex_thread: Mutex::new(saved.codex_thread),
+        model: Mutex::new(saved.model),
+        active_turn: Mutex::new(saved.active_turn),
+        decided: Mutex::new(saved.decided),
+        bridge_confirmed: AtomicBool::new(saved.bridge_confirmed),
+        waiting: AtomicBool::new(saved.waiting),
+        collab_seen: AtomicBool::new(saved.collab_seen),
+        steered: AtomicBool::new(saved.steered),
+        // The open ones are asked again, which is a second admission.
+        seen: Mutex::new(saved.seen.difference(&open).cloned().collect()),
+        declined_items: Mutex::new(saved.declined_items),
+        accepted_items: Mutex::new(saved.accepted_items),
+        ..Shared::new(config, arbiter, forms, events, raws, None)
+    };
+    shared.normalizer.get_mut().restore(saved.normalizer);
+    let replay = Some((saved.open, saved.dropping));
+    let connected = connect(config, Source::Held(taken), shared, replay)?;
+    let shared = connected.shared;
+    *shared.stop.lock() = Some(connected.stop);
+    // Until then its turn and its questions are as they were, and not as they are.
+    shared.read_up().await;
+    shared.read_skills();
+    let session = Box::new(AppServerSession {
+        shared,
+        reaped: connected.reaped,
+        raws: Mutex::new(Some(raws_rx)),
+    });
+    Ok((
+        LaunchedSession {
+            session,
+            events: events_rx,
+        },
+        host,
+    ))
+}
+
+/// Read a held Codex until its output ends or it is handed over, and say where that was.
+async fn read_held(
+    mut pieces: mpsc::UnboundedReceiver<Piece>,
+    shared: Arc<Shared>,
+    link: Arc<Link>,
+    mut to: ReadTo,
+) -> ReadTo {
+    let mut line = Vec::new();
+    let mut told = to.through;
+    let mut last = 0;
+    loop {
+        let piece = tokio::select! {
+            // Before the next piece: what is not read is sent again to whoever is next.
+            biased;
+            () = shared.let_go() => return to,
+            piece = pieces.recv() => piece,
+        };
+        let (offset, at, bytes) = match piece {
+            Some(Piece::Out { offset, at, bytes }) => (offset, at, bytes),
+            Some(Piece::Err(bytes)) => {
+                let said = String::from_utf8_lossy(&bytes).into_owned();
+                said.lines().for_each(|l| shared.note_stderr(l.into()));
+                continue;
+            }
+            Some(Piece::CaughtUp) => {
+                caught_up(&shared).await;
+                continue;
+            }
+            None => break,
+        };
+        last = at;
+        let mut read = 0;
+        for part in bytes.split_inclusive(|b| *b == b'\n') {
+            read += part.len() as u64;
+            let ends = part.ends_with(b"\n");
+            if to.dropping || line.len() + part.len() > MOST_LINE {
+                if !to.dropping {
+                    to.dropping = true;
+                    line = Vec::new();
+                    let limit = MOST_LINE / (1024 * 1024);
+                    let message = format!(
+                        "Codex wrote one line longer than {limit} MiB, and Tervin did not read it."
+                    );
+                    let said = diagnostic(Severity::Error, message.clone(), "codex");
+                    let event = shared.normalizer.lock().event(message, said);
+                    shared.printing(at);
+                    shared.emit(vec![event]);
+                    shared.printing(0);
+                }
+                to.dropping = !ends;
+                to.through = offset + read;
+                continue;
+            }
+            line.extend_from_slice(part);
+            if !ends {
+                continue;
+            }
+            shared.printing(at);
+            on_line(&shared, String::from_utf8_lossy(&line).trim()).await;
+            shared.printing(0);
+            line.clear();
+            to.through = offset + read;
+        }
+        if to.through - told >= TELL_EVERY {
+            told = to.through;
+            link.done(told);
+        }
+    }
+    // Its last line, where it ended without finishing one.
+    shared.printing(last);
+    on_line(&shared, String::from_utf8_lossy(&line).trim()).await;
+    shared.printing(0);
+    caught_up(&shared).await;
+    shared.running.store(false, Ordering::SeqCst);
+    shared.pending.lock().clear();
+    shared.cancel_open(true).await;
+    to
+}
+
+fn diagnostic(severity: Severity, message: String, source: &str) -> EventPayload {
+    EventPayload::DiagnosticDetected {
+        diagnostic_id: tervin_core::DiagnosticId::new(),
+        severity,
+        message,
+        path: None,
+        line: None,
+        source: Some(source.into()),
+    }
+}
+
+/// Everything printed unattended has been read, so what is still open is asked now.
+async fn caught_up(shared: &Arc<Shared>) {
+    let open = shared.held.as_ref().and_then(|h| h.replay.lock().take());
+    for asked in open.unwrap_or_default() {
+        on_request(shared, asked).await;
+    }
+}
+
 /// Stop a launch that failed before hand-over and wait for it: `Ok(cause)` once the
 /// client was reaped (and a container launch's container confirmed removed), otherwise
 /// the error saying what was not. Its result is never discarded (008, A1 part 1).
@@ -935,150 +1527,198 @@ async fn failed_before_hand_over(
 async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            let events = shared
-                .normalizer
-                .lock()
-                .app_server_notification("not json", &json!({ "line": trimmed }));
-            shared.emit(events);
-            continue;
-        };
-        // A request whose id is not a number would classify as a notification and never
-        // be answered, which leaves Codex waiting on it with the turn held. Refused here,
-        // with its own id, so the turn can go on.
-        let has_method = value.get("method").is_some();
-        let raw_id = value.get("id").cloned().filter(|v| !v.is_null());
-        if has_method {
-            if let Some(id) = raw_id.as_ref().filter(|id| numeric_id(id).is_none()) {
-                shared
-                    .reply_error(
-                        id,
-                        ERR_INVALID_REQUEST,
-                        "Tervin answers numeric request ids only.",
-                    )
-                    .await;
-                continue;
-            }
-        }
-        match classify(&value) {
-            Some(Incoming::Response { id, result }) => {
-                if let Some(tx) = shared.pending.lock().remove(&id) {
-                    let _ = tx.send(Ok(result));
-                }
-            }
-            Some(Incoming::Error {
-                id, code, message, ..
-            }) => {
-                if let Some(tx) = shared.pending.lock().remove(&id) {
-                    let _ = tx.send(Err(format!("{message} (code {code})")));
-                }
-            }
-            Some(Incoming::Notification { method, params }) => {
-                match method.as_str() {
-                    "turn/started" => {
-                        if let Some(id) = params.pointer("/turn/id").and_then(Value::as_str) {
-                            *shared.active_turn.lock() = Some(id.to_string());
-                        }
-                        // The turn that carried a new sandbox has started: it is in force.
-                        if let Some(mode) = shared.applying_mode.lock().take() {
-                            *shared.sandbox.lock() = mode;
-                        }
-                    }
-                    // Observed, and not modelled: the item goes to the timeline as
-                    // unclassified, and the session stops saying subagents are unknown.
-                    "item/started" | "item/completed"
-                        if params.pointer("/item/type").and_then(Value::as_str)
-                            == Some("collabAgentToolCall") =>
-                    {
-                        shared.collab_seen.store(true, Ordering::SeqCst);
-                    }
-                    "turn/completed" | "thread/closed" => *shared.active_turn.lock() = None,
-                    // Codex saying a request Tervin decided was resolved is the proof the
-                    // gate is real for this session; one Tervin declined unread is not.
-                    "serverRequest/resolved" => {
-                        let ours = params.get("threadId").and_then(Value::as_str)
-                            == shared.codex_thread.lock().as_deref();
-                        let id = params.get("requestId").map(|v| v.to_string());
-                        if ours && id.is_some_and(|id| shared.decided.lock().contains(&id)) {
-                            shared.bridge_confirmed.store(true, Ordering::SeqCst);
-                        }
-                    }
-                    // Codex watches the skill folders and says only that they changed.
-                    "skills/changed" => shared.read_skills(),
-                    "model/rerouted"
-                        if params.get("threadId").and_then(Value::as_str)
-                            == shared.codex_thread.lock().as_deref() =>
-                    {
-                        if let Some((_, to)) = super::normalize::reroute(&params) {
-                            *shared.model.lock() = Some(to.to_string());
-                        }
-                    }
-                    _ => {}
-                }
-                let mut events = shared
-                    .normalizer
-                    .lock()
-                    .app_server_notification(&method, &params);
-                // The wait is over when Codex says the last open question was resolved,
-                // whoever answered it. The lock is held only across a bounded write.
-                if method == "serverRequest/resolved"
-                    && shared.requests.lock().await.open.is_empty()
-                    && shared.active_turn.lock().is_some()
-                    && shared.waiting.swap(false, Ordering::SeqCst)
-                {
-                    events.push(shared.normalizer.lock().event(
-                        "Working".to_string(),
-                        EventPayload::ThreadState {
-                            state: tervin_core::ThreadState::Executing,
-                        },
-                    ));
-                }
-                // Codex's own `declined` on an item only Tervin refused is Tervin's refusal,
-                // already recorded as Tervin's; it is not a second one by Codex.
-                if method == "item/completed" {
-                    let item = params.pointer("/item/id").and_then(Value::as_str);
-                    let only_tervin = item.is_some_and(|i| {
-                        shared.declined_items.lock().contains(i)
-                            && !shared.accepted_items.lock().contains(i)
-                    });
-                    if only_tervin {
-                        events.retain(|e| {
-                            !matches!(
-                                e.payload,
-                                EventPayload::PermissionDenied {
-                                    authority: DecisionAuthority::ProviderNative,
-                                    ..
-                                }
-                            )
-                        });
-                    }
-                }
-                shared.emit(events);
-            }
-            Some(Incoming::Request { method, params, .. }) => {
-                let id = raw_id.unwrap_or(Value::Null);
-                if method == "item/commandExecution/requestApproval"
-                    || method == "item/fileChange/requestApproval"
-                {
-                    // Off the reader: a person may take as long as they need, and the
-                    // reader has interrupt replies and notices to keep serving meanwhile.
-                    let shared = shared.clone();
-                    tokio::spawn(async move { approval(shared, id, method, params).await });
-                } else {
-                    answer_server_request(&shared, id, &method, params).await;
-                }
-            }
-            None => {}
-        }
+        on_line(&shared, line.trim()).await;
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
     // EOF can be the first sign the session ended. Release any waiting window too.
     shared.cancel_open(true).await;
+}
+
+/// One line of the protocol.
+async fn on_line(shared: &Arc<Shared>, trimmed: &str) {
+    if trimmed.is_empty() {
+        return;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+        let events = shared
+            .normalizer
+            .lock()
+            .app_server_notification("not json", &json!({ "line": trimmed }));
+        shared.emit(events);
+        return;
+    };
+    // A request whose id is not a number would classify as a notification and never
+    // be answered, which leaves Codex waiting on it with the turn held. Refused here,
+    // with its own id, so the turn can go on.
+    let has_method = value.get("method").is_some();
+    let raw_id = value.get("id").cloned().filter(|v| !v.is_null());
+    if has_method {
+        if let Some(id) = raw_id.as_ref().filter(|id| numeric_id(id).is_none()) {
+            shared
+                .reply_error(
+                    id,
+                    ERR_INVALID_REQUEST,
+                    "Tervin answers numeric request ids only.",
+                )
+                .await;
+            return;
+        }
+    }
+    match classify(&value) {
+        Some(Incoming::Response { id, result }) => {
+            if let Some(tx) = shared.pending.lock().remove(&id) {
+                let _ = tx.send(Ok(result));
+            }
+        }
+        Some(Incoming::Error {
+            id, code, message, ..
+        }) => {
+            if let Some(tx) = shared.pending.lock().remove(&id) {
+                let _ = tx.send(Err(format!("{message} (code {code})")));
+            }
+        }
+        Some(Incoming::Notification { method, params }) => {
+            match method.as_str() {
+                "turn/started" => {
+                    if let Some(id) = params.pointer("/turn/id").and_then(Value::as_str) {
+                        *shared.active_turn.lock() = Some(id.to_string());
+                    }
+                    // The turn that carried a new sandbox has started: it is in force.
+                    if let Some(mode) = shared.applying_mode.lock().take() {
+                        *shared.sandbox.lock() = mode;
+                    }
+                }
+                // Observed, and not modelled: the item goes to the timeline as
+                // unclassified, and the session stops saying subagents are unknown.
+                "item/started" | "item/completed"
+                    if params.pointer("/item/type").and_then(Value::as_str)
+                        == Some("collabAgentToolCall") =>
+                {
+                    shared.collab_seen.store(true, Ordering::SeqCst);
+                }
+                "turn/completed" | "thread/closed" => *shared.active_turn.lock() = None,
+                // Codex saying a request Tervin decided was resolved is the proof the
+                // gate is real for this session; one Tervin declined unread is not.
+                "serverRequest/resolved" => {
+                    let ours = params.get("threadId").and_then(Value::as_str)
+                        == shared.codex_thread.lock().as_deref();
+                    let id = params.get("requestId").map(|v| v.to_string());
+                    if let Some(held) = shared.held.as_ref().filter(|_| ours) {
+                        let gone = params.get("requestId");
+                        if let Some(replay) = held.replay.lock().as_mut() {
+                            replay.retain(|asked| Some(&asked.id) != gone);
+                        }
+                        // Still open here, it was withdrawn: not to be asked again after a
+                        // hand-over, nor answered.
+                        if let Some(id) = &id {
+                            if shared.requests.lock().await.open.remove(id).is_some() {
+                                shared.cancelled.notify_waiters();
+                            }
+                        }
+                    }
+                    if ours && id.is_some_and(|id| shared.decided.lock().contains(&id)) {
+                        shared.bridge_confirmed.store(true, Ordering::SeqCst);
+                    }
+                }
+                // Codex watches the skill folders and says only that they changed.
+                "skills/changed" => shared.read_skills(),
+                "model/rerouted"
+                    if params.get("threadId").and_then(Value::as_str)
+                        == shared.codex_thread.lock().as_deref() =>
+                {
+                    if let Some((_, to)) = super::normalize::reroute(&params) {
+                        *shared.model.lock() = Some(to.to_string());
+                    }
+                }
+                _ => {}
+            }
+            let mut events = shared
+                .normalizer
+                .lock()
+                .app_server_notification(&method, &params);
+            // The wait is over when Codex says the last open question was resolved,
+            // whoever answered it. The lock is held only across a bounded write.
+            if method == "serverRequest/resolved"
+                && shared.requests.lock().await.open.is_empty()
+                && !shared.asks_later()
+                && shared.active_turn.lock().is_some()
+                && shared.waiting.swap(false, Ordering::SeqCst)
+            {
+                events.push(shared.normalizer.lock().event(
+                    "Working".to_string(),
+                    EventPayload::ThreadState {
+                        state: tervin_core::ThreadState::Executing,
+                    },
+                ));
+            }
+            // Codex's own `declined` on an item only Tervin refused is Tervin's refusal,
+            // already recorded as Tervin's; it is not a second one by Codex.
+            if method == "item/completed" {
+                let item = params.pointer("/item/id").and_then(Value::as_str);
+                let only_tervin = item.is_some_and(|i| {
+                    shared.declined_items.lock().contains(i)
+                        && !shared.accepted_items.lock().contains(i)
+                });
+                if only_tervin {
+                    events.retain(|e| {
+                        !matches!(
+                            e.payload,
+                            EventPayload::PermissionDenied {
+                                authority: DecisionAuthority::ProviderNative,
+                                ..
+                            }
+                        )
+                    });
+                }
+            }
+            shared.emit(events);
+        }
+        Some(Incoming::Request { method, params, .. }) => {
+            let mut asked = Asked {
+                id: raw_id.unwrap_or(Value::Null),
+                method,
+                params,
+                at: None,
+                again: false,
+            };
+            if let Some(held) = &shared.held {
+                asked.at = *held.printed.lock();
+                if let Some(replay) = held.replay.lock().as_mut() {
+                    replay.push(asked);
+                    return;
+                }
+            }
+            on_request(shared, asked).await;
+        }
+        None => {}
+    }
+}
+
+/// Something Codex asks, once nothing already read can have withdrawn it.
+async fn on_request(shared: &Arc<Shared>, asked: Asked) {
+    if asked.method == "item/commandExecution/requestApproval"
+        || asked.method == "item/fileChange/requestApproval"
+    {
+        // Off the reader: a person may take as long as they need, and the reader has
+        // interrupt replies and notices to keep serving meanwhile.
+        let own = shared.clone();
+        let Some(held) = &shared.held else {
+            tokio::spawn(async move {
+                if let Some(question) = open_approval(&own, asked).await {
+                    ask_person(own, question, None).await;
+                }
+            });
+            return;
+        };
+        // Taken in on the reader where it is held, so the next line can withdraw it.
+        let guard = held.approvals.clone().read_owned().await;
+        if let Some(question) = open_approval(shared, asked).await {
+            tokio::spawn(ask_person(own, question, Some(guard)));
+        }
+    } else {
+        answer_server_request(shared, asked.id, &asked.method, asked.params).await;
+    }
 }
 
 /// One directory, however it is spelled: Codex records an absolute path it does not
@@ -1316,11 +1956,29 @@ fn declined_unread(method: &str, params: &Value, has_arbiter: bool) -> Option<St
     }
 }
 
-/// One approval request, from admission to its single answer.
-async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value) {
-    if !shared.admit(&id, RequestKind::Approval).await {
-        return;
+/// An approval request that is open and that only a person can answer.
+struct Question {
+    id: Value,
+    action: String,
+    item: Option<String>,
+    command: String,
+    cwd: String,
+    reason: Option<String>,
+}
+
+/// Take an approval request in: declined here, or put on the timeline and returned to be asked.
+async fn open_approval(shared: &Arc<Shared>, asked: Asked) -> Option<Question> {
+    let kept = shared.held.is_some().then(|| Box::new((0, asked.clone())));
+    if !shared.admit(&asked.id, RequestKind::Approval(kept)).await {
+        return None;
     }
+    let Asked {
+        id,
+        method,
+        params,
+        at,
+        again,
+    } = asked;
     let command = params
         .get("command")
         .and_then(Value::as_str)
@@ -1352,11 +2010,11 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
             )
             .await
         {
-            Settled::Delivered => emit_decided(&shared, &action, false, &reason, None),
+            Settled::Delivered => emit_decided(shared, &action, false, &reason, None),
             Settled::Failed => shared.delivery_failed(&action).await,
             Settled::NotOpen => {}
         }
-        return;
+        return None;
     }
 
     let cwd = params
@@ -1369,7 +2027,7 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         .get("reason")
         .and_then(Value::as_str)
         .map(String::from);
-    let events = {
+    let mut events = {
         let n = shared.normalizer.lock();
         vec![
             n.event(
@@ -1389,8 +2047,37 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
             ),
         ]
     };
-    shared.emit(events);
+    if let Some(at) = at {
+        events.iter_mut().for_each(|event| event.ts = at);
+    }
+    if !again {
+        shared.emit(events);
+    }
 
+    Some(Question {
+        id,
+        action,
+        item,
+        command,
+        cwd,
+        reason,
+    })
+}
+
+/// Ask a person, and give Codex their one answer.
+async fn ask_person(
+    shared: Arc<Shared>,
+    question: Question,
+    _guard: Option<OwnedRwLockReadGuard<()>>,
+) {
+    let Question {
+        id,
+        action,
+        item,
+        command,
+        cwd,
+        reason,
+    } = question;
     let input = json!({ "command": command, "cwd": cwd, "reason": reason });
     let Some(arbiter) = shared.arbiter.clone() else {
         return;
@@ -1412,10 +2099,15 @@ async fn approval(shared: Arc<Shared>, id: Value, method: String, params: Value)
         answering: tervin_core::Answering::HumanOnce,
     });
     let decision = tokio::select! {
-        decision = asked => decision,
+        // A request that is over is asked of nobody, and an answer that is there is given
+        // before the request is left for the next window.
+        biased;
         // Nothing waits on the answer once the turn that asked was stopped, and a token
         // limit tells an agent that waits from one that works on (#111).
         () = shared.until_cancelled(&id) => return,
+        decision = asked => decision,
+        // Still open, and Codex goes on waiting: the next window asks it again.
+        () = shared.let_go() => return,
     };
     // An answer nobody gave is not an allowance: it cancels, which also stops the turn.
     let (answer, allowed, said, role) = match decision {
@@ -1701,6 +2393,19 @@ fn gate_capabilities(
          with a new id (codex-cli 0.169.0). What the copy remembers has not been observed: no \
          live run has read it back or sent it a prompt.",
     );
+    caps.hold = if crate::hold::SUPPORTED {
+        CapabilityLevel::partial(
+            "Codex goes on when Tervin closes if its profile says so, for a new Thread you start \
+             in the composer in a worktree of its own. Nothing it asks is answered until you open \
+             Tervin again. Exercised against Tervin's test peer; no real Codex turn has been \
+             seen to go on this way.",
+        )
+    } else {
+        CapabilityLevel::unsupported(
+            "Tervin can keep an agent running only on macOS, where it can tell which program asks \
+             for it. Resume the Thread when you open Tervin again.",
+        )
+    };
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.
     caps.concurrent_turns = CapabilityLevel::partial(
@@ -1742,6 +2447,7 @@ fn gate_capabilities(
 #[async_trait]
 impl AgentSession for AppServerSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        let _sending = self.shared.sending().await?;
         if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
         {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
@@ -1761,6 +2467,7 @@ impl AgentSession for AppServerSession {
     /// Only into a turn Codex has named; with none running nothing is sent and no turn is
     /// started, since a steer that became a turn would be a different press.
     async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        let _sending = self.shared.sending().await?;
         if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
         {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
@@ -1782,6 +2489,7 @@ impl AgentSession for AppServerSession {
     }
 
     async fn interrupt(&self) -> Result<()> {
+        let _sending = self.shared.sending().await?;
         let thread = self.shared.codex_thread.lock().clone();
         let turn = self.shared.active_turn.lock().clone();
         if turn.as_deref() == Some("") {
@@ -1801,6 +2509,9 @@ impl AgentSession for AppServerSession {
             return Err(RuntimeError::SessionEnded);
         }
         if let (Some(thread_id), Some(turn_id)) = (thread, turn) {
+            if let Some(held) = &self.shared.held {
+                *held.interrupted.lock() = Some(turn_id.clone());
+            }
             self.shared
                 .request(
                     "turn/interrupt",
@@ -1822,6 +2533,14 @@ impl AgentSession for AppServerSession {
                     INTERRUPT_GRACE.as_secs()
                 );
                 shared.note(Severity::Error, reason.clone());
+                if shared.held.is_some() {
+                    return shared
+                        .end_unseen(format!(
+                            "Codex did not stop the turn within {}s of being asked to, so Tervin is ending its process.",
+                            INTERRUPT_GRACE.as_secs()
+                        ))
+                        .await;
+                }
                 let events = {
                     let n = shared.normalizer.lock();
                     vec![n.event(
@@ -1842,6 +2561,7 @@ impl AgentSession for AppServerSession {
     /// Recorded now, sent on the next `turn/start`, and in force once that turn starts.
     /// Only the two sandboxes in which Codex still asks are accepted.
     async fn set_permission_mode(&self, mode: &str) -> Result<()> {
+        let _sending = self.shared.sending().await?;
         if mode.trim().is_empty() {
             return Err(RuntimeError::Unsupported {
                 runtime: "codex".into(),
@@ -1941,6 +2661,101 @@ impl AgentSession for AppServerSession {
 
     fn turn_active(&self) -> bool {
         self.shared.active_turn.lock().is_some()
+    }
+
+    fn held(&self) -> Option<hold::Process> {
+        self.shared.held.as_ref().map(|h| h.link.agent.clone())
+    }
+
+    async fn detach(&self) -> Result<HeldState> {
+        let shared = &self.shared;
+        let Some(held) = &shared.held else {
+            return Err(crate::runtime::not_held("Codex"));
+        };
+        held.leaving.send_replace(true);
+        let _sends = held.sends.write().await;
+        let gone =
+            || shared.stopped.load(Ordering::SeqCst) || !shared.running.load(Ordering::SeqCst);
+        // Only what is printed says which open request was withdrawn, so that is read first.
+        shared.read_up().await;
+        held.let_go.send_replace(true);
+        let reader = held.reader.lock().take();
+        let read = match reader {
+            Some(reader) => reader.await.ok(),
+            None => None,
+        };
+        // Each has either been answered, or left its request open.
+        let _approvals = held.approvals.write().await;
+        let requests = shared.requests.lock().await;
+        let (Some(read), false) = (read, gone()) else {
+            return Err(RuntimeError::SessionEnded);
+        };
+        if held.unsettled.load(Ordering::SeqCst) > 0 {
+            return Err(RuntimeError::Protocol(
+                "Codex has not answered something Tervin sent it".into(),
+            ));
+        }
+        let turn = shared.active_turn.lock().clone();
+        if turn.is_some() && turn == *held.interrupted.lock() {
+            return Err(RuntimeError::Protocol(
+                "the turn was told to stop and has not stopped yet".into(),
+            ));
+        }
+        let mut open = Vec::new();
+        for (_, kind) in requests.open.values() {
+            let RequestKind::Approval(Some(kept)) = kind else {
+                return Err(RuntimeError::Protocol(
+                    "an MCP server's question is open, and only this window can answer it".into(),
+                ));
+            };
+            open.push(kept.as_ref().clone());
+        }
+        open.sort_by_key(|(nth, _)| *nth);
+        let open = open.into_iter().map(|(_, asked)| Asked {
+            again: true,
+            ..asked
+        });
+        let saved = Saved {
+            codex_thread: shared.codex_thread.lock().clone(),
+            model: shared.model.lock().clone(),
+            sandbox: *shared.sandbox.lock(),
+            pending_mode: *shared.pending_mode.lock(),
+            applying_mode: *shared.applying_mode.lock(),
+            active_turn: turn,
+            next_id: shared.next_id.load(Ordering::SeqCst),
+            open: open.collect(),
+            seen: shared.seen.lock().clone(),
+            decided: shared.decided.lock().clone(),
+            declined_items: shared.declined_items.lock().clone(),
+            accepted_items: shared.accepted_items.lock().clone(),
+            waiting: shared.waiting.load(Ordering::SeqCst),
+            bridge_confirmed: shared.bridge_confirmed.load(Ordering::SeqCst),
+            collab_seen: shared.collab_seen.load(Ordering::SeqCst),
+            steered: shared.steered.load(Ordering::SeqCst),
+            dropping: read.dropping,
+            normalizer: shared.normalizer.lock().saved(),
+        };
+        let state = serde_json::to_value(saved).map_err(|e| {
+            RuntimeError::Protocol(format!("this Thread's state could not be written: {e}"))
+        })?;
+        // Whoever reads the events now sees the last of them, and then the end.
+        shared.events.lock().take();
+        shared.raws.lock().take();
+        Ok(HeldState {
+            through: read.through,
+            state,
+        })
+    }
+
+    async fn hand_over(&self, held: HeldState, host: Value) -> Result<bool> {
+        let Some(link) = self.shared.held.as_ref().map(|h| h.link.clone()) else {
+            return Err(crate::runtime::not_held("Codex"));
+        };
+        // Its connection ending is now what was asked for, and not a failure to report.
+        self.shared.stopped.store(true, Ordering::SeqCst);
+        link.detach(held.through, json!([held.state, host]))
+            .await
+            .map_err(RuntimeError::Protocol)
     }
 
     async fn shutdown(&self) -> Result<()> {

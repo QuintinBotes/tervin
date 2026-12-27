@@ -451,6 +451,10 @@ pub struct LaunchConfig {
     /// can hold one only through a gate refuses to launch without one (#111).
     #[serde(default)]
     pub token_limited: bool,
+    /// Where this launch's agent is held so it can outlive the window (#911); `None`, for every
+    /// person who has not switched that on, is a child of this process.
+    #[serde(skip)]
+    pub hold: Option<crate::hold::Hold>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -508,6 +512,7 @@ impl LaunchConfig {
             permission_level: tervin_core::PermissionLevel::AsRules,
             role_tools: None,
             token_limited: false,
+            hold: None,
         }
     }
 
@@ -1110,6 +1115,30 @@ pub trait AgentRuntime: Send + Sync {
             feature: "a fork of a conversation".into(),
         })
     }
+
+    /// Go on with the agent `config.hold` names, which was handed over by
+    /// [`AgentSession::hand_over`], and return what the host left with it.
+    async fn take_back(
+        &self,
+        _config: LaunchConfig,
+    ) -> Result<(LaunchedSession, serde_json::Value)> {
+        Err(not_held(&self.identity().display_name))
+    }
+}
+
+/// A held agent's hand-over: how much of its output was handled, and the adapter's own state,
+/// which only the same build reads.
+#[derive(Debug)]
+pub struct HeldState {
+    pub through: u64,
+    pub state: serde_json::Value,
+}
+
+pub(crate) fn not_held(runtime: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: "going on with an agent after Tervin quits: resume its Thread instead".into(),
+    }
 }
 
 /// One option in a launch control, as the adapter defines it.
@@ -1553,6 +1582,26 @@ pub trait AgentSession: Send + Sync {
     /// correction). The default refuses, as [`Self::answer_question`]'s does.
     async fn question_engaged(&self, _question_id: &str) -> Result<()> {
         Err(no_questions("a report that a question was engaged"))
+    }
+
+    /// The agent's own process, where it is held so it can outlive this one (#911). `None` is
+    /// every session that ends with the window, whatever its launch asked for.
+    fn held(&self) -> Option<crate::hold::Process> {
+        None
+    }
+
+    /// Stop reading and answering a held agent, and say what the next window needs. From here
+    /// nothing more is sent to it unless it is shut down, and [`Self::take_raw_stream`] and the events end. An error
+    /// leaves the agent to be shut down, as one that was never held is.
+    async fn detach(&self) -> Result<HeldState> {
+        Err(not_held("This runtime"))
+    }
+
+    /// Let go of a detached agent, with `host` kept beside its state for whoever takes it back.
+    /// `false` where its holder did not answer, which may still have taken it. An error is a
+    /// hand-over known not to have been taken, whose agent is to be shut down.
+    async fn hand_over(&self, _held: HeldState, _host: serde_json::Value) -> Result<bool> {
+        Err(not_held("This runtime"))
     }
 
     /// Request that the session end. Completion need not mean the child was reaped.
