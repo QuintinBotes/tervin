@@ -612,11 +612,15 @@ export function useAgents() {
   const row = useCallback(
     (view: ThreadView): AgentRow => {
       const status = threadStatus(view, s.pendingApprovals);
-      const group = deckGroup(view.state);
+      const mine = s.pendingApprovals.filter((request) => request.thread_id === view.id);
+      // A runtime whose hook asks reports no waiting state, so the held request says it. One
+      // Tervin only watched, or whose clock has run out, holds nobody.
+      const held = mine.some((request) => request.interceptable && answerStillReaches(request, now));
+      const own = deckGroup(view.state);
+      const group = own === "working" && held ? "waiting" : own;
       const profile = profiles.find((p) => p.id === view.profileId);
       const placement = placementNote(view.placement, view.info?.metadata?.cwd);
       const cwd = view.info?.metadata?.cwd;
-      const mine = s.pendingApprovals.filter((request) => request.thread_id === view.id);
       const cost = observedCost(view);
       const running = group === "working" || group === "waiting";
       const span = spanOf(view, now, running);
@@ -740,7 +744,7 @@ export function useAgents() {
           ]
             .filter(Boolean)
             .join(" · ") || null,
-        glyph: outside && group === "working" ? "observed" : agentGlyph(view, s.pendingApprovals),
+        glyph: outside && group === "working" ? "observed" : held ? "waitingApproval" : agentGlyph(view, s.pendingApprovals),
         sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(view, cwd)]
           .filter(Boolean)
           .join(" · "),
