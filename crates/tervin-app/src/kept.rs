@@ -88,16 +88,14 @@ const ASK_PATIENCE: Duration = Duration::from_secs(1);
 /// after the hangup, and then kills it.
 const END_PATIENCE: Duration = Duration::from_secs(3);
 
-/// Whether Tervin starts a supervisor itself: the `appearance` setting's `keepTerminals`, on
+/// Whether this build may start a supervisor. The automation build only uses one that is there:
+/// its scenarios start their own, and its harness ends the app and not what the app started.
+pub const MAY_START: bool = !cfg!(any(feature = "e2e", feature = "e2e-live"));
+
+/// Whether the person has Tervin keep terminals running: the `appearance` setting's `keepTerminals`, on
 /// when absent, and only while the last session is reopened, because nothing else would show
 /// the terminals again and each launch would leave more of them behind.
-///
-/// Never in the automation build, whose scenarios start one of their own where they need it
-/// and whose harness ends the app and not what the app started.
 pub fn wanted(store: &block_engine::Store) -> bool {
-    if cfg!(any(feature = "e2e", feature = "e2e-live")) {
-        return false;
-    }
     let keep = store
         .kv_get("appearance")
         .ok()
