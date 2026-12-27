@@ -684,6 +684,13 @@ const SITES: Site[] = [
 
   {
     file: "components/CommandPalette.tsx",
+    // Limited to one kind (#985); `palette.limit.dom.test.tsx` reads the sentence.
+    says: "palette.limit.empty",
+    kind: "no-match",
+  },
+
+  {
+    file: "components/CommandPalette.tsx",
     says: null,
     kind: "prompt",
     because:

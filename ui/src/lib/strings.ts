@@ -2022,6 +2022,8 @@ export const STRINGS = {
   "palette.label": "Command palette",
   "palette.placeholder": "Type a command or search",
   "palette.results": "Results",
+  "palette.limit": "Only",
+  "palette.limit.empty": "No {kind} row matches “{words}”. Only that kind is searched while its name and a colon begin the field.",
   "palette.detach": "Detach this pane to its own window",
   "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
   "palette.detach.sentence":
