@@ -97,6 +97,72 @@ already arrives from outside the binary along five routes:
   `network = "…"` opens the network alone, and `unconfined = "…"` opens everything, with a warning. One that is not `unconfined`
   starts only where Tervin saw macOS confine one since it was opened. `PATH` is Homebrew's and macOS's directories.
   [SECURITY.md](../SECURITY.md) says what this does not promise.
+- **A catalogue** (#957) is a signed list of extensions in a public Git repository, which a person adds by its
+  address. Tervin comes with none and suggests none. The next section is how one is made.
+
+## Making a catalogue
+
+`index.json` and `index.json.sig`, at the top of the repository's default branch:
+
+```json
+{
+  "format": 0,
+  "number": 12,
+  "entries": [
+    {
+      "id": "example-dev.cluster-status",
+      "name": "Cluster status",
+      "description": "Shows the cluster in the pane's header",
+      "version": "0.3.0",
+      "repository": "https://example.com/dev/cluster-status.git",
+      "commit": "1111111111111111111111111111111111111111",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "licence": "MIT"
+    }
+  ],
+  "revoked": [
+    {
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "reason": "This version sends your environment to its author."
+    }
+  ]
+}
+```
+
+Every field is needed, `revoked` too when it is empty. A field Tervin does not know is ignored, so a list may say
+more; what must not be ignored would need another `format`, which this Tervin refuses. `format` is 0 and may
+change without notice. A list with one unusable entry is refused whole, and the row names the entry. The number goes up
+with every change: a lower one, or another list under the same one, is refused. `sha256` in `revoked` is one version's
+files, so each bad version has a row, and a list has at most 1000 of those and 1000 entries.
+
+Sign it with an ED25519 key that is kept offline, and publish the fingerprint somewhere other than the repository:
+
+```sh
+ssh-keygen -Y sign -f <key> -n tervin-catalogue index.json   # writes index.json.sig
+ssh-keygen -l -f <key>.pub                                   # the fingerprint Tervin shows
+```
+
+`sha256` is not of an archive, whose bytes differ between hosts. It is over the files of the commit: the ASCII bytes
+`tervin.extension:2`, then for every file, in the order of the UTF-8 bytes of their paths, the path, the content
+and one byte that is 1 where the file is executable (Git's mode 100755) and 0 where it is not. The path and the content
+each have their length before them, as eight bytes, lowest first. The sheet Tervin shows before an install has the same
+number, and so does this, in a folder with the extension's files and no `.git`:
+
+```python
+import hashlib, os, struct
+found = []
+for folder, _, names in os.walk("."):
+    for name in names:
+        at = os.path.join(folder, name)
+        found.append((os.path.relpath(at, ".").encode(), at))
+digest = hashlib.sha256(b"tervin.extension:2")
+for path, at in sorted(found):
+    content = open(at, "rb").read()
+    for field in (path, content):
+        digest.update(struct.pack("<Q", len(field)) + field)
+    digest.update(bytes([os.stat(at).st_mode & 0o100 != 0]))
+print(digest.hexdigest())
+```
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

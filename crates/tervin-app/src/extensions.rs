@@ -16,6 +16,7 @@
 
 use crate::commands::{plan_of, workflow_view, SavedCommandView, WorkflowPlan, WorkflowView};
 use crate::commands::{CommandError, Result, WorkspaceCommand};
+use crate::extension_catalogue::{self, Revocation};
 use crate::extension_git::{Fetched, Held, Origin};
 use crate::extension_program::{self, ProgramView};
 use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
@@ -78,6 +79,8 @@ pub struct Sheet {
     pub digest: String,
     /// Whether a copy under this id is installed, which an install replaces.
     pub replaces: bool,
+    /// The catalogue that lists exactly these files, where they were fetched from its entry.
+    pub listed: Option<String>,
 }
 
 /// One installed extension, as the page lists it.
@@ -103,6 +106,8 @@ pub struct Row {
     pub palettes: Vec<Palette>,
     /// Where its files came from, only when it is in use: a changed copy is not that commit.
     pub origin: Option<Provenance>,
+    /// What catalogues revoked of these files, whether the person turned it on again or not.
+    pub revoked: Vec<Revocation>,
 }
 
 /// The Git address and commit an installed extension's files are from.
@@ -241,6 +246,9 @@ fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<Stri
         Err(why) => return (None, Some(why)),
     };
     let problem = match consent_at(store, &format!("{CONSENT_PREFIX}{id}"), &read.digest) {
+        Consent::Given { .. } if extension_catalogue::is_off(store, &read.digest) => {
+            Some("A catalogue you added revoked its files.".to_string())
+        }
         Consent::Given { .. } => None,
         Consent::Stale { .. } => Some("Its files changed after you agreed to them.".to_string()),
         Consent::Unasked => Some("You have not agreed to the files in it.".to_string()),
@@ -280,6 +288,10 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                 _ => Vec::new(),
             };
             Row {
+                revoked: read
+                    .as_ref()
+                    .and_then(|r| extension_catalogue::revoked(store, &r.digest).ok())
+                    .unwrap_or_default(),
                 origin: match (&read, &problem) {
                     (Some(read), None) => provenance(store, read),
                     _ => None,
@@ -341,6 +353,7 @@ fn sheet(root: &Path, read: &Extension, folder: PathBuf, origin: Option<Origin>)
         id: read.manifest.id.clone(),
         version: read.manifest.version.clone(),
         digest: read.digest.clone(),
+        listed: None,
     })
 }
 

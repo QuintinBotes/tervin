@@ -4974,6 +4974,19 @@ export interface ExtensionSheet {
   files: ExtensionFile[];
   digest: string;
   replaces: boolean;
+  /** The catalogue whose entry these files are, by their digest. Null where none was asked. */
+  listed: string | null;
+}
+
+/** That a catalogue revoked an installed extension's files. Mirrors `extension_catalogue::Revocation`. */
+export interface ExtensionRevocation {
+  sha256: string;
+  by: string;
+  /** The catalogue's words. */
+  reason: string;
+  at: string;
+  /** Whether the person turned the extension on again over this one. */
+  on: boolean;
 }
 
 /** One installed extension. Mirrors `extensions::Row`. */
@@ -4995,6 +5008,7 @@ export interface ExtensionRow {
   palettes: unknown[];
   /** Only while it is in use. Null for one from a folder. `at` is when it was installed. */
   origin: (ExtensionOrigin & { at: string }) | null;
+  revoked: ExtensionRevocation[];
 }
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
@@ -5034,6 +5048,62 @@ export const extensionContributions = () => invoke<ContributionsSnapshot>("exten
 
 export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
   invoke<void>("extension_form_answer", { id, formId, answer });
+
+/** Turn a revoked extension on again, over the revocations its row showed. Starts nothing. */
+export const extensionTurnOn = (id: string, revoked: ExtensionRevocation[]) =>
+  invoke<ExtensionRow[]>("extension_turn_on", { id, revoked });
+
+/** One extension a catalogue lists. Mirrors `extension_catalogue::Entry`. */
+export interface CatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  repository: string;
+  commit: string;
+  sha256: string;
+  licence: string;
+}
+
+/** A catalogue the person added, as it was last read. Mirrors `extension_catalogue::Catalogue`. */
+export interface Catalogue {
+  address: string;
+  /** The fingerprint that was agreed to. */
+  key: string;
+  number: number;
+  commit: string;
+  at: string;
+  entries: CatalogueEntry[];
+  /** Why a later read was stopped, or null where the last one was not. */
+  stopped: { at: string; why: string } | null;
+}
+
+/** What is shown before a catalogue is added. Mirrors `extension_catalogue::Sheet`. */
+export interface CatalogueSheet {
+  address: string;
+  commit: string;
+  key: string;
+  number: number;
+  entries: number;
+}
+
+/** What is kept. Connects to nothing. */
+export const catalogueList = () => invoke<Catalogue[]>("catalogue_list");
+
+/** Read an address, for its key to be shown. This connects, and adds nothing. */
+export const catalogueLook = (address: string) => invoke<CatalogueSheet>("catalogue_look", { address });
+
+export const catalogueAdd = (address: string, key: string, commit: string) =>
+  invoke<void>("catalogue_add", { address, key, commit });
+
+/** Read an added one again. This connects. A read that was stopped is on its row, not an error. */
+export const catalogueRead = (address: string) => invoke<void>("catalogue_read", { address });
+
+export const catalogueRemove = (address: string) => invoke<void>("catalogue_remove", { address });
+
+/** Read an entry's files for the sheet. This connects, and refuses files with another digest. */
+export const catalogueFetch = (address: string, id: string, sha256: string) =>
+  invoke<ExtensionSheet>("catalogue_fetch", { address, id, sha256 });
 
 export interface SavedCommandView {
   id: string;

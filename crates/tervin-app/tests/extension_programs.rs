@@ -1608,3 +1608,125 @@ fn the_folder_it_was_installed_from_is_offered_again_while_it_is_there() {
     program::remove(&ext.state, &root, ID).unwrap();
     assert_eq!(ext.state.store.kv_get(&key).unwrap(), None);
 }
+
+#[test]
+fn a_revocation_stops_the_running_program_and_only_two_presses_start_it_again() {
+    use tervin_app::extension_catalogue as catalogue;
+    use tervin_app::extension_git::{Origin, Signed};
+    let _guard = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show status"]).running();
+    let digest = ext.row().digest;
+    let child = ext.pid("child");
+
+    // The two files a fetch answers with, signed by the real tool. The fetch itself is
+    // `extension_catalogue.rs`'s own tests'.
+    let desk = tempfile::tempdir().unwrap();
+    let ssh_keygen = |args: &[&str]| {
+        let out = std::process::Command::new("ssh-keygen")
+            .args(args)
+            .current_dir(desk.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    ssh_keygen(&["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", "key"]);
+    let address = "https://code.example.com/list.git";
+    let signed = |number: u32, revoked: Value| {
+        let index = json!({ "format": 0, "number": number, "entries": [], "revoked": revoked });
+        std::fs::write(desk.path().join("index.json"), index.to_string()).unwrap();
+        let _ = std::fs::remove_file(desk.path().join("index.json.sig"));
+        let namespace = catalogue::NAMESPACE;
+        ssh_keygen(&[
+            "-q",
+            "-Y",
+            "sign",
+            "-f",
+            "key",
+            "-n",
+            namespace,
+            "index.json",
+        ]);
+        Signed {
+            origin: Origin {
+                address: address.into(),
+                commit: "c".repeat(40),
+            },
+            index: std::fs::read(desk.path().join("index.json")).unwrap(),
+            signature: std::fs::read(desk.path().join("index.json.sig")).unwrap(),
+        }
+    };
+    let sheet = catalogue::look_at(
+        &ext.state.store,
+        &ext.state.looked_catalogues,
+        signed(1, json!([])),
+    )
+    .unwrap();
+    catalogue::add(&ext.state, address, &sheet.key, &sheet.commit).unwrap();
+    assert!(ext.row().running, "a list that revokes nothing stopped it");
+
+    let bad = json!([{ "sha256": digest, "reason": "It sends your keys away" }]);
+    catalogue::take(&ext.state, address, Ok(signed(2, bad))).unwrap();
+    // Before the read answers. Its child is signalled with it, and is not Tervin's to wait for.
+    assert!(!alive(ext.pid("started")));
+    until("its child to stop", || !alive(child));
+    let row = ext.row();
+    assert!(!row.running && row.note.contains("revoked"), "{}", row.note);
+    assert_eq!(row.asks.len(), 1, "the row says it asks for nothing");
+    assert!(row.unmet.iter().any(|why| why.contains("revoked")));
+    assert!(program::start(&ext.state, ID, &digest).is_err());
+
+    let installed = || {
+        extensions::list(&ext.state.store, &extensions::dir())
+            .unwrap()
+            .remove(0)
+    };
+    assert_eq!(installed().revoked[0].reason, "It sends your keys away");
+    catalogue::turn_on(&ext.state, ID, &installed().revoked).unwrap();
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started").len(), 1, "turning it on started it");
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the program to start", || ext.pids("started").len() == 2);
+
+    // Revoked and turned on by another Tervin, whose stop does not reach this one's programs: the
+    // answer is a new one, and this one's program was started under the old.
+    let elsewhere = AppState::new().expect("a second Tervin");
+    let worse = json!([{ "sha256": digest, "reason": "It deletes files" }]);
+    catalogue::take(&elsewhere, address, Ok(signed(3, worse))).unwrap();
+    catalogue::turn_on(&elsewhere, ID, &installed().revoked).unwrap();
+    ext.stopped();
+}
+
+#[test]
+fn a_start_held_when_its_files_are_revoked_does_not_run_once_approved() {
+    use tervin_app::extension_catalogue as catalogue;
+    let _guard = one_at_a_time();
+    let ext = Fixture::with(RUNS, &[]);
+    ext.install();
+    ext.control(true);
+    ext.rule(rules_engine::Effect::RequireApproval);
+    let Ok(Started::Held { request_id }) = ext.press() else {
+        panic!("it was not held");
+    };
+    let digest = ext.row().digest;
+    let revoked = json!([{
+        "sha256": digest, "by": "https://code.example.com/list.git", "reason": "Bad",
+        "at": "2026-01-02T10:00:00Z", "on": false,
+    }]);
+    let key = format!("{}{digest}", catalogue::REVOKED_PREFIX);
+    ext.state.store.kv_set(&key, &revoked.to_string()).unwrap();
+    // And turned on again before the approval, which was asked for before that.
+    let row = extensions::list(&ext.state.store, &extensions::dir())
+        .unwrap()
+        .remove(0);
+    catalogue::turn_on(&ext.state, ID, &row.revoked).unwrap();
+    tervin_app::commands::resolve_request(
+        &ext.state,
+        &request_id,
+        rules_engine::ApprovalOutcome::Approve {
+            scope: rules_engine::ApprovalScope::Once,
+        },
+        "user",
+    );
+    std::thread::sleep(GRACE);
+    assert!(ext.read("started").is_empty(), "an old approval started it");
+}

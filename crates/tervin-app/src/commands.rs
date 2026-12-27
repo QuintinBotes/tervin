@@ -3685,6 +3685,90 @@ pub async fn extension_form_answer(
     blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
 }
 
+/// Turn an extension a catalogue revoked on again, over the revocations its row showed. Starts
+/// nothing.
+#[tauri::command]
+pub async fn extension_turn_on(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    revoked: Vec<crate::extension_catalogue::Revocation>,
+) -> Result<Vec<crate::extensions::Row>> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
+        crate::extensions::list(&app.store, &crate::extensions::dir())
+    })
+    .await
+}
+
+/// The catalogues the person added, with what each listed when it was last read (spec 058).
+/// Connects to nothing.
+#[tauri::command]
+pub async fn catalogue_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::extension_catalogue::Catalogue>> {
+    let store = state.store.clone();
+    blocking(move || crate::extension_catalogue::list(&store)).await
+}
+
+/// Read a catalogue the person typed the address of, and show whose key signed it. Connects, and
+/// adds nothing: what was read is held until [`catalogue_add`] is asked for it.
+#[tauri::command]
+pub async fn catalogue_look(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+) -> Result<crate::extension_catalogue::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::look(&app, &address)).await
+}
+
+/// Add what [`catalogue_look`] read, and pin the key it showed. Does not connect.
+#[tauri::command]
+pub async fn catalogue_add(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    key: String,
+    commit: String,
+) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::add(&app, &address, &key, &commit)).await
+}
+
+/// Read an added catalogue again, on the person's press, and turn off what it revokes. Connects.
+#[tauri::command]
+pub async fn catalogue_read(state: State<'_, Arc<AppState>>, address: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::read(&app, &address)).await
+}
+
+/// Forget a catalogue. What it revoked stays off.
+#[tauri::command]
+pub async fn catalogue_remove(state: State<'_, Arc<AppState>>, address: String) -> Result<()> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::extension_catalogue::remove(&app, &address)).await
+}
+
+/// Read the files a catalogue lists for `id`, for the sheet, if their digest is the one listed.
+/// Connects to the entry's own address, and installs nothing.
+#[tauri::command]
+pub async fn catalogue_fetch(
+    state: State<'_, Arc<AppState>>,
+    address: String,
+    id: String,
+    sha256: String,
+) -> Result<crate::extensions::Sheet> {
+    let app = Arc::clone(&state);
+    blocking(move || {
+        let way = Default::default();
+        let fetched = crate::extension_catalogue::fetch(&app.store, &address, &id, &sha256, &way)?;
+        let mut sheet = crate::extensions::sheet_of_fetched(&crate::extensions::dir(), &fetched)?;
+        sheet.listed = Some(address);
+        app.fetched_extensions.keep(fetched);
+        Ok(sheet)
+    })
+    .await
+}
+
 /// The open project's sidecars, each with where it stands and what it waits on (spec 041).
 #[tauri::command]
 pub async fn sidecar_list(state: State<'_, Arc<AppState>>) -> Result<crate::sidecar::SidecarList> {
@@ -13879,6 +13963,11 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     (crate::extensions::SOURCE_PREFIX, "extension_install"),
     (crate::extension_program::WITHDRAWN_PREFIX, "extension_ask"),
     (crate::extensions::ORIGIN_PREFIX, "extension_install"),
+    (
+        crate::extension_catalogue::CATALOGUE_PREFIX,
+        "catalogue_add",
+    ),
+    (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -21534,6 +21623,8 @@ mod tests {
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
             format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
             format!("{}a.b", crate::extensions::SOURCE_PREFIX),
+            format!("{}ab12", crate::extension_catalogue::REVOKED_PREFIX),
+            format!("{}https://x", crate::extension_catalogue::CATALOGUE_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),

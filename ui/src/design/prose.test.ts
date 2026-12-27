@@ -752,6 +752,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/extension-program.tsx":
     "An extension's program draws no literal clause: where it stands and what is not met are the host's " +
     "`extension_program::rows`, which `extension_programs.rs` holds, and the rest are catalogue sentences.",
+  "surfaces/settings/extension-catalogues.tsx":
+    "Catalogues draws no literal clause: why a read was stopped is the host's `extension_catalogue.rs`, " +
+    "whose tests hold each, and the rest are catalogue sentences `settings.catalogues.dom.test.tsx` holds.",
   "surfaces/settings/stack.tsx":
     "The stack section draws no literal clause: its lines are what stack-graph, stack-doctor " +
     "and stack-partner check printed, and its notes are catalogue sentences " +

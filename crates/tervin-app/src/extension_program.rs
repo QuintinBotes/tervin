@@ -59,8 +59,8 @@ pub(crate) const CHANGED: &str =
     "Stopped because a file of the extension changed since it was started. Read its files again to start it.";
 
 /// Held over anything that starts, replaces or removes an extension's program or changes its
-/// switches, so none of them acts on what another is halfway through.
-static CHANGING: Mutex<()> = Mutex::new(());
+/// switches, or a catalogue, so none of them acts on what another is halfway through.
+pub(crate) static CHANGING: Mutex<()> = Mutex::new(());
 
 /// Who its program is in Tervin Rules and in the audit.
 pub fn actor(id: &str) -> String {
@@ -208,6 +208,7 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
     };
     let key = format!("{}{id}", extensions::CONSENT_PREFIX);
     listing.consent = consent_at(store, &key, &read.digest);
+    let off = crate::extension_catalogue::is_off(store, &read.digest);
     listing.digest = read.digest;
     listing.declared = match read.manifest.program {
         None => Err(format!("{id} has no program.")),
@@ -226,6 +227,10 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
             }])
         }
     };
+    // Last, so what it asks for is still there to read beside why it does not start.
+    if off && listing.declared.is_ok() {
+        listing.declared = Err("A catalogue you added revoked its files".into());
+    }
     listing
 }
 

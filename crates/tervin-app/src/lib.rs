@@ -40,6 +40,7 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
 pub mod extension_program;
@@ -1482,6 +1483,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_ask,
             commands::extension_form_answer,
             commands::extension_contributions,
+            commands::extension_turn_on,
+            commands::catalogue_list,
+            commands::catalogue_look,
+            commands::catalogue_add,
+            commands::catalogue_read,
+            commands::catalogue_remove,
+            commands::catalogue_fetch,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,
