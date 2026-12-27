@@ -120,6 +120,15 @@ pub struct Workflow {
     pub unrecognised: Vec<String>,
 }
 
+impl Workflow {
+    /// Each argument whose choices come from a command, with that command.
+    pub fn choice_commands(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.parameters
+            .iter()
+            .filter_map(|p| Some((p.name.as_str(), p.choices_command.as_deref()?)))
+    }
+}
+
 /// One command in a workflow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
@@ -142,6 +151,27 @@ pub struct WorkflowParameter {
     pub default: Option<String>,
     /// What the author says this is for, shown beside the field.
     pub description: Option<String>,
+    /// Values the author offers. An offer and not a limit: the field still takes any text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+    /// A command whose lines are the choices. Only read here; `tervin-app`'s
+    /// `argument_choices.rs` runs it, after a press that shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices_command: Option<String>,
+}
+
+/// Most choices an argument may offer, and most lines taken from a command. A longer list is
+/// not one a person reads, and the field beside it takes the value typed.
+pub const MAX_CHOICES: usize = 500;
+
+/// Longest one choice may be, in bytes. A path fits; a line of a log does not need to.
+pub const MAX_CHOICE: usize = 1024;
+
+/// `text` as a value a list may offer, or `None` where it is not one line a person can see whole:
+/// it goes into a command line as written, so a second line would be a second command.
+pub fn choice(text: &str) -> Option<&str> {
+    let text = text.trim();
+    (!text.is_empty() && text.len() <= MAX_CHOICE && crate::extension::plain(text)).then_some(text)
 }
 
 /// Why a file is not a workflow.
@@ -164,6 +194,8 @@ pub enum WorkflowError {
     TooManySteps(usize),
     #[error("step {0} has an empty command")]
     EmptyStep(usize),
+    #[error("the argument `{name}` {why}")]
+    BadArgument { name: String, why: String },
     #[error("step {step} is {len} bytes, more than the {MAX_TEMPLATE} a command may be")]
     StepTooLong { step: usize, len: usize },
 }
@@ -248,7 +280,8 @@ pub fn parse(yaml: &str) -> Result<Workflow, WorkflowError> {
     }
 
     let declared = raw.arguments.unwrap_or_default();
-    let (parameters, unused_arguments) = merge_parameters(&steps, &declared);
+    let commands: Vec<&str> = steps.iter().map(|s| s.command.as_str()).collect();
+    let (parameters, unused_arguments) = merge_parameters(&commands, &declared)?;
 
     Ok(Workflow {
         name,
@@ -289,12 +322,11 @@ pub struct FilledStep {
     pub unfilled: Vec<String>,
 }
 
-/// Fill every step of a workflow, one line per step.
-///
-/// Defaults declared under `arguments:` are folded into the values first, because
-/// [`crate::saved::render`] only knows about the inline `{{name:default}}` form and a
-/// Warp file puts its defaults somewhere else entirely.
-pub fn fill(workflow: &Workflow, values: &[(String, String)]) -> Vec<FilledStep> {
+/// `values` with the declared defaults under them, as [`crate::saved::render`] takes them.
+pub fn with_defaults(
+    parameters: &[WorkflowParameter],
+    values: &[(String, String)],
+) -> Vec<(String, String)> {
     // A blank field means "not filled in", not "the empty string" — the same reading
     // `saved::render` takes — so a blank must fall through to the declared default
     // rather than shadowing it.
@@ -303,13 +335,22 @@ pub fn fill(workflow: &Workflow, values: &[(String, String)]) -> Vec<FilledStep>
         .filter(|(_, value)| !value.is_empty())
         .cloned()
         .collect();
-    for p in &workflow.parameters {
+    for p in parameters {
         let Some(default) = &p.default else { continue };
         if !effective.iter().any(|(name, _)| name == &p.name) {
             effective.push((p.name.clone(), default.clone()));
         }
     }
+    effective
+}
 
+/// Fill every step of a workflow, one line per step.
+///
+/// Defaults declared under `arguments:` are folded into the values first, because
+/// [`crate::saved::render`] only knows about the inline `{{name:default}}` form and a
+/// Warp file puts its defaults somewhere else entirely.
+pub fn fill(workflow: &Workflow, values: &[(String, String)]) -> Vec<FilledStep> {
+    let effective = with_defaults(&workflow.parameters, values);
     workflow
         .steps
         .iter()
@@ -342,13 +383,15 @@ pub fn render(workflow: &Workflow, values: &[(String, String)]) -> Vec<String> {
 /// value goes, and a declaration with nowhere to go cannot be filled in. Declarations
 /// supply the description and the default for the holes that do exist, and the ones
 /// left over come back as the second half of the pair.
-fn merge_parameters(
-    steps: &[Step],
-    declared: &[RawArgument],
-) -> (Vec<WorkflowParameter>, Vec<String>) {
+///
+/// `texts` are a workflow's commands, or the one text of a saved prompt.
+pub fn merge_parameters(
+    texts: &[&str],
+    declared: &[Argument],
+) -> Result<(Vec<WorkflowParameter>, Vec<String>), WorkflowError> {
     let mut out: Vec<WorkflowParameter> = Vec::new();
-    for step in steps {
-        for p in saved::parameters(&step.command) {
+    for text in texts {
+        for p in saved::parameters(text) {
             match out.iter_mut().find(|existing| existing.name == p.name) {
                 // The same name in two steps is one parameter filled once, for the
                 // reason `saved::parameters` gives about one template.
@@ -361,6 +404,8 @@ fn merge_parameters(
                     name: p.name,
                     default: p.default,
                     description: None,
+                    choices: Vec::new(),
+                    choices_command: None,
                 }),
             }
         }
@@ -371,8 +416,11 @@ fn merge_parameters(
         let Some(name) = arg.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) else {
             continue;
         };
+        let (choices, choices_command) = arg.offers(name)?;
         match out.iter_mut().find(|p| p.name == name) {
             Some(p) => {
+                p.choices = choices;
+                p.choices_command = choices_command;
                 // An explicit declaration beats an inline `{{name:default}}`: the
                 // author wrote the `arguments:` block on purpose and second, and one of
                 // the two has to win where they disagree.
@@ -384,7 +432,7 @@ fn merge_parameters(
             None => unused.push(name.to_string()),
         }
     }
-    (out, unused)
+    Ok((out, unused))
 }
 
 /// Top-level keys this version reads. Anything else is reported as unrecognised.
@@ -417,7 +465,7 @@ struct RawWorkflow {
     steps: Option<Vec<RawStep>>,
     description: Option<String>,
     tags: Option<Vec<String>>,
-    arguments: Option<Vec<RawArgument>>,
+    arguments: Option<Vec<Argument>>,
     source_url: Option<String>,
     author: Option<String>,
     author_url: Option<String>,
@@ -451,11 +499,82 @@ impl RawStep {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct RawArgument {
-    name: Option<String>,
-    description: Option<String>,
-    default_value: Option<Scalar>,
+/// One entry under `arguments:`, as written. Also how a saved prompt keeps its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Argument {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<Scalar>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<Scalar>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices_command: Option<String>,
+}
+
+impl Argument {
+    /// The fixed list and the command, checked: at most one of them, and nothing in either that
+    /// a person reading it would not see.
+    fn offers(&self, name: &str) -> Result<(Vec<String>, Option<String>), WorkflowError> {
+        let bad = |why: String| WorkflowError::BadArgument {
+            name: name.to_string(),
+            why,
+        };
+        let choices = self.choices.as_deref().unwrap_or_default();
+        let command = self
+            .choices_command
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
+        if !choices.is_empty() && command.is_some() {
+            return Err(bad(
+                "has both `choices` and `choices_command`; use one".into()
+            ));
+        }
+        if choices.len() > MAX_CHOICES {
+            return Err(bad(format!(
+                "offers {} choices, more than the {MAX_CHOICES} a list may have",
+                choices.len()
+            )));
+        }
+        let choices = choices
+            .iter()
+            .enumerate()
+            .map(|(i, value)| {
+                value
+                    .as_text()
+                    .as_deref()
+                    .and_then(choice)
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        bad(format!(
+                            "has a choice that cannot be offered, number {}: it is empty, longer \
+                             than {MAX_CHOICE} bytes, or has a line break, a control or a \
+                             direction character in it",
+                            i + 1
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if let Some(command) = command {
+            if command.len() > MAX_TEMPLATE || !crate::extension::plain(command) {
+                return Err(bad(format!(
+                    "has a `choices_command` that is not one line of at most {MAX_TEMPLATE} \
+                     bytes with no control or direction character in it"
+                )));
+            }
+            // Filled in, it would be another command than the one the project was enabled with.
+            if !saved::parameters(command).is_empty() {
+                return Err(bad(
+                    "has a `choices_command` with a `{{hole}}` in it, which nothing fills in"
+                        .into(),
+                ));
+            }
+        }
+        Ok((choices, command.map(str::to_string)))
+    }
 }
 
 /// Any YAML scalar, read as the text it will be substituted as.
@@ -465,9 +584,9 @@ struct RawArgument {
 /// and `change_url_of_remote_git_repository.yaml` has `default_value: ~`. A strict
 /// `Option<String>` rejects the first outright, so a reader that claimed to accept
 /// Warp's format would fail on files Warp itself publishes.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
-enum Scalar {
+pub enum Scalar {
     Text(String),
     Int(i64),
     Float(f64),
@@ -636,6 +755,60 @@ shells: []
             ],
             "an unfilled hole stays visible rather than rendering blank"
         );
+    }
+
+    #[test]
+    fn an_argument_offers_its_list_and_still_has_its_default() {
+        let w = ok("name: Deploy\ncommand: deploy {{env}} {{n}}\narguments:\n  - name: env\n    default_value: staging\n    choices: [staging, production]\n  - name: n\n    choices: [1, 2]\n");
+        assert_eq!(w.parameters[0].choices, ["staging", "production"]);
+        assert_eq!(w.parameters[0].default.as_deref(), Some("staging"));
+        assert_eq!(w.parameters[1].choices, ["1", "2"]);
+        // An offer and not a limit.
+        let typed = [("env".to_string(), "qa".to_string())];
+        assert_eq!(render(&w, &typed), ["deploy qa {{n}}"]);
+    }
+
+    #[test]
+    fn a_choice_that_hides_a_second_line_or_reorders_itself_is_refused_by_the_file() {
+        for choice in [
+            r"a\nrm -rf build",
+            r"a\rb",
+            r"\u202Eab",
+            r"\u2028",
+            r"\u001b[2J",
+            "",
+        ] {
+            let file = format!(
+                "name: x\ncommand: echo {{{{a}}}}\narguments:\n  - name: a\n    choices: [ok, \"{choice}\"]\n"
+            );
+            let why = parse(&file).unwrap_err().to_string();
+            assert!(
+                why.contains("`a`") && why.contains("number 2"),
+                "{choice}: {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_for_the_choices_is_read_and_one_nobody_could_have_agreed_to_is_refused() {
+        let with = |more: &str| {
+            parse(&format!(
+                "name: x\ncommand: git switch {{{{b}}}}\narguments:\n  - name: b\n{more}"
+            ))
+        };
+        let w = with("    choices_command: git branch\n").unwrap();
+        assert_eq!(
+            w.parameters[0].choices_command.as_deref(),
+            Some("git branch")
+        );
+        for (more, says) in [
+            ("    choices_command: ls\n    choices: [a]\n", "use one"),
+            ("    choices_command: \"ls\\nrm x\"\n", "one line"),
+            ("    choices_command: ls {{dir}}\n", "hole"),
+        ] {
+            let why = with(more).unwrap_err().to_string();
+            assert!(why.contains(says), "{more}: {why}");
+        }
     }
 
     #[test]

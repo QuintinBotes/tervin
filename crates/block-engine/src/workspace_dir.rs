@@ -224,7 +224,8 @@ impl Workspace {
         self.entries
             .iter()
             .map(|e| match &e.document {
-                Document::Workflow(w) => w.steps.len(),
+                // A command that fills a list runs too, though never without a press of its own.
+                Document::Workflow(w) => w.steps.len() + w.choice_commands().count(),
                 Document::Commands(c) => c.len(),
                 Document::Notebook(n) => n.cell_count(),
                 Document::Layout(_) => 0,

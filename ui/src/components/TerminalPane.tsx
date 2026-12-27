@@ -4921,6 +4921,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           program: launched,
           args: held?.args ?? pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
+          ...(pane?.variableSet ? { variable_set: pane.variableSet } : {}),
           thread_id: threadId,
         },
         (bytes, signedMarks) => {

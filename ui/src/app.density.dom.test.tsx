@@ -596,6 +596,7 @@ describe("the overlays, at the narrowest window", () => {
     { flag: "universalSearchOpen", label: "universal search" },
     { flag: "connectionsOpen", label: "Connections" },
     { flag: "savedCommandsOpen", label: "Saved commands" },
+    { flag: "savedPromptsOpen", label: "Saved prompts" },
     { flag: "workflowsOpen", label: "Workflows" },
     { flag: "notebooksOpen", label: "Notebooks" },
     { flag: "commandHistoryOpen", label: "Command history" },

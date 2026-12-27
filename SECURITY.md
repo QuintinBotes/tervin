@@ -1088,6 +1088,17 @@ libyaml, so the code reading a cloned repository's workflow files is C semantics
 syntax. That is written beside the dependency in `block-engine/Cargo.toml`, and it is in Known
 gaps below.
 
+**A workflow may name a command that lists an argument's choices** (`choices_command`, #984). It is in the command
+lines you read before you enable the project's `.tervin/`, and listing, filling or opening the workflow
+runs nothing. A press shows the whole command, the folder and what Tervin Rules says of it; a second press runs it,
+only while the file still says exactly that, only where the rules allow it with nothing to ask, and only once
+the audit log has the row. It runs as you, through `/bin/sh` with no input, for at most 10 seconds and
+64 KiB. **That is the whole of the limit: it is not contained**, and a command the rules allow can still read your files.
+What it prints is taken as untrusted: a line with a control, separator or direction character is left out and counted.
+A picked value goes into the workflow's line **unquoted**, as a typed one does, so one that starts with `-` or
+holds a character your shell acts on is pointed out beside the field, and the next screen shows the whole line. An
+extension's workflow cannot name such a command. A saved prompt can, and it is one you wrote.
+
 ### Sidecars, which a project's `.tervin/` asks Tervin to start
 
 `.tervin/sidecars.toml` names programs to keep running beside a project (spec 041). It is the one
@@ -1408,6 +1419,28 @@ after each turn, so there it works for the first turn at most.
 server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets
 a tool reach an address on this Mac.
 
+### Sets of variables, whose secrets are in the Keychain
+
+A set is variables you name once and open a terminal tab with, in Settings, Variable sets (#984). `variables.toml`
+beside your other settings holds its plain values, readable by you only, and the **names** of its secrets. A
+secret's value is typed once, goes to your login Keychain, and is read back in one place: as the shell is
+started. The window is never sent one, no message or log line is made from one, and the saved session holds the set's
+id. A layout committed to a repository cannot name a set. Where a set or one of its secrets cannot be read,
+the tab starts no shell and says which.
+
+**What it does not protect against:**
+
+- **Every program in that tab.** The value is an ordinary variable there: your shell, whatever you run and
+  whatever that runs can read it, an agent you start by hand included, and any program running as you can read it with `ps` or ask the Keychain.
+- **What a command prints.** `env` puts the value on the screen, in that command's Block and in the saved
+  output described under [Data handling](#data-handling), where nothing recognises it.
+- **A rebuilt Tervin.** The build is not signed, so to macOS each rebuild is another program and the Keychain may
+  ask you before it gives the value.
+- **Memory**, which is not scrubbed.
+
+A pane split off from the tab does not get the set, and neither does an agent Tervin launches. The tests use a store in
+memory: **no test has written to or read from a real Keychain**.
+
 ### An agent that goes on when Tervin closes
 
 Off by default, per agent profile, and only for a new Codex Thread in a worktree of its own (#911). A
@@ -1568,10 +1601,11 @@ download for a checksum to defend and no wire between GitHub and a disk for one 
 on. A build from source is vouched for by the checkout it came from, and a signature would attest
 to an identity the only person building it already has.
 
-**What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the application's
+**What it decides elsewhere: one thing is in the Keychain.** Keychain item ACLs bind to the application's
 code signature, so unsigned, with an ad-hoc signature that changes on every rebuild, a stored item
-either re-prompts on every launch or becomes unreadable. Tervin stores no secret of its own and
-writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
+either re-prompts on every launch or becomes unreadable. So Tervin stores no secret of its own, and
+writes to the Keychain only the secrets you type into a [set of variables](#sets-of-variables-whose-secrets-are-in-the-keychain),
+where that prompt after a rebuild is the price: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
 in [Known gaps](#known-gaps) below. Settings, Model providers is one of three places Tervin takes a
@@ -1585,8 +1619,7 @@ every agent in a pane. A leased SCF run's token, which SCF gives and you never s
 the same way until the lease ends. Each value does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
 which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
-second thing worth stealing. A signed release removes the first objection and nothing else, and
-this document will not describe a Keychain Tervin does not write to. Sealing the saved pane output
+second thing worth stealing. A signed release removes the first objection and nothing else. Sealing the saved pane output
 with a key held there was designed (spec 055) and, by the owner's decision of 2026-12-10, is not
 built: that output is unencrypted, as [Data handling](#data-handling) says.
 

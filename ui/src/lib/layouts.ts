@@ -354,6 +354,7 @@ export const COMMITTED_PANE_FIELDS = {
   program: "dropped",
   args: "dropped",
   env: "dropped",
+  variableSet: "dropped",
   profileId: "dropped",
   remote: "dropped",
   backendId: "dropped",

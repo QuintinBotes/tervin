@@ -48,7 +48,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { CommandDialog } from "@/components/ui/command";
 import { Literal } from "@/design/tervin/Literal";
 import { EXTENSION_HANDLE } from "../design/themes";
@@ -62,6 +61,7 @@ import {
   type StepRun,
   type StepRunHandle,
 } from "../lib/steprunner";
+import { ArgumentField } from "./ArgumentField";
 import { paneObservability, stepPaneAccess } from "./TerminalPane";
 
 /**
@@ -618,27 +618,17 @@ function FillForm({
         </div>
 
         {workflow.parameters.map((p, i) => (
-          <label key={p.name} className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{p.name}</span>
-            {p.description && <span className="text-xs text-muted-foreground">{p.description}</span>}
-            <Input
-              ref={i === 0 ? firstRef : undefined}
-              data-testid={`workflow-value-${p.name}`}
-              value={values[p.name] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [p.name]: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  onReview(entries);
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  onBack();
-                }
-              }}
-              placeholder={p.default ?? ""}
-              spellCheck={false}
-            />
-          </label>
+          <ArgumentField
+            key={p.name}
+            parameter={p}
+            value={values[p.name] ?? ""}
+            onChange={(value) => setValues((v) => ({ ...v, [p.name]: value }))}
+            source={{ kind: "workflow", path: workflow.path }}
+            testId={`workflow-value-${p.name}`}
+            inputRef={i === 0 ? firstRef : undefined}
+            onSubmit={() => onReview(entries)}
+            onBack={onBack}
+          />
         ))}
 
         {/* Said rather than implied. Warp's format has no types, and a value that looks

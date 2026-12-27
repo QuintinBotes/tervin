@@ -142,6 +142,8 @@ export interface SavedPane {
    * the difference would only show up the next time something opened an editor.
    */
   env?: [string, string][];
+  /** The set of variables it was opened with, by id: no value, and so no secret, is saved. */
+  variableSet?: string;
   /**
    * The terminal profile this pane was opened from, if any.
    *
@@ -312,6 +314,7 @@ export interface SnapshotSource {
       program?: string;
       args?: string[];
       env?: [string, string][];
+      variableSet?: string;
       profileId?: string;
       remote?: boolean;
       backendId?: string;
@@ -413,6 +416,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
         if (held) saved.heldCommand = agentSeen ? { program: held.program, args: held.args } : held;
       }
       if (pane.env?.length) saved.env = pane.env;
+      if (pane.variableSet) saved.variableSet = pane.variableSet;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
       if (pane.backendId) saved.backendId = pane.backendId;
@@ -478,6 +482,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
               ),
             }
           : {}),
+        ...(typeof p.variableSet === "string" && p.variableSet ? { variableSet: p.variableSet } : {}),
         ...(typeof p.profileId === "string" && p.profileId ? { profileId: p.profileId } : {}),
         // A stored command line, which only a launch configuration writes. Kept as a
         // string and nothing else: it is typed at a prompt for a person to read and

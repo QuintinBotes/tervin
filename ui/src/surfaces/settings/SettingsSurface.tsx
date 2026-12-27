@@ -67,6 +67,7 @@ import { HostPluginRows } from "./hostplugins";
 import { OrbitDoctorRows } from "./orbit";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
+import { VariablesSection } from "./variables";
 import {
   RULE_CATEGORIES,
   RULE_KINDS,
@@ -111,6 +112,8 @@ function GroupBody({ id }: { id: string }) {
       return <ReviewVoiceSection />;
     case "terminals":
       return <TerminalProfilesSection />;
+    case "variables":
+      return <VariablesSection />;
     case "triggers":
       return <Triggers />;
     case "keys":

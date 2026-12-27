@@ -39,6 +39,7 @@ import { DirectoryJump } from "./DirectoryJump";
 import { KeyReference } from "./KeyReference";
 import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
+import { SavedPrompts } from "./SavedPrompts";
 import { SearchOverlay } from "./SearchOverlay";
 import { UniversalSearch } from "./UniversalSearch";
 import { PAGE_CSS } from "../design/pagesheets.testkit";
@@ -209,6 +210,7 @@ const REDRAWN_OVERLAYS: typeof OVERLAYS = [
   // press) and draws the inline approval card's frame in the new tokens.
   ["approval sheet", <ApprovalSheet key="a" />],
   ["saved commands", <SavedCommands key="v" />],
+  ["saved prompts", <SavedPrompts key="sp" />],
   ["command history", <CommandHistory key="h" />],
   ["directory jump", <DirectoryJump key="d" />],
   ["paste history", <PasteHistory key="t" />],

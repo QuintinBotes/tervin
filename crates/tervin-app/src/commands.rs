@@ -364,6 +364,9 @@ pub struct SpawnRequest {
     pub env: Vec<(String, String)>,
     /// Attribute this pane's Blocks to a Thread.
     pub thread_id: Option<String>,
+    /// A set of variables to start it with, by id: its secrets never pass through the window.
+    #[serde(default)]
+    pub variable_set: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -404,6 +407,12 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    // Refused before the pane exists, so one that lacks a variable never opens.
+    if let Some(id) = request.variable_set.clone() {
+        config
+            .env
+            .extend(crate::variable_sets::for_a_pane(id).await?);
+    }
     // After the request's own pairs, so a profile cannot point an agent at another binary (#560).
     config
         .env
@@ -15601,6 +15610,12 @@ fn workspace_view(
                                 name: s.name.clone(),
                                 command: s.command.clone(),
                             })
+                            .chain(w.choice_commands().map(|(argument, command)| {
+                                WorkspaceCommand {
+                                    name: Some(format!("Lists choices for {argument}")),
+                                    command: command.to_string(),
+                                }
+                            }))
                             .collect(),
                         None,
                     ),
@@ -15997,7 +16012,11 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
 /// Shared by [`plan_workflow`] and [`committed_layout`], so the two routes by which a
 /// committed file's text reaches something that acts on it ask the same question in the
 /// same words. A stale answer is refused exactly like none, and worded differently.
-fn require_enabled(store: &block_engine::Store, root: &Path, digest: &str) -> Result<()> {
+pub(crate) fn require_enabled(
+    store: &block_engine::Store,
+    root: &Path,
+    digest: &str,
+) -> Result<()> {
     match crate::state::read_consent(store, root, digest) {
         crate::state::Consent::Given { .. } => Ok(()),
         crate::state::Consent::Stale { .. } => Err(CommandError::new(
@@ -17350,7 +17369,7 @@ fn export_notebook(
 /// filesystem, which is why `../../../etc/passwd` is not a traversal to catch here: it is
 /// simply not in the list. Shared by [`plan_workflow`] and [`export_workflow`] so there
 /// is one answer to "which file is this handle", rather than two that can drift.
-fn workflow_in<'a>(
+pub(crate) fn workflow_in<'a>(
     found: &'a block_engine::workspace_dir::Workspace,
     path: &str,
 ) -> Result<&'a block_engine::Found> {

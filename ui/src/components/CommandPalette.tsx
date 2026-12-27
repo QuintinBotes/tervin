@@ -85,6 +85,7 @@ import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { t } from "../lib/strings";
+import { openWithVariables } from "../lib/variablesets";
 import {
   defaultPaneFields,
   describeError,
@@ -383,6 +384,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [branches, setBranches] = useState<api.Branch[]>([]);
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
+  const [variableSets, setVariableSets] = useState<api.VariableSet[]>([]);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
 
@@ -482,6 +484,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       .gitLog(RECENT_COMMITS)
       .then((next) => {
         if (!cancelled) setCommits(next);
+      })
+      .catch(() => {});
+    void api
+      .variableSets()
+      .then((next) => {
+        if (!cancelled) setVariableSets(next);
       })
       .catch(() => {});
     void api
@@ -776,6 +784,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         run: () => void s.launchTerminalProfile(profile.id),
       });
     }
+    for (const set of variableSets) {
+      out.push({
+        id: `variables.${set.id}`,
+        label: t("palette.variables", { name: set.name }),
+        category: "Workspace",
+        run: () => openWithVariables(set),
+      });
+    }
     out.push({
       id: "commands.history",
       group: "show",
@@ -791,6 +807,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
+    });
+    out.push({
+      id: "prompts.saved",
+      group: "show",
+      label: t("palette.savedPrompts"),
+      category: "Agents",
+      run: () => s.setSavedPrompts(true),
     });
     // The route to the committed `.tervin/`. It is here and not on a chord or a button
     // because opening a project deliberately does not put this in front of anyone: the
@@ -1733,7 +1756,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

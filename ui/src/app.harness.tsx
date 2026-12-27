@@ -240,6 +240,7 @@ export function resetWorkspace(): void {
     universalSearchOpen: false,
     connectionsOpen: false,
     savedCommandsOpen: false,
+    savedPromptsOpen: false,
     // A listing left behind by one test would describe the next test's project, and
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,

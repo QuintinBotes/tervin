@@ -27,6 +27,7 @@ it("the_palette_offers_sleepy_mode_and_requests_it_on_selection", async () => {
   vi.spyOn(api, "gitBranches").mockResolvedValue([]);
   vi.spyOn(api, "gitLog").mockResolvedValue([]);
   vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
+  vi.spyOn(api, "variableSets").mockResolvedValue([]);
   const invoke = vi.fn();
   mockIPC(invoke);
   const view = render(<CommandPalette onNewPane={() => {}} />);

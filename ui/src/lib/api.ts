@@ -1552,6 +1552,8 @@ export interface PaneNestedEvent {
 }
 
 export interface SpawnRequest {
+  /** A {@link VariableSet} to start it with, by id. */
+  variable_set?: string;
   cwd?: string | null;
   /** Where a shell starts instead when `cwd` has gone; absent, it is left to land in `$HOME`. */
   fallback_cwd?: string | null;
@@ -5837,7 +5839,87 @@ export interface WorkflowParameter {
   name: string;
   default: string | null;
   description: string | null;
+  /** Values the author offers, beside a field that takes any. */
+  choices?: string[];
+  /** A command whose lines are the choices. It runs only by {@link argumentChoicesRun}. */
+  choices_command?: string;
 }
+
+/** Where an argument is written: a workflow by its handle, or a saved prompt by its name. */
+export type ArgumentSource = { kind: "workflow"; path: string } | { kind: "prompt"; name: string };
+
+/** What a press would run to fill an argument's list, and what Tervin Rules says of it. */
+export interface ChoicesOffer {
+  command: string;
+  cwd: string;
+  allowed: boolean;
+  reason: string;
+}
+
+export interface ArgumentChoices {
+  choices: string[];
+  /** Lines with a character nobody would see in them, or too long. */
+  left_out: number;
+  truncated: boolean;
+}
+
+/** Runs nothing. */
+export const argumentChoicesOffer = (source: ArgumentSource, argument: string) =>
+  invoke<ChoicesOffer>("argument_choices_offer", { source, argument });
+
+/** The press: the host runs `command` in `cwd` only where they are still what it would offer. */
+export const argumentChoicesRun = (source: ArgumentSource, argument: string, command: string, cwd: string) =>
+  invoke<ArgumentChoices>("argument_choices_run", { source, argument, command, cwd });
+
+// ---------------------------------------------- saved prompts and sets of variables (#984)
+
+/** One `arguments:` entry as its file has it. */
+export interface PromptArgument {
+  name: string;
+  description?: string;
+  default_value?: string | number | boolean;
+  choices?: (string | number | boolean)[];
+  choices_command?: string;
+}
+
+export interface SavedPrompt {
+  name: string;
+  text: string;
+  description?: string;
+  arguments?: PromptArgument[];
+}
+
+export interface SavedPromptView extends SavedPrompt {
+  parameters: WorkflowParameter[];
+}
+
+export const savedPrompts = () => invoke<SavedPromptView[]>("saved_prompts");
+
+/** `replaces` is the name of the prompt being edited, or null for a new one. */
+export const savedPromptSave = (prompt: SavedPrompt, replaces: string | null) =>
+  invoke<void>("saved_prompt_save", { prompt, replaces });
+
+export const savedPromptDelete = (name: string) => invoke<void>("saved_prompt_delete", { name });
+
+/** The text with its holes filled. It is put in the composer and never sent from here. */
+export const savedPromptRender = (name: string, values: [string, string][]) =>
+  invoke<string>("saved_prompt_render", { name, values });
+
+/** A named set of variables. A secret is its name here: its value is never sent to the window. */
+export interface VariableSet {
+  id: string;
+  name: string;
+  variables?: Record<string, string>;
+  secrets?: string[];
+}
+
+export const variableSets = () => invoke<VariableSet[]>("variable_sets");
+
+/** `typed` holds the secrets typed now, by name. No command gives one back. */
+export const variableSetSave = (set: VariableSet, typed: Record<string, string>) =>
+  invoke<void>("variable_set_save", { set, typed });
+
+export const variableSetDelete = (id: string) => invoke<void>("variable_set_delete", { id });
 
 /** One workflow the project committed, as the surface that offers it needs it. */
 export interface WorkflowView {

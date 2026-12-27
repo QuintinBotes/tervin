@@ -577,6 +577,19 @@ fn adds(path: &str, bytes: &[u8]) -> Result<Adds, String> {
         if !plain(&workflow.name) {
             return Err("its name has a control or direction character in it".into());
         }
+        // The install sheet lists the steps and is the whole consent, so a line it does not list
+        // may not be here.
+        if let Some(p) = workflow
+            .parameters
+            .iter()
+            .find(|p| p.choices_command.is_some())
+        {
+            return Err(format!(
+                "its argument `{}` has a `choices_command`, which only a project's own workflow \
+                 may have. A fixed list, `choices`, works here",
+                p.name
+            ));
+        }
         no_direction_marks(&workflow)?;
         return Ok(Adds::Workflow(Box::new(workflow)));
     }
@@ -629,7 +642,7 @@ fn text(bytes: &[u8]) -> Result<&str, String> {
 
 /// No control character, no line separator and nothing that reorders text as it is drawn: what
 /// a committed layout's command is refused for (`COMMITTED_REFUSED` in `layouts.ts`).
-fn plain(text: &str) -> bool {
+pub fn plain(text: &str) -> bool {
     text.chars().all(plain_char)
 }
 
@@ -998,5 +1011,10 @@ mod tests {
         let step =
             "name: x\ncommand: ls {{a}}\narguments:\n  - name: a\n    default_value: \"\\u202Ex\"\n";
         assert!(adds("workflows/x.yaml", step.as_bytes()).is_err());
+        // The install sheet does not list it, so it would be agreed to unread (#984).
+        let lister =
+            "name: x\ncommand: ls {{a}}\narguments:\n  - name: a\n    choices_command: ls\n";
+        let why = adds("workflows/x.yaml", lister.as_bytes()).unwrap_err();
+        assert!(why.contains("choices_command"), "{why}");
     }
 }

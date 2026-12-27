@@ -139,6 +139,7 @@ describe("the section model", () => {
         "sidecars",
         "terminals",
         "triggers",
+        "variables",
       ].sort(),
     );
   });
