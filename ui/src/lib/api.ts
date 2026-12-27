@@ -1618,9 +1618,20 @@ interface SignedMarks {
  */
 export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
 
+/** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
+interface Held {
+  kind: "held";
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+
 /** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
-function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundary) => void) {
-  const channel = new Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary>();
+export function outputChannel(
+  onOutput: OnOutput,
+  onReplayed?: (boundary: ReplayBoundary) => void,
+  onHeld?: () => void,
+): OutputChannel {
+  const channel: OutputChannel = new Channel();
   let signed: string[] | undefined;
   channel.onmessage = (message) => {
     if (message instanceof ArrayBuffer || Array.isArray(message)) {
@@ -1632,6 +1643,8 @@ function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundar
       );
     } else if (message.kind === "marks") {
       signed = message.marks;
+    } else if (message.kind === "held") {
+      onHeld?.();
     } else {
       onReplayed?.(message);
     }
@@ -1646,8 +1659,15 @@ function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundar
  * is bytes, and decoding it to UTF-16 and back on every frame would both cost
  * time and corrupt a multi-byte character split across two reads.
  */
-export async function ptySpawn(request: SpawnRequest, onOutput: OnOutput): Promise<SpawnResponse> {
-  return invoke<SpawnResponse>("pty_spawn", { request, onOutput: outputChannel(onOutput) });
+export async function ptySpawn(
+  request: SpawnRequest,
+  onOutput: OnOutput,
+  onHeld?: () => void,
+): Promise<SpawnResponse> {
+  return invoke<SpawnResponse>("pty_spawn", {
+    request,
+    onOutput: outputChannel(onOutput, undefined, onHeld),
+  });
 }
 
 /**
@@ -1730,12 +1750,13 @@ export async function ptyAttach(
   size: { cols: number; rows: number },
   onOutput: OnOutput,
   onReplayed: (boundary: ReplayBoundary) => void,
+  onHeld?: () => void,
 ): Promise<AttachResponse> {
   return invoke<AttachResponse>("pty_attach", {
     paneId,
     cwd,
     size: [size.cols, size.rows],
-    onOutput: outputChannel(onOutput, onReplayed),
+    onOutput: outputChannel(onOutput, onReplayed, onHeld),
   });
 }
 
@@ -9888,6 +9909,41 @@ export function windowLabel(): string {
 
 /** Open another workspace window, with its own tabs and panes (#330). */
 export const windowNew = () => invoke<void>("window_new");
+
+/** Another workspace window on screen. Mirrors `pane_move::OtherWindow`. */
+export interface OtherWindow {
+  label: string;
+  number: number;
+  /** The folders its panes are in, at most three. */
+  folders: string[];
+  under_pointer: boolean;
+}
+
+/** The windows a tab or a pane can be moved to (#980). */
+export const paneMoveWindows = () => invoke<OtherWindow[]>("pane_move_windows");
+
+/** Hold these sessions on their way to the window `to`, or to a new one. Answers which. */
+export const paneMoveBegin = (panes: string[], to: string | null) =>
+  invoke<{ id: number; window: string }>("pane_move_begin", { panes, to });
+
+/** Send what the panes had drawn. Resolves once they are the other window's, or rejects. */
+export const paneMoveSend = (move: number, parcel: Uint8Array<ArrayBuffer>) =>
+  invoke<void>("pane_move_send", parcel, { headers: { "Tervin-Move": String(move) } });
+
+/** The panes go on in the window they came from. */
+export const paneMoveGiveUp = (id: number, why: string) => invoke<void>("pane_move_give_up", { id, why });
+
+/** This window takes parcels. Answers whether it was opened for one. */
+export const paneMoveListening = () => invoke<boolean>("pane_move_listening");
+
+export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_parcel", { id });
+
+/** The panes are this window's from here on. Answers the ones reading a password. */
+export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
+  invoke<string[]>("pane_move_take", { id, panes });
+
+/** This window's last tab went to another one. */
+export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");
 
 /** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
 export interface LaunchDraft {

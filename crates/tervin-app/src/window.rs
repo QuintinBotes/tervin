@@ -101,6 +101,30 @@ pub fn next_label<'a>(taken: impl IntoIterator<Item = &'a str>) -> String {
     }
 }
 
+/// The label for a new workspace window. A closed window's is not reused in this run (#330):
+/// its close is still being carried out, and must not act on the window that took its name.
+pub fn free_label(app: &AppHandle) -> String {
+    let open = app.webview_windows();
+    let state = app.state::<std::sync::Arc<crate::state::AppState>>();
+    let closed = state.closed_windows.lock();
+    // One being opened for a tab on its way is in neither list until it is built.
+    let awaited = state.moves.awaited_labels();
+    next_label(
+        open.keys()
+            .chain(closed.iter())
+            .chain(awaited.iter())
+            .map(String::as_str),
+    )
+}
+
+/// How a workspace window is named in a list: 1 for `main`, 2 for `main-2`.
+pub fn number(label: &str) -> u32 {
+    label
+        .strip_prefix(SECOND_PREFIX)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
+}
+
 /// The workspace window the person is in, or `main` when none has focus.
 ///
 /// Where something with no pane of its own lands: a `tervin://` link, `ctl open-tab`, a
@@ -138,7 +162,11 @@ pub fn closed(app: &AppHandle, label: &str) {
     crate::command_file::window_closed(app, label);
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
-    tauri::async_runtime::spawn_blocking(move || forget_window(&state, &label));
+    tauri::async_runtime::spawn_blocking(move || {
+        // First, so a pane on its way out of here is another window's by the time its panes end.
+        crate::pane_move::window_closed(&state, &label);
+        forget_window(&state, &label);
+    });
 }
 
 fn forget_window(state: &crate::state::AppState, label: &str) {

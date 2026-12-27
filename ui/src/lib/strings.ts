@@ -2074,10 +2074,26 @@ export const STRINGS = {
   "palette.limit": "Only",
   "palette.limit.short": "Text in files is searched from three characters on.",
   "palette.limit.empty": "No {kind} row matches “{words}”. Only that kind is searched while its name and a colon begin the field.",
-  "palette.detach": "Detach this pane to its own window",
-  "palette.detach.reason": "Refused: a pane cannot move to another window yet.",
-  "palette.detach.sentence":
-    "Refused: a running pane cannot move to another window yet. Detach pane to new tab (⌥⌘T) moves it into a tab of this one, and New window (⇧⌘N) opens a window with a fresh shell.",
+  // A running tab or pane to another window (#980), and why one stays.
+  "windowMove.tab.new": "Move tab to new window",
+  "windowMove.tabs.new": "Move {n} tabs to new window",
+  "windowMove.tab.to": "Move tab to {window}",
+  "windowMove.tabs.to": "Move {n} tabs to {window}",
+  "windowMove.pane.new": "Move pane to new window",
+  "windowMove.pane.to": "Move pane to {window}",
+  "windowMove.window": "window {n}",
+  "windowMove.window.in": "window {n} ({folders})",
+  "windowMove.nothing": "There is no terminal here to move.",
+  "windowMove.only": "Nothing to move: this is the only tab here, so a new window would look the same as this one.",
+  "windowMove.tmux":
+    "A tmux tab stays in the window that attached it. Open the session in the other window from Connections; it keeps running in tmux.",
+  "windowMove.lost":
+    "Tervin cannot reach this pane's session, so it cannot be moved. Look for the session again first.",
+  "windowMove.starting": "This tab has not finished opening. Show it once, then move it.",
+  "windowMove.ended": "What ran here has ended, so there is nothing running to move.",
+  "windowMove.busy": "This pane printed more than Tervin could read in time.",
+  "windowMove.notDrawn": "The other window did not draw it in time.",
+  "windowMove.failed": "Not moved; it goes on here. {why}",
   "palette.savedPrompts": "Saved prompts",
   "palette.variables": "New terminal with {name}",
   // An argument's choices, saved prompts and sets of variables (#984).
@@ -4969,9 +4985,14 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "thread.event.observed",
   "thread.observed.chip.why",
   "thread.observed.line",
-  // The palette's one refusal, and the two ways a row can fail to reach a shell.
-  "palette.detach.reason",
-  "palette.detach.sentence",
+  // Why a pane stays in its window, and the two ways a row can fail to reach a shell.
+  "windowMove.only",
+  "windowMove.tmux",
+  "windowMove.lost",
+  "windowMove.starting",
+  "windowMove.ended",
+  "windowMove.busy",
+  "windowMove.failed",
   "palette.fill.noPane",
   "palette.fill.noShell",
   // Search: four filters whose second clause says what the answer on screen does not

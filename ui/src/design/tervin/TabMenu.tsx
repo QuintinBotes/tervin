@@ -16,6 +16,8 @@
 import { useState } from "react";
 import { TAB_COLOURS, type TabColour } from "@/lib/session";
 import { FOLDER_COLOURS } from "@/lib/foldercolours";
+import type { OtherWindow } from "@/lib/api";
+import { windowName } from "@/components/otherwindows";
 import { t } from "@/lib/strings";
 
 interface Row {
@@ -39,6 +41,8 @@ export function TabMenu({
   groups,
   onGroup,
   folder,
+  windows,
+  onWindow,
 }: {
   x: number;
   y: number;
@@ -58,6 +62,10 @@ export function TabMenu({
   onGroup: (group: string | null) => void;
   /** The folder the tab is in and its colour; null for several tabs and for another machine's. */
   folder: { name: string; colour: TabColour | null; onColour: (colour: TabColour | null) => void } | null;
+  /** The other windows open; a new one is always offered. */
+  windows: readonly OtherWindow[];
+  /** Send what the menu is about to a window, or to a new one for null. */
+  onWindow: (to: string | null) => void;
 }) {
   // A page of its own, so the colours of a folder are not read as the tab's own five.
   const [page, setPage] = useState<"tab" | "folder">("tab");
@@ -77,6 +85,16 @@ export function TabMenu({
     { label: several ? t("tabMenu.groupSeveral", { n: count }) : "Group…", run: () => onGroup(null) },
     ...groups.filter((g) => g !== group).map((g) => ({ label: `Group: ${g}`, run: () => onGroup(g) })),
     ...(group ? [{ label: "Leave group", run: () => onGroup("") }] : []),
+    {
+      label: several ? t("windowMove.tabs.new", { n: count }) : t("windowMove.tab.new"),
+      run: () => onWindow(null),
+    },
+    ...windows.map((other) => ({
+      label: several
+        ? t("windowMove.tabs.to", { n: count, window: windowName(other) })
+        : t("windowMove.tab.to", { window: windowName(other) }),
+      run: () => onWindow(other.label),
+    })),
     ...(onCloseOthers ? [{ label: t("tabMenu.closeOthers"), run: onCloseOthers }] : []),
     { label: several ? t("tabMenu.closeSeveral", { n: count }) : "Close tab", run: onClose },
   ];

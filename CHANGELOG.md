@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Move a running tab or pane to another window
+
+- Drag a tab out of the strip and let it go: over another Tervin window it goes there, anywhere else it gets a window
+  of its own. What runs in it keeps running. The menus of a tab and of a pane and the command palette have the same,
+  and "Move tab to new window" and "Move pane to new window" can be given a key in Settings, Keyboard.
+- The scrollback, the finished commands with their bookmarks, the command still running and a full-screen program such
+  as vim go along. Images already on the screen do not.
+- If the other window closes or does not answer, the tab stays where it was, and Tervin says so.
+- A tmux tab stays in the window that attached it.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

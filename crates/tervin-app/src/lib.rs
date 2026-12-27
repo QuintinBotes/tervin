@@ -51,8 +51,8 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
-pub mod file_ops;
 pub mod far_shell;
+pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -77,6 +77,7 @@ pub mod open_files;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod pane_move;
 pub mod partner;
 pub mod peer;
 pub mod ports;
@@ -1481,6 +1482,14 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_close,
             commands::pane_places,
             commands::window_new,
+            pane_move::pane_move_begin,
+            pane_move::pane_move_emptied,
+            pane_move::pane_move_give_up,
+            pane_move::pane_move_listening,
+            pane_move::pane_move_parcel,
+            pane_move::pane_move_send,
+            pane_move::pane_move_take,
+            pane_move::pane_move_windows,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,

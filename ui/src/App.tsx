@@ -106,12 +106,16 @@ import {
   toggleHints,
   togglePaneMouse,
   selectAllInPane,
+  dropOutside,
+  sendToWindow,
   serialisePane,
   stepPaneAccess,
   submitToPane,
   toggleScrollback,
   useAltScreen,
 } from "./components/TerminalPane";
+import { useOtherWindows } from "./components/otherwindows";
+import { listenForMoves, takeMoves } from "./lib/windowmove";
 import { livePorts } from "./lib/steprunner";
 import {
   recordTriggerFire,
@@ -717,7 +721,9 @@ export default function App() {
       void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
-      const restored = await s.restoreSession(paneFromSaved);
+      // A window opened to be given a tab has that one, and no session or shell of its own (#980).
+      const given = await listenForMoves();
+      const restored = given || (await s.restoreSession(paneFromSaved));
       if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
       // The window now holds what it is going to hold, so it may start saving. Before
@@ -726,6 +732,7 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      takeMoves();
       // One that Tervin was opened with has waited for the tabs of the last session.
       void showNextCommandFile();
     })();
@@ -2269,6 +2276,7 @@ export function TabStrip({
   // Which tab was right-clicked, and where. Local for the same reason: a menu is a
   // gesture in progress, not something the workspace has a state about.
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const windows = useOtherWindows(menu !== null);
   // Escape has to un-commit a rename that blur is about to commit, and blur fires after
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
@@ -2734,6 +2742,7 @@ export function TabStrip({
                   dragging.current = null;
                   setDropAt(null);
                 },
+                onOutside: () => void dropOutside(actingOn(tab.id).map((tabId) => ({ tabId }))),
               });
             }}
             // The single click underneath still runs, and should: double-clicking a
@@ -3011,6 +3020,11 @@ export function TabStrip({
           y={menu.y}
           count={acting.length}
           pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
+          windows={windows}
+          onWindow={(to) => {
+            void sendToWindow(acting.map((tabId) => ({ tabId })), to);
+            setMenu(null);
+          }}
           onRename={() => {
             beginRename(menuTab.id, tabDisplayTitle(menuTab, s.panes));
             setMenu(null);
@@ -4252,6 +4266,12 @@ export function dispatchAction(
     // running there.
     case "pane.detach":
       if (pane) s.detachPane(pane);
+      return "done";
+    case "pane.window":
+      if (pane) void sendToWindow([{ paneId: pane }], null);
+      return "done";
+    case "tab.window":
+      if (s.activeTabId) void sendToWindow([{ tabId: s.activeTabId }], null);
       return "done";
 
     // Deselects rather than creating anything. A Thread exists once it is started

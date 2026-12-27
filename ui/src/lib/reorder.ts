@@ -119,6 +119,8 @@ export interface ReorderDragOptions {
   onDrop: (point: ReorderPoint) => void;
   /** Called for every other ending: a click, Escape, a release over nothing. */
   onCancel: () => void;
+  /** Called after `onCancel` where a drag was let go outside the window (#980). */
+  onOutside?: () => void;
 }
 
 /**
@@ -151,6 +153,7 @@ export interface PointerDragOptions<T> {
   onOver: (target: T | null) => void;
   onDrop: (target: T) => void;
   onCancel: () => void;
+  onOutside?: () => void;
 }
 
 /**
@@ -202,7 +205,14 @@ export function beginPointerDrag<T>(options: PointerDragOptions<T>): () => void 
 
   function up(event: PointerEvent) {
     if (event.pointerId !== origin.pointerId) return;
+    const outside =
+      event.clientX < 0 ||
+      event.clientY < 0 ||
+      event.clientX >= window.innerWidth ||
+      event.clientY >= window.innerHeight;
+    const carried = started && over === null;
     finish(true);
+    if (outside && carried) options.onOutside?.();
   }
 
   function abandon(event: PointerEvent) {

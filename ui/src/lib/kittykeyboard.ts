@@ -277,6 +277,11 @@ class KittyFlags {
     return this.stack.at(-1)!;
   }
 
+  /** What puts this screen's stack back in a terminal that has read nothing yet (#980). */
+  replay(screen: "normal" | "alternate"): string {
+    return this.stacks[screen].map((flags, i) => (i === 0 ? `\x1b[=${flags};1u` : `\x1b[>${flags}u`)).join("");
+  }
+
   push(flags: number): void {
     const stack = this.stack;
     stack.push(flags & BUILT_FLAGS);
