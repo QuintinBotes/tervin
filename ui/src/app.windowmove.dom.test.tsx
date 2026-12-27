@@ -220,6 +220,7 @@ describe("moving a running tab to another window", () => {
     act(() => {
       useWorkspace.setState((s) => ({
         panes: { ...s.panes, "ui-second": { ...s.panes["ui-second"]!, threadId: "thread-1", bell: true } },
+        clipboardRequests: [{ id: "asked", paneId: "ui-second", host: "local", selection: "c", text: "x", bytes: 1 }],
       }));
     });
     await act(() => sendToWindow([{ tabId: tab }], "main-2"));
@@ -227,6 +228,8 @@ describe("moving a running tab to another window", () => {
     emit("pane-move://arriving", 7);
     await waitFor(() => expect(store().panes["ui-second"]?.backendId).toBe("backend_2"));
     expect(store().panes["ui-second"]).toMatchObject({ threadId: "thread-1", bell: false });
+    // A program's question that nobody answered is asked in the window its pane is in now.
+    expect(store().clipboardRequests.map((r) => r.id)).toEqual(["asked"]);
   });
 });
 

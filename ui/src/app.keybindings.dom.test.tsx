@@ -314,11 +314,13 @@ function pendingRequest(): api.ApprovalRequest {
 const NO_DEFAULT_CHORD = [
   "pane.new",
   "pane.swap",
+  "pane.window",
   "surface.diagnostics",
   "surface.graph",
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "tab.window",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",
@@ -353,7 +355,7 @@ describe("which bindings actually do something", () => {
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
       // A row with no default chord has nothing to press. It is counted, not skipped, and
       // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
-      // them under an override, so "marked window" is still held for all nine.
+      // them under an override, so "marked window" is still held for all of them.
       if (binding.keys === "") {
         noChord.push(binding.id);
         continue;
@@ -413,11 +415,13 @@ describe("which bindings actually do something", () => {
       ["pane.new", "8"],
       ["pane.swap", "9"],
     ];
-    // And the three a terminal answers, each of which says what came of it.
+    // And the five a terminal answers, each of which says what came of it.
     const inTerminal: [string, string, string][] = [
       ["terminal.copyJoined", "u", t("pane.copy.joined.none")],
       ["terminal.mouse", "o", t("pane.mouse.kept")],
       ["terminal.showCovered", "l", t("cover.none")],
+      ["pane.window", "m", t("windowMove.starting")],
+      ["tab.window", "x", t("windowMove.starting")],
     ];
     const all = [...given, ...panes, ...inTerminal];
     expect(all.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);

@@ -218,9 +218,9 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
-/// What `seq 1 n` prints through a terminal, which adds a carriage return to every line.
+/// What `seq 1 n` prints through a terminal that adds nothing of its own.
 fn counted(n: u32) -> String {
-    (1..=n).map(|i| format!("{i}\r\n")).collect()
+    (1..=n).map(|i| format!("{i}\n")).collect()
 }
 
 const FLOOD: u32 = 200_000;
@@ -236,9 +236,11 @@ fn same(got: &str, want: &str) {
     );
 }
 
-/// Waited for the first bytes, so the move lands in the middle of the flood.
+/// Waited for the first bytes, so the move lands in the middle of the flood. `-opost`, because
+/// macOS's own terminal driver writes some carriage returns twice when its buffer fills: a plain
+/// `seq` in a pty, read by a plain loop, does it in one run of three.
 fn flooding(app: &App) -> (PaneId, Window) {
-    let (id, main) = app.pane(&format!("seq 1 {FLOOD}; read done"));
+    let (id, main) = app.pane(&format!("stty -opost; seq 1 {FLOOD}; read done"));
     until("the flood started", || !main.bytes().is_empty());
     (id, main)
 }
@@ -261,7 +263,7 @@ fn a_pane_moved_in_the_middle_of_a_flood_loses_doubles_and_reorders_nothing() {
     app.take(n, &[(&id, &second)]).unwrap();
     assert_eq!(*outcome.borrow(), Some(Ok(())));
     assert_eq!(app.window_of(&id).as_deref(), Some("main-2"));
-    let last = format!("\n{FLOOD}\r\n");
+    let last = format!("\n{FLOOD}\n");
     until("the end of the flood", || second.text().ends_with(&last));
     assert_eq!(
         main.bytes().len(),
@@ -286,7 +288,7 @@ fn a_move_that_fails_gives_the_pane_back_with_everything_it_printed() {
     give_back(&app.state, n, "it could not");
     assert_eq!(*outcome.borrow(), Some(Err("it could not".into())));
     until("the end of the flood", || {
-        main.text().ends_with(&format!("\n{FLOOD}\r\n"))
+        main.text().ends_with(&format!("\n{FLOOD}\n"))
     });
     same(&main.text(), &counted(FLOOD));
     // Too late: the pane went back and stays there.

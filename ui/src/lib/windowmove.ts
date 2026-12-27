@@ -14,7 +14,7 @@
 import * as api from "./api";
 import { withoutRecord } from "./layoutundo";
 import { listPanes, leaf } from "./panes";
-import { describeError, useWorkspace, type Pane, type RunningBlock, type Tab } from "./store";
+import { describeError, useWorkspace, type ClipboardRequest, type Pane, type RunningBlock, type Tab } from "./store";
 import { t } from "./strings";
 import type { PackedPane, PackedScreen } from "../terminal/paneparcel";
 
@@ -33,7 +33,14 @@ export type MoveWhat = { tabId: string } | { paneId: string };
 
 interface Sent {
   tab: Omit<Tab, "id" | "groupCollapsed" | "tmuxCc">;
-  panes: { pane: Pane; backendId: string | null; state: PackedPane; running: RunningBlock[] }[];
+  panes: {
+    pane: Pane;
+    backendId: string | null;
+    state: PackedPane;
+    running: RunningBlock[];
+    /** Questions of its programs that nobody has answered. Closing the pane here drops them. */
+    clipboard: ClipboardRequest[];
+  }[];
 }
 
 /** Longer than the host holds a pane (`HOLD_LIMIT`), so its answer is the one that is given. */
@@ -160,7 +167,7 @@ export async function windowUnderPointer(): Promise<string | null> {
 
 /** A parcel: the length of the description, the description, then each pane's two screens. */
 function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8Array<ArrayBuffer> | null {
-  const { panes, runningBlocks, tabs } = useWorkspace.getState();
+  const { panes, runningBlocks, clipboardRequests, tabs } = useWorkspace.getState();
   const now = tabs.find((tab) => tab.id === from.id);
   if (!now?.root) return null;
   const screens: Uint8Array[] = [];
@@ -177,6 +184,7 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8
       backendId: backendId ?? null,
       state: drawn.state,
       running: Object.values(runningBlocks).filter((block) => block.paneId === id),
+      clipboard: clipboardRequests.filter((request) => request.paneId === id),
     });
   }
   const { id: _id, groupCollapsed: _g, tmuxCc: _t, ...kept } = now;
@@ -294,6 +302,7 @@ async function arrive(move: number): Promise<void> {
     useWorkspace.setState((s) => ({
       tabs: s.tabs.map((at) => (at.id === id ? { ...at, ...rest } : at)),
       panes: { ...s.panes, ...Object.fromEntries(panes.map(({ pane }) => [pane.id, pane])) },
+      clipboardRequests: [...s.clipboardRequests, ...panes.flatMap((p) => p.clipboard)],
       runningBlocks: {
         ...s.runningBlocks,
         ...Object.fromEntries(panes.flatMap((p) => p.running.map((block) => [block.blockId, block]))),
