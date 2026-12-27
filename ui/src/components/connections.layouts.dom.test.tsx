@@ -127,6 +127,29 @@ function buttonNamed(container: HTMLElement, label: string): HTMLButtonElement {
 }
 
 describe("saving the arrangement you are in", () => {
+  it("a_place_for_an_answer_is_asked_about_and_saved_as_the_kind_its_name_says", async () => {
+    listing([]);
+    threePaneWorkspace();
+    const save = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "workspaceWindows").mockResolvedValue(["main"]);
+    // The host's own scanner answers this; here it answers for the one command below.
+    vi.spyOn(api, "templateQuestions").mockImplementation(async (commands) => (commands.length ? ["branch", "port"] : []));
+
+    const { container, getByLabelText, findByLabelText } = render(<ConnectionsPanel />);
+    await waitFor(() => expect(api.workspaceList).toHaveBeenCalled());
+    fireEvent.click(buttonNamed(container, "Save this arrangement"));
+    fireEvent.change(getByLabelText("Arrangement name"), { target: { value: "Ask" } });
+    fireEvent.change(getByLabelText("Command for serve"), { target: { value: "serve {{branch}} {{port}}" } });
+    expect((await findByLabelText("{{branch}}")).textContent).toContain("Ask for a branch");
+    fireEvent.click(buttonNamed(container, "Save"));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(JSON.parse(save.mock.calls[0]![2]).questions).toEqual([
+      { name: "branch", kind: "branch" },
+      { name: "port", kind: "text" },
+    ]);
+  });
+
   it("stores_the_tree_and_the_command_typed_against_each_pane", async () => {
     listing([]);
     threePaneWorkspace();

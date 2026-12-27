@@ -61,7 +61,10 @@ import {
 } from "../lib/layouts";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { asksFirst, committedCommands, fillTemplate, withCommands } from "../lib/templates";
 import { formatBytes } from "./BlocksPanel";
+import { openLabel, startingValues, startsSentence, TemplateQuestions, WorktreeNote } from "./TabTemplates";
+import { openAnswered } from "./templatestart";
 
 /** What each kind of file is called in a listing. */
 const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
@@ -712,7 +715,17 @@ function CodePointList({ text, kind }: { text: string; kind: "command" | "direct
 }
 
 /** One pane as the review draws it: where it opens and why, what is typed, what was dropped. */
-function ReviewPane({ pane }: { pane: CommittedPaneReview }) {
+function ReviewPane({
+  pane,
+  root,
+  runs = false,
+}: {
+  pane: CommittedPaneReview;
+  /** What its directories are inside: a template can open in another folder (#982). */
+  root?: string;
+  /** Whether Open starts the command, which only a template does. */
+  runs?: boolean;
+}) {
   const typed = pane.command !== null && pane.commandRefused === null;
   const escapes = (text: string) => visibleRuns(text).some((run) => typeof run !== "string");
   return (
@@ -761,13 +774,13 @@ function ReviewPane({ pane }: { pane: CommittedPaneReview }) {
       {pane.cwd !== "" && pane.opensAt !== null && (
         <div className={SENTENCE} data-testid="layout-review-checked">
           {pane.fallback === null
-            ? "Resolved inside the repository at the last check before the shell starts, which is this window asking the host again when Open is pressed. A directory moved, replaced or removed after that check is not checked again."
-            : "Not resolved at that check, so this pane is started at the repository root instead, a path likewise not checked again after Open's check."}
+            ? `Resolved inside ${root ?? "the repository"} at the last check before the shell starts, which is this window asking the host again when Open is pressed. A directory moved, replaced or removed after that check is not checked again.`
+            : `Not resolved at that check, so this pane is started at ${root ? `the root of ${root}` : "the repository root"} instead, a path likewise not checked again after Open's check.`}
         </div>
       )}
       {pane.command !== null && (
         <div className={LINE}>
-          <span className={SUBNAME}>{typed ? "Typed, not run" : "Not typed"}</span>
+          <span className={SUBNAME}>{typed ? (runs ? "Runs" : "Typed, not run") : runs ? "Not run" : "Not typed"}</span>
           <Literal text={pane.command} testId="layout-review-command" />
         </div>
       )}
@@ -778,7 +791,9 @@ function ReviewPane({ pane }: { pane: CommittedPaneReview }) {
       )}
       {typed && escapes(pane.command!) && (
         <div className={SENTENCE} data-testid="layout-review-typed-as-written">
-          Each code point drawn as U+XXXX here is typed as the character itself.
+          {runs
+            ? "A command with a code point drawn as U+XXXX is not run."
+            : "Each code point drawn as U+XXXX here is typed as the character itself."}
         </div>
       )}
       {pane.command !== null && <CodePointList text={pane.command} kind="command" />}
@@ -807,6 +822,37 @@ type Reading =
   | { state: "reading" }
   | { state: "failed"; failure: ReviewText }
   | ({ state: "drawn" } & Drawn);
+
+/** A template's questions answered, and the review of what would open with those answers (#982). */
+interface Answered {
+  values: Record<string, string>;
+  filled: api.TemplateFilled;
+  review: CommittedReview;
+  /** What the panes open in, as a sentence names it. */
+  root: string;
+}
+
+/** The reviewed layout with `filled` in it, its directories where `dirs` says they lead. */
+function answeredReview(drawn: Drawn, filled: api.TemplateFilled, dirs: api.DirectoryAnswers): Omit<Answered, "values"> {
+  const root = filled.worktree ? "the new worktree" : filled.folder ? "the folder you chose" : "the repository";
+  const text = withCommands(drawn.read.text, filled.commands);
+  return { filled, root, review: fromCommitted(text, dirs.root, dirs.answers, `the root of ${root}`) };
+}
+
+/** Where the directories asked about would lead in a worktree that is not there yet. */
+function inWorktree(drawn: Drawn, place: api.WorktreePlace): api.DirectoryAnswers {
+  const from = drawn.dirs.root;
+  return {
+    root: place.path,
+    answers: drawn.dirs.answers.map((answer) =>
+      "resolved" in answer ? { ...answer, resolved: place.path + answer.resolved.slice(from.length) } : answer,
+    ),
+  };
+}
+
+function fillFor(drawn: Drawn, values: Record<string, string>): Promise<api.TemplateFilled> {
+  return fillTemplate(drawn.review.asks, committedCommands(drawn.read.text), values, drawn.sent);
+}
 
 function windowRoot(): string | null {
   return useWorkspace.getState().environment?.project_root ?? null;
@@ -889,12 +935,66 @@ function LayoutReview({
   const [reading, setReading] = useState<Reading>({ state: "reading" });
   const [said, setSaid] = useState<ReviewText | null>(null);
   const [checking, setChecking] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [answered, setAnswered] = useState<Answered | null>(null);
   const live = useRef(true);
 
   async function load() {
     setReading({ state: "reading" });
+    setAnswered(null);
     const next = await readLayout(path);
-    if (live.current) setReading(next);
+    if (!live.current) return;
+    setReading(next);
+    // What was typed is kept over a second reading, under the defaults the file has now.
+    if (next.state === "drawn") setValues((typed) => ({ ...startingValues(next.review.asks), ...typed }));
+  }
+
+  /** Put the answers in, and draw what would open and run. Nothing is written. */
+  async function answer(drawn: Drawn) {
+    if (checking) return;
+    setSaid(null);
+    setChecking(true);
+    try {
+      const filled = await fillFor(drawn, values);
+      const dirs = filled.worktree ? inWorktree(drawn, filled.worktree) : (filled.folder ?? drawn.dirs);
+      if (live.current) setAnswered({ values, ...answeredReview(drawn, filled, dirs) });
+    } catch (error) {
+      if (live.current) setSaid([{ untrusted: describeError(error), ltr: true }]);
+    } finally {
+      if (live.current) setChecking(false);
+    }
+  }
+
+  /** Open an answered template: the last thing the press does, after every check that `open` makes. */
+  async function openTemplate(drawn: Drawn, shown: Answered) {
+    setChecking(true);
+    try {
+      const now = await fillFor(drawn, shown.values);
+      if (!live.current) return;
+      if (JSON.stringify(now) !== JSON.stringify(shown.filled)) {
+        setSaid(["Nothing was opened: since this review was drawn, what the answers lead to changed. It is asked again below."]);
+        await load();
+        return;
+      }
+      if (windowRoot() !== drawn.w) {
+        await load();
+        return;
+      }
+      const place = shown.filled.worktree;
+      if (place) {
+        // The answers for the worktree that is there now. A directory its commit does not have
+        // opens at the worktree's root, as the note under it said.
+        const cut = await api.templateWorktreeCut(place, drawn.sent);
+        openAnswered(answeredReview(drawn, shown.filled, cut).review.config!, true, cut.root);
+      } else {
+        openAnswered(shown.review.config!, true, shown.filled.folder?.root ?? null);
+      }
+      onOpened();
+    } catch (error) {
+      if (live.current) setSaid(["Nothing was opened: ", { untrusted: describeError(error), ltr: true }]);
+    } finally {
+      if (live.current) setChecking(false);
+    }
   }
 
   useEffect(() => {
@@ -974,9 +1074,13 @@ function LayoutReview({
       return;
     }
     // The last check, in the same task as the call that opens.
-    const config = drawn.review.config;
+    const config = (answered ?? drawn).review.config;
     if (windowRoot() !== drawn.w || config === null) {
       await load();
+      return;
+    }
+    if (answered) {
+      await openTemplate(drawn, answered);
       return;
     }
     useWorkspace.getState().openLayout(config);
@@ -984,9 +1088,11 @@ function LayoutReview({
   }
 
   const drawn = reading.state === "drawn" ? reading : null;
-  const review = drawn?.review ?? null;
+  const review = answered?.review ?? drawn?.review ?? null;
+  const asking = drawn !== null && answered === null && asksFirst(drawn.review.asks) && drawn.review.config !== null;
+  const starts = answered?.review.config?.panes.filter((pane) => pane.command).length ?? 0;
   const rootsAgree = drawn !== null && drawn.dirs.root === drawn.read.root;
-  const canOpen = review !== null && review.config !== null && rootsAgree && !checking;
+  const canOpen = review !== null && review.config !== null && rootsAgree && !checking && !asking;
 
   return (
     <div
@@ -1044,16 +1150,38 @@ function LayoutReview({
               </div>
             </div>
           ))}
-          {review.panes.map((pane) => (
-            <ReviewPane key={pane.id} pane={pane} />
-          ))}
+          {asking && drawn && (
+            <div className={`${ROW} flex flex-col gap-3`}>
+              <TemplateQuestions
+                fields={drawn.review.asks}
+                values={values}
+                onChange={setValues}
+                onSubmit={() => void answer(drawn)}
+                onBack={onBack}
+              />
+            </div>
+          )}
+          {answered?.filled.worktree && (
+            <div className={ROW}>
+              <WorktreeNote place={answered.filled.worktree} />
+              <p className="m-0 text-xs text-muted-foreground">{t("template.worktree.dirs")}</p>
+            </div>
+          )}
+          {!asking &&
+            review.panes.map((pane) => (
+              <ReviewPane key={pane.id} pane={pane} root={answered?.root} runs={answered !== null} />
+            ))}
         </>
       )}
       </div>
 
       <div data-testid="layout-review-footer" className="flex min-w-0 flex-none items-center gap-3 border-t px-6 py-3">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {canOpen
+          {canOpen && answered
+            ? `Open asks the host again, and opens these only if nothing above has changed. ${startsSentence(starts)}`
+            : asking
+            ? t("template.asksFirst")
+            : canOpen
             ? "Open asks the host again, and opens these panes only if nothing above has changed. Commands are typed and wait for Return."
             : checking
               ? "Asking the host again…"
@@ -1065,10 +1193,13 @@ function LayoutReview({
                     ? "Nothing in this layout can open."
                     : null}
         </span>
-        <Button variant="outline" onClick={onBack}>
+        <Button variant="outline" onClick={answered ? () => setAnswered(null) : onBack}>
           Back
         </Button>
-        {canOpen && <Button onClick={() => void open(drawn!)}>Open</Button>}
+        {asking && !checking && rootsAgree && (
+          <Button onClick={() => void answer(drawn)}>{t("template.review")}</Button>
+        )}
+        {canOpen && <Button onClick={() => void open(drawn!)}>{answered ? openLabel(starts) : "Open"}</Button>}
       </div>
     </div>
   );

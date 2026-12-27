@@ -62,9 +62,9 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `variable_sets.rs`, beside the one read of a secret, `saved_prompts.rs`, beside the file it keeps,
  * and `argument_choices.rs`, beside the one command it runs. `thread_export.rs` holds #987's one, beside
  * the rendering it writes. #985's are `editor.rs`, `login_item.rs`, `dock_icon.rs` and `command_file.rs`, each
- * beside the one decision it takes.
+ * beside the one decision it takes. `tab_templates.rs` holds #982's three, beside what an answer may be.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|tab_templates)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

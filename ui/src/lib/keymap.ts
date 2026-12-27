@@ -191,6 +191,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  // No default chord: `tab.new` can be set to open the same thing, and it asks before it opens.
+  { id: "tab.worktree", label: "New tab in a Git worktree", keys: "", when: "global" },
   // A terminal where Settings, Layout says: a tab unless it was changed. ⌘N opened a window
   // until the owner asked that new mean a terminal (#951).
   { id: "terminal.new", label: "New terminal", keys: "mod+n", when: "global" },
@@ -562,6 +564,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },
+  "tab.worktree": { where: "window" },
   "terminal.new": { where: "window" },
   "window.new": { where: "window" },
   "tab.close": { where: "window" },

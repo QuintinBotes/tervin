@@ -84,6 +84,7 @@ import { makeTaskFromPane } from "../lib/blocktask";
 import { keymapInForce } from "../lib/ghostty";
 import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
+import { asksFirst } from "../lib/templates";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
@@ -791,12 +792,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     const freshPane = () => {
       const now = useWorkspace.getState();
       const profile = defaultPaneFields(now);
+      const cwd = newPaneCwd(now);
       return {
         id: crypto.randomUUID(),
         title: "Shell",
         ...profile,
-        cwd: newPaneCwd(now),
-        fallbackCwd: profile.cwd ? undefined : now.environment?.project_root,
+        cwd,
+        fallbackCwd: profile.cwd === cwd ? undefined : now.environment?.project_root,
         threadId: null,
         exited: false,
         exitCode: null,
@@ -1471,6 +1473,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         hint,
         run: () => s.openLayout(config),
       });
+      // It opens after its questions, beside: Cancel there must not have ended a tab.
+      if (asksFirst(config)) continue;
       out.push({
         id: `arrangement.replace.${config.id}`,
         label: `Replace this tab with ${config.name}`,

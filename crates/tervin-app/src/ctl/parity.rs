@@ -142,6 +142,14 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("open-tab"),
     },
     Row {
+        person: "Open a tab in a new Git worktree",
+        actions: &["tab.worktree"],
+        agent: Agent::Refused(
+            "It makes a branch and a folder after the person has read both. An agent in a pane has \
+             git worktree add, which Tervin Rules sees.",
+        ),
+    },
+    Row {
         person: "Open a window",
         actions: &["window.new"],
         agent: Agent::Refused(

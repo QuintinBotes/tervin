@@ -51,8 +51,8 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
-pub mod file_ops;
 pub mod far_shell;
+pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -113,6 +113,7 @@ pub mod speckit;
 pub mod stack;
 pub mod state;
 pub mod system_load;
+pub mod tab_templates;
 pub mod tasks;
 pub mod terminal_image;
 pub mod terminfo;
@@ -1481,6 +1482,11 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_close,
             commands::pane_places,
             commands::window_new,
+            commands::window_opening_take,
+            commands::workspace_windows,
+            tab_templates::template_questions,
+            tab_templates::template_fill,
+            tab_templates::template_worktree_cut,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,

@@ -9886,8 +9886,66 @@ export function windowLabel(): string {
   return internals?.metadata?.currentWebview?.label ?? "main";
 }
 
-/** Open another workspace window, with its own tabs and panes (#330). */
-export const windowNew = () => invoke<void>("window_new");
+/** Open another workspace window, with its own tabs and panes (#330), or with `opening` (#982). */
+export const windowNew = (opening: string | null = null) => invoke<void>("window_new", { opening });
+
+/** What this window was built to open. Answered once, and null for every other window. */
+export const windowOpeningTake = () => invoke<string | null>("window_opening_take");
+
+/** The labels of the workspace windows on screen. */
+export const workspaceWindows = () => invoke<string[]>("workspace_windows");
+
+/** One window asks the others what they hold, to save a layout of them all (#982). */
+export const ARRANGEMENT_ASK_EVENT = "layout://ask";
+export const ARRANGEMENT_ANSWER_EVENT = "layout://answer";
+export interface ArrangementAnswer {
+  id: string;
+  window: string;
+  arrangement: unknown;
+}
+export const arrangementAsk = (id: string) => emit(ARRANGEMENT_ASK_EVENT, { id });
+export const arrangementAnswer = (answer: ArrangementAnswer) => emit(ARRANGEMENT_ANSWER_EVENT, answer);
+
+/** A person's answer to one of a template's questions (`tab_templates::Answer`). */
+export interface TemplateAnswer {
+  name: string;
+  kind: "text" | "folder" | "branch" | "host";
+  value: string;
+}
+
+/** Where a template opens, by the names of the questions that say so. */
+export type TemplateOpensIn =
+  | { kind: "folder"; question: string }
+  | { kind: "worktree"; branch: string; base: string | null };
+
+/** A worktree a press would cut, as the host would cut it. */
+export interface WorktreePlace {
+  repo: string;
+  path: string;
+  branch: string;
+  base: string | null;
+}
+
+export interface TemplateFilled {
+  commands: string[];
+  folder: DirectoryAnswers | null;
+  worktree: WorktreePlace | null;
+}
+
+/** The names of the places for an answer in these commands, by the scanner that fills them. */
+export const templateQuestions = (commands: string[]) => invoke<string[]>("template_questions", { commands });
+
+/** Put answers into a template's commands. Rejects with the first answer that cannot be used. */
+export const templateFill = (
+  commands: string[],
+  answers: TemplateAnswer[],
+  opensIn: TemplateOpensIn | null,
+  dirs: string[],
+) => invoke<TemplateFilled>("template_fill", { commands, answers, opensIn, dirs });
+
+/** Cut the worktree that was shown, and say where `dirs` lead in it. */
+export const templateWorktreeCut = (place: WorktreePlace, dirs: string[]) =>
+  invoke<DirectoryAnswers>("template_worktree_cut", { place, dirs });
 
 /** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
 export interface LaunchDraft {

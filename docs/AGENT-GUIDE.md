@@ -250,6 +250,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on. |
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |
+| Open a tab in a new Git worktree | refused: It makes a branch and a folder after the person has read both. An agent in a pane has git worktree add, which Tervin Rules sees. |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
 | Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
 | Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |

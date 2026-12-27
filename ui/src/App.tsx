@@ -180,6 +180,10 @@ import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { TabTemplates } from "./components/TabTemplates";
+import { newWindow, openChosenTab, openWindowOpening, openWorktreeTab } from "./components/templatestart";
+import { arrangementOf, asksFirst } from "./lib/templates";
+import type { NewPlace } from "./lib/startfolder";
 import { CommandFileSheet, dismissCommandFile, showNextCommandFile } from "./components/CommandFileSheet";
 import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
@@ -718,7 +722,11 @@ export default function App() {
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
       const restored = await s.restoreSession(paneFromSaved);
-      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
+      if (!restored) {
+        // A window opened for a layout holds that; any other gets its one pane (#982).
+        const opening = await openWindowOpening();
+        if (!opening.opened) s.ensureFirstPane(await heldIfAgent(makePane(opening.cwd, "window")));
+      }
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the
@@ -914,8 +922,16 @@ export default function App() {
       api.on<{ cwd: string | null }>(api.CTL_OPEN_TAB_EVENT, (p) => {
         const s = store();
         s.setSurface("terminal");
+        // Built first, while the pane it may start beside is still the focused one.
+        const fresh = makePane(p.cwd ?? undefined, "tab");
         s.addTab();
-        s.addPane(makePane(p.cwd ?? undefined));
+        s.addPane(fresh);
+      }),
+      // Another window is saving a layout of every window, and asks what this one holds (#982).
+      api.on<{ id: string }>(api.ARRANGEMENT_ASK_EVENT, ({ id }) => {
+        void api
+          .arrangementAnswer({ id, window: api.windowLabel(), arrangement: arrangementOf(store()) })
+          .catch((e: unknown) => store().pushNotice(describeError(e)));
       }),
       // `tervin ctl focus-pane` and its five siblings (#557). The host put each to Tervin
       // Rules, wrote its audit rows and checked a close against what it saw running before
@@ -1538,6 +1554,7 @@ export default function App() {
           }}
         />
       )}
+      {s.tabTemplate && <TabTemplates key={s.tabTemplate.id} template={s.tabTemplate} />}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -3662,16 +3679,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
  * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
  * before `addTab`, while the pane it came from is still the focused one.
  */
-function makePane(cwd?: string): Pane {
+function makePane(cwd?: string, place: NewPlace = "pane"): Pane {
   const state = useWorkspace.getState();
   const profile = defaultPaneFields(state);
+  const folder = cwd ?? newPaneCwd(state, place);
   return {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? newPaneCwd(state),
+    cwd: folder,
     // Not under a directory the caller or the profile chose: that one was asked for by name.
-    fallbackCwd: cwd || profile.cwd ? undefined : state.environment?.project_root,
+    fallbackCwd: cwd || profile.cwd === folder ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3870,7 +3888,8 @@ function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
 export function requestReplaceTab(config: LaunchConfiguration): void {
   const s = useWorkspace.getState();
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
-  if (!tab?.root) {
+  // A template opens after its questions, which may be answered with Cancel: it opens beside.
+  if (!tab?.root || asksFirst(config)) {
     s.openLayout(config);
     return;
   }
@@ -3930,6 +3949,15 @@ function requestClosePane(paneId: string): void {
     running,
     unobserved,
   });
+}
+
+/** A tab with one new terminal in it, or a tmux window where the pane in front mirrors one. */
+function openTerminalTab(): void {
+  if (newTmuxTab(useWorkspace)) return;
+  const s = useWorkspace.getState();
+  const fresh = makePane(undefined, "tab");
+  s.addTab();
+  s.addPane(fresh);
 }
 
 /** What a new terminal opens in, by the setting that `+` and `terminal.new` share (#951). */
@@ -4013,9 +4041,15 @@ export function dispatchAction(
 
   switch (action) {
     case "terminal.new":
+      // Not `tab.new`, which opens what Settings says: this one is always a terminal (#982).
+      if (s.appearance.newButtonAction === "tab") {
+        s.setSurface("terminal");
+        openTerminalTab();
+        return "done";
+      }
       return dispatchAction(NEW_TERMINAL[s.appearance.newButtonAction].action, pane, arg, performable);
     case "window.new":
-      void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
+      newWindow();
       return "done";
     case "pane.new":
       s.setSurface("terminal");
@@ -4034,11 +4068,10 @@ export function dispatchAction(
       //
       // `newButtonAction` is not read here: this is the binding named "New tab", so it
       // makes a tab whatever `terminal.new` above is set to open.
-      if (!newTmuxTab(useWorkspace)) {
-        const fresh = makePane();
-        s.addTab();
-        s.addPane(fresh);
-      }
+      if (!openChosenTab(openTerminalTab)) openTerminalTab();
+      return "done";
+    case "tab.worktree":
+      openWorktreeTab();
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");

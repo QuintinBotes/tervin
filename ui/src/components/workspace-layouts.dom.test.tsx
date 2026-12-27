@@ -270,6 +270,58 @@ describe("a committed layout's review (spec 051, T041)", () => {
     }
   });
 
+  it("a_committed_template_draws_its_answers_in_its_commands_and_opens_only_after_that_is_read", async () => {
+    const asks = (command: string) =>
+      JSON.stringify({ ...JSON.parse(layout([{ id: "a", cwd: "src", command }])), opensIn: "worktree", questions: [{ name: "port" }] });
+    text = asks("serve {{port}}");
+    answers = { src: { written: "src", resolved: `${W}/src` } };
+    const place = { repo: W, path: `${W}-feat`, branch: "feat", base: null };
+    const fill = vi.spyOn(api, "templateFill").mockResolvedValue({ commands: ["serve 80"], folder: null, worktree: place });
+    // The commit that was cut has no `src`, so the pane opens at its root.
+    const cut = vi.spyOn(api, "templateWorktreeCut").mockResolvedValue({ root: `${W}-feat`, answers: [missing("src")] });
+    vi.spyOn(api, "gitBranches").mockResolvedValue([]);
+    const region = await review();
+
+    const button = (name: string | RegExp) => within(region).queryByRole("button", { name });
+    expect(rows(region)).toEqual([]);
+    expect(button(/^Open/)).toBeNull();
+    fireEvent.change(region.querySelector('[data-testid="template-value-branch"]')!, { target: { value: "feat" } });
+    fireEvent.change(region.querySelector('[data-testid="template-value-port"]')!, { target: { value: "80" } });
+    const press = (name: string) =>
+      act(async () => {
+        fireEvent.click(button(name)!);
+        for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+      });
+    await press("Review");
+    expect(fill.mock.calls[0]).toEqual([
+      ["serve {{port}}"],
+      [
+        { name: "branch", kind: "branch", value: "feat" },
+        { name: "port", kind: "text", value: "80" },
+      ],
+      { kind: "worktree", branch: "branch", base: null },
+      ["src"],
+    ]);
+    expect(textOf(region, "layout-review-command")).toEqual(["serve 80"]);
+    expect(textOf(region, "layout-review-opens")).toEqual([`${W}-feat/src`]);
+    expect(region.querySelector('[data-testid="template-worktree"]')?.textContent).toContain(`${W}-feat`);
+    expect(cut).not.toHaveBeenCalled();
+    expect(openedPanes()).toEqual([]);
+
+    // The file changed under the review: nothing is made and nothing opens.
+    text = asks("serve {{port}} --public");
+    await press("Open and run 1 command");
+    expect(cut).not.toHaveBeenCalled();
+    expect(openedPanes()).toEqual([]);
+
+    fill.mockResolvedValue({ commands: ["serve 80 --public"], folder: null, worktree: place });
+    await press("Review");
+    expect(textOf(region, "layout-review-command")).toEqual(["serve 80 --public"]);
+    await press("Open and run 1 command");
+    expect(cut).toHaveBeenCalledExactlyOnceWith(place, ["src"]);
+    expect(openedPanes().map((p) => p.cwd)).toEqual([`${W}-feat`]);
+  });
+
   it("a_refused_command_is_shown_refused_and_is_not_typed", async () => {
     const ctrlO = "printf 'LAYOUT_%s' EXECUTED > /tmp/ctrl-o\u000f";
     text = layout([{ id: "p", cwd: "", command: ctrlO }, { id: "q", cwd: "", command: "ls" }]);

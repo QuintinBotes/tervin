@@ -33,7 +33,8 @@ export function ArgumentField({
   parameter: api.WorkflowParameter;
   value: string;
   onChange: (value: string) => void;
-  source: api.ArgumentSource;
+  /** Absent where the values go in quoted, and there is no command to list more of them. */
+  source?: api.ArgumentSource;
   testId: string;
   inputRef?: Ref<HTMLInputElement>;
   onSubmit: () => void;
@@ -66,7 +67,7 @@ export function ArgumentField({
   const shown = choices.includes(value) || matching.length === 0 ? choices : matching;
   // Only of a value that came from a list, or may have, and only on its way to a shell.
   const caution =
-    source.kind === "workflow" && value && (p.choices_command || choices.includes(value))
+    source?.kind === "workflow" && value && (p.choices_command || choices.includes(value))
       ? value.startsWith("-")
         ? t("argument.flag")
         : SHELL_READS.test(value)
@@ -125,7 +126,7 @@ export function ArgumentField({
         </span>
       )}
 
-      {p.choices_command && !offer && (
+      {source && p.choices_command && !offer && (
         <div className="flex min-w-0">
           <Button
             variant="outline"
@@ -138,7 +139,7 @@ export function ArgumentField({
           </Button>
         </div>
       )}
-      {offer && (
+      {source && offer && (
         <div className="flex min-w-0 flex-col gap-1.5 rounded-md border p-2" data-testid={`${testId}-command`}>
           <pre className="m-0 rounded-md border bg-muted p-1.5 text-xs break-all whitespace-pre-wrap">
             <Literal text={offer.command} />

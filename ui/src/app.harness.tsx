@@ -258,6 +258,7 @@ export function resetWorkspace(): void {
     commandHistoryOpen: false,
     describeCommandOpen: false,
     commandFile: null,
+    tabTemplate: null,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,
     // The file viewer, the one overlay this list did not close. It draws a modal

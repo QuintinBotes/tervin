@@ -191,6 +191,19 @@ describe("a new pane opens where you are working", () => {
     },
   );
 
+  it("a_new_tab_and_a_split_each_start_where_their_own_setting_says", async () => {
+    const view = await mountWithOnePane();
+    await reportCwd(HERE);
+    act(() => useWorkspace.getState().setAppearance({ newTabFolder: "project", newPaneFolder: "/chosen" }));
+
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(spawnedIn).toHaveLength(2));
+    expect(spawnedIn[1]).toBe("/chosen");
+    act(() => void runAction("tab.new", focusedPane()));
+    await waitFor(() => expect(spawnedIn).toHaveLength(3));
+    expect(spawnedIn[2]).toBe(PROJECT);
+  });
+
   it("a_remote_panes_split_opens_in_the_project_root", async () => {
     // A path on another machine does not exist here, so a local shell asked for it would
     // land wherever the host falls back to rather than anywhere the person meant.

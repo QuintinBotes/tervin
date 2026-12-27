@@ -46,8 +46,10 @@ import {
   type LaunchConfiguration,
 } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
+import { asksFirst, questionsOf, type LayoutExtras } from "../lib/templates";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { TemplateEditor } from "./TabTemplates";
 import { KeptShells, KeptShellSheet } from "./KeptShells";
 import { HostTmuxAttached, HostTmuxSessions, NewTmuxSession } from "./TmuxSessions";
 import { paneGrid } from "./TerminalPane";
@@ -820,9 +822,7 @@ function LaunchConfigurations({
   paneCount: () => number;
 }) {
   const s = useWorkspace();
-  const [naming, setNaming] = useState<{ name: string; commands: Record<string, string> } | null>(
-    null,
-  );
+  const [naming, setNaming] = useState<ArrangementDraft | null>(null);
   useEffect(() => {
     if (!s.layouts) void s.refreshLayouts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -857,7 +857,7 @@ function LaunchConfigurations({
 
   async function save() {
     if (!naming) return;
-    if (await s.saveLayout(naming.name, naming.commands)) setNaming(null);
+    if (await s.saveLayout(naming.name, naming.commands, undefined, naming.extras)) setNaming(null);
   }
 
   return (
@@ -873,7 +873,7 @@ function LaunchConfigurations({
 
       {naming && (
         <ArrangementEditor
-          panes={draft.panes}
+          panes={[...draft.panes, ...(naming.extras.others ?? []).flatMap((held) => held.panes)]}
           naming={naming}
           onChange={setNaming}
           onSave={() => void save()}
@@ -928,7 +928,7 @@ function LaunchConfigurations({
               <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                 {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
               </span>
-              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {} })}>
+              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {}, extras: {} })}>
                 Save this arrangement
               </Button>
             </>
@@ -937,6 +937,14 @@ function LaunchConfigurations({
       )}
     </Group>
   );
+}
+
+/** What the form holds until Save. */
+interface ArrangementDraft {
+  name: string;
+  commands: Record<string, string>;
+  /** Every other window, and the questions that make it a template (#982). */
+  extras: LayoutExtras;
 }
 
 /**
@@ -962,6 +970,8 @@ function ArrangementRow({
   // Said before the launch rather than after it: what this names and this machine no
   // longer has is the one thing about a saved arrangement that can go stale on its own.
   const missing = unavailableProfiles(config, profileIds);
+  const windows = new Set(config.tabs.map((tab) => tab.window ?? 0)).size;
+  const asks = asksFirst(config);
 
   return (
     <div className="flex min-w-0 flex-col items-stretch gap-0.5 border-b px-4 py-1.5" data-testid="connection-row">
@@ -981,7 +991,9 @@ function ArrangementRow({
       <span className={cn(CLIP, "text-left font-mono text-xs text-muted-foreground")}>
         {config.projectRoot && `${projectName(config.projectRoot)} · `}
         {describeArrangement(config.tabs.length, config.panes.length)}
-        {commands.length > 0 && ` · types ${commands.join(" · ")}`}
+        {windows > 1 && ` · ${t("template.windows", { n: windows })}`}
+        {asks && ` · ${t("template.asks", { names: questionsOf(config).map((q) => q.name).join(", ") })}`}
+        {commands.length > 0 && ` · ${asks ? "runs" : "types"} ${commands.join(" · ")}`}
       </span>
       {missing.map((sentence) => (
         <span key={sentence} className="text-xs text-pretty text-foreground">
@@ -1007,8 +1019,8 @@ function ArrangementEditor({
   onCancel,
 }: {
   panes: SavedPane[];
-  naming: { name: string; commands: Record<string, string> };
-  onChange: (naming: { name: string; commands: Record<string, string> }) => void;
+  naming: ArrangementDraft;
+  onChange: (naming: ArrangementDraft) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -1055,10 +1067,18 @@ function ArrangementEditor({
         </div>
       ))}
 
-      <span className="text-xs text-pretty text-muted-foreground">
-        A command saved here is typed onto that pane's prompt when the arrangement opens,
-        with the cursor after it. Tervin does not send it.
-      </span>
+      <TemplateEditor
+        commands={naming.commands}
+        value={naming.extras}
+        onChange={(extras) => onChange({ ...naming, extras })}
+      />
+
+      {!asksFirst(naming.extras) && (
+        <span className="text-xs text-pretty text-muted-foreground">
+          A command saved here is typed onto that pane's prompt when the arrangement opens,
+          with the cursor after it. Tervin does not send it.
+        </span>
+      )}
     </div>
   );
 }

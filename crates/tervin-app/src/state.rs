@@ -1241,6 +1241,9 @@ pub struct AppState {
     /// Workspace windows the person closed in this run (#330). Their webview's last save
     /// is dropped, so a closed window is not offered again at the next launch.
     pub closed_windows: Mutex<HashSet<String>>,
+    /// What a window that is being built is to open in place of its saved session (#982), by its
+    /// label: taken once by that window, so a reload restores what it holds by then.
+    pub window_openings: Mutex<HashMap<String, String>>,
     /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
     /// Saved output is kept for the union, so one window's save cannot delete another's.
     pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
@@ -1760,6 +1763,7 @@ impl AppState {
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
+            window_openings: Mutex::new(HashMap::new()),
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),

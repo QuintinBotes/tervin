@@ -280,6 +280,21 @@ export interface SavedTab {
   groupCollapsed?: true;
   /** The tab was pinned to the front of the strip (#975). Written only when set. */
   pinned?: true;
+  /**
+   * Which window of a layout the tab opens in (#982): absent for the one it is opened from. Only a
+   * layout has it; a session is one window's. An older Tervin opens every tab in one window.
+   */
+  window?: number;
+}
+
+/** The most windows one layout opens: each is a webview, and nobody arranges more by hand. */
+const MAX_LAYOUT_WINDOWS = 8;
+
+/** `window` as read from disk: 0, the window the layout is opened from, for anything unusable. */
+export function windowOf(value: unknown): number {
+  return Number.isInteger(value) && (value as number) > 0 && (value as number) < MAX_LAYOUT_WINDOWS
+    ? (value as number)
+    : 0;
 }
 
 export interface SessionSnapshot {
@@ -528,6 +543,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
           ? { group: t.group.trim(), ...(t.groupCollapsed === true ? { groupCollapsed: true as const } : {}) }
           : {}),
         ...(t.pinned === true ? { pinned: true as const } : {}),
+        ...(windowOf(t.window) ? { window: windowOf(t.window) } : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
         ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
           ? { zoomedPaneId: t.zoomedPaneId }
