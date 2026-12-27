@@ -1337,6 +1337,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "The sheet for one host, and the shells kept on hosts: absent with none, because each host's own row above offers to open one.",
   },
+  "components/TmuxSessions.tsx": {
+    sites: false,
+    because: "A name field, and one host's sessions once asked, whose none is a sentence of its own.",
+  },
   "components/FileView.tsx": {
     sites: false,
     because:

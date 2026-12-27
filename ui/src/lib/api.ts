@@ -6346,7 +6346,16 @@ export interface TmuxCcWindow {
   id: string;
   name: string;
   active: boolean;
+  /** How its panes stand, where the tab is kept in step with tmux (#967). */
+  layout?: TmuxCcNode;
+  /** The pane that fills the window, where tmux has it so. */
+  zoomed?: string;
 }
+
+/** A tmux window's splits, with sizes in cells. */
+export type TmuxCcNode =
+  | { type: "leaf"; paneId: string }
+  | { type: "split"; direction: "row" | "column"; children: TmuxCcNode[]; sizes: number[] };
 
 /**
  * A tmux pane as an attach reports it — one Tervin split. `paneId` is the backend
@@ -6381,6 +6390,8 @@ export interface TmuxCcAttached {
  * running under the tmux server.
  */
 export type TmuxCcEvent =
+  /** The whole session as it stands now, where that is not what the window last heard. */
+  | ({ kind: "arranged" } & TmuxCcAttached)
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
@@ -6396,12 +6407,43 @@ export type TmuxCcEvent =
 /**
  * Attach a tmux session in control mode: a tab per window, a split per pane.
  *
- * `cols`/`rows` state this client's size to tmux, whose layout stays its own —
- * stage one honours the split structure, not the exact geometry, and the
- * capability note on {@link Connections.tmux_control_mode} says so.
+ * `cols`/`rows` state this client's size to tmux until its panes are drawn. `host` is an
+ * alias from the ssh config, and `createIn` a directory on this Mac to start the session in,
+ * where `session` may be empty for a name tmux picks.
  */
-export const tmuxCcAttach = (session: string, cols: number, rows: number) =>
-  invoke<TmuxCcAttached>("tmux_cc_attach", { session, cols, rows });
+export const tmuxCcAttach = (
+  session: string,
+  cols: number,
+  rows: number,
+  where: { host?: string; createIn?: string } = {},
+) =>
+  invoke<TmuxCcAttached>("tmux_cc_attach", {
+    session,
+    cols,
+    rows,
+    host: where.host ?? null,
+    createIn: where.createIn ?? null,
+  });
+
+/** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
+export type TmuxCcAct =
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "killWindow" | "zoom" | "unzoom" }
+  | { do: "swap"; withPane: string };
+
+/** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
+export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>
+  invoke<string | null>("tmux_cc_run", { paneId, act });
+
+/** A tmux session on a host in the ssh config. */
+export interface TmuxHostSession {
+  name: string;
+  windows: number;
+  attached: boolean;
+}
+
+/** Ask one host which tmux sessions it has: one connection, made when this is called. */
+export const tmuxHostSessions = (alias: string) =>
+  invoke<TmuxHostSession[]>("tmux_host_sessions", { alias });
 
 /**
  * Bind where one control-mode pane's bytes go. The first thing the channel carries

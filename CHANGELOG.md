@@ -26,6 +26,18 @@ marked superseded. Each entry below says what a person who used one of them does
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 
+### tmux sessions as tabs that keep up
+
+- Attach a tmux session from Connections and its tabs follow it: a window opened or closed in tmux is a tab opened
+  or closed here, and a split made, resized, zoomed or closed there changes the tab the same way.
+- In such a tab, New tab, split, zoom, swap, resize and close run in tmux. Closing one now ends what runs in it, and the
+  question says so. Before, it only stopped showing it. Detach in Connections, and closing Tervin, leave everything running.
+- Each pane opens with the last 10,000 lines above its screen, its cursor in place, and `vim` or `htop` still
+  taking the mouse.
+- Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.
+- Connections, on a host's row: tmux asks that host for its sessions and opens one as tabs.
+- A Task on another machine and a shell that stays there are as they were.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

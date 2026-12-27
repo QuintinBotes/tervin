@@ -2697,6 +2697,11 @@ export type PaneObservability =
  * been on screen. None of those can be running a command the user typed.
  */
 export function paneObservability(paneId: string): PaneObservability {
+  // tmux runs it whether or not this window has opened it yet, and closing it ends it there.
+  const pane = useWorkspace.getState().panes[paneId];
+  if (pane?.tmuxCc?.tmuxId && !pane.supervisorLost) {
+    return { kind: "unobserved", reason: pane.noBlocksReason ?? "" };
+  }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
   return handles.noBlocksReason
@@ -5048,6 +5053,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
      * is what lets the ordinary write and resize paths reach tmux unchanged.
      */
     const startTmuxCc = () => {
+      // Said first where tmux follows it, so the capture is taken at the size it is drawn at.
+      if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) {
+        void api.ptyResize(paneId, term.cols, term.rows);
+      }
       void api
         .tmuxCcOpenPane(paneId, (bytes) => {
           if (!handles.disposed) handles.images.write(bytes);

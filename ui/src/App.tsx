@@ -70,6 +70,7 @@ import { findPalette } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
+import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import {
@@ -1517,6 +1518,7 @@ export function withChord(keymap: Keymap, label: string, action: string): string
 function CloseDialog({ pending }: { pending: PendingClose }) {
   const s = useWorkspace();
   const dismiss = () => s.setPendingClose(null);
+  const inTmux = followed(s, pending.paneId ?? s.tabs.find((tab) => tab.id === pending.tabId)?.activePaneId);
 
   return (
     <div
@@ -1617,7 +1619,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t("app.tabClose.ends")}</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t(inTmux ? "app.tabClose.endsInTmux" : "app.tabClose.ends")}</span>
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
@@ -1630,12 +1632,12 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
             onClick={() => {
               if (pending.scope === "pane" && pending.paneId) {
                 s.rememberClosed("pane", pending.paneId, serialisePane);
-                return s.removePane(pending.paneId);
+                return endPane(useWorkspace, pending.paneId);
               }
               // The layout first, so the window is never left with no tab in between.
               if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
               s.rememberClosed("tab", pending.tabId, serialisePane);
-              s.closeTab(pending.tabId);
+              endTab(useWorkspace, pending.tabId);
             }}
           >
             {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
@@ -3684,7 +3686,7 @@ function requestCloseTab(tabId: string): void {
 
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("tab", tabId, serialisePane);
-    s.closeTab(tabId);
+    endTab(useWorkspace, tabId);
     return;
   }
   // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
@@ -3774,7 +3776,7 @@ function requestClosePane(paneId: string): void {
 
   if (running.length === 0 && unobserved.length === 0) {
     s.rememberClosed("pane", paneId, serialisePane);
-    s.removePane(paneId);
+    endPane(useWorkspace, paneId);
     return;
   }
 
@@ -3893,7 +3895,7 @@ export function dispatchAction(
       //
       // `newButtonAction` is not read here: this is the binding named "New tab", so it
       // makes a tab whatever `terminal.new` above is set to open.
-      {
+      if (!newTmuxTab(useWorkspace)) {
         const fresh = makePane();
         s.addTab();
         s.addPane(fresh);

@@ -2329,7 +2329,12 @@ pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()>
 
 // ============================================================ tmux control mode
 
-/// Attach to a tmux session in control mode: a tab per window, a split per pane.
+/// Attach to a tmux session in control mode: a tab per window, a split per pane, kept in step
+/// with what happens in tmux (#967).
+///
+/// `host` is an alias from the person's ssh config, and absent for a session on this machine.
+/// `create_in` starts the session in that directory instead, here only; `session` may then be
+/// empty for a name tmux picks.
 ///
 /// Returns the whole mapping in one payload so the UI builds the layout from a
 /// single consistent read. On the blocking pool because an attach is a round trip
@@ -2341,22 +2346,52 @@ pub async fn tmux_cc_attach(
     session: String,
     cols: u16,
     rows: u16,
+    host: Option<String>,
+    create_in: Option<String>,
 ) -> Result<crate::tmux_cc::AttachedSession> {
     let state = state.inner().clone();
     blocking(move || {
-        // Everything the tmux side does on its own — a window renamed, a window
-        // closed, the stream ending — crosses to the window as one event whose
-        // payload names its kind. JSON is fine here: these are parsed protocol
-        // facts, never terminal bytes, which travel on the per-pane channel.
-        let events: crate::tmux_cc::CcEventSink = Arc::new(move |event| {
-            let _ = app.emit("tmuxcc://event", &event);
-        });
+        let spec = session_manager::tmux_control::Attach {
+            session,
+            via: host,
+            own: true,
+            follow: true,
+            create_in,
+            ..Default::default()
+        };
         state
             .tmux_cc
-            .attach(&session, cols, rows, events)
+            .attach_with(spec, cols, rows, tmux_cc_events(app))
             .map_err(|e| CommandError::new("tmux_cc_attach", e))
     })
     .await
+}
+
+/// Run what was pressed in a tab drawn from tmux in tmux itself (#967). `act` is one of a closed
+/// list and `pane_id` one Tervin minted, so no text of the window's reaches tmux's parser. The
+/// answer is tmux's name for the pane it made, where it made one.
+#[tauri::command]
+pub async fn tmux_cc_run(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    act: crate::tmux_cc::Act,
+) -> Result<Option<String>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .tmux_cc
+            .act(&pane_id, &act)
+            .map_err(|e| CommandError::new("tmux_cc_run", e))
+    })
+    .await
+}
+
+/// The tmux sessions on `alias`, a host in the person's ssh config: one press, one question.
+#[tauri::command]
+pub async fn tmux_host_sessions(
+    alias: String,
+) -> Result<Vec<crate::remote::sessions::HostSession>> {
+    blocking(move || crate::remote::sessions::list(&alias, &shell::ssh())).await
 }
 
 /// Bind where one control-mode pane's bytes go.
@@ -2407,7 +2442,9 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
 
 use crate::remote::shell::{self, Kept, Sheet};
 
-/// Where a kept shell's connection says what it did, as every control-mode one does.
+/// Where a control-mode connection says what it did: a window renamed, a split made, the stream
+/// ending. JSON is fine here: these are parsed protocol facts, never terminal bytes, which travel
+/// on the per-pane channel.
 fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
         let _ = app.emit("tmuxcc://event", &event);

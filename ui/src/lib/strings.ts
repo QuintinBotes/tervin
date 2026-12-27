@@ -89,6 +89,25 @@ export const STRINGS = {
   "app.tabClose.label": "Confirm closing a tab",
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
+  "app.tabClose.endsInTmux":
+    "tmux ends what runs in it. To leave it running, detach the session in Connections instead.",
+  "tmux.new": "New session",
+  "tmux.new.name": "Name of a new tmux session",
+  "tmux.new.placeholder": "Name, or leave empty",
+  "tmux.new.why":
+    "Start a tmux session on this Mac, in the folder of the pane in use, and open it as tabs. It keeps running when Tervin closes.",
+  "tmux.host": "tmux sessions on {host}",
+  "tmux.host.button": "tmux",
+  "tmux.host.button.why": "List the tmux sessions on this host, to open one as tabs.",
+  "tmux.host.why":
+    "Runs tmux list-sessions on {host} through ssh, once for each press. Nothing is started there.",
+  "tmux.host.ask": "Ask {host}",
+  "tmux.host.asking": "Asking…",
+  "tmux.host.none": "tmux on {host} has no sessions.",
+  "tmux.host.windows": "windows: {n}",
+  "tmux.host.attached": "attached",
+  "tmux.arranges":
+    "tmux arranges this tab, and Tervin has no way to ask it for that. Split, swap, zoom, resize and close work here.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",

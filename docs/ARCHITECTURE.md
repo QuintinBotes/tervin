@@ -2789,6 +2789,19 @@ resized one row short and back on its first resize, because a program draws agai
 changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
+A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
+`Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
+stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
+differs goes to the window whole as `CcEvent::Arranged`, so a late or repeated event does no harm.
+`session-manager/src/tmux_layout.rs` reads and writes tmux's layout string. The window reports only the grid each pane is
+drawn at, through the ordinary resize; when every pane of a tmux window has one, `Follow::settle` states the window's size and the exact
+layout, so a divider dragged here is a resize there. **What Tervin told tmux is not reported back to the window**,
+or the two would answer each other for ever over a rounded cell. Where another client holds the window at its own
+size, only the size is stated. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
+zoom, swap and close in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, and
+only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
+connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.

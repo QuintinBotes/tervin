@@ -320,7 +320,7 @@ fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet>
 }
 
 /// What a host said, short enough to quote and with nothing in it that moves a cursor.
-fn quoted(said: &str) -> String {
+pub(super) fn quoted(said: &str) -> String {
     let said: String = said
         .trim()
         .chars()
@@ -334,7 +334,7 @@ fn quoted(said: &str) -> String {
 }
 
 /// Why `alias` was not reached, with what to do where `ssh` could not ask for a password.
-fn unreached(alias: &str, said: &str) -> CommandError {
+pub(super) fn unreached(alias: &str, said: &str) -> CommandError {
     let ask = match said.contains("Permission denied") {
         true => {
             " Tervin has no terminal to ask you in here, so a password or a key's passphrase \

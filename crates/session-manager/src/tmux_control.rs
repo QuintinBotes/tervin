@@ -1,4 +1,4 @@
-//! tmux control mode (`tmux -C`), stage one.
+//! tmux control mode (`tmux -C`).
 //!
 //! The one deliberate exception to this crate's "attach, do not reimplement" rule,
 //! and a narrow one: Tervin still runs the user's own `tmux` binary — their config,
@@ -7,7 +7,7 @@
 //! tmux window become a Tervin tab and a tmux pane a Tervin split. The protocol is
 //! implemented; the multiplexer is not.
 //!
-//! What stage one covers, and what it does not, is stated once in [`capability_for`]
+//! What it covers, and what it does not, is stated once in [`capability_for`]
 //! and shown to the user verbatim — see the honesty rule. The wire format was
 //! established against a real tmux 3.7c rather than from documentation: octal
 //! escaping in `%output` covers bytes below 0x20 and the backslash itself, and
@@ -29,6 +29,8 @@ use std::time::Duration;
 
 use tervin_core::binaries::Located;
 use tervin_core::CapabilityLevel;
+
+use crate::tmux_layout::Layout;
 
 /// The longest line read from the stream, its newline counted. The longest a real tmux sends is one captured row,
 /// and tmux makes no window wider than 10,000 columns: at 72 bytes a cell, a full colour change
@@ -76,7 +78,7 @@ const SEND_KEYS_CHUNK: usize = 128;
 /// What the control-mode stream said, one line at a time.
 ///
 /// `Unclassified` is the honesty rule applied to a protocol: tmux emits more
-/// notification kinds than stage one handles (`%window-pane-changed`,
+/// notification kinds than this handles (`%window-pane-changed`,
 /// `%subscription-changed`, …), and a line this module cannot classify is carried
 /// whole rather than dropped, so the caller can at least log that something was said.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,8 +101,8 @@ pub enum Notification {
         window: String,
         name: String,
     },
-    /// The window's layout string changed. Stage one parses geometry from
-    /// `list-panes` instead of this string; it is carried for the caller that wants it.
+    /// The window's layout string changed. A caller asks for it again ([`ARRANGED_COMMAND`])
+    /// rather than read this one, which can be older than the answer to a question already sent.
     LayoutChange {
         window: String,
         layout: String,
@@ -357,6 +359,76 @@ pub struct PaneRef {
     pub path: String,
 }
 
+/// A window of a followed session: how its panes stand, and the one that fills it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arranged {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub zoomed: bool,
+    /// `None` where tmux wrote one [`Layout`] does not read.
+    pub layout: Option<Layout>,
+}
+
+/// Asks for [`Arranged`]. The name is last, being the one field a person writes.
+pub const ARRANGED_COMMAND: &str = "list-windows -F '#{window_id} #{window_active} \
+    #{window_zoomed_flag} #{window_layout} #{window_name}'";
+
+pub fn arranged(reply: &Reply) -> Result<Vec<Arranged>, ControlError> {
+    Ok(listed(reply)?
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(5, ' ');
+            Some(Arranged {
+                id: fields.next()?.to_string(),
+                active: fields.next()? == "1",
+                zoomed: fields.next()? == "1",
+                layout: Layout::parse(fields.next()?),
+                name: fields.next().unwrap_or("").to_string(),
+            })
+        })
+        .collect())
+}
+
+/// Asks for every [`PaneRef`] of the session.
+///
+/// Quoted for the same comment-parsing reason as `list_windows`. The path is
+/// last for the reason the window name is: it is the one field that can hold
+/// commas, and `splitn` leaves the final field whole.
+pub const PANES_COMMAND: &str = "list-panes -s -F \
+    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'";
+
+pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
+    Ok(listed(reply)?
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(8, ',');
+            Some(PaneRef {
+                id: fields.next()?.to_string(),
+                window: fields.next()?.to_string(),
+                active: fields.next()? == "1",
+                width: fields.next()?.parse().ok()?,
+                height: fields.next()?.parse().ok()?,
+                left: fields.next()?.parse().ok()?,
+                top: fields.next()?.parse().ok()?,
+                path: fields.next().unwrap_or("").to_string(),
+            })
+        })
+        .collect())
+}
+
+/// A listing's text, refused where it has more rows than anyone works in: each becomes a value
+/// here, and a reply may hold millions.
+fn listed(reply: &Reply) -> Result<String, ControlError> {
+    let text = reply.text().into_owned();
+    if text.lines().nth(MAX_LISTED).is_some() {
+        return Err(ControlError::Refused(format!(
+            "it listed more than {MAX_LISTED} windows or panes, so Tervin read none"
+        )));
+    }
+    Ok(text)
+}
+
 /// How to reach the session.
 #[derive(Debug, Clone, Default)]
 pub struct Attach {
@@ -378,6 +450,13 @@ pub struct Attach {
     pub ssh_config: Option<PathBuf>,
     /// Give `via` [`OWN_CONNECTION`]: a connection of its own that forwards nothing.
     pub own: bool,
+    /// Keep the window's tabs in step with the session's windows and splits, and let the window
+    /// open and end them (#967). `false` for a Task's run and a kept shell, whose tabs only show
+    /// what goes on without them.
+    pub follow: bool,
+    /// Start the session, in this directory, rather than attach to one that exists. `session` is
+    /// then the name it is given, or empty for one tmux picks. This machine only.
+    pub create_in: Option<String>,
 }
 
 /// `ssh` options for a connection that is Tervin's alone and forwards nothing, whatever the
@@ -622,26 +701,15 @@ impl ControlMode {
         self.command_with(&format!("refresh-client -C {cols}x{rows}"), |_| {})
     }
 
-    /// A listing's text, refused where it has more rows than anyone works in: each becomes a value
-    /// here, and a reply may hold millions.
-    fn listing(&self, cmd: &str) -> Result<String, ControlError> {
-        let text = self.command(cmd)?.text().into_owned();
-        if text.lines().nth(MAX_LISTED).is_some() {
-            return Err(ControlError::Refused(format!(
-                "it listed more than {MAX_LISTED} windows or panes, so Tervin read none"
-            )));
-        }
-        Ok(text)
-    }
-
     pub fn list_windows(&self) -> Result<Vec<Window>, ControlError> {
         // Name last: it is the one field a user controls, and `splitn` leaves
         // whatever it contains — commas included — intact. The format is quoted
         // because tmux parses a command line the way it parses a config line, where
         // an unquoted `#` opens a comment — `-F #{…}` is a real parse error a real
         // 3.7c answered with "-F expects an argument".
-        let text =
-            self.listing("list-windows -F '#{window_id},#{window_active},#{window_name}'")?;
+        let text = listed(
+            &self.command("list-windows -F '#{window_id},#{window_active},#{window_name}'")?,
+        )?;
         Ok(text
             .lines()
             .filter_map(|line| {
@@ -656,29 +724,7 @@ impl ControlMode {
     }
 
     pub fn list_panes(&self) -> Result<Vec<PaneRef>, ControlError> {
-        // Quoted for the same comment-parsing reason as `list_windows`. The path is
-        // last for the reason the window name is: it is the one field that can hold
-        // commas, and `splitn` leaves the final field whole.
-        let text = self.listing(
-            "list-panes -s -F \
-             '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'",
-        )?;
-        Ok(text
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line.splitn(8, ',');
-                Some(PaneRef {
-                    id: fields.next()?.to_string(),
-                    window: fields.next()?.to_string(),
-                    active: fields.next()? == "1",
-                    width: fields.next()?.parse().ok()?,
-                    height: fields.next()?.parse().ok()?,
-                    left: fields.next()?.parse().ok()?,
-                    top: fields.next()?.parse().ok()?,
-                    path: fields.next().unwrap_or("").to_string(),
-                })
-            })
-            .collect())
+        panes(&self.command(PANES_COMMAND)?)
     }
 
     /// Detach cleanly. The session and everything in it keeps running; the stream
@@ -845,12 +891,15 @@ pub fn capability() -> CapabilityLevel {
 pub fn capability_for(tmux: &Located) -> CapabilityLevel {
     match tmux {
         Located::OnPath(_) | Located::OnLoginPath(_) => CapabilityLevel::partial(
-            "Stage one, exercised against tmux 3.7c: attaching renders the session's \
-             windows as tabs and its panes as splits, typing reaches the session, output \
-             streams back, and detaching leaves everything running for the next attach. \
-             Not yet: creating or moving tmux windows from Tervin, Block capture in \
-             control-mode panes, exact split geometry, and flow control beyond \
-             pipe backpressure.",
+            "Exercised against tmux 3.8a, and attaching against tmux 3.7c too: a session's \
+             windows are tabs and its panes are splits, and both follow what happens in tmux. \
+             New tab, split, zoom, swap, resize and close in such a tab run in tmux, so \
+             closing one ends what runs in it. \
+             Each pane opens with the last 10,000 lines of its history. Closing Tervin and \
+             detaching leave everything running for the next attach. Not yet: floating \
+             panes, moving a pane to another window, exact split geometry while another tmux \
+             client holds the window at its own size, Block capture in control-mode panes, and \
+             flow control beyond pipe backpressure.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
         // is the one that changes the answer.
@@ -910,13 +959,40 @@ fn control_argv(
     if let Some(config) = &spec.config {
         words.extend(["-f".into(), config.into()]);
     }
+    if spec.follow {
+        // Without a UTF-8 locale tmux writes each such character of a window's name as `_`, and a
+        // Tervin opened from Finder has no locale at all.
+        words.push("-u".into());
+    }
+    if let Some(dir) = &spec.create_in {
+        if spec.via.is_some() {
+            return Err(ControlError::Refused(
+                "a session is started on this machine only".to_string(),
+            ));
+        }
+        // tmux reads both as formats, where `#(…)` in a directory's name would run.
+        let dir = dir.replace('#', "##");
+        words.extend(["-C", "new-session", "-c", &dir].map(OsString::from));
+        if !spec.session.is_empty() {
+            let name = spec.session.replace('#', "##");
+            words.extend(["-s", &name].map(OsString::from));
+        }
+        return Ok((tmux.to_path_buf(), words));
+    }
     let Some(alias) = &spec.via else {
-        words.extend(["-C", "attach-session", "-t", &spec.session].map(OsString::from));
+        let target = match spec.follow {
+            // Exactly this session, for the reason given below. The colon ends the name, which
+            // tmux 3.8 allows a dot in and would otherwise read as a window and a pane.
+            true => format!("={}:", spec.session),
+            false => spec.session.clone(),
+        };
+        words.extend(["-C", "attach-session", "-t", &target].map(OsString::from));
         return Ok((tmux.to_path_buf(), words));
     };
     // `=` asks for exactly this session: tmux otherwise takes a unique prefix, and a
     // missing `tervin-T1` would attach to `tervin-T10`.
-    let target = format!("={}", spec.session);
+    let end = if spec.follow { ":" } else { "" };
+    let target = format!("={}{end}", spec.session);
     words.extend(["-C", "attach-session", "-t", &target].map(OsString::from));
     let words: Vec<&OsStr> = std::iter::once(tmux.as_os_str())
         .chain(words.iter().map(OsString::as_os_str))
@@ -1324,7 +1400,13 @@ mod tests {
         // a bare level.
         match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
             CapabilityLevel::Partial { note } => {
-                for named in ["tmux 3.7c", "Block capture", "detach"] {
+                for named in [
+                    "tmux 3.7c",
+                    "tmux 3.8a",
+                    "10,000",
+                    "Block capture",
+                    "detach",
+                ] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
             }
