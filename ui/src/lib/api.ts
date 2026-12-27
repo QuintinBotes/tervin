@@ -1886,6 +1886,10 @@ export async function blockOutputPage(blockId: string, before: number | null): P
   };
 }
 
+/** Write one Block's command and whole output to a file. The host composes the text from the id. */
+export const blockExport = (blockId: string, destination: string) =>
+  invoke<Export>("block_export", { blockId, destination });
+
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
 
@@ -6278,7 +6282,8 @@ export const workflowExport = (path: string, destination: string) =>
  * Write a notebook's markdown to a file the user named, optionally with what its runs
  * printed.
  *
- * `includeOutput` is the one route by which command output is written into a document.
+ * `includeOutput` is the one route by which command output is written into a document;
+ * {@link blockExport} writes one command's output to a file of its own.
  * The committed notebook in `.tervin/` never carries any — it keeps a reference to each
  * run — so a surface offering this has to say what it is putting in the file before it is
  * written, and the file says it again afterwards.

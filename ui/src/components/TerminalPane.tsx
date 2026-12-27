@@ -2740,6 +2740,21 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   return reason ? { kind: "no-integration", reason } : { kind: "no-marks" };
 }
 
+/**
+ * Focus the pane's previous or next bookmarked card, counted from the card the keyboard is in or
+ * from the grid, which is below them all. False when there is none that way.
+ */
+export function goToBookmark(paneId: string, forward: boolean): boolean {
+  const column = columnsByPane.get(paneId);
+  const marked = [...(column?.querySelectorAll<HTMLElement>("article[data-bookmarked]") ?? [])];
+  const from = column?.contains(document.activeElement) ? document.activeElement!.closest("article") : null;
+  const side = forward ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+  const that = from ? marked.filter((card) => from.compareDocumentPosition(card) & side) : forward ? [] : marked;
+  const target = forward ? that[0] : that[that.length - 1];
+  target?.focus();
+  return target !== undefined;
+}
+
 /** Whether Tervin would have seen a command start in this pane. */
 export type PaneObservability =
   /** A shell is running with Tervin's hook installed: a command start leaves a record. */
@@ -4130,6 +4145,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   // module state directly, and this is what says when to read it again.
   useSyncExternalStore(subscribeCards, cardsVersion, () => 0);
   const term = handlesByPane.get(paneId)?.term;
+  // The quick window hands down no chrome, and holds no grant for a save dialog.
+  const canSave = useContext(PaneChromeContext) !== null;
   const cards = term ? cardsOn(term).filter((card) => card.element !== null) : EMPTY_CARDS;
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -7110,6 +7127,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId)}
             onFill={(line) => fillEmptyPrompt(paneId, line)}
+            onInsert={(line) => {
+              const wrote = writeToPane(paneId, line);
+              if (wrote !== "written") useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("card.put.noShell")));
+              return wrote === "written";
+            }}
+            canSave={canSave}
             columnRef={(el) => {
               if (el) columnsByPane.set(paneId, el);
               else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);

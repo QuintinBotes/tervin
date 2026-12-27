@@ -90,6 +90,17 @@ marked superseded. Each entry below says what a person who used one of them does
 - In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
   or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
 
+### A menu on every finished command
+
+- Point at a finished command, or reach it with ⌘↑, and open Actions: copy the command, its output or both,
+  bookmark it, save both to a file you choose, or put the command back at the prompt.
+- Putting it back sends no Return. With `sudo` in front is offered only for one simple command, where it would
+  run the same thing as root: not for a pipe, a redirect, a leading variable, a builtin, an alias or a function.
+- Select several (Space, or ⌘-click a header) and copy them together. ⇧⌘↑ and ⇧⌘↓ move between bookmarks.
+- Find in one command's output, or show only its matching lines: text or a regular expression, match case, invert,
+  and lines around a match. It says how many lines match and how many are hidden. Clear brings every line back, and
+  the recorded output is never changed. It reads the last 50,000 lines and says when there were more.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

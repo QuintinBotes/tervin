@@ -70,6 +70,8 @@ A later `shadcn add` overwrites a vendored file. Each edit below has to be made 
   is no mobile, and the skeleton's pulse is a loop on something that is not running.
   `sheet.tsx`, `skeleton.tsx` and `use-mobile.ts` went with them. `ui.dom.test.tsx` holds the
   listener and the cookie as gone.
+- **`dropdown-menu.tsx`**'s `DropdownMenuContent` also passes `anchor` to the positioner, for a menu with
+  no trigger of its own.
 - **`dialog.tsx`**'s overlay lost `supports-backdrop-filter:backdrop-blur-xs`, because there is
   no glass, and reads `bg-scrim` where shadcn writes `bg-black/10`, because no colour is written
   outside `theme.css`.
@@ -135,8 +137,15 @@ command and how it ended, a padded body of its output, and a fold. The body is r
 read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes, one element per
 logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
 lines" control, and folds again once it is two column heights out of view. The output's colours are
-the program's own, written inline because they are data. Nothing on a card writes to a pane (a corrected spelling, #973, is drawn under the card for that reason):
-there is no Rerun and no Insert, and Copy output reads the Block's stored text. A command that
+the program's own, written inline because they are data. Nothing on a card runs anything (a corrected
+spelling, #973, is offered under the card and filled the same way):
+there is no Rerun, and its menu types the command at the prompt with no Return (#969). The menu is
+one per column, `terminal/CardMenu.tsx`, and its entries are a list in `terminal/cardactions.ts`:
+copy the command, its output or both, bookmark, find, filter, select, save to a file, put back, put back with
+`sudo`. Selected cards are copied together from a bar at the column's foot. "Find in this output" and "Show
+only matching lines" open a bar on the card (`terminal/OutputFilter.tsx`, #970): a view of the
+stored output that writes nothing, whose regular expressions run in a thread that is ended after two
+seconds. The live grid is not filtered. A command that
 finished in an agent's copy of the repo carries a `cp_` chip naming its checkpoint, which opens
 Review's Checkpoints on that copy; the chip is absent until the checkpoint exists, and stays absent
 where one could not be taken (spec 017).
@@ -183,7 +192,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `Sparkline.tsx` | a series, or the sentence that says no runtime reported one | `sparkline.dom.test.tsx` |
 | `Empty.tsx` | an empty state: what is absent, and the way out | `components/empty.dom.test.tsx` |
 | `Picker.tsx` | a list of offers where a row that cannot be chosen says why on its own face | `app.profilepicker.dom.test.tsx` |
-| `RowMenu.tsx` | a row's overflow menu on the stock dropdown, with a disabled row's reason at its foot | `board.dom.test.tsx`, `agents.table.dom.test.tsx` |
+| `RowMenu.tsx` | a row's overflow menu on the stock dropdown, with a disabled row's reason at its foot; `RowMenuContent` is the sheet alone, for the menu a column of cards shares | `board.dom.test.tsx`, `agents.table.dom.test.tsx` |
 | `Toast.tsx` | one toast: a glyph for its tone, the sentence, at most one action, and a Dismiss where no clock takes it away | `shell/shell.dom.test.tsx` |
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |

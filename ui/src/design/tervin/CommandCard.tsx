@@ -8,11 +8,12 @@
  * again at the card's width. The colours are the program's own, written inline because they
  * are data rather than design; everything else is the theme's tokens.
  *
- * **Nothing on a card writes to a pane** (spec FR-012, `CLAUDE.md`'s picker rule): there is no
- * Rerun and no Insert. Copy output reads the Block's stored text, which is not a pane.
+ * **Nothing on a card runs anything** (`CLAUDE.md`'s picker rule). Its menu can type the command
+ * at the prompt with no Return (#969, which replaced spec 049's FR-012); there is no Rerun.
  */
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Bookmark, Check, MoreHorizontal } from "lucide-react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
@@ -81,7 +82,7 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
 }
 
 /** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
-const Line = memo(function Line({ row, current = false, linkify, ink }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null }) {
+export const Line = memo(function Line({ row, current = false, linkify, ink }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -195,6 +196,14 @@ export interface CommandCardProps {
   nested?: ReactNode;
   /** Copy the whole stored output. Absent where there is no record to read it from. */
   onCopy?: () => void;
+  /** Open the card's menu, anchored to the button given. Absent where there is no record to act on. */
+  onMenu?: (anchor: HTMLElement) => void;
+  bookmarked?: boolean;
+  /** One of several commands picked to be copied together, and how it is picked. */
+  selected?: boolean;
+  onSelect?: () => void;
+  /** Wraps the lines and their fold while the output is searched or filtered (#970). `found`: `match` is in here. */
+  filter?: (body: ReactNode, found: boolean) => ReactNode;
   /** The checkpoint taken after the command (spec 017), and Review opened on it. Absent where there is none. */
   checkpoint?: { sha: string; onOpen: () => void };
   /** Position in the feed, for `aria-posinset`; a nested card has none. */
@@ -225,6 +234,11 @@ export function CommandCard({
   notes = [],
   nested,
   onCopy,
+  onMenu,
+  bookmarked = false,
+  selected = false,
+  onSelect,
+  filter,
   checkpoint,
   posinset,
   setsize,
@@ -325,7 +339,48 @@ export function CommandCard({
     return () => far.disconnect();
   }, [opened]);
 
-  const name = command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs);
+  const menu = useRef<HTMLButtonElement>(null);
+  const output = (
+    <>
+        {folds && !open && (
+          <span className="sr-only">
+            {size === null
+              ? t("card.fold.showing", { shown: FOLD_ROWS, total })
+              : t("card.fold.showingLast", { shown: shown.length })}
+          </span>
+        )}
+        {open && above > 0 && onEarlier && (
+          <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
+            {t("card.earlier", { n: above })}
+          </button>
+        )}
+        {shown.map((row, i) => (
+          <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} />
+        ))}
+        {folds && (
+          <button
+            ref={toggle}
+            type="button"
+            aria-expanded={open}
+            onClick={() => {
+              if (open || size === null) return turn(!open);
+              asked.current = true;
+              onEarlier?.();
+            }}
+            className="mt-0.5 font-sans text-xs text-terminal-muted underline"
+          >
+            {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
+          </button>
+        )}
+    </>
+  );
+  const name = [
+    command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs),
+    bookmarked && t("card.bookmarked"),
+    selected && t("card.selected"),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <article
       ref={article}
@@ -333,15 +388,36 @@ export function CommandCard({
       aria-label={name}
       aria-posinset={posinset}
       aria-setsize={setsize}
-      tabIndex={posinset === undefined ? undefined : -1}
+      data-bookmarked={bookmarked || undefined}
+      data-selected={selected || undefined}
+      // A nested card is focused only by the bookmark keys.
+      tabIndex={posinset === undefined && !bookmarked ? undefined : -1}
+      onKeyDown={(event) => {
+        // The card's own keys, while the card itself has the keyboard and not a control in it.
+        if (event.target !== event.currentTarget) return;
+        if (event.key === " " && onSelect) onSelect();
+        else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && menu.current) onMenu?.(menu.current);
+        else return;
+        event.preventDefault();
+      }}
       className={cn(
         "group/card flex-none rounded-lg border border-terminal-border text-terminal-foreground",
+        "data-[selected]:border-primary",
         inner ? "mt-2 bg-terminal" : "bg-terminal-card",
         "focus-visible:outline-2 focus-visible:outline-ring",
       )}
     >
       <div
         data-slot="command-card-header"
+        onClick={(event) => {
+          if ((event.metaKey || event.ctrlKey) && onSelect) onSelect();
+        }}
+        onContextMenu={(event) => {
+          if (!onMenu || !menu.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu(menu.current);
+        }}
         className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 group-data-compact/column:py-0.5 last:border-b-transparent"
       >
         {command === null ? (
@@ -355,6 +431,18 @@ export function CommandCard({
               {command}
             </span>
           </>
+        )}
+        {selected && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs">
+            <Check aria-hidden className="size-3" />
+            {t("card.selected")}
+          </span>
+        )}
+        {bookmarked && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs text-terminal-muted">
+            <Bookmark aria-hidden className="size-3" />
+            {t("card.bookmarked")}
+          </span>
         )}
         {ranBy !== null && <span className="text-xs text-terminal-muted">{t("card.agent.ran", { agent: ranBy })}</span>}
         {checkpoint && (
@@ -379,6 +467,19 @@ export function CommandCard({
             {t("card.copy")}
           </button>
         )}
+        {onMenu && (
+          <button
+            ref={menu}
+            type="button"
+            aria-haspopup="menu"
+            aria-label={t("card.menu", { command: command ?? "" })}
+            title={t("card.menu", { command: command ?? "" })}
+            onClick={(event) => onMenu(event.currentTarget)}
+            className="rounded text-terminal-muted opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:text-terminal-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <MoreHorizontal aria-hidden className="size-4" />
+          </button>
+        )}
         {command !== null && (
           <span className="inline-flex items-center gap-1 text-xs text-terminal-muted">
             <Ending status={status} exitCode={exitCode} />
@@ -391,38 +492,9 @@ export function CommandCard({
           </span>
         )}
       </div>
-      {(shown.length > 0 || folds || notes.length > 0 || nested) && (
+      {(shown.length > 0 || folds || notes.length > 0 || nested || filter) && (
         <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2 group-data-compact/column:py-1">
-          {folds && !open && (
-            <span className="sr-only">
-              {size === null
-                ? t("card.fold.showing", { shown: FOLD_ROWS, total })
-                : t("card.fold.showingLast", { shown: shown.length })}
-            </span>
-          )}
-          {open && above > 0 && onEarlier && (
-            <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
-              {t("card.earlier", { n: above })}
-            </button>
-          )}
-          {shown.map((row, i) => (
-            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} />
-          ))}
-          {folds && (
-            <button
-              ref={toggle}
-              type="button"
-              aria-expanded={open}
-              onClick={() => {
-                if (open || size === null) return turn(!open);
-                asked.current = true;
-                onEarlier?.();
-              }}
-              className="mt-0.5 font-sans text-xs text-terminal-muted underline"
-            >
-              {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
-            </button>
-          )}
+          {filter ? filter(output, match !== null) : output}
           {notes.map((note) => (
             <p key={note} className="mt-1 font-sans text-xs text-terminal-muted">
               {note}

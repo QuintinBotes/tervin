@@ -376,10 +376,14 @@ describe("spec 049: the card's controls, through the product's own path", () => 
     expect(clipboard.mock.calls).toEqual([[STORED]]);
   });
 
-  it("a_card_carries_no_control_that_writes_to_a_pane", async () => {
+  it("a_card_s_own_controls_read_one_block_and_drive_no_pane", async () => {
     await foldedCard();
     const card = screen.getByRole("article");
-    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy output", "Show 35 more lines"]);
+    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Copy output",
+      "Actions for seq 45",
+      "Show 35 more lines",
+    ]);
     await press("Copy output");
     await press("Show 35 more lines");
     // Both pressed, and past the column's event subscriptions the host was asked to read one

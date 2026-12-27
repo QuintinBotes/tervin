@@ -98,11 +98,12 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "dialog:allow-save",
-        "the export destination picker in ui/src/components/Workflows.tsx and \
-         ui/src/components/Notebook.tsx. A chooser in the same sense — it returns a path \
-         and writes nothing — and the write it leads to is commands::workflow_export or \
-         commands::notebook_export, whose contents are always a document .tervin/ \
-         already holds",
+        "the export destination picker in ui/src/components/Workflows.tsx, \
+         ui/src/components/Notebook.tsx and ui/src/terminal/cardactions.ts. A chooser in the \
+         same sense — it returns a path and writes nothing — and the write it leads to is \
+         commands::workflow_export or commands::notebook_export, whose contents are always a \
+         document .tervin/ already holds, or commands::block_export, whose contents are one \
+         recorded Block's",
     ),
 ];
 

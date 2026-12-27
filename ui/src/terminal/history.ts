@@ -97,7 +97,7 @@ export const uncounted = (card: HistoryCard): boolean =>
  * event. Not when it was cut at the capture ceiling: the screen has the last lines and the
  * store does not.
  */
-const settles = (card: HistoryCard): boolean =>
+export const settles = (card: HistoryCard): boolean =>
   card.block !== null && card.block.status !== "running" && card.block.output_total > 0 && !card.block.output_truncated;
 
 /** Whether this card's last page is on its way, or about to be asked for. */
@@ -143,10 +143,14 @@ export interface PaneHistory {
   resume(source: UnattributedSource | null): void;
   /** The next release's rows no Block owns came from `source` (a restored session). */
   markSource(source: UnattributedSource): void;
+  /** A command's start mark has been read and its end has not. */
+  running(): boolean;
   /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
   removeCards(): void;
   /** Read the page above the ones a card has, or its last page if it has none. */
   readPage(key: string): Promise<void>;
+  /** The page that ends at byte `before`, or the last, as a card would draw it, and kept nowhere. */
+  readRows(id: string, before: number | null): Promise<{ start: number; above: number; rows: CardRow[]; paneOnly: boolean }>;
   /** The text of the page that ends at byte `before`, as a card would draw it, and kept nowhere. */
   readText(id: string, before: number): Promise<{ start: number; above: number; lines: string[] }>;
   /** Let go of every page of a card but its last. */
@@ -223,6 +227,14 @@ export function pendingBlocks(paneId: string): readonly BlockSummary[] {
   return byPane.get(paneId)?.pending ?? NO_BLOCKS;
 }
 
+/**
+ * Whether a command is running in the pane: its `133;C` has been read and no end, or its record
+ * says so. The mark comes first, since the record is an event of its own that arrives after it.
+ */
+export function commandRunning(paneId: string): boolean {
+  return (byPane.get(paneId)?.running() ?? false) || pendingBlocks(paneId).some((b) => b.status === "running");
+}
+
 const NO_BLOCKS: readonly BlockSummary[] = [];
 
 /**
@@ -252,6 +264,22 @@ export function noteAgentBlocks(blocks: readonly BlockSummary[]): void {
     agents.delete(oldest);
   }
   agentSnapshot = [...agents.values()];
+  notify();
+}
+
+/** A bookmark was set or removed: every card holding that Block says so. */
+export function noteBookmark(blockId: string, bookmarked: boolean): void {
+  const put = (b: BlockSummary) => (b.id === blockId ? { ...b, bookmarked } : b);
+  for (const entry of byPane.values()) {
+    if (entry.snapshot.some((c) => c.block?.id === blockId)) {
+      entry.snapshot = entry.snapshot.map((c) => (c.block?.id === blockId ? { ...c, block: put(c.block) } : c));
+    }
+  }
+  const agent = agents.get(blockId);
+  if (agent) {
+    agents.set(blockId, put(agent));
+    agentSnapshot = [...agents.values()];
+  }
   notify();
 }
 
@@ -588,6 +616,9 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       const written = contentEnd() - cursorLine();
       for (const b of open) b.end ??= term.registerMarker(b.below ? past : Math.max(past, written)) ?? null;
     },
+    running() {
+      return open.some((b) => b.end === null);
+    },
     bind(ordinal, block) {
       const entry = byPane.get(paneId);
       const at = entry?.snapshot.findIndex((c) => c.ordinal === ordinal) ?? -1;
@@ -639,9 +670,12 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       publish(EMPTY);
     },
     readPage,
+    async readRows(id, before) {
+      const { start, linesAbove: above, bytes, paneOnly } = await blockOutputPage(id, before);
+      return { start, above, paneOnly, rows: await parseOutput(bytes, term.cols, term.options.theme) };
+    },
     async readText(id, before) {
-      const { start, linesAbove: above, bytes } = await blockOutputPage(id, before);
-      const rows = await parseOutput(bytes, term.cols, term.options.theme);
+      const { start, above, rows } = await history.readRows(id, before);
       return { start, above, lines: rows.map((row) => row.map((r) => r.text).join("")) };
     },
     releasePages(key) {

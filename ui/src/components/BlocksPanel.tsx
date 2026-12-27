@@ -52,6 +52,7 @@ import { t } from "../lib/strings";
 import { formatClock, formatDuration, formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { setBookmark } from "../terminal/cardactions";
 
 /**
  * How often the elapsed times in the Running group are redrawn, in milliseconds.
@@ -813,9 +814,7 @@ function BlockRow({
           title={block.bookmarked ? "Remove bookmark" : "Bookmark"}
           onClick={(e) => {
             e.stopPropagation();
-            void api
-              .blockSetBookmark(block.id, !block.bookmarked)
-              .then(() => s.refreshBlocks());
+            void setBookmark(block.id, !block.bookmarked);
           }}
         >
           {block.bookmarked ? "Bookmarked" : "Bookmark"}

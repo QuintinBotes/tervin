@@ -444,6 +444,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
   { id: "block.next", label: "Next block", keys: "mod+down", when: "terminal" },
+  // The same walk with Shift, over bookmarked commands only (#969). ⌘ is never sent to the tty.
+  { id: "bookmark.prev", label: "Previous bookmark", keys: "mod+shift+up", when: "terminal" },
+  { id: "bookmark.next", label: "Next bookmark", keys: "mod+shift+down", when: "terminal" },
 ];
 
 /**
@@ -641,6 +644,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "suggestion.ignore": { where: "window" },
   "block.prev": { where: "window" },
   "block.next": { where: "window" },
+  "bookmark.prev": { where: "window" },
+  "bookmark.next": { where: "window" },
   // Parameterized: no default row binds it, and it is dispatched with the argument a
   // user-authored binding carries. In this map because the map is what everything
   // trusts about dispatchability, and an entry here is pressed in tests like any other.
