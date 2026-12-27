@@ -28,7 +28,7 @@
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, within, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -460,6 +460,20 @@ function secondTab(): void {
     s.setActiveTab(s.tabs[0]!.id);
   });
 }
+
+describe("commands not suggested (#972)", () => {
+  it("lists_each_ignored_command_and_brings_one_back", async () => {
+    stored["suggestions.ignored"] = '["git status","rm -rf build"]';
+    const view = await keyboardSection();
+    const list = await view.findByTestId("ignored-suggestions");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+
+    fireEvent.click(within(list).getByRole("button", { name: "Suggest git status again" }));
+
+    await waitFor(() => expect(written("suggestions.ignored")).toBe('["rm -rf build"]'));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  });
+});
 
 describe("bindings the user authors whole", () => {
   it("a_sequence_binding_recorded_in_settings_round_trips_to_dispatch", async () => {

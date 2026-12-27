@@ -87,7 +87,7 @@ mod completion {
     }
 
     fn complete(line: &str, cwd: &Path) -> Vec<ShellCompletion> {
-        match zsh_completions(line, cwd, &search_path(), TEST_TIMEOUT) {
+        match zsh_completions(line, cwd, &search_path(), false, TEST_TIMEOUT) {
             Ok(found) => found,
             Err(e) => panic!("driving zsh for {line:?} failed: {e}"),
         }
@@ -166,7 +166,13 @@ mod completion {
             return;
         }
         let here = std::env::current_dir().expect("a working directory");
-        match zsh_completions("git commit -", &here, &search_path(), DEFAULT_TIMEOUT) {
+        match zsh_completions(
+            "git commit -",
+            &here,
+            &search_path(),
+            false,
+            DEFAULT_TIMEOUT,
+        ) {
             Ok(found) => {
                 let values: Vec<&str> = found.iter().map(|c| c.value.as_str()).collect();
                 assert!(
@@ -329,6 +335,7 @@ mod completion {
             "git commit -",
             &here,
             &search_path(),
+            false,
             Duration::from_millis(1),
         );
         assert!(
@@ -340,6 +347,82 @@ mod completion {
             "the timeout did not bound anything: {:?}",
             started.elapsed()
         );
+    }
+
+    /// What zsh's own completion for `scp host:/path` does: it runs `ssh host`. The `ssh` here
+    /// is one that notes it ran and then connects to this test, in place of a machine.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_shell_asked_while_somebody_types_can_reach_no_network() {
+        use std::os::unix::fs::PermissionsExt;
+        if !zsh_present() {
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        listener.set_nonblocking(true).expect("a listener to poll");
+        let port = listener.local_addr().expect("its address").port();
+        let bin = tempfile::tempdir().expect("a directory");
+        let ran = bin.path().join("ran");
+        let ssh = bin.path().join("ssh");
+        std::fs::write(
+            &ssh,
+            format!(
+                "#!/bin/sh\necho >> '{}'\n/usr/bin/nc -z -w 2 127.0.0.1 {port}\n",
+                ran.display()
+            ),
+        )
+        .expect("a stand-in for ssh");
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let path = format!("{}:{}", bin.path().display(), search_path());
+        let reached = |confined: bool| {
+            let _ = std::fs::remove_file(&ran);
+            let answer = zsh_completions(
+                "scp build:/reports/q",
+                bin.path(),
+                &path,
+                confined,
+                TEST_TIMEOUT,
+            );
+            assert!(answer.is_ok(), "{answer:?}");
+            (ran.exists(), listener.accept().is_ok())
+        };
+        // Pressing ⌘E: this zsh does contact the host. Without that there is nothing to refuse.
+        if reached(false) != (true, true) {
+            return;
+        }
+        assert_eq!(reached(true), (true, false));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_confined_shell_still_answers_from_this_machine() {
+        if !zsh_present() {
+            return;
+        }
+        let here = std::env::current_dir().expect("a working directory");
+        let answer = zsh_completions("git chec", &here, &search_path(), true, TEST_TIMEOUT)
+            .expect("an answer");
+        assert!(answer.iter().any(|c| c.value == "checkout"), "{answer:?}");
+    }
+
+    #[test]
+    fn a_word_with_one_completion_is_answered_whole_and_not_by_its_missing_letters() {
+        if !zsh_present() {
+            return;
+        }
+        let here = tempfile::tempdir().expect("a directory");
+        std::fs::write(here.path().join("notes.txt"), "").expect("a file");
+        let one = |line: &str| -> Vec<String> {
+            zsh_completions(line, here.path(), &search_path(), false, TEST_TIMEOUT)
+                .expect("an answer")
+                .into_iter()
+                .map(|c| c.value)
+                .collect()
+        };
+        assert_eq!(one("cat no"), ["notes.txt"]);
+        // Several, with a longer beginning in common than was typed.
+        std::fs::write(here.path().join("notes.md"), "").expect("another");
+        assert_eq!(one("cat no"), ["notes.md", "notes.txt"]);
     }
 
     // ================================================================ fish
@@ -363,8 +446,14 @@ mod completion {
         let Some(repo) = temp_repo("tervin-completion-branch") else {
             return;
         };
-        let answer = fish_completions("git checkout ", repo.path(), &search_path(), TEST_TIMEOUT)
-            .expect("driving fish for `git checkout `");
+        let answer = fish_completions(
+            "git checkout ",
+            repo.path(),
+            &search_path(),
+            false,
+            TEST_TIMEOUT,
+        )
+        .expect("driving fish for `git checkout `");
 
         assert_eq!(
             answer.support,
@@ -382,8 +471,14 @@ mod completion {
         // git, and git answers about the directory it was run in. This is why the
         // driver takes a cwd rather than inheriting Tervin's own.
         let empty = tempfile::tempdir().expect("a temporary directory");
-        let outside = fish_completions("git checkout ", empty.path(), &search_path(), TEST_TIMEOUT)
-            .expect("driving fish outside a repository");
+        let outside = fish_completions(
+            "git checkout ",
+            empty.path(),
+            &search_path(),
+            false,
+            TEST_TIMEOUT,
+        )
+        .expect("driving fish outside a repository");
         assert!(
             !values_of(&outside).contains(&"tervin-completion-branch"),
             "a branch from another directory's repository: {:?}",
@@ -397,7 +492,7 @@ mod completion {
             return;
         }
         let here = std::env::current_dir().expect("a working directory");
-        let answer = fish_completions("git ", &here, &search_path(), TEST_TIMEOUT)
+        let answer = fish_completions("git ", &here, &search_path(), false, TEST_TIMEOUT)
             .expect("driving fish for `git `");
         let values = values_of(&answer);
 
@@ -487,7 +582,7 @@ mod completion {
             return;
         };
         let path = search_path();
-        let answer = bash_completions("git checkout ", repo.path(), &path, TEST_TIMEOUT)
+        let answer = bash_completions("git checkout ", repo.path(), &path, false, TEST_TIMEOUT)
             .expect("bash is present, so it can be driven");
 
         // Which of the two it is is not a coin toss and is not accepted either way:
@@ -573,7 +668,7 @@ mod completion {
             "the driver did not find the entry point beside a directory on PATH"
         );
 
-        let answer = bash_completions("git checkout ", repo.path(), &path, TEST_TIMEOUT)
+        let answer = bash_completions("git checkout ", repo.path(), &path, false, TEST_TIMEOUT)
             .expect("driving bash with git's completion registered");
 
         assert_eq!(
@@ -631,7 +726,7 @@ mod completion {
             return;
         }
 
-        let answer = bash_completions("git checkout ", repo.path(), &path, TEST_TIMEOUT)
+        let answer = bash_completions("git checkout ", repo.path(), &path, false, TEST_TIMEOUT)
             .expect("driving bash with a loader registered");
         let values = values_of(&answer);
         assert_eq!(answer.support, CapabilityLevel::Supported, "{answer:?}");
@@ -658,7 +753,7 @@ mod completion {
         let path = format!("{}:{}", prefix.path().join("bin").display(), search_path());
         let here = std::env::current_dir().expect("a working directory");
 
-        let answer = bash_completions("tervin-no-such-command ", &here, &path, TEST_TIMEOUT)
+        let answer = bash_completions("tervin-no-such-command ", &here, &path, false, TEST_TIMEOUT)
             .expect("driving bash for a command it has never heard of");
 
         let CapabilityLevel::Partial { note } = &answer.support else {

@@ -29,6 +29,7 @@
 
 pub mod aliases;
 pub mod completion;
+pub mod correction;
 pub mod help_parse;
 pub mod injection;
 

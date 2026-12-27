@@ -16,16 +16,26 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
  * line suggests nothing: every command extends it, and a suggestion at an empty prompt is a
  * guess about what to do next rather than a completion of what was started. A command
  * holding a control character is skipped rather than offered, because the pane types only
- * a single line of printable text.
+ * a single line of printable text. One in `ignored` is a command the person said not to
+ * suggest again (#972).
  */
-export function inlineSuggestion(line: string, commands: readonly string[]): string | null {
+export function inlineSuggestion(
+  line: string,
+  commands: readonly string[],
+  ignored: ReadonlySet<string> = new Set(),
+): string | null {
   if (line.trim() === "") return null;
   for (const command of commands) {
     if (command.length <= line.length || !command.startsWith(line)) continue;
-    if (CONTROL_CHARACTER.test(command)) continue;
+    if (CONTROL_CHARACTER.test(command) || ignored.has(command)) continue;
     return command.slice(line.length);
   }
   return null;
+}
+
+/** The next word of a suggestion, with the blank before it: what the word key types (#972). */
+export function nextWord(rest: string): string {
+  return /^\s*\S+/.exec(rest)?.[0] ?? rest;
 }
 
 /** The accept keys a person can choose, and whether a keydown is the chosen one. */

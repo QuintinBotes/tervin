@@ -1212,6 +1212,12 @@ export interface Appearance {
    * exist (#971). Off by default: the prompt is the shell's own until the person asks.
    */
   commandColours: boolean;
+  /**
+   * Where no recorded command extends the line, suggest what the shell itself completes it
+   * with (#972); see `lib/shellsuggest`. A switch of its own, and off: it starts a shell at a
+   * pause in typing, and a completion script can run programs in the pane's folder.
+   */
+  shellSuggestions: boolean;
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
   /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
@@ -1602,6 +1608,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   gridLigatures: false,
   inlineSuggestions: false,
   commandColours: false,
+  shellSuggestions: false,
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",

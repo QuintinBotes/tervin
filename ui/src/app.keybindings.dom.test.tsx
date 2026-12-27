@@ -362,6 +362,12 @@ describe("which bindings actually do something", () => {
       if (status.where === "component") continue;
 
       const reached = await pressWhereItApplies(binding);
+      // Answered only while an inline suggestion is drawn, and none is here: these two have to
+      // reach the program. `terminal-suggest.dom.test.tsx` runs them with one drawn (#972).
+      if (binding.id.startsWith("suggestion.")) {
+        expect(reached, binding.id).toBe(true);
+        continue;
+      }
 
       if (status.where === "window") {
         dispatched++;

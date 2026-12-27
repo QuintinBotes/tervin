@@ -135,7 +135,7 @@ command and how it ended, a padded body of its output, and a fold. The body is r
 read by `terminal/wellc.ts`, off the grid and then off the Block's stored bytes, one element per
 logical line. An opened card draws the lines above as they are scrolled to, behind a "Show earlier
 lines" control, and folds again once it is two column heights out of view. The output's colours are
-the program's own, written inline because they are data. Nothing on a card writes to a pane:
+the program's own, written inline because they are data. Nothing on a card writes to a pane (a corrected spelling, #973, is drawn under the card for that reason):
 there is no Rerun and no Insert, and Copy output reads the Block's stored text. A command that
 finished in an agent's copy of the repo carries a `cp_` chip naming its checkpoint, which opens
 Review's Checkpoints on that copy; the chip is absent until the checkpoint exists, and stays absent

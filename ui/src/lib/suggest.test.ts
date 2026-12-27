@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inlineSuggestion, isAcceptKey } from "./suggest";
+import { inlineSuggestion, isAcceptKey, nextWord } from "./suggest";
 
 describe("inlineSuggestion", () => {
   it("offers_the_rest_of_the_first_command_that_extends_the_line", () => {
@@ -39,5 +39,12 @@ describe("isAcceptKey", () => {
     expect(isAcceptKey(key({ key: "f", ctrlKey: true }), "ctrl+f")).toBe(true);
     expect(isAcceptKey(key({ key: "f" }), "ctrl+f")).toBe(false);
     expect(isAcceptKey(key({ key: "ArrowRight" }, "keyup"), "right")).toBe(false);
+  });
+});
+
+describe("nextWord", () => {
+  it("is_the_rest_of_this_word_or_the_blank_and_the_word_after_it", () => {
+    expect(nextWord("tus --short")).toBe("tus");
+    expect(nextWord(" --short -b")).toBe(" --short");
   });
 });

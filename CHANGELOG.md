@@ -12,6 +12,26 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Suggestions at the prompt do more
+
+- ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;
+  Settings, Keyboard lists the ones you stopped, with a button to bring each back. Both keys go to the program
+  when no suggestion is drawn.
+- Settings, Keyboard, "Ask your shell when history has nothing" (off): when you stop typing, Tervin asks a shell on
+  this Mac what completes the word, and gives that shell no network. Your completion scripts then run without a key
+  press. Under zsh it does not finish a path below another folder, because zsh answers with the last part of the
+  path only.
+- ⌘E under zsh: a word with only one completion is offered whole. It was offered as its missing letters, `ut` for
+  `git checko`.
+
+### A mistyped command is offered with the right spelling
+
+- After "command not found", or when git does not know a subcommand, the line you probably meant is under the card.
+  Press it and it is at your prompt; you press Return. It comes from the programs, aliases and functions on this
+  Mac and from git's own message, and nothing is sent anywhere. Nothing is offered when nothing is close, or when
+  nothing tells two close names apart.
+- Only the first word of a line, or git's subcommand, is looked at, and git's message only in English.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

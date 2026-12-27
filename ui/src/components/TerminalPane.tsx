@@ -80,7 +80,9 @@ import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
-import { inlineSuggestion, isAcceptKey } from "../lib/suggest";
+import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
+import { shellSuggestion } from "../lib/shellsuggest";
+import { inlineSuggestion, isAcceptKey, nextWord } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
   apply as applyScrollback,
@@ -522,7 +524,7 @@ interface Handles {
    * One entry, not a list: the previous prompt's line has been submitted and is no
    * longer being edited, so nothing would ever read it.
    */
-  prompt: { marker: IMarker; col: number } | null;
+  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean } | null;
   /**
    * The prompt a `133;C` has already opened a Block on, or null.
    *
@@ -598,11 +600,11 @@ interface Handles {
    */
   markedCommandOpen: boolean;
   /**
-   * The rest of a command from this project's history drawn dim after the cursor, or null
-   * (#567). On the handles rather than in the effect, because the key handler that types it
+   * The rest of a command from this project's history, or from the shell's completions, drawn
+   * dim after the cursor, or null (#567, #972). On the handles rather than in the effect, because the key handler that types it
    * is attached once with the terminal and outlives the effect when the pane moves tabs.
    */
-  suggestion: string | null;
+  suggestion: { line: string; rest: string } | null;
   /** The typed command's colours and the underline of a missing program (#971). */
   colours: PromptColours;
   /**
@@ -3669,6 +3671,7 @@ function suggestionProject(): string | null {
 /** Read this project's history for suggestions, if they are on. `again` re-reads it. */
 function loadSuggestionHistory(again: boolean): void {
   if (!useWorkspace.getState().appearance.inlineSuggestions) return;
+  if (again || ignoredSuggestions() === null) loadIgnoredSuggestions();
   const project = suggestionProject();
   if (!project || suggestionReads.has(project)) return;
   if (!again && suggestionHistory.has(project)) return;
@@ -3683,27 +3686,141 @@ function loadSuggestionHistory(again: boolean): void {
 }
 
 /**
- * The rest of a command to draw after the cursor, or null where nothing may be drawn.
+ * Whether the pane's shell is reading a line at the prompt it last drew.
+ *
+ * Both halves, because PowerShell reports a command's start only as it ends: between the Return
+ * and that, `markedCommandOpen` is false and the row can hold whatever the program wrote there.
+ */
+function atItsPrompt(handles: Handles | undefined): handles is Handles {
+  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered;
+}
+
+/**
+ * The line a suggestion may be drawn after, or null where none may.
  *
  * Only in the focused pane, at a prompt `currentLine` can read, with no command running,
  * scrolled to the bottom, and with nothing after the cursor: text there is the shell's own,
  * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
  */
-function suggestionFor(paneId: string, handles: Handles, term: Terminal): string | null {
-  if (!useWorkspace.getState().appearance.inlineSuggestions || handles.markedCommandOpen) {
-    return null;
-  }
+function suggestibleLine(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!useWorkspace.getState().appearance.inlineSuggestions || !atItsPrompt(handles)) return null;
   if (!term.textarea || document.activeElement !== term.textarea) return null;
   const line = currentLine(paneId);
   if (!line) return null;
   const buffer = term.buffer.active;
   if (buffer.viewportY !== buffer.baseY) return null;
   const row = buffer.getLine(buffer.baseY + buffer.cursorY);
-  if (!row || row.translateToString(true, buffer.cursorX) !== "") return null;
-  const project = suggestionProject();
-  if (!project) return null;
+  return row && row.translateToString(true, buffer.cursorX) === "" ? line : null;
+}
+
+/**
+ * Whether a shell may be asked about this pane's line without a key press (#972).
+ *
+ * The one that answers is started on this Mac, so not for a pane that reaches past it. A shell
+ * inside this one is a command still running, which `suggestibleLine` refuses.
+ */
+function mayAskShell(paneId: string): boolean {
+  const { appearance, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  return appearance.shellSuggestions && !!pane && !pane.remote && !pane.tmuxCc;
+}
+
+/** The suggestion to draw after the cursor, and the line it was made for, or null. */
+function suggestionFor(paneId: string, handles: Handles, term: Terminal): Handles["suggestion"] {
+  const line = suggestibleLine(paneId, handles, term);
+  if (line === null) return null;
   loadSuggestionHistory(false);
-  return inlineSuggestion(line, suggestionHistory.get(project) ?? []);
+  const ignored = ignoredSuggestions();
+  if (ignored === null) return null;
+  const project = suggestionProject();
+  const recorded = inlineSuggestion(line, (project && suggestionHistory.get(project)) || [], ignored);
+  if (recorded !== null) return { line, rest: recorded };
+  if (!mayAskShell(paneId)) return null;
+  const { cursorY } = term.buffer.active;
+  const rest = shellSuggestion(
+    {
+      line,
+      cwd: useWorkspace.getState().panes[paneId]?.cwd ?? null,
+      // A new prompt is a new question, in this pane or another.
+      prompt: handles.prompt!,
+      wanted: () => suggestibleLine(paneId, handles, term) === line && mayAskShell(paneId),
+      // Drawn by the render this asks for, like every other suggestion.
+      ready: () => !handles.disposed && term.refresh(cursorY, cursorY),
+    },
+    ignored,
+  );
+  return rest === null ? null : { line, rest };
+}
+
+/**
+ * Take the drawn suggestion off the screen and give it back, or null where none is drawn after
+ * the line as it stands: the last render can be older than a Return or a key.
+ */
+function liftSuggestion(paneId: string): Handles["suggestion"] {
+  const handles = handlesByPane.get(paneId);
+  const drawn = handles?.suggestion;
+  if (!drawn || !atItsPrompt(handles) || currentLine(paneId) !== drawn.line) return null;
+  handles.suggestion = null;
+  handles.term.element?.querySelector("[data-inline-suggestion]")?.remove();
+  return drawn;
+}
+
+/**
+ * Whether the pane is at a prompt with nothing typed at it.
+ *
+ * `currentLine` reads as far as the cursor, which ⌃A puts before the line. What is after it is
+ * read too, and only text at the right edge with a gap before it is let pass, as a right prompt.
+ */
+function atEmptyPrompt(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!atItsPrompt(handles) || currentLine(paneId) !== "") return false;
+  const { term } = handles;
+  const buffer = term.buffer.active;
+  const row = buffer.baseY + buffer.cursorY;
+  if (buffer.getLine(row + 1)?.isWrapped) return false;
+  const after = buffer.getLine(row)?.translateToString(true, buffer.cursorX) ?? "";
+  // zsh leaves the last column empty after a right prompt, unless told not to.
+  return after === "" || (after.startsWith("  ") && buffer.cursorX + after.length >= term.cols - 1);
+}
+
+/**
+ * Put a whole line at a prompt with nothing on it, and give the pane the keyboard (#973).
+ *
+ * Only an empty one: joined to what is there it would be a line nobody was shown, and typed at
+ * a running program it would be that program's input.
+ */
+function fillEmptyPrompt(paneId: string, line: string): void {
+  if (!atEmptyPrompt(paneId)) {
+    useWorkspace.getState().pushNotice(t("card.correction.busy"));
+    return;
+  }
+  typeAtPrompt(paneId, line);
+  handlesByPane.get(paneId)?.term.focus();
+}
+
+/** Type `text` with no Return, and say so where it could not be. */
+function typeAtPrompt(paneId: string, text: string): void {
+  const wrote = writeToPane(paneId, text);
+  if (wrote === "written") return;
+  useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+}
+
+/** Type the next word of the drawn suggestion (#972). False where none is drawn. */
+export function takeSuggestedWord(paneId: string): boolean {
+  const drawn = liftSuggestion(paneId);
+  if (!drawn) return false;
+  typeAtPrompt(paneId, nextWord(drawn.rest));
+  return true;
+}
+
+/** Never draw this command as a suggestion again (#972). False where none is drawn. */
+export function ignoreSuggested(paneId: string): boolean {
+  const drawn = liftSuggestion(paneId);
+  if (!drawn) return false;
+  void setSuggestionIgnored(drawn.line + drawn.rest, true);
+  // Nothing is typed, so no echo brings the render that draws the next one.
+  handlesByPane.get(paneId)?.term.refresh(0, 0);
+  return true;
 }
 
 /** What `terminal/promptcolours` asks about this pane before it draws on the typed line (#971). */
@@ -4251,22 +4368,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         trackOption(optionHeld, event);
         // An inline suggestion is typed only on its accept key, and only while it is drawn;
         // otherwise the key goes on to the shell exactly as before (#567).
-        const owner = handlesByPane.get(paneId);
-        const suggested = owner?.suggestion;
-        if (
-          owner &&
-          suggested &&
-          isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
-        ) {
+        const suggested = isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
+          ? liftSuggestion(paneId)
+          : null;
+        if (suggested !== null) {
           event.preventDefault();
-          owner.suggestion = null;
-          term.element?.querySelector("[data-inline-suggestion]")?.remove();
-          const wrote = writeToPane(paneId, suggested);
-          if (wrote !== "written") {
-            useWorkspace
-              .getState()
-              .pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
-          }
+          typeAtPrompt(paneId, suggested.rest);
           return false;
         }
         if (event.type === "keydown") {
@@ -5680,8 +5787,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       zIndex: "5",
     });
     const refreshSuggestion = () => {
-      const rest = suggestionFor(paneId, handles, term);
-      handles.suggestion = rest;
+      handles.suggestion = suggestionFor(paneId, handles, term);
+      const rest = handles.suggestion?.rest;
       const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!rest || !screen) {
         ghost.remove();
@@ -5738,6 +5845,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       // would answer the agent's own prompt or run a line in the shell. Typing is refused
       // until the request is answered, and the card says so.
       if (typed && paneHoldsApproval(useWorkspace.getState(), paneId)) return;
+      // The line at this prompt has been handed over; what the row holds now may be a program's.
+      if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
       const bytes = new TextEncoder().encode(data);
       // Kept for the session that is on its way back. Not fanned out yet either: this may
       // be a password, and the answer is what says so.
@@ -6252,7 +6361,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
-      const at = { marker, col: term.buffer.active.cursorX };
+      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX };
       handles.prompt = at;
       // xterm disposes a marker when its row is trimmed out of scrollback. Clearing
       // the reference is what turns that into `currentLine` answering null rather
@@ -6562,6 +6671,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       host.removeEventListener("mousedown", onPromptPress, true);
       host.removeEventListener("mouseup", onPromptRelease, true);
       ghost.remove();
+      // Nothing is drawn while the pane is moving, so nothing answers a key.
+      handles.suggestion = null;
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
@@ -6998,6 +7109,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId)}
+            onFill={(line) => fillEmptyPrompt(paneId, line)}
             columnRef={(el) => {
               if (el) columnsByPane.set(paneId, el);
               else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);

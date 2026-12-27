@@ -3013,6 +3013,7 @@ export const STRINGS = {
   "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
   "settings.changes.name.commandColours": "Command colours",
+  "settings.changes.name.shellSuggestions": "Suggestions from the shell's completions",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
   "settings.changes.name.graphemes": "Emoji measured by grapheme cluster",
   "settings.changes.name.blocksEnabled": "Blocks",
@@ -3704,6 +3705,9 @@ export const STRINGS = {
   "card.agent.someone": "The agent",
   "card.agent.excerpt": "As the agent reported it. It may be incomplete.",
   "card.group": "Commands {agent} ran in this pane, outside a command Tervin captured",
+  "card.correction": "Did you mean",
+  "card.correction.title": "Types this at the prompt. No Return is sent with it; your shell's key bindings apply.",
+  "card.correction.busy": "There is already text at this prompt, or a command is running, so nothing was typed. Clear the line and press it again.",
   "card.evicted": "{n, plural, one {# older command is} other {# older commands are}} in History",
   "paneHead.agentCommands": "{n, plural, one {# command running} other {# commands running}}",
 
