@@ -18,6 +18,7 @@ import {
   type SettingChange,
   type SettingValue,
 } from "../../lib/settingshistory";
+import type { GhosttyField } from "../../lib/ghostty";
 import { useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { resolvePalette } from "../../design/themes";
@@ -54,6 +55,7 @@ function valueOf(setting: string, value: SettingValue): string {
       : t("settings.changes.chord.none");
   }
   if (record === "disclosure") return DISCLOSURE_NAMES[value as DisclosureLevel];
+  if (value === undefined) return t("settings.changes.unset");
   if (typeof value === "boolean") return value ? t("settings.on") : t("settings.off");
   if (field === "themeId") {
     const { palette, matched } = resolvePalette(String(value));
@@ -91,6 +93,8 @@ function putBack({ setting, before, after }: SettingChange): string {
     s.setDisclosure(before as DisclosureLevel);
   } else if (record === "readouts") {
     s.setAppearance({ readouts: { ...s.appearance.readouts, [field]: before } });
+  } else if (before === undefined) {
+    s.takeFromGhostty(field as GhosttyField);
   } else {
     if (field === "themeId" && !resolvePalette(String(before)).matched) {
       return t("settings.changes.refused.palette", { value });

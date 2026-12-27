@@ -46,6 +46,7 @@ import {
   TextField,
 } from "./controls";
 import { TerminalLook, TerminalMouse } from "./terminallook";
+import { FromGhostty } from "./ghostty";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -124,6 +125,7 @@ export function AppearanceSection() {
         label={t("settings.label.terminalPalette")}
         hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The theme above does not change them.`}
       >
+        <FromGhostty field="themeId" />
         <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-2">
           {choices.map((p) => {
             // Measured here rather than described. Four of the fifteen were drawn for a
@@ -254,6 +256,7 @@ export function AppearanceSection() {
           value={a.fontFamily}
           onChange={(fontFamily) => s.setAppearance({ fontFamily })}
         />
+        <FromGhostty field="fontFamily" />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {[
             "MesloLGS NF",
@@ -322,6 +325,7 @@ export function AppearanceSection() {
             aria-label={t("settings.field.terminalFontSize")}
             onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}
           />
+          <FromGhostty field="fontSize" />
         </Group>
         <Group label={`Line height · ${a.lineHeight.toFixed(2)}`}>
           <input
@@ -354,6 +358,7 @@ export function AppearanceSection() {
               ))}
             </SelectContent>
           </Select>
+          <FromGhostty field="cursorStyle" />
         </Group>
       </div>
 
@@ -431,6 +436,7 @@ export function AppearanceSection() {
           onChange={(cursorBlink) => s.setAppearance({ cursorBlink })}
           label={t("settings.label.blinkingCursor")}
         />
+        <FromGhostty field="cursorBlink" />
         <SwitchRow
           on={a.copyOnSelect}
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
@@ -496,6 +502,7 @@ export function AppearanceSection() {
           aria-label={t("settings.field.scrollbackLinesPerPane")}
           onChange={(e) => s.setAppearance({ scrollback: Number(e.target.value) })}
         />
+        <FromGhostty field="scrollback" />
       </Group>
 
       <Group label={t("settings.label.emojiWidths")} hint={t("settings.graphemes.hint")}>

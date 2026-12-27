@@ -24,6 +24,7 @@ import App from "./App";
 import type * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
+import { GHOSTTY_OFF } from "./lib/ghostty";
 
 /**
  * One terminal cell, for a document that lays nothing out.
@@ -187,6 +188,7 @@ export function resetWorkspace(): void {
     // Deck and a slot in its rail, from a host neither test spoke to.
     tasks: [],
     appearance: DEFAULT_APPEARANCE,
+    ghostty: GHOSTTY_OFF,
     // A level left behind by one test would name itself in the next one's status rail,
     // from a settings row that test never wrote.
     disclosure: DEFAULT_DISCLOSURE,

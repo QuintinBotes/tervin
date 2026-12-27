@@ -62,6 +62,7 @@ struct Section {
 /// the window's own controls'. `ui/src/lib/settingsfile.test.ts` holds every field of
 /// `DEFAULT_APPEARANCE` to either this list or `kept_out`.
 const APPEARANCE: &[(&str, Kind)] = &[
+    ("ghosttyConfig", Kind::Bool),
     ("themeId", Kind::Str),
     ("fontFamily", Kind::Font),
     // To 32, the zoom chord's ceiling, so a zoomed size is written back.

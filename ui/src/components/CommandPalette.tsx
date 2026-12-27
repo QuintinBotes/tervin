@@ -80,7 +80,8 @@ import {
   CommandList,
 } from "./ui/command";
 import { makeTaskFromPane } from "../lib/blocktask";
-import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
+import { keymapInForce } from "../lib/ghostty";
+import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
 import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
@@ -514,7 +515,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // Ten of them were literals, and two disagreed with the keymap the day this was
   // written — "⌘⇧I" in an order `formatChord` never emits, and a Zoom hint naming a
   // chord that does not zoom.
-  const keymap = keymapFor(s.keybindings, s.customKeybindings);
+  const keymap = keymapInForce(s);
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];

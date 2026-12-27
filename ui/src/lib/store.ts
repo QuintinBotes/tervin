@@ -53,8 +53,23 @@ import {
   type DisclosureLevel,
 } from "./disclosure";
 import {
+  GHOSTTY_FIELDS,
+  GHOSTTY_OFF,
+  drawnWith,
+  ghosttyFromStored,
+  keptInTervin,
+  keymapInForce,
+  loadGhostty,
+  ownAppearance,
+  refreshGhostty,
+  storeUsed,
+  storedRecord,
+  type GhosttyField,
+  type GhosttyHost,
+  type GhosttyState,
+} from "./ghostty";
+import {
   KEY_CONTEXTS,
-  keymapFor,
   type BindingOverrides,
   type CustomBinding,
   type KeyContext,
@@ -1173,6 +1188,8 @@ export interface CompletionSubject {
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
 export interface Appearance {
+  /** Use the person's Ghostty config where they set nothing here (#968); see `lib/ghostty`. */
+  ghosttyConfig: boolean;
   /**
    * The terminal palette: the sixteen ANSI colours, the foreground and the cursor.
    *
@@ -1589,6 +1606,7 @@ const PREVIOUS_DEFAULT_TERMINAL_FONT =
   '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
 
 export const DEFAULT_APPEARANCE: Appearance = {
+  ghosttyConfig: false,
   themeId: DEFAULT_PALETTE_ID,
   // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
   // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
@@ -2602,7 +2620,10 @@ interface WorkspaceState {
   broadcast: Broadcast | null;
 
   // data
+  /** As drawn: the person's own record with Ghostty's values over it. `ownAppearance` is theirs. */
   appearance: Appearance;
+  /** What the person's Ghostty config gives, and what it is drawn over (#968). */
+  ghostty: GhosttyState;
   /**
    * How much Tervin explains, as spec 19.4 defines it.
    *
@@ -4000,6 +4021,10 @@ interface WorkspaceActions {
   setExternalStatus: (paneId: string, actor: string, text: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
+  /** Read the Ghostty config again, after it changed or its switch did. */
+  readGhostty: () => Promise<void>;
+  /** Stop holding a field as set in Tervin, so Ghostty's value is drawn. */
+  takeFromGhostty: (field: GhosttyField) => void;
   /**
    * Choose how much Tervin explains.
    *
@@ -5876,6 +5901,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
+  ghostty: GHOSTTY_OFF,
   disclosure: DEFAULT_DISCLOSURE,
   customPalettes: [],
   extensions: [],
@@ -7687,9 +7713,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // ------------------------------------------------------------- appearance
 
   setAppearance: (patch) => {
-    const before = get().appearance;
+    const before = ownAppearance(get());
+    const unused = get().ghostty.kept === null;
     const appearance = withinLook({ ...before, ...patch }, before);
-    set({ appearance });
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath.
+    for (const field of GHOSTTY_FIELDS) {
+      if (appearance[field] === undefined) Object.assign(appearance, { [field]: DEFAULT_APPEARANCE[field] });
+    }
+    set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
+    if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
     // arrives at the same erase. The list holds whatever was on the clipboard, which
@@ -7701,7 +7733,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
     // wrong one at the next launch (#437).
-    const json = JSON.stringify(appearance);
+    const json = JSON.stringify(storedRecord(appearance, get().ghostty));
     const save = () =>
       api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
@@ -7711,16 +7743,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     appearanceWrite = write;
     void write.then(() => {
       if (appearanceWrite === write) appearanceWrite = null;
+      if (unused && get().ghostty.kept !== null) void storeUsed();
     });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
     reportColorScheme(appearance, get().systemAppearance);
   },
 
+  readGhostty: () => refreshGhostty(ghosttyHost),
+
+  takeFromGhostty: (field) => get().setAppearance({ [field]: undefined }),
+
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
     const before = themeIsDark(appearance.theme, systemAppearance);
     set({ systemAppearance: system });
+    // A Ghostty config can name one theme for light and another for dark.
+    set(withGhostty(ownAppearance(get()), get().ghostty));
 
     const after = themeIsDark(appearance.theme, system);
     // Nothing is persisted and nothing is reported when the theme did not move. The OS
@@ -7960,7 +7999,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const raw = await api.settingsGet(APPEARANCE_KEY);
       if (raw) {
         const appearance = appearanceFromStored(JSON.parse(raw));
-        set({ appearance });
+        set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>)));
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
@@ -7991,6 +8030,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           );
         }
       }
+
+      // Not waited for past this: a config on a disk that does not answer would hold the first pane
+      // back. Local files take milliseconds, and what arrives late is still used.
+      await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
 
       // Refused rather than coerced, and said out loud when it is: a row holding
       // anything but the three levels is a level the user asked for and is not getting,
@@ -10039,6 +10082,20 @@ function followFocusChanges(
 
 useWorkspace.subscribe(followFocusChanges);
 
+/** One record and the Ghostty config, as they are drawn together. */
+function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {
+  const dark = terminalIsDark(own, useWorkspace.getState().systemAppearance);
+  return drawnWith(own, ghostty, DEFAULT_APPEARANCE, dark);
+}
+
+const ghosttyHost: GhosttyHost = {
+  get: () => useWorkspace.getState(),
+  set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
+  defaults: DEFAULT_APPEARANCE,
+  stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
+  store: (record) => api.settingsSet(APPEARANCE_KEY, JSON.stringify(record)),
+};
+
 /**
  * Add what a change moved to the settings history (#926).
  *
@@ -10606,8 +10663,9 @@ export function problems(state: WorkspaceState): Problem[] {
  * the hint then names a key that does something else.
  */
 export function useKeymap(): Keymap {
-  return keymapFor(
-    useWorkspace((s) => s.keybindings),
-    useWorkspace((s) => s.customKeybindings),
-  );
+  return keymapInForce({
+    keybindings: useWorkspace((s) => s.keybindings),
+    customKeybindings: useWorkspace((s) => s.customKeybindings),
+    ghostty: useWorkspace((s) => s.ghostty),
+  });
 }

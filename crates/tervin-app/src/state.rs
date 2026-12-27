@@ -1397,7 +1397,15 @@ impl AppState {
         refuse_newer_databases()?;
         tervin_core::paths::ensure_dirs()?;
 
+        // Asked before `open` makes it: with a database there, somebody has used Tervin here, and
+        // the window asks them before it changes how their Tervin looks (#968).
+        let first_run = tervin_core::paths::workspace_db()
+            .symlink_metadata()
+            .is_err();
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
+        if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
+            tracing::warn!("whether this is a first launch was not stored: {e}");
+        }
         // Opened here rather than lazily on the first Spec command, because the
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
@@ -3143,6 +3151,9 @@ pub const TRIGGERS_KEY: &str = "triggers.global";
 /// value from a later version this build cannot read — is also off, because the open
 /// state is the one that must never be reached by accident.
 pub const CTL_KEY: &str = "ctl.enabled";
+
+/// `kv` row: whether this launch is the first on this machine. `loadAppearance` reads it.
+const FIRST_RUN_KEY: &str = "firstRun";
 
 /// Who the external control surface answers (spec 040 Part A): `same-user` for any program
 /// running as this user, and anything else, an absent row included, for only programs started

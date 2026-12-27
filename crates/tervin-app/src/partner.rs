@@ -326,7 +326,7 @@ fn parse_answer(bytes: &[u8], mode: Mode) -> Result<PartnerAnswer, String> {
 
 /// A regular file, opened without blocking: a FIFO named `last.json` would otherwise hold the
 /// read, and with it the Run's seal, until something wrote to it.
-fn open_regular(path: &Path) -> io::Result<File> {
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     let file = fs::OpenOptions::new()
         .read(true)

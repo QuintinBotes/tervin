@@ -3605,6 +3605,18 @@ pub async fn warden_probe(
     .await
 }
 
+/// What Ghostty would read on this machine, for the window. Writes nothing (#968).
+#[tauri::command]
+pub async fn ghostty_config() -> Result<crate::ghostty_config::Config> {
+    blocking(|| {
+        let places = crate::ghostty_config::Places::here();
+        Ok(places
+            .map(|p| crate::ghostty_config::read(&p))
+            .unwrap_or_default())
+    })
+    .await
+}
+
 /// The extensions the person installed, each hashed again as it is read (spec 058).
 #[tauri::command]
 pub async fn extension_list(

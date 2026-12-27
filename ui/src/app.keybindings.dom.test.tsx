@@ -760,6 +760,23 @@ async function openPalette(): Promise<void> {
 }
 
 
+it("resetting_the_font_size_goes_back_to_ghosttys_size_and_goes_on_following_it", async () => {
+  vi.spyOn(api, "ghosttyConfig").mockResolvedValue({
+    files: [{ path: "~/.config/ghostty/config", problem: null }],
+    lines: [{ file: 0, line: 1, key: "font-size", value: "18", action: null, problem: null }],
+    themes: [],
+  });
+  await mountApp();
+  const s = () => useWorkspace.getState();
+  await act(async () => s().setAppearance({ ghosttyConfig: true }));
+  await waitFor(() => expect(s().appearance.fontSize).toBe(18));
+  act(() => void pressKey(document.body, "=", { meta: true }));
+  expect(s().appearance.fontSize).toBe(19);
+  act(() => void pressKey(document.body, "0", { meta: true, shift: true }));
+  expect(s().appearance.fontSize).toBe(18);
+  expect(s().ghostty.kept).not.toContain("fontSize");
+});
+
 describe("the chords the interface names", () => {
   it("the_palette_shows_the_chord_the_user_actually_bound", async () => {
     // ⇧⌘Y is bound to nothing by default, so a hint reading it can only have come from
@@ -973,7 +990,7 @@ describe("the bar that names the bindings in force", () => {
     // truncation cannot be what hid it.
     withBindings({ "pane.new": "mod+a" });
     // Wide enough beside the sidebar for the split's row, which is past the pane's own.
-    setWindowWidth(1900);
+    setWindowWidth(2600);
     withHintBar();
     const { container } = await mountApp();
     focusPane(container);

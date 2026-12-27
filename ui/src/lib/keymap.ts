@@ -856,6 +856,9 @@ export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
   "terminal.sendText",
 ]);
 
+/** How the id of a binding from the Ghostty config starts (`lib/ghostty`). */
+export const GHOSTTY_ROW = "ghostty:";
+
 /** A user-authored binding's label, from the catalog or the stock table. */
 export function customBindingLabel(binding: CustomBinding): string {
   const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === binding.action);
@@ -1611,11 +1614,19 @@ export class Keymap {
     return this.first(context, completes)?.binding ?? null;
   }
 
-  /** The first binding that matches, scoped tables nearest first and then the global one. */
+  /**
+   * The first binding that matches, scoped tables nearest first and then the global one. A key from
+   * the Ghostty config is asked last: on some layouts one press is two chords, by its character and
+   * by its place, and the person's own binding for either wins.
+   */
   private first(context: KeyContext, matches: (c: Compiled) => boolean): Compiled | undefined {
-    for (const scope of [...scopesOf(context), "global"]) {
-      const hit = this.compiled.find((c) => c.binding.when === scope && matches(c));
-      if (hit) return hit;
+    for (const ghostty of [false, true]) {
+      for (const scope of [...scopesOf(context), "global"]) {
+        const hit = this.compiled.find(
+          (c) => c.binding.when === scope && c.binding.id.startsWith(GHOSTTY_ROW) === ghostty && matches(c),
+        );
+        if (hit) return hit;
+      }
     }
     return undefined;
   }

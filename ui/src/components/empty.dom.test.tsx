@@ -1461,6 +1461,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
       "no plugins.\"), one per host, from the catalogue.",
   },
+  "surfaces/settings/ghostty.tsx": {
+    sites: false,
+    because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
+  },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,
     because:

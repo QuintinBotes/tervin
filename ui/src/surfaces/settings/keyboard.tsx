@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { ghosttyLayer } from "../../lib/ghostty";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -770,6 +771,7 @@ export function KeysSection() {
   // behalf, and one still sitting in the settings database with nothing on screen
   // about it is worse again.
   const orphans = mergeBindings(s.keybindings).orphans;
+  const { taken } = ghosttyLayer(s.ghostty.read?.keys ?? [], s.keybindings, s.customKeybindings);
 
   // A confirmation left standing over a set that has since emptied, the last row reset
   // on its own while the question was up, would come back unanswered the next time
@@ -956,6 +958,12 @@ export function KeysSection() {
                         </span>
                       )}
                     </div>
+
+                    {taken[binding.id] && (
+                      <div className={NOTE} data-testid={`keybinding-ghostty-${binding.id}`}>
+                        {t("settings.ghostty.keyTaken", { name: taken[binding.id]! })}
+                      </div>
+                    )}
 
                     {elsewhere && (
                       <div className={NOTE}>

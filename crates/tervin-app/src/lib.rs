@@ -47,6 +47,7 @@ pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
 pub mod gates;
+pub mod ghostty_config;
 pub mod grill;
 pub mod handoff_snapshots;
 pub mod holds;
@@ -1476,6 +1477,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::warden_probe,
             commands::proofmesh_watch_start,
             commands::extension_list,
+            commands::ghostty_config,
             commands::extension_inspect,
             commands::extension_install,
             commands::extension_fetch,

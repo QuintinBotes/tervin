@@ -48,6 +48,7 @@ import { AgentsSection, BridgeSection } from "./agents";
 import { SidecarsSection } from "./sidecars";
 import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
+import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
 import { ChangesSection } from "./changes";
 import { ChecksSection } from "./checks";
@@ -570,6 +571,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
       return (
         <>
           <ThemeRows />
+          <GhosttySection />
           <Fold
             id="terminal-look"
             name={t("settings.fold.terminal")}
