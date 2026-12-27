@@ -599,12 +599,23 @@ fn form(key: &[u8; 32], question: &Value, text: &str) -> Value {
 /// The tools [`SERVE_KEY`] switches.
 const KNOWLEDGE_TOOLS: [&str; 3] = [APPEND, "tervin_knowledge_search", "tervin_memory_list"];
 
-/// The refusal one of [`KNOWLEDGE_TOOLS`] gets while [`SERVE_KEY`] is off.
+/// The answer one of [`KNOWLEDGE_TOOLS`] gets while [`SERVE_KEY`] is off or unreadable.
 fn not_serving(store: &Store, name: &str) -> Option<Answer> {
-    (store.kv_get(SERVE_KEY).ok().flatten().as_deref() != Some("on")).then(|| Answer {
-        recorded: Some(format!("mcp {name} refused: project knowledge is off")),
-        ..refusal(NOT_SERVING.to_string())
-    })
+    match store.kv_get(SERVE_KEY) {
+        Ok(on) if on.as_deref() == Some("on") => None,
+        Ok(_) => Some(Answer {
+            recorded: Some(format!("mcp {name} refused: project knowledge is off")),
+            ..refusal(NOT_SERVING.to_string())
+        }),
+        Err(e) => Some(unread_switch(e)),
+    }
+}
+
+/// Nothing is served on a switch Tervin could not read, and nobody switched it off either.
+fn unread_switch(e: block_engine::StoreError) -> Answer {
+    failure(format!(
+        "Tervin could not read whether this is switched on, so it served nothing: {e}"
+    ))
 }
 
 /// The board, and the project the caller is standing in.
@@ -779,20 +790,28 @@ fn knowledge_search(
             &query[..cut]
         ))
     };
-    if store.kv_get(PASSAGES_KEY).ok().flatten().as_deref() != Some("on") {
-        return Ok(Answer {
-            recorded: recorded("refused, passages are off"),
-            ..refusal(NO_PASSAGES.to_string())
-        });
+    match store.kv_get(PASSAGES_KEY) {
+        Ok(on) if on.as_deref() == Some("on") => {}
+        Ok(_) => {
+            return Ok(Answer {
+                recorded: recorded("refused, passages are off"),
+                ..refusal(NO_PASSAGES.to_string())
+            })
+        }
+        Err(e) => return Ok(unread_switch(e)),
     }
-    if !crate::knowledge::indexing_on(store, project) {
-        return Ok(Answer {
-            recorded: recorded("refused, the project is not indexed"),
-            ..refusal(format!(
-                "{project} is not indexed. A person switches search on for it in Tervin's \
-                 Diagnostics, Project search, and the index is built then (knowledge_reindex)."
-            ))
-        });
+    match crate::knowledge::indexing_switch(store, project) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Ok(Answer {
+                recorded: recorded("refused, the project is not indexed"),
+                ..refusal(format!(
+                    "{project} is not indexed. A person switches search on for it in Tervin's \
+                     Diagnostics, Project search, and the index is built then (knowledge_reindex)."
+                ))
+            })
+        }
+        Err(e) => return Ok(unread_switch(e)),
     }
     let db = caller.data.join("knowledge.sqlite3");
     let found = match crate::knowledge::indexed_passages(&db, project, query, false) {
@@ -1002,10 +1021,7 @@ fn refusal(why: String) -> Answer {
     }
 }
 
-/// Bytes of an answer's reason kept in a Ledger row.
-///
-/// Enough for every sentence here. A database's own error can be longer, and a row in a chain
-/// nobody can shorten is no place for all of it.
+/// Bytes of a refusal's reason kept in a Ledger row. Enough for every sentence here.
 const REASON_IN_LEDGER: usize = 300;
 
 /// The Ledger line for `name`'s answer, or `None` where the call leaves no row.
@@ -1018,6 +1034,11 @@ fn intent_of(name: &str, answer: &Answer) -> Option<String> {
         .as_array()?
         .iter()
         .find(|tool| tool["name"] == name)?;
+    // A fault's own words can carry what a database held, and this row is served to others and
+    // cannot be taken back.
+    if answer.outcome != Outcome::Refused {
+        return Some(format!("mcp {name} {}", answer.outcome.as_str()));
+    }
     let why = answer.result["content"][0]["text"].as_str().unwrap_or("");
     let mut cut = why.len().min(REASON_IN_LEDGER);
     while !why.is_char_boundary(cut) {
@@ -2320,12 +2341,30 @@ mod tests {
         assert_eq!(search("c"), (Outcome::Failed, Gate::Ungated, failed));
         std::fs::write(knowing.data.path().join("board.sqlite3"), "not a database").unwrap();
         knowing.call("tervin_memory_list", json!({}));
-        let (outcome, gate, intent) = newest();
-        assert_eq!((outcome, gate), (Outcome::Failed, Gate::Ungated));
-        assert!(
-            intent.starts_with("mcp tervin_memory_list failed: "),
-            "{intent}"
-        );
+        let failed = "mcp tervin_memory_list failed".to_string();
+        assert_eq!(newest(), (Outcome::Failed, Gate::Ungated, failed));
+    }
+
+    #[test]
+    fn a_switch_tervin_cannot_read_serves_nothing_and_is_not_recorded_as_a_refusal() {
+        let knowing = Knowing::new();
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        knowing.indexed(&[("a.md", "walrus\n".into())]);
+        let index = format!("{}{}", crate::knowledge::INDEX_PREFIX, knowing.key());
+        // Innermost first, so each is the one that is met.
+        for key in [index.as_str(), PASSAGES_KEY, SERVE_KEY] {
+            let other =
+                rusqlite::Connection::open(knowing.data.path().join("workspace.sqlite3")).unwrap();
+            let changed = other.execute("UPDATE kv SET value = x'ff' WHERE key = ?1", [key]);
+            assert_eq!(changed.unwrap(), 1, "{key}");
+            let result = knowing.call("tervin_knowledge_search", json!({ "query": "walrus" }));
+            assert_eq!(result["isError"], json!(true), "{key}");
+            assert!(said(&result).contains("could not read"), "{result}");
+            let run = knowing.store.recent_runs(1).unwrap().remove(0).run;
+            let row = (run.outcome, run.gate, run.intent.as_str());
+            let failed = "mcp tervin_knowledge_search failed";
+            assert_eq!(row, (Outcome::Failed, Gate::Ungated, failed), "{key}");
+        }
     }
 
     #[test]
