@@ -2696,6 +2696,16 @@ real `git worktree add` and the real save path;
 together, and `a_checkout_whose_thread_has_stopped_does_not_claim_that_thread_made_the_change` is
 the attribution the honesty rule is most likely to lose.
 
+### An entry is made, renamed or trashed by its folder, held open
+
+`tervin-app/src/file_ops.rs` is the row menu's three changes (#989). Each resolves the folder an entry is
+in with `confined_to_project`, holds it open and asks the kernel where it is, as `replace_beside` does,
+and never follows the entry's own name, so an act on a link is an act on the link. "Nothing is
+replaced" is the kernel's refusal (`O_EXCL`, `RENAME_EXCL`) and not a look beforehand. The Trash is
+`NSFileManager`'s one call, handed in as a parameter so that no test reaches a person's Trash; its error
+is the refusal and nothing unlinks instead. The unsaved edits are the window's (`components/drafts.ts`),
+so the window is where they are asked about.
+
 ### The text cap is an editor's number now
 
 `MAX_TEXT_FILE` was a mebibyte, and the largest file in the tree,

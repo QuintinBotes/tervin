@@ -2268,6 +2268,36 @@ export const STRINGS = {
   "explorer.menu.label": "Actions for {name}",
   "explorer.menu.open": "Open",
   "explorer.menu.insert": "Insert path in terminal",
+  "explorer.menu.file": "New file",
+  "explorer.menu.folder": "New folder",
+  "explorer.menu.rename": "Rename",
+  "explorer.menu.trash": "Move to the Trash",
+  "explorer.new": "New",
+  "explorer.new.why": "Make a file or a folder in {name}.",
+  "explorer.change.name": "Name",
+  "explorer.change.cancel": "Cancel",
+  "explorer.change.keep": "Keep it",
+  "explorer.change.file.title": "New file in",
+  "explorer.change.file.go": "Make the file",
+  "explorer.change.folder.title": "New folder in",
+  "explorer.change.folder.go": "Make the folder",
+  "explorer.change.rename.title": "Rename",
+  "explorer.change.rename.go": "Rename",
+  "explorer.change.trash.title": "Move to the Trash:",
+  "explorer.change.trash.go": "Move to the Trash",
+  "explorer.change.trash.folder": "and everything in it.",
+  /* An edit is in no file and in no Trash, so its loss is the half nothing brings back. */
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {There is an unsaved edit here, and it goes too. It is in no file, so Tervin cannot bring it back.} other {There are # unsaved edits here, and they go too. They are in no file, so Tervin cannot bring them back.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {There is an unsaved edit here. It goes to the new name with the file and is still not saved.} other {There are # unsaved edits here. They go to the new name with their files and are still not saved.}}",
+  "explorer.change.busy": "Asked for, and waiting for the answer.",
+  "explorer.change.needsName": "Type a new name first.",
+  "explorer.change.reads": "The name holds a hidden character:",
+  "explorer.change.editLeft":
+    "Tervin still holds an unsaved edit under {path}, where there is no file now. Make a file of that name and open it to have the edit back.",
+  "explorer.change.editThere":
+    "Nothing was renamed. Tervin still holds an unsaved edit under that name, and this one would replace it.",
   "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",
   "explorer.copyPath.why": "Copy the path to {name}.",
   "explorer.copyPath.done": "Copied {path}.",
@@ -2279,7 +2309,7 @@ export const STRINGS = {
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
-    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert types the path at the prompt with no Return.",
+    "Right-click a row, or press Shift-F10, to open, copy, insert, reveal, make, rename or trash. Insert types the path at the prompt with no Return.",
 
   /* ------------------------------------------------------------------ the file viewer */
 
@@ -2336,6 +2366,7 @@ export const STRINGS = {
   "viewer.refused.copyPath.why": "Copies {path} so you can open it elsewhere",
 
   "viewer.find": "Find",
+  "viewer.vim.missing": "Vim keys are on in Settings and did not load, so this editor has none.",
   "viewer.find.why": "Find and replace in this file",
   "viewer.language.none": "Plain text",
   "viewer.language.none.why":
@@ -3008,6 +3039,7 @@ export const STRINGS = {
   "settings.label.globalHotkey": "Global hotkey",
   "settings.label.quickTerminalHotkey": "Quick terminal",
   "settings.label.howMuchTervinExplains": "How much Tervin explains",
+  "settings.label.editorVim": "Vim keys in the file editor",
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
@@ -3471,6 +3503,8 @@ export const STRINGS = {
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
   "settings.visualBell.hint":
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
+  "settings.editorVim.hint":
+    "In the panel that opens from the file tree. Escape leaves a mode, and in normal mode it closes the panel and keeps your edit. :w is Save.",
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":

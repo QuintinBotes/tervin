@@ -39,9 +39,8 @@
 //! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
 //!   sharper version of the same reason: the explorer, the viewer and the writer
 //!   answering to three boundaries would mean a file could be listed, read, and then
-//!   written somewhere none of them was talking about. It is the only write route in
-//!   this module that a path from the webview reaches, and it replaces a file that
-//!   already exists — `confined_to_project` canonicalises, so a path naming nothing is
+//!   written somewhere none of them was talking about. It
+//!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
 //! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
 //!   it has on screen. The same helper for a fourth and fifth time and for the reason
@@ -50,6 +49,9 @@
 //!   anything; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
+//!   the entry goes through the same helper and is then held open; the entry's own name is one
+//!   plain name and never followed (`crate::file_ops`).
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -13317,6 +13319,43 @@ pub fn save_project_text(
     Ok(written)
 }
 
+/// Make an empty file or folder in a folder of the open project. Refused where the name is taken.
+///
+/// These three are a person's press on a row of the explorer, so Tervin Rules does not read them,
+/// for the reason [`fs_write_text`] gives.
+#[tauri::command]
+pub async fn fs_create(
+    state: State<'_, Arc<AppState>>,
+    dir: String,
+    name: String,
+    folder: bool,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::create(&dir, &name, folder, &root, &worktrees)).await
+}
+
+/// Give an entry of the open project another name in the folder it is in. Replaces nothing.
+#[tauri::command]
+pub async fn fs_rename(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    name: String,
+) -> Result<String> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || crate::file_ops::rename(&path, &name, &root, &worktrees)).await
+}
+
+/// Move an entry of the open project to macOS's Trash, or refuse. Never an unlink.
+#[tauri::command]
+pub async fn fs_trash(state: State<'_, Arc<AppState>>, path: String) -> Result<()> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    let to_trash = crate::file_ops::to_the_trash;
+    blocking(move || crate::file_ops::trash(&path, &root, &worktrees, to_trash)).await
+}
+
 /// Watch one open file, so a change to it is noticed while it is open rather than at Save.
 ///
 /// **The narrowness is the decision.** `crate::open_files` opens with the argument in
@@ -13893,7 +13932,7 @@ fn write_beside_after(
 ///
 /// Up to [`MAX_INTERRUPTIONS`] times, and then the interruption is the answer.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
+pub(crate) fn retrying(mut call: impl FnMut() -> libc::c_int) -> std::io::Result<libc::c_int> {
     let mut interrupted = 0;
     loop {
         let answer = call();
@@ -13920,7 +13959,7 @@ const MAX_INTERRUPTIONS: u32 = 100;
 /// Open the directory `name`, below `parent` when there is one and by path when there
 /// is not, refusing a last name that is a link.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn open_directory(
+pub(crate) fn open_directory(
     parent: Option<&std::os::fd::OwnedFd>,
     name: &std::ffi::CStr,
 ) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -13943,7 +13982,7 @@ fn open_directory(
 /// Where an open directory is, from the kernel rather than from the name it was opened
 /// by.
 #[cfg(target_os = "macos")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
 
@@ -13959,7 +13998,7 @@ fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
+pub(crate) fn held_directory_path(dir: &std::os::fd::OwnedFd) -> std::io::Result<PathBuf> {
     use std::os::fd::AsRawFd;
     std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
 }
@@ -18420,7 +18459,11 @@ fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
 /// The one answer [`confined_to_project`] gives about a path somebody named and
 /// [`replace_beside`] gives about the directory it is holding, so the check before a
 /// write and the check at it cannot come to disagree.
-fn inside_project(path: &Path, project_root: &Path, thread_worktrees: &[PathBuf]) -> bool {
+pub(crate) fn inside_project(
+    path: &Path,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> bool {
     contained_by(path, project_root, None) || inside_a_thread_worktree(path, thread_worktrees)
 }
 

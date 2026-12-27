@@ -29,7 +29,7 @@
  * ## An unsaved edit is kept, never asked about
  *
  * Switching modes, following a link to another document, and closing the panel all
- * **keep** the edit: it goes into `DRAFTS` below, keyed by path, and comes back when the
+ * **keep** the edit: it goes into `DRAFTS`, in `drafts.ts`, keyed by path, and comes back when the
  * file does. Nothing on this path asks *are you sure* and nothing on it discards on a
  * single press.
  *
@@ -113,6 +113,7 @@ import { FileCompare } from "./FileCompare";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
+import { DRAFTS, noteReal } from "./drafts";
 
 /**
  * The measure, in characters.
@@ -128,29 +129,6 @@ const MEASURE = "74ch";
 const BAND = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
 /** One line that gives way to the controls beside it rather than wrapping. */
 const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
-
-/**
- * Edits that have been made and not yet written, by path.
- *
- * Outside React on purpose. The panel unmounts every time it is closed and every time
- * the workspace re-renders it away, and state that lived inside it would take the edit
- * with it — so this is what makes *Close* a safe key to press with an unsaved change on
- * screen. It is also what makes following a link out of a document and coming back
- * return the reader to their own text rather than to the file's.
- *
- * An entry is written on the first keystroke that differs from the file, removed when
- * the buffer comes back to matching it, removed on a save, and removed on a confirmed
- * discard. So the map holds exactly the files that have work in them, which is what
- * lets `edited` be a fact rather than a comparison the panel has to keep redoing — and
- * it is bounded by how many files somebody has edited without saving, which is a number
- * a person produces rather than a loop.
- *
- * It is deliberately not persisted anywhere. A draft that survived quitting Tervin would
- * be a second copy of somebody's file living in Tervin's own storage, out of sight of
- * git and of every tool they would look for it with; the honest lifetime for an
- * unwritten edit is the session it was typed in.
- */
-const DRAFTS = new Map<string, string>();
 
 /**
  * What each open file is called on its tab.
@@ -275,6 +253,8 @@ export function MarkdownView() {
   const [draft, setDraft] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("preview");
   const [saving, setSaving] = useState(false);
+  /** The path a save is out for, for `edit`, which has to know it between two renders. */
+  const savingPath = useRef<string | null>(null);
   /** Whether *Discard the edit* has been armed. Never armed across a file change. */
   const [discarding, setDiscarding] = useState(false);
   /**
@@ -359,6 +339,7 @@ export function MarkdownView() {
         // arrived after the render it belongs to would leave the file unwatched until
         // something else re-rendered the panel.
         BASELINES.set(path, answer.text);
+        noteReal(path, answer.path);
         setRead({ requested: path, file: answer });
         // A new document starts at its own top, not where the last one was left.
         scroller.current?.scrollTo({ top: 0 });
@@ -636,7 +617,9 @@ export function MarkdownView() {
     // The reader is now acting on what is in front of them, so the line saying the panel
     // reloaded it has done its job.
     if (reloaded === path) setReloaded(null);
-    if (next === file.text) {
+    // While a save is out, what the file is about to hold is not `file.text`: an undo back to
+    // that is an edit to what the save writes.
+    if (next === file.text && savingPath.current !== path) {
       DRAFTS.delete(path);
       setDraft(null);
       return;
@@ -698,8 +681,11 @@ export function MarkdownView() {
    * rail. Losing an edit to a failed write is the one outcome this panel may not have.
    */
   function save() {
-    if (path === null || file === null || draft === null) return;
+    if (path === null || file === null || draft === null || savingPath.current !== null) return;
     const text = draft;
+    // The panel can be on another file by the time this answers.
+    const shown = () => useWorkspace.getState().markdownFile === path;
+    savingPath.current = path;
     setSaving(true);
     api
       .fsWriteText(path, file.text, text)
@@ -708,9 +694,14 @@ export function MarkdownView() {
         // the base it is compared against moves with it. Without the second half, the
         // next save would send a stale `expected` and be refused as a file that changed
         // on disk — by this panel's own write.
-        DRAFTS.delete(path);
-        setDraft(null);
-        setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
+        //
+        // Only what was saved: `:w` leaves the hands on the keys, and a character typed while
+        // the write was on its way is an edit to what it wrote.
+        if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+        if (shown()) {
+          setDraft(DRAFTS.get(path) ?? null);
+          setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
+        }
         // The third reader of the baseline. `fs_write_text` already moved the host's —
         // `save_project_text` calls `note_written` for exactly this reason, so that
         // Tervin's own save is not the next thing the watcher reports — and this is the
@@ -721,8 +712,17 @@ export function MarkdownView() {
           `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
         );
       })
-      .catch((e) => s.pushNotice(describeError(e)))
-      .finally(() => setSaving(false));
+      .catch((e) => {
+        s.pushNotice(describeError(e));
+        // The file did not change, so a buffer that came back to it is no edit after all.
+        if (DRAFTS.get(path) !== file.text) return;
+        DRAFTS.delete(path);
+        if (shown()) setDraft(null);
+      })
+      .finally(() => {
+        savingPath.current = null;
+        setSaving(false);
+      });
   }
 
   if (path === null) return null;
@@ -1234,6 +1234,9 @@ export function MarkdownView() {
                 label={t("viewer.editable.label", { name: basename(path) })}
                 at={at}
                 onChange={edit}
+                vim={s.appearance.editorVim}
+                onSave={save}
+                onVimMissing={() => s.pushNotice(t("viewer.vim.missing"))}
               />
             </div>
           ) : rendered ? (

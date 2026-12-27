@@ -1350,6 +1350,19 @@ outside the project by a save that reports success and names nothing it left. Th
 built for macOS and Linux; on any other platform the save is refused rather than made by path, and
 Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
+**The file tree makes, renames and trashes one entry at a time** (`crates/tervin-app/src/file_ops.rs`, #989), on
+a press in the window and not through Tervin Rules. The folder the entry is in is resolved, confined to the
+project and the Threads' worktrees, held open and asked where it is, as above; a create and a rename are then
+relative to it, and the entry's own name is never followed. A new name is one name: no `/`, no `..`, no control
+character. A name already on disk may hold one, and is drawn with it spelled out. The kernel refuses a name that is
+taken, a dangling link included, so nothing is overwritten. After a create or a rename the folder is asked where it is
+once more; one found outside is an error that says where the change was made, and unlike a save it is not undone. An
+entry that is, or holds, a Thread's checkout is refused. `.git` and `.tervin` are ordinary folders here, as they are to
+a save. **Deleting is macOS's Trash and nothing else**: where macOS refuses, so does Tervin, and it never unlinks. That
+call takes a path, so a process running as you that swaps a folder in the instant between the kernel's answer and the
+call can have another entry moved. A link is refused, because which of the link and what it names macOS moves was not
+observed.
+
 ### `settings.toml`, which a dotfiles repository can write
 
 `config_dir()/settings.toml` (#333) holds preferences a person keeps in their dotfiles, and any

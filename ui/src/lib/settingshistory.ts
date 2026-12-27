@@ -87,6 +87,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   screenReaderMode: "settings.label.announcing",
   optionAsMeta: "settings.changes.name.optionAsMeta",
   composerMode: "settings.label.promptEditing",
+  editorVim: "settings.label.editorVim",
   tabBarPosition: "settings.changes.name.tabBarPosition",
   tabCycle: "settings.label.tabCycle",
   sideTabFolder: "settings.changes.name.sideTabFolder",

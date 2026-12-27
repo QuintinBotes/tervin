@@ -2722,6 +2722,21 @@ export interface WrittenFile {
 export const fsWriteText = (path: string, expected: string, text: string) =>
   invoke<WrittenFile>("fs_write_text", { path, expected, text });
 
+/**
+ * Make an empty file or folder in `dir`, and answer its path. Refused where the name is
+ * already taken: none of these three replaces anything, and each refusal is the host's own
+ * sentence.
+ */
+export const fsCreate = (dir: string, name: string, folder: boolean) =>
+  invoke<string>("fs_create", { dir, name, folder });
+
+/** Rename an entry in the folder it is in, and answer its new path. */
+export const fsRename = (path: string, name: string) =>
+  invoke<string>("fs_rename", { path, name });
+
+/** Move an entry to macOS's Trash. Refused where there is none, and never deleted instead. */
+export const fsTrash = (path: string) => invoke<void>("fs_trash", { path });
+
 /** What a file on disk is now, relative to what the panel opened. */
 export type OpenFileState = "as_opened" | "differs" | "gone";
 

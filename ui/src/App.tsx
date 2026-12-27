@@ -181,6 +181,7 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { vimTakesEscape } from "./components/vimkeys";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -1354,6 +1355,9 @@ export default function App() {
           e.stopPropagation();
           return;
         }
+        // Escape in the file editor is Vim's while Vim has a mode or a command to leave.
+        const bare = e.key === "Escape" && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+        if (bare && (hit.action ?? hit.id) === "overlay.close" && vimTakesEscape(e.target)) return;
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {

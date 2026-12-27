@@ -1328,6 +1328,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/ContextInspector.tsx": { sites: true },
   "components/DirectoryJump.tsx": { sites: true },
+  "components/FileChange.tsx": {
+    sites: false,
+    because: "The explorer's bar for one entry: a name to type or a question to answer, and no list.",
+  },
   "components/FileExplorer.tsx": { sites: true },
   "components/HostNote.tsx": {
     sites: false,

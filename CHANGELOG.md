@@ -68,6 +68,16 @@ marked superseded. Each entry below says what a person who used one of them does
   still shows what waits on you.
 - Quitting asks when a command or an agent is running, and names what ends and what goes on without Tervin.
 
+### Files: make, rename and move to the Trash
+
+- Right-click a row in the file tree for New file, New folder, Rename and Move to the Trash. New, at the top, makes
+  one in the folder the tree lists. Nothing that is already there is replaced.
+- An edit you have not saved is named first. A rename takes it along; the Trash loses it, and says so.
+- A link is not moved to the Trash, and neither is anything where macOS has no Trash. Tervin does not delete it
+  another way.
+- **Vim keys** in the file panel's editor, off until you turn them on in Settings. `:w` saves. Every key of the app
+  still works, and Escape closes the panel only when Vim has nothing to leave.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
