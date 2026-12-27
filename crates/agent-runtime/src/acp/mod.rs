@@ -1764,7 +1764,7 @@ impl AgentSession for AcpSession {
             // The agent's declaration is configuration, not an observation: no test sends one.
             caps.image_input = CapabilityLevel::partial(
                 "This agent declares image prompt support, and Tervin sends an attached image \
-                 as an image block. No agent has been seen receiving one, so what it makes of \
+                 as an image block. No live agent has been seen receiving one, so what it makes of \
                  the image is its own.",
             );
         } else {

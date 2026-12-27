@@ -9,6 +9,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
+import { handOver } from "../lib/attach";
 import * as filedrop from "../lib/filedrop";
 import { imageBytes } from "../lib/images";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
@@ -83,6 +84,8 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  // jsdom decodes no picture. One test below says this one does not decode.
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
   global.matchMedia ??= () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
 });
 
@@ -165,6 +168,18 @@ describe.each([
     expect(staged()).toEqual([]);
   });
 
+  it("a_picture_that_cannot_be_drawn_or_was_meant_for_another_thread_is_not_attached", async () => {
+    hold({ level: "supported" });
+    mount();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValueOnce(new Error("EncodingError"));
+    paste(box(), PNG);
+    await waitFor(() => expect(said()).toContain("damaged"));
+    paste(box(), PNG);
+    act(() => useWorkspace.setState({ activeThreadId: null }));
+    await waitFor(() => expect(said()).toContain("You went to another Thread"));
+    expect(staged()).toEqual([]);
+  });
+
   it("a_dropped_picture_is_attached_and_other_files_are_paths_as_before", async () => {
     hold({ level: "supported" });
     const read = vi.spyOn(api, "droppedImage").mockResolvedValue({ media_type: "image/png", data: DATA });
@@ -198,10 +213,13 @@ describe.each([
     mount();
     const notes = () => screen.getByTestId("staged-notes").textContent;
     expect(notes()).toContain("2 values in this text look like a key, a token or a password.");
-    expect(notes()).toContain("Only the path of a file is sent.");
+    expect(notes()).toContain("Only the path of a file is sent");
     const texts = screen.getAllByTestId("staged-text").map((one) => one.querySelector("pre")!.textContent);
     expect(texts[0]).toContain(key);
     expect(texts[1]).toBe("Selected terminal output:\n```\nnothing\n```");
+    // A pattern of the person's that is still being looked for hides none of what was found.
+    act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, hideSecrets: true, hideSecretPatterns: ["never-there"] } }));
+    expect(notes()).toContain("2 values");
     // Covering is about what is drawn. With it off, what goes is no different.
     act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, hideSecrets: false } }));
     expect(notes()).toContain("2 values");
@@ -216,6 +234,7 @@ describe("in a pane", () => {
     hostKeys: ["SHA256:abc (ED25519)"],
     path: PATH,
     bytes: 7,
+    sha256: "00",
     commandLine: "'sh' '-c' 'cat'",
     crosses: ["The picture, to a new file."],
   };
@@ -259,7 +278,7 @@ describe("in a pane", () => {
 
   it("a_picture_for_a_host_is_shown_with_where_it_goes_and_copied_only_on_the_press", async () => {
     vi.spyOn(api, "paneImageOffer").mockResolvedValue({ kind: "host", sheet });
-    const copy = vi.spyOn(api, "paneImageCopy").mockResolvedValue(undefined);
+    const copy = vi.spyOn(api, "paneImageCopy").mockResolvedValue(true);
     const field = await pane();
     paste(field, PNG);
     const shown = await screen.findByTestId("picture-sheet");
@@ -272,6 +291,17 @@ describe("in a pane", () => {
     expect(copy).toHaveBeenCalledWith("backend_picture", sheet, DATA);
     expect(typed()).toBe(`${PATH} `);
     expect(screen.queryByTestId("picture-sheet")).toBeNull();
+  });
+
+  it("a_pane_that_left_the_host_while_it_was_copied_is_typed_nothing", async () => {
+    vi.spyOn(api, "paneImageOffer").mockResolvedValue({ kind: "host", sheet });
+    vi.spyOn(api, "paneImageCopy").mockResolvedValue(false);
+    paste(await pane(), PNG);
+    await screen.findByTestId("picture-sheet");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Copy to prod" })));
+    expect(typed()).toBe("");
+    expect(said()).toContain(PATH);
+    expect(said()).toContain("no longer on that host");
   });
 
   it("a_copy_that_failed_or_was_closed_types_nothing", async () => {
@@ -287,6 +317,14 @@ describe("in a pane", () => {
     expect(copy).toHaveBeenCalledTimes(1);
     expect(typed()).toBe("");
   });
+});
+
+it("what_is_handed_over_is_never_staged_behind_a_thread_with_no_prompt_box", () => {
+  const observed = { ...thread({ level: "supported" }), paneId: "p" } as ThreadView;
+  useWorkspace.setState({ threads: { thr_a: observed }, activeThreadId: "thr_a" });
+  handOver({ kind: "file", path: "/a" });
+  expect(useWorkspace.getState().activeThreadId).toBeNull();
+  expect(staged()).toEqual([{ kind: "file", path: "/a" }]);
 });
 
 it("the_size_of_base64_is_the_size_of_what_it_stands_for", () => {

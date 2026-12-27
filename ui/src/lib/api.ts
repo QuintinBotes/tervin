@@ -1579,6 +1579,7 @@ export interface PictureSheet {
   hostKeys: string[];
   path: string;
   bytes: number;
+  sha256: string;
   commandLine: string;
   crosses: string[];
 }
@@ -1593,9 +1594,9 @@ export const paneImageOffer = (paneId: string, data: string) =>
     data,
   });
 
-/** Copy the picture as the sheet said, which the host composes again and compares. */
+/** Copy the picture as the sheet said, which the host composes again. False where the pane has left that host since. */
 export const paneImageCopy = (paneId: string, sheet: PictureSheet, data: string) =>
-  invoke<void>("pane_image_copy", { paneId, sheet, data });
+  invoke<boolean>("pane_image_copy", { paneId, sheet, data });
 
 export interface SpawnRequest {
   /** A {@link VariableSet} to start it with, by id. */

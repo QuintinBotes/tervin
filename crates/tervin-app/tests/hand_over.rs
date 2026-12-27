@@ -123,7 +123,10 @@ fn a_picture_reaches_the_pane_s_host_after_one_press_and_as_it_was_shown() {
     // Larger than a pipe holds, and every byte there is.
     let every: Vec<u8> = (0..=255).cycle().take(300_000).collect();
     let (png, data) = picture(&every);
-    let (_, other) = picture(b"another");
+    // Of the same size, which is all that a count of bytes would tell apart.
+    let mut changed = every.clone();
+    changed[1000] ^= 1;
+    let (_, other) = picture(&changed);
 
     let sheet = pane.sheet(&data, &ssh);
     assert_eq!((sheet.alias.as_str(), sheet.bytes), (ALIAS, png.len()));
@@ -143,7 +146,7 @@ fn a_picture_reaches_the_pane_s_host_after_one_press_and_as_it_was_shown() {
     assert_eq!(changed.code, "sheet_changed");
     assert!(!there.exists() && !Path::new(&elsewhere.path).exists());
 
-    copy(&pane.state, &pane.id, &sheet, &data, &ssh).unwrap();
+    assert!(copy(&pane.state, &pane.id, &sheet, &data, &ssh).unwrap());
     let arrived = std::fs::read(there);
     let mode = std::fs::metadata(there).map(|m| m.permissions().mode() & 0o777);
     // A second press on the same sheet, with the file there.

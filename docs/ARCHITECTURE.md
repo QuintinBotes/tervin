@@ -5675,7 +5675,8 @@ and the window types its path through `writeToPane`, with no Return. Where the f
 pane's program runs. On this machine it is a private file in the account's temporary folder. On a host that the
 pane's own `ssh` went to it is a copy, and a copy leaves this machine, so `remote/picture.rs` first composes a sheet
 with the host, its key, the new file, the size and the command line, connecting to nothing. One press sends what the
-sheet says: the host composes it again and refuses where it differs, and `set -C` there refuses a file that exists.
+sheet says: the host composes it again, the picture's digest included, and refuses where it differs, and `set -C` there
+refuses a file that exists. Where the config now leads is on the sheet; where the pane went when it connected was not kept.
 Only `ssh` and a name from the person's config is repeated. An option that changes where `ssh` goes or who it is
 there would have to be repeated too, and one missed is a file on a machine nobody named. A container is refused. What
 Tervin cannot see it says: a pane whose place is not known gets a path on this Mac and a notice. A picture for an

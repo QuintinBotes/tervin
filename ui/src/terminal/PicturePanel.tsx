@@ -54,21 +54,26 @@ export function PicturePanel({ held, insert, onClose }: { held: HeldPicture; ins
 
   useEffect(() => {
     mounted.current = true;
-    panel.current?.focus();
+    const sheetBox = panel.current;
+    // The pane cuts off what is outside it, so in a short one the buttons are reached by scrolling.
+    const pane = sheetBox?.parentElement?.parentElement?.getBoundingClientRect();
+    if (sheetBox && pane && pane.height > 0)
+      sheetBox.style.maxHeight = `${Math.max(80, pane.bottom - sheetBox.getBoundingClientRect().top - 8)}px`;
+    sheetBox?.focus();
     return () => {
       mounted.current = false;
     };
-  }, [held]);
+  }, []);
 
   function copy() {
     setCopying(true);
     setError(null);
     paneImageCopy(backendId, sheet, image.data).then(
-      () => {
+      (still) => {
         const at = t("picture.copied", { alias: sheet.alias, path: sheet.path });
         // Closed while it was copied: the person is told, and nothing is typed behind their back.
         if (!mounted.current) return say(at);
-        const why = insert(sheet.path);
+        const why = still ? insert(sheet.path) : t("picture.left");
         if (why !== null) say(`${at} ${why}`);
         onClose();
       },

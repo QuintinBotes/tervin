@@ -5,6 +5,8 @@
 //! connection ([`super::shell::ssh`]): the person's own config, a host key this machine knows, and
 //! nothing forwarded. A file that is there already is never written over.
 
+use sha2::{Digest as _, Sha256};
+
 use super::shell::{quoted, unreached, way};
 use super::*;
 
@@ -12,14 +14,16 @@ use super::*;
 /// half at 2 Mbit/s, and somebody is waiting for the path.
 const COPY_LIMIT: Duration = Duration::from_secs(120);
 
-/// Makes the file `$1` from standard input. `set -C` makes it only where there is none, and one
-/// that is not `$2` bytes long is taken away again: a connection that dropped, or a full disk.
+/// Makes the file `$1` from standard input. `set -C` makes it only where there is none, and what
+/// it made stays open until the last byte. One that is not `$2` bytes long is taken away again: a
+/// connection that dropped, or a full disk.
 ///
 /// No quote, backslash or `!`, which `host_argv` refuses: the login shell may not be POSIX. Nothing
 /// here needs one, because `$1` is a name of [`made_here`]'s and `$2` a number.
-const SCRIPT: &str = "umask 077; set -C; \
-    if true > $1; then cat >> $1; else echo tervin: not made; exit 0; fi; \
-    if [ $(wc -c < $1) -eq $2 ]; then echo tervin: copied; \
+const SCRIPT: &str = "umask 077; set -C; made=no; \
+    { made=yes; cat >&3; } 3> $1; \
+    if [ $made = no ]; then echo tervin: not made; \
+    elif [ $(wc -c < $1) -eq $2 ]; then echo tervin: copied; \
     else rm -f $1; echo tervin: short; fi";
 
 /// Everything one press will do, shown before it. The window hands back what it showed, and
@@ -35,20 +39,22 @@ pub struct Sheet {
     /// The file on the host.
     pub path: String,
     pub bytes: usize,
+    /// The picture's own digest, so that no other one of its size is sent under this sheet.
+    pub sha256: String,
     /// What `ssh` hands the host's login shell.
     pub command_line: String,
     /// What crosses, a sentence each.
     pub crosses: Vec<String>,
 }
 
-/// What a press would do with a picture of `bytes` bytes and that `extension`. Reads this
+/// What a press would do with this picture, a file with that `extension`. Reads this
 /// machine's ssh config and known-hosts files and connects to nothing.
-pub fn sheet(alias: &str, extension: &str, bytes: usize, ssh: &Ssh) -> Result<Sheet> {
+pub fn sheet(alias: &str, extension: &str, picture: &[u8], ssh: &Ssh) -> Result<Sheet> {
     let name = uuid::Uuid::new_v4().simple();
     compose(
         alias,
         &format!("/tmp/tervin-{name}.{extension}"),
-        bytes,
+        picture,
         ssh,
     )
 }
@@ -61,7 +67,8 @@ fn made_here(path: &str) -> bool {
     name.is_some_and(|id| id.len() == 32 && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')))
 }
 
-fn compose(alias: &str, path: &str, bytes: usize, ssh: &Ssh) -> Result<Sheet> {
+fn compose(alias: &str, path: &str, picture: &[u8], ssh: &Ssh) -> Result<Sheet> {
+    let bytes = picture.len();
     session_manager::tmux_control::host_argv(alias, None, &[])
         .map_err(|e| CommandError::new("host_refused", e))?;
     if !made_here(path) {
@@ -85,6 +92,10 @@ fn compose(alias: &str, path: &str, bytes: usize, ssh: &Ssh) -> Result<Sheet> {
         host_keys: way.host_keys,
         path: path.to_string(),
         bytes,
+        sha256: Sha256::digest(picture)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
         command_line: words(path, &bytes.to_string()).map(sh_quote).join(" "),
         crosses,
     })
@@ -97,7 +108,7 @@ fn words<'a>(path: &'a str, bytes: &'a str) -> [&'a str; 6] {
 /// Copy `picture` as `shown` says. Blocking.
 pub fn copy(shown: &Sheet, picture: Vec<u8>, ssh: &Ssh) -> Result<()> {
     let alias = &shown.alias;
-    if &compose(alias, &shown.path, picture.len(), ssh)? != shown {
+    if &compose(alias, &shown.path, &picture, ssh)? != shown {
         return Err(CommandError::new(
             "sheet_changed",
             format!(

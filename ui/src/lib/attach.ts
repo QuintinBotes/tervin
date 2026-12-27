@@ -128,6 +128,9 @@ export async function readCommand(block: api.BlockSummary): Promise<PickedText> 
 /** Stage something for the next prompt and show it there. The person sends it, or removes it. */
 export function handOver(attachment: Record<string, unknown>): void {
   const s = useWorkspace.getState();
+  const thread = s.activeThreadId === null ? undefined : s.threads[s.activeThreadId];
+  // Neither has a prompt box to show it in: one runs in a pane, the other on a server.
+  if (thread?.paneId || thread?.runtimeId === "scf") s.setActiveThread(null);
   s.stageAttachment(attachment);
   s.setSurface("agents");
 }

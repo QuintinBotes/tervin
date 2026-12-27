@@ -53,7 +53,24 @@ export async function readImage(file: Blob, most: number): Promise<AttachedImage
     reader.onerror = () => reject(reader.error ?? new Error(t("picture.kind")));
     reader.readAsDataURL(file);
   });
-  return { kind: "image", media_type, data };
+  return drawn({ kind: "image", media_type, data });
+}
+
+/** The picture, once this window has decoded all of it: what is sent is what the person could look at. */
+async function drawn(picture: AttachedImage): Promise<AttachedImage> {
+  const image = new Image();
+  image.src = `data:${picture.media_type};base64,${picture.data}`;
+  await image.decode().catch(() => {
+    throw new Error(t("picture.damaged"));
+  });
+  return picture;
+}
+
+/** Stage a picture that took a moment to read, if the prompt it was meant for is still the one on screen. */
+function stage(picture: AttachedImage, meantFor: string | null): void {
+  const s = useWorkspace.getState();
+  if (s.activeThreadId === meantFor) s.stageAttachment(picture);
+  else say(t("picture.moved"));
 }
 
 const tooLarge = (most: number) => t("picture.large", { most: (most / 1_000_000).toFixed(2).replace(/\.?0+$/, "") });
@@ -81,10 +98,13 @@ export function pasteImage(data: DataTransfer | null, refusal: string | null): b
   const file = clipboardImage(data);
   if (!file) return false;
   if (refusal !== null) say(refusal);
-  else
-    readImage(file, MAX_ATTACHED_IMAGE).then(useWorkspace.getState().stageAttachment, (e: unknown) =>
-      say(describeError(e)),
+  else {
+    const meantFor = useWorkspace.getState().activeThreadId;
+    readImage(file, MAX_ATTACHED_IMAGE).then(
+      (picture) => stage(picture, meantFor),
+      (e: unknown) => say(describeError(e)),
     );
+  }
   return true;
 }
 
@@ -93,23 +113,22 @@ export function pasteImage(data: DataTransfer | null, refusal: string | null): b
  * paths. A picture that cannot be attached is a path as well, and why is said.
  */
 export async function dropImages(paths: string[], refusal: string | null, insert: (paths: string[]) => void): Promise<void> {
-  const left: string[] = [];
-  const said = new Set<string>();
-  for (const path of paths) {
-    if (!/\.(png|jpe?g)$/i.test(path)) {
-      left.push(path);
-      continue;
-    }
+  const meantFor = useWorkspace.getState().activeThreadId;
+  const isPicture = (path: string) => /\.(png|jpe?g)$/i.test(path);
+  const pictures = refusal === null ? paths.filter(isPicture) : [];
+  if (refusal !== null && paths.some(isPicture)) say(`${refusal} ${t("picture.pathInstead")}`);
+  const others = paths.filter((path) => !pictures.includes(path));
+  if (others.length > 0) insert(others);
+  for (const path of pictures) {
     try {
-      if (refusal !== null) throw new Error(refusal);
       const picture = await api.droppedImage(path);
       if (imageBytes(picture.data) > MAX_ATTACHED_IMAGE) throw new Error(tooLarge(MAX_ATTACHED_IMAGE));
-      useWorkspace.getState().stageAttachment({ kind: "image", ...picture });
+      stage(await drawn({ kind: "image", ...picture }), meantFor);
     } catch (e) {
-      left.push(path);
-      said.add(describeError(e));
+      // Not into another Thread's draft.
+      const here = useWorkspace.getState().activeThreadId === meantFor;
+      say(here ? `${describeError(e)} ${t("picture.pathInstead")}` : describeError(e));
+      if (here) insert([path]);
     }
   }
-  for (const why of said) say(`${why} ${t("picture.pathInstead")}`);
-  if (left.length > 0) insert(left);
 }

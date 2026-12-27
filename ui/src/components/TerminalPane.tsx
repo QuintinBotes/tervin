@@ -221,6 +221,7 @@ import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
 import { FarShellPanel } from "../terminal/FarShellPanel";
 import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
+import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
 import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
@@ -7046,6 +7047,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       <PaneHead paneId={paneId} active={active} altScreen={altScreen} />
       {heldPicture && (
         <PicturePanel
+          // Another picture is another sheet: an answer about the first must not close it.
+          key={heldPicture.sheet.path}
           held={heldPicture}
           insert={(path) => putPath(paneId, path)}
           onClose={() => {
@@ -8564,10 +8567,7 @@ function ContextMenu({
     items.push({
       label: "Send selection to agent",
       run: () => {
-        // The composer is on the Agents surface, so staging without switching would
-        // attach the selection somewhere the user cannot see it.
-        s.setSurface("agents");
-        s.stageAttachment({ kind: "selection", text: state.selection });
+        handOver({ kind: "selection", text: state.selection });
       },
     });
   }

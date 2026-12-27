@@ -25,7 +25,7 @@ import {
 import type { CapabilityLevel } from "../lib/api";
 import { useCovered, useMasked } from "../lib/cover";
 import { imageBytes, imageRefusal } from "../lib/images";
-import { findSecrets } from "../lib/secrets";
+import { findSecrets, type SecretSpan } from "../lib/secrets";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { formatBytes } from "./BlocksPanel";
@@ -265,16 +265,18 @@ export function StagedNotes({ image }: { image: CapabilityLevel | undefined }) {
   const lines = useMemo(() => staged.flatMap((one) => sentText(one)?.split("\n") ?? []), [staged]);
   // Read whether or not covering is on: that is what is drawn, and this is about what is sent.
   const shapes = useMemo(() => findSecrets(lines), [lines]);
-  // With covering on, the person's own patterns count too. A line not read yet has a negative id.
+  // With covering on, the person's own patterns count too. A line not read yet has a negative id,
+  // and hides the shapes found in it, so the larger count is the one to say.
   const covered = useCovered(lines);
-  const on = useWorkspace((s) => s.appearance.hideSecrets);
-  const secrets = new Set((on ? covered : shapes).flat().flatMap((span) => (span.id < 0 ? [] : [span.id]))).size;
+  const values = (found: SecretSpan[][]) => new Set(found.flat().map((span) => span.id).filter((id) => id >= 0)).size;
+  const secrets = Math.max(values(shapes), values(covered));
+  const refusal = imageRefusal(image);
   const has = (kind: string) => staged.some((one) => one.kind === kind);
   const notes = [
     secrets > 0 && t("staged.secrets", { n: secrets }),
     has("file") && t("staged.path"),
-    has("image") && t("staged.picture"),
-    has("image") && (imageRefusal(image) ?? (image?.level === "partial" && image.note)),
+    has("image") && (refusal ?? t("staged.picture")),
+    has("image") && image?.level === "partial" && image.note,
   ].filter((note) => typeof note === "string");
   if (notes.length === 0) return null;
   return (

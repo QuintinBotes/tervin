@@ -21,27 +21,50 @@ use tervin_core::PaneId;
 use crate::commands::{blocking, CommandError, Result};
 use crate::remote::{picture, shell, Ssh};
 use crate::state::AppState;
-use crate::terminal_image::{check, drawable, MAX_BYTES};
+use crate::terminal_image::{drawable, open, read_checked, MAX_BYTES};
 
 fn refused(why: impl std::fmt::Display) -> CommandError {
     CommandError::new("picture", why)
 }
 
-/// What the last drop on each window carried, as the system told this process.
-static DROPPED: Mutex<Option<HashMap<String, Vec<PathBuf>>>> = Mutex::new(None);
+/// A file as it was when it was dropped: device, inode, size and time of the last change.
+type Stamp = (u64, u64, u64, i64, i64);
+
+fn stamp(file: &std::fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt as _;
+    (
+        file.dev(),
+        file.ino(),
+        file.size(),
+        file.mtime(),
+        file.mtime_nsec(),
+    )
+}
+
+/// What the last drop on each window carried and has not been read, as the system told this process.
+static DROPPED: Mutex<Option<HashMap<String, HashMap<PathBuf, Stamp>>>> = Mutex::new(None);
 
 /// Remember what is dropped on a window, so that [`dropped_image`] reads that and nothing else.
 pub fn window_event(window: &str, event: &tauri::WindowEvent) {
-    if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-        dropped(window, paths.clone());
+    match event {
+        tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+            dropped(window, paths);
+        }
+        tauri::WindowEvent::Destroyed => dropped(window, &[]),
+        _ => {}
     }
 }
 
-fn dropped(window: &str, paths: Vec<PathBuf>) {
+fn dropped(window: &str, paths: &[PathBuf]) {
+    // Asked about and not opened: this is the window's own thread, and a pipe waits for a writer.
+    let files = paths
+        .iter()
+        .filter_map(|path| Some((path.clone(), stamp(&std::fs::metadata(path).ok()?))))
+        .collect();
     DROPPED
         .lock()
         .get_or_insert_default()
-        .insert(window.to_string(), paths);
+        .insert(window.to_string(), files);
 }
 
 /// A picture for the window: the kind its bytes are, and those in base64.
@@ -51,16 +74,21 @@ pub struct Picture {
     pub data: String,
 }
 
+/// The picture dropped at `path`, once, and only while it is the file that was dropped.
 fn read_dropped(window: &str, path: &Path) -> Result<Picture> {
-    let known = DROPPED
+    let was = DROPPED
         .lock()
-        .as_ref()
-        .and_then(|all| all.get(window))
-        .is_some_and(|paths| paths.iter().any(|p| p == path));
-    if !known {
-        return Err(refused("That file was not dropped on this window."));
+        .as_mut()
+        .and_then(|all| all.get_mut(window)?.remove(path))
+        .ok_or_else(|| refused("That file was not dropped on this window."))?;
+    let file = open(path).map_err(|why| refused(format!("{} {why}", path.display())))?;
+    if stamp(&file.metadata().map_err(refused)?) != was {
+        return Err(refused(format!(
+            "{} changed after it was dropped, so it was not read.",
+            path.display()
+        )));
     }
-    let bytes = check(path).map_err(|why| refused(format!("{} {why}", path.display())))?;
+    let bytes = read_checked(file).map_err(|why| refused(format!("{} {why}", path.display())))?;
     Ok(Picture {
         media_type: kind(&bytes).0,
         data: base64::engine::general_purpose::STANDARD.encode(bytes),
@@ -84,6 +112,9 @@ fn decoded(data: &str) -> Result<Vec<u8>> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .map_err(refused)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(refused("The picture is larger than 20 MB."));
+    }
     drawable(&bytes).map_err(|why| refused(format!("What was pasted {why}")))?;
     Ok(bytes)
 }
@@ -177,7 +208,7 @@ pub fn offer(state: &AppState, id: &PaneId, data: &str, ssh: &Ssh) -> Result<Off
     let bytes = decoded(data)?;
     let extension = kind(&bytes).1;
     if let Place::Host(alias) = place {
-        let sheet = picture::sheet(&alias, extension, bytes.len(), ssh)?;
+        let sheet = picture::sheet(&alias, extension, &bytes, ssh)?;
         return Ok(Offer::Host { sheet });
     }
     // The account's own temporary folder and not Tervin's: nothing there has a space in its path,
@@ -194,21 +225,24 @@ pub fn offer(state: &AppState, id: &PaneId, data: &str, ssh: &Ssh) -> Result<Off
     })
 }
 
-/// Do what `shown` says, if the pane is still on that host. Blocking.
+/// Do what `shown` says, if the pane is still on that host. Whether it is still there once the
+/// picture is, which can be two minutes later: the path means nothing anywhere else. Blocking.
 pub fn copy(
     state: &AppState,
     id: &PaneId,
     shown: &picture::Sheet,
     data: &str,
     ssh: &Ssh,
-) -> Result<()> {
-    if place(state, id)? != Place::Host(shown.alias.clone()) {
+) -> Result<bool> {
+    let there = Place::Host(shown.alias.clone());
+    if place(state, id)? != there {
         return Err(refused(format!(
             "This pane is no longer on {}, so nothing was sent.",
             shown.alias
         )));
     }
-    picture::copy(shown, decoded(data)?, ssh)
+    picture::copy(shown, decoded(data)?, ssh)?;
+    Ok(place(state, id).is_ok_and(|now| now == there))
 }
 
 /// The bytes of a PNG or JPEG the last drop on this window carried.
@@ -237,14 +271,14 @@ pub async fn pane_image_offer(
     .await
 }
 
-/// Copy the picture to the host as the person was shown.
+/// Copy the picture to the host as the person was shown. False where the pane has left it since.
 #[tauri::command]
 pub async fn pane_image_copy(
     state: State<'_, Arc<AppState>>,
     pane_id: String,
     sheet: picture::Sheet,
     data: String,
-) -> Result<()> {
+) -> Result<bool> {
     let state = Arc::clone(&state);
     let pane = PaneId::from_external(pane_id);
     blocking(move || copy(&state, &pane, &sheet, &data, &shell::ssh())).await
@@ -266,7 +300,7 @@ mod tests {
         std::fs::write(&text, "secret").unwrap();
         assert!(read_dropped("main", &one).is_err());
 
-        dropped("main", vec![one.clone(), text.clone()]);
+        dropped("main", &[one.clone(), text.clone()]);
         let read = read_dropped("main", &one).unwrap();
         assert_eq!(read.media_type, "image/png");
         assert_eq!(decoded(&read.data).unwrap(), png);
@@ -275,8 +309,12 @@ mod tests {
         let why = read_dropped("main", &text).unwrap_err().message;
         assert!(why.contains("is not a PNG or JPEG"), "{why}");
 
-        dropped("main", vec![other]);
+        // Once for each drop, and only the file that was dropped.
         assert!(read_dropped("main", &one).is_err());
+        dropped("main", &[one.clone()]);
+        std::fs::rename(&other, &one).unwrap();
+        let why = read_dropped("main", &one).unwrap_err().message;
+        assert!(why.contains("changed after it was dropped"), "{why}");
     }
 
     #[test]

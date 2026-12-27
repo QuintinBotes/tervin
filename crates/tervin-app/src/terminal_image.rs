@@ -49,13 +49,18 @@ pub fn settle(keep: bool, dest: &Path) -> Result<(), String> {
 }
 
 /// The bytes of a picture somebody keeps anywhere, through a link too.
-pub(crate) fn check(from: &Path) -> Result<Vec<u8>, String> {
+fn check(from: &Path) -> Result<Vec<u8>, String> {
+    read_checked(open(from)?)
+}
+
+/// A file somebody named, through a link too.
+pub(crate) fn open(from: &Path) -> Result<std::fs::File, String> {
     // Before it is opened, because opening a pipe waits for a writer.
     let kind = std::fs::metadata(from).map_err(|e| format!("cannot be read: {e}"))?;
     if !kind.is_file() {
         return Err("is not a file.".into());
     }
-    read_checked(std::fs::File::open(from).map_err(|e| format!("cannot be read: {e}"))?)
+    std::fs::File::open(from).map_err(|e| format!("cannot be read: {e}"))
 }
 
 /// Delete the copy. One that is not there is already deleted.
@@ -85,7 +90,7 @@ pub fn read(stored: &Path) -> Result<Vec<u8>, String> {
 
 /// Everything in `file`, if it is a picture within the bounds. The error finishes a sentence
 /// that starts with the file's name.
-fn read_checked(file: std::fs::File) -> Result<Vec<u8>, String> {
+pub(crate) fn read_checked(file: std::fs::File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     // One over, so a file that grows while it is read is still refused.
     file.take(MAX_BYTES + 1)

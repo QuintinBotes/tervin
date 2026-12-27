@@ -1739,8 +1739,10 @@ the path of a file and no Return. What the agent
 makes of a path is its own. On this Mac the file is in your temporary folder, which macOS empties. In a pane you took to a
 host with `ssh` and a name from your ssh config, Tervin first shows the host, its key, the new file under `/tmp` there, the
 size and the command, and copies when you press Copy. It uses a connection of its own, so the host's key must be known here
-and your key or agent has to sign in without a question. Any other `ssh` command line, and a container, is refused with the
-reason. **Paste** in the pane's menu pastes text only.
+and your key or agent has to sign in without a question. The host is what your ssh config makes of that name now, not a record
+of where the pane went. An `ssh` with a user, a port or another option that changes where it goes, and a container, are
+refused with the reason. Where Tervin does not see a shell on another machine, as with `ssh -t host claude`, the path is one
+on this Mac, and a notice says so. **Paste** in the pane's menu pastes text only.
 
 ## The agent's own slash commands
 

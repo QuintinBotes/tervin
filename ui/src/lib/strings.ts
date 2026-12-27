@@ -1983,7 +1983,8 @@ export const STRINGS = {
   "staged.selection": "Selected terminal output",
   "staged.secrets":
     "{n, plural, one {# value in this text looks} other {# values in this text look}} like a key, a token or a password. It is sent as it is. Tervin finds only shapes it knows.",
-  "staged.path": "Only the path of a file is sent. The agent opens it itself, if it can.",
+  "staged.path":
+    "Only the path of a file is sent, and the agent opens it itself, if it can. A Thread with a copy of the project of its own is sent the path of the file there.",
   "staged.picture": "The picture is sent whole, with anything readable in it.",
   "picture.alt": "The picture, {size}",
   "picture.kind": "Tervin attaches a PNG or a JPEG, and this picture is neither.",
@@ -2002,8 +2003,11 @@ export const STRINGS = {
   "picture.size": "Size",
   "picture.runs": "Runs there",
   "picture.host.known":
-    "Tervin knows the host this pane's own ssh went to. It does not see whether the program runs further on, on a third machine or in a container.",
-  "picture.then": "Then the path is typed at this pane, with no Return.",
+    "This pane went to its host with ssh and the name {alias}, and the host above is what your ssh config makes of that name now. If the config changed since, that is another machine. Nor does Tervin see whether the program runs further on, on a third machine or in a container.",
+  "picture.then": "Then the path is typed at this pane. No Return is sent with it; your shell's key bindings apply.",
+  "picture.left": "This pane is no longer on that host, so nothing was typed.",
+  "picture.damaged": "The picture is damaged and cannot be drawn, so it is not sent.",
+  "picture.moved": "You went to another Thread while the picture was read, so it was not attached. Attach it again.",
   "picture.copy": "Copy to {alias}",
   "picture.copying": "Copying to {alias}. This is given two minutes.",
   "picture.copied": "The picture is on {alias} at {path}.",
