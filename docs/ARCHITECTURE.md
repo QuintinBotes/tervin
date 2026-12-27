@@ -2583,6 +2583,16 @@ list; a rule, a grant or a token is written by a command of its own and never pa
 change back calls the setter its control calls, and only while the setting still holds what the row
 says it became.
 
+**The person's Ghostty config is read and never written** (#968). `tervin-app/src/ghostty_config.rs`
+finds the files Ghostty reads, follows `config-file` and `theme`, and answers one command,
+`ghostty_config`, with their lines. A name is sent only when Ghostty documents it
+(`ghostty_options.txt`) and a value only for the options Tervin reads, because `config-file` can
+name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
+appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
+is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
+compares settings reads that. Its keys are laid under the person's own by `keymapInForce`, which is
+what every caller resolves against.
+
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
 `session-manager/src/terminal_profile.rs` names one *terminal*: a program, its arguments, a

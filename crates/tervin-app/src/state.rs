@@ -1477,7 +1477,13 @@ impl AppState {
         // Write the file on first run so there is something to edit. Only where nothing is
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
-        if ProfileConfig::path().symlink_metadata().is_err() {
+        let first_run = ProfileConfig::path().symlink_metadata().is_err();
+        // Every launch writes that file, so without it nobody has used Tervin here before. The
+        // window asks before it changes the look of a Tervin somebody already uses (#968).
+        if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
+            tracing::warn!("whether this is a first launch was not stored: {e}");
+        }
+        if first_run {
             if let Err(e) = profiles.save() {
                 notices.push(format!("Could not write the agent profile file: {e}"));
             }
@@ -3140,6 +3146,9 @@ pub const TRIGGERS_KEY: &str = "triggers.global";
 /// value from a later version this build cannot read — is also off, because the open
 /// state is the one that must never be reached by accident.
 pub const CTL_KEY: &str = "ctl.enabled";
+
+/// `kv` row: whether this launch is the first on this machine. `loadAppearance` reads it.
+const FIRST_RUN_KEY: &str = "firstRun";
 
 /// Who the external control surface answers (spec 040 Part A): `same-user` for any program
 /// running as this user, and anything else, an absent row included, for only programs started

@@ -51,6 +51,7 @@ type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorer
 
 /** Every other field and its name. A field added to the record does not compile until it is placed. */
 export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
+  ghosttyConfig: "settings.ghostty",
   theme: "settings.theme",
   terminalColours: "settings.terminalColours",
   themeId: "settings.label.terminalPalette",
@@ -95,6 +96,8 @@ const GUARDED_CHORDS = ["agent.approve", "agent.mode"];
 
 export interface OrdinarySettings {
   appearance: Appearance;
+  /** What Ghostty's values are drawn over: those are not the person's changes (`lib/ghostty`). */
+  ghostty?: { beneath: Partial<Appearance> };
   disclosure: DisclosureLevel;
   keybindings: BindingOverrides;
 }
@@ -102,8 +105,9 @@ export interface OrdinarySettings {
 /** Every setting the history covers, flat, as it stands. */
 export function ordinarySettings(s: OrdinarySettings): Map<string, SettingValue> {
   const out = new Map<string, SettingValue>([["disclosure", s.disclosure]]);
+  const appearance = { ...s.appearance, ...s.ghostty?.beneath };
   for (const field of Object.keys(APPEARANCE_NAMES) as (keyof typeof APPEARANCE_NAMES)[]) {
-    out.set(`appearance.${field}`, s.appearance[field]);
+    out.set(`appearance.${field}`, appearance[field]);
   }
   for (const key of Object.keys(READOUT_NAMES) as (keyof ReadoutSwitches)[]) {
     out.set(`readouts.${key}`, s.appearance.readouts[key]);

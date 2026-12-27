@@ -72,10 +72,10 @@ import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
+import { keymapInForce } from "./lib/ghostty";
 import {
   ACTION_STATUS,
   formatChord,
-  keymapFor,
   matchesChord,
   parseChord,
   parseSendText,
@@ -1181,8 +1181,13 @@ export default function App() {
   // resolve against this same instance; the memo is what keeps this component from
   // serialising them on every render, and `App` renders on every store change.
   const keymap = useMemo(
-    () => keymapFor(s.keybindings, s.customKeybindings),
-    [s.keybindings, s.customKeybindings],
+    () =>
+      keymapInForce({
+        keybindings: s.keybindings,
+        customKeybindings: s.customKeybindings,
+        ghostty: s.ghostty,
+      }),
+    [s.keybindings, s.customKeybindings, s.ghostty],
   );
 
   // Set by a denial from the keyboard and cleared by the next fresh press: while Cmd+. is held,
