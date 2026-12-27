@@ -21,6 +21,9 @@ marked superseded. Each entry below says what a person who used one of them does
   starts only when you press Start on its row, and keeps running when you change project.
 - What the program may ask Tervin for is listed with a switch for each: show a status, rows, a form or a badge,
   and read which folder each pane is in. It cannot ask to answer an approval or to read what a pane printed.
+- To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
+  `docs/EXTENSION-API.md`, whose contract is number 0 and may change. Read the folder again, on the row, reads the
+  folder you installed it from.
 
 ### ⌘N opens a terminal
 

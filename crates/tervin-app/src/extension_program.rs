@@ -275,9 +275,10 @@ pub fn install(
     replaces: bool,
 ) -> Result<()> {
     let _changing = CHANGING.lock();
-    let replaced = std::cell::RefCell::new(String::new());
+    let replaced = std::cell::RefCell::new((String::new(), None));
     let stop = |id: &str| {
-        *replaced.borrow_mut() = id.to_string();
+        // Before the answer changes, which the old record is tied to.
+        *replaced.borrow_mut() = (id.to_string(), extensions::source(&state.store, id));
         stopped(
             state,
             id,
@@ -285,7 +286,19 @@ pub fn install(
         )
     };
     extensions::install_after(&state.store, root, folder, digest, replaces, |_| {}, stop)?;
-    state.programs.forget(&replaced.borrow());
+    let (id, before) = replaced.into_inner();
+    state.programs.forget(&id);
+    // Agreeing to a changed copy reads that copy, and is not where the person writes it.
+    let itself = extensions::same_folder(&root.join(&id), folder);
+    let from = if itself {
+        before
+    } else {
+        Some(folder.to_path_buf())
+    };
+    if let Some(from) = from {
+        // It is installed: without this its row only has no press to read the folder again.
+        let _ = extensions::keep_source(&state.store, &id, &from, digest);
+    }
     Ok(())
 }
 
@@ -352,16 +365,38 @@ pub fn set_ask(state: &AppState, id: &str, ask: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
-/// The ask `verb` needs, and every operation there is in this contract.
+/// Every operation there is in this contract beside `hello`: its verb, the `kind` that goes with
+/// it, the ask it needs and the fields it takes. `docs/EXTENSION-API.md` is held to it.
+const OPERATIONS: &[(&str, Option<&str>, Ask, &[&str])] = &[
+    (
+        "contribute",
+        Some("status"),
+        Ask::ShowStatus,
+        sidecar::STATUS_FIELDS,
+    ),
+    ("contribute", Some("row"), Ask::ShowRow, sidecar::ROW_FIELDS),
+    (
+        "contribute",
+        Some("form"),
+        Ask::ShowForm,
+        sidecar::FORM_FIELDS,
+    ),
+    ("read-form", None, Ask::ShowForm, sidecar::READ_FORM_FIELDS),
+    (
+        "contribute",
+        Some("badge"),
+        Ask::ShowPaneStatus,
+        sidecar::BADGE_FIELDS,
+    ),
+    ("list-panes", None, Ask::ReadPaneCwd, &[]),
+];
+
+/// The ask `verb` needs, where it is an operation of this contract.
 fn operation(verb: &str, fields: &Map<String, Value>) -> Option<Ask> {
-    match (verb, fields.get("kind").and_then(Value::as_str)) {
-        ("contribute", Some("status")) => Some(Ask::ShowStatus),
-        ("contribute", Some("row")) => Some(Ask::ShowRow),
-        ("contribute", Some("form")) | ("read-form", _) => Some(Ask::ShowForm),
-        ("contribute", Some("badge")) => Some(Ask::ShowPaneStatus),
-        ("list-panes", _) => Some(Ask::ReadPaneCwd),
-        _ => None,
-    }
+    let said = fields.get("kind").and_then(Value::as_str);
+    let is = |of: &str, kind: Option<&str>| of == verb && (kind.is_none() || kind == said);
+    let found = OPERATIONS.iter().find(|(of, kind, ..)| is(of, *kind));
+    found.map(|(_, _, ask, _)| *ask)
 }
 
 /// Write down that `id` asked for `action` and what was decided. False where either row could not
@@ -398,9 +433,37 @@ fn record(state: &AppState, id: &str, action: &str, verdict: &str, reason: &str)
         )
 }
 
+/// The words a program is refused with. The macro writes the enum and the list of all of them from
+/// one table, so no word can be sent that `docs/EXTENSION-API.md` is not held to.
+macro_rules! refusals {
+    ($($name:ident = $word:literal,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Refusal { $($name),* }
+        impl Refusal {
+            #[cfg(test)]
+            const ALL: &[Refusal] = &[$(Refusal::$name),*];
+            fn word(self) -> &'static str {
+                match self { $(Refusal::$name => $word),* }
+            }
+        }
+    };
+}
+
+refusals! {
+    NoToken = "no_token",
+    NotItsProcess = "not_its_process",
+    TooOften = "too_often",
+    Contract = "contract",
+    UnknownOperation = "unknown_operation",
+    NotAsked = "not_asked",
+    Withdrawn = "withdrawn",
+    Request = "request",
+    NotRecorded = "not_recorded",
+}
+
 /// A refusal a program can tell apart without reading the sentence.
-fn refusal(refused: &str, why: &str) -> Value {
-    json!({ "ok": false, "refused": refused, "error": why })
+fn refusal(refused: Refusal, why: &str) -> Value {
+    json!({ "ok": false, "refused": refused.word(), "error": why })
 }
 
 /// What an operation Tervin does not know is called in the audit: the program's own word is not
@@ -476,7 +539,7 @@ pub(crate) fn answer(
     let nonce = fields.get("nonce").and_then(Value::as_str);
     let found = nonce.and_then(|nonce| Some((nonce, state.programs.holding(nonce)?)));
     let Some((nonce, run)) = found else {
-        return unnamed(state, peer).map(|why| refusal("no_token", &why));
+        return unnamed(state, peer).map(|why| refusal(Refusal::NoToken, &why));
     };
     Some(match call(state, &run, nonce, fields, agreed, peer) {
         Ok(reply) => reply,
@@ -484,7 +547,7 @@ pub(crate) fn answer(
     })
 }
 
-type Refused = (&'static str, String);
+type Refused = (Refusal, String);
 
 fn call(
     state: &AppState,
@@ -506,7 +569,7 @@ fn call(
         None => UNKNOWN,
     };
     let calls = run.session.lock().called();
-    let deny = |refused: &'static str, why: String| -> Refused {
+    let deny = |refused: Refusal, why: String| -> Refused {
         // Past the bound nothing is written: the bound is there for the table's sake.
         if calls <= MOST_CALLS + 1 {
             record(state, id, action, "denied", &why);
@@ -515,7 +578,7 @@ fn call(
     };
     if calls > MOST_CALLS {
         return Err(deny(
-            "too_often",
+            Refusal::TooOften,
             format!(
                 "The program of {id} made more than {MOST_CALLS} calls in a minute. Tervin writes \
                  each one down, and refuses the rest of this minute's without doing that."
@@ -533,7 +596,7 @@ fn call(
     });
     if !matches!(judged, crate::peer::Origin::Descended { .. }) {
         return Err(deny(
-            "not_its_process",
+            Refusal::NotItsProcess,
             format!(
                 "Tervin could not see that the program that sent the token of {id} is the one it \
                  started, or was started by it, so it did nothing."
@@ -548,7 +611,7 @@ fn call(
         let api = rest.remove("api").and_then(|api| api.as_i64());
         if api != Some(API) || !rest.is_empty() {
             return Err(deny(
-                "contract",
+                Refusal::Contract,
                 format!(
                     "This Tervin speaks contract {API}. Send {{\"verb\":\"hello\",\"api\":{API}}} \
                      with your token and nothing else."
@@ -556,7 +619,10 @@ fn call(
             ));
         }
         if !record(state, id, action, "allowed", "The contract was agreed.") {
-            return Err(("not_recorded", crate::recorder::NOT_RECORDED.to_string()));
+            return Err((
+                Refusal::NotRecorded,
+                crate::recorder::NOT_RECORDED.to_string(),
+            ));
         }
         *agreed = true;
         let may: Vec<_> = run
@@ -569,7 +635,7 @@ fn call(
     }
     if !*agreed {
         return Err(deny(
-            "contract",
+            Refusal::Contract,
             format!(
                 "Say which contract this connection speaks first: {{\"verb\":\"hello\",\"api\":{API}}} \
                  with your token."
@@ -579,7 +645,7 @@ fn call(
     let Some(ask) = known else {
         let said = crate::macos::notify::program::clean_to(verb, 80);
         return Err(deny(
-            "unknown_operation",
+            Refusal::UnknownOperation,
             format!(
                 "Contract {API} has no operation “{said}” of that kind, so Tervin did nothing."
             ),
@@ -587,7 +653,7 @@ fn call(
     };
     if !run.asks.contains(&ask) {
         return Err(deny(
-            "not_asked",
+            Refusal::NotAsked,
             format!(
                 "The manifest of {id} does not ask for “{}”, so Tervin did nothing.",
                 ask.name()
@@ -596,24 +662,24 @@ fn call(
     }
     let withdrawn = || format!("“{}” is switched off for {id}.", ask.name());
     if !allowed(&state.store, id, ask) {
-        return Err(deny("withdrawn", withdrawn()));
+        return Err(deny(Refusal::Withdrawn, withdrawn()));
     }
     // What refused it, where that was not the request itself.
-    let word = std::cell::Cell::new("request");
+    let word = std::cell::Cell::new(Refusal::Request);
     let commit = || {
         if !allowed(&state.store, id, ask) {
-            word.set("withdrawn");
+            word.set(Refusal::Withdrawn);
             return Err(withdrawn());
         }
         let why = "Its manifest asks for it, and it is not switched off.";
         if !record(state, id, action, "allowed", why) {
-            word.set("not_recorded");
+            word.set(Refusal::NotRecorded);
             return Err(crate::recorder::NOT_RECORDED.to_string());
         }
         Ok(())
     };
     sidecar::serve(state, run, nonce, verb, &rest, &commit).map_err(|why| match word.get() {
-        "not_recorded" => ("not_recorded", why),
+        Refusal::NotRecorded => (Refusal::NotRecorded, why),
         word => deny(word, why),
     })
 }
@@ -649,6 +715,9 @@ mod tests {
             }
         }
         assert_eq!(reached.len(), Ask::ALL.len());
+        assert!(OPERATIONS
+            .iter()
+            .all(|(_, _, ask, _)| reached.contains(ask)));
         let finding = json!({ "kind": "finding" });
         assert_eq!(operation("contribute", finding.as_object().unwrap()), None);
     }
@@ -661,5 +730,272 @@ mod tests {
         ];
         assert!(names.iter().all(|name| known.contains(name)), "{names:?}");
         assert!(names.contains(&"PATH"));
+    }
+
+    const DOCUMENT: &str = include_str!("../../../docs/EXTENSION-API.md");
+
+    /// The part of the document between two markers.
+    fn part(name: &str) -> &'static str {
+        let (_, rest) = DOCUMENT
+            .split_once(&format!("<!-- {name}:start -->\n"))
+            .unwrap_or_else(|| panic!("no part called {name}"));
+        rest.split_once(&format!("<!-- {name}:end -->")).unwrap().0
+    }
+
+    /// The first two cells of every row of the tables in `text`, without their headings.
+    fn rows_of(text: &'static str) -> Vec<(&'static str, &'static str)> {
+        let cells = |line: &'static str| {
+            let (first, rest) = line.strip_prefix("| ")?.split_once(" | ")?;
+            Some((first, rest.split(" | ").next()?.trim_end_matches(" |")))
+        };
+        let lines: Vec<_> = text.lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| {
+                !lines[*at].starts_with("| ---")
+                    && !lines
+                        .get(at + 1)
+                        .is_some_and(|next| next.starts_with("| ---"))
+            })
+            .filter_map(|(_, line)| cells(line))
+            .collect()
+    }
+
+    /// Every limit an author can meet: the constant that holds it, its value, and the document's
+    /// words for it.
+    const LIMITS: &[(&str, u64, &str)] = {
+        use agent_runtime::runtime as form;
+        use block_engine::workspace_dir as dir;
+        &[
+            ("MAX_FILES", extension::MAX_FILES as u64, "Files in the folder"),
+            (
+                "MAX_TOTAL_BYTES",
+                extension::MAX_TOTAL_BYTES as u64,
+                "Bytes in all of them together, and so in any one",
+            ),
+            (
+                "MAX_MEMBER_BYTES",
+                dir::MAX_MEMBER_BYTES,
+                "Bytes in a file Tervin parses: the manifest, a palette, a workflow, `commands.toml`",
+            ),
+            ("MAX_MEMBER_DEPTH", dir::MAX_MEMBER_DEPTH as u64, "Folders deep, with the extension's own as the first"),
+            ("MAX_ID_CHARS", extension::MAX_ID_CHARS as u64, "Characters in an id"),
+            (
+                "MAX_NAME_CHARS",
+                extension::MAX_NAME_CHARS as u64,
+                "Characters in the name of a palette or a saved command",
+            ),
+            (
+                "MAX_REASON_CHARS",
+                extension::MAX_REASON_CHARS as u64,
+                "Characters in a reason under `[asks]`",
+            ),
+            (
+                "MAX_STEPS",
+                block_engine::workflow::MAX_STEPS as u64,
+                "Steps in a workflow",
+            ),
+            (
+                "MAX_NAME",
+                block_engine::workflow::MAX_NAME as u64,
+                "Characters in the name of a workflow or of one of its steps",
+            ),
+            (
+                "MAX_TEMPLATE",
+                block_engine::saved::MAX_TEMPLATE as u64,
+                "Bytes in one command of a workflow",
+            ),
+            (
+                "MAX_INSTALLED",
+                extensions::MAX_INSTALLED as u64,
+                "Extensions Tervin keeps",
+            ),
+            ("MOST_CALLS", MOST_CALLS as u64, "Calls in a minute, for one start"),
+            (
+                "ctl::MAX_LINE_BYTES",
+                crate::ctl::MAX_LINE_BYTES as u64,
+                "Bytes in one request",
+            ),
+            (
+                "LOG_RING_BYTES",
+                sidecar::LOG_RING_BYTES as u64,
+                "Bytes of its log that are kept",
+            ),
+            (
+                "STATUS_CHARS",
+                sidecar::STATUS_CHARS as u64,
+                "Characters in a status, and in its unit",
+            ),
+            ("BADGE_CHARS", sidecar::BADGE_CHARS as u64, "Characters in a badge"),
+            (
+                "ROW_CHARS",
+                sidecar::ROW_CHARS as u64,
+                "Characters in any text of a row",
+            ),
+            (
+                "LABEL_CHARS",
+                sidecar::LABEL_CHARS as u64,
+                "Characters in a form's title, and in a field's name and label",
+            ),
+            (
+                "OPTION_CHARS",
+                form::OPTION_CHARS as u64,
+                "Characters in one choice of a field",
+            ),
+            ("MOST_OPTIONS", form::MOST_OPTIONS as u64, "Choices of a field"),
+            (
+                "MOST_ANSWER_CHARS",
+                form::MOST_ANSWER_CHARS as u64,
+                "Characters in one answer the person types",
+            ),
+            ("MOST_BADGES", sidecar::MOST_BADGES as u64, "Badges at once"),
+            ("MOST_ROWS", sidecar::MOST_ROWS as u64, "Rows at once"),
+            ("MOST_FIELDS", sidecar::MOST_FIELDS as u64, "Fields in a form"),
+            ("OPEN_FORMS", sidecar::OPEN_FORMS as u64, "Forms open at once"),
+            (
+                "KEPT_ANSWERS",
+                sidecar::KEPT_ANSWERS as u64,
+                "Answers kept for the program to read",
+            ),
+        ]
+    };
+
+    /// The bounds in those files that no extension meets.
+    const NOT_ITS_LIMITS: &[&str] = &[
+        // A restart, a project's command line and a finding: a project's sidecar has them alone.
+        "FAILURE_LIMIT",
+        "MOST_BOUND_BYTES",
+        "PATH_CHARS",
+        // How Tervin cuts what it reads and says, with nothing refused.
+        "MAX_LINE_BYTES",
+        "REFUSAL_CHARS",
+    ];
+
+    /// The names a manifest's reader answers with when it is given a key it does not know.
+    fn keys(section: &str) -> Vec<String> {
+        let manifest = "[extension]\nid = \"a.b\"\nversion = \"1.0.0\"\napi = 0\n[program]\ncommand = [\"a\"]\n";
+        let from = format!("{section}\n");
+        let said = extension::parse_manifest(&if section.is_empty() {
+            format!("zz = 1\n{manifest}")
+        } else {
+            manifest.replace(&from, &format!("{from}zz = 1\n"))
+        })
+        .unwrap_err();
+        let (_, expected) = said.rsplit_once("expected ").expect("the keys it knows");
+        expected
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    }
+
+    // #959: the document is the contract an author writes against, so either side moving alone fails.
+    #[test]
+    fn the_contract_document_is_what_the_code_does() {
+        assert!(DOCUMENT.contains(&format!("**The contract is number {API},")));
+
+        // The keys, as the parser itself lists them.
+        assert_eq!(keys(""), ["extension", "program", "asks"]);
+        let mut known: Vec<_> = ["[extension]", "[program]"]
+            .into_iter()
+            .flat_map(|section| {
+                keys(section)
+                    .into_iter()
+                    .map(move |k| format!("`{section} {k}`"))
+            })
+            .collect();
+        known.push("`[asks] \"<ask>\"`".into());
+        let said: Vec<_> = rows_of(part("keys")).iter().map(|(key, _)| *key).collect();
+        assert_eq!(said, known);
+
+        let asks = Ask::ALL.map(|ask| (format!("`{}`", ask.name()), ask.means()));
+        let said = rows_of(part("asks"));
+        let known: Vec<_> = asks
+            .iter()
+            .map(|(ask, means)| (ask.as_str(), *means))
+            .collect();
+        assert_eq!(said, known);
+
+        // Each operation under its own heading, with the ask it needs and its fields.
+        let sections: Vec<_> = part("operations").split("### ").skip(1).collect();
+        assert_eq!(sections.len(), OPERATIONS.len());
+        for (section, (verb, kind, ask, fields)) in sections.into_iter().zip(OPERATIONS) {
+            let (heading, body) = section.split_once('\n').unwrap();
+            let kind = kind.map(|kind| format!(", `{kind}`")).unwrap_or_default();
+            assert_eq!(heading, format!("`{verb}`{kind}"));
+            assert!(
+                body.contains(&format!("Needs `{}`.", ask.name())),
+                "{heading}"
+            );
+            let mut known: Vec<_> = fields.to_vec();
+            if *ask == Ask::ShowForm && *verb == "contribute" {
+                known.extend(sidecar::FORM_ENTRY_FIELDS);
+            }
+            let known: Vec<_> = known.iter().map(|field| format!("`{field}`")).collect();
+            let said: Vec<_> = rows_of(body).iter().map(|(field, _)| *field).collect();
+            assert_eq!(said, known, "{heading}");
+        }
+
+        let known: Vec<_> = Refusal::ALL
+            .iter()
+            .map(|r| format!("`{}`", r.word()))
+            .collect();
+        let said: Vec<_> = rows_of(part("refusals"))
+            .iter()
+            .map(|(word, _)| *word)
+            .collect();
+        assert_eq!(said, known);
+
+        for name in environment()
+            .iter()
+            .map(|(name, _)| *name)
+            .chain([TOKEN, "TERVIN_CTL_SOCKET"])
+        {
+            assert!(DOCUMENT.contains(&format!("`{name}`")), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_limit_in_the_code_is_in_the_contract_document_with_its_value() {
+        let known: Vec<_> = LIMITS
+            .iter()
+            .map(|(_, n, says)| (*says, n.to_string()))
+            .collect();
+        let known: Vec<_> = known.iter().map(|(says, n)| (*says, n.as_str())).collect();
+        assert_eq!(rows_of(part("limits")), known);
+
+        // A bound somebody adds to one of these files is named above, one way or the other.
+        for source in [
+            include_str!("../../block-engine/src/extension.rs"),
+            include_str!("extension_program.rs"),
+            include_str!("extensions.rs"),
+            include_str!("sidecar.rs"),
+        ] {
+            let (code, _) = source
+                .split_once("\n#[cfg(test)]\nmod ")
+                .expect("its tests");
+            for line in code.lines() {
+                let line = line
+                    .trim_start_matches("pub(crate) ")
+                    .trim_start_matches("pub ");
+                let Some((name, kind)) =
+                    line.strip_prefix("const ").and_then(|l| l.split_once(": "))
+                else {
+                    continue;
+                };
+                if ["usize ", "u32 ", "u64 "]
+                    .iter()
+                    .any(|t| kind.starts_with(t))
+                {
+                    let named = LIMITS.iter().any(|(limit, ..)| *limit == name);
+                    assert!(
+                        named || NOT_ITS_LIMITS.contains(&name),
+                        "{name} is in no list"
+                    );
+                }
+            }
+        }
     }
 }

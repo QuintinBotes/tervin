@@ -93,6 +93,12 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin extension new|check|pack <folder>`, before the app for `ctl`'s reason: it answers
+    // from the folder it is given.
+    if let Some(code) = tervin_app::extension_cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula

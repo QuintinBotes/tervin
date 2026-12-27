@@ -1139,7 +1139,9 @@ folder with a symbolic link in it, a special file, a key Tervin does not know, a
 character in a command, or more than the bounds in `extension.rs` is refused whole; any other
 character that draws nothing is drawn by its code point. A folder picked through a link is read
 where it leads, and the sheet names that place. A hard link cannot be told from a file and is read as
-one. A project cannot install or enable one.
+one. A project cannot install or enable one. Tervin remembers the folder one was installed from, and
+reads it again only when the person presses for that, through the same list and the same answer.
+`tervin extension new`, `check` and `pack` (#959) read and write files, open no database and run nothing.
 
 **What it does not do.** Nobody has reviewed the files, and the sheet says so. Installing is the
 consent that a workflow's lines may be offered. The copy is read again when Run is pressed, each line

@@ -1689,27 +1689,36 @@ fn without(line: &mut Vec<u8>, token: &[u8]) {
 pub const CONTRIBUTIONS_EVENT: &str = "sidecar://contributions";
 
 /// One status segment, including the word that goes with a count (FR-007).
-const STATUS_CHARS: usize = 80;
+pub(crate) const STATUS_CHARS: usize = 80;
 /// A badge fits beside a pane title.
-const BADGE_CHARS: usize = 12;
+pub(crate) const BADGE_CHARS: usize = 12;
 /// One line in the panel, also bounding the keys and tag kept with it.
-const ROW_CHARS: usize = 200;
+pub(crate) const ROW_CHARS: usize = 200;
 /// A sheet heading or a label above one control.
-const LABEL_CHARS: usize = 80;
+pub(crate) const LABEL_CHARS: usize = 80;
 /// Enough badges for a screen of targets without scrolling twice.
-const MOST_BADGES: usize = 50;
+pub(crate) const MOST_BADGES: usize = 50;
 /// The panel keeps two screens of short rows per writer at most.
-const MOST_ROWS: usize = 200;
+pub(crate) const MOST_ROWS: usize = 200;
 /// A single sheet should fit without paging through questions.
-const MOST_FIELDS: usize = 12;
+pub(crate) const MOST_FIELDS: usize = 12;
 /// A sidecar can ask one question at a time, so sheets never queue behind one another.
-const OPEN_FORMS: usize = 1;
+pub(crate) const OPEN_FORMS: usize = 1;
 /// Leave time to poll an earlier answer without keeping a history of what the person typed.
-const KEPT_ANSWERS: usize = 16;
+pub(crate) const KEPT_ANSWERS: usize = 16;
 /// A path longer than macOS will open names no file.
 const PATH_CHARS: usize = 1024;
 /// Leave at least half the log for other lines even if a quoted key is all four-byte characters.
 const REFUSAL_CHARS: usize = LOG_RING_BYTES / 8;
+
+/// Every field of each request, which `docs/EXTENSION-API.md` is held to.
+pub(crate) const STATUS_FIELDS: &[&str] = &["kind", "text", "done", "unit"];
+pub(crate) const BADGE_FIELDS: &[&str] = &["kind", "target", "text", "tone"];
+pub(crate) const ROW_FIELDS: &[&str] = &["kind", "list", "id", "main", "sub", "tag"];
+pub(crate) const FORM_FIELDS: &[&str] = &["kind", "title", "fields"];
+/// One entry of a form's `fields`. `options`, last, is for `one-of` alone.
+pub(crate) const FORM_ENTRY_FIELDS: &[&str] = &["name", "label", "type", "required", "options"];
+pub(crate) const READ_FORM_FIELDS: &[&str] = &["form_id"];
 
 /// Only the data Tervin draws leaves for the window. A submitted answer never appears here.
 #[derive(Clone, Default, Serialize)]
@@ -1917,10 +1926,10 @@ impl Form {
         let kind = field
             .word("type")
             .map_err(|_| format!("The field “{name}” needs a type."))?;
-        let allowed: &[&str] = if kind == "one-of" {
-            &["name", "label", "type", "options", "required"]
+        let allowed = if kind == "one-of" {
+            FORM_ENTRY_FIELDS
         } else {
-            &["name", "label", "type", "required"]
+            &FORM_ENTRY_FIELDS[..FORM_ENTRY_FIELDS.len() - 1]
         };
         let required = match field.0.get("required") {
             None => false,
@@ -1964,7 +1973,7 @@ impl Form {
     }
 
     fn read(input: &Fields<'_>) -> Result<Self, String> {
-        input.only(&["kind", "title", "fields"])?;
+        input.only(FORM_FIELDS)?;
         let title = input.text("title", LABEL_CHARS)?;
         let entries = input.array("fields")?;
         if entries.len() > MOST_FIELDS {
@@ -1997,7 +2006,7 @@ impl ContributionKind {
     fn read(input: &Fields<'_>, target_exists: impl FnOnce(&str) -> bool) -> Result<Self, String> {
         match input.word("kind")? {
             "status" => {
-                input.only(&["kind", "text", "done", "unit"])?;
+                input.only(STATUS_FIELDS)?;
                 let done = input
                     .0
                     .get("done")
@@ -2013,7 +2022,7 @@ impl ContributionKind {
                 }))
             }
             "badge" => {
-                input.only(&["kind", "target", "text", "tone"])?;
+                input.only(BADGE_FIELDS)?;
                 let target = input.text("target", ROW_CHARS)?;
                 let text = input.text("text", BADGE_CHARS)?;
                 let tone = input.word("tone")?;
@@ -2034,7 +2043,7 @@ impl ContributionKind {
                 }))
             }
             "row" => {
-                input.only(&["kind", "list", "id", "main", "sub", "tag"])?;
+                input.only(ROW_FIELDS)?;
                 Ok(Self::Row(Row {
                     list: input.text("list", ROW_CHARS)?,
                     id: input.text("id", ROW_CHARS)?,
@@ -2325,7 +2334,7 @@ pub(crate) fn serve(
     };
     let handle = || {
         if verb == crate::cli::VERB_READ_FORM {
-            fields.only(&["form_id"])?;
+            fields.only(READ_FORM_FIELDS)?;
             let id = fields.word("form_id")?;
             let session = live()?;
             let reply = session.read_form(id)?;

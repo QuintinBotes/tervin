@@ -49,6 +49,8 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   problem: null,
   program: null,
   files: FILES,
+  digest: "c".repeat(64),
+  source: null,
   palettes: [exported],
   ...over,
 });
@@ -152,6 +154,38 @@ describe("Extensions in Settings", () => {
     await press(`Read the files of ${ID} again`);
     expect(inspect).toHaveBeenCalledWith(`/data/extensions/${ID}`);
     expect(screen.getByTestId("extension-sheet").textContent).toContain(`You already have ${ID}.`);
+  });
+
+  it("the_folder_it_was_installed_from_is_read_again_on_a_press_through_the_same_list", async () => {
+    await show([row({ source: "/work/dusk" })]);
+    const inspect = vi.spyOn(api, "extensionInspect");
+    const install = vi.spyOn(api, "extensionInstall").mockResolvedValue([row({ source: "/work/dusk" })]);
+    expect(inspect, "read without a press").not.toHaveBeenCalled();
+    // What is in use already: said, and there is nothing to agree to.
+    inspect.mockResolvedValueOnce(sheet({ digest: "c".repeat(64), replaces: true }));
+    await press(`Read the folder ${ID} was installed from again`);
+    expect(inspect).toHaveBeenCalledWith("/work/dusk");
+    expect(screen.queryByTestId("extension-sheet")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("nothing to install");
+    // Changed bytes: the whole list and the same consent as a first install.
+    const changed = sheet({ folder: "/work/dusk", replaces: true });
+    inspect.mockResolvedValueOnce(changed);
+    await press(`Read the folder ${ID} was installed from again`);
+    expect(screen.getByTestId("extension-sheet").textContent).toContain(`You already have ${ID}.`);
+    expect(screen.getAllByTestId("extension-file")).toHaveLength(FILES.length);
+    expect(install, "installed without an answer").not.toHaveBeenCalled();
+    await press("Install");
+    expect(install).toHaveBeenCalledWith(changed);
+  });
+
+  it("the_same_files_are_still_listed_where_the_copy_in_use_is_not_them", async () => {
+    await show([row({ source: "/work/dusk" })]);
+    // The copy was changed after the page was drawn.
+    const changed = row({ source: "/work/dusk", digest: "a".repeat(64), problem: "Its files changed after you agreed to them." });
+    vi.spyOn(api, "extensionList").mockResolvedValue([changed]);
+    vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ digest: "c".repeat(64), replaces: true }));
+    await press(`Read the folder ${ID} was installed from again`);
+    expect(screen.getByTestId("extension-sheet")).toBeTruthy();
   });
 
   it("a_folder_tervin_did_not_install_is_listed_with_nothing_to_press", async () => {

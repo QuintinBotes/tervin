@@ -39,6 +39,7 @@ pub mod ctl;
 pub mod deletions;
 pub mod disclosure;
 pub mod drive;
+pub mod extension_cli;
 pub mod extension_program;
 pub mod extensions;
 pub mod gates;
