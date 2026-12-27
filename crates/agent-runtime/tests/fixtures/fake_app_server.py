@@ -279,6 +279,12 @@ while True:
         if scenario == "slow-turn":
             time.sleep(0.2)
         send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_1", "status": "inProgress", "items": []}}})
+        if scenario == "echo-fail":
+            # A failure that repeats what the turn was sent (#701).
+            said = "rejected: " + msg["params"]["input"][0]["text"]
+            note("error", {"error": {"message": said}})
+            note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "failed", "error": {"message": said}, "items": []}})
+            continue
         turn()
     elif mid is not None:
         send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "no such method"}})

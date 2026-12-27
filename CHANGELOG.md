@@ -23,6 +23,10 @@ marked superseded. Each entry below says what a person who used one of them does
 - The composer says when text you attach holds something that looks like a key, a token or a password.
 - A picture for a local endpoint was left out without a word, and an ACP agent that takes none was told so in your place. Both
   are now refused, and you are told.
+- With `disclosure.prompt_text` on, a tool that reads a Codex or Muse Thread with `tervin ctl read-thread` got the text you had
+  attached with the prompt too, a command's output among it. It now gets what you typed and how long the attached part was. An
+  older prompt that Tervin cannot divide, and a handoff's packet, are withheld whole, and so is what Codex or Muse said about
+  a failure or an error, which can repeat the prompt.
 
 ### Tab templates, what ⌘T opens, and layouts with several windows
 

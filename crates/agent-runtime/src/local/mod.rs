@@ -1100,7 +1100,10 @@ impl AgentSession for LocalSession {
         }
         events.push(self.shared.event(
             first_line(&content, 120),
-            EventPayload::UserPrompted { text: content },
+            EventPayload::UserPrompted {
+                text: content,
+                attached: None,
+            },
         ));
         let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
             RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))

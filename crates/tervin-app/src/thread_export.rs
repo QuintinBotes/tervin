@@ -82,7 +82,7 @@ fn render(store: &block_engine::Store, id: &ThreadId) -> Result<String> {
     for event in &page.events {
         let at = event.ts.as_jiff().strftime("%Y-%m-%d %H:%M:%S UTC");
         let said = match &event.payload {
-            EventPayload::UserPrompted { text } => Some(("Prompt", text)),
+            EventPayload::UserPrompted { text, .. } => Some(("Prompt", text)),
             EventPayload::AgentMessage {
                 is_reasoning: true, ..
             } => {
@@ -286,6 +286,7 @@ mod tests {
                 "p",
                 EventPayload::UserPrompted {
                     text: "Fix it".into(),
+                    attached: None,
                 },
             ),
             ("thinking", message("private thought", true)),

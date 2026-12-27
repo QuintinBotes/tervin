@@ -249,6 +249,7 @@ impl Fixture {
             &id,
             EventPayload::UserPrompted {
                 text: "Fix the parser, please.".into(),
+                attached: None,
             },
         );
         self.register(&id, session, PathBuf::from("/tmp"));
@@ -1003,6 +1004,7 @@ fn a_handoff_in_the_ledger_with_no_receipt_gets_it_at_the_next_start() {
         &receiver,
         EventPayload::UserPrompted {
             text: "later".into(),
+            attached: None,
         },
     );
     database

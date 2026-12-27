@@ -131,8 +131,11 @@ impl Wider {
     pub fn sends(&self) -> &'static str {
         match self {
             Self::PromptText => {
-                "The full text of every prompt in a Thread, as you typed it, and a runtime's own \
-                 words that can repeat it: why a Thread failed, and a runtime's reasons for a refusal."
+                "The text of every prompt in a Thread, as you typed it, and a runtime's own words \
+                 that can repeat it: why a Thread failed, and a runtime's reasons for a refusal. \
+                 Never text you attached: only how long it was. A prompt is withheld whole where \
+                 Tervin cannot tell the two apart, and so are those words from Codex, from Muse \
+                 and in a Thread with an attachment."
             }
             Self::AgentMessages => {
                 "Everything the agent said back, including the reasoning it marked as such."
@@ -493,7 +496,63 @@ pub fn block_list_row(
     })
 }
 
-/// One event of a Thread's timeline, as a reader outside sees it.
+/// The runtimes whose turn is one text, so an attachment is in the prompt's own row.
+const ONE_TEXT: [&str; 2] = ["codex", agent_runtime::muse::RUNTIME_ID];
+
+/// Why a prompt is withheld with its setting on, or a runtime's words are.
+const HELD_WHOLE: &str = "Withheld: this can hold what a command printed, and Tervin has no \
+                          record of which part does.";
+
+/// How many characters at the start of a prompt were attached rather than typed, or `None` where
+/// the row cannot say and so none of it may be served.
+///
+/// Tervin joins an attachment to what follows with a blank line, so a row with none had nothing
+/// attached, whenever it was recorded. A handoff's packet is `None` whatever its row counted: it
+/// quotes the prompts and the command output of the Thread it was made from.
+fn attached(event: &TervinEvent, text: &str, recorded: Option<usize>) -> Option<usize> {
+    if agent_runtime::handoff::holds_packet(text) {
+        return None;
+    }
+    recorded.or((!one_text(event) || !text.contains("\n\n")).then_some(0))
+}
+
+fn one_text(event: &TervinEvent) -> bool {
+    ONE_TEXT.contains(&event.agent.runtime_id.as_str())
+}
+
+/// A Thread's timeline, as a reader outside sees it. `packets` are the prompts a handoff's
+/// receipt names ([`Store::handed_over_prompts`]).
+///
+/// Together rather than one by one, because a runtime's words can repeat what an earlier prompt
+/// was given. Codex's and Muse's never leave: a steer they refused, a prompt retention removed
+/// and the Thread a fork continues are all things they can repeat that no row here would show.
+pub fn event_rows(
+    disclosure: &Disclosure,
+    events: &[TervinEvent],
+    packets: &HashSet<String>,
+) -> Vec<Value> {
+    let packet = |event: &TervinEvent| packets.contains(event.id.as_str());
+    let given = events.iter().any(|event| match &event.payload {
+        EventPayload::ContextAttached { .. } => true,
+        EventPayload::UserPrompted { text, attached: n } => {
+            packet(event) || attached(event, text, *n) != Some(0)
+        }
+        _ => false,
+    });
+    events
+        .iter()
+        .map(|event| {
+            let held = match &event.payload {
+                EventPayload::UserPrompted { .. } => packet(event),
+                _ => given || one_text(event),
+            };
+            event_row(disclosure, event, held)
+        })
+        .collect()
+}
+
+/// One event of a Thread's timeline, as a reader outside sees it. `held` says that its words may
+/// repeat attached text and that nothing records where.
 ///
 /// The largest decision in this module, and it is a `match` rather than a serialisation
 /// for exactly that reason. Every payload is projected by hand onto the fields that are
@@ -505,7 +564,7 @@ pub fn block_list_row(
 /// A payload this build does not have an arm for cannot occur: the match is exhaustive
 /// and adding a variant to `EventPayload` fails to compile here, which is the point. A
 /// new event's fields are then somebody's deliberate choice rather than a default.
-pub fn event_row(disclosure: &Disclosure, event: &TervinEvent) -> Value {
+fn event_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Value {
     let mut row = json!({
         "id": event.id.as_str(),
         "ts": event.ts.to_rfc3339(),
@@ -515,7 +574,7 @@ pub fn event_row(disclosure: &Disclosure, event: &TervinEvent) -> Value {
     if !links.is_empty() {
         row["links"] = json!(links);
     }
-    if let Some(detail) = payload_row(disclosure, &event.payload) {
+    if let Some(detail) = payload_row(disclosure, event, held) {
         row["detail"] = detail;
     }
     row
@@ -563,24 +622,40 @@ fn withheld(text: &str, entry: Wider) -> Value {
     })
 }
 
-/// A runtime's own free text: served where prompt text is, withheld where it is not.
-fn runtime_words(disclosure: &Disclosure, text: &str) -> Value {
-    if disclosure.allows(Wider::PromptText) {
-        json!(text)
-    } else {
+/// A runtime's own free text: served where prompt text is, withheld where it is not, and never
+/// served where it can repeat attached text (`held`).
+fn runtime_words(disclosure: &Disclosure, text: &str, held: bool) -> Value {
+    if !disclosure.allows(Wider::PromptText) {
         withheld(text, Wider::PromptText)
+    } else if held {
+        // A string, as the reason it stands for is, so the field keeps its type (#912).
+        json!(HELD_WHOLE)
+    } else {
+        json!(text)
     }
 }
 
-fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value> {
-    Some(match payload {
+fn payload_row(disclosure: &Disclosure, event: &TervinEvent, held: bool) -> Option<Value> {
+    Some(match &event.payload {
         EventPayload::ThreadStarted { tier, .. } => json!({ "tier": tier }),
 
-        EventPayload::UserPrompted { text } => {
-            if disclosure.allows(Wider::PromptText) {
-                json!({ "text": text })
-            } else {
-                withheld(text, Wider::PromptText)
+        EventPayload::UserPrompted { text, .. } if !disclosure.allows(Wider::PromptText) => {
+            withheld(text, Wider::PromptText)
+        }
+        // The switch is for what the person typed. What a command printed has none (spec 040
+        // T032), and an attachment can be exactly that (#1001).
+        EventPayload::UserPrompted { text, attached: n } => {
+            match attached(event, text, *n).filter(|_| !held) {
+                Some(0) => json!({ "text": text }),
+                Some(n) => json!({
+                    "text": text.chars().skip(n).collect::<String>(),
+                    "attached_chars": n,
+                }),
+                None => json!({
+                    "withheld": Wider::CommandOutput,
+                    "chars": text.chars().count(),
+                    "note": HELD_WHOLE,
+                }),
             }
         }
 
@@ -779,6 +854,10 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             // those behind the same switch as the fields of a form we can draw.
             "message": if source.as_deref() == Some("codex/mcp") && !disclosure.allows(Wider::AgentMessages) {
                 withheld(message, Wider::AgentMessages)
+            } else if held && source.as_deref().is_some_and(|s| {
+                s != "codex/mcp" && s.split('/').next() == Some(event.agent.runtime_id.as_str())
+            }) {
+                json!(HELD_WHOLE)
             } else {
                 json!(message)
             },
@@ -830,7 +909,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
                 "authority": authority,
                 "reason": match (reason, authority) {
                     (Some(text), tervin_core::events::DecisionAuthority::ProviderNative) => {
-                        runtime_words(disclosure, text)
+                        runtime_words(disclosure, text, held)
                     }
                     _ => json!(reason),
                 },
@@ -871,7 +950,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             reason,
             recoverable,
         } => json!({
-            "reason": runtime_words(disclosure, reason),
+            "reason": runtime_words(disclosure, reason, held),
             "recoverable": recoverable,
         }),
 
@@ -996,7 +1075,7 @@ fn risk_row(risk: &tervin_core::RiskAssessment) -> Value {
 /// and the caller says so.
 pub fn plan_view(disclosure: &Disclosure, events: &[TervinEvent]) -> Option<Value> {
     let (at, proposed) = events.iter().rev().find_map(|event| match &event.payload {
-        EventPayload::PlanProposed { .. } => Some((event.ts, &event.payload)),
+        EventPayload::PlanProposed { .. } => Some((event.ts, event)),
         _ => None,
     })?;
     let approved = events
@@ -1009,7 +1088,7 @@ pub fn plan_view(disclosure: &Disclosure, events: &[TervinEvent]) -> Option<Valu
         });
 
     let mut view = json!({ "proposed_at": at.to_rfc3339() });
-    if let Some(detail) = payload_row(disclosure, proposed) {
+    if let Some(detail) = payload_row(disclosure, proposed, false) {
         // Merged rather than nested, so `steps` sits where a caller reading the verb's
         // name would look for it rather than one level down under the event that carried
         // it.
@@ -1205,7 +1284,7 @@ mod tests {
 
     fn served(disclosure: &Disclosure, payload: EventPayload) -> Value {
         let event = TervinEvent::new(tervin_core::AgentIdentity::tervin(), "summary", payload);
-        event_row(disclosure, &event)
+        event_rows(disclosure, &[event], &HashSet::new()).remove(0)
     }
 
     #[test]

@@ -351,16 +351,36 @@ impl Attachment {
     }
 }
 
+/// A turn as one text, and how many characters at its start were attached rather than typed: what
+/// its `user.prompted` records, so a reader outside is never served the attached part (#1001).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OneText {
+    pub text: String,
+    pub attached: usize,
+}
+
+impl OneText {
+    pub(crate) fn prompted(&self) -> tervin_core::EventPayload {
+        tervin_core::EventPayload::UserPrompted {
+            text: self.text.clone(),
+            attached: Some(self.attached),
+        }
+    }
+}
+
 /// A prompt with its attachments before it as their text, in the order they were attached, for a
 /// runtime whose turn is one text. `None` where one has no text: an image, which the caller
 /// refuses in its own words.
-pub(crate) fn with_attachments(content: String, attachments: &[Attachment]) -> Option<String> {
+pub(crate) fn with_attachments(content: String, attachments: &[Attachment]) -> Option<OneText> {
     let mut parts = attachments
         .iter()
         .map(Attachment::to_prompt_text)
         .collect::<Option<Vec<_>>>()?;
+    let typed = content.chars().count();
     parts.push(content);
-    Some(parts.join("\n\n"))
+    let text = parts.join("\n\n");
+    let attached = text.chars().count() - typed;
+    Some(OneText { text, attached })
 }
 
 /// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
@@ -1653,12 +1673,16 @@ mod tests {
         assert_eq!(picked.describe(), "commit 3f2a91c");
         let second = Attachment::Text {
             label: "b".into(),
-            text: "second".into(),
+            text: "sécond 🦀".into(),
         };
+        let one = with_attachments("why?".into(), &[picked, second]).unwrap();
+        assert_eq!(one.text, "a\n```\nb\n\nsécond 🦀\n\nwhy?");
+        // In characters: a count of bytes or of UTF-16 units would end inside "why?".
         assert_eq!(
-            with_attachments("why?".into(), &[picked, second]).as_deref(),
-            Some("a\n```\nb\n\nsecond\n\nwhy?")
+            one.text.chars().skip(one.attached).collect::<String>(),
+            "why?"
         );
+        assert_eq!(with_attachments("why?".into(), &[]).unwrap().attached, 0);
     }
 
     #[test]

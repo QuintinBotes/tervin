@@ -48,6 +48,7 @@ impl World {
             "row",
             EventPayload::UserPrompted {
                 text: "fix the parser".into(),
+                attached: None,
             },
         )
         .with_thread(thread.id.clone());
@@ -583,6 +584,7 @@ async fn a_stored_claude_thread_is_named_claude_code_in_its_packet() {
         },
         EventPayload::UserPrompted {
             text: "fix the parser".into(),
+            attached: None,
         },
         EventPayload::TestCompleted {
             suite: "cargo test".into(),

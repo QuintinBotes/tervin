@@ -356,7 +356,10 @@ impl Line {
                     return true;
                 }
                 if is_user {
-                    push(EventPayload::UserPrompted { text });
+                    push(EventPayload::UserPrompted {
+                        text,
+                        attached: None,
+                    });
                 } else {
                     push(EventPayload::AgentMessage {
                         text,
@@ -374,7 +377,10 @@ impl Line {
                                 continue;
                             }
                             if is_user {
-                                push(EventPayload::UserPrompted { text });
+                                push(EventPayload::UserPrompted {
+                                    text,
+                                    attached: None,
+                                });
                             } else {
                                 push(EventPayload::AgentMessage {
                                     text,
@@ -646,7 +652,7 @@ mod tests {
         entries
             .iter()
             .map(|e| match &e.payload {
-                EventPayload::UserPrompted { text } => format!("user: {text}"),
+                EventPayload::UserPrompted { text, .. } => format!("user: {text}"),
                 EventPayload::AgentMessage {
                     text,
                     is_reasoning: true,
@@ -1261,7 +1267,7 @@ mod tests {
 
         let entries = TranscriptReader::new(&path).read_new().unwrap();
         match &entries[0].payload {
-            EventPayload::UserPrompted { text } => {
+            EventPayload::UserPrompted { text, .. } => {
                 assert!(text.ends_with("… truncated"), "not marked as cut");
                 assert!(text.len() <= MAX_TEXT + 16);
             }

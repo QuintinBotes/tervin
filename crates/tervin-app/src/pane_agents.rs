@@ -199,8 +199,13 @@ impl PaneAgents {
             AgentEvent::PromptSubmit => {
                 if let Some(text) = &activity.query {
                     session.prompts += 1;
-                    let mut event =
-                        base(EventPayload::UserPrompted { text: text.clone() }, session);
+                    let mut event = base(
+                        EventPayload::UserPrompted {
+                            text: text.clone(),
+                            attached: Some(0),
+                        },
+                        session,
+                    );
                     event.summary = first_line(text);
                     out.events.push(event);
 
@@ -363,7 +368,7 @@ fn identity_for(activity: &AgentActivity) -> AgentIdentity {
 /// unreadable at a glance.
 fn summarise(payload: &EventPayload) -> String {
     match payload {
-        EventPayload::UserPrompted { text } => first_line(text),
+        EventPayload::UserPrompted { text, .. } => first_line(text),
         EventPayload::AgentMessage {
             text,
             is_reasoning: true,

@@ -2433,10 +2433,15 @@ fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
     };
     let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
     let plans = crate::disclosure::plans_among(&deps.store, std::slice::from_ref(&thread));
-    let rows: Vec<Value> = events
-        .iter()
-        .map(|event| crate::disclosure::event_row(&disclosure, event))
-        .collect();
+    let packets = match deps.store.handed_over_prompts(&id) {
+        Ok(packets) => packets,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s handoffs could not be read: {e}."
+            ))
+        }
+    };
+    let rows = crate::disclosure::event_rows(&disclosure, &events, &packets);
     json!({
         "ok": true,
         "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),
