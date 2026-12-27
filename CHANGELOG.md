@@ -236,6 +236,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - Saved prompts, in the command palette, keeps prompts for agents with the same arguments. One goes into the
   composer and is not sent.
 
+### A prompt can use the agent's own commands, and carry more
+
+- Type `/` at the start of a prompt to a running agent to see the commands it reported. Choosing one fills the box and
+  sends nothing.
+- `@` also offers finished commands, past conversations, commits and workflows. You see the text and its size before you
+  send it. Text over 32 KiB is cut and says so. Only commands this window saw start are offered; the rest are in History.
+- Codex takes attachments, as text ahead of your prompt, on the first and on later turns. An image is still refused.
+- A Thread shows the agent's own task list as a count in words, where the agent reports one.
+- Copy as Markdown and Save as Markdown give a Thread as Tervin recorded it. The first lines say what is left out.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

@@ -7,7 +7,7 @@
 //! Thread that silently stops being asked about anything.
 
 use agent_runtime::codex::CodexRuntime;
-use agent_runtime::runtime::{AgentRuntime, LaunchConfig, LaunchedSession};
+use agent_runtime::runtime::{AgentRuntime, Attachment, LaunchConfig, LaunchedSession};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tervin_core::{EventPayload, TervinEvent, ThreadId};
@@ -440,6 +440,69 @@ async fn a_thread_takes_its_second_prompt_in_the_same_child() {
         "a second turn must not be a second process"
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+fn commit() -> Attachment {
+    Attachment::Text {
+        label: "commit 1".into(),
+        text: "A commit:\n```text\n+b\n```".into(),
+    }
+}
+
+fn image() -> Attachment {
+    Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    }
+}
+
+#[tokio::test]
+async fn an_attachment_goes_ahead_of_the_prompt_as_its_exact_text_on_every_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.attachments = vec![commit()];
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    drain(&mut launched).await;
+    launched
+        .session
+        .send_input("and the tests".into(), vec![commit()])
+        .await
+        .expect("second prompt");
+    drain(&mut launched).await;
+    let turns = || -> Vec<String> {
+        peer.received()
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .map(|m| m["params"]["input"][0]["text"].as_str().unwrap().into())
+            .collect()
+    };
+    assert_eq!(
+        turns(),
+        [
+            "A commit:\n```text\n+b\n```\n\nlook at the parser",
+            "A commit:\n```text\n+b\n```\n\nand the tests",
+        ]
+    );
+
+    let refused = launched
+        .session
+        .send_input("look".into(), vec![image()])
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("text only"), "{refused}");
+    assert_eq!(turns().len(), 2, "a refused image sends no turn without it");
+    let _ = launched.session.shutdown_and_wait().await;
+
+    // At a launch, before anything is spawned.
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.attachments = vec![image()];
+    let refused = CodexRuntime::new().launch(config).await.err().unwrap();
+    assert!(refused.to_string().contains("text only"), "{refused}");
+    assert!(peer.log_lines().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1993,7 +2056,7 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
     let mut launched = launch(&peer, "hold").await.expect("launch failed");
     let sent = launched
         .session
-        .send_input("and the tests too".into(), Vec::new())
+        .send_input("and the tests too".into(), vec![commit()])
         .await
         .expect("a prompt during a turn is steered into it");
     let got = peer.received();
@@ -2003,7 +2066,10 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
         .expect("no turn/steer was sent");
     assert_eq!(steer["params"]["threadId"], "thr_1");
     assert_eq!(steer["params"]["expectedTurnId"], "turn_1");
-    assert_eq!(steer["params"]["input"][0]["text"], "and the tests too");
+    assert_eq!(
+        steer["params"]["input"][0]["text"],
+        "A commit:\n```text\n+b\n```\n\nand the tests too"
+    );
     assert_eq!(
         got.iter().filter(|m| m["method"] == "turn/start").count(),
         1,
@@ -2012,7 +2078,7 @@ async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
     let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
     assert!(events.iter().any(|e| matches!(
         &e.payload,
-        EventPayload::UserPrompted { text } if text == "and the tests too"
+        EventPayload::UserPrompted { text } if text == "A commit:\n```text\n+b\n```\n\nand the tests too"
     )));
     let _ = launched.session.shutdown_and_wait().await;
 }

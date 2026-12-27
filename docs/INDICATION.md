@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 137 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 139 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 137 expressions and 136 controls, all of them accounted for in
+the tree, and it is current: 139 expressions and 138 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-137 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 137 are below: 136 controls and, as in §1's `.catch` count, one comment
+139 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 139 are below: 138 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -352,6 +352,7 @@ settles it, and nobody has done that hover.
 | `ThreadPanel` · the profile picker's second option under one id | `agents.toml` holds two profiles saved under the same id, and every lookup that resolves one takes the first, so this option names a profile that cannot be selected or started | the option's own label gains " · second profile under this id", which is `thread.profile.shadowedTag` verbatim, plus a `title` naming the id and the file to change it in. Listed rather than dropped from the picker: the row is the only thing on screen saying the file has a duplicate in it, and a list that quietly showed one of the two would be Tervin hiding a config problem it can see. The same decision, in the same words, is drawn in the top bar's profile menu, which is `shell/DefaultAgentChip.tsx` since the v3 cluster and which the census does now reach: grep 3 and `indication.dom.test.tsx` walk `ui/src/shell` beside `ui/src/components`, because a scan scoped to where the components used to live goes quiet at exactly the moment they move | added by the Agents restructure, which is where React reported the duplicate key |
 | `ThreadPanel` · Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
 | `ThreadPanel` · Show earlier events | the read is out | the label changes to "Reading earlier events"; a read that fails is a notice and the button comes back | present |
+| `ThreadRecord` · Copy as Markdown, Save as Markdown | the host is rendering the Thread, or the save dialog is open | the line below, which says how many bytes were copied or written, or why none were | added with the Thread export (#987) |
 | `ThreadPanel` · End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` · Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
 | `PlanSurface` · Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
@@ -506,7 +507,7 @@ sweep ran, and the last four rows are the re-run's, marked as such:
 | Field | Where it should be drawn | Verdict |
 |---|---|---|
 | `SessionMetadata.mcp_servers` | the Bridge panel, which spec 21.8 builds | recorded — `Capabilities.mcp` is on the capability strip today, so what is *claimed* is honest; what is missing is the per-server detail |
-| `SessionMetadata.slash_commands` | composer autocomplete | recorded — nothing offers slash completion yet, so the field is ahead of a feature rather than behind a drawing |
+| `SessionMetadata.slash_commands` | the menu a `/` opens in both composers | drawn since #987 — the Thread the prompt goes to, and only names that agent reported |
 | `SessionMetadata.instruction_sources` | the project-instructions surface | recorded — `ProjectInstructions.tsx` reads the files itself; this is the runtime's own answer about which it loaded, and the two can differ. Worth reconciling in spec 24's documentation truth pass. |
 | `SessionMetadata.runtime_version` | beside the model line | recorded |
 | `PermissionState.denials` | the permission strip | recorded — the strip states who decides, which is the honesty claim; the list of refused actions is detail behind it |

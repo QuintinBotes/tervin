@@ -623,6 +623,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             row
         }
 
+        EventPayload::PlanCleared {} => json!({}),
         EventPayload::PlanApproved { authority } => json!({ "authority": authority }),
 
         EventPayload::ToolRequested {

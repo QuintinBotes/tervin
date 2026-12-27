@@ -257,6 +257,31 @@ pub struct PlanStep {
     pub description: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
+    /// How far the agent says this step is. Absent where it gave no state, or one this
+    /// build does not know: a step nobody reported on is not one still to do (#987).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<StepStatus>,
+}
+
+/// The state an agent gives an item of its own task list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+impl StepStatus {
+    /// Claude and ACP write `in_progress`, Codex's app-server `inProgress`.
+    pub fn reported(word: &str) -> Option<Self> {
+        match word {
+            "pending" => Some(Self::Pending),
+            "in_progress" | "inProgress" => Some(Self::InProgress),
+            "completed" => Some(Self::Completed),
+            _ => None,
+        }
+    }
 }
 
 /// The window draws the same flat fields for a sidecar and a question relayed by a host.
@@ -341,6 +366,12 @@ pub enum EventPayload {
         #[serde(skip_serializing_if = "Option::is_none")]
         raw_text: Option<String>,
     },
+
+    /// The agent replaced its task list with an empty one, so the list before it is no
+    /// longer one it keeps. Its own kind, because an empty `plan.proposed` would become
+    /// the Thread's newest plan.
+    #[serde(rename = "plan.cleared")]
+    PlanCleared {},
 
     #[serde(rename = "plan.approved")]
     PlanApproved { authority: DecisionAuthority },
@@ -687,6 +718,7 @@ impl EventPayload {
             Self::AgentMessage { .. } => "agent.message",
             Self::ReasoningProgress { .. } => "reasoning.progress",
             Self::PlanProposed { .. } => "plan.proposed",
+            Self::PlanCleared { .. } => "plan.cleared",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
             Self::ToolCompleted { .. } => "tool.completed",

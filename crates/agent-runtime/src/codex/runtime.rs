@@ -300,9 +300,10 @@ pub fn codex_capabilities() -> Capabilities {
         reasoning_text: CapabilityLevel::partial(
             "Codex sends a summary of its reasoning rather than the whole of it.",
         ),
-        image_input: CapabilityLevel::Partial {
-            note: "Images can be attached to the first prompt with `-i`, but not to a resumed turn.".to_string(),
-        },
+        // Codex takes `-i` on a first prompt; Tervin does not pass it.
+        image_input: CapabilityLevel::unsupported(
+            "Tervin sends Codex text only and refuses an image rather than dropping it. Name the file's path in the prompt instead.",
+        ),
         cost_reporting: CapabilityLevel::Partial {
             note: "Codex reports token counts, never money. Usage can estimate a cost from complete app-server totals when one listed model covers the whole thread.".to_string(),
         },
@@ -519,6 +520,19 @@ fn discovery_note(arbiter: bool) -> &'static str {
 /// fallen back to, so the session carries no fallback note.
 pub const EXEC_MODE: &str = "exec";
 
+/// A Codex prompt with its attachments before it as their text; neither way of running Codex is
+/// sent an image.
+pub(super) fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
+    crate::runtime::with_attachments(content, attachments).ok_or_else(|| {
+        RuntimeError::not_sent(RuntimeError::Unsupported {
+            runtime: "codex".to_string(),
+            feature: "an image attachment: Tervin sends Codex text only. Name the file's path in \
+                      the prompt instead"
+                .to_string(),
+        })
+    })
+}
+
 /// Spawn one turn, and hand back the session that owns the rest of them.
 async fn start(
     config: LaunchConfig,
@@ -533,6 +547,11 @@ async fn start(
         cwd: absolute_cwd(&config.cwd)?,
         ..config
     };
+    // Into the prompt before anything is spawned, so both ways of running Codex send it.
+    if !config.attachments.is_empty() {
+        let prompt = config.prompt.take().unwrap_or_default();
+        config.prompt = Some(with_attachments(prompt, &config.attachments)?);
+    }
     if let Some(server) = &config.offered_mcp {
         config.extra_args.extend(server.codex_args());
     }
@@ -1103,15 +1122,7 @@ impl AgentSession for CodexHandle {
         if self.inner.stopped.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
-        if !attachments.is_empty() {
-            // Said rather than silently dropped: `-i` applies to a first prompt, and a
-            // resumed turn has no equivalent.
-            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
-                runtime: "codex".to_string(),
-                feature: "attachments on a resumed turn (`-i` applies to the first prompt only)"
-                    .to_string(),
-            }));
-        }
+        let content = with_attachments(content, &attachments)?;
         if self.inner.state.lock().running {
             return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
@@ -2117,6 +2128,25 @@ mod tests {
         assert_eq!(crate::runtime::reason_from_stderr(&[]), None);
     }
 
+    /// A `codex` that writes the prompt it was given, its last argument, beside itself.
+    fn fake_codex_echoing(dir: &std::path::Path) -> String {
+        let path = fake_codex(
+            dir,
+            &[
+                r#"{"type":"thread.started","thread_id":"t"}"#,
+                r#"{"type":"turn.completed","usage":{}}"#,
+            ],
+            0,
+        );
+        let body = std::fs::read_to_string(&path).unwrap();
+        let keep = format!(
+            "#!/bin/sh\nfor last; do :; done\nprintf '%s' \"$last\" > {}\n",
+            shell_quote(&dir.join("prompt").display().to_string())
+        );
+        std::fs::write(&path, body.replacen("#!/bin/sh\n", &keep, 1)).unwrap();
+        path
+    }
+
     /// A stand-in `codex` that writes the given lines and exits with the given code.
     ///
     /// Real subprocess, real pipe, real JSON in the shape Codex writes. The claim under
@@ -2623,26 +2653,62 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_resumed_turn_refuses_attachments_and_says_why() {
-        let runtime = CodexRuntime::new();
-        let mut config = LaunchConfig::new(
-            tervin_core::ThreadId::new(),
-            std::env::temp_dir().display().to_string(),
-        );
-        config.permission_mode = Some(EXEC_MODE.to_string());
-        let launched = runtime.launch(config).await.unwrap();
+    async fn an_exec_turn_sends_an_attachment_as_text_first_or_later_and_refuses_an_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = |prompt: Option<&str>, attachments: Vec<Attachment>| {
+            let mut config = LaunchConfig::new(
+                tervin_core::ThreadId::new(),
+                dir.path().display().to_string(),
+            );
+            config.permission_mode = Some(EXEC_MODE.to_string());
+            // Answers with its own last argument, which is the prompt it was given.
+            config.binary = Some(fake_codex_echoing(dir.path()));
+            config.prompt = prompt.map(String::from);
+            config.attachments = attachments;
+            config
+        };
+        let text = || Attachment::Text {
+            label: "commit 1".to_string(),
+            text: "the diff".to_string(),
+        };
+        let sent = || std::fs::read_to_string(dir.path().join("prompt")).unwrap();
 
-        let error = launched
-            .session
-            .send_input(
-                "next".to_string(),
-                vec![Attachment::File {
-                    path: "/tmp/x.png".to_string(),
-                }],
-            )
+        let mut launched = CodexRuntime::new()
+            .launch(config(Some("review this"), vec![text()]))
             .await
-            .expect_err("attachments on a resumed turn should be refused");
-        assert!(format!("{error}").contains("attachments"), "{error}");
+            .unwrap();
+        drain_one_turn(&mut launched).await;
+        assert_eq!(sent(), "the diff\n\nreview this");
+
+        let mut launched = CodexRuntime::new()
+            .launch(config(None, Vec::new()))
+            .await
+            .unwrap();
+        launched
+            .session
+            .send_input("and this".to_string(), vec![text()])
+            .await
+            .unwrap();
+        drain_one_turn(&mut launched).await;
+        assert_eq!(sent(), "the diff\n\nand this");
+
+        let image = || Attachment::Image {
+            media_type: "image/png".to_string(),
+            data: "iVBORw0KGgo=".to_string(),
+        };
+        let refused = CodexRuntime::new()
+            .launch(config(Some("look"), vec![image()]))
+            .await
+            .err()
+            .unwrap();
+        assert!(refused.to_string().contains("text only"), "{refused}");
+        let refused = launched
+            .session
+            .send_input("look".to_string(), vec![text(), image()])
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("text only"), "{refused}");
+        assert_eq!(sent(), "the diff\n\nand this");
     }
 
     #[tokio::test]

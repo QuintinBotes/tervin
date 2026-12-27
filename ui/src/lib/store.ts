@@ -9351,7 +9351,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Once, as `pushNotice` does: the rail keys its rows by their text and clears
       // them by it, so the same sentence twice is two rows React cannot tell apart and
       // one dismissal that takes both.
-      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
+      // A list with something done is the agent keeping its place, not a plan to read (#987).
+      const proposes =
+        event.payload.type === "plan.proposed" &&
+        !(Array.isArray(event.payload.steps) && event.payload.steps.some((step: { status?: unknown }) => step?.status === "completed"));
+      const planNotice = proposes ? planReadyNotice() : null;
       const notices =
         planNotice !== null && !s.notices.includes(planNotice)
           ? [...s.notices, planNotice]

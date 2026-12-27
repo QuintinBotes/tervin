@@ -575,10 +575,12 @@ pub fn parse_session_update(params: &Value) -> Option<(String, SessionUpdate)> {
                 .map(|entries| {
                     entries
                         .iter()
-                        .filter_map(|e| serde_json::from_value(e.clone()).ok())
+                        // An entry that does not parse stays, as one with no words: dropping
+                        // it would make a list nobody could read look like an emptied one.
+                        .map(|e| serde_json::from_value(e.clone()).unwrap_or_default())
                         .collect()
                 })
-                .unwrap_or_default(),
+                .unwrap_or_else(|| vec![PlanEntry::default()]),
         },
         "current_mode_update" => SessionUpdate::ModeUpdated {
             mode: body

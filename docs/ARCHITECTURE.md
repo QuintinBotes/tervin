@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 38 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -119,6 +119,10 @@ list is not held in this repository, so a count of it is a number nothing here c
 added names are not an agent's actions at all. `thread.state` lets the UI render state without
 re-deriving it from every event, and `runtime.unclassified` keeps an unmodelled message labelled
 rather than dropped or guessed at.
+
+A step of `plan.proposed` carries a `status` where the runtime states one, and none where it does not, so
+a plan is not drawn as a list of undone work. `plan.cleared` is the agent emptying its own list (#987): an empty
+`plan.proposed` would have become the Thread's newest plan, which the plan gate and Specs read.
 
 `reasoning.progress` is a meter rather than a message: an estimated token total and the delta that
 arrived with this report, and no text, because the runtime feeding it sends none. It is the one
@@ -3131,6 +3135,12 @@ output may be written into a document, and the sentence saying so goes *in the e
 because the file outlives the window.
 `block_export` is the other route to a file: one command and its output, from a card's menu, composed
 by the host from the Block's id.
+
+**A Thread leaves as Markdown through one renderer** (#987). `thread_export` in `tervin-app/src/thread_export.rs`
+takes a Thread's id and, for Save, the file the person chose, and never the contents, so a file holds what Tervin
+recorded. The text opens with what it leaves out. Recorded text goes inside fences and code spans, with hidden characters
+written as `<U+XXXX>`, so none of it can read as another speaker. Copy and a conversation attached with `@`
+use the same route with no file.
 
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows

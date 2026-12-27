@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, PlanStep, RawRef, Severity,
-    TestOutcome, TokenScope,
+    StepStatus, TestOutcome, TokenScope,
 };
 use tervin_core::{
     AgentIdentity, DiagnosticId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId,
@@ -1517,6 +1517,12 @@ impl Normalizer {
                                 Some(PlanStep {
                                     description: t.get("content")?.as_str()?.to_string(),
                                     touches: Vec::new(),
+                                    // A subagent's list is its own and not the Thread's.
+                                    status: t
+                                        .get("status")
+                                        .and_then(Value::as_str)
+                                        .filter(|_| parent.is_none())
+                                        .and_then(StepStatus::reported),
                                 })
                             })
                             .collect()
@@ -1531,6 +1537,13 @@ impl Normalizer {
                             raw_text: None,
                         },
                     ));
+                } else if parent.is_none()
+                    && input
+                        .get("todos")
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty)
+                {
+                    out.push(self.event("Task list cleared", EventPayload::PlanCleared {}));
                 }
             }
 
@@ -2524,6 +2537,7 @@ fn parse_plan_steps(text: &str) -> Vec<PlanStep> {
             (!step.is_empty()).then(|| PlanStep {
                 description: step.to_string(),
                 touches: Vec::new(),
+                status: None,
             })
         })
         .collect()
@@ -3400,6 +3414,54 @@ mod tests {
         assert_eq!(steps.len(), 3);
         assert_eq!(steps[0].description, "Add a parser");
         assert_eq!(n.state(), ThreadState::WaitingForPermission);
+    }
+
+    /// The shape is `TodoWrite`'s as the arm above has always read it; no recorded run in
+    /// this repository holds one.
+    #[test]
+    fn a_todo_list_carries_its_states_and_a_subagents_list_is_not_the_threads() {
+        let todo = |parent: Value, todos: Value| {
+            serde_json::json!({
+                "type":"assistant","parent_tool_use_id":parent,
+                "message":{"content":[{"type":"tool_use","id":"t1","name":"TodoWrite",
+                    "input":{"todos":todos}}]}
+            })
+        };
+        let list = serde_json::json!([
+            {"content":"Read","status":"completed"},
+            {"content":"Fix","status":"in_progress"},
+            {"content":"Test","status":"someday"}
+        ]);
+        let statuses = |events: &[TervinEvent]| {
+            events
+                .iter()
+                .find_map(|e| match &e.payload {
+                    EventPayload::PlanProposed { steps, .. } => {
+                        Some(steps.iter().map(|s| s.status).collect::<Vec<_>>())
+                    }
+                    _ => None,
+                })
+                .expect("no plan.proposed")
+        };
+        let mut n = normalizer();
+        assert_eq!(
+            statuses(&n.ingest(&todo(Value::Null, list.clone()))),
+            [
+                Some(StepStatus::Completed),
+                Some(StepStatus::InProgress),
+                None
+            ]
+        );
+        assert_eq!(
+            statuses(&n.ingest(&todo(serde_json::json!("toolu_1"), list))),
+            [None; 3]
+        );
+        let cleared = |events: Vec<TervinEvent>| events.iter().any(|e| e.kind() == "plan.cleared");
+        assert!(cleared(n.ingest(&todo(Value::Null, serde_json::json!([])))));
+        assert!(!cleared(n.ingest(&todo(
+            serde_json::json!("toolu_1"),
+            serde_json::json!([])
+        ))));
     }
 
     /// The path and the tool names are the ones in the owner's store, thread

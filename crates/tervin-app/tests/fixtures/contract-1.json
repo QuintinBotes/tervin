@@ -586,6 +586,7 @@
   "ctl read-thread plan.approved": {
     "authority": "string"
   },
+  "ctl read-thread plan.cleared": {},
   "ctl read-thread plan.proposed": {
     "document": "object|string",
     "document.chars": "number",
