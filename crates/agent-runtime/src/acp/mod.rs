@@ -2071,6 +2071,10 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
     // not something to put in the timeline.
     let body = params.get("update").unwrap_or(params);
     if body.get("sessionUpdate").and_then(Value::as_str) == Some("available_commands_update") {
+        // A sub-agent's commands are not ones this prompt can use.
+        if names_another_session(&conn.shared, params) {
+            return;
+        }
         let commands: Vec<String> = body
             .get("availableCommands")
             .and_then(Value::as_array)
@@ -2080,9 +2084,8 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
                     .collect()
             })
             .unwrap_or_default();
-        if !commands.is_empty() {
-            conn.shared.metadata.lock().slash_commands = commands;
-        }
+        // The whole list each time, so an empty one withdraws what was offered before.
+        conn.shared.metadata.lock().slash_commands = commands;
         return;
     }
 

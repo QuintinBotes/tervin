@@ -42,6 +42,7 @@ const EVERY_KIND = [
   "reasoning.progress",
   "plan.proposed",
   "plan.approved",
+  "plan.cleared",
   "tool.requested",
   "tool.completed",
   "command.proposed",

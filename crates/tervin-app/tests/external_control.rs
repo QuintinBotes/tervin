@@ -2397,10 +2397,12 @@ fn the_read_surface_serves_what_a_thread_did_and_withholds_what_was_said_in_it()
                 tervin_core::events::PlanStep {
                     description: "Read the store".to_string(),
                     touches: vec!["crates/block-engine/src/store.rs".to_string()],
+                    status: None,
                 },
                 tervin_core::events::PlanStep {
                     description: "Serve the rows".to_string(),
                     touches: Vec::new(),
+                    status: None,
                 },
             ],
             raw_text: Some("# Plan\n\nthe document body".to_string()),
@@ -2805,6 +2807,7 @@ fn read_plan_answers_with_the_newest_plan_in_a_thread_longer_than_the_events_it_
         steps: vec![tervin_core::events::PlanStep {
             description: description.to_string(),
             touches: Vec::new(),
+            status: None,
         }],
         raw_text: None,
     };
@@ -2849,6 +2852,7 @@ fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
             steps: vec![tervin_core::events::PlanStep {
                 description: "Serve the rows".to_string(),
                 touches: Vec::new(),
+                status: None,
             }],
             raw_text: None,
         },
@@ -7553,6 +7557,7 @@ fn every_event() -> Vec<Value> {
         json!({ "type": "reasoning.progress", "estimated_tokens": 5, "delta": 1 }),
         json!({ "type": "plan.proposed", "raw_text": "# Plan",
             "steps": [{ "description": "Read", "touches": ["a.rs"] }] }),
+        json!({ "type": "plan.cleared" }),
         json!({ "type": "plan.approved", "authority": "tervin" }),
         json!({ "type": "tool.requested", "tool_use_id": "t", "tool_name": "Read",
             "input_summary": "a.rs" }),

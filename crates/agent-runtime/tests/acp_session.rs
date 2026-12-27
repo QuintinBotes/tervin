@@ -102,6 +102,18 @@ def scenario_basic():
             "content": {"type": "text", "text": "fn main() {}"}})
     return "end_turn"
 
+def scenario_commands():
+    """Its own commands, what a sub-agent's session has, and then what is left of its own."""
+    def offer(names, session=SESSION):
+        notify("session/update", {"sessionId": session, "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [{"name": n, "description": "d"} for n in names]}})
+    offer(["review", "compact"])
+    offer(["not-yours"], "another-session")
+    if os.environ.get("FAKE_WITHDRAW"):
+        offer([])
+    return "end_turn"
+
 def ask_permission(command, kind="execute"):
     # `kind` is optional in ACP, and an agent that omits it is not malformed. Passing
     # None here is how a scenario reproduces that agent.
@@ -525,6 +537,8 @@ def scenario_report_mode():
 def run(name):
     if name == "basic":
         return scenario_basic()
+    if name == "commands":
+        return scenario_commands()
     if name == "deny":
         return ask_permission("rm -rf /")
     if name == "deny-unlabelled":
@@ -938,6 +952,23 @@ async fn a_full_turn_produces_the_expected_event_stream() {
     assert!(started < prompted, "events arrived out of order: {seen:?}");
 
     let _ = session.session.shutdown().await;
+}
+
+/// The composer offers what this list holds, so a command the agent took back must leave it.
+#[tokio::test]
+async fn the_commands_an_agent_offers_are_its_newest_list_and_no_other_sessions() {
+    for (withdraw, expected) in [(false, vec!["review", "compact"]), (true, vec![])] {
+        let fixture = Fixture::new();
+        let env = withdraw
+            .then(|| ("FAKE_WITHDRAW".to_string(), "1".to_string()))
+            .into_iter()
+            .collect();
+        let Some((_, launched)) = run_scenario(&fixture, "commands", env, arbiter()).await else {
+            return; // No Python; nothing to prove here.
+        };
+        assert_eq!(launched.session.session_metadata().slash_commands, expected);
+        let _ = launched.session.shutdown().await;
+    }
 }
 
 #[tokio::test]

@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 37 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 38 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -119,6 +119,10 @@ list is not held in this repository, so a count of it is a number nothing here c
 added names are not an agent's actions at all. `thread.state` lets the UI render state without
 re-deriving it from every event, and `runtime.unclassified` keeps an unmodelled message labelled
 rather than dropped or guessed at.
+
+A step of `plan.proposed` carries a `status` where the runtime states one, and none where it does not, so
+a plan is not drawn as a list of undone work. `plan.cleared` is the agent emptying its own list (#987): an empty
+`plan.proposed` would have become the Thread's newest plan, which the plan gate and Specs read.
 
 `reasoning.progress` is a meter rather than a message: an estimated token total and the delta that
 arrived with this report, and no text, because the runtime feeding it sends none. It is the one

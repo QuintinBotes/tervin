@@ -12,7 +12,7 @@ use super::protocol::{PlanEntry, SessionUpdate, StopReason};
 use serde_json::Value;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, OutputStream, PlanStep,
-    TestOutcome,
+    StepStatus, TestOutcome,
 };
 use tervin_core::{
     AgentIdentity, BlockId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId, ThreadState,
@@ -421,6 +421,9 @@ impl Normalizer {
                         },
                     ));
                     self.transition(ThreadState::Planning, &mut out);
+                } else {
+                    // ACP sends the whole list each time, so an empty one empties it.
+                    out.push(self.event("Task list cleared", EventPayload::PlanCleared {}));
                 }
             }
 
@@ -763,6 +766,7 @@ fn plan_steps(entries: &[PlanEntry]) -> Vec<PlanStep> {
         .map(|e| PlanStep {
             description: e.content.clone(),
             touches: Vec::new(),
+            status: StepStatus::reported(&e.status),
         })
         .collect()
 }
@@ -1091,8 +1095,8 @@ mod tests {
             json!({
                 "sessionId":"s1",
                 "update":{"sessionUpdate":"plan","entries":[
-                    {"content":"Read the parser","status":"pending"},
-                    {"content":"Add a test","status":"pending"},
+                    {"content":"Read the parser","status":"completed"},
+                    {"content":"Add a test","status":"in_progress"},
                     {"content":"   ","status":"pending"}
                 ]}
             }),
@@ -1107,6 +1111,13 @@ mod tests {
         // Blank entries are dropped rather than shown as empty steps.
         assert_eq!(steps.len(), 2);
         assert_eq!(n.state(), ThreadState::Planning);
+        assert_eq!(steps[0].status, Some(StepStatus::Completed));
+        assert_eq!(steps[1].status, Some(StepStatus::InProgress));
+        let cleared = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"plan","entries":[]}}),
+        );
+        assert!(cleared.iter().any(|e| e.kind() == "plan.cleared"));
     }
 
     #[test]
