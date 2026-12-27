@@ -381,8 +381,8 @@ Breaking one of these looks harmless and is not.
   trusted: it is that a picker's safeguard is *reading the line at your prompt*, and where
   the thing cannot be read there, the consent moves earlier and covers everything that will
   be sent. Exactly one does that, and a second needs an argument this good:
-  `ui/src/lib/steprunner.ts`, a workflow or notebook sequence, or a `.command` file from
-  Finder, whose every line is listed before it runs, rendered by the host. **Phase 3 added none**, which is worth saying because it
+  `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose every line is listed
+  before it runs, rendered by the host. **Phase 3 added none**, which is worth saying because it
   built a board that launches agents: a launch composes a `LaunchConfig` and never writes to a
   pane, so it is not on this path at all. `steprunner` appends the carriage return; nothing
   else in `ui/src` does. A second exception existed until 2026-09-02, the remote
