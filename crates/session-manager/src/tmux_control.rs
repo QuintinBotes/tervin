@@ -73,8 +73,8 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 /// taken when nothing waits.
 const MAX_QUEUED_INPUT: usize = 16 * 1024 * 1024;
 
-/// Most control text that is not input that may wait: sizes, questions, a detach. Counted by
-/// itself, so that a paste tmux takes slowly does not refuse them. A line is some fifty bytes and
+/// Most control text that is not input that may wait: sizes, questions, a detach. Counted
+/// apart from input, so that neither refuses the other. A line is some fifty bytes and
 /// a layout a few thousand, so a client that reads at all never has this much waiting.
 const MAX_QUEUED_COMMANDS: usize = 1024 * 1024;
 
@@ -179,9 +179,10 @@ pub enum ControlError {
     /// hanging up, so nothing more precise was observed.
     #[error("tmux did not answer within {}s", COMMAND_TIMEOUT.as_secs())]
     TimedOut,
-    /// Too much waits for a client that is not reading. None of what was asked was sent.
-    #[error("tmux is not reading what Tervin sends it, so this was not sent")]
-    NotReading,
+    /// None of it was sent, and none will be: too much waits already, or its time ran out while
+    /// it waited here.
+    #[error("tmux has not taken what Tervin sent it before, so this was not sent")]
+    NotSent,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -521,20 +522,42 @@ pub type EventSink = Arc<dyn Fn(Notification) + Send + Sync>;
 
 type PendingReply = Box<dyn FnOnce(Result<Reply, ControlError>) + Send>;
 
+/// Commands queued by one call: written together, or not at all.
+struct Batch {
+    id: u64,
+    lines: String,
+    replies: Vec<PendingReply>,
+    input: bool,
+}
+
 /// What is on its way to tmux, and what its answers go to.
 ///
-/// One value behind one lock, because replies are matched to commands by order alone: bytes and
-/// the reply they expect enter together. A write to the client's stdin blocks for as long as the
-/// client is not reading, so only the connection's own writer thread makes one, with the lock let
-/// go; every caller serves more than this connection (#998).
+/// One value behind one lock, because replies are matched to commands by order alone: a batch's
+/// replies move to `pending` as its lines are taken to be written. A write to the client's stdin
+/// blocks for as long as the client is not reading, so only the connection's own writer thread
+/// makes one, with the lock let go; every caller serves more than this connection (#998).
 #[derive(Default)]
 struct Outgoing {
-    bytes: Vec<u8>,
-    /// How many of `bytes` are not input: see [`MAX_QUEUED_COMMANDS`].
+    waiting: VecDeque<Batch>,
+    /// Bytes in `waiting`, input and not.
+    input: usize,
     commands: usize,
+    /// Input was refused, so all of it is until what waits has gone: a Return after a paste that
+    /// was refused would run what was typed before the paste.
+    refusing: bool,
     pending: VecDeque<PendingReply>,
+    next_id: u64,
     /// Nothing more will be written: the stream ended, a write failed, or this was dropped.
     closed: bool,
+}
+
+impl Outgoing {
+    fn held(&mut self, input: bool) -> &mut usize {
+        match input {
+            true => &mut self.input,
+            false => &mut self.commands,
+        }
+    }
 }
 
 type Shared = Arc<(Mutex<Outgoing>, Condvar)>;
@@ -543,18 +566,24 @@ type Shared = Arc<(Mutex<Outgoing>, Condvar)>;
 fn write_commands(outgoing: Shared, mut stdin: ChildStdin, child: &Mutex<Child>) {
     let (queue, wake) = &*outgoing;
     loop {
-        let bytes = {
+        let lines = {
             let mut queue = lock(queue);
-            while !queue.closed && queue.bytes.is_empty() {
+            // One batch at a time: what is taken can no longer be withdrawn.
+            let batch = loop {
+                if queue.closed {
+                    return;
+                }
+                if let Some(batch) = queue.waiting.pop_front() {
+                    break batch;
+                }
                 queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
-            }
-            if queue.closed {
-                return;
-            }
-            queue.commands = 0;
-            std::mem::take(&mut queue.bytes)
+            };
+            *queue.held(batch.input) -= batch.lines.len();
+            queue.refusing &= queue.input > 0;
+            queue.pending.extend(batch.replies);
+            batch.lines
         };
-        if stdin.write_all(&bytes).is_err() {
+        if stdin.write_all(lines.as_bytes()).is_err() {
             lock(queue).closed = true;
             // The reader then finds the stream's end, and says so to all who wait.
             stop(child);
@@ -694,17 +723,46 @@ impl ControlMode {
     /// Send a command and block for its reply. `%error` comes back as
     /// [`ControlError::Refused`] with tmux's own sentence.
     pub fn command(&self, cmd: &str) -> Result<Reply, ControlError> {
+        self.command_first(cmd, |_| {})
+    }
+
+    /// [`Self::command`], with `first` told of a reply that is no error on the reader's thread,
+    /// before the line after it is read.
+    ///
+    /// A command that is still waiting here when its time runs out is taken back. The person is
+    /// told it did not happen, so it must not happen later.
+    pub fn command_first(
+        &self,
+        cmd: &str,
+        first: impl FnOnce(&Reply) + Send + 'static,
+    ) -> Result<Reply, ControlError> {
         let (send, recv) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
-        self.dispatch(
+        let id = self.dispatch(
             cmd,
             Box::new(move |reply| {
+                if let Ok(reply) = &reply {
+                    first(reply);
+                }
                 let _ = send.send(reply);
             }),
         )?;
         match recv.recv_timeout(COMMAND_TIMEOUT) {
             Ok(result) => result,
+            Err(_) if self.withdraw(id) => Err(ControlError::NotSent),
             Err(_) => Err(ControlError::TimedOut),
         }
+    }
+
+    /// Take a batch back, if no part of it was handed to the client yet.
+    fn withdraw(&self, id: u64) -> bool {
+        let mut queue = lock(&self.outgoing.0);
+        let Some(at) = queue.waiting.iter().position(|batch| batch.id == id) else {
+            return false;
+        };
+        if let Some(batch) = queue.waiting.remove(at) {
+            *queue.held(batch.input) -= batch.lines.len();
+        }
+        true
     }
 
     /// Send a command whose reply is handled on the reader thread, in stream order.
@@ -718,7 +776,7 @@ impl ControlMode {
         cmd: &str,
         on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
     ) -> Result<(), ControlError> {
-        self.dispatch(cmd, Box::new(on_reply))
+        self.dispatch(cmd, Box::new(on_reply)).map(drop)
     }
 
     /// Two commands queued as one, so that tmux reads them together and answers both before it reads
@@ -741,9 +799,10 @@ impl ControlMode {
             ],
             false,
         )
+        .map(drop)
     }
 
-    fn dispatch(&self, cmd: &str, on_reply: PendingReply) -> Result<(), ControlError> {
+    fn dispatch(&self, cmd: &str, on_reply: PendingReply) -> Result<u64, ControlError> {
         self.dispatch_all(vec![(cmd.to_string(), on_reply)], false)
     }
 
@@ -752,7 +811,7 @@ impl ControlMode {
         &self,
         commands: Vec<(String, PendingReply)>,
         input: bool,
-    ) -> Result<(), ControlError> {
+    ) -> Result<u64, ControlError> {
         // A newline inside a command would desync the reply queue from the write
         // order — the one invariant reply matching rests on — so it is refused here
         // rather than trusted never to happen.
@@ -769,20 +828,26 @@ impl ControlMode {
         if queue.closed || self.is_ended() {
             return Err(ControlError::Ended("the connection is closed".to_string()));
         }
-        let (waiting, most) = match input {
-            true => (queue.bytes.len(), MAX_QUEUED_INPUT),
-            false => (queue.commands, MAX_QUEUED_COMMANDS),
+        let most = match input {
+            true => MAX_QUEUED_INPUT,
+            false => MAX_QUEUED_COMMANDS,
         };
-        if waiting > 0 && waiting + lines.len() > most {
-            return Err(ControlError::NotReading);
+        let held = *queue.held(input);
+        if (input && queue.refusing) || (held > 0 && held + lines.len() > most) {
+            queue.refusing |= input;
+            return Err(ControlError::NotSent);
         }
-        queue.bytes.extend_from_slice(lines.as_bytes());
-        if !input {
-            queue.commands += lines.len();
-        }
-        queue.pending.extend(replies);
+        *queue.held(input) += lines.len();
+        queue.next_id += 1;
+        let id = queue.next_id;
+        queue.waiting.push_back(Batch {
+            id,
+            lines,
+            replies,
+            input,
+        });
         wake.notify_one();
-        Ok(())
+        Ok(id)
     }
 
     /// Type bytes into a pane, as hex so every byte survives tmux's own parser.
@@ -802,7 +867,7 @@ impl ControlMode {
             }
             commands.push((cmd, Box::new(|_| {})));
         }
-        self.dispatch_all(commands, true)
+        self.dispatch_all(commands, true).map(drop)
     }
 
     /// Ask tmux to resize a pane. Advisory: the layout decides what it can honour,
@@ -851,13 +916,15 @@ impl ControlMode {
     /// not reading would otherwise stay attached for ever.
     pub fn detach(&self) -> Result<(), ControlError> {
         let (send, answered) = mpsc::sync_channel(1);
-        let sent = self.command_with("detach-client", move |_| {
-            let _ = send.send(());
+        let sent = self.command_with("detach-client", move |reply| {
+            if !matches!(reply, Err(ControlError::Refused(_))) {
+                let _ = send.send(());
+            }
         });
         if let Err(ControlError::Ended(why)) = sent {
             return Err(ControlError::Ended(why));
         }
-        // A refused command drops its sender, so this does not wait for one.
+        // Refused here or by tmux drops the sender, so this does not wait out its time.
         if answered.recv_timeout(DETACH_WAIT).is_err() {
             self.cut();
         }
@@ -985,7 +1052,10 @@ fn read_stream(
         let mut queue = lock(&outgoing.0);
         queue.closed = true;
         outgoing.1.notify_one();
-        std::mem::take(&mut queue.pending)
+        let mut waiting = std::mem::take(&mut queue.pending);
+        let unsent = std::mem::take(&mut queue.waiting);
+        waiting.extend(unsent.into_iter().flat_map(|batch| batch.replies));
+        waiting
     };
     for on_reply in waiting {
         on_reply(Err(ControlError::Ended(reason.clone())));
@@ -1302,7 +1372,7 @@ mod tests {
     fn stick(control: &ControlMode) {
         control.send_bytes("%0", &[b'x'; 256 * 1024]).unwrap();
         until("the writer never took the first input", || {
-            lock(&control.outgoing.0).bytes.is_empty()
+            lock(&control.outgoing.0).waiting.is_empty()
         });
     }
 
@@ -1312,23 +1382,50 @@ mod tests {
         stick(&control);
         let held = || {
             let queue = lock(&control.outgoing.0);
-            (queue.bytes.len(), queue.pending.len())
+            (queue.input, queue.commands, queue.waiting.len())
         };
-        let most_of_it = vec![b'x'; MAX_QUEUED_INPUT / 4];
-        control.send_bytes("%0", &most_of_it).unwrap();
+        let paste = vec![b'x'; MAX_QUEUED_INPUT / 16 * 5];
+        control.send_bytes("%0", &paste).unwrap();
         let before = held();
-        let refused = control.send_bytes("%0", &most_of_it);
-        assert!(matches!(refused, Err(ControlError::NotReading)));
-        assert_eq!(held(), before, "part of a refused paste was queued");
-        control.refresh_client_size(80, 24).unwrap();
+        let refused = control.send_bytes("%0", &paste);
+        assert!(matches!(refused, Err(ControlError::NotSent)));
+        // It would fit, and it would run the line the paste belonged to.
+        let enter = control.send_bytes("%0", b"\r");
+        assert!(matches!(enter, Err(ControlError::NotSent)));
+        assert_eq!(held(), before, "part of what was refused was queued");
+        // Beside the paste this is past what input may hold.
+        control
+            .command_with(&"a".repeat(MAX_QUEUED_COMMANDS - 50), |_| {})
+            .unwrap();
 
         // Two commands as one, where only the first would fit.
-        let room = MAX_QUEUED_COMMANDS - lock(&control.outgoing.0).commands;
-        let first = "a".repeat(room - 1);
+        let first = "a".repeat(MAX_QUEUED_COMMANDS - held().1 - 1);
         let before = held();
         let refused = control.command_pair((&first, |_| {}), ("b", |_| {}));
-        assert!(matches!(refused, Err(ControlError::NotReading)));
+        assert!(matches!(refused, Err(ControlError::NotSent)));
         assert_eq!(held(), before, "half of a refused pair was queued");
+    }
+
+    #[test]
+    fn a_command_that_ran_out_of_time_unsent_is_never_sent() {
+        // Its stdout stays open beside the file, or the connection would end there.
+        let (dir, control) = stand_in(
+            r#"cd "$(dirname "$0")"
+while [ ! -e go ]; do sleep 0.1; done
+exec 3>&1
+exec cat > read"#,
+        );
+        stick(&control);
+        let answer = control.command("kill-window -t @1");
+        assert!(matches!(answer, Err(ControlError::NotSent)), "{answer:?}");
+        // The client reads again, and is sent what was queued after that command and not it.
+        control.command_with("after-it", |_| {}).unwrap();
+        std::fs::write(dir.path().join("go"), "").unwrap();
+        let read = || std::fs::read_to_string(dir.path().join("read")).unwrap_or_default();
+        until("the client was sent nothing after it", || {
+            read().ends_with("\nafter-it\n")
+        });
+        assert!(!read().contains("kill-window"));
     }
 
     #[test]

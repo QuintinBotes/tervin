@@ -554,8 +554,7 @@ impl TmuxCc {
         }
         let panes = Arc::clone(&conn.panes);
         let replay = lock(&conn.replay).clone();
-        conn.redraw
-            .store(replay.is_some() && conn.alone, Ordering::Relaxed);
+        let redraw = replay.is_some() && conn.alone;
         let capture = match &replay {
             // tmux's history, not only the screen.
             Some(_) => format!("{} -S -{REPLAY_ROWS}", capture_pane_command(&tmux_pane)),
@@ -591,6 +590,7 @@ impl TmuxCc {
                 binding.sink = Some(sink);
             }
         })?;
+        conn.redraw.store(redraw, Ordering::Relaxed);
         Ok(true)
     }
 
@@ -632,8 +632,14 @@ impl TmuxCc {
             true => {
                 // A program draws again only when its size changes, and a reconnect at the size
                 // it already has changes nothing: the prompt would stay above the replay's marker.
-                if conn.redraw.swap(false, Ordering::Relaxed) && rows > 1 {
-                    let _ = conn.control.refresh_client_size(cols.max(1), rows - 1);
+                if rows > 1 && conn.redraw.swap(false, Ordering::Relaxed) {
+                    let size = |rows| format!("refresh-client -C {}x{rows}", cols.max(1));
+                    // As a pair, or the first alone would leave the shell a row short.
+                    let sent = conn
+                        .control
+                        .command_pair((&size(rows - 1), |_| {}), (&size(rows), |_| {}));
+                    conn.redraw.store(sent.is_err(), Ordering::Relaxed);
+                    return Some(sent);
                 }
                 conn.control.refresh_client_size(cols.max(1), rows.max(1))
             }

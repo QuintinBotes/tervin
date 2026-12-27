@@ -2233,8 +2233,18 @@ pub fn write_to_pane(
         }
         state
             .pane_write(pane, data)
-            .map_err(|e| CommandError::new("pty_write", e))
+            .map_err(|e| pane_refused("pty_write", e))
     })
+}
+
+/// `code`, or the one the window says aloud wherever it is not caught: nothing else would show that
+/// what was typed did not go (#998).
+fn pane_refused(code: &str, e: anyhow::Error) -> CommandError {
+    use session_manager::tmux_control::ControlError::NotSent;
+    match e.downcast_ref() {
+        Some(NotSent) => CommandError::new("pane_not_sent", e),
+        _ => CommandError::new(code, e),
+    }
 }
 
 /// Refuse a step where `pane` does not stand at the host and directory it was `decided` for.
@@ -2373,7 +2383,7 @@ pub fn pty_resize(
 ) -> Result<()> {
     state
         .pane_resize(&PaneId::from_external(pane_id), cols, rows)
-        .map_err(|e| CommandError::new("pty_resize", e))
+        .map_err(|e| pane_refused("pty_resize", e))
 }
 
 #[tauri::command]

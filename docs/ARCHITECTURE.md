@@ -3012,9 +3012,11 @@ exiting.
 
 **A write to tmux is queued, as a write to a PTY is** (#998). Every pane's input passes through locks they
 share, on the window's main thread, so a client that stopped reading would stop them all.
-`ControlMode` keeps the bytes and the replies they expect in one queue behind one lock, and one thread writes them.
-Commands sent as one are queued whole or refused whole. Input past the bound is refused with a sentence;
-sizes, questions and a detach have a bound of their own. A detach nobody answers stops the client.
+`ControlMode` keeps commands and the replies they expect in one queue behind one lock, and one thread writes them, a batch
+at a time. Commands sent as one are queued whole or refused whole. Input past the bound is refused, and so is all input
+after it until what waits has gone, since a Return after a refused paste would run half a line. Sizes, questions and a
+detach have a bound of their own. A command whose time runs out while it still waits is taken back, so a window whose
+closing was reported as failed is not closed later. A detach nobody answers stops the client.
 
 ### A saved connection is stored, and a row this version cannot read survives the write
 
