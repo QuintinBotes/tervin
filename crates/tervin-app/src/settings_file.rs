@@ -62,14 +62,25 @@ struct Section {
 /// the window's own controls'. `ui/src/lib/settingsfile.test.ts` holds every field of
 /// `DEFAULT_APPEARANCE` to either this list or `kept_out`.
 const APPEARANCE: &[(&str, Kind)] = &[
+    ("ghosttyConfig", Kind::Bool),
     ("themeId", Kind::Str),
     ("fontFamily", Kind::Font),
     // To 32, the zoom chord's ceiling, so a zoomed size is written back.
     ("fontSize", Kind::Num(9.0, 32.0)),
     ("lineHeight", Kind::Num(1.0, 2.0)),
+    ("fontWeight", Kind::Int(100, 900)),
+    ("fontWeightBold", Kind::Int(100, 900)),
+    ("letterSpacing", Kind::Int(-2, 8)),
+    ("minimumContrast", Kind::Num(1.0, 21.0)),
+    ("fullScreenPadding", Kind::Bool),
+    ("compactCommands", Kind::Bool),
+    // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.
+    ("interfaceZoom", Kind::Num(0.8, 1.5)),
     ("ligatures", Kind::Bool),
     ("gridLigatures", Kind::Bool),
     ("inlineSuggestions", Kind::Bool),
+    ("commandColours", Kind::Bool),
+    ("shellSuggestions", Kind::Bool),
     (
         "suggestionAcceptKey",
         Kind::OneOf(&["right", "end", "ctrl+f"]),
@@ -82,6 +93,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ),
     ("cursorBlink", Kind::Bool),
     ("copyOnSelect", Kind::Bool),
+    ("focusFollowsMouse", Kind::Bool),
+    ("pasteOnClick", Kind::OneOf(&["off", "middle", "right"])),
     ("visualBell", Kind::Bool),
     ("audibleBell", Kind::Bool),
     ("blocksEnabled", Kind::Bool),
@@ -94,6 +107,11 @@ const APPEARANCE: &[(&str, Kind)] = &[
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),
     ),
+    ("tabCycle", Kind::OneOf(&["recent", "position"])),
+    ("sideTabFolder", Kind::Bool),
+    ("sideTabBranch", Kind::Bool),
+    ("sideTabChanges", Kind::Bool),
+    ("sideTabAgent", Kind::Bool),
     ("explorerVisible", Kind::Bool),
     ("explorerSide", Kind::OneOf(&["left", "right"])),
     ("explorerShowHidden", Kind::Bool),
@@ -144,7 +162,31 @@ const SECTIONS: &[Section] = &[
             ),
         ],
     },
+    Section {
+        table: "notifications",
+        key: crate::state::NOTIFICATIONS_KEY,
+        fields: &[
+            // To a day, past which no command is waited for.
+            ("longCommandSecs", Kind::Int(1, 86_400)),
+            (
+                "sounds",
+                Kind::Switches(&["approval", "password", "threadEnd", "longCommand", "program"]),
+            ),
+            ("dockBounce", Kind::Bool),
+        ],
+        kept_out: &[
+            ("approval", SILENCES),
+            ("password", SILENCES),
+            ("threadEnd", SILENCES),
+            ("longCommand", SILENCES),
+            ("quietHours", SILENCES),
+            ("program", "it decides whether a program may post a macOS notice"),
+            ("slack", "it decides what is sent off this machine"),
+        ],
+    },
 ];
+
+const SILENCES: &str = "it could keep a notice from you, an agent's waiting request among them";
 
 /// Top-level keys stored as a bare word in their own row.
 const SCALARS: &[(&str, &str, Kind)] = &[(
@@ -173,8 +215,6 @@ const KEPT_OUT: &[&str] = &[
     "permissions",
     "isolation",
     "triggers",
-    // Whether an agent's waiting request posts a banner, and whether a program may post one.
-    "notifications",
 ];
 
 /// One row the file sets: merged into the stored object, or replacing a bare word.
@@ -409,7 +449,8 @@ const HEADER: &str = "\
 #
 # Not read from here, because a file a program can write must not loosen what Tervin
 # guards: the rules and their switches, Touch ID, the Bridge, consent to a project, what
-# may leave the machine, agents' permissions and clipboard grants. Set those in Settings.
+# may leave the machine, agents' permissions, clipboard grants, quiet hours and which
+# notices are posted. Set those in Settings.
 ";
 
 /// After the window stored `after` under `key`, put the change into the file: only the
@@ -694,14 +735,22 @@ mod tests {
             .unwrap();
         let text = "consent = true\ntouch_id = false\n[appearance]\nclipboardWrites = \"ask\"\n\
                     [notifications]\nprogram = true\n";
-        // `[notifications]` is refused whole, so its line is the table's.
         let err = apply(&store, text).unwrap_err();
         assert_eq!(err.len(), 4, "{err:?}");
         assert!(err[0].starts_with("line 1: `consent` is not read from settings.toml"));
         assert!(err[1].starts_with("line 2: `touch_id` is not read from settings.toml"));
         assert!(err[2].starts_with("line 4: `appearance.clipboardWrites` is not read"));
-        assert!(err[3].starts_with("line 5: `notifications` is not read"));
+        assert!(err[3].starts_with("line 6: `notifications.program` is not read"));
+        assert!(read("[notifications.quietHours]\non = true\n").is_err());
+        assert!(read("[notifications]\napproval = false\n").is_err());
         assert!(read("[appearance]\nrestoreSession = true\n").is_err());
+        // What lets a side tab ask GitHub is a row of its own, which no line here reaches (#974).
+        assert!(read(&format!(
+            "\"{}\" = true\n",
+            crate::pull_request::TAB_PULLS_KEY
+        ))
+        .is_err());
+        assert!(!mirrors(crate::pull_request::TAB_PULLS_KEY));
         assert!(read("[keybindings]\n\"agent.approve\" = \"a\"\n").is_err());
         assert_eq!(
             appearance(&store),
@@ -716,6 +765,35 @@ mod tests {
         ] {
             assert!(read(&format!("\"{key}\" = true\n")).is_err());
         }
+    }
+
+    #[test]
+    fn the_length_sounds_and_dock_bounce_are_read_and_written_back() {
+        let store = store();
+        let key = crate::state::NOTIFICATIONS_KEY;
+        store.kv_set(key, r#"{"approval":false}"#).unwrap();
+        let text = "[notifications]\nlongCommandSecs = 90 # a build\ndockBounce = true\n\
+                    sounds = { password = true }\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        let prefs = crate::state::notification_prefs_in(&store);
+        assert_eq!(prefs.long_command_secs, 90);
+        assert!(prefs.dock_bounce && prefs.sounds.password && !prefs.sounds.approval);
+        // What the file does not hold is as it was.
+        assert!(!prefs.approval && prefs.thread_end);
+        assert!(read("[notifications]\nlongCommandSecs = 0\n").is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, text).unwrap();
+        let mut next = prefs;
+        next.long_command_secs = 300;
+        next.quiet_hours.on = true;
+        let json = |prefs| serde_json::to_string(&prefs).unwrap();
+        write_back(&store, &path, key, Some(&json(prefs)), &json(next));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text.replace("90", "300")
+        );
     }
 
     #[test]

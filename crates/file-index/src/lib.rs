@@ -4,8 +4,8 @@
 //! palette, and populate a file tree. That means walking the tree — and doing it
 //! the way developers expect:
 //!
-//! **`.gitignore` is honoured**, via ripgrep's `ignore` walker rather than a
-//! hand-rolled matcher. Gitignore semantics are genuinely intricate — negation,
+//! **`.gitignore` is honoured**, via ripgrep's `ignore` matcher rather than a
+//! hand-rolled one, over files that [`rules`] reads with a bound. Gitignore semantics are genuinely intricate — negation,
 //! directory-only patterns, precedence between nested files, `.git/info/exclude`,
 //! the global `core.excludesFile` — and getting them subtly wrong shows up as
 //! `node_modules` and `target` flooding every completion, which makes the feature
@@ -21,7 +21,8 @@
 //!
 //! **What the files say is another question, and somebody is asked it first.** The index
 //! above is of names. [`store`] holds a project's text, for searching it in words, and
-//! only for a project a person switched that on for.
+//! only for a project a person switched that on for. [`grep`] reads the files as they are at
+//! the moment it is asked, and keeps nothing.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -44,12 +45,16 @@
 pub mod chunk;
 pub mod fusion;
 pub mod fuzzy;
+pub mod grep;
+mod rules;
 pub mod store;
 pub mod vectors;
 
 pub use fuzzy::{rank, score, Match};
 
-use parking_lot::RwLock;
+use ignore::Match as Said;
+use parking_lot::{Mutex, RwLock};
+use rules::Rules;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -336,6 +341,73 @@ fn walk(root: &Path) -> Snapshot {
     walk_bounded(root, MAX_ENTRIES, MAX_DEPTH)
 }
 
+/// The files and directories Tervin looks at below `root`: the one answer for the index of
+/// names and for a search of what the files say.
+fn walker(root: &Path, max_depth: usize) -> ignore::Walk {
+    // Rules above and below are matched on the path without links: one that names a folder
+    // above has to find it there.
+    let real = root.canonicalize();
+    let rules = Mutex::new(match &real {
+        Ok(real) => Rules::above(real),
+        Err(_) => Rules::new(true),
+    });
+    let above = rules.lock().depth();
+    let given = root.to_path_buf();
+    let real = real.unwrap_or_else(|_| given.clone());
+
+    ignore::WalkBuilder::new(root)
+        .max_depth(Some(max_depth))
+        // Every ignore mechanism a developer expects to work is in `Rules`, and hidden files
+        // are left out below, because a rule can let one in. The crate itself reads nothing.
+        //
+        // `.gitignore` is honoured even outside a git repository.
+        //
+        // The walker defaults to requiring git, which is right for ripgrep — a
+        // stray `.gitignore` should not silently hide files from a grep. Here the
+        // opposite holds: people open plain directories that still carry a
+        // meaningful `.gitignore`, and a completion list flooded with `target/`
+        // is the failure this index exists to prevent.
+        .standard_filters(false)
+        // Symlinks are not followed: a link back up the tree would make the walk
+        // unbounded regardless of the depth cap.
+        .follow_links(false)
+        // Never walk *into* a directory the operating system protects.
+        //
+        // This is not an optimisation. On macOS, reading `~/Music` makes the system
+        // ask the user for access to their media library — so indexing a broad root
+        // like the home directory produced a burst of permission prompts about music,
+        // photos, and the Desktop, from a terminal that has no business with any of
+        // them. A tool that triggers a prompt the user cannot connect to anything they
+        // did has spent trust it did not need to spend.
+        //
+        // Only *incidental* descent is blocked. Opening a project that genuinely lives
+        // inside one of these folders still works — see `protects`.
+        .filter_entry(move |entry| {
+            let Ok(relative) = entry.path().strip_prefix(&given) else {
+                return true;
+            };
+            let path = real.join(relative);
+            let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+            let said = {
+                let mut rules = rules.lock();
+                // An entry comes after everything in the one before it, so what was entered
+                // deeper than its directory is finished with.
+                rules.leave_to(above + entry.depth());
+                if rules.depth() < above + entry.depth() {
+                    rules.enter(path.parent().unwrap_or(&real));
+                }
+                rules.matched(&path, entry.path(), is_dir)
+            };
+            let left_out = match said {
+                Said::Ignore(()) => true,
+                Said::Whitelist(()) => false,
+                Said::None => entry.file_name().as_encoded_bytes().starts_with(b"."),
+            };
+            !left_out && (!is_dir || !protects(&given, entry.path()))
+        })
+        .build()
+}
+
 /// The walk, with its two size bounds as arguments.
 ///
 /// `walk` is the only caller outside tests, and it passes the real constants. The
@@ -359,46 +431,7 @@ fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
         };
     }
 
-    let walker = ignore::WalkBuilder::new(root)
-        .max_depth(Some(max_depth))
-        // Every ignore mechanism a developer expects to work.
-        .hidden(true)
-        .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
-        .parents(true)
-        .ignore(true)
-        // Honour `.gitignore` even outside a git repository.
-        //
-        // The walker defaults to requiring git, which is right for ripgrep — a
-        // stray `.gitignore` should not silently hide files from a grep. Here the
-        // opposite holds: people open plain directories that still carry a
-        // meaningful `.gitignore`, and a completion list flooded with `target/`
-        // is the failure this index exists to prevent.
-        .require_git(false)
-        // Symlinks are not followed: a link back up the tree would make the walk
-        // unbounded regardless of the depth cap.
-        .follow_links(false)
-        // Never walk *into* a directory the operating system protects.
-        //
-        // This is not an optimisation. On macOS, reading `~/Music` makes the system
-        // ask the user for access to their media library — so indexing a broad root
-        // like the home directory produced a burst of permission prompts about music,
-        // photos, and the Desktop, from a terminal that has no business with any of
-        // them. A tool that triggers a prompt the user cannot connect to anything they
-        // did has spent trust it did not need to spend.
-        //
-        // Only *incidental* descent is blocked. Opening a project that genuinely lives
-        // inside one of these folders still works — see `protects`.
-        .filter_entry({
-            let root = root.to_path_buf();
-            move |entry| {
-                entry.file_type().is_some_and(|t| !t.is_dir()) || !protects(&root, entry.path())
-            }
-        })
-        .build();
-
-    for result in walker {
+    for result in walker(root, max_depth) {
         // Checked before the entry is taken, not after the walk: the cap exists to
         // bound what this loop holds in memory, so a version that collected the
         // whole tree and trimmed it afterwards would produce the same snapshot
@@ -511,18 +544,20 @@ pub struct GitIgnores {
     /// `None` when no repository contains the directory. Where there is no git
     /// there is nothing to ask and nothing is claimed, whatever `.gitignore`
     /// files happen to be lying around.
-    matcher: Option<ignore::IncrementalIgnore>,
-    /// The listed directory relative to the repository root, so each child is
-    /// asked about under the path git would name it by.
-    prefix: PathBuf,
+    rules: Option<Rules>,
+    /// The listed directory, with no link in its path.
+    dir: PathBuf,
+    /// Git excludes the directory, or one it is in, and so everything in it.
+    excluded: bool,
 }
 
 impl GitIgnores {
     /// Load the rules that apply to the children of `dir`.
     pub fn for_directory(dir: &Path) -> Self {
         let nothing = || GitIgnores {
-            matcher: None,
-            prefix: PathBuf::new(),
+            rules: None,
+            dir: PathBuf::new(),
+            excluded: false,
         };
         // Canonical on both sides or the prefix will not strip. A project
         // reached through a symlink is the ordinary case on macOS, where
@@ -533,32 +568,28 @@ impl GitIgnores {
         let Some(repo) = repository_root(&dir) else {
             return nothing();
         };
-        let Ok(prefix) = dir.strip_prefix(&repo) else {
+        let Ok(prefix) = dir.strip_prefix(&repo).map(Path::to_path_buf) else {
             return nothing();
         };
 
-        let matcher = ignore::WalkBuilder::new(&repo)
-            // Hidden filtering off: it is the caller's own fact, and answering
-            // it here would return one bool for two questions.
-            .hidden(false)
-            .git_ignore(true)
-            .git_global(true)
-            .git_exclude(true)
-            .parents(true)
-            // `.ignore` is ripgrep's, not git's. See the type's doc comment.
-            .ignore(false)
-            .follow_links(false)
-            // No depth cap: the matcher applies one to the path it is handed,
-            // and these paths are relative to the repository rather than to the
-            // directory being listed, so any cap would start reporting "too
-            // deep" as "ignored".
-            .build_matchers()
-            .into_iter()
-            .next();
-
+        // Hidden is not asked here: it is the caller's own fact, and answering it would
+        // return one bool for two questions.
+        let mut rules = Rules::new(false);
+        let mut at = repo;
+        let mut excluded = false;
+        rules.enter(&at);
+        for name in &prefix {
+            at.push(name);
+            if rules.matched(&at, &at, true).is_ignore() {
+                excluded = true;
+                break;
+            }
+            rules.enter(&at);
+        }
         GitIgnores {
-            matcher,
-            prefix: prefix.to_path_buf(),
+            rules: Some(rules),
+            dir,
+            excluded,
         }
     }
 
@@ -568,11 +599,12 @@ impl GitIgnores {
     /// git reads it — `target/` does not match a link that points at a
     /// directory. A type that could not be read should arrive as `false`, which
     /// under-claims, the one direction this answer is allowed to be wrong in.
-    pub fn ignores(&mut self, name: &OsStr, is_dir: bool) -> bool {
-        let Some(matcher) = self.matcher.as_mut() else {
+    pub fn ignores(&self, name: &OsStr, is_dir: bool) -> bool {
+        let Some(rules) = &self.rules else {
             return false;
         };
-        matcher.matched(self.prefix.join(name), is_dir).is_ignore()
+        let path = self.dir.join(name);
+        self.excluded || rules.matched(&path, &path, is_dir).is_ignore()
     }
 }
 
@@ -1136,7 +1168,7 @@ mod tests {
 
     /// Ask about a directory's children by name, the way the explorer does.
     fn ignored_children(dir: &Path) -> HashSet<OsString> {
-        let mut rules = GitIgnores::for_directory(dir);
+        let rules = GitIgnores::for_directory(dir);
         let Ok(read) = std::fs::read_dir(dir) else {
             return HashSet::new();
         };
@@ -1317,7 +1349,7 @@ mod tests {
         }
         std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
 
-        let mut rules = GitIgnores::for_directory(dir.path());
+        let rules = GitIgnores::for_directory(dir.path());
         assert!(!rules.ignores(OsStr::new("appeared-mid-walk.rs"), false));
         assert!(!rules.ignores(OsStr::new("unreadable"), false));
         assert!(rules.ignores(OsStr::new("target"), true));
@@ -1328,7 +1360,7 @@ mod tests {
         // Nothing claimed rather than an error: the caller has a listing to
         // produce either way, and a path that cannot be canonicalised is not
         // evidence that git ignores anything.
-        let mut rules = GitIgnores::for_directory(Path::new("/nonexistent/tervin/project"));
+        let rules = GitIgnores::for_directory(Path::new("/nonexistent/tervin/project"));
         assert!(!rules.ignores(OsStr::new("src"), true));
     }
 

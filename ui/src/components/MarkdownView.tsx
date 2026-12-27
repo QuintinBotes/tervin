@@ -375,6 +375,12 @@ export function MarkdownView() {
     };
   }, [path]);
 
+  /** The line this file was opened at. Its number is one of the source's, so a document opens in Edit. */
+  const at = s.markdownLine?.path === path ? s.markdownLine : null;
+  useEffect(() => {
+    if (at) setMode("edit");
+  }, [at]);
+
   /**
    * Watch exactly the files that are open, and nothing else.
    *
@@ -723,10 +729,12 @@ export function MarkdownView() {
   // Which of the two renderings this file gets, decided once and read four times below.
   // The parse is the markdown arm's alone: running it over a lock file to throw the
   // result away would be work done to answer a question already answered by the name.
-  const rendered = isMarkdownPath(path);
   // Whether there is an editor at all, which is the host's answer and not this panel's:
   // `not_writable` is null only where a write handle actually opened. See `api.ts`.
   const editable = file !== null && file.not_writable === null;
+  // A document that cannot be edited and was opened at a line is drawn as its own lines: a
+  // rendering has none to go to.
+  const rendered = isMarkdownPath(path) && !(at && file !== null && !editable);
   // What is on screen and what a save would write — the same string, which is what makes
   // Preview a preview of the edit rather than of the file it came from. A reader
   // checking a table they have just rewritten is checking their own version of it.
@@ -1224,6 +1232,7 @@ export function MarkdownView() {
                 path={path}
                 text={text}
                 label={t("viewer.editable.label", { name: basename(path) })}
+                at={at}
                 onChange={edit}
               />
             </div>
@@ -1236,7 +1245,7 @@ export function MarkdownView() {
             // of the panel is a line nobody finishes; a source file's own line breaks
             // are already where its author put them, and narrowing the column would
             // wrap lines that fit for the sake of a rule about paragraphs.
-            <FileView text={text} />
+            <FileView text={text} at={at} />
           )}
         </div>
 

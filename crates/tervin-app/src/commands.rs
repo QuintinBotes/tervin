@@ -68,6 +68,9 @@
 //!   `git_diff` and `review_attribution`, which only read, also take a checkout Tervin did
 //!   not cut where a Task and git's own worktree list both name it ([`review_read_root`]).
 //!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
+//! - [`program_missing`]: `cwd` is where a name typed at a prompt is looked for. The same helper,
+//!   and home itself, where a new pane often starts. Elsewhere the answer is "cannot tell", so
+//!   the question is not a way to ask what exists there.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],
@@ -268,6 +271,8 @@
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
+//! - [`block_export`] — `destination` under the same rule and the same argument: the contents
+//!   are one Block's command and output, composed here from the store by its id.
 //!
 //! One path on this list comes from neither the webview nor the user, and it is the
 //! reason the list is a list rather than a rule:
@@ -531,10 +536,11 @@ pub async fn pty_spawn(
         Arc::new(AtomicBool::new(true)),
     );
 
-    state
-        .terminals
-        .spawn(config, sink)
-        .map_err(|e| CommandError::new("pty_spawn", e))?;
+    state.terminals.spawn(config, sink).map_err(|e| {
+        // Nothing runs in it, and quitting would ask about it (#976).
+        state.forget_pane(&pane_id);
+        CommandError::new("pty_spawn", e)
+    })?;
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -685,6 +691,9 @@ fn pane_sink(
                     SECURE_INPUT_EVENT,
                     serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
                 );
+                if active {
+                    crate::notices::password_asked(&state, &app, &pane_id);
+                }
             }
         }
         PtyEvent::Exited { pane_id, exit_code } => {
@@ -1238,7 +1247,7 @@ fn notify_long_command(
     // Present by construction: the rule above is false for a Block with no duration.
     let ran_for = crate::macos::notify::describe_duration(block.duration_ms.unwrap_or(0));
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         title: format!("{outcome} after {ran_for}"),
         // The directory as well as the command, because the command alone does not say
         // which of several panes it was: `cargo test` is the same sentence in every
@@ -1253,7 +1262,8 @@ fn notify_long_command(
         // one another silently.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(crate::notices::Kind::LongCommand, &prefs, &banner);
 }
 
 /// Say that a Thread has stopped, once, and only when it really has.
@@ -1307,7 +1317,7 @@ fn notify_thread_end(
         return;
     }
 
-    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+    let banner = crate::macos::notify::Notification {
         // "Thread completed", "Thread failed", "Thread interrupted", "Thread
         // disconnected" — the Deck's own words for the same four states, so a banner and
         // the surface behind it do not describe one event two ways.
@@ -1327,7 +1337,8 @@ fn notify_thread_end(
         // Nothing to answer: a Thread that has stopped is a fact, not a question.
         category: None,
         id: None,
-    });
+    };
+    crate::notices::deliver(crate::notices::Kind::ThreadEnd, &prefs, &banner);
 }
 
 /// Where every open pane of the calling window sits, sent whenever that changes (#151).
@@ -1354,7 +1365,7 @@ pub fn pane_places(
 /// map is locked across the decision and the record so that two notifications from one
 /// pane arriving together cannot both pass the ten-second check.
 fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
-    use crate::macos::notify::{self, program};
+    use crate::macos::notify::program;
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         // No window means nothing a click could bring forward, and nothing to have been
         // looking away from: `notify_long_command`'s reason.
@@ -1369,25 +1380,18 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     );
     let mut last = state.program_banners.lock();
     let since = last.get(pane_id).map(|at| at.elapsed());
-    if !program::should_notify_program(state.notification_prefs(), focused, since) {
+    let prefs = state.notification_prefs();
+    if !program::should_notify_program(prefs, focused, since) {
         return;
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let place = {
-        let places = state.pane_places.lock();
-        places
-            .values()
-            .flatten()
-            .find(|p| p.pane_id == pane_id.as_str())
-            .cloned()
-    };
-    let _ = notify::post(&program::banner(
-        pane_id.as_str(),
-        place.as_ref(),
-        title,
-        body,
-    ));
+    let place = state.pane_place(pane_id);
+    crate::notices::deliver(
+        crate::notices::Kind::Program,
+        &prefs,
+        &program::banner(pane_id.as_str(), place.as_ref(), title, body),
+    );
 }
 
 /// A notice a pane asked for, by OSC 9, 99 or 777 or by `tervin ctl notify` (#558): one path,
@@ -2329,7 +2333,12 @@ pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()>
 
 // ============================================================ tmux control mode
 
-/// Attach to a tmux session in control mode: a tab per window, a split per pane.
+/// Attach to a tmux session in control mode: a tab per window, a split per pane, kept in step
+/// with what happens in tmux (#967).
+///
+/// `host` is an alias from the person's ssh config, and absent for a session on this machine.
+/// `create_in` starts the session in that directory instead, here only; `session` may then be
+/// empty for a name tmux picks.
 ///
 /// Returns the whole mapping in one payload so the UI builds the layout from a
 /// single consistent read. On the blocking pool because an attach is a round trip
@@ -2341,22 +2350,55 @@ pub async fn tmux_cc_attach(
     session: String,
     cols: u16,
     rows: u16,
+    host: Option<String>,
+    create_in: Option<String>,
 ) -> Result<crate::tmux_cc::AttachedSession> {
     let state = state.inner().clone();
     blocking(move || {
-        // Everything the tmux side does on its own — a window renamed, a window
-        // closed, the stream ending — crosses to the window as one event whose
-        // payload names its kind. JSON is fine here: these are parsed protocol
-        // facts, never terminal bytes, which travel on the per-pane channel.
-        let events: crate::tmux_cc::CcEventSink = Arc::new(move |event| {
-            let _ = app.emit("tmuxcc://event", &event);
-        });
+        if host.is_some() {
+            crate::remote::sessions::followable(&session)?;
+        }
+        let spec = session_manager::tmux_control::Attach {
+            session,
+            via: host,
+            own: true,
+            follow: true,
+            create_in,
+            ..Default::default()
+        };
         state
             .tmux_cc
-            .attach(&session, cols, rows, events)
+            .attach_with(spec, cols, rows, tmux_cc_events(app))
             .map_err(|e| CommandError::new("tmux_cc_attach", e))
     })
     .await
+}
+
+/// Run what was pressed in a tab drawn from tmux in tmux itself (#967). `act` is one of a closed
+/// list, and every pane and window in it is looked up before tmux is given it. The
+/// answer is tmux's name for the pane it made, where it made one.
+#[tauri::command]
+pub async fn tmux_cc_run(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    act: crate::tmux_cc::Act,
+) -> Result<Option<String>> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .tmux_cc
+            .act(&pane_id, &act)
+            .map_err(|e| CommandError::new("tmux_cc_run", e))
+    })
+    .await
+}
+
+/// The tmux sessions on `alias`, a host in the person's ssh config: one press, one question.
+#[tauri::command]
+pub async fn tmux_host_sessions(
+    alias: String,
+) -> Result<Vec<crate::remote::sessions::HostSession>> {
+    blocking(move || crate::remote::sessions::list(&alias, &shell::ssh())).await
 }
 
 /// Bind where one control-mode pane's bytes go.
@@ -2407,7 +2449,9 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
 
 use crate::remote::shell::{self, Kept, Sheet};
 
-/// Where a kept shell's connection says what it did, as every control-mode one does.
+/// Where a control-mode connection says what it did: a window renamed, a split made, the stream
+/// ending. JSON is fine here: these are parsed protocol facts, never terminal bytes, which travel
+/// on the per-pane channel.
 fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
         let _ = app.emit("tmuxcc://event", &event);
@@ -2532,6 +2576,72 @@ pub async fn block_output(state: State<'_, Arc<AppState>>, block_id: String) -> 
         )))
     })
     .await
+}
+
+/// The most of a command's output that is read for git's "did you mean", which is under 200 bytes:
+/// a command that printed more than this did something else.
+const CORRECTION_OUTPUT: u64 = 4 * 1024;
+
+/// The line a mistyped command was probably meant to be, or nothing (#973).
+///
+/// For a command a person ran on this machine that exited 127, or that git did not know. Worked
+/// out by [`shell_integration::correction`] from what is installed here; nothing is run, written
+/// or sent, and what comes back is only offered: the window fills it without a Return.
+#[tauri::command]
+pub async fn command_correction(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+) -> Result<Option<String>> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        correction_of(
+            &store,
+            &id,
+            &crate::aliases_snapshot(),
+            &tervin_core::binaries::search_dirs_without_probe(),
+        )
+    })
+    .await
+}
+
+/// [`command_correction`] over names given rather than discovered.
+fn correction_of(
+    store: &block_engine::Store,
+    id: &BlockId,
+    aliases: &ShellAliases,
+    dirs: &[PathBuf],
+) -> Result<Option<String>> {
+    let Some(block) = store.get_block(id).map_err(CommandError::from)? else {
+        return Ok(None);
+    };
+    // The names are this machine's, so they say nothing about a command that ran on another.
+    let (Some(exit_code), None, LOCAL_HOST) =
+        (block.exit_code, &block.thread_id, block.host.as_str())
+    else {
+        return Ok(None);
+    };
+    if block.output.total_bytes > CORRECTION_OUTPUT {
+        return Ok(None);
+    }
+    let output = store.read_full_output(id).map_err(CommandError::from)?;
+    let used = store
+        .command_history(None, 200)
+        .map_err(CommandError::from)?
+        .into_iter()
+        .filter(|hit| !hit.failed_last_time())
+        .filter_map(|hit| hit.command.split_whitespace().next().map(String::from))
+        .collect();
+    Ok(shell_integration::correction::correct(
+        &block.command,
+        exit_code,
+        &block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output)),
+        &shell_integration::correction::Names {
+            dirs,
+            aliases,
+            used: &used,
+        },
+    ))
 }
 
 /// The most lines one page of stored output holds: as many as a pane's saved history does
@@ -3537,6 +3647,18 @@ pub async fn warden_probe(
     .await
 }
 
+/// What Ghostty would read on this machine, for the window. Writes nothing (#968).
+#[tauri::command]
+pub async fn ghostty_config() -> Result<crate::ghostty_config::Config> {
+    blocking(|| {
+        let places = crate::ghostty_config::Places::here();
+        Ok(places
+            .map(|p| crate::ghostty_config::read(&p))
+            .unwrap_or_default())
+    })
+    .await
+}
+
 /// The extensions the person installed, each hashed again as it is read (spec 058).
 #[tauri::command]
 pub async fn extension_list(
@@ -3730,18 +3852,24 @@ pub async fn extension_form_answer(
     blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
 }
 
-/// Turn an extension a catalogue revoked on again, over the revocations its row showed. Starts
-/// nothing.
+/// Switch an extension off, which stops its program, or on again, over the revocations its row
+/// showed where a catalogue turned it off. Starts nothing.
 #[tauri::command]
-pub async fn extension_turn_on(
+pub async fn extension_switch(
     state: State<'_, Arc<AppState>>,
     id: String,
+    on: bool,
     revoked: Vec<crate::extension_catalogue::Revocation>,
 ) -> Result<Vec<crate::extensions::Row>> {
     let app = Arc::clone(&state);
     blocking(move || {
-        crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
-        crate::extensions::list(&app.store, &crate::extensions::dir())
+        let root = crate::extensions::dir();
+        if on {
+            crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
+        } else {
+            crate::extension_program::switch_off(&app, &root, &id)?;
+        }
+        crate::extensions::list(&app.store, &root)
     })
     .await
 }
@@ -11910,7 +12038,7 @@ pub async fn notification_settings(
 
 /// Record which notifications the user wants.
 ///
-/// Takes all four together rather than one switch at a time, because they are stored as
+/// Takes all of them together rather than one switch at a time, because they are stored as
 /// one row: a per-switch command would read, modify and write, and two of them racing
 /// would lose one of the answers.
 #[tauri::command]
@@ -11918,9 +12046,26 @@ pub async fn notification_settings_save(
     state: State<'_, Arc<AppState>>,
     prefs: crate::macos::notify::NotificationPrefs,
 ) -> Result<NotificationSettings> {
-    state
-        .set_notification_prefs(prefs)
-        .map_err(CommandError::from)?;
+    let held = Arc::clone(&state);
+    // Into `settings.toml` as well, as `settings_set` does and under the same lock: the file
+    // is applied at every launch, and would put back a length changed only here.
+    blocking(move || {
+        let _guard = crate::settings_file::lock();
+        let key = crate::state::NOTIFICATIONS_KEY;
+        let before = held.store.kv_get(key).ok().flatten();
+        let hours = held.notification_prefs().quiet_hours;
+        held.set_notification_prefs(prefs)
+            .map_err(CommandError::from)?;
+        if hours != prefs.quiet_hours {
+            crate::notices::quiet_hours_changed(&prefs.quiet_hours);
+        }
+        if let Some(after) = held.store.kv_get(key).map_err(CommandError::from)? {
+            let path = crate::settings_file::path();
+            crate::settings_file::write_back(&held.store, &path, key, before.as_deref(), &after);
+        }
+        Ok(())
+    })
+    .await?;
     notification_settings(state).await
 }
 
@@ -12379,6 +12524,33 @@ pub fn alias_expand(command: String) -> shell_integration::Expansion {
     crate::aliases_snapshot().expand_command_line(&command)
 }
 
+/// Whether a name typed at a pane's prompt is proven to be nothing the shell knows (#971).
+/// `false` is also "cannot tell"; see `known_programs`.
+#[tauri::command]
+pub async fn program_missing(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    shell: String,
+    cwd: String,
+) -> Result<bool> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || {
+        // The folders the explorer may list, and home, where a new pane often starts.
+        let reachable = move |cwd: &Path| {
+            std::env::var_os("HOME").is_some_and(|home| cwd == Path::new(&home))
+                || confined_to_project(Some(cwd.display().to_string()), &root, &worktrees).is_ok()
+        };
+        Ok(crate::known_programs::missing(
+            name,
+            &shell,
+            PathBuf::from(cwd),
+            reachable,
+        ))
+    })
+    .await
+}
+
 // ========================================================== path completion
 
 /// Complete a path against the project index.
@@ -12432,11 +12604,16 @@ pub async fn path_complete(
 /// `help_program` naming what was run. The setting is read here, on every request,
 /// rather than cached in memory: it decides whether Tervin starts processes, so turning
 /// it off has to take effect on the next keystroke rather than on the next launch.
+///
+/// **Never while somebody is only typing.** `while_typing` is the inline suggestion asking at
+/// a pause (#972): that setting was turned on for a menu opened by a key, so it is not read, and
+/// the shell itself is started where it can reach no network.
 #[tauri::command]
 pub async fn shell_complete(
     state: State<'_, Arc<AppState>>,
     line: String,
     cwd: Option<String>,
+    while_typing: bool,
 ) -> Result<shell_integration::ShellCompletions> {
     let app = state.inner().clone();
     let project = state.project_root();
@@ -12452,7 +12629,7 @@ pub async fn shell_complete(
         // failure mode of guessing the other way is that a database error starts
         // running the user's binaries.
         let stored = app.store.kv_get(HELP_PARSING_KEY).ok().flatten();
-        let help = HelpParsing::from_setting(stored.as_deref());
+        let help = help_parsing_for(while_typing, stored.as_deref());
         app.shell_completions(
             // The user's own shell, read here rather than inside the state so the value
             // that decided the answer is the one this request was made under. Everything
@@ -12466,6 +12643,16 @@ pub async fn shell_complete(
         .map_err(completion_error)
     })
     .await
+}
+
+/// What this request may start: the setting's answer about `--help`, and for a question no key
+/// was pressed to ask, no program of Tervin's and a shell kept off the network.
+fn help_parsing_for(while_typing: bool, stored: Option<&str>) -> HelpParsing {
+    if while_typing {
+        HelpParsing::WhileTyping
+    } else {
+        HelpParsing::from_setting(stored)
+    }
 }
 
 /// Where the user's answer about `--help` parsing is kept.
@@ -12842,7 +13029,7 @@ pub fn list_project_directory(
     // the flag is a claim about something observed rather than about a name missing
     // from a second listing. Outside a repository nothing is claimed and every entry
     // reads unignored.
-    let mut ignores = file_index::GitIgnores::for_directory(&target);
+    let ignores = file_index::GitIgnores::for_directory(&target);
 
     let mut entries: Vec<DirEntry> = Vec::new();
     for item in read.flatten() {
@@ -14018,6 +14205,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
+    (crate::extensions::OFF_PREFIX, "extension_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -17412,7 +17600,7 @@ fn export_workflow(root: &Path, path: &str, destination: &str) -> Result<Export>
 
 /// Write a notebook to a file the user named, optionally with what its runs printed.
 ///
-/// This is the one place in the product where command output is written into a document.
+/// This and [`block_export`] are where command output is written to a file the user named.
 /// The committed notebook never holds any — `notebook_save` writes a reference and
 /// nothing else, because `.tervin/` is committed and output routinely carries a token, an
 /// internal hostname or a home directory. An export is a file the user asked for, at a
@@ -17431,6 +17619,72 @@ pub async fn notebook_export(
     let root = state.project_root();
     let store = state.store.clone();
     blocking(move || export_notebook(&store, &root, &path, &destination, include_output)).await
+}
+
+/// Write one recorded command and what it printed to a file the user named (#969).
+///
+/// The window names a Block and a place; the text is composed here from the store, so this
+/// route cannot be used to write anything else.
+#[tauri::command]
+pub async fn block_export(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    destination: String,
+) -> Result<Export> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || export_block(&store, &id, &destination)).await
+}
+
+/// [`block_export`] without the Tauri wrapper, so a test drives a real store and real files.
+fn export_block(store: &block_engine::Store, id: &BlockId, destination: &str) -> Result<Export> {
+    let block = store
+        .get_block(id)
+        .map_err(CommandError::from)?
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_block",
+                "This command is no longer in this machine's history, so nothing was written.",
+            )
+        })?;
+    if block.status == BlockStatus::Running {
+        return Err(CommandError::new(
+            "block_running",
+            "The command has not finished, so its output is not stored yet. Nothing was written.",
+        ));
+    }
+    // `read_full_output` answers with the inline head when the spill file is gone, and a file
+    // holding the first lines alone would read as all of them.
+    let output = match &block.output.spill_path {
+        Some(path) => std::fs::read(path).map_err(|e| {
+            CommandError::new(
+                "output_unreadable",
+                format!("The stored output could not be read, so nothing was written: {e}"),
+            )
+        })?,
+        None => block.output.inline,
+    };
+    let mut text = format!(
+        "$ {}\n{}",
+        block.command,
+        block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output))
+    );
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    // Cut at the capture limit, an agent's excerpt, or a disk that filled while it was captured,
+    // which leaves the flag unset and the count short.
+    if block.output.truncated || (output.len() as u64) < block.output.total_bytes {
+        // In the file and not only in the window, because the file outlives the window.
+        text.push_str("[Tervin: this is what was recorded. The command may have printed more.]\n");
+    }
+    let (written, bytes) = write_export(destination, text.as_bytes())?;
+    Ok(Export {
+        path: written.display().to_string(),
+        bytes,
+        runs_written: 1,
+        runs_unresolved: 0,
+    })
 }
 
 /// [`notebook_export`] without the Tauri wrapper, so a test drives real files and a real
@@ -17936,9 +18190,9 @@ fn export_run(
 ///
 /// The destination is deliberately unconfined — it is the point of the feature, and the
 /// audit at the top of this file carries the argument. What bounds this is the other
-/// argument: the *contents* are never the caller's. Both commands above write a document
-/// `.tervin/` already holds, so the worst this route can do is put a file the user can
-/// already read somewhere else on their own disk.
+/// argument: the *contents* are never the caller's. Two callers write a document `.tervin/`
+/// already holds and [`export_block`] writes a recorded Block, so the worst this route can
+/// do is put something the user can already read somewhere else on their own disk.
 ///
 /// Three refusals rather than a best effort, each naming what a reader can act on:
 ///
@@ -17952,8 +18206,9 @@ fn export_run(
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
 fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
-    let expanded = shellexpand_tilde(destination.trim());
-    if expanded.is_empty() {
+    // Not trimmed: a name may end in a space, and without it the path is another file.
+    let expanded = shellexpand_tilde(destination);
+    if expanded.trim().is_empty() {
         return Err(CommandError::new(
             "bad_destination",
             "No file was named, so nothing was written.",
@@ -21625,6 +21880,17 @@ mod tests {
     }
 
     #[test]
+    fn a_question_asked_while_typing_runs_no_program_whatever_the_setting_says() {
+        // #972: the setting is an answer about a menu a key opens.
+        assert_eq!(
+            help_parsing_for(true, Some("true")),
+            HelpParsing::WhileTyping
+        );
+        assert_eq!(help_parsing_for(false, Some("true")), HelpParsing::On);
+        assert_eq!(help_parsing_for(false, None), HelpParsing::Off);
+    }
+
+    #[test]
     fn the_help_parsing_setting_is_off_until_it_is_stored() {
         // Against a real store rather than a map: the claim is about what a fresh
         // profile's database answers, and the thing that would break it — a default row
@@ -21673,6 +21939,7 @@ mod tests {
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
             format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
             format!("{}a.b", crate::extensions::PREVIOUS_PREFIX),
+            format!("{}a.b", crate::extensions::OFF_PREFIX),
             format!("{}ab12", crate::extension_catalogue::REVOKED_PREFIX),
             format!("{}https://x", crate::extension_catalogue::CATALOGUE_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
@@ -25257,6 +25524,58 @@ mod tests {
     }
 
     #[test]
+    fn a_mistyped_command_is_corrected_from_its_block_and_only_one_that_ran_here() {
+        use std::os::unix::fs::PermissionsExt;
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let path = tempfile::tempdir().expect("a PATH directory");
+        let program = path.path().join("docker");
+        std::fs::write(&program, "#!/bin/sh\n").expect("a program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let dirs = [path.path().to_path_buf()];
+        let ask = |id: String| {
+            correction_of(
+                &store,
+                &BlockId::from_external(id),
+                &ShellAliases::default(),
+                &dirs,
+            )
+            .expect("an answer")
+        };
+
+        let missing = "zsh: command not found: dokcer\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "dokcer ps -a", 127, missing)).as_deref(),
+            Some("docker ps -a")
+        );
+        // As a pane records it: colour on, and each line ended by the terminal's CR LF.
+        let git = "git: 'comit' is not a git command. See 'git --help'.\r\n\r\n\
+                   The most similar command is\r\n\t\u{1b}[1mcommit\u{1b}[m\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "git comit -m x", 1, git)).as_deref(),
+            Some("git commit -m x")
+        );
+        assert_eq!(ask(record_a_block(&store, "dokcer ps", 0, "")), None);
+        assert_eq!(ask("blk_gone".to_string()), None);
+
+        // The same failure on another machine, and one of an agent's.
+        let id = record_a_block(&store, "dokcer ps", 127, missing);
+        let mut block = store
+            .get_block(&BlockId::from_external(id))
+            .expect("reading it")
+            .expect("the Block");
+        // A new id, because a Block's host is not changed once it is written.
+        block.id = BlockId::new();
+        block.host = "build-server".into();
+        store.upsert_block(&block).expect("one from elsewhere");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
+        block.id = BlockId::new();
+        block.host = LOCAL_HOST.into();
+        block.thread_id = Some(ThreadId::from_external("thr_1".to_string()));
+        store.upsert_block(&block).expect("an agent's");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
+    }
+
+    #[test]
     fn a_notebooks_cells_are_among_the_command_lines_the_directory_asks_about() {
         // Consent to `.tervin/` is consent to command lines. A notebook listed as a
         // title and a byte count would be asking someone to enable two commands they
@@ -26017,6 +26336,71 @@ mod tests {
                 "{landed}"
             );
             assert_eq!((written.runs_written, written.runs_unresolved), (0, 1));
+        }
+
+        #[test]
+        fn a_saved_command_is_the_line_and_its_whole_output_with_no_escape_sequences() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let id = record_a_block(
+                &store,
+                "npm test",
+                1,
+                "\u{1b}[31mFAIL\u{1b}[0m a.ts\n1 failed",
+            );
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let to = destination(&out, "npm-test.txt");
+
+            let written = export_block(&store, &BlockId::from_external(id), &to).expect("saved");
+            let landed = std::fs::read_to_string(&to).expect("the saved file");
+            assert_eq!(landed, "$ npm test\nFAIL a.ts\n1 failed\n");
+            assert_eq!((written.path, written.bytes), (to, landed.len()));
+        }
+
+        #[test]
+        fn output_the_store_holds_in_part_is_said_in_the_file_or_refused_and_never_passed_off() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let mut block = block_engine::Block::new(
+                tervin_core::PaneId::new(),
+                tervin_core::SessionId::new(),
+                "yes",
+                "/fixture",
+                "local",
+            );
+            block.output.inline = b"y\n".to_vec();
+            let save = |block: &block_engine::Block, name: &str| {
+                store.upsert_block(block).expect("record the Block");
+                export_block(&store, &block.id, &destination(&out, name))
+            };
+
+            let running = save(&block, "running.txt").expect_err("saved a running command");
+            assert_eq!(running.code, "block_running");
+
+            block.status = block_engine::BlockStatus::Interrupted;
+            block.output.truncated = true;
+            save(&block, "cut.txt").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "cut.txt")).unwrap();
+            assert!(landed.starts_with("$ yes\ny\n[Tervin: "), "{landed}");
+
+            // The disk filled while it was captured: the count is the only thing that says so.
+            block.output.truncated = false;
+            block.output.total_bytes = 900_000;
+            save(&block, "part.txt ").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "part.txt ")).unwrap();
+            assert!(
+                landed.contains("The command may have printed more."),
+                "{landed}"
+            );
+            // Under the name the dialog gave, and not under a neighbour's.
+            assert!(!std::path::Path::new(&destination(&out, "part.txt")).exists());
+
+            // The spill file went: the inline head is not the output.
+            block.output.spill_path = Some(scratch(&out).join("gone"));
+            let gone = save(&block, "gone.txt").expect_err("saved the head as the whole");
+            assert_eq!(gone.code, "output_unreadable");
+            for name in ["running.txt", "gone.txt"] {
+                assert!(!std::path::Path::new(&destination(&out, name)).exists());
+            }
         }
 
         #[test]

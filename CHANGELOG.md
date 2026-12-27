@@ -12,10 +12,69 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Suggestions at the prompt do more
+
+- ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;
+  Settings, Keyboard lists the ones you stopped, with a button to bring each back. Both keys go to the program
+  when no suggestion is drawn.
+- Settings, Keyboard, "Ask your shell when history has nothing" (off): when you stop typing, Tervin asks a shell on
+  this Mac what completes the word, and gives that shell no network. Your completion scripts then run without a key
+  press. Under zsh it does not finish a path below another folder, because zsh answers with the last part of the
+  path only.
+- ⌘E under zsh: a word with only one completion is offered whole. It was offered as its missing letters, `ut` for
+  `git checko`.
+
+### A mistyped command is offered with the right spelling
+
+- After "command not found", or when git does not know a subcommand, the line you probably meant is under the card.
+  Press it and it is at your prompt; you press Return. It comes from the programs, aliases and functions on this
+  Mac and from git's own message, and nothing is sent anywhere. Nothing is offered when nothing is close, or when
+  nothing tells two close names apart.
+- Only the first word of a line, or git's subcommand, is looked at, and git's message only in English.
+
+### Search the text of every file, and of every open terminal
+
+- Search everywhere (⇧⌘F) has a new group, Text in files: lines of the files in the open project, read as they are
+  now and kept nowhere. Press a line and its file opens there. Files git ignores and hidden files, such as `.env`,
+  are left out.
+- Match case and Regular expression are beside the search field. Results are drawn as they come, Stop ends a search,
+  and the group says when it ended early and what it left out.
+- Open terminals are now searched in full, finished commands included, newest line first. A pane that is reading a
+  password is left out, and the group says so. Terminals are searched for plain text only.
+
+### A project's ignore files can no longer hang the window
+
+- A `.gitignore`, `.ignore` or `.git/info/exclude` that is a link, not a regular file, or larger than 256 KiB is not
+  read. The rest of the project is still listed, without that file's rules. Before, one that never ended could fill
+  the memory as soon as the folder was opened.
+
+### Tervin can use your Ghostty config
+
+- Settings, Appearance, Ghostty config has one switch. With it on, Tervin takes your font and size, your theme's
+  sixteen colours, cursor
+  style and blink, and scrollback lines from the files Ghostty reads, and the keys for actions Tervin has too.
+- What you set in Tervin wins. Settings shows the line each value and key came from, and lists every line it does
+  not use with the reason. Padding is one: Tervin has no setting for it.
+- A key that would type or send something to the terminal is never taken over. Tervin never writes Ghostty's files.
+- It is on at the first launch of Tervin on a Mac that has a Ghostty config. If you already use Tervin, you are told
+  once that it is there, and nothing changes until you turn it on.
+
+### Notices for passwords, quiet hours, and a question before quitting
+
+- A command that asks for a password in a tab you are not looking at marks the tab and says so. macOS tells
+  you when Tervin is not in front. The notice names the program and the tab, never what it asked.
+- Settings, Notifications: how long a command must run to be worth a notice, a sound per kind of notice and a
+  Dock bounce, all off, and quiet hours. In quiet hours macOS shows a notice when they end. Tervin's own window
+  still shows what waits on you.
+- Quitting asks when a command or an agent is running, and names what ends and what goes on without Tervin.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
   What it adds is listed under its name, and Remove deletes Tervin's copy.
+- Each extension in use has a switch. Off, nothing of it is offered and its program is stopped, and it stays off
+  through an update. The page lists what you have, then what Tervin does not use and why, then where to get more.
+- The sheet before an install has the SHA-256 of each file as well as the one over all of them.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
   The list and the row show the whole commit. Tervin connects when you press the button and never by itself.
@@ -38,6 +97,75 @@ marked superseded. Each entry below says what a person who used one of them does
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 - To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
   `docs/EXTENSION-API.md`, whose contract is number 0 and may change.
+
+### More settings for how the terminal looks
+
+- Settings, Appearance has the weight of terminal text and of its bold text, letter spacing, and a smallest contrast
+  between text and what is behind it. They hold for the grid and for finished commands.
+- A full-screen program can have the whole pane, with no margin around it, and finished commands can be drawn closer.
+- Interface size draws the whole window from 80% to 150%. ⌘= and ⌘- change the terminal font alone, as before.
+  The quick terminal's window keeps its own size.
+- Each starts as Tervin looked before, and each is in `settings.toml`.
+
+### More the mouse can do in a pane
+
+- Settings, Appearance: the pane the pointer moves into can take the keyboard, and a middle-click or a right-click
+  can paste as the Paste command does, with the same question about several lines. Both are off until you choose them.
+- With right-click set to paste, Control-click opens the pane's menu. A program that uses the mouse keeps its clicks.
+- Hold Option and drag to select a rectangle in the live terminal. An Option-click still selects what it is on.
+- The pane's menu can keep the mouse from the programs in that pane, so a drag selects text in one that takes it.
+- Copy with lines joined, in the same menu, takes out the line breaks a program put at the edge of the
+  pane. It joins only a line that fills the width exactly, and Copy still copies what is on screen as before.
+- Double-click a divider to even out the tab's panes.
+- Paste in the pane's menu no longer adds what you paste at a password prompt to the paste history.
+
+### The command is coloured as you type it
+
+- Off until you turn it on in Settings, Appearance, Command colours. Programs, options, strings, paths and operators
+  get colours from the terminal palette, in zsh and bash. Where your shell already colours the line, nothing is added.
+- In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
+  or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
+
+### A menu on every finished command
+
+- Point at a finished command, or reach it with ⌘↑, and open Actions: copy the command, its output or both,
+  bookmark it, save both to a file you choose, or put the command back at the prompt.
+- Putting it back sends no Return. With `sudo` in front is offered only for one simple command, where it would
+  run the same thing as root: not for a pipe, a redirect, a leading variable, a builtin, an alias or a function.
+- Select several (Space, or ⌘-click a header) and copy them together. ⇧⌘↑ and ⇧⌘↓ move between bookmarks.
+- Find in one command's output, or show only its matching lines: text or a regular expression, match case, invert,
+  and lines around a match. It says how many lines match and how many are hidden. Clear brings every line back, and
+  the recorded output is never changed. It reads the last 50,000 lines and says when there were more.
+
+### Tabs you can pin, pick and colour by folder
+
+- Ctrl+Tab goes to the tab you used before this one, and Ctrl+Shift+Tab the other way. Keep Ctrl held to go further
+  back. Settings, Layout can make it go by position. A program in the pane no longer gets those two keys.
+- Pin a tab from its right-click menu or the palette. It stays first, comes back pinned, and Close other tabs leaves it.
+- ⌘-click or ⇧-click picks several tabs, to close, group, pin, colour or move together. One question covers all of them.
+- Give a folder a colour, and every tab open in it or below it shows that colour, unless the tab has its own.
+- The word beside a tab whose name you typed is now "named", since "pinned" is what a pinned tab is.
+
+### Side tabs that say what is in them
+
+- With Tabs at the left or right, each tab shows its folder, its branch, the lines added and removed, and what its
+  agent is doing. Each has a switch in Settings, Layout. The strip is wider for it.
+- The tab's pull request, its number and state, is a switch there too. It is off until you turn it on, because it asks
+  github.com through your own `gh`.
+- A box over the tabs filters them by name, folder, branch, pull request or agent, and says when a tab it hides wants you.
+- Git is read only in the open project and its worktrees. A tab elsewhere says it was not read, or that its answer is old.
+
+### tmux sessions as tabs that keep up
+
+- Attach a tmux session from Connections and its tabs follow it: a window opened or closed in tmux is a tab opened
+  or closed here, and a split made, resized, zoomed or closed there changes the tab the same way.
+- In such a tab, New tab, split, zoom, swap, resize and close run in tmux. Closing one now ends what runs in it, and the
+  question says so. Before, it only stopped showing it. Detach in Connections, and closing Tervin, leave everything running.
+- Each pane opens with the last 9,900 lines above its screen, its cursor in place, and `vim` or `htop` still
+  taking the mouse.
+- Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.
+- Connections, on a host's row: tmux asks that host for its sessions and opens one as tabs.
+- A Task on another machine and a shell that stays there are as they were.
 
 ### ⌘N opens a terminal
 

@@ -4,14 +4,15 @@
 //! are one run of `gh`, found by absolute path, with its prompts off so that a missing sign-in
 //! fails instead of waiting on a question nobody can see.
 //!
-//! **A create and a merge are a person's press.** The four commands over this module are in
+//! **A create and a merge are a person's press.** The four commands over a Task are in
 //! `work.rs`, only the window can call a command, and
 //! `tervins_own_create_and_merge_are_reached_only_from_the_window`
 //! holds that no trigger, routine, agent, MCP tool or control-socket verb names it. Each write
 //! carries what the person was shown and is refused where the host no longer finds the same.
 //!
 //! **Nothing runs on a timer.** The window reads when a Task is opened, when it regains focus and
-//! when Refresh is pressed.
+//! when Refresh is pressed. A side tab's read ([`tab_pull_request`], #974) is off until the person
+//! switches it on, and the host reads the switch itself.
 //!
 //! **What `gh` prints is somebody else's text.** Titles, checks, logs and review comments are
 //! drawn as GitHub's, and decide nothing but whether Merge is offered.
@@ -29,7 +30,8 @@ use tervin_core::{binaries, RunId, Timestamp, Verdict};
 use tervin_work::{PullRequestState, Store as Board, Task, TaskId, TaskPullRequest, TaskStatus};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::commands::{blocking, CommandError, Result};
+use crate::commands::{blocking, status_of, CommandError, Result};
+use crate::state::{AppState, ThreadWorktree};
 use crate::work::{pr_destination, project_key, task_row, PrDestination};
 
 /// The longest one read may take. A person is looking at the row it fills, and a `gh` that has
@@ -762,26 +764,7 @@ impl PullRequests {
         repo: &str,
         branch: &str,
     ) -> std::result::Result<Option<Listed>, String> {
-        let at = format!("github.com/{repo}");
-        let found: Vec<Listed> = self
-            .gh()?
-            .json(&args(&[
-                "pr",
-                "list",
-                "--repo",
-                &at,
-                "--head",
-                branch,
-                "--state",
-                "all",
-                // Its own bound is 30, past which an open one could be missed.
-                "--limit",
-                "1000",
-                "--json",
-                "number,url,title,state,isDraft,headRefOid,baseRefName,isCrossRepository",
-            ]))
-            .await?;
-        Ok(the_one(found))
+        listed(self.gh()?, repo, branch).await
     }
 
     async fn checks(&self, repo: &str, number: u32) -> std::result::Result<Vec<Check>, String> {
@@ -1359,6 +1342,135 @@ fn or_problem<T: Default>(read: std::result::Result<T, String>) -> (T, Option<St
         Ok(value) => (value, None),
         Err(problem) => (T::default(), Some(problem)),
     }
+}
+
+/// The pull request a branch of `repo` is the head of, as GitHub lists it now.
+async fn listed(gh: &Gh, repo: &str, branch: &str) -> std::result::Result<Option<Listed>, String> {
+    let at = format!("github.com/{repo}");
+    let found: Vec<Listed> = gh
+        .json(&args(&[
+            "pr",
+            "list",
+            "--repo",
+            &at,
+            "--head",
+            branch,
+            "--state",
+            "all",
+            // Its own bound is 30, past which an open one could be missed.
+            "--limit",
+            "1000",
+            "--json",
+            "number,url,title,state,isDraft,headRefOid,baseRefName,isCrossRepository",
+        ]))
+        .await?;
+    Ok(the_one(found))
+}
+
+// ------------------------------------------------------------- a side tab's (#974)
+
+/// The branch a side tab's folder is on and the pull request it is the head of. No title: a tab
+/// draws the number and the state, and nothing more of GitHub's is handed to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TabPullRequest {
+    /// The checkout read, so the window never files one repository's answer under another's.
+    pub root: Option<String>,
+    pub branch: Option<String>,
+    pub pull_request: Option<TabPull>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TabPull {
+    pub number: u32,
+    pub state: PullRequestState,
+    pub draft: bool,
+}
+
+/// The `kv` row that switches a side tab's read on. A row of its own, because a window writes the
+/// appearance record whole and would put back a yes another window had taken back.
+pub const TAB_PULLS_KEY: &str = "tabs.pullRequests";
+
+/// Whether the person has turned a side tab's read on. Read from the stored row and not taken from
+/// the caller, so a window drawing an old copy of the switch sends nothing. Anything but `true`
+/// is off.
+fn side_tabs_may_ask(store: &block_engine::Store) -> Result<()> {
+    if store.kv_get(TAB_PULLS_KEY).ok().flatten().as_deref() == Some("true") {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "switched_off",
+        "Pull requests in side tabs are switched off in Settings, Layout.",
+    ))
+}
+
+/// The number and the state of the pull request the branch in `path` is the head of.
+#[tauri::command]
+pub async fn tab_pull_request(
+    state: tauri::State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<TabPullRequest> {
+    let (store, git) = (state.store.clone(), state.git.clone());
+    let (root, worktrees) = (state.project_root(), state.thread_worktrees());
+    read_for_tab(store, git, path, root, worktrees, Gh::find).await
+}
+
+/// All of [`tab_pull_request`] but the state lookup, so a test drives it with a recording `gh`.
+/// `find` runs only once the switch is seen on: looking for `gh` may start a login shell.
+pub async fn read_for_tab(
+    store: Arc<block_engine::Store>,
+    git: git_service::GitService,
+    path: String,
+    root: PathBuf,
+    worktrees: Vec<ThreadWorktree>,
+    find: impl FnOnce() -> std::result::Result<Gh, String> + Send + 'static,
+) -> Result<TabPullRequest> {
+    let refused = |why: String| CommandError::new("tab_pull_request", why);
+    let (gh, repo, mut answer) = blocking(move || {
+        side_tabs_may_ask(&store)?;
+        // Tervin keeps the worktrees of every project it has cut one for, and a project that is
+        // not open is not asked about.
+        let ours: Vec<PathBuf> = worktrees
+            .into_iter()
+            .filter(|w| std::path::Path::new(&path).starts_with(&w.path))
+            .filter(|w| {
+                let shared = git.common_dir(&w.repo);
+                shared.is_some() && shared == git.common_dir(&root)
+            })
+            .map(|w| w.path)
+            .collect();
+        // Git's branch and not one the caller names, in a folder the caller may ask about.
+        let status = status_of(&git, Some(path), &root, &ours)?;
+        let mut answer = TabPullRequest {
+            root: None,
+            branch: None,
+            pull_request: None,
+        };
+        let Some((top, branch)) = status.and_then(|s| Some((s.root, s.branch?))) else {
+            return Ok((None, String::new(), answer));
+        };
+        let origin = git.remote_url(std::path::Path::new(&top));
+        (answer.root, answer.branch) = (Some(top), Some(branch));
+        match pr_destination(origin.as_deref()) {
+            PrDestination::Github { repo } if is_repository(&repo) => {
+                let gh = find().map_err(refused)?;
+                // Again, last: git and the search for `gh` take seconds a person can switch it off in.
+                side_tabs_may_ask(&store)?;
+                Ok((Some(gh), repo, answer))
+            }
+            _ => Ok((None, String::new(), answer)),
+        }
+    })
+    .await?;
+    if let (Some(gh), Some(branch)) = (&gh, &answer.branch) {
+        if let Some(pr) = listed(gh, &repo, branch).await.map_err(refused)? {
+            answer.pull_request = Some(TabPull {
+                number: pr.number,
+                state: pr.state().map_err(refused)?,
+                draft: pr.is_draft,
+            });
+        }
+    }
+    Ok(answer)
 }
 
 /// Whether `repo` is an `owner/name` GitHub could hold. It becomes part of an argument.

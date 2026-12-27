@@ -13,11 +13,12 @@
  */
 
 import { useEffect, useState } from "react";
-import { MAX_INACTIVE_PANE_DIM, terminalIsDark, useWorkspace } from "../../lib/store";
+import { MAX_INACTIVE_PANE_DIM, describeError, terminalIsDark, useWorkspace } from "../../lib/store";
 import { PASTE_HISTORY_CAP } from "../../lib/pasteboard";
 import { restoreClaim } from "../../lib/session";
 import { t } from "../../lib/strings";
-import { SCROLLBACK_SEARCH_LINES, attachedRenderers } from "../../components/TerminalPane";
+import { loadTabPulls, setTabPulls, useTabPulls } from "../terminal/tabpulls";
+import { attachedRenderers } from "../../components/TerminalPane";
 import {
   forceRenderer,
   pinnedRenderer,
@@ -45,6 +46,8 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
+import { TerminalLook, TerminalMouse } from "./terminallook";
+import { FromGhostty } from "./ghostty";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -88,6 +91,8 @@ const RANGE = "w-full max-w-xs accent-primary";
 export function AppearanceSection() {
   const s = useWorkspace();
   const a = s.appearance;
+  const pulls = useTabPulls((p) => p.on);
+  useEffect(() => void loadTabPulls(), []);
   /** The palette the editor opened on, and whether it is one the user already saved. */
   const [editor, setEditor] = useState<{ base: TerminalPalette; editing: boolean } | null>(
     null,
@@ -123,6 +128,7 @@ export function AppearanceSection() {
         label={t("settings.label.terminalPalette")}
         hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The theme above does not change them.`}
       >
+        <FromGhostty field="themeId" />
         <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-2">
           {choices.map((p) => {
             // Measured here rather than described. Four of the fifteen were drawn for a
@@ -253,6 +259,7 @@ export function AppearanceSection() {
           value={a.fontFamily}
           onChange={(fontFamily) => s.setAppearance({ fontFamily })}
         />
+        <FromGhostty field="fontFamily" />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {[
             "MesloLGS NF",
@@ -289,6 +296,7 @@ export function AppearanceSection() {
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
+            fontWeight: a.fontWeight,
             // The grid's own switch, so the preview shows => as the panes draw it.
             fontVariantLigatures: a.gridLigatures ? "common-ligatures" : "none",
           }}
@@ -320,6 +328,7 @@ export function AppearanceSection() {
             aria-label={t("settings.field.terminalFontSize")}
             onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}
           />
+          <FromGhostty field="fontSize" />
         </Group>
         <Group label={`Line height · ${a.lineHeight.toFixed(2)}`}>
           <input
@@ -352,8 +361,11 @@ export function AppearanceSection() {
               ))}
             </SelectContent>
           </Select>
+          <FromGhostty field="cursorStyle" />
         </Group>
       </div>
+
+      <TerminalLook />
 
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing
@@ -427,11 +439,13 @@ export function AppearanceSection() {
           onChange={(cursorBlink) => s.setAppearance({ cursorBlink })}
           label={t("settings.label.blinkingCursor")}
         />
+        <FromGhostty field="cursorBlink" />
         <SwitchRow
           on={a.copyOnSelect}
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
           label={t("settings.label.copyOnSelect")}
         />
+        <TerminalMouse />
         <SwitchRow
           on={a.scrollOnInput}
           onChange={(scrollOnInput) => s.setAppearance({ scrollOnInput })}
@@ -478,12 +492,7 @@ export function AppearanceSection() {
           reasoning at their declarations above. */}
       <Group
         label={`Scrollback · ${a.scrollback.toLocaleString()} lines`}
-        // Two facts and no reasoning: what this costs, and the ceiling it does not lift.
-        // The second is the one that had to survive a trim: a slider raised to 100,000
-        // rows that quietly left search reading 10,000 of them would be a limit nobody
-        // was told about. Where the older output does go, and that the same query still
-        // searches it, is the Block index's own claim and is made where that is drawn.
-        hint={`Rows each pane keeps in memory for its lifetime; search across panes still reads only the most recent ${SCROLLBACK_SEARCH_LINES.toLocaleString()} of each.`}
+        hint="Rows each pane keeps in memory for its lifetime. Find and Search everywhere read all of them."
       >
         <input
           type="range"
@@ -496,6 +505,7 @@ export function AppearanceSection() {
           aria-label={t("settings.field.scrollbackLinesPerPane")}
           onChange={(e) => s.setAppearance({ scrollback: Number(e.target.value) })}
         />
+        <FromGhostty field="scrollback" />
       </Group>
 
       <Group label={t("settings.label.emojiWidths")} hint={t("settings.graphemes.hint")}>
@@ -505,6 +515,17 @@ export function AppearanceSection() {
           label={a.graphemes ? "Measured by grapheme cluster" : "Unicode 11 widths"}
           hint="Draws a flag, a skin tone or a ZWJ family as one two-cell character. Experimental in xterm.js."
           testId="graphemes"
+        />
+      </Group>
+
+      {/* #971. */}
+      <Group label="Command colours">
+        <SwitchRow
+          on={a.commandColours}
+          onChange={(commandColours) => s.setAppearance({ commandColours })}
+          label="Colour the command as you type it"
+          hint="In zsh and bash, unless your shell already colours the line. In zsh a program that does not exist gets a dotted underline; where Tervin cannot tell, nothing is drawn. Nothing is sent to the shell."
+          testId="command-colours"
         />
       </Group>
 
@@ -643,6 +664,51 @@ export function AppearanceSection() {
             }))}
             value={a.tabBarPosition}
             onChange={(tabBarPosition) => s.setAppearance({ tabBarPosition })}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+            {t("settings.label.sideTabs")}
+          </span>
+          {(
+            [
+              ["sideTabFolder", "folder"],
+              ["sideTabBranch", "branch"],
+              ["sideTabChanges", "changes"],
+              ["sideTabAgent", "agent"],
+            ] as const
+          ).map(([field, name]) => (
+            <SwitchRow
+              key={field}
+              on={a[field]}
+              onChange={(on) => s.setAppearance({ [field]: on })}
+              label={t(`settings.sideTab.${name}`)}
+            />
+          ))}
+          <SwitchRow
+            on={pulls}
+            onChange={(on) =>
+              void setTabPulls(on).catch((e) => s.pushNotice(t("app.notice.tabPulls", { reason: describeError(e) })))
+            }
+            label={t("settings.sideTab.pull")}
+            hint={t("settings.sideTab.pull.hint")}
+            testId="side-tab-pull-requests"
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+            {t("settings.label.tabCycle")}
+          </span>
+          <ChoiceRow
+            options={[
+              { id: "recent" as const, label: t("settings.tabCycle.recent") },
+              { id: "position" as const, label: t("settings.tabCycle.position") },
+            ]}
+            value={a.tabCycle}
+            onChange={(tabCycle) => s.setAppearance({ tabCycle })}
+            why={t(`settings.tabCycle.${a.tabCycle}.why`)}
           />
         </div>
 

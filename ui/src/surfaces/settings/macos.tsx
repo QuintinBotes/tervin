@@ -243,7 +243,7 @@ function MacosCapabilityRow({
   /** Set on the one row that has a setting of its own; null on every other row. */
   touchId: { on: boolean; set: (on: boolean) => void } | null;
   /**
-   * Set on the four rows that describe a notification Tervin actually posts.
+   * Set on the five rows that describe a notification Tervin actually posts.
    *
    * Null on `notify_time_sensitive` and `notify_focus_filter`, which are stated
    * absences: a switch on a row that says "Tervin does not do this" is the silent dead

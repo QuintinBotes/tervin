@@ -91,6 +91,17 @@ function ringed(container: HTMLElement): string[] {
   );
 }
 
+function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
+  return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')].map(
+    (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
+  );
+}
+
+function activePane(): string | null {
+  const s = useWorkspace.getState();
+  return s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId;
+}
+
 /** Two panes split side by side, focus on the first. Returns the second's id. */
 async function twoPanes(): Promise<{ first: string; second: string }> {
   await panesReady(1);
@@ -401,12 +412,6 @@ describe("a Thread waiting on you in a pane", () => {
     await act(async () => useWorkspace.setState({ threads: { [thread.id]: thread } }));
   }
 
-  function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
-    return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')].map(
-      (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
-    );
-  }
-
   it("marks_its_tab_with_its_own_glyph_and_sentence_not_the_bells", async () => {
     backend();
     const { container } = await mountApp();
@@ -477,17 +482,6 @@ describe("a program reporting it is blocked", () => {
   }
   const blocked = (backendPaneId: string) =>
     programSays(backendPaneId, { change: "reported", status: { state: "blocked" } });
-
-  function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
-    return [...container.querySelectorAll('[role="tab"] [data-tab-activity][data-tone="amber"]')].map(
-      (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
-    );
-  }
-
-  function activePane(): string | null {
-    const s = useWorkspace.getState();
-    return s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId;
-  }
 
   it("a_pane_whose_program_reports_blocked_is_ringed_and_reached_by_the_chord", async () => {
     backend();
@@ -663,5 +657,69 @@ describe("a program reporting it is blocked", () => {
 
     await programSays("backend-/split", { change: "withdrawn" });
     expect(spoken(second)).toEqual([]);
+  });
+});
+
+/** #976: a command that asks for a password in a tab not on screen. */
+describe("a password asked for out of sight", () => {
+  const SAYS = "A command in this tab asks for a password";
+  const NOTICE = "A command in tab 1, pane 2 asks for a password.";
+
+  async function asks(active: boolean): Promise<void> {
+    await act(async () => {
+      for (const handler of everyHandler.get("pane://secure-input") ?? []) {
+        handler({ paneId: "backend-/split", active });
+      }
+    });
+  }
+  /** Past the second a program may have the echo off without asking anybody. */
+  const aSecond = () => act(async () => void (await new Promise((r) => setTimeout(r, 1100))));
+
+  it("marks_the_tab_and_says_so_until_the_pane_is_looked_at", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    const home = useWorkspace.getState().activeTabId!;
+    await act(async () => void useWorkspace.getState().addTab());
+
+    await asks(true);
+
+    expect(tabMarks(container)).toEqual([{ glyph: "[*]", says: SAYS }]);
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
+    await aSecond();
+    expect(useWorkspace.getState().notices).toContain(NOTICE);
+
+    // A tab before it goes away or comes: the sentence follows the pane.
+    await act(async () => useWorkspace.setState((s) => ({ tabs: [...s.tabs].reverse() })));
+    expect(useWorkspace.getState().notices).toContain(NOTICE.replace("tab 1", "tab 2"));
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
+    await act(async () => useWorkspace.setState((s) => ({ tabs: [...s.tabs].reverse() })));
+    expect(useWorkspace.getState().notices).toContain(NOTICE);
+
+    // The chord for a waiting pane goes there, and being there answers both.
+    pressKey(document.body, "u", { meta: true, alt: true });
+    await settle();
+    expect(useWorkspace.getState().activeTabId).toBe(home);
+    expect(activePane()).toBe(second);
+    expect(tabMarks(container)).toEqual([]);
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
+  });
+
+  it("says_nothing_about_a_pane_on_screen_or_a_question_answered_at_once", async () => {
+    backend();
+    const { container } = await mountApp();
+    await twoPanes();
+    await asks(true);
+    await aSecond();
+    expect(tabMarks(container)).toEqual([]);
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
+    await asks(false);
+
+    await act(async () => void useWorkspace.getState().addTab());
+    await asks(true);
+    await asks(false);
+    await aSecond();
+    expect(tabMarks(container)).toEqual([]);
+    expect(useWorkspace.getState().notices).not.toContain(NOTICE);
   });
 });

@@ -194,7 +194,13 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Focus a tab",
-        actions: &["tab.next", "tab.prev", "tab.goto"],
+        actions: &[
+            "tab.next",
+            "tab.prev",
+            "tab.goto",
+            "tab.cycle.next",
+            "tab.cycle.prev",
+        ],
         agent: Agent::Verb("focus-tab"),
     },
     Row {
@@ -303,6 +309,19 @@ pub static PARITY: &[Row] = &[
         person: "Change the font size",
         actions: &["terminal.zoomIn", "terminal.zoomOut", "terminal.zoomReset"],
         agent: Agent::Refused("The font size is the person's display setting."),
+    },
+    Row {
+        person: "Copy the selection with its lines joined",
+        actions: &["terminal.copyJoined"],
+        agent: Agent::Refused(
+            "The selection and the clipboard are the person's. read-screen gives the text of a \
+             pane the person attached.",
+        ),
+    },
+    Row {
+        person: "Turn mouse reporting off for a pane",
+        actions: &["terminal.mouse"],
+        agent: Agent::Refused("Which program hears the person's mouse is the person's choice."),
     },
     Row {
         person: "Approve a held request",

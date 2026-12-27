@@ -128,6 +128,14 @@ export function cardMatches(cards: readonly HistoryCard[], query: string, option
   return out;
 }
 
+/** The text of a line {@link cardMatches} found. */
+export function lineText(card: HistoryCard, line: number): string {
+  const above = linesAbove(card);
+  if (line >= above) return textOf(bodyOf(card)[line - above] ?? []);
+  const text = card.block ? texts.get(card.block.id) : undefined;
+  return text?.lines[line - text.from] ?? "";
+}
+
 /** How many commands matched: the number the bar says. */
 export const commandsMatched = (matches: readonly CardMatch[]) => new Set(matches.map((m) => m.key)).size;
 

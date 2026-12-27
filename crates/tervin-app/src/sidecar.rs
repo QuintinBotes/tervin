@@ -1280,7 +1280,7 @@ fn still(state: &AppState, shared: &Shared, launch: &Launch) -> Result<(), Strin
     match &read.consent {
         Consent::Given { at } if Some(at) == shared.consent_at.as_ref() => {}
         _ if person => {
-            return Err("Stopped because the extension was installed again, turned on again or removed since Start was pressed.".into())
+            return Err("Stopped because the extension was installed again, switched on or off or removed since Start was pressed.".into())
         }
         Consent::Given { .. } => {
             return Err("Stopped because consent to .tervin/ was withdrawn and given again since Start was pressed. Start it again.".into())

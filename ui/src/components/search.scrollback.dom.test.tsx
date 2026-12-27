@@ -44,6 +44,7 @@ import {
 import {
   installBrowserGaps,
   mountApp,
+  noTextMatches,
   pressKey,
   resetWorkspace,
   setWindowWidth,
@@ -53,11 +54,15 @@ import { useWorkspace, type Pane } from "../lib/store";
 import {
   backendPaneId,
   paneObservability,
-  searchScrollback,
+  paneTerminal,
   selectionInPane,
   serialisePane,
 } from "./TerminalPane";
 import { SCROLLBACK_ROWS_PER_PANE } from "./UniversalSearch";
+import { revealTerminalHit, searchTerminals } from "./terminalsearch";
+import { session } from "../terminal/fixtures/osc133";
+import { historyCards, paneHistory } from "../terminal/history";
+import { fromItsShell } from "../signedmarks.harness";
 
 /** The word that is looked for, and that nothing a shell prints would produce by itself. */
 const NEEDLE = "quokka";
@@ -246,6 +251,7 @@ beforeEach(() => {
     feeds.set(paneId, onOutput);
     return { pane_id: paneId, shell: "zsh", integration_installed: true, integration_note: null };
   });
+  vi.spyOn(api, "textSearch").mockImplementation(noTextMatches);
   vi.spyOn(api, "searchAll").mockResolvedValue(noHostMatches());
   vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
   vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
@@ -295,7 +301,6 @@ describe("searching every pane's scrollback at once", () => {
     expect(group.querySelector("[data-slot=search-group-heading]")?.textContent).toBe("Scrollback across panes");
     const bound = view.getByTestId("universal-search-partial-scrollback").textContent ?? "";
     expect(bound).toContain("2 panes searched");
-    expect(bound).toContain("2,000 lines");
     expect(bound).toContain(`at most ${SCROLLBACK_ROWS_PER_PANE} matching lines`);
 
     // And finding it did not move the keyboard. Opening the row is what does that.
@@ -340,30 +345,18 @@ describe("searching every pane's scrollback at once", () => {
     expect(selectionInPane(second)).toBe("");
   });
 
-  it("matching_case_and_whole_words_narrows_a_scan_the_way_find_in_terminal_does", async () => {
-    await openWorkspace();
+  it("matching_case_narrows_a_scan_the_way_find_in_terminal_does", async () => {
+    const view = await openWorkspace();
     const [first] = await twoPanes();
-    // Three lines that differ only in the two ways the options are about: one capitalised,
-    // one bare, one with the word inside a longer one.
-    await print(
-      first,
-      "Quokka spotted\r\nthe quokka runs\r\nquokkas plural\r\n",
-      "quokkas plural",
-    );
+    await print(first, "Quokka spotted\r\nthe quokka runs\r\nquokkas plural\r\n", "quokkas plural");
 
-    // Asked directly rather than through the box, because the box has one field and passes
-    // neither option. What is being checked is that the two mean here what they mean in
-    // ⌘F — the separators are `SearchAddon`'s own list — so a caller reaching for either
-    // is not getting a second, different reading of the same word.
-    const found = (options?: Parameters<typeof searchScrollback>[1]) =>
-      searchScrollback(NEEDLE, options).map((hit) => hit.text);
+    openSearch(view);
+    await search(view, NEEDLE);
+    // The newest line first.
+    expect(foundLines(view)).toEqual(["quokkas plural", "the quokka runs", "Quokka spotted"]);
 
-    // The default, and what the box gets: case-insensitive, and a word inside a word
-    // counts.
-    expect(found()).toEqual(["Quokka spotted", "the quokka runs", "quokkas plural"]);
-    expect(found({ caseSensitive: true })).toEqual(["the quokka runs", "quokkas plural"]);
-    expect(found({ wholeWord: true })).toEqual(["Quokka spotted", "the quokka runs"]);
-    expect(found({ caseSensitive: true, wholeWord: true })).toEqual(["the quokka runs"]);
+    fireEvent.click(view.getByTestId("universal-search-mode-caseSensitive"));
+    await waitFor(() => expect(foundLines(view)).toEqual(["quokkas plural", "the quokka runs"]));
   });
 
   it("a_match_split_across_a_wrapped_line_is_still_found", async () => {
@@ -408,6 +401,231 @@ describe("searching every pane's scrollback at once", () => {
     // list, and it is the line somebody searching for it would be looking for.
     expect(found).toContain(`the quiet ${NEEDLE}`);
     expect(found).toHaveLength(SCROLLBACK_ROWS_PER_PANE + 1);
+  });
+
+  it("a_finished_commands_output_is_found_in_another_pane_and_opened_at_its_line", async () => {
+    const view = await openWorkspace();
+    const [first, second] = await twoPanes();
+    await focus(first);
+    // Its rows left the grid for a card when the next prompt was drawn (spec 049).
+    const output = ["first", `the ${NEEDLE} was printed`, ...Array.from({ length: 40 }, (_, i) => `after ${i}`)];
+    act(() => fromItsShell(feeds.get(backendPaneId(second)!)!)(new TextEncoder().encode(session([{ cmd: "make", out: output }]))));
+    await waitFor(() => expect(historyCards(second)).toHaveLength(1));
+
+    openSearch(view);
+    await search(view, NEEDLE);
+    expect(foundLines(view)).toEqual([`the ${NEEDLE} was printed`]);
+    fireEvent.click(view.getByTestId("universal-search-group-scrollback").querySelector("[data-testid='universal-search-result']")!);
+
+    expect(useWorkspace.getState().tabs[0]!.activePaneId).toBe(second);
+    await waitFor(() =>
+      expect(leafOf(view, second).querySelector('[data-match="current"]')?.textContent).toBe(`the ${NEEDLE} was printed`),
+    );
+  });
+
+  it("the_first_lines_of_a_long_command_are_read_from_what_the_store_kept", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    const kept = [`the ${NEEDLE} comes first`, ...Array.from({ length: 60 }, (_, i) => `after ${i}`)];
+    // The host's answer in two pages: the last forty lines, then those above them.
+    const bytes = (rows: string[]) => new TextEncoder().encode(rows.map((row) => `${row}\r\n`).join(""));
+    const [above, last] = [bytes(kept.slice(0, 21)), bytes(kept.slice(21))];
+    vi.spyOn(api, "blockOutputPage").mockImplementation(async (_id, before) =>
+      before === null
+        ? { start: above.length, linesAbove: 21, bytes: last, paneOnly: false }
+        : { start: 0, linesAbove: 0, bytes: above, paneOnly: false },
+    );
+    // The command before it fills the pane's share by itself, with older lines.
+    const older = Array.from({ length: 9 }, (_, i) => `older ${NEEDLE} ${i}`);
+    act(() => fromItsShell(feeds.get(backendPaneId(first)!)!)(new TextEncoder().encode(session([{ cmd: "ls", out: older }, { cmd: "make", out: kept }]))));
+    await waitFor(() => expect(historyCards(first)).toHaveLength(2));
+    const block = { id: "b1", pane_id: first, command: "make", status: "succeeded", output_total: above.length + last.length } as api.BlockSummary;
+    act(() => paneHistory(first)!.bind(historyCards(first)[1]!.ordinal!, block));
+    await waitFor(() => expect(historyCards(first)[1]!.stored).toMatchObject({ kind: "pages", above: 21 }));
+
+    const answer = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    expect(answer.hits.map((hit) => hit.text)).toEqual([
+      `the ${NEEDLE} comes first`,
+      ...older.slice(-4).reverse(),
+    ]);
+    expect(answer.inPart).toBe(0);
+    await act(async () => void revealTerminalHit(answer.hits[0]!));
+    await waitFor(() => expect(document.querySelector('[data-match="current"]')?.textContent).toBe(`the ${NEEDLE} comes first`));
+  });
+
+  it("a_line_whose_command_ended_after_the_search_is_opened_in_its_card", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    const [running, rest] = session([{ cmd: "make", out: [`the ${NEEDLE} was printed`, "more"] }]).split("more");
+    const feed = fromItsShell(feeds.get(backendPaneId(first)!)!);
+    act(() => feed(new TextEncoder().encode(running!)));
+    await waitFor(() => expect(serialisePane(first)).toContain(NEEDLE));
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    expect(hits[0]!.at.kind).toBe("grid");
+    act(() => feed(new TextEncoder().encode(`more${rest}`)));
+    await waitFor(() => expect(historyCards(first)).toHaveLength(1));
+    act(() => expect(revealTerminalHit(hits[0]!)).toBe("shown"));
+    expect(document.querySelector('[data-match="current"]')?.textContent).toBe(`the ${NEEDLE} was printed`);
+  });
+
+  it("a_line_far_up_a_long_running_commands_output_is_found", async () => {
+    const view = await openWorkspace();
+    const [first] = await twoPanes();
+    await print(first, `the ${NEEDLE} is far up\r\n${lines(1, 4000)}`, "line 4000");
+    openSearch(view);
+    await search(view, NEEDLE);
+    expect(foundLines(view)).toEqual([`the ${NEEDLE} is far up`]);
+  });
+
+  it("a_pane_reading_a_password_is_left_out_and_counted", async () => {
+    const view = await openWorkspace();
+    const [first, second] = await twoPanes();
+    await print(first, `the ${NEEDLE} here\r\n`, "here");
+    await print(second, `the ${NEEDLE} beside a password\r\n`, "password");
+    act(() => useWorkspace.setState((s) => ({ panes: { ...s.panes, [second]: { ...s.panes[second]!, secureInput: true } } })));
+    openSearch(view);
+    await search(view, NEEDLE);
+    expect(foundLines(view)).toEqual([`the ${NEEDLE} here`]);
+    const bound = view.getByTestId("universal-search-partial-scrollback").textContent;
+    expect(bound).toContain("1 pane searched");
+    expect(bound).toContain("1 pane is reading input it does not show");
+  });
+
+  it("a_full_screen_program_is_searched_for_what_it_is_drawing", async () => {
+    const view = await openWorkspace();
+    const [first] = await twoPanes();
+    await print(first, `the ${NEEDLE} underneath\r\n`, "underneath");
+    await print(first, `\x1b[?1049h\x1b[Hthe ${NEEDLE} on top`, "on top");
+    openSearch(view);
+    await search(view, NEEDLE);
+    expect(foundLines(view)).toEqual([`the ${NEEDLE} on top`]);
+  });
+
+  it("a_scan_gives_way_and_a_stopped_one_returns_what_it_has", async () => {
+    await openWorkspace();
+    const [first, second] = await twoPanes();
+    await print(first, `${lines(1, 500)}the ${NEEDLE} one\r\n`, "one");
+    await print(second, `the ${NEEDLE} two\r\n`, "two");
+    let halted = false;
+    const answers: number[] = [];
+    const answer = await searchTerminals(
+      NEEDLE,
+      { caseSensitive: false, perPane: 5, stopped: () => halted },
+      (so_far) => {
+        answers.push(so_far.hits.length);
+        halted = so_far.hits.length > 0;
+      },
+    );
+    expect(answers).toEqual([0, 1]);
+    expect(answer.hits.map((hit) => hit.text)).toEqual([`the ${NEEDLE} one`]);
+    expect(answer).toMatchObject({ open: 2, panes: 1 });
+  });
+
+  /** Search with a clock that makes every look at it a pause, so that something can happen in one. */
+  function searchWithPauses() {
+    let now = performance.now();
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 10));
+    return searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+  }
+
+  it("a_buffer_that_is_one_wrapped_line_from_end_to_end_is_read_once", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    act(() => useWorkspace.getState().setAppearance({ scrollback: 1000 }));
+    // Longer than the pane keeps, so the row the line began on is gone and every row is wrapped.
+    await print(first, `${"x".repeat(COLUMNS * 1200)}${NEEDLE}`, NEEDLE);
+    expect(paneTerminal(first)!.buffer.active.getLine(0)!.isWrapped).toBe(true);
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.text.length).toBeLessThan(COLUMNS * 1200);
+  });
+
+  it("a_pane_that_comes_to_a_password_during_the_search_gives_no_line", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    await print(first, `${lines(1, 500)}the ${NEEDLE} above\r\n`, "above");
+    const asked = searchWithPauses();
+    act(() => useWorkspace.setState((s) => ({ panes: { ...s.panes, [first]: { ...s.panes[first]!, secureInput: true } } })));
+    expect(await asked).toMatchObject({ hits: [], open: 2, panes: 1, secret: 1 });
+  });
+
+  it("a_command_that_ends_during_the_search_gives_its_lines_once", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    const out = [...Array.from({ length: 900 }, (_, i) => `row ${i}`), `the ${NEEDLE} once`];
+    const [running, rest] = session([{ cmd: "make", out }]).split(`${NEEDLE} once`);
+    const feed = fromItsShell(feeds.get(backendPaneId(first)!)!);
+    act(() => feed(new TextEncoder().encode(`${running}${NEEDLE} once`)));
+    await waitFor(() => expect(serialisePane(first)).toContain(NEEDLE));
+    const asked = searchWithPauses();
+    act(() => feed(new TextEncoder().encode(rest)));
+    const { hits } = await asked;
+    // The end did come in the middle, or this would be a search of a pane nothing happened in.
+    expect(historyCards(first)).toHaveLength(1);
+    expect(hits.map((hit) => [hit.at.kind, hit.text])).toEqual([["card", `the ${NEEDLE} once`]]);
+  });
+
+  it("a_line_opens_the_one_that_says_the_same_and_not_one_that_contains_it", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    const [running, rest] = session([{ cmd: "make", out: [NEEDLE, "more", `another ${NEEDLE} ran`] }]).split("more");
+    const feed = fromItsShell(feeds.get(backendPaneId(first)!)!);
+    act(() => feed(new TextEncoder().encode(running!)));
+    await waitFor(() => expect(serialisePane(first)).toContain(NEEDLE));
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    act(() => feed(new TextEncoder().encode(`more${rest}`)));
+    await waitFor(() => expect(historyCards(first)).toHaveLength(1));
+    act(() => void revealTerminalHit(hits[0]!));
+    expect(document.querySelector('[data-match="current"]')?.textContent).toBe(NEEDLE);
+  });
+
+  it("a_card_line_is_still_the_one_opened_once_its_record_arrives", async () => {
+    await openWorkspace();
+    const [first] = await twoPanes();
+    act(() => fromItsShell(feeds.get(backendPaneId(first)!)!)(new TextEncoder().encode(session([{ cmd: "make", out: ["one", `the ${NEEDLE} two`, "three"] }]))));
+    await waitFor(() => expect(historyCards(first)).toHaveLength(1));
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    // Without a record the prompt's rows are drawn, and counted. The record takes them away.
+    expect(hits[0]!.at).toMatchObject({ kind: "card", line: 2 });
+    act(() => paneHistory(first)!.bind(historyCards(first)[0]!.ordinal!, { id: "b1", pane_id: first, command: "make", status: "succeeded", output_total: 0 } as api.BlockSummary));
+    act(() => void revealTerminalHit(hits[0]!));
+    expect(document.querySelector('[data-match="current"]')?.textContent).toBe(`the ${NEEDLE} two`);
+  });
+
+  it("a_line_in_a_card_behind_a_program_that_fills_the_pane_is_said_to_be_out_of_view", async () => {
+    const view = await openWorkspace();
+    const [first] = await twoPanes();
+    act(() => fromItsShell(feeds.get(backendPaneId(first)!)!)(new TextEncoder().encode(session([{ cmd: "make", out: [`the ${NEEDLE} was printed`] }]))));
+    await waitFor(() => expect(historyCards(first)).toHaveLength(1));
+    await print(first, "\x1b[?1049h\x1b[Hfull screen", "full screen");
+    await waitFor(() => expect(leafOf(view, first).querySelector<HTMLElement>("[data-testid=history-column]")!.hidden).toBe(true));
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    act(() => expect(revealTerminalHit(hits[0]!)).toBe("covered"));
+  });
+
+  it("a_regular_expression_is_not_run_over_the_terminals_and_the_group_says_so", async () => {
+    const view = await openWorkspace();
+    await twoPanes();
+    openSearch(view);
+    fireEvent.click(view.getByTestId("universal-search-mode-regex"));
+    await search(view, "(a+)+$");
+    expect(view.getByTestId("universal-search-unavailable-scrollback").textContent).toContain("plain text only");
+  });
+
+  it("a_line_that_moved_is_still_the_one_that_is_opened", async () => {
+    const view = await openWorkspace();
+    const [first] = await twoPanes();
+    act(() => useWorkspace.getState().setAppearance({ scrollback: 1000 }));
+    await print(first, `${lines(1, 900)}the ${NEEDLE} moves\r\n${lines(901, 60)}`, "line 960");
+    const { hits } = await searchTerminals(NEEDLE, { caseSensitive: false, perPane: 5, stopped: () => false }, () => {});
+    // Past what the pane keeps, so every row is now some rows further up than it was.
+    await print(first, lines(961, 300), "line 1260");
+    openSearch(view);
+    await search(view, NEEDLE);
+    expect(revealTerminalHit(hits[0]!)).toBe("shown");
+    await waitFor(() => expect(behind(view, first)).toBeGreaterThan(300));
+    await print(first, lines(1261, 1500), "line 2760");
+    expect(revealTerminalHit(hits[0]!)).toBe("gone");
   });
 
   it("a_disposed_pane_is_skipped_rather_than_throwing", async () => {

@@ -80,6 +80,11 @@ pub struct Host {
     pub asked: Box<dyn Fn(&ApprovalRequest) + Send>,
 }
 
+/// What the question before quitting calls each run of a Task's checks (#976).
+pub fn running_names() -> Vec<String> {
+    vec!["a Task's checks".to_string(); RUNNING.lock().len()]
+}
+
 /// Whether this process is running a Task's checks.
 pub fn is_running(id: &TaskId) -> bool {
     RUNNING.lock().contains_key(id)
@@ -190,9 +195,11 @@ pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -
             move |request| {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
-                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
-                        request,
-                    ));
+                    crate::notices::deliver(
+                        crate::notices::Kind::Approval,
+                        &prefs,
+                        &crate::macos::notify::approval::banner(request),
+                    );
                 }
                 // A check's line is a shell command, so it is command text.
                 let (rules, holds, id) = (rules.clone(), holds.clone(), request.id.clone());

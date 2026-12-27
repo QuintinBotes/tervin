@@ -21,8 +21,10 @@
 
 import { act, render, type RenderResult } from "@testing-library/react";
 import App from "./App";
+import type * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
+import { GHOSTTY_OFF } from "./lib/ghostty";
 
 /**
  * One terminal cell, for a document that lays nothing out.
@@ -186,6 +188,7 @@ export function resetWorkspace(): void {
     // Deck and a slot in its rail, from a host neither test spoke to.
     tasks: [],
     appearance: DEFAULT_APPEARANCE,
+    ghostty: GHOSTTY_OFF,
     // A level left behind by one test would name itself in the next one's status rail,
     // from a settings row that test never wrote.
     disclosure: DEFAULT_DISCLOSURE,
@@ -320,6 +323,22 @@ function releaseSheetsOfTornDownTerminals(): void {
     if (owner instanceof HTMLStyleElement && !owner.isConnected) owner.textContent = "";
   }
 }
+
+/** `api.textSearch` over a project whose files hold none of it: Search everywhere always asks. */
+export const noTextMatches: typeof api.textSearch = () => ({
+  done: Promise.resolve({
+    files: 0,
+    matches: 0,
+    stopped: null,
+    too_large: 0,
+    not_text: 0,
+    unreadable: 0,
+    long_lines: 0,
+    cut_files: 0,
+    too_deep: 0,
+  }),
+  stop: () => {},
+});
 
 /**
  * Mount `App` and wait for startup to finish.

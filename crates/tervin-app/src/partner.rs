@@ -326,7 +326,7 @@ fn parse_answer(bytes: &[u8], mode: Mode) -> Result<PartnerAnswer, String> {
 
 /// A regular file, opened without blocking: a FIFO named `last.json` would otherwise hold the
 /// read, and with it the Run's seal, until something wrote to it.
-fn open_regular(path: &Path) -> io::Result<File> {
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -1188,6 +1188,15 @@ pub fn stop(host: &Host, task: &TaskId, slug: &str) -> CommandResult<()> {
         .filter(|entry| entry.pgid.is_some() && entry.view.slug == slug)
         .ok_or_else(absent)?;
     Ok(stop_entry(entry)?)
+}
+
+/// What the question before quitting calls each partner running now (#976).
+pub fn running_names() -> Vec<String> {
+    let runs = RUNS.lock();
+    runs.values()
+        .filter(|entry| entry.view.running)
+        .map(|entry| format!("{} through stack-partner", entry.view.agent.name()))
+        .collect()
 }
 
 /// On quit: stop every running partner and wait, up to `limit`, for each Run to be sealed.

@@ -1068,7 +1068,7 @@ const SITES: Site[] = [
   },
   {
     file: "components/UniversalSearch.tsx",
-    says: "Blocks, prompts, files and commits were not searched.",
+    says: "Blocks, prompts, file names and commits were not searched.",
     kind: "unavailable",
   },
   {
@@ -1337,6 +1337,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "The sheet for one host, and the shells kept on hosts: absent with none, because each host's own row above offers to open one.",
   },
+  "components/TmuxSessions.tsx": {
+    sites: false,
+    because: "A name field, and one host's sessions once asked, whose none is a sentence of its own.",
+  },
   "components/FileView.tsx": {
     sites: false,
     because:
@@ -1402,6 +1406,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
       "is one plain line saying which files were read, as a read that failed is.",
   },
+  "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
   "surfaces/settings/notifications.tsx": {
     sites: false,
     because:
@@ -1414,6 +1419,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
+  "surfaces/settings/terminallook.tsx": { sites: false, because: "Pickers, sliders and switches; it draws no list." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
   "surfaces/settings/bodyparts.tsx": {
     sites: false,
@@ -1459,6 +1465,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because:
       "No empty list: a host that lists nothing says so in its own sentence (\"claude reports " +
       "no plugins.\"), one per host, from the catalogue.",
+  },
+  "surfaces/settings/ghostty.tsx": {
+    sites: false,
+    because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
   },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,

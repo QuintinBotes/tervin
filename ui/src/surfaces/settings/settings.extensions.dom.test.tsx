@@ -11,6 +11,7 @@ import exported from "../../design/exported-palette.fixture.json";
 import { DEFAULT_PALETTE_ID, findPalette, registerCustomPalettes, resolvePalette } from "../../design/themes";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { STRINGS } from "../../lib/strings";
 import { AppearanceSection } from "./appearance";
 import { ExtensionsSection } from "./extensions";
 
@@ -20,20 +21,20 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: picked, save: vi.fn() }));
 const ID = "example-dev.dusk";
 const PALETTE_ID = `extension:${ID}/${exported.id}`;
 const FILES: api.ExtensionFile[] = [
-  { path: "LICENSE", bytes: 3, adds: "nothing", name: null, commands: [], executable: false },
+  { path: "LICENSE", bytes: 3, sha256: "3".repeat(64), adds: "nothing", name: null, commands: [], executable: false },
   {
     path: "commands.toml",
-    bytes: 90,
+    bytes: 90, sha256: "9".repeat(64),
     adds: "commands",
     name: null,
     commands: [{ name: "Logs", command: "tail -f {{file}}\u200b" }],
     executable: false,
   },
-  { path: "extension.toml", bytes: 70, adds: "manifest", name: null, commands: [], executable: false },
-  { path: "palettes/dusk.json", bytes: 700, adds: "palette", name: exported.name, commands: [], executable: false },
+  { path: "extension.toml", bytes: 70, sha256: "7".repeat(64), adds: "manifest", name: null, commands: [], executable: false },
+  { path: "palettes/dusk.json", bytes: 700, sha256: "7".repeat(64), adds: "palette", name: exported.name, commands: [], executable: false },
   {
     path: "workflows/tag.yaml",
-    bytes: 40,
+    bytes: 40, sha256: "4".repeat(64),
     adds: "workflow",
     name: "Tag",
     commands: [{ name: null, command: "git tag {{version}}" }],
@@ -47,6 +48,7 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   version: "1.0.0",
   ours: true,
   problem: null,
+  off: false,
   program: null,
   files: FILES,
   palettes: [exported],
@@ -66,6 +68,7 @@ const sheet = (over: Partial<api.ExtensionSheet> = {}): api.ExtensionSheet => ({
   digest: "d".repeat(64),
   listed: null,
   replaces: null,
+  off: false,
   update: null,
   ...over,
 });
@@ -138,7 +141,11 @@ describe("Extensions in Settings", () => {
     // The whole line, with the character that would hide in it named.
     expect(files[1]).toContain("tail -f {{file}}U+200B");
     expect(files[4]).toContain("git tag {{version}}");
-    expect(screen.getByTestId("extension-sheet").textContent).toContain("d".repeat(64));
+    for (const [i, file] of FILES.entries()) expect(files[i]).toContain(`SHA-256 ${file.sha256}`);
+    const said = screen.getByTestId("extension-sheet").textContent;
+    expect(said).toContain("d".repeat(64));
+    expect(said).toContain("Data only");
+    expect(said).toContain("What it adds1 palette, 1 workflow, 1 saved command.");
 
     await press("Install");
     expect(install).toHaveBeenCalledWith(sheet());
@@ -179,9 +186,9 @@ describe("Extensions in Settings", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it("one_from_a_folder_says_so_and_a_refused_address_is_said", async () => {
+  it("one_with_no_record_of_its_source_says_so_and_a_refused_address_is_said", async () => {
     await show([row()]);
-    expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("From a folder on this Mac.");
+    expect(screen.getByTestId(`extension-${ID}`).textContent).toContain("Tervin has no record of where these files are from.");
     vi.spyOn(api, "extensionFetch").mockRejectedValueOnce({ code: "extension_fetch", message: "vendor is a submodule." });
     await press("Install from a Git address");
     expect(screen.getByRole("status").textContent).toBe("vendor is a submodule.");
@@ -292,7 +299,7 @@ describe("Extensions in Settings", () => {
   it("says_before_an_install_that_it_runs_a_program_as_you_and_what_that_may_ask_for", async () => {
     await show([]);
     picked.mockResolvedValue("/picked/dusk");
-    const files = [...FILES, { path: "bin/status", bytes: 9, adds: "program" as const, name: null, commands: [], executable: true }];
+    const files = [...FILES, { path: "bin/status", bytes: 9, sha256: "9".repeat(64), adds: "program" as const, name: null, commands: [], executable: true }];
     vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ program: PROGRAM, files }));
     const start = vi.spyOn(api, "extensionStart");
     await press("Install from a folder");
@@ -495,7 +502,7 @@ describe("Extensions in Settings", () => {
     const order = [
       `Update ${ID} from 1.0.0 to 1.1.0?`,
       "GitHub's number for the repository is still 7.",
-      "Version 1.0.0 stays in use",
+      "Version 1.0.0 stays installed",
       "It would reach more than the version you have:",
       "Runs a program as you.",
       "Reads your kubeconfig",
@@ -591,5 +598,241 @@ describe("Extensions in Settings", () => {
     expect(back).toHaveBeenCalledExactlyOnceWith(ID, previous.digest);
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toBe(`${ID} is at 0.9.0 again. Nothing was started.`);
+  });
+
+  const CHANGED = "Its files changed after you agreed to them.";
+  const headings = () =>
+    screen.getAllByRole("heading").map((h) => h.textContent);
+  const under = (heading: string) => {
+    const list = screen.getByRole("heading", { name: heading }).nextElementSibling!;
+    return [...list.querySelectorAll(":scope > li")].map((li) => li.getAttribute("aria-label"));
+  };
+
+  it("is_in_one_order_what_you_have_then_what_is_not_used_then_where_to_get_more", async () => {
+    const one = (id: string, over: Partial<api.ExtensionRow> = {}) => row({ id: `example-dev.${id}`, ...over });
+    await show([
+      one("changed", { problem: CHANGED, palettes: [] }),
+      one("off", { problem: "You switched it off.", off: true, palettes: [] }),
+      one("used"),
+    ]);
+    expect(headings()).toEqual(["Installed", "Tervin does not use these", "Add an extension", "Catalogues"]);
+    // One the person switched off is as they left it, and asks for nothing.
+    expect(under("Installed")).toEqual(["example-dev.off", "example-dev.used"]);
+    expect(under("Tervin does not use these")).toEqual(["example-dev.changed"]);
+    cleanup();
+    await show([one("used")]);
+    expect(headings()).not.toContain("Tervin does not use these");
+  });
+
+  it("each_is_switched_off_and_on_and_says_what_it_adds_and_where_it_is_from_either_way", async () => {
+    const origin = { folder: "/picked/dusk", at: "2020-01-02T10:00:00Z" };
+    const off = row({ problem: "You switched it off.", off: true, palettes: [], origin });
+    const turn = vi.spyOn(api, "extensionSwitch").mockResolvedValueOnce([off]).mockResolvedValueOnce([row({ origin })]);
+    await show([row({ origin })]);
+    const control = () => screen.getByRole("switch", { name: `Use ${ID}` });
+    const drawn = () => screen.getByTestId(`extension-${ID}`).textContent;
+    const flip = () =>
+      act(async () => {
+        fireEvent.click(control());
+      });
+    expect(control().getAttribute("aria-checked")).toBe("true");
+    await flip();
+    expect(turn).toHaveBeenLastCalledWith(ID, false, []);
+    expect(control().getAttribute("aria-checked")).toBe("false");
+    for (const said of ["You switched it off.", "Data only", "1 palette, 1 workflow, 1 saved command.", "Installed from the folder /picked/dusk,"]) {
+      expect(drawn()).toContain(said);
+    }
+    expect(screen.getByRole("button", { name: `Check for an update to ${ID}` })).toBeTruthy();
+    await flip();
+    expect(turn).toHaveBeenLastCalledWith(ID, true, []);
+    expect(screen.getByRole("status").textContent).toBe(`${ID} is on. Nothing was started.`);
+    expect(drawn()).not.toContain("Not in use.");
+  });
+
+  it("switching_one_on_that_is_still_not_used_says_why_and_off_does_not_wait_for_a_slow_address", async () => {
+    let end: (why: unknown) => void = () => undefined;
+    vi.spyOn(api, "extensionFetch").mockReturnValue(new Promise((_, no) => (end = no)));
+    const changed = row({ problem: CHANGED, palettes: [] });
+    const turn = vi.spyOn(api, "extensionSwitch")
+      .mockResolvedValueOnce([row({ problem: "You switched it off.", off: true, palettes: [] })])
+      .mockResolvedValueOnce([changed]);
+    const remove = vi.spyOn(api, "extensionRemove");
+    await show([row()]);
+    await press("Install from a Git address");
+    // Any other press says that it was not taken.
+    await press(`Remove ${ID}`);
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain("Press again when it is done.");
+    const flip = () => act(async () => void fireEvent.click(screen.getByRole("switch", { name: `Use ${ID}` })));
+    await flip();
+    expect(turn).toHaveBeenLastCalledWith(ID, false, []);
+    await flip();
+    expect(screen.getByRole("status").textContent).toBe(`${ID} is not in use. ${CHANGED}`);
+    await act(async () => end({ code: "x", message: "It did not answer." }));
+  });
+
+  it("a_sheet_over_one_that_is_off_says_it_stays_off", async () => {
+    await show([row({ problem: "You switched it off.", off: true, palettes: [] })]);
+    picked.mockResolvedValue("/picked/dusk");
+    vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet({ replaces: "e".repeat(64), off: true }));
+    await press("Install from a folder");
+    expect(screen.getByTestId("extension-sheet").textContent).toContain(`You switched ${ID} off. It stays off until you switch it on.`);
+  });
+
+  it("a_launch_says_nothing_of_one_the_person_switched_off", async () => {
+    vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+    vi.spyOn(api, "extensionList").mockResolvedValue([row({ id: "example-dev.mine", problem: "You switched it off.", off: true })]);
+    await useWorkspace.getState().loadAppearance();
+    expect(useWorkspace.getState().notices.filter((n) => n.includes("example-dev.mine"))).toEqual([]);
+  });
+
+  it("every_row_says_in_words_whether_it_runs_a_program_or_that_this_is_not_known", async () => {
+    vi.spyOn(api, "extensionPrograms").mockResolvedValue([]);
+    await show([
+      row({ id: "example-dev.data" }),
+      row({ id: "example-dev.runs", program: PROGRAM }),
+      row({ id: "example-dev.unread", version: "", problem: "It has no extension.toml.", files: [], palettes: [] }),
+    ]);
+    const said = (id: string) => screen.getByTestId(`extension-example-dev.${id}`).textContent;
+    expect(said("data")).toContain("Data only");
+    expect(said("runs")).toContain("Runs a program");
+    expect(said("unread")).toContain("Not known whether it runs a program");
+    expect(said("unread")).not.toContain("Data only");
+  });
+
+  it("reading_a_failed_read_and_none_are_three_sentences_and_a_failed_read_can_be_tried_again", async () => {
+    let answer: (rows: api.ExtensionRow[]) => void = () => undefined;
+    const list = vi.spyOn(api, "extensionList").mockReturnValueOnce(new Promise((done) => (answer = done)));
+    render(<ExtensionsSection />);
+    expect(document.body.textContent).toContain("Reading which extensions are installed.");
+    expect(document.body.textContent).toContain("Reading which catalogues you added.");
+    await act(async () => answer([]));
+    expect(document.body.textContent).toContain("No extensions are installed.");
+    expect(document.body.textContent).toContain("No catalogue is listed.");
+    expect(document.body.textContent).not.toContain("Reading which");
+    cleanup();
+
+    list.mockRejectedValue({ code: "extension_io", message: "Tervin could not read them." });
+    await act(async () => {
+      render(<ExtensionsSection />);
+    });
+    expect(document.body.textContent).toContain("could not read which extensions are installed");
+    expect(document.body.textContent).not.toContain("Reading which extensions");
+    list.mockResolvedValue([row()]);
+    await press("Read the list again");
+    expect(screen.getByTestId(`extension-${ID}`)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("could not read which extensions are installed");
+  });
+
+  it("where_a_program_stands_is_said_to_be_read_and_a_first_read_that_failed_says_why", async () => {
+    let fail: (why: unknown) => void = () => undefined;
+    vi.spyOn(api, "extensionPrograms").mockReturnValue(new Promise((_, no) => (fail = no)));
+    await show([row({ program: PROGRAM })]);
+    expect(document.body.textContent).toContain("Reading where its program stands.");
+    await act(async () => fail({ code: "x", message: "The table is locked." }));
+    expect(document.body.textContent).toContain("could not read where its program stands: The table is locked.");
+  });
+
+  it("the_keyboard_goes_to_the_sheet_and_back_and_never_to_nothing", async () => {
+    await show([row()]);
+    picked.mockResolvedValue("/picked/dusk");
+    vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet());
+    const from = screen.getByRole("button", { name: "Install from a folder" });
+    from.focus();
+    await press("Install from a folder");
+    expect(document.activeElement?.textContent).toBe(`Install ${ID} 1.0.0?`);
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    await press("Cancel");
+    expect(document.activeElement).toBe(from);
+
+    // What was pressed is gone with its row.
+    vi.spyOn(api, "extensionRemove").mockResolvedValue([]);
+    screen.getByRole("button", { name: `Remove ${ID}` }).focus();
+    await press(`Remove ${ID}`);
+    expect(document.activeElement?.textContent).toBe("Installed");
+
+    // The same for a catalogue's sheet.
+    vi.spyOn(api, "catalogueLook").mockResolvedValue({ address: "a", commit: "c", key: "k", number: 1, entries: 0 });
+    screen.getByRole("button", { name: "Read a catalogue to add it" }).focus();
+    await press("Read a catalogue to add it");
+    expect(document.activeElement?.textContent).toBe("Add this catalogue?");
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    await press("Cancel");
+    expect(document.activeElement?.textContent).toBe("Installed");
+  });
+
+  /** The page with one of everything a control is drawn for. */
+  async function everything() {
+    const origin = { ...GIT, at: AT };
+    const revoked = { sha256: "a".repeat(64), by: "https://code.example.com/list.git", reason: "Bad", at: AT, on: false };
+    vi.spyOn(api, "extensionPrograms").mockResolvedValue([program({ id: "example-dev.runs" })]);
+    // Two that list the same one, so their Install buttons have to be told apart.
+    vi.spyOn(api, "catalogueList").mockResolvedValue(["https://code.example.com/list.git", "https://code.example.com/two.git"].map((address) => (
+      {
+        address, key: "SHA256:k", number: 1, commit: "c".repeat(40), at: AT, stopped: null,
+        entries: [{
+          id: "example-dev.other", name: "Other", description: "A plain thing", version: "1.0.0", commit: "c".repeat(40),
+          repository: "https://code.example.com/other.git", sha256: "a".repeat(64), licence: "MIT",
+        }],
+      }
+    )));
+    await show([
+      row({ origin, previous: { version: "0.9.0", digest: "9".repeat(64), origin } }),
+      row({ id: "example-dev.runs", program: PROGRAM, origin }),
+      row({ id: "example-dev.changed", problem: CHANGED, palettes: [] }),
+      row({ id: "example-dev.revoked", problem: "A catalogue you added revoked its files.", palettes: [], revoked: [revoked] }),
+    ]);
+  }
+
+  it("every_control_is_reached_by_the_keyboard_and_has_a_name_no_other_has", async () => {
+    await everything();
+    const check = () => {
+      const page = screen.getByTestId("extensions-section");
+      // By role, so what is hidden or has no role is not counted as reached.
+      const found = (["button", "switch", "textbox"] as const).flatMap((role) => screen.queryAllByRole(role));
+      const drawn = page.querySelectorAll("button, input:not([aria-hidden]), [role=switch], a, summary");
+      expect([...drawn].filter((c) => !c.closest("[hidden]") && !found.includes(c as HTMLElement))).toEqual([]);
+      const names = found.map((c) => {
+        c.focus();
+        expect(document.activeElement, c.outerHTML).toBe(c);
+        expect(c.tabIndex, c.outerHTML).toBeGreaterThanOrEqual(0);
+        const label = c instanceof HTMLInputElement ? c.labels?.[0]?.textContent : null;
+        return c.getAttribute("aria-label") ?? label ?? c.textContent;
+      });
+      expect(names.filter((name) => !name)).toEqual([]);
+      expect(new Set(names).size, names.join("\n")).toBe(names.length);
+      return names;
+    };
+    const names = check();
+    for (const name of [
+      `Use ${ID}`, `Check for an update to ${ID}`, `Go back to version 0.9.0 of ${ID}`, "Start the program of example-dev.runs",
+      "Read the files of example-dev.changed again", "Turn example-dev.revoked on again", "Remove example-dev.revoked",
+      "Install example-dev.other 1.0.0 from https://code.example.com/list.git", "Catalogue address",
+    ]) expect(names).toContain(name);
+
+    picked.mockResolvedValue("/picked/dusk");
+    vi.spyOn(api, "extensionInspect").mockResolvedValue(sheet());
+    await press("Install from a folder");
+    expect(check()).toEqual(["Install", "Cancel"]);
+  });
+
+  it("no_rating_count_of_installs_or_word_that_vouches_is_drawn_or_in_any_sentence_of_the_page", async () => {
+    const vouches =
+      /\b(safe|safely|secure|trusted|approved|sandbox\w*|rat(ed|ings?)|stars?|popular\w*|recommended|featured|downloads?|downloaded|users)\b|verif|\binstalls\b|\d+ installed/i;
+    // Held to be able to fail.
+    for (const said of ["Verified", "4 stars", "1,204 installs", "Safe to use", "12 installed", "Rated 5"]) expect(said).toMatch(vouches);
+    const sentences = Object.entries(STRINGS).filter(([key]) => /^(extensions|catalogues)\./.test(key));
+    expect(sentences.length).toBeGreaterThan(100);
+    expect(sentences.filter(([, said]) => vouches.test(said))).toEqual([]);
+
+    await everything();
+    const drawn = () => document.body.textContent + [...document.querySelectorAll("[aria-label], [title]")].map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("title")}`).join("\n");
+    expect(drawn()).toContain("Listed is not reviewed");
+    expect(drawn()).not.toMatch(vouches);
+    picked.mockResolvedValue("/picked/dusk");
+    vi.spyOn(api, "extensionInspect").mockResolvedValue(newer());
+    await press("Install from a folder");
+    expect(screen.getByTestId("extension-sheet")).toBeTruthy();
+    expect(drawn()).not.toMatch(vouches);
   });
 });

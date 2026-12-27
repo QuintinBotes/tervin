@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 3 (#954), 4 (#955), 6 (#957), 7 (#958), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 2 (#953), 3 (#954), 4 (#955), 6 (#957), 7 (#958), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -138,4 +138,5 @@ confine an ordinary program today, unsupported by Apple, and `confinement.md` sa
    that sidecars' vocabulary is not stable. Default: slices 1 to 7 ship as `api = 0`, "may change",
    and slice 8 asks before it becomes 1.
 3. **Who runs the first catalogue**, and holds its key. Slice 10 does not start without an answer.
-4. **Which design.** Slice 2 follows the redesign the owner picks.
+4. **Which design.** Slice 2 is built in the app's present design, as a page in Settings, on the owner's request of
+   2026-12-27. It follows a redesign when there is one.

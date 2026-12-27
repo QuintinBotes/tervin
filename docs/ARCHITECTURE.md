@@ -459,6 +459,10 @@ no timer. Create and Merge are each a person's press in Review: the press goes t
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+`tab_pull_request` (#974) reads the number and state for a side tab's folder, on the branch git reports
+there. The host refuses it unless the row `tabs.pullRequests` says `true`, which it reads again just before
+`gh` runs. It is a row of its own because a window writes the appearance record whole, and one with an old
+copy would put back a yes another had taken back; `settings.toml` does not hold it.
 
 `tervin-app/src/reviewers.rs` (spec 043 US2) runs an outside reviewer: a program the person names
 by absolute path in `reviewers.toml`, which Tervin reads on every call and never writes. `reviewer_run`
@@ -1839,6 +1843,16 @@ arrives after the switch went off is dropped. What is stored is the release's nu
 comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
 `v` and three numbers and a check that never finished are each "could not check", with the reason.
 
+### The typed command is coloured by the window, and "does not exist" has to be proven
+
+`ui/src/terminal/promptcolours.ts` (#971) reads the typed line off the screen and draws xterm
+decorations over it: no byte goes to the shell and the hooks are not part of it. It stays out where
+a typed cell already has a colour. `tervin-app/src/known_programs.rs` answers whether a name is
+proven absent, and its `false` includes "cannot tell": a bash, a tool that changes PATH by folder, a
+startup file saved since the answer. Its evidence is one login zsh, started at the first question and
+asked for every name it knows; no question after that starts anything. The window stops asking for a
+pane once a line ran in it that could change what its shell knows.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
@@ -2542,6 +2556,32 @@ prints `--help` for ever. `nothing_is_executed_while_the_setting_is_off`,
 `a_command_the_shell_answered_is_never_executed` and
 `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` are the three claims.
 
+**An inline suggestion may ask the same question, and it does so without a key press** (#972).
+`ui/src/lib/shellsuggest.ts` asks where no recorded command extends the line: behind a switch of its
+own that is off, 300ms after the last change, one question at a time, and never in a pane that reaches
+another machine. A shell inside this one is a command still running, so its prompt is not read at all.
+The request says `while_typing`, and then Tervin runs no program for its `--help` whatever the setting
+says, and starts the shell under `sandbox-exec` with every socket refused: zsh's own completion of
+`scp build:/reports/` runs `ssh build`, and no list says which other completion functions connect.
+`a_shell_asked_while_somebody_types_can_reach_no_network` drives that one. The functions can still run
+local programs, which is why the switch says so. Without `sandbox-exec` the shell is not asked. A
+candidate the shell would read as more than one plain word is not offered, because a file's name
+belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
+`suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
+
+### A mistyped command is put right from names on this machine
+
+`shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it
+holds the line's first word against the programs `tervin_core::binaries` can find, the alias snapshot
+and seven builtins; after git's own refusal it takes a name from the list git printed. That list is a
+program's output and so anybody's text: all it can contribute is a plain subcommand name within three
+edits of the word that was typed. A word found among those names is never corrected, since a 127 then came from
+inside the command; a function defined since the snapshot is not among them. Between two names as close
+as each other, letters in the wrong order, having been run before and the first letter decide, in that
+order, and where they do not there is no answer.
+`command_correction` asks it only about a person's own command on this machine. The card draws the line
+whole beneath it and pressing fills it with no Return, at an empty prompt only.
+
 ## Configuration a person edits by hand is watched, and keeps the last good value
 
 Three files are read at startup and are meant to be opened in an editor: `agents.toml`,
@@ -2562,7 +2602,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides and the disclosure level) into the `kv` rows the
+keybinding overrides, the disclosure level, and three things about notices: the length worth one, the sounds and
+the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2571,7 +2612,7 @@ overwrites the other; a missing file is written whole from the store, and one th
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
-or change what an agent may do and the notification switches cannot be set from it: a program or a cloned
+or change what an agent may do, quiet hours and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
@@ -2583,6 +2624,18 @@ recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds
 list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
 change back calls the setter its control calls, and only while the setting still holds what the row
 says it became.
+
+**The person's Ghostty config is read and never written** (#968). `tervin-app/src/ghostty_config.rs`
+finds the files Ghostty reads, follows `config-file` and `theme`, and answers one command,
+`ghostty_config`, with their lines. A name is sent only when Ghostty documents it
+(`ghostty_options.txt`) and a value only for the options Tervin reads, because `config-file` can
+name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
+appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
+is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
+compares settings reads that. Once the switch has been on, `storedRecord` leaves out every such field
+nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
+default. Its keys are laid under the person's own by `keymapInForce`, which is
+what every caller resolves against.
 
 **Two of those three hold something called a profile, and they are different things.**
 `agent-runtime`'s profile names one install or account of an *agent*;
@@ -2790,6 +2843,19 @@ resized one row short and back on its first resize, because a program draws agai
 changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
+A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
+`Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
+stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
+differs goes to the window whole as `CcEvent::Arranged`, so a late or repeated event does no harm.
+`session-manager/src/tmux_layout.rs` reads and writes tmux's layout string. The window reports only the grid each pane is
+drawn at, through the ordinary resize; when every pane of a tmux window has one, `Follow::settle` states the window's size and the exact
+layout, so a divider dragged here is a resize there. **What Tervin told tmux is not reported back to the window**,
+or the two would answer each other for ever over a rounded cell. Where another client holds the window at its own
+size, only the size is stated. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
+zoom, swap and close in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, and
+only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
+connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
+
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
 between tmux's names and Tervin's, minting a `PaneId` per tmux pane at attach.
@@ -2901,7 +2967,9 @@ fingerprint it prints with the pinned one, and only then parses. The signed text
 database. An entry's `sha256` is `extension::read`'s digest, the one consent is to, so
 nothing new is hashed. Every revocation of a list, installed or not, is copied to `extension.revoked:<digest>`, which every reader of an
 installed copy asks beside the consent: what is off depends on neither the catalogue nor the extension still being there.
-Turning one on again records the consent anew, which ends any start made under the old one.
+Turning one on again records the consent anew, which ends any start made under the old one. The person's own switch
+(#953) is `extension.off:<id>`, asked in the same two places, `extensions.rs`'s `copy` and `extension_program.rs`'s `listing`,
+and records the consent anew both ways.
 
 **An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
 `Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
@@ -3000,6 +3068,8 @@ does leave one unresolved, a run recorded on another machine arriving with someb
 a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
+`block_export` is the other route to a file: one command and its output, from a card's menu, composed
+by the host from the Block's id.
 
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows
@@ -3975,7 +4045,24 @@ session record to search. `nothing_claims_a_session_source` and
 convenience: a pane's buffer lives inside its xterm instance and never crosses IPC, so the host
 cannot be asked about it. The search box scans the panes in this process and merges the group in,
 five lines per pane against the twenty a host source gets, because this group is divided between
-panes and the others are not.
+panes and the others are not. `ui/src/components/terminalsearch.ts` reads every row of the grid and
+every card, newest first, in slices of 8 ms so that a keystroke is not held up. A pane reading input
+it does not echo, or that comes to one during the scan, is left out and counted, and a regular expression is refused there, because
+JavaScript's engine can hang the window on one.
+
+**An ignore file is read by Tervin and matched by the `ignore` crate** (#996). `file-index/src/rules.rs` opens
+`.gitignore`, `.ignore` and `.git/info/exclude` itself, because the crate's walker follows a link there and reads
+to the end: one that named `/dev/zero` filled the memory as the folder was opened, and a FIFO never answered. One
+that is a link, not a regular file, or over 256 KiB is not read, and the rest of the project is still listed. The
+list of names, the search of text and the explorer all ask it, and its tests hold it to the crate's own listing.
+
+**The text of the project's files is read when it is asked for, and kept nowhere** (#983).
+`file-index/src/grep.rs` walks the tree the name index walks, through the same `walker`, and opens each
+file without following a link, so what git ignores, every hidden file (one an ignore file lets in included) and anything outside the project is
+left out. An index would be faster and would be a second copy of a project's text, which is what a person
+is asked about before `knowledge.sqlite3` is made. `tervin-app/src/text_search.rs` sends what is found over a
+channel as it comes and holds the flag that stops it. Every bound that was reached, on size, line length, number,
+depth or time, is a count in the `Report` and a sentence under the group.
 
 ## Tasks have a count, and no denominator
 
@@ -4170,8 +4257,8 @@ project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-three rows against the
-mockup's nineteen, and five differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-four rows against the
+mockup's nineteen, and six differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -4180,7 +4267,8 @@ be hiding a capability; and "Close, hide and quit" was added when the red button
 process and started putting the window away, a rule that lives in `tervin-app/src/window.rs` and is
 `Partial` because a close request reaches an application from the window server and no binary `cargo
 test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
-notification switch, which needs a row to be turned on at all.
+notification switch, which needs a row to be turned on at all; and #976's switch for a password question is a row
+for the same reason.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this
@@ -4219,6 +4307,15 @@ and pane, and the SSH profile a pane was launched from: the window sends its who
 (`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
 closes. No title is in it, because a title is the program's own words, and the session file does
 not keep the profile, because any program run as the person can write that file.
+
+**Every macOS notice leaves through `notices.rs`, and quitting is asked about in `quit.rs`** (#976).
+`notices::deliver` decides the sound, the Dock and quiet hours for a kind of notice, by comparing the
+wall clock at that moment, so midnight and a changed clock need no case of their own. A notice in quiet
+hours is given to macOS with a calendar trigger at their end; nothing in the window reads the setting.
+The banner for a password question is decided here too, from the terminal's `secure_input` edge and one
+second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
+the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
+A log out, restart or shut down is never asked about, and neither is an `e2e` build.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

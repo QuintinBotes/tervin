@@ -50,6 +50,7 @@ const row = (over: Partial<api.ExtensionRow> = {}): api.ExtensionRow => ({
   version: "1.0.0",
   ours: true,
   problem: null,
+  off: false,
   program: null,
   files: [],
   palettes: [],
@@ -149,7 +150,7 @@ describe("Catalogues in Settings", () => {
 
   it("an_entry_goes_to_the_same_sheet_which_says_what_a_match_is_worth", async () => {
     await show([catalogue()]);
-    await press("Install example-dev.apple 1.0.0");
+    await press(`Install example-dev.apple 1.0.0 from ${ADDRESS}`);
     expect(screen.queryByTestId("extension-sheet")).toBeNull();
     expect(document.body.textContent).toContain("The files at that commit are other ones.");
 
@@ -162,11 +163,12 @@ describe("Catalogues in Settings", () => {
       files: [],
       digest: "a".repeat(64),
       replaces: null,
+      off: false,
       update: null,
       listed: ADDRESS,
     });
     const page = document.body.textContent!;
-    await press("Install example-dev.apple 1.0.0");
+    await press(`Install example-dev.apple 1.0.0 from ${ADDRESS}`);
     expect(api.catalogueFetch).toHaveBeenLastCalledWith(ADDRESS, "example-dev.apple", "a".repeat(64));
     expect(screen.getByTestId("extension-listed").textContent).toContain(
       "The files match the catalogue's hashes. Nobody has reviewed the code for you.",
@@ -184,9 +186,9 @@ describe("Catalogues in Settings", () => {
     expect(screen.getByRole("button", { name: "Remove example-dev.apple" })).toBeTruthy();
     // Reading its files again would answer another question.
     expect(screen.queryByRole("button", { name: /Read the files of/ })).toBeNull();
-    const on = vi.spyOn(api, "extensionTurnOn").mockResolvedValue([row({ revoked: [revocation({ on: true })] })]);
+    const on = vi.spyOn(api, "extensionSwitch").mockResolvedValue([row({ revoked: [revocation({ on: true })] })]);
     await press("Turn example-dev.apple on again");
-    expect(on).toHaveBeenCalledExactlyOnceWith("example-dev.apple", [revocation()]);
+    expect(on).toHaveBeenCalledExactlyOnceWith("example-dev.apple", true, [revocation()]);
     expect(drawn().textContent).not.toContain("Not in use.");
     expect(drawn().textContent).toContain("You turned it on again.");
     expect(screen.queryByRole("button", { name: /on again$/ })).toBeNull();

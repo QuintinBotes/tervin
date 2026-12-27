@@ -2384,7 +2384,8 @@ fn parse_branch_header(header: &str, status: &mut RepoStatus) {
             status.head_sha = Some(rest.trim().to_string());
         }
     } else if let Some(rest) = header.strip_prefix("branch.head ") {
-        let name = rest.trim();
+        // As it is: the record ends at a NUL, and git lets a branch end in a no-break space.
+        let name = rest;
         if name == "(detached)" {
             status.detached = true;
         } else {
@@ -2615,6 +2616,14 @@ mod tests {
         assert!(!status.dirty);
         assert!(status.files.is_empty());
         assert!(status.head_sha.is_some());
+    }
+
+    #[test]
+    fn a_branch_that_ends_in_a_no_break_space_keeps_it() {
+        // Git allows it, and without it the name is another branch's.
+        let mut status = RepoStatus::default();
+        parse_branch_header("branch.head feature\u{a0}", &mut status);
+        assert_eq!(status.branch.as_deref(), Some("feature\u{a0}"));
     }
 
     #[test]

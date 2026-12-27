@@ -101,7 +101,7 @@ catalogue's order and the order the catalogues were added. No match on anything 
 ## IPC
 
 `catalogue_list`, `catalogue_look`, `catalogue_add`, `catalogue_read`, `catalogue_remove`, `catalogue_fetch`,
-`extension_turn_on`. None takes a project or a path.
+`extension_turn_on` (`extension_switch` since #953). None takes a project or a path.
 
 ## Not here
 

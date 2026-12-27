@@ -969,9 +969,11 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
             News::Asked(request) => {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
-                    let _ = crate::macos::notify::post(&crate::macos::notify::approval::banner(
-                        request,
-                    ));
+                    crate::notices::deliver(
+                        crate::notices::Kind::Approval,
+                        &prefs,
+                        &crate::macos::notify::approval::banner(request),
+                    );
                 }
                 None
             }

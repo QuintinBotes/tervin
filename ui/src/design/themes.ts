@@ -779,6 +779,10 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
       rejected.push(`palette ${JSON.stringify(p.id)} uses an id kept for extensions`);
       continue;
     }
+    if (p.id.startsWith("ghostty:")) {
+      rejected.push(`palette ${JSON.stringify(p.id)} uses an id kept for your Ghostty config`);
+      continue;
+    }
     if (registered.some((r) => r.id === p.id)) {
       rejected.push(`palette ${JSON.stringify(p.id)} is listed twice`);
       continue;
@@ -816,9 +820,30 @@ export function registerExtensionPalettes(
   return extensionPalettes;
 }
 
-/** Every palette that can be applied: the shipped ones, the person's, then the extensions'. */
+/** Ghostty's own colours, for a theme or config that sets only some (`color.zig`, `Config.zig`). */
+export const GHOSTTY_COLOURS: Record<string, string> = {
+  ...Object.fromEntries(
+    (
+      "1d1f21 cc6666 b5bd68 f0c674 81a2be b294bb 8abeb7 c5c8c6 " +
+      "666666 d54e53 b9ca4a e7c547 7aa6da c397d8 70c0b1 eaeaea"
+    )
+      .split(" ")
+      .map((colour, index) => [`palette ${index}`, `#${colour}`]),
+  ),
+  background: "#282c34",
+  foreground: "#ffffff",
+};
+
+/** The palettes the person's Ghostty config makes (`lib/ghostty.ts`), under ids of their own. */
+let ghosttyPalettes: TerminalPalette[] = [];
+
+export function registerGhosttyPalettes(palettes: TerminalPalette[]): void {
+  ghosttyPalettes = palettes;
+}
+
+/** Every palette that can be applied: shipped, the person's, the extensions', then Ghostty's. */
 export function allPalettes(): TerminalPalette[] {
-  return [...PALETTES, ...customPalettes, ...extensionPalettes];
+  return [...PALETTES, ...customPalettes, ...extensionPalettes, ...ghosttyPalettes];
 }
 
 /**

@@ -8,7 +8,7 @@
  * `aria-describedby`, because a greyed row with no reason is a silent disabled control.
  */
 
-import { useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,9 +45,6 @@ export interface RowMenuProps {
 
 export function RowMenu({ items, dismissRequest, disabledReason, trigger, triggerLabel, footer }: RowMenuProps) {
   const [open, setOpen] = useState(false);
-  const reasonId = useId();
-  const firstDisabled = items.findIndex((item) => item.disabled);
-  const showReason = firstDisabled >= 0 && Boolean(disabledReason);
 
   useLayoutEffect(() => {
     if (dismissRequest !== undefined) setOpen(false);
@@ -67,26 +64,42 @@ export function RowMenu({ items, dismissRequest, disabledReason, trigger, trigge
       >
         {trigger ?? <MoreHorizontal aria-hidden />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        {items.map((item, index) => (
-          <DropdownMenuItem
-            key={item.label}
-            disabled={item.disabled}
-            variant={item.danger ? "destructive" : "default"}
-            aria-describedby={showReason && index === firstDisabled ? reasonId : undefined}
-            onClick={item.onSelect}
-          >
-            {item.label}
-            {item.key ? <DropdownMenuShortcut>{item.key}</DropdownMenuShortcut> : null}
-          </DropdownMenuItem>
-        ))}
-        {showReason ? (
-          <div id={reasonId} className="px-1.5 py-1 text-xs text-muted-foreground">
-            {disabledReason}
-          </div>
-        ) : null}
-        {footer ? <div className="mt-1 border-t px-1.5 pt-1.5 pb-1 text-xs text-muted-foreground">{footer}</div> : null}
-      </DropdownMenuContent>
+      <RowMenuContent items={items} disabledReason={disabledReason} footer={footer} />
     </DropdownMenu>
+  );
+}
+
+/** The sheet itself, for a menu that many rows share and that is anchored to the row asking. */
+export function RowMenuContent({
+  items,
+  disabledReason,
+  footer,
+  ...popup
+}: Pick<RowMenuProps, "items" | "disabledReason" | "footer"> &
+  Pick<ComponentProps<typeof DropdownMenuContent>, "anchor" | "finalFocus" | "aria-label">) {
+  const reasonId = useId();
+  const firstDisabled = items.findIndex((item) => item.disabled);
+  const showReason = firstDisabled >= 0 && Boolean(disabledReason);
+  return (
+    <DropdownMenuContent align="end" className="w-60" {...popup}>
+      {items.map((item, index) => (
+        <DropdownMenuItem
+          key={item.label}
+          disabled={item.disabled}
+          variant={item.danger ? "destructive" : "default"}
+          aria-describedby={showReason && index === firstDisabled ? reasonId : undefined}
+          onClick={item.onSelect}
+        >
+          {item.label}
+          {item.key ? <DropdownMenuShortcut>{item.key}</DropdownMenuShortcut> : null}
+        </DropdownMenuItem>
+      ))}
+      {showReason ? (
+        <div id={reasonId} className="px-1.5 py-1 text-xs text-muted-foreground">
+          {disabledReason}
+        </div>
+      ) : null}
+      {footer ? <div className="mt-1 border-t px-1.5 pt-1.5 pb-1 text-xs text-muted-foreground">{footer}</div> : null}
+    </DropdownMenuContent>
   );
 }

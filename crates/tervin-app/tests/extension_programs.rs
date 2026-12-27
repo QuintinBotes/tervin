@@ -985,6 +985,13 @@ fn an_ask_that_is_switched_off_is_refused_at_the_next_call_and_what_it_showed_is
     program::set_ask(&ext.state, ID, "show status", true).unwrap();
     assert_eq!(voice.call(status.clone())["ok"], true);
 
+    // Nor is anything answered once the whole extension is off, whoever switched it and before
+    // this Tervin's next check has stopped the program.
+    let key = format!("{}{ID}", extensions::OFF_PREFIX);
+    ext.state.store.kv_set(&key, "true").unwrap();
+    refused(&voice.call(status.clone()), "withdrawn");
+    ext.state.store.kv_delete(&key).unwrap();
+
     // A list nobody can read withdraws all of them, and says so on the row.
     let key = format!("{}{ID}", program::WITHDRAWN_PREFIX);
     ext.state.store.kv_set(&key, "not a list").unwrap();
@@ -1731,6 +1738,37 @@ fn a_revocation_stops_the_running_program_and_only_two_presses_start_it_again() 
     let worse = json!([{ "sha256": digest, "reason": "It deletes files" }]);
     catalogue::take(&elsewhere, address, Ok(signed(3, worse))).unwrap();
     catalogue::turn_on(&elsewhere, ID, &installed().revoked).unwrap();
+    ext.stopped();
+}
+
+#[test]
+fn switching_an_extension_off_stops_its_program_and_switching_it_on_starts_nothing() {
+    let _guard = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show status"]).running();
+    let digest = ext.row().digest;
+    let root = extensions::dir();
+    let on = || tervin_app::extension_catalogue::turn_on(&ext.state, ID, &[]).unwrap();
+    program::switch_off(&ext.state, &root, ID).unwrap();
+    until("it to be gone", || !alive(ext.pid("started")));
+    let row = ext.row();
+    // Its keeper can see the switch before the stop that follows it, and says it in its own words.
+    assert!(
+        !row.running && row.note.contains("switched"),
+        "{}",
+        row.note
+    );
+    assert!(row.unmet.iter().any(|why| why == "You switched it off."));
+    assert!(program::start(&ext.state, ID, &digest).is_err());
+    on();
+    std::thread::sleep(GRACE);
+    assert_eq!(ext.pids("started").len(), 1, "switching it on started it");
+    assert_eq!(ext.press(), Ok(Started::Running));
+    until("the program to start", || ext.pids("started").len() == 2);
+
+    // By another Tervin, whose stop does not reach this one's programs.
+    let elsewhere = AppState::new().expect("a second Tervin");
+    program::switch_off(&elsewhere, &root, ID).unwrap();
+    on();
     ext.stopped();
 }
 

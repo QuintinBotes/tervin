@@ -92,7 +92,8 @@ describe("the keyboard reference sheet", () => {
     }
     // The five places under More in the sidebar, which spec 048 left without a digit (spec
     // 010 added Graph, spec 011 built Usage), and New pane and Swap pane with next, whose
-    // chords spec 051 gave to New tab and Next tab.
+    // chords spec 051 gave to New tab and Next tab. Copy with lines joined and the mouse
+    // switch (#977) are reached from the menu and the palette.
     expect(noChord.sort()).toEqual([
       "pane.new",
       "pane.swap",
@@ -101,6 +102,8 @@ describe("the keyboard reference sheet", () => {
       "surface.history",
       "surface.settings",
       "surface.usage",
+      "terminal.copyJoined",
+      "terminal.mouse",
     ]);
 
     expect(

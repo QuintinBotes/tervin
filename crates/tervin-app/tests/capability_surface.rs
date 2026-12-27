@@ -69,6 +69,12 @@ const AUDITED: &[(&str, &str)] = &[
         "data-tauri-drag-region on the top bar in ui/src/shell/TopBar.tsx",
     ),
     (
+        "core:webview:allow-set-webview-zoom",
+        "setInterfaceZoom in ui/src/lib/api.ts, for the Interface size setting (#977). It \
+         scales a page and reads nothing. The command takes a webview's label, so a workspace \
+         window could scale any other window of the app, the quick terminal's included",
+    ),
+    (
         "opener:allow-open-url",
         "activateLink in ui/src/components/TerminalPane.tsx, followTarget in \
          ui/src/components/MarkdownView.tsx, and the three rows that leave the window in \
@@ -92,11 +98,12 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "dialog:allow-save",
-        "the export destination picker in ui/src/components/Workflows.tsx and \
-         ui/src/components/Notebook.tsx. A chooser in the same sense — it returns a path \
-         and writes nothing — and the write it leads to is commands::workflow_export or \
-         commands::notebook_export, whose contents are always a document .tervin/ \
-         already holds",
+        "the export destination picker in ui/src/components/Workflows.tsx, \
+         ui/src/components/Notebook.tsx and ui/src/terminal/cardactions.ts. A chooser in the \
+         same sense — it returns a path and writes nothing — and the write it leads to is \
+         commands::workflow_export or commands::notebook_export, whose contents are always a \
+         document .tervin/ already holds, or commands::block_export, whose contents are one \
+         recorded Block's",
     ),
 ];
 

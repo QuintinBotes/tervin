@@ -314,6 +314,59 @@ mod menu_bar_extra {
         ]
     }
 
+    /// #976: Quit is an item of this menu too, and what it would end is read from the panes
+    /// and Threads Tervin holds.
+    #[test]
+    fn quitting_names_the_command_and_the_agent_that_run_and_counts_the_pane_it_cannot_see() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        assert_eq!(
+            tervin_app::quit::question(&tervin_app::quit::running(&ws.state)),
+            None
+        );
+
+        let busy = ws.open_pane("busy");
+        // No prompt was ever marked in it, so whether anything runs there is not known.
+        ws.open_pane("silent");
+        ws.start_thread("Fix the login");
+        ws.state.pane_places.lock().insert(
+            "main".to_string(),
+            vec![tervin_app::macos::notify::program::Place {
+                pane_id: busy.as_str().to_string(),
+                tab: 2,
+                pane: 1,
+                ssh_profile: None,
+            }],
+        );
+        let mut read = terminal_core::ChunkAssembler::believing_every_mark();
+        // `cargo build`, as a shell's own hook sends it.
+        read.push(b"\x1b]133;A\x07\x1b]7373;cmd=Y2FyZ28gYnVpbGQ=\x07\x1b]133;C\x07");
+        let events = ws
+            .state
+            .panes
+            .write()
+            .get_mut(&busy)
+            .unwrap()
+            .builder
+            .consume(&read.take(busy.clone(), false, false));
+        for event in &events {
+            if let block_engine::BlockEvent::Started(block) = event {
+                ws.state.blocks.started(block);
+            }
+        }
+
+        let home = std::path::Path::new(&ws.cwd).file_name().unwrap();
+        let agent = format!("Fixture in {}", home.to_string_lossy());
+        assert_eq!(
+            tervin_app::quit::running(&ws.state),
+            tervin_app::quit::Running {
+                ends: vec!["cargo build (tab 2)".into(), agent],
+                goes_on: vec![],
+                unseen: 1,
+            }
+        );
+    }
+
     /// The claim the exit criterion makes: what is waiting, what is running, and nothing
     /// else at all.
     ///

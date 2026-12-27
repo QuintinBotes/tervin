@@ -206,6 +206,11 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // because moving a tab the length of the strip is not what one press asks for.
   { id: "tab.next", label: "Next tab", keys: "mod+shift+]", when: "global" },
   { id: "tab.prev", label: "Previous tab", keys: "mod+shift+[", when: "global" },
+  // Every browser's chord for the next tab, and Warp's. In the order they were last used unless
+  // Settings, Layout says position (#975). The program in the pane loses ⌃Tab by it, which reaches
+  // a shell as a plain Tab and vim and emacs bind to nothing in a terminal.
+  { id: "tab.cycle.next", label: "Cycle tabs", keys: "ctrl+tab", when: "global" },
+  { id: "tab.cycle.prev", label: "Cycle tabs backwards", keys: "ctrl+shift+tab", when: "global" },
   // The arrows point along the strip, whichever side it is on, so the labels say
   // "earlier" and "later" rather than left and right: a vertical strip runs top to
   // bottom and a label naming a direction would be wrong on half the arrangements.
@@ -380,6 +385,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘K since spec 048, when ⌘K became the palette everywhere. Unclaimed by the rest of
   // this table and by macOS. A stored override keeps whatever chord it names.
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
+  // No chord for either: each is a palette row and a row of the pane's own menu.
+  { id: "terminal.copyJoined", label: "Copy with lines joined", keys: "", when: "terminal" },
+  { id: "terminal.mouse", label: "Toggle mouse reporting", keys: "", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
   // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
@@ -427,9 +435,23 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
   { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
 
+  // An inline suggestion's other two answers (#972). Command chords, which never reach the tty,
+  // so nothing of the shell's, vim's or emacs's is taken; each is answered only while a
+  // suggestion is drawn and is the program's otherwise.
+  { id: "suggestion.word", label: "Take suggested word", keys: "mod+right", when: "terminal" },
+  {
+    id: "suggestion.ignore",
+    label: "Ignore this suggestion",
+    keys: "mod+shift+backspace",
+    when: "terminal",
+  },
+
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
   { id: "block.next", label: "Next block", keys: "mod+down", when: "terminal" },
+  // The same walk with Shift, over bookmarked commands only (#969). ⌘ is never sent to the tty.
+  { id: "bookmark.prev", label: "Previous bookmark", keys: "mod+shift+up", when: "terminal" },
+  { id: "bookmark.next", label: "Next bookmark", keys: "mod+shift+down", when: "terminal" },
 ];
 
 /**
@@ -545,6 +567,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "terminal.hints": { where: "window" },
   "tab.next": { where: "window" },
   "tab.prev": { where: "window" },
+  "tab.cycle.next": { where: "window" },
+  "tab.cycle.prev": { where: "window" },
   "tab.move.prev": { where: "window" },
   "tab.move.next": { where: "window" },
   "palette.open": { where: "window" },
@@ -611,6 +635,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
+  "terminal.copyJoined": { where: "window" },
+  "terminal.mouse": { where: "window" },
   "terminal.zoomIn": { where: "window" },
   "terminal.zoomOut": { where: "window" },
   "terminal.zoomReset": { where: "window" },
@@ -620,8 +646,13 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // exactly the panes where the reason is worth hearing, which `docs/DESIGN.md` rejects
   // by name. Declined only where there is no pane at all.
   "completion.open": { where: "window" },
+  // Declined while no suggestion is drawn, so the key goes to the program.
+  "suggestion.word": { where: "window" },
+  "suggestion.ignore": { where: "window" },
   "block.prev": { where: "window" },
   "block.next": { where: "window" },
+  "bookmark.prev": { where: "window" },
+  "bookmark.next": { where: "window" },
   // Parameterized: no default row binds it, and it is dispatched with the argument a
   // user-authored binding carries. In this map because the map is what everything
   // trusts about dispatchability, and an entry here is pressed in tests like any other.
@@ -832,6 +863,9 @@ export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
   "terminal.sendText",
 ]);
 
+/** How the id of a binding from the Ghostty config starts (`lib/ghostty`). */
+export const GHOSTTY_ROW = "ghostty:";
+
 /** A user-authored binding's label, from the catalog or the stock table. */
 export function customBindingLabel(binding: CustomBinding): string {
   const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === binding.action);
@@ -1027,7 +1061,8 @@ export function matchesChord(event: KeyboardEvent, chord: Chord): boolean {
   // already satisfied by the primary modifier and must not be double-counted.
   const explicitCtrl = isApple() ? event.ctrlKey : false;
 
-  if (chord.mod !== primary) return false;
+  // Where `mod` is Control a chord written `ctrl` is the same key, and matched nothing before.
+  if ((chord.mod || (chord.ctrl && !isApple())) !== primary) return false;
   if (chord.shift !== event.shiftKey) return false;
   if (chord.alt !== event.altKey) return false;
   if (chord.ctrl && !explicitCtrl && !event.ctrlKey) return false;
@@ -1587,11 +1622,19 @@ export class Keymap {
     return this.first(context, completes)?.binding ?? null;
   }
 
-  /** The first binding that matches, scoped tables nearest first and then the global one. */
+  /**
+   * The first binding that matches, scoped tables nearest first and then the global one. A key from
+   * the Ghostty config is asked last: on some layouts one press is two chords, by its character and
+   * by its place, and the person's own binding for either wins.
+   */
   private first(context: KeyContext, matches: (c: Compiled) => boolean): Compiled | undefined {
-    for (const scope of [...scopesOf(context), "global"]) {
-      const hit = this.compiled.find((c) => c.binding.when === scope && matches(c));
-      if (hit) return hit;
+    for (const ghostty of [false, true]) {
+      for (const scope of [...scopesOf(context), "global"]) {
+        const hit = this.compiled.find(
+          (c) => c.binding.when === scope && c.binding.id.startsWith(GHOSTTY_ROW) === ghostty && matches(c),
+        );
+        if (hit) return hit;
+      }
     }
     return undefined;
   }

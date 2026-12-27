@@ -11,6 +11,9 @@
  * Over a copy that is in use the sheet is an update: what differs first, then the whole of it, unless
  * the files are somebody else's now. Then the whole comes first, as at a first install (#958).
  *
+ * The page is in one order: what is installed, what Tervin does not use and why, then where to get
+ * more. The sheet takes its place while it is open, and with it the keyboard.
+ *
  * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
  * only" is what the manifest declares, and is not a finding about the files; the other word is
  * "Runs a program", and `extension-program.tsx` draws that program.
@@ -18,11 +21,11 @@
  * Nothing watches the folder one was installed from: a check for an update reads it again, on the press.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Literal } from "@/design/tervin/Literal";
-import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
+import { OnOff, SettingsNote, SettingsRow } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -51,7 +54,7 @@ function addsLine(file: api.ExtensionFile): string {
   }
 }
 
-/** What an extension in use adds, counted. */
+/** What an extension adds, counted. */
 function summary(files: api.ExtensionFile[]): string {
   const count = (adds: api.ExtensionFile["adds"]) => files.filter((f) => f.adds === adds).length;
   return t("extensions.summary", {
@@ -61,12 +64,36 @@ function summary(files: api.ExtensionFile[]): string {
   });
 }
 
+/** The heading of a sheet. It takes the keyboard, and `onGone` gives it back. */
+function SheetHeading({ children, onGone }: { children: ReactNode; onGone: () => void }) {
+  const at = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    at.current?.focus();
+    return onGone;
+  }, [onGone]);
+  return (
+    <h3 ref={at} tabIndex={-1} className="m-0 text-sm font-medium outline-none">
+      {children}
+    </h3>
+  );
+}
+
+const PART = "m-0 border-t pt-3 text-sm font-medium";
+
+/** "Data only" is what the manifest declares, and neither word is said of one that was not read. */
+function Kind({ of }: { of: Pick<api.ExtensionRow, "version" | "program"> }) {
+  const said = of.version === "" ? "extensions.kindUnknown" : of.program ? "extensions.runsProgram" : "extensions.dataOnly";
+  return <Badge variant="outline">{t(said)}</Badge>;
+}
+
 function Sheet({
   sheet,
+  heading,
   onInstall,
   onCancel,
 }: {
   sheet: api.ExtensionSheet;
+  heading: (title: string) => ReactNode;
   onInstall: () => void;
   onCancel: () => void;
 }) {
@@ -77,7 +104,10 @@ function Sheet({
   const asFirst = update === null || newPublisher(update);
   return (
     <section aria-label={title} data-testid="extension-sheet" className="flex min-w-0 flex-col gap-3 border-t py-3 text-sm">
-      <h3 className="m-0 text-sm font-medium">{title}</h3>
+      {heading(title)}
+      <div>
+        <Kind of={sheet} />
+      </div>
       {sheet.origin ? (
         <p className="m-0 break-all" data-testid="extension-origin">
           <Literal text={t("extensions.sheet.from", { address: sheet.origin.address, commit: sheet.origin.commit })} mono={false} />
@@ -92,23 +122,32 @@ function Sheet({
           {!asFirst && (
             <>
               <WhatDiffers sheet={sheet} update={update} />
-              <h4 className="m-0 border-t pt-3 text-sm font-medium">
+              <h4 className={PART}>
                 {t("extensions.update.everything", { version: sheet.version })}
               </h4>
             </>
           )}
         </>
       )}
-      <p className="m-0">
-        {t(sheet.origin ? "extensions.sheet.whatGit" : "extensions.sheet.what", { n: sheet.files.length })}
-      </p>
       {sheet.listed !== null && (
         <p className="m-0 break-all" data-testid="extension-listed">
           <Literal text={t("extensions.sheet.listed", { address: sheet.listed })} mono={false} />
         </p>
       )}
       {sheet.replaces !== null && update === null && <p className="m-0">{t("extensions.sheet.replaces", { id: sheet.id })}</p>}
-      {sheet.program && <ProgramOnSheet program={sheet.program} />}
+      {sheet.off && <p className="m-0">{t("extensions.sheet.off", { id: sheet.id })}</p>}
+      <h4 className={PART}>{t("extensions.sheet.program")}</h4>
+      {sheet.program ? (
+        <ProgramOnSheet program={sheet.program} />
+      ) : (
+        <p className="m-0">{t("extensions.sheet.noProgram")}</p>
+      )}
+      <h4 className={PART}>{t("extensions.sheet.adds")}</h4>
+      <p className="m-0">{summary(sheet.files)}</p>
+      <h4 className={PART}>{t("extensions.sheet.files")}</h4>
+      <p className="m-0">
+        {t(sheet.origin ? "extensions.sheet.whatGit" : "extensions.sheet.what", { n: sheet.files.length })}
+      </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {sheet.files.map((file) => (
           <li key={file.path} data-testid="extension-file" className="flex min-w-0 flex-col gap-1 border-t pt-2">
@@ -121,6 +160,9 @@ function Sheet({
             </div>
             <span className="text-xs text-muted-foreground">
               {addsLine(file)} {file.name !== null && <Literal text={file.name} mono={false} />}
+            </span>
+            <span className="text-xs break-all text-muted-foreground">
+              {t("extensions.file.hash", { hash: file.sha256 })}
             </span>
             {file.commands.map((command, i) => (
               <div key={i} className="flex min-w-0 flex-col gap-0.5 pl-4">
@@ -139,7 +181,7 @@ function Sheet({
       </ul>
       {update && asFirst && (
         <>
-          <h4 className="m-0 border-t pt-3 text-sm font-medium">
+          <h4 className={PART}>
             {t("extensions.update.differs", { version: update.version })}
           </h4>
           <WhatDiffers sheet={sheet} update={update} />
@@ -166,14 +208,36 @@ export function ExtensionsSection() {
   const [said, setSaid] = useState<string | null>(null);
   /** Whether the host has answered, without which an empty list is not "none". */
   const [listed, setListed] = useState(false);
+  const [unread, setUnread] = useState(false);
+  /** Counts the presses that ended, so the keyboard is looked after once the answer is drawn. */
+  const [ended, setEnded] = useState(0);
   const [address, setAddress] = useState("");
   const [revision, setRevision] = useState("");
   const busy = useRef(false);
+  const page = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLHeadingElement>(null);
+  /** The control in `page` that the keyboard was on at the last press. */
+  const pressed = useRef<Element | null>(null);
 
-  /** One request at a time; a second press while one runs does nothing. A refusal is said here. */
+  /** Put the keyboard back on what was pressed, or on the first heading, where it was left on nothing. */
+  const settle = useCallback(() => {
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const was = pressed.current;
+    const there = was instanceof HTMLElement && was.isConnected && was.closest("[hidden]") === null;
+    (there ? was : top.current)?.focus();
+  }, []);
+  // A row that went took its button with it. With a mouse nothing had the keyboard, and nothing moves.
+  useEffect(() => {
+    if (pressed.current !== null) settle();
+  }, [ended, settle]);
+  const heading = useCallback((title: string) => <SheetHeading onGone={settle}>{title}</SheetHeading>, [settle]);
+
+  /** One request at a time; a second press while one runs is told so. A refusal is said here. */
   const doing = useCallback(async (what: () => Promise<void>) => {
-    if (busy.current) return;
+    if (busy.current) return setSaid(t("extensions.busy"));
     busy.current = true;
+    const on = document.activeElement;
+    pressed.current = page.current?.contains(on) ? on : null;
     setSaid(null);
     try {
       await what();
@@ -183,14 +247,25 @@ export function ExtensionsSection() {
       await api.extensionList().then(useWorkspace.getState().setExtensions, () => undefined);
     } finally {
       busy.current = false;
+      setEnded((n) => n + 1);
     }
   }, []);
 
   const readRows = useCallback(async () => {
-    useWorkspace.getState().setExtensions(await api.extensionList());
-    setListed(true);
+    const before = useWorkspace.getState().extensions;
+    try {
+      const found = await api.extensionList();
+      // A press that was answered meanwhile has the later rows.
+      if (useWorkspace.getState().extensions === before) useWorkspace.getState().setExtensions(found);
+      setListed(true);
+      setUnread(false);
+    } catch (e) {
+      setUnread(true);
+      throw e;
+    }
   }, []);
-  const list = useCallback(() => void doing(readRows), [doing, readRows]);
+  // On its own and not a press, so it stands in the way of none.
+  const list = useCallback(() => void readRows().catch((e: unknown) => setSaid(describeError(e))), [readRows]);
   // Read again on open: the copies are files, and one may have changed since the launch.
   useEffect(list, [list]);
   const programOf = useExtensionPrograms(rows, list);
@@ -247,141 +322,183 @@ export function ExtensionsSection() {
       setSaid(t("extensions.removed", { id }));
     });
 
-  const turnOn = (row: api.ExtensionRow) =>
-    doing(async () => {
-      useWorkspace.getState().setExtensions(await api.extensionTurnOn(row.id, row.revoked));
-      setSaid(t("extensions.turnedOn", { id: row.id }));
-    });
+  /** Beside `doing` and not in it: Off does not wait for a server that is slow to answer. */
+  async function turn(row: api.ExtensionRow, on: boolean) {
+    const at = document.activeElement;
+    try {
+      const now = await api.extensionSwitch(row.id, on, row.revoked);
+      useWorkspace.getState().setExtensions(now);
+      const why = now.find((r) => r.id === row.id)?.problem;
+      if (!on) setSaid(t("extensions.switchedOff", { id: row.id }));
+      else if (why) setSaid(t("extensions.stillNotUsed", { id: row.id, why }));
+      else setSaid(t(row.off ? "extensions.switchedOn" : "extensions.turnedOn", { id: row.id }));
+    } catch (e) {
+      setSaid(describeError(e));
+      list();
+    }
+    pressed.current = page.current?.contains(at) ? at : pressed.current;
+    setEnded((n) => n + 1);
+  }
+
+  const drawn = (row: api.ExtensionRow) => (
+    <li key={row.id} aria-label={row.id}>
+      <SettingsRow
+        testId={`extension-${row.id}`}
+        label={
+          <>
+            {row.id} {row.version} <Kind of={row} />
+          </>
+        }
+        description={
+          <span className="flex flex-col gap-1 break-all">
+            {row.problem !== null && (
+              <span>
+                {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
+              </span>
+            )}
+            <Revocations revoked={row.revoked} />
+            {row.version !== "" && <span>{summary(row.files)}</span>}
+            {row.ours && (
+              <span>
+                {row.origin ? (
+                  <Literal
+                    text={t("extensions.fromSource", {
+                      source: sourceWords(row.origin),
+                      when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
+                    })}
+                    mono={false}
+                  />
+                ) : (
+                  t("extensions.fromUnknown")
+                )}
+              </span>
+            )}
+          </span>
+        }
+      >
+        {row.ours && (row.problem === null || row.off) && (
+          <OnOff
+            checked={row.problem === null}
+            onChange={(on) => void turn(row, on)}
+            label={t("extensions.switch", { id: row.id })}
+          />
+        )}
+        {row.revoked.some((r) => !r.on) && (
+          <SettingsButton
+            variant="ghost"
+            size="inline"
+            label={t("extensions.turnOn.label", { id: row.id })}
+            onClick={() => void turn(row, true)}
+          >
+            {t("extensions.turnOn")}
+          </SettingsButton>
+        )}
+        {row.ours && row.problem !== null && !row.off && row.revoked.every((r) => r.on) && (
+          <SettingsButton
+            variant="ghost"
+            size="inline"
+            label={t("extensions.again.label", { id: row.id })}
+            onClick={() => void read(row.folder)}
+          >
+            {t("extensions.again")}
+          </SettingsButton>
+        )}
+        {row.ours && (
+          <SettingsButton
+            variant="ghost"
+            size="inline"
+            label={t("extensions.remove.label", { id: row.id })}
+            onClick={() => void remove(row.id)}
+          >
+            {t("extensions.remove")}
+          </SettingsButton>
+        )}
+      </SettingsRow>
+      {programOf(row)}
+      {row.ours && (
+        <UpdateRow
+          // A new copy has its own branch and version to go back to.
+          key={row.origin?.at}
+          row={row}
+          onCheck={(revision) => void check(row, revision)}
+          onBack={(previous) => void goBack(row.id, previous)}
+        />
+      )}
+    </li>
+  );
+  const kept = rows.filter((row) => row.problem === null || row.off);
+  const notUsed = rows.filter((row) => row.problem !== null && !row.off);
 
   return (
-    <div className="flex min-w-0 flex-col" data-testid="extensions-section">
-      <SettingsNote>{t("extensions.about")}</SettingsNote>
-      {said && (
-        <p role="status" className="m-0 py-2 text-sm whitespace-pre-wrap">
-          <Literal text={said} mono={false} preserveNewlines />
-        </p>
+    <div ref={page} className="flex min-w-0 flex-col" data-testid="extensions-section">
+      {/* There before it says anything, or a screen reader does not read it out. It stays in view:
+          the press it answers can be a page further down. */}
+      <div role="status" className={said ? "sticky top-0 z-10 border-b bg-background py-2 text-sm whitespace-pre-wrap" : undefined}>
+        {said && <Literal text={said} mono={false} preserveNewlines />}
+      </div>
+      {sheet && (
+        <Sheet
+          sheet={sheet}
+          heading={heading}
+          onInstall={() => void install(sheet)}
+          onCancel={() => setSheet(null)}
+        />
       )}
-      {sheet ? (
-        <Sheet sheet={sheet} onInstall={() => void install(sheet)} onCancel={() => setSheet(null)} />
-      ) : (
-        <>
-          {listed && rows.length === 0 && <SettingsNote>{t("extensions.none")}</SettingsNote>}
-          {rows.flatMap((row) => [
-            <SettingsRow
-              key={row.id}
-              testId={`extension-${row.id}`}
-              label={
-                <>
-                  {row.id} {row.version}{" "}
-                  {/* Neither word where the manifest was not read. */}
-                  {row.version !== "" && (
-                    <Badge variant="outline">{t(row.program ? "extensions.runsProgram" : "extensions.dataOnly")}</Badge>
-                  )}
-                </>
-              }
-              description={
-                <>
-                  {row.problem === null ? (
-                    <span className="break-all">
-                      {summary(row.files)}{" "}
-                      {row.origin ? (
-                        <Literal
-                          text={t("extensions.fromSource", {
-                            source: sourceWords(row.origin),
-                            when: `${dayLabel(row.origin.at)} ${formatClock(row.origin.at)}`,
-                          })}
-                          mono={false}
-                        />
-                      ) : (
-                        t("extensions.fromFolder")
-                      )}
-                    </span>
-                  ) : (
-                    <>
-                      {t("extensions.notUsed")} <Literal text={row.problem} mono={false} preserveNewlines />
-                    </>
-                  )}
-                  <Revocations revoked={row.revoked} />
-                </>
-              }
-            >
-              {row.revoked.some((r) => !r.on) && (
-                <SettingsButton
-                  variant="ghost"
-                  size="inline"
-                  label={t("extensions.turnOn.label", { id: row.id })}
-                  onClick={() => void turnOn(row)}
-                >
-                  {t("extensions.turnOn")}
-                </SettingsButton>
-              )}
-              {row.ours && row.problem !== null && row.revoked.every((r) => r.on) && (
-                <SettingsButton
-                  variant="ghost"
-                  size="inline"
-                  label={t("extensions.again.label", { id: row.id })}
-                  onClick={() => void read(row.folder)}
-                >
-                  {t("extensions.again")}
-                </SettingsButton>
-              )}
-              {row.ours && (
-                <SettingsButton
-                  variant="ghost"
-                  size="inline"
-                  label={t("extensions.remove.label", { id: row.id })}
-                  onClick={() => void remove(row.id)}
-                >
-                  {t("extensions.remove")}
-                </SettingsButton>
-              )}
-            </SettingsRow>,
-            programOf(row.id),
-            row.ours && (
-              <UpdateRow
-                // A new copy has its own branch and version to go back to.
-                key={`update-${row.id}-${row.origin?.at}`}
-                row={row}
-                onCheck={(revision) => void check(row, revision)}
-                onBack={(previous) => void goBack(row.id, previous)}
-              />
-            ),
-          ])}
-          <div className="border-t py-3">
-            <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>
-              {t("extensions.pick")}
+      {/* Kept while the sheet is up, so a cancelled one comes back to what was typed and searched. */}
+      <div hidden={sheet !== null}>
+        <SettingsNote>{t("extensions.about")}</SettingsNote>
+        <h3 ref={top} tabIndex={-1} className="m-0 border-t pt-3 pb-3 text-sm font-medium outline-none">
+          {t("extensions.heading.installed")}
+        </h3>
+        {unread && (
+          <div className="flex flex-col items-start gap-2 pb-3">
+            <SettingsNote>{t("extensions.unread")}</SettingsNote>
+            <SettingsButton variant="ghost" size="inline" onClick={list}>
+              {t("extensions.unread.again")}
             </SettingsButton>
           </div>
-          <div className="flex flex-col gap-2 border-t py-3">
-            <div className="flex flex-wrap items-end gap-2">
-              <LabelledInput
-                mono
-                className="flex-[2_1_16rem]"
-                label={t("extensions.git.address")}
-                placeholder="https://example.com/name/extension.git"
-                value={address}
-                onChange={setAddress}
-              />
-              <LabelledInput
-                mono
-                className="flex-[1_1_10rem]"
-                label={t("extensions.git.revision")}
-                value={revision}
-                onChange={setRevision}
-              />
-            </div>
-            <div>
-              <SettingsButton variant="ghost" size="inline" testId="extension-fetch" onClick={() => void fetch()}>
-                {t("extensions.git.pick")}
-              </SettingsButton>
-            </div>
-            <SettingsNote>{t("extensions.git.about")}</SettingsNote>
+        )}
+        {!unread && !listed && rows.length === 0 && <SettingsNote>{t("extensions.loading")}</SettingsNote>}
+        {!unread && listed && rows.length === 0 && <SettingsNote>{t("extensions.none")}</SettingsNote>}
+        <ul className="m-0 list-none p-0">{kept.map(drawn)}</ul>
+        {notUsed.length > 0 && (
+          <>
+            <h3 className="m-0 border-t pt-3 pb-3 text-sm font-medium">{t("extensions.heading.notUsed")}</h3>
+            <ul className="m-0 list-none p-0">{notUsed.map(drawn)}</ul>
+          </>
+        )}
+        <h3 className="m-0 border-t pt-3 text-sm font-medium">{t("extensions.heading.add")}</h3>
+        <div className="py-3">
+          <SettingsButton variant="ghost" size="inline" testId="extension-pick" onClick={() => void pick()}>
+            {t("extensions.pick")}
+          </SettingsButton>
+        </div>
+        <div className="flex flex-col gap-2 border-t py-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <LabelledInput
+              mono
+              className="flex-[2_1_16rem]"
+              label={t("extensions.git.address")}
+              placeholder="https://example.com/name/extension.git"
+              value={address}
+              onChange={setAddress}
+            />
+            <LabelledInput
+              mono
+              className="flex-[1_1_10rem]"
+              label={t("extensions.git.revision")}
+              value={revision}
+              onChange={setRevision}
+            />
           </div>
-        </>
-      )}
-      {/* Kept while the sheet is up, so a cancelled one comes back to the same search. */}
-      <div hidden={sheet !== null}>
-        <Catalogues doing={doing} say={setSaid} onSheet={setSheet} changed={readRows} />
+          <div>
+            <SettingsButton variant="ghost" size="inline" testId="extension-fetch" onClick={() => void fetch()}>
+              {t("extensions.git.pick")}
+            </SettingsButton>
+          </div>
+          <SettingsNote>{t("extensions.git.about")}</SettingsNote>
+        </div>
+        <Catalogues doing={doing} say={setSaid} onSheet={setSheet} changed={readRows} heading={heading} />
       </div>
     </div>
   );

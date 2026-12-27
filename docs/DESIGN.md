@@ -362,6 +362,8 @@ Keyboard first:
 | `⇧⌘N` | New window |
 | `⇧⌘]` | Next tab |
 | `⇧⌘[` | Previous tab |
+| `⌃⇥` | Cycle tabs |
+| `⌃⇧⇥` | Cycle tabs backwards |
 | `⌘D` | Split right |
 | `⌃⌘=` | Even out panes |
 | `⌘.` | Interrupt the current turn |
@@ -606,6 +608,10 @@ drawn by a Nerd Font when one is installed. An absent family is skipped for the 
 measures its cell when a pane opens, which can be before the bundled face has loaded, so
 [`ui/src/lib/terminalfont.ts`](../ui/src/lib/terminalfont.ts) waits for the face and has the pane
 measured again.
+
+Weight, bold weight, letter spacing and the smallest contrast are settings as well (#977), off or at
+xterm.js's own values until somebody changes one. `lib/terminallook.ts` sets them on the grid and on
+the finished commands' cards together.
 
 ## What that does not cover
 

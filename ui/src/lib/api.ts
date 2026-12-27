@@ -1856,6 +1856,12 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
+/**
+ * The line a mistyped command was probably meant to be (#973), or null: nothing was close, two
+ * names were, or the command ran on another machine. Worked out on this one; nothing is sent.
+ */
+export const commandCorrection = (blockId: string) => invoke<string | null>("command_correction", { blockId });
+
 /** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
 export interface OutputPage {
   /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */
@@ -1879,6 +1885,10 @@ export async function blockOutputPage(blockId: string, before: number | null): P
     bytes: wire.subarray(24),
   };
 }
+
+/** Write one Block's command and whole output to a file. The host composes the text from the id. */
+export const blockExport = (blockId: string, destination: string) =>
+  invoke<Export>("block_export", { blockId, destination });
 
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
@@ -2034,8 +2044,15 @@ export interface SlackCells {
   includeCommand: boolean;
 }
 
+/** When macOS notices wait: times of day as a clock shows them, over midnight or not. */
+export interface QuietHours {
+  on: boolean;
+  from: string;
+  to: string;
+}
+
 /**
- * Which system notifications Tervin posts.
+ * Which system notifications Tervin posts, and how.
  *
  * Three switches rather than one, and the split is the point. The single "notifications
  * off" people reach for would take the approval banner with it — the one notification
@@ -2045,8 +2062,10 @@ export interface SlackCells {
  * question about a command about to run are not the same request.
  */
 export interface NotificationPrefs {
-  /** A command that ran over thirty seconds finishing while you were somewhere else. */
+  /** A command that ran `longCommandSecs` or longer finishing while you were somewhere else. */
   longCommand: boolean;
+  /** How long a command must run before it is worth a notice, on Slack too (#976). */
+  longCommandSecs: number;
   /** An agent asking for permission. */
   approval: boolean;
   /** A Thread reaching a state it will not leave. */
@@ -2056,6 +2075,13 @@ export interface NotificationPrefs {
    * notice rail shows every one either way.
    */
   program: boolean;
+  /** A command asking for a password in a pane you are away from. */
+  password: boolean;
+  /** Which kinds make macOS's own notification sound. All off until switched on. */
+  sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
+  /** The Dock icon bounces once with a notice. */
+  dockBounce: boolean;
+  quietHours: QuietHours;
   /**
    * The Slack column (spec 015). Optional here only because a row stored before it existed
    * has none; the host always sends it, every cell off until switched on.
@@ -4805,6 +4831,14 @@ export const shellIntegrationUninstall = (shell: string) =>
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
 
+/**
+ * Whether `name`, typed in a pane's `shell` in `cwd`, is proven to be no program, alias, function
+ * or builtin (#971). False is every other answer, "Tervin cannot tell" included. The first call
+ * starts one login zsh to ask it its names; no later one starts anything.
+ */
+export const programMissing = (name: string, shell: string, cwd: string) =>
+  invoke<boolean>("program_missing", { name, shell, cwd });
+
 /** One thing the shell offered, and whatever it said about it. */
 export interface ShellCompletion {
   value: string;
@@ -4840,9 +4874,12 @@ export interface ShellCompletions {
  * `cwd` is not decoration: `git checkout ` completes to the branches of the
  * repository it was asked from and to nothing at all outside one, so the pane's
  * directory is half the question. Null falls back to the project root.
+ *
+ * `whileTyping` is for a question nobody pressed a key to ask (#972): the shell answers or
+ * nothing does, and no program is run for its `--help`, whatever Settings says.
  */
-export const shellComplete = (line: string, cwd: string | null) =>
-  invoke<ShellCompletions>("shell_complete", { line, cwd });
+export const shellComplete = (line: string, cwd: string | null, whileTyping = false) =>
+  invoke<ShellCompletions>("shell_complete", { line, cwd, whileTyping });
 
 /**
  * The `shell_complete` failure that means the shell it resolved was gone before it ran.
@@ -4902,6 +4939,7 @@ export interface SavedParameter {
 export interface ExtensionFile {
   path: string;
   bytes: number;
+  sha256: string;
   adds: "manifest" | "program" | "palette" | "workflow" | "commands" | "nothing";
   /** Whether the installed copy of it can be run. */
   executable: boolean;
@@ -5018,7 +5056,9 @@ export interface ExtensionSheet {
   digest: string;
   /** Which install this replaces, as the host named it, or null for none. Sent back as it is. */
   replaces: string | null;
-  /** Null where nothing is installed or that copy is not in use. */
+  /** Whether the person switched off the one it replaces, which an install leaves as it is. */
+  off: boolean;
+  /** Null where nothing is installed or that copy is not the one agreed to. */
   update: ExtensionChanges | null;
   /** The catalogue whose entry these files are, by their digest. Null where none was asked. */
   listed: string | null;
@@ -5044,16 +5084,42 @@ export interface ExtensionRow {
   ours: boolean;
   /** Why nothing of it is used, or null when it is in use. */
   problem: string | null;
+  /** Whether that is because the person switched it off, and nothing else. */
+  off: boolean;
   program: ExtensionProgram | null;
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
-  /** Only while it is in use. Null where Tervin has no record of it. `at` is when it was installed. */
+  /** Null where Tervin has no record of it, and for a copy that changed. `at` is when it was installed. */
   origin: (ExtensionSource & { at: string }) | null;
   /** The version the last update replaced, which Tervin keeps. */
   previous: { version: string; digest: string; origin: (ExtensionSource & { at: string }) | null } | null;
   revoked: ExtensionRevocation[];
 }
+
+/** The person's Ghostty config, as `ghostty_config.rs` reads it. Mirrors `ghostty_config::Config`. */
+export interface GhosttyConfig {
+  files: { path: string; problem: string | null }[];
+  lines: GhosttyLine[];
+  themes: {
+    name: string;
+    light: boolean;
+    dark: boolean;
+    lines: GhosttyLine[];
+    problem: string | null;
+  }[];
+}
+
+export interface GhosttyLine {
+  file: number;
+  line: number;
+  key: string | null;
+  value: string | null;
+  action: string | null;
+  problem: string | null;
+}
+
+export const ghosttyConfig = () => invoke<GhosttyConfig>("ghostty_config");
 
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
 
@@ -5102,9 +5168,9 @@ export const extensionContributions = () => invoke<ContributionsSnapshot>("exten
 export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
   invoke<void>("extension_form_answer", { id, formId, answer });
 
-/** Turn a revoked extension on again, over the revocations its row showed. Starts nothing. */
-export const extensionTurnOn = (id: string, revoked: ExtensionRevocation[]) =>
-  invoke<ExtensionRow[]>("extension_turn_on", { id, revoked });
+/** Switch one off, which stops its program, or on, over the revocations its row showed. Starts nothing. */
+export const extensionSwitch = (id: string, on: boolean, revoked: ExtensionRevocation[]) =>
+  invoke<ExtensionRow[]>("extension_switch", { id, on, revoked });
 
 /** One extension a catalogue lists. Mirrors `extension_catalogue::Entry`. */
 export interface CatalogueEntry {
@@ -6256,7 +6322,8 @@ export const workflowExport = (path: string, destination: string) =>
  * Write a notebook's markdown to a file the user named, optionally with what its runs
  * printed.
  *
- * `includeOutput` is the one route by which command output is written into a document.
+ * `includeOutput` is the one route by which command output is written into a document;
+ * {@link blockExport} writes one command's output to a file of its own.
  * The committed notebook in `.tervin/` never carries any — it keeps a reference to each
  * run — so a surface offering this has to say what it is putting in the file before it is
  * written, and the file says it again afterwards.
@@ -6488,7 +6555,16 @@ export interface TmuxCcWindow {
   id: string;
   name: string;
   active: boolean;
+  /** How its panes stand, where the tab is kept in step with tmux (#967). */
+  layout?: TmuxCcNode;
+  /** The pane that fills the window, where tmux has it so. */
+  zoomed?: string;
 }
+
+/** A tmux window's splits, with sizes in cells. */
+export type TmuxCcNode =
+  | { type: "leaf"; paneId: string }
+  | { type: "split"; direction: "row" | "column"; children: TmuxCcNode[]; sizes: number[] };
 
 /**
  * A tmux pane as an attach reports it — one Tervin split. `paneId` is the backend
@@ -6523,6 +6599,8 @@ export interface TmuxCcAttached {
  * running under the tmux server.
  */
 export type TmuxCcEvent =
+  /** The whole session as it stands now, where that is not what the window last heard. */
+  | ({ kind: "arranged" } & TmuxCcAttached)
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
@@ -6538,12 +6616,46 @@ export type TmuxCcEvent =
 /**
  * Attach a tmux session in control mode: a tab per window, a split per pane.
  *
- * `cols`/`rows` state this client's size to tmux, whose layout stays its own —
- * stage one honours the split structure, not the exact geometry, and the
- * capability note on {@link Connections.tmux_control_mode} says so.
+ * `cols`/`rows` state this client's size to tmux until its panes are drawn. `host` is an
+ * alias from the ssh config, and `createIn` a directory on this Mac to start the session in,
+ * where `session` may be empty for a name tmux picks.
  */
-export const tmuxCcAttach = (session: string, cols: number, rows: number) =>
-  invoke<TmuxCcAttached>("tmux_cc_attach", { session, cols, rows });
+export const tmuxCcAttach = (
+  session: string,
+  cols: number,
+  rows: number,
+  where: { host?: string; createIn?: string } = {},
+) =>
+  invoke<TmuxCcAttached>("tmux_cc_attach", {
+    session,
+    cols,
+    rows,
+    host: where.host ?? null,
+    createIn: where.createIn ?? null,
+  });
+
+/** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
+export type TmuxCcAct =
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" }
+  | { do: "killWindow"; window: string }
+  | { do: "swap"; withPane: string };
+
+/** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
+export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>
+  invoke<string | null>("tmux_cc_run", { paneId, act });
+
+/** A tmux session on a host in the ssh config. */
+export interface TmuxHostSession {
+  name: string;
+  windows: number;
+  attached: boolean;
+  /** Tervin gave it its name, for a Task's run or a kept shell. */
+  ours: boolean;
+}
+
+/** Ask one host which tmux sessions it has: one connection, made when this is called. */
+export const tmuxHostSessions = (alias: string) =>
+  invoke<TmuxHostSession[]>("tmux_host_sessions", { alias });
 
 /**
  * Bind where one control-mode pane's bytes go. The first thing the channel carries
@@ -6906,6 +7018,60 @@ export interface SearchFilters {
  */
 export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}) =>
   invoke<SearchResults>("search_all", { request: { query, limit, filters } });
+
+/** One line of one file that matched. Mirrors `file_index::grep::Hit`. */
+export interface TextHit {
+  /** Below the `root` it came with. */
+  path: string;
+  line: number;
+  text: string;
+}
+
+/** What was found since the last of these. Mirrors `text_search::Found`. */
+export interface TextFound {
+  root: string;
+  files: number;
+  hits: TextHit[];
+}
+
+/** What a search read, and what it did not. Mirrors `file_index::grep::Report`. */
+export interface TextReport {
+  files: number;
+  matches: number;
+  stopped: "asked" | "matches" | "time" | null;
+  too_large: number;
+  not_text: number;
+  unreadable: number;
+  long_lines: number;
+  cut_files: number;
+  too_deep: number;
+}
+
+/** Search the text of the open project's files, as they are now. `stop` ends it early. */
+export function textSearch(
+  query: string,
+  options: { regex: boolean; caseSensitive: boolean; limit: number },
+  onFound: (found: TextFound) => void,
+): { done: Promise<TextReport>; stop: () => void } {
+  const id = crypto.randomUUID();
+  const channel = new Channel<TextFound>();
+  channel.onmessage = onFound;
+  const { regex, caseSensitive, limit } = options;
+  let ended = false;
+  return {
+    done: invoke<TextReport>("text_search", {
+      request: { id, query, regex, case_sensitive: caseSensitive, limit },
+      onFound: channel,
+    }).finally(() => {
+      ended = true;
+    }),
+    // A stop that is not delivered costs the rest of a bounded search and nothing on screen.
+    // One for a search that has ended is not sent: the host would keep it for a start.
+    stop: () => {
+      if (!ended) void invoke("text_search_stop", { id }).catch(() => {});
+    },
+  };
+}
 
 // ------------------------------------------------------------------ tasks
 
@@ -7702,6 +7868,19 @@ export interface PullRequestView {
   /** Whether this read found it merged at the approved commit and finished the Task. */
   finished: boolean;
 }
+
+/** Mirrors `TabPullRequest` in `crates/tervin-app/src/pull_request.rs`. */
+export interface TabPullRequest {
+  root: string | null;
+  branch: string | null;
+  pull_request: { number: number; state: PullRequestState; draft: boolean } | null;
+}
+
+/**
+ * The pull request of the branch checked out in one folder of the project, through `gh` (#974).
+ * The host refuses with `switched_off` unless the stored setting is on.
+ */
+export const tabPullRequest = (path: string) => invoke<TabPullRequest>("tab_pull_request", { path });
 
 /** Read a Task's pull request through `gh`. */
 export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
@@ -9347,6 +9526,26 @@ export function onFileDrag(handler: (event: FileDragEvent) => void): Promise<Unl
         return () => {};
       },
     );
+}
+
+let interfaceZoom = 1;
+let zooming: Promise<void> = Promise.resolve();
+
+/**
+ * Draw this window's page at `zoom` times its size: WebKit's page zoom, so a pointer's position,
+ * a box and `devicePixelRatio` all move together, which CSS `zoom` does not do. Nothing is
+ * asked of the host while the size is the one already in force. One at a time, so what is in
+ * force is always known when the next is compared with it.
+ */
+export function setInterfaceZoom(zoom: number): Promise<void> {
+  const turn = zooming.then(async () => {
+    if (zoom === interfaceZoom) return;
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    await getCurrentWebview().setZoom(zoom);
+    interfaceZoom = zoom;
+  });
+  zooming = turn.catch(() => {});
+  return turn;
 }
 
 /** `onFailed` is how a caller whose window depends on the feed says so on screen (#396). */

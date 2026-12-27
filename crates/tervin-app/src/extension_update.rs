@@ -139,13 +139,15 @@ pub(crate) fn with_the_number_known_before(mut now: Source, before: Option<&Sour
     now
 }
 
+pub(crate) fn sha256_of(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn side(file: &File) -> Side {
     Side {
         bytes: file.bytes.len(),
-        sha256: Sha256::digest(&file.bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
+        sha256: sha256_of(&file.bytes),
         executable: file.executable,
     }
 }

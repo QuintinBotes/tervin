@@ -69,7 +69,9 @@ is what the pane is and not a call for someone
 says it is waiting for input" in place of "waiting on you", and the tab's marker is `[>]` with
 "A program in this tab says it is waiting for input" as its title and its accessible name
 (`adds_the_programs_claim_to_the_panes_spoken_name_only_while_it_stands`,
-`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). Nobody has
+`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). A command that asks for
+a password in a tab not on screen marks it `[*]`, with "A command in this tab asks for a password"
+(`marks_the_tab_and_says_so_until_the_pane_is_looked_at`). Nobody has
 listened to any of it: these assert the names jsdom computes, not what VoiceOver says.
 
 **That element is the one the pane header draws, and the name announced is the name
@@ -315,7 +317,12 @@ of 45 lines" and its button says what pressing it does. An opened card with more
 a "Show earlier lines, 3000 above" button before its first line, so a keyboard needs no scrolling
 to reach it; lines that arrive are not announced. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
-to the grid. Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
+to the grid. ⇧⌘↑ and ⇧⌘↓ walk the bookmarked cards only. Each card has an "Actions for npm test"
+button, reached with Tab, and Shift-F10 on the card opens the same menu; Space selects the card,
+the count of selected commands is a status, and Escape drops the selection before it leaves the
+cards (`cardmenu.dom.test.tsx`). The bar that finds or filters inside one command is a `search`
+whose count is a status; Escape closes it and returns to the card's button
+(`outputfilter.dom.test.tsx`). Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
 in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx`, `terminal-scrollback-vi.dom.test.tsx`
 and `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.

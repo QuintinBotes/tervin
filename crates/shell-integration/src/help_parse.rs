@@ -81,6 +81,9 @@ pub enum HelpParsing {
     Off,
     /// The user has read what this costs and asked for it anyway.
     On,
+    /// Nobody asked: the line stood still for a moment (#972). Tervin executes nothing for its
+    /// `--help`, whatever the setting says, and the shell that answers is kept off the network.
+    WhileTyping,
 }
 
 impl HelpParsing {

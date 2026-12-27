@@ -132,6 +132,40 @@ export function closePane(root: PaneNode, paneId: string): PaneNode | null {
   });
 }
 
+/** A split arranged by somebody else, its sizes in a unit of theirs. */
+export type Arranged =
+  | { type: "leaf"; paneId: string }
+  | { type: "split"; direction: SplitDirection; children: Arranged[]; sizes: number[] };
+
+/**
+ * The tree for an arrangement tmux made (#967). Where `drawn` already has its shape the nodes keep
+ * their ids and only the sizes change, so a resize over there moves dividers here and remounts no pane.
+ */
+export function treeOf(arranged: Arranged, drawn: PaneNode | null): PaneNode {
+  const build = (node: Arranged): PaneNode =>
+    node.type === "leaf"
+      ? leaf(node.paneId)
+      : {
+          type: "split",
+          id: nextId("split"),
+          direction: node.direction,
+          children: node.children.map(build),
+          sizes: rebalance(node.sizes),
+        };
+  const resized = (was: PaneNode, now: PaneNode): PaneNode | null => {
+    if (was.type === "leaf" || now.type === "leaf") {
+      return was.type === "leaf" && now.type === "leaf" && was.paneId === now.paneId ? was : null;
+    }
+    if (was.direction !== now.direction || was.children.length !== now.children.length) return null;
+    const children = was.children.map((child, i) => resized(child, now.children[i]!));
+    return children.every((child) => child !== null)
+      ? { ...was, children: children as PaneNode[], sizes: now.sizes }
+      : null;
+  };
+  const built = normalise(build(arranged));
+  return (drawn && resized(drawn, built)) ?? built;
+}
+
 /** What a detach hands back: the tree the pane left, and the pane. */
 export interface DetachedPane {
   /** Normalised, and `null` when the pane was the only one in the tree. */

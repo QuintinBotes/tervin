@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { ghosttyLayer } from "../../lib/ghostty";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -36,8 +37,36 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
+
+/** The commands the person said not to suggest again, each with the way back (#972). */
+function IgnoredSuggestions() {
+  const ignored = useIgnoredSuggestions();
+  useEffect(loadIgnoredSuggestions, []);
+  if (!ignored || ignored.size === 0) return null;
+  return (
+    <div>
+      <div className={NOTE}>Commands you stopped Tervin suggesting, in every project.</div>
+      <ul className={LIST} aria-label="Commands not suggested" data-testid="ignored-suggestions">
+        {[...ignored].map((command) => (
+          <li key={command} className={ITEM}>
+            <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">{command}</code>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={`Suggest ${command} again`}
+              onClick={() => void setSuggestionIgnored(command, false)}
+            >
+              Suggest again
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** What each Option choice does, said under the row. */
 const OPTION_AS_META_WHY: Record<OptionAsMeta, string> = {
@@ -742,6 +771,7 @@ export function KeysSection() {
   // behalf, and one still sitting in the settings database with nothing on screen
   // about it is worse again.
   const orphans = mergeBindings(s.keybindings).orphans;
+  const { taken } = ghosttyLayer(s.ghostty.read?.keys ?? [], s.keybindings, s.customKeybindings);
 
   // A confirmation left standing over a set that has since emptied, the last row reset
   // on its own while the question was up, would come back unanswered the next time
@@ -872,8 +902,19 @@ export function KeysSection() {
           ]}
           value={s.appearance.suggestionAcceptKey}
           onChange={(suggestionAcceptKey) => s.setAppearance({ suggestionAcceptKey })}
-          why="The key types the suggestion only while one is drawn; otherwise it reaches the shell as always."
+          why="The key types the suggestion only while one is drawn; otherwise it reaches the shell as always. The chords that take one word and stop a suggestion are under In a terminal pane, below."
         />
+        <SwitchRow
+          on={s.appearance.shellSuggestions}
+          onChange={(shellSuggestions) => s.setAppearance({ shellSuggestions })}
+          label="Ask your shell when history has nothing"
+          hint="At a pause, Tervin asks a shell it starts in this folder what completes the word, with no network. Your completion scripts run without a key press, and can run programs there. Never for another machine."
+          testId="shell-suggestions"
+          {...(s.appearance.inlineSuggestions
+            ? { disabled: false as const }
+            : { disabled: true as const, disabledReason: "Needs the suggestions above to be on." })}
+        />
+        <IgnoredSuggestions />
       </Group>
 
       {KEY_CONTEXTS.map(([context, label, hint]) => (
@@ -917,6 +958,12 @@ export function KeysSection() {
                         </span>
                       )}
                     </div>
+
+                    {taken[binding.id] && (
+                      <div className={NOTE} data-testid={`keybinding-ghostty-${binding.id}`}>
+                        {t("settings.ghostty.keyTaken", { name: taken[binding.id]! })}
+                      </div>
+                    )}
 
                     {elsewhere && (
                       <div className={NOTE}>

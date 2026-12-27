@@ -59,6 +59,7 @@ import {
 import * as api from "./lib/api";
 import { SURFACES } from "./App";
 import { useWorkspace, type Surface } from "./lib/store";
+import { t } from "./lib/strings";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
@@ -305,8 +306,9 @@ function pendingRequest(): api.ApprovalRequest {
  *
  * `keys: ""` in `DEFAULT_BINDINGS`: the five places under More since spec 048 (spec 010
  * added Graph and spec 011 built Usage), where the digits stop at the four primary places,
- * and New pane and Swap pane with next since spec 051, whose chords went to New tab and
- * Next tab. Each is bound by whoever wants it bound. Written out so that an eighth action
+ * New pane and Swap pane with next since spec 051, whose chords went to New tab and
+ * Next tab, and the two of #978 a pane's menu already offers. Each is bound by whoever
+ * wants it bound. Written out so that a tenth action
  * losing its chord is a failure here rather than one fewer press.
  */
 const NO_DEFAULT_CHORD = [
@@ -317,6 +319,8 @@ const NO_DEFAULT_CHORD = [
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "terminal.copyJoined",
+  "terminal.mouse",
 ];
 
 /**
@@ -348,7 +352,7 @@ describe("which bindings actually do something", () => {
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
       // A row with no default chord has nothing to press. It is counted, not skipped, and
       // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
-      // them under an override, so "marked window" is still held for all seven.
+      // them under an override, so "marked window" is still held for all nine.
       if (binding.keys === "") {
         noChord.push(binding.id);
         continue;
@@ -358,6 +362,12 @@ describe("which bindings actually do something", () => {
       if (status.where === "component") continue;
 
       const reached = await pressWhereItApplies(binding);
+      // Answered only while an inline suggestion is drawn, and none is here: these two have to
+      // reach the program. `terminal-suggest.dom.test.tsx` runs them with one drawn (#972).
+      if (binding.id.startsWith("suggestion.")) {
+        expect(reached, binding.id).toBe(true);
+        continue;
+      }
 
       if (status.where === "window") {
         dispatched++;
@@ -402,13 +412,21 @@ describe("which bindings actually do something", () => {
       ["pane.new", "8"],
       ["pane.swap", "9"],
     ];
-    expect([...given, ...panes].map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
-    for (const [id] of [...given, ...panes]) expect(ACTION_STATUS[id]?.where, id).toBe("window");
+    // And the two a terminal answers, each of which says what came of it.
+    const inTerminal: [string, string, string][] = [
+      ["terminal.copyJoined", "u", t("pane.copy.joined.none")],
+      ["terminal.mouse", "o", t("pane.mouse.kept")],
+    ];
+    const all = [...given, ...panes, ...inTerminal];
+    expect(all.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
+    for (const [id] of all) expect(ACTION_STATUS[id]?.where, id).toBe("window");
 
-    withBindings(
-      Object.fromEntries([...given, ...panes].map(([id, key]) => [id, `mod+${key}`])),
-    );
-    await mountApp();
+    withBindings(Object.fromEntries(all.map(([id, key]) => [id, `mod+${key}`])));
+    const { container } = await mountApp();
+    for (const [id, key, notice] of inTerminal) {
+      expect(pressKey(paneInput(container), key, { meta: true }).reachedTarget, id).toBe(false);
+      expect(useWorkspace.getState().notices, id).toContain(notice);
+    }
     for (const [id, key, surface] of given) {
       const { reachedTarget } = pressKey(document.body, key, { meta: true });
       expect({ id, surface: useWorkspace.getState().surface, reachedTarget }).toEqual({
@@ -742,6 +760,23 @@ async function openPalette(): Promise<void> {
 }
 
 
+it("resetting_the_font_size_goes_back_to_ghosttys_size_and_goes_on_following_it", async () => {
+  vi.spyOn(api, "ghosttyConfig").mockResolvedValue({
+    files: [{ path: "~/.config/ghostty/config", problem: null }],
+    lines: [{ file: 0, line: 1, key: "font-size", value: "18", action: null, problem: null }],
+    themes: [],
+  });
+  await mountApp();
+  const s = () => useWorkspace.getState();
+  await act(async () => s().setAppearance({ ghosttyConfig: true }));
+  await waitFor(() => expect(s().appearance.fontSize).toBe(18));
+  act(() => void pressKey(document.body, "=", { meta: true }));
+  expect(s().appearance.fontSize).toBe(19);
+  act(() => void pressKey(document.body, "0", { meta: true, shift: true }));
+  expect(s().appearance.fontSize).toBe(18);
+  expect(s().ghostty.kept).not.toContain("fontSize");
+});
+
 describe("the chords the interface names", () => {
   it("the_palette_shows_the_chord_the_user_actually_bound", async () => {
     // ⇧⌘Y is bound to nothing by default, so a hint reading it can only have come from
@@ -955,7 +990,7 @@ describe("the bar that names the bindings in force", () => {
     // truncation cannot be what hid it.
     withBindings({ "pane.new": "mod+a" });
     // Wide enough beside the sidebar for the split's row, which is past the pane's own.
-    setWindowWidth(1900);
+    setWindowWidth(2600);
     withHintBar();
     const { container } = await mountApp();
     focusPane(container);
@@ -981,7 +1016,7 @@ describe("the bar that names the bindings in force", () => {
     // tab row in the table, which since spec 051's directional rows is near thirty of
     // them. At the 1400px this file otherwise runs at the bar stops long before it, and
     // every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(5000);
+    setWindowWidth(5600);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

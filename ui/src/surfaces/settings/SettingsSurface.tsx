@@ -48,6 +48,7 @@ import { AgentsSection, BridgeSection } from "./agents";
 import { SidecarsSection } from "./sidecars";
 import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
+import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
 import { ChangesSection } from "./changes";
 import { ChecksSection } from "./checks";
@@ -59,6 +60,7 @@ import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { NoticeOptions } from "./notices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
@@ -570,6 +572,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
       return (
         <>
           <ThemeRows />
+          <GhosttySection />
           <Fold
             id="terminal-look"
             name={t("settings.fold.terminal")}
@@ -598,6 +601,7 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
       return (
         <>
           <MacosSection only="notifications" onOpenAppearance={showAppearance} />
+          <NoticeOptions />
           <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
         </>
       );

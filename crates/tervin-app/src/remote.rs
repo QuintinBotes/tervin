@@ -31,6 +31,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod sessions;
 pub mod shell;
 
 /// What every remote run is drawn and recorded as, until a gate on the host is built.
@@ -1163,7 +1164,7 @@ fn listed(
 #[derive(Debug, Clone, Default)]
 pub struct Ssh {
     pub config: Option<PathBuf>,
-    /// How long to wait for the host in place of [`HOST_LIMIT`] and [`FETCH_LIMIT`]. Tests only.
+    /// How long to wait for the host in place of [`HOST_LIMIT`] and [`FETCH_LIMIT`]: tests, and [`sessions`].
     pub wait: Option<Duration>,
     /// A connection of its own that forwards nothing, as a kept shell's is ([`shell`]).
     pub own: bool,

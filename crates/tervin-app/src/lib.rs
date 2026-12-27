@@ -47,6 +47,7 @@ pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
 pub mod gates;
+pub mod ghostty_config;
 pub mod grill;
 pub mod handoff_snapshots;
 pub mod holds;
@@ -56,11 +57,13 @@ pub mod impact;
 pub mod isolation_defaults;
 pub mod issues;
 pub mod knowledge;
+mod known_programs;
 pub mod lane_findings;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
+pub mod notices;
 pub mod open_files;
 pub mod orbit;
 pub mod origin;
@@ -80,6 +83,7 @@ pub mod providers;
 pub mod publish_guard;
 pub mod pull_request;
 pub mod quick;
+pub mod quit;
 pub mod recorder;
 pub mod remote;
 pub mod review_git;
@@ -100,6 +104,7 @@ pub mod state;
 pub mod system_load;
 pub mod tasks;
 pub mod terminfo;
+pub mod text_search;
 pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
@@ -1243,6 +1248,9 @@ pub fn run() -> anyhow::Result<()> {
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
 
+            // ⌘Q and every other Quit asks first when something runs (#976).
+            quit::install(&banner_state);
+
             // Keep Mac Awake is taken again before the menu is built, so the menu's first
             // checkmark is already the assertion actually held (spec 050).
             macos::keep_awake::restore(&menu_bar_state);
@@ -1420,6 +1428,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::window_new,
             // tmux control mode
             commands::tmux_cc_attach,
+            commands::tmux_cc_run,
+            commands::tmux_host_sessions,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
             // a shell kept on a host
@@ -1433,7 +1443,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::blocks_query,
             commands::block_get,
             commands::block_output,
+            commands::command_correction,
             commands::block_output_page,
+            commands::block_export,
             commands::block_set_bookmark,
             commands::block_set_tags,
             commands::block_set_note,
@@ -1472,6 +1484,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::warden_probe,
             commands::proofmesh_watch_start,
             commands::extension_list,
+            commands::ghostty_config,
             commands::extension_inspect,
             commands::extension_install,
             commands::extension_fetch,
@@ -1486,7 +1499,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_ask,
             commands::extension_form_answer,
             commands::extension_contributions,
-            commands::extension_turn_on,
+            commands::extension_switch,
             commands::catalogue_list,
             commands::catalogue_look,
             commands::catalogue_add,
@@ -1599,6 +1612,7 @@ pub fn run() -> anyhow::Result<()> {
             work::stack_doctor,
             work::pr_compose,
             work::pr_status,
+            pull_request::tab_pull_request,
             work::pr_create,
             work::pr_check_log,
             work::pr_merge,
@@ -1714,6 +1728,8 @@ pub fn run() -> anyhow::Result<()> {
             knowledge::knowledge_status,
             knowledge::knowledge_reindex,
             knowledge::knowledge_search,
+            text_search::text_search,
+            text_search::text_search_stop,
             knowledge::knowledge_settings_save,
             work::role_save,
             work::board_rule_list,
@@ -1762,6 +1778,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_integration_uninstall,
             commands::aliases_reload,
             commands::alias_expand,
+            commands::program_missing,
             commands::settings_get,
             commands::settings_set,
             commands::ctl_status,
@@ -1855,6 +1872,8 @@ pub fn run() -> anyhow::Result<()> {
         // Here rather than in a `Drop` because the registry is process-global and the
         // run loop is the only thing that observes the process ending at all.
         if matches!(event, tauri::RunEvent::Exit) {
+            // A banner quiet hours still hold would come from a Tervin that is gone.
+            macos::notify::drop_waiting();
             // First, while everything these agents' rows are written with is still there (#911).
             let going_on =
                 tauri::async_runtime::block_on(holds::quit(&link_state, recorder::QUIT_WAIT));

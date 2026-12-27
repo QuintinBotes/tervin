@@ -80,7 +80,9 @@ import { roleLabel } from "../lib/rolelevel";
 import { programStatusLabel, t } from "../lib/strings";
 import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
-import { inlineSuggestion, isAcceptKey } from "../lib/suggest";
+import { ignoredSuggestions, loadIgnoredSuggestions, setSuggestionIgnored } from "../lib/ignoredsuggestions";
+import { shellSuggestion } from "../lib/shellsuggest";
+import { inlineSuggestion, isAcceptKey, nextWord } from "../lib/suggest";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
   apply as applyScrollback,
@@ -158,6 +160,8 @@ import {
 } from "../lib/renderer";
 import { frameDrawn } from "../lib/framesample";
 import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
+import { rejoin } from "../lib/rejoin";
+import { cardLook, terminalLook } from "../lib/terminallook";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
 // let the second prototype be deleted as a directory on 2026-09-13 rather than unpicked
@@ -203,8 +207,11 @@ import {
 import { runningAgentCommands } from "../terminal/nesting";
 import { captureScreen } from "../terminal/screen";
 import { PaneDrawing } from "../terminal/drawing";
+import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { cardsAsAnsi } from "../terminal/historyansi";
-import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
+import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
+import { keepMouse, mouseKept } from "../terminal/mousereport";
+import { cellWidth, rectangleFrom, rejoinSelection, startsRectangle } from "../terminal/selection";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneContributed } from "./Contributed";
 import { Button } from "./ui/button";
@@ -517,7 +524,7 @@ interface Handles {
    * One entry, not a list: the previous prompt's line has been submitted and is no
    * longer being edited, so nothing would ever read it.
    */
-  prompt: { marker: IMarker; col: number } | null;
+  prompt: { marker: IMarker; col: number; /** A Return has been sent to it. */ entered?: boolean } | null;
   /**
    * The prompt a `133;C` has already opened a Block on, or null.
    *
@@ -593,11 +600,13 @@ interface Handles {
    */
   markedCommandOpen: boolean;
   /**
-   * The rest of a command from this project's history drawn dim after the cursor, or null
-   * (#567). On the handles rather than in the effect, because the key handler that types it
+   * The rest of a command from this project's history, or from the shell's completions, drawn
+   * dim after the cursor, or null (#567, #972). On the handles rather than in the effect, because the key handler that types it
    * is attached once with the terminal and outlives the effect when the pane moves tabs.
    */
-  suggestion: string | null;
+  suggestion: { line: string; rest: string } | null;
+  /** The typed command's colours and the underline of a missing program (#971). */
+  colours: PromptColours;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1448,7 +1457,7 @@ const findResult = (paneId: string, matches: CardMatch[], onScreen: boolean): Fi
 });
 
 /** Move the find bar's place in a pane, and draw it. */
-function standAt(paneId: string, query: string, stop: FindStop | null, grid: boolean): void {
+export function standAt(paneId: string, query: string, stop: FindStop | null, grid: boolean): void {
   // A card's match is drawn by the card; the grid's by the addon, cleared while a card holds it.
   if (stop?.kind === "card") handlesByPane.get(paneId)?.search?.clearDecorations();
   findStops.set(paneId, { query, stop, grid });
@@ -1498,164 +1507,9 @@ export function findInPane(
 }
 
 /**
- * How a scan across every pane compares a row against the query.
- *
- * The two of {@link SearchOptions} a literal scan can honour, and deliberately not the
- * third. `regex` belongs to {@link searchInPane}: that is one pane, one cursor, and a
- * user who reached for the mode. Here the query is always a literal, which is also what
- * makes a half-typed pattern harmless — `[` is a search for a bracket that finds nothing,
- * which is the "no match yet, not a failure" reading `SearchOverlay` argues for, reached
- * by having no pattern to parse rather than by catching the parse error.
- *
- * The same shape as its sibling on purpose: a caller searching a pane should not have to
- * learn two ways of saying "match case". No control in the interface reaches these two
- * today — the universal search box has one field and no modes, and passes neither — so
- * this is an argument the callers here agree on rather than a pair of toggles somewhere.
- */
-export type ScrollbackMatch = Pick<SearchOptions, "caseSensitive" | "wholeWord">;
-
-/** One line of one pane's scrollback that a search across panes matched. */
-export interface ScrollbackHit {
-  paneId: string;
-  /**
-   * The buffer row the line begins on, which is what {@link revealPaneLine} scrolls to.
-   *
-   * Absolute rather than relative to the viewport, and it is the *first* row of a line
-   * that wrapped — so a match found in the tail of a wrapped line opens where the line
-   * starts rather than halfway through it.
-   */
-  line: number;
-  /** The line as it reads on screen, joined back across any rows it wrapped onto. */
-  text: string;
-}
-
-/**
- * How far back into one pane's buffer a search across panes reads.
- *
- * The same order as `serialisePane`'s default, for a related reason. A pane holds up to
- * `appearance.scrollback` rows — ten thousand by default — this walks them in the
- * renderer with nothing else to do the work, and it runs on a debounce while somebody is
- * still typing. The bound is what keeps a keystroke a frame rather than a stall. Two
- * thousand rows is around eighty screenfuls, which is where something you have just seen
- * is; further back than that is what the Block index holds, and the same query searches
- * that too.
- *
- * Exported so the sentence naming the bound is read from the bound itself.
- */
-export const SCROLLBACK_SEARCH_LINES = 2000;
-
-/**
- * Most lines any one pane may contribute, for a caller with no opinion.
- *
- * A pane can be one command's output and nothing else — `yes | head -c 20000000` is the
- * shape of it — and with no bound per pane that pane's matches become the whole answer
- * while every other pane's fall off the end. The caller drawing the results owns the
- * number, because it owns the list; this is the fallback, the same way `serialisePane`
- * carries one for its line count.
- */
-const SCROLLBACK_HITS_PER_PANE = 10;
-
-/**
- * What ends a word, for the whole-word option.
- *
- * `SearchAddon`'s own list, character for character (`@xterm/addon-search@0.15.0`,
- * `_isWholeWord`), rather than a `\w` of this module's own — so a query that is
- * whole-word in ⌘F is whole-word here, and `_` is inside a word in both.
- */
-const WORD_SEPARATORS = " ~!@#$%^&*()+`-=[]{}|\\;:\"',./<>?";
-
-/**
- * Search every live pane's scrollback at once.
- *
- * The one source in universal search that cannot come from the host: scrollback lives
- * inside each xterm instance and never enters React state or crosses IPC, which is a
- * named invariant rather than an implementation detail. So the scan runs here, over the
- * pane registry itself.
- *
- * **Not `SearchAddon`, on purpose.** That addon is a per-pane cursor: `findNext` moves
- * the viewport onto the match and paints a selection over it. Driving it across every
- * pane would scroll panes nobody is looking at and leave selections behind in them — a
- * search that edited the workspace it was asked to read. Nothing here writes to a
- * terminal.
- *
- * **Not `serialisePane` either.** That emits escape sequences, so the query would be
- * compared against colour codes and cursor moves as well as against text, and a match
- * could be scored against something nobody can see.
- *
- * A line that wrapped is joined before it is compared. Comparing row by row would miss a
- * match landing across the wrap, and a bounded search must not add a silent gap of its
- * own on top of the bound it declares.
- *
- * `buffer.active`, so a pane running a full-screen program contributes what that program
- * is drawing rather than the scrollback underneath it. That is the honest answer to "is
- * this text in a pane" — it is on screen, and the row opens the pane it is on — where
- * reading the normal buffer past it would offer a line the alternate screen is covering
- * up. There is nothing to scroll to on an alternate screen, and nothing needs scrolling
- * to: every row of it is already visible.
- */
-export function searchScrollback(
-  query: string,
-  options: ScrollbackMatch = {},
-  perPaneLimit = SCROLLBACK_HITS_PER_PANE,
-): ScrollbackHit[] {
-  const hits: ScrollbackHit[] = [];
-  if (!query) return hits;
-  const needle = options.caseSensitive ? query : query.toLowerCase();
-
-  for (const [paneId, handles] of handlesByPane) {
-    // The guard every export in this block uses. A pane is marked and then dropped from
-    // the map in the same teardown, so this covers the window between the two — and
-    // reading a buffer out of a terminal that has been disposed is what it is for.
-    if (handles.disposed) continue;
-
-    const buffer = handles.term.buffer.active;
-    const end = buffer.length;
-    let row = Math.max(0, end - SCROLLBACK_SEARCH_LINES);
-    // Begin at a line boundary. The row the window opens on may be the tail of something
-    // that started above it, and joining from there would report a fragment at a row
-    // whose text is not what that row says.
-    while (row < end && buffer.getLine(row)?.isWrapped) row++;
-
-    let found = 0;
-    while (row < end && found < perPaneLimit) {
-      const start = row;
-      // `false` rather than xterm's trim: a row that wrapped is full, so the spaces at
-      // its end are text a program wrote rather than padding the grid added. The join is
-      // trimmed once at the end, which is the same answer for a line that never wrapped.
-      let text = buffer.getLine(row)?.translateToString(false) ?? "";
-      row++;
-      while (row < end && buffer.getLine(row)?.isWrapped) {
-        text += buffer.getLine(row)?.translateToString(false) ?? "";
-        row++;
-      }
-      text = text.trimEnd();
-      if (!text) continue;
-
-      const hay = options.caseSensitive ? text : text.toLowerCase();
-      if (!containsMatch(hay, needle, options.wholeWord ?? false)) continue;
-      hits.push({ paneId, line: start, text });
-      found++;
-    }
-  }
-  return hits;
-}
-
-/** Whether the needle occurs in the line, optionally only where a whole word does. */
-function containsMatch(hay: string, needle: string, wholeWord: boolean): boolean {
-  if (!wholeWord) return hay.includes(needle);
-  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
-    const before = at === 0 || WORD_SEPARATORS.includes(hay[at - 1]!);
-    const behind = at + needle.length;
-    const after = behind === hay.length || WORD_SEPARATORS.includes(hay[behind]!);
-    if (before && after) return true;
-  }
-  return false;
-}
-
-/**
  * Which panes a search across panes can actually read.
  *
- * Asked separately from {@link searchScrollback} because "nothing matched" and "there was
+ * Asked separately from the search (`terminalsearch.ts`) because "nothing matched" and "there was
  * nothing to look in" are different facts, and a result list that drew them the same way
  * would be reporting an absence in something nothing read. A tab that has never been on
  * screen has no terminal mounted at all, so its panes are not in here — which is the
@@ -1666,17 +1520,15 @@ export function searchablePanes(): string[] {
   return [...handlesByPane].filter(([, h]) => !h.disposed).map(([paneId]) => paneId);
 }
 
-/**
- * Put a row of a pane's scrollback at the top of its viewport.
- *
- * False when there is no terminal left to move — the pane closed between the search and
- * the click — so a caller can say that instead of appearing to have opened something.
- */
-export function revealPaneLine(paneId: string, line: number): boolean {
+/** Whether a pane's cards are out of view, because what is running fills the pane. */
+export function cardsAreCovered(paneId: string): boolean {
+  return Boolean(columnsByPane.get(paneId)?.hidden);
+}
+
+/** A pane's terminal, for the search across panes to read, or null once it has closed. */
+export function paneTerminal(paneId: string): Terminal | null {
   const handles = handlesByPane.get(paneId);
-  if (!handles || handles.disposed) return false;
-  handles.term.scrollToLine(line);
-  return true;
+  return handles && !handles.disposed ? handles.term : null;
 }
 
 /**
@@ -2194,6 +2046,64 @@ export function pasteIntoPane(
 }
 
 /**
+ * Paste the clipboard into a pane, for the routes that raise no `paste` event: the pane's menu
+ * and a paste click. Read here and handed over, so it is noted here as `onPaste` notes ⌘V's,
+ * with the pane, which is what keeps a password out of the list. Then `pasteIntoPane`, for the
+ * same framing and the same question.
+ */
+function pasteClipboard(paneId: string): void {
+  void navigator.clipboard.readText().then(
+    (text) => {
+      if (!text) return;
+      noteClipboardText(text, paneId);
+      pasteIntoPane(paneId, text);
+    },
+    () => useWorkspace.getState().pushNotice(t("pane.paste.refused")),
+  );
+}
+
+/** Keep the mouse from the programs in a pane, or give it back, and say which. */
+export function togglePaneMouse(paneId: string | null): void {
+  const term = paneId === null ? undefined : handlesByPane.get(paneId)?.term;
+  const keep = !!term && !mouseKept(term);
+  const done = !!term && keepMouse(term, keep);
+  useWorkspace
+    .getState()
+    .pushNotice(t(!done ? "pane.mouse.none" : keep ? "pane.mouse.kept" : "pane.mouse.given"));
+}
+
+function paneMouseKept(paneId: string): boolean {
+  const term = handlesByPane.get(paneId)?.term;
+  return !!term && mouseKept(term);
+}
+
+/** What is selected in a pane's finished commands, which are the page's text and not xterm's. */
+function selectedInCards(paneId: string): string | null {
+  const column = columnsByPane.get(paneId);
+  return column ? selectedText(column, window.getSelection()) : null;
+}
+
+/** A pane's selection with the lines a program broke at the edge put back together. */
+function joinedSelection(paneId: string): { text: string; joined: number } | null {
+  const term = handlesByPane.get(paneId)?.term;
+  if (!term) return null;
+  if (term.hasSelection()) return rejoinSelection(term);
+  const cards = selectedInCards(paneId);
+  return cards === null ? null : rejoin(cards.split("\n"), term.cols, cellWidth(term));
+}
+
+/** Copy it. Beside ⌘C rather than in it: a join is a judgement, and ⌘C copies what is there. */
+export function copyJoined(paneId: string | null): void {
+  const { pushNotice } = useWorkspace.getState();
+  const found = paneId === null ? null : joinedSelection(paneId);
+  if (!found?.joined) return pushNotice(t("pane.copy.joined.none"));
+  noteClipboardText(found.text);
+  void writeClipboard(found.text).then((wrote) =>
+    pushNotice(wrote ? t("pane.copy.joined.done", { n: found.joined }) : t("pane.copy.refused")),
+  );
+}
+
+/**
  * The command that reaches a remote pane's host again, or null where this window has none.
  *
  * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
@@ -2546,8 +2456,7 @@ export function controlModeEndedBanner(reason: string): string {
   return (
     `\r\n${paneNote(reason)}` +
     paneNote(
-      "nothing above is updating; the session and everything in it keeps running " +
-        "under tmux, and Connections is where it is attached again",
+      `nothing above is updating. ${t("tmux.ended")}`,
     ) +
     "\x1b[?25l"
   );
@@ -2673,6 +2582,21 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   return reason ? { kind: "no-integration", reason } : { kind: "no-marks" };
 }
 
+/**
+ * Focus the pane's previous or next bookmarked card, counted from the card the keyboard is in or
+ * from the grid, which is below them all. False when there is none that way.
+ */
+export function goToBookmark(paneId: string, forward: boolean): boolean {
+  const column = columnsByPane.get(paneId);
+  const marked = [...(column?.querySelectorAll<HTMLElement>("article[data-bookmarked]") ?? [])];
+  const from = column?.contains(document.activeElement) ? document.activeElement!.closest("article") : null;
+  const side = forward ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+  const that = from ? marked.filter((card) => from.compareDocumentPosition(card) & side) : forward ? [] : marked;
+  const target = forward ? that[0] : that[that.length - 1];
+  target?.focus();
+  return target !== undefined;
+}
+
 /** Whether Tervin would have seen a command start in this pane. */
 export type PaneObservability =
   /** A shell is running with Tervin's hook installed: a command start leaves a record. */
@@ -2697,6 +2621,11 @@ export type PaneObservability =
  * been on screen. None of those can be running a command the user typed.
  */
 export function paneObservability(paneId: string): PaneObservability {
+  // tmux runs it whether or not this window has opened it yet, and closing it ends it there.
+  const pane = useWorkspace.getState().panes[paneId];
+  if (pane?.tmuxCc?.tmuxId && !pane.supervisorLost) {
+    return { kind: "unobserved", reason: pane.noBlocksReason ?? "" };
+  }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
   return handles.noBlocksReason
@@ -3604,6 +3533,7 @@ function suggestionProject(): string | null {
 /** Read this project's history for suggestions, if they are on. `again` re-reads it. */
 function loadSuggestionHistory(again: boolean): void {
   if (!useWorkspace.getState().appearance.inlineSuggestions) return;
+  if (again || ignoredSuggestions() === null) loadIgnoredSuggestions();
   const project = suggestionProject();
   if (!project || suggestionReads.has(project)) return;
   if (!again && suggestionHistory.has(project)) return;
@@ -3618,27 +3548,159 @@ function loadSuggestionHistory(again: boolean): void {
 }
 
 /**
- * The rest of a command to draw after the cursor, or null where nothing may be drawn.
+ * Whether the pane's shell is reading a line at the prompt it last drew.
+ *
+ * Both halves, because PowerShell reports a command's start only as it ends: between the Return
+ * and that, `markedCommandOpen` is false and the row can hold whatever the program wrote there.
+ */
+function atItsPrompt(handles: Handles | undefined): handles is Handles {
+  return !!handles && !handles.disposed && !handles.markedCommandOpen && !!handles.prompt && !handles.prompt.entered;
+}
+
+/**
+ * The line a suggestion may be drawn after, or null where none may.
  *
  * Only in the focused pane, at a prompt `currentLine` can read, with no command running,
  * scrolled to the bottom, and with nothing after the cursor: text there is the shell's own,
  * whether the tail of the line or its own autosuggestion, and drawing over it would hide it.
  */
-function suggestionFor(paneId: string, handles: Handles, term: Terminal): string | null {
-  if (!useWorkspace.getState().appearance.inlineSuggestions || handles.markedCommandOpen) {
-    return null;
-  }
+function suggestibleLine(paneId: string, handles: Handles, term: Terminal): string | null {
+  if (!useWorkspace.getState().appearance.inlineSuggestions || !atItsPrompt(handles)) return null;
   if (!term.textarea || document.activeElement !== term.textarea) return null;
   const line = currentLine(paneId);
   if (!line) return null;
   const buffer = term.buffer.active;
   if (buffer.viewportY !== buffer.baseY) return null;
   const row = buffer.getLine(buffer.baseY + buffer.cursorY);
-  if (!row || row.translateToString(true, buffer.cursorX) !== "") return null;
-  const project = suggestionProject();
-  if (!project) return null;
+  return row && row.translateToString(true, buffer.cursorX) === "" ? line : null;
+}
+
+/**
+ * Whether a shell may be asked about this pane's line without a key press (#972).
+ *
+ * The one that answers is started on this Mac, so not for a pane that reaches past it. A shell
+ * inside this one is a command still running, which `suggestibleLine` refuses.
+ */
+function mayAskShell(paneId: string): boolean {
+  const { appearance, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  return appearance.shellSuggestions && !!pane && !pane.remote && !pane.tmuxCc;
+}
+
+/** The suggestion to draw after the cursor, and the line it was made for, or null. */
+function suggestionFor(paneId: string, handles: Handles, term: Terminal): Handles["suggestion"] {
+  const line = suggestibleLine(paneId, handles, term);
+  if (line === null) return null;
   loadSuggestionHistory(false);
-  return inlineSuggestion(line, suggestionHistory.get(project) ?? []);
+  const ignored = ignoredSuggestions();
+  if (ignored === null) return null;
+  const project = suggestionProject();
+  const recorded = inlineSuggestion(line, (project && suggestionHistory.get(project)) || [], ignored);
+  if (recorded !== null) return { line, rest: recorded };
+  if (!mayAskShell(paneId)) return null;
+  const { cursorY } = term.buffer.active;
+  const rest = shellSuggestion(
+    {
+      line,
+      cwd: useWorkspace.getState().panes[paneId]?.cwd ?? null,
+      // A new prompt is a new question, in this pane or another.
+      prompt: handles.prompt!,
+      wanted: () => suggestibleLine(paneId, handles, term) === line && mayAskShell(paneId),
+      // Drawn by the render this asks for, like every other suggestion.
+      ready: () => !handles.disposed && term.refresh(cursorY, cursorY),
+    },
+    ignored,
+  );
+  return rest === null ? null : { line, rest };
+}
+
+/**
+ * Take the drawn suggestion off the screen and give it back, or null where none is drawn after
+ * the line as it stands: the last render can be older than a Return or a key.
+ */
+function liftSuggestion(paneId: string): Handles["suggestion"] {
+  const handles = handlesByPane.get(paneId);
+  const drawn = handles?.suggestion;
+  if (!drawn || !atItsPrompt(handles) || currentLine(paneId) !== drawn.line) return null;
+  handles.suggestion = null;
+  handles.term.element?.querySelector("[data-inline-suggestion]")?.remove();
+  return drawn;
+}
+
+/**
+ * Whether the pane is at a prompt with nothing typed at it.
+ *
+ * `currentLine` reads as far as the cursor, which ⌃A puts before the line. What is after it is
+ * read too, and only text at the right edge with a gap before it is let pass, as a right prompt.
+ */
+function atEmptyPrompt(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!atItsPrompt(handles) || currentLine(paneId) !== "") return false;
+  const { term } = handles;
+  const buffer = term.buffer.active;
+  const row = buffer.baseY + buffer.cursorY;
+  if (buffer.getLine(row + 1)?.isWrapped) return false;
+  const after = buffer.getLine(row)?.translateToString(true, buffer.cursorX) ?? "";
+  // zsh leaves the last column empty after a right prompt, unless told not to.
+  return after === "" || (after.startsWith("  ") && buffer.cursorX + after.length >= term.cols - 1);
+}
+
+/**
+ * Put a whole line at a prompt with nothing on it, and give the pane the keyboard (#973).
+ *
+ * Only an empty one: joined to what is there it would be a line nobody was shown, and typed at
+ * a running program it would be that program's input.
+ */
+function fillEmptyPrompt(paneId: string, line: string): void {
+  if (!atEmptyPrompt(paneId)) {
+    useWorkspace.getState().pushNotice(t("card.correction.busy"));
+    return;
+  }
+  typeAtPrompt(paneId, line);
+  handlesByPane.get(paneId)?.term.focus();
+}
+
+/** Type `text` with no Return, and say so where it could not be. */
+function typeAtPrompt(paneId: string, text: string): void {
+  const wrote = writeToPane(paneId, text);
+  if (wrote === "written") return;
+  useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+}
+
+/** Type the next word of the drawn suggestion (#972). False where none is drawn. */
+export function takeSuggestedWord(paneId: string): boolean {
+  const drawn = liftSuggestion(paneId);
+  if (!drawn) return false;
+  typeAtPrompt(paneId, nextWord(drawn.rest));
+  return true;
+}
+
+/** Never draw this command as a suggestion again (#972). False where none is drawn. */
+export function ignoreSuggested(paneId: string): boolean {
+  const drawn = liftSuggestion(paneId);
+  if (!drawn) return false;
+  void setSuggestionIgnored(drawn.line + drawn.rest, true);
+  // Nothing is typed, so no echo brings the render that draws the next one.
+  handlesByPane.get(paneId)?.term.refresh(0, 0);
+  return true;
+}
+
+/** What `terminal/promptcolours` asks about this pane before it draws on the typed line (#971). */
+function promptContext(paneId: string): PromptContext {
+  const { appearance, environment, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  const handles = handlesByPane.get(paneId);
+  return {
+    open:
+      appearance.commandColours &&
+      handles !== undefined &&
+      !handles.markedCommandOpen &&
+      !handles.takingBack &&
+      !pane?.secureInput,
+    prompt: handles?.prompt ?? null,
+    cwd: pane?.cwd ?? null,
+    aliases: environment?.aliases ?? null,
+  };
 }
 
 function clamp(value: number, low: number, high: number): number {
@@ -3712,6 +3774,8 @@ interface ContextMenuState {
   x: number;
   y: number;
   selection: string;
+  /** The selection holds a line a program broke at the edge, so it can be copied whole. */
+  joinable: boolean;
   link: LinkMatch | null;
   /**
    * The finished Block the press landed in, or null for the live shell.
@@ -3928,6 +3992,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
   // module state directly, and this is what says when to read it again.
   useSyncExternalStore(subscribeCards, cardsVersion, () => 0);
   const term = handlesByPane.get(paneId)?.term;
+  // The quick window hands down no chrome, and holds no grant for a save dialog.
+  const canSave = useContext(PaneChromeContext) !== null;
   const cards = term ? cardsOn(term).filter((card) => card.element !== null) : EMPTY_CARDS;
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -4118,6 +4184,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         fontFamily: fontRef.current.fontFamily,
         fontSize: fontRef.current.fontSize,
         lineHeight: a.lineHeight,
+        ...terminalLook(a),
         scrollback: a.scrollback,
         // Built with it rather than set a microtask later: the first keystroke into a
         // restored pane arrives before the appearance effect below has run, and that
@@ -4128,6 +4195,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // Set again before every keydown, from `optionAsMeta`; see `lib/optionmeta`.
         macOptionIsMeta: a.optionAsMeta === "both",
         rightClickSelectsWord: false,
+        // Option is a widened click or a rectangle here (`onExpandClick`), and a rectangle one
+        // cell wide would otherwise send the shell arrow keys.
+        altClickMovesCursor: false,
         // What counts as a word for double-click. Configurable because a shell
         // command line tokenises differently from prose.
         wordSeparator: a.wordSeparators,
@@ -4162,22 +4232,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         trackOption(optionHeld, event);
         // An inline suggestion is typed only on its accept key, and only while it is drawn;
         // otherwise the key goes on to the shell exactly as before (#567).
-        const owner = handlesByPane.get(paneId);
-        const suggested = owner?.suggestion;
-        if (
-          owner &&
-          suggested &&
-          isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
-        ) {
+        const suggested = isAcceptKey(event, useWorkspace.getState().appearance.suggestionAcceptKey)
+          ? liftSuggestion(paneId)
+          : null;
+        if (suggested !== null) {
           event.preventDefault();
-          owner.suggestion = null;
-          term.element?.querySelector("[data-inline-suggestion]")?.remove();
-          const wrote = writeToPane(paneId, suggested);
-          if (wrote !== "written") {
-            useWorkspace
-              .getState()
-              .pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
-          }
+          typeAtPrompt(paneId, suggested.rest);
           return false;
         }
         if (event.type === "keydown") {
@@ -4274,6 +4334,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         pairingReported: false,
         markedCommandOpen: false,
         suggestion: null,
+        colours: new PromptColours(term, () => promptContext(paneId)),
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -4422,12 +4483,16 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     // same event. Stopping it there also settles the chord's other meaning — xterm's
     // alt-click-moves-cursor runs from a mouseup listener it only registers while
     // handling a mousedown of its own, so a mousedown it never sees cannot move the
-    // shell's cursor as well. One gesture, one result.
+    // shell's cursor as well. One gesture, one result. A drag from there is a rectangle, and
+    // xterm is given the press after all: see `rectangleFrom`.
     //
     // `preventDefault` and `focus` are the first two things xterm's own handler does and
     // they are repeated here because it no longer runs: without them the click moves
     // focus to the document body and the next keystroke never reaches the shell.
+    let endRectangle = () => {};
     const onExpandClick = (event: MouseEvent) => {
+      if (startsRectangle(event)) return;
+      endRectangle();
       if (!event.altKey || event.button !== 0) return;
       // A program that has asked for mouse reporting owns the mouse. Taking its clicks
       // would be Tervin deciding what Option-click means inside vim.
@@ -4442,6 +4507,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       event.stopPropagation();
       selectSpan(term, span);
       term.focus();
+      endRectangle = rectangleFrom(event);
       // The half `term.focus()` cannot do. React 19 delegates `mousedown` at the root
       // container in the bubble phase, so the `stopPropagation` above — thrown during
       // capture, on a descendant — stops the surface's own `onMouseDown={onFocus}` from
@@ -4804,6 +4870,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           return { panes: { ...s.panes, [paneId]: held } };
         });
         markPaneRunning(paneId);
+        // What ran while another window or none held it was not seen here.
+        handles.colours.started(undefined, false);
         taking.settle();
         return true;
       } catch (e) {
@@ -4909,6 +4977,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         sayStarted = null;
       };
       const reported = (earlyCwds = new Map<string, string>());
+      const startArgs = held?.args ?? pane?.args ?? paneArgs ?? [];
+      const startEnv = pane?.env ?? paneEnv ?? [];
       const fallbackCwd = pane?.fallbackCwd ?? null;
       void api
       .ptySpawn(
@@ -4919,8 +4989,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
           program: launched,
-          args: held?.args ?? pane?.args ?? paneArgs ?? [],
-          env: pane?.env ?? paneEnv ?? [],
+          args: startArgs,
+          env: startEnv,
           thread_id: threadId,
         },
         (bytes, signedMarks) => {
@@ -4943,6 +5013,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
+        handles.colours.started(response.shell, startArgs.length === 0 && startEnv.length === 0);
         // Anything but `ssh` is running on this machine, whatever the pane was saved as.
         if (!launched || !hostCommand({ program: launched })) {
           useWorkspace.getState().markPaneLocal(paneId);
@@ -5048,6 +5119,10 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
      * is what lets the ordinary write and resize paths reach tmux unchanged.
      */
     const startTmuxCc = () => {
+      // Said first where tmux follows it, so the capture is taken at the size it is drawn at.
+      if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) {
+        void api.ptyResize(paneId, term.cols, term.rows);
+      }
       void api
         .tmuxCcOpenPane(paneId, (bytes) => {
           if (!handles.disposed) handles.images.write(bytes);
@@ -5580,8 +5655,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       zIndex: "5",
     });
     const refreshSuggestion = () => {
-      const rest = suggestionFor(paneId, handles, term);
-      handles.suggestion = rest;
+      handles.suggestion = suggestionFor(paneId, handles, term);
+      const rest = handles.suggestion?.rest;
       const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!rest || !screen) {
         ghost.remove();
@@ -5607,6 +5682,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       if (handles.disposed) return;
       refreshPaths(term);
       refreshSuggestion();
+      handles.colours.refresh();
     });
 
     // Fires immediately before every `onData` that xterm attributes to the user, and not
@@ -5637,6 +5713,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       // would answer the agent's own prompt or run a line in the shell. Typing is refused
       // until the request is answered, and the card says so.
       if (typed && paneHoldsApproval(useWorkspace.getState(), paneId)) return;
+      // The line at this prompt has been handed over; what the row holds now may be a program's.
+      if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
       const bytes = new TextEncoder().encode(data);
       // Kept for the session that is on its way back. Not fanned out yet either: this may
       // be a password, and the answer is what says so.
@@ -6104,6 +6182,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         if (handles.markedCommandOpen) recordBlockEndRow();
         // The ordinal the start channel is about to give this command, which is what the
         // card is matched to its record by when `block://started` pairs.
+        handles.colours.ran();
         handles.history.commandStart(handles.startPairing.marked);
         recordBlockStartRow();
         handles.markedCommandOpen = true;
@@ -6150,7 +6229,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
-      const at = { marker, col: term.buffer.active.cursorX };
+      const at: NonNullable<Handles["prompt"]> = { marker, col: term.buffer.active.cursorX };
       handles.prompt = at;
       // xterm disposes a marker when its row is trimmed out of scrollback. Clearing
       // the reference is what turns that into `currentLine` answering null rather
@@ -6456,9 +6535,12 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         host.removeEventListener(kind, onPointerEvent as EventListener, true);
       }
       host.removeEventListener("mousedown", onExpandClick, true);
+      endRectangle();
       host.removeEventListener("mousedown", onPromptPress, true);
       host.removeEventListener("mouseup", onPromptRelease, true);
       ghost.remove();
+      // Nothing is drawn while the pane is moving, so nothing answers a key.
+      handles.suggestion = null;
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
@@ -6495,6 +6577,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      handles.colours.dispose();
       unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that
@@ -6630,21 +6713,30 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
     };
   }, [menu]);
 
+  /** Whether this press is the paste click. The program's own, where it has the mouse. */
+  const pastesOnClick = (button: "middle" | "right", event: React.MouseEvent) =>
+    appearance.pasteOnClick === button &&
+    // Control-click raises the menu's event with the first button, and still means the menu.
+    event.button === (button === "middle" ? 1 : 2) &&
+    handlesByPane.get(paneId)?.term.modes.mouseTrackingMode === "none";
+
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
+    if (pastesOnClick("right", event)) return pasteClipboard(paneId);
     // Which terminal the press landed in, before anything is read. On form B this surface
     // contains the column as well as the live shell, and answering for the live terminal
     // about a press inside a card would report the wrong selection and expand the wrong
     // row. A card with nothing drawn under its header resolves to no terminal at all, and
     // the menu says which of the two reasons it is rather than acting on the live one.
     const under = terminalUnder(paneId, event.target);
-    const selection = under?.term?.getSelection() ?? "";
+    const selection = (under?.term?.getSelection() || selectedInCards(paneId)) ?? "";
     // Offer to act on whatever is under the pointer, not just the selection.
     const link = selection ? (findLinks(selection)[0] ?? null) : null;
     setMenu({
       x: event.clientX,
       y: event.clientY,
       selection,
+      joinable: (joinedSelection(paneId)?.joined ?? 0) > 0,
       link,
       blockId: under?.blockId ?? null,
       absent: under?.absent ?? null,
@@ -6741,7 +6833,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
         // one. The cast is what every inline custom property costs; it is on the whole
         // object because a per-key one is not expressible.
       } as React.CSSProperties}
-      onMouseDown={onFocus}
+      onMouseDown={(event) => {
+        onFocus();
+        // On the press, where X11 terminals paste too.
+        if (!pastesOnClick("middle", event)) return;
+        event.preventDefault();
+        pasteClipboard(paneId);
+      }}
       onContextMenu={onContextMenu}
     >
       {/*
@@ -6780,7 +6878,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           minWidth: 0,
           position: "relative",
           padding:
-            "14px 16px 16px calc(16px + 3px)",
+            // The grid is measured again by the observer on its host, so the program is told.
+            altScreen && !appearance.fullScreenPadding ? 0 : "14px 16px 16px calc(16px + 3px)",
         }}
       >
         {/*
@@ -6872,12 +6971,19 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           the terminal keeps its size; `anchorToBottom` writes the height.
         */}
         {/* The pane's own face and size, which the grid draws in. */}
-        <div style={{ fontSize, fontFamily: "var(--font-mono)" }}>
+        <div style={{ fontSize, fontFamily: "var(--font-mono)", ...cardLook(appearance) }}>
           <HistoryColumn
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId)}
+            onFill={(line) => fillEmptyPrompt(paneId, line)}
+            onInsert={(line) => {
+              const wrote = writeToPane(paneId, line);
+              if (wrote !== "written") useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("card.put.noShell")));
+              return wrote === "written";
+            }}
+            canSave={canSave}
             columnRef={(el) => {
               if (el) columnsByPane.set(paneId, el);
               else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);
@@ -7886,9 +7992,7 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
         <span className="text-[12px]" style={{ textWrap: "pretty" }}>
-          {`${reason} Nothing above is updating. The session and everything in it keeps ` +
-            "running under tmux, so nothing is reported as exited; attach again from " +
-            "Connections."}
+          {`${reason} Nothing above is updating. ${t("tmux.ended")}`}
         </span>
       </div>
       <Button variant="outline" size="sm" className={WELL_BUTTON} onClick={() => setConnections(true)}>
@@ -7908,6 +8012,9 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
 function HostLostStrip({ paneId, host, lost }: { paneId: string; host: string; lost: string }) {
   const kept = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.kept ?? null);
   const reaching = useWorkspace((s) => kept !== null && s.reachingShells.includes(kept));
+  const again = useWorkspace((s) =>
+    s.panes[paneId]?.tmuxCc?.tmuxId ? "tmux.host.lost" : "host.lost.task",
+  );
   return (
     <div
       className="well-strip flex min-w-0 items-center gap-2"
@@ -7927,7 +8034,7 @@ function HostLostStrip({ paneId, host, lost }: { paneId: string; host: string; l
     >
       <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 text-[12px]" style={{ textWrap: "pretty" }}>
-        {kept ? lost : `${lost} ${t("host.lost.task")}`}
+        {kept ? lost : `${lost} ${t(again)}`}
       </span>
       {kept && (
         <Button
@@ -8144,16 +8251,7 @@ function ContextMenu({
       label: "Paste",
       chord: formatChord("mod+v"),
       run: () => {
-        // The one route that does not raise a `paste` event — it reads the clipboard and
-        // hands the text over itself — so it records here or the list quietly misses
-        // whatever was pasted through this menu. Through `pasteIntoPane`, because a paste
-        // is a paste however it was asked for: the same framing and the same gate as one
-        // made with ⌘V, rather than raw bytes down the PTY with neither.
-        void navigator.clipboard.readText().then((text) => {
-          if (!text) return;
-          noteClipboardText(text);
-          pasteIntoPane(paneId, text);
-        });
+        pasteClipboard(paneId);
       },
     },
     {
@@ -8167,6 +8265,8 @@ function ContextMenu({
       run: () => selectAllUnder(paneId, state.blockId),
     },
   ];
+
+  if (state.joinable) items.splice(1, 0, { label: t("pane.copy.joined"), run: () => copyJoined(paneId) });
 
   // Only when the pointer landed on a recognised kind. A "Select word" here would name
   // what a double-click already does, and a "Select line" what a triple-click does; the
@@ -8222,6 +8322,10 @@ function ContextMenu({
     // `pane 1` for as long as it existed; the header names it, this names the header.
     { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
     { label: "Clear terminal", run: () => clearPane(paneId) },
+    {
+      label: t(paneMouseKept(paneId) ? "pane.mouse.give" : "pane.mouse.keep"),
+      run: () => togglePaneMouse(paneId),
+    },
   );
 
   if (chrome) {
@@ -8619,6 +8723,7 @@ function applyAppearance(
   term.options.fontFamily = pane.fontFamily;
   term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;
+  Object.assign(term.options, terminalLook(a));
   term.options.cursorStyle = a.cursorStyle;
   term.options.cursorBlink = a.cursorBlink;
   term.options.scrollback = a.scrollback;

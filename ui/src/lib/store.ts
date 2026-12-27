@@ -53,8 +53,23 @@ import {
   type DisclosureLevel,
 } from "./disclosure";
 import {
+  GHOSTTY_FIELDS,
+  GHOSTTY_OFF,
+  drawnWith,
+  ghosttyFromStored,
+  keptInTervin,
+  keymapInForce,
+  loadGhostty,
+  ownAppearance,
+  refreshGhostty,
+  storeUsed,
+  storedRecord,
+  type GhosttyField,
+  type GhosttyHost,
+  type GhosttyState,
+} from "./ghostty";
+import {
   KEY_CONTEXTS,
-  keymapFor,
   type BindingOverrides,
   type CustomBinding,
   type KeyContext,
@@ -73,7 +88,9 @@ import {
   type SavedPane,
   type TabColour,
 } from "./session";
+import { movedTogether, pinnedFirst } from "./taborder";
 import type { SuggestionAcceptKey } from "./suggest";
+import { withinLook } from "./terminallook";
 import {
   closedPane,
   closedTab,
@@ -103,6 +120,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 // about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
 import { hostLost } from "./hostpane";
 import { t } from "./strings";
+import { routeToTmux, tmuxPane } from "./tmuxtabs";
 // `logfeed` follows the same rule, and the bound is its constant rather than one of this
 // file's: the ring and the reason it is bounded belong together.
 import { appendLogLine, type LogLine } from "./logfeed";
@@ -573,6 +591,8 @@ export interface Pane {
     connectionId: string;
     /** The tmux session of a shell kept on a host (spec 057), which is what Reconnect names. */
     kept?: string;
+    /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
+    tmuxId?: string;
   };
 }
 
@@ -609,6 +629,8 @@ export interface Tab {
   group?: string;
   /** Set on every tab of a collapsed group, so the strip shows the group's name in their place. */
   groupCollapsed?: boolean;
+  /** Kept at the front of the strip, and left by Close others (#975). Saved with the session. */
+  pinned?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -938,7 +960,7 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
  * Take back what switching broadcast on said, once `before`, the broadcast that said it,
  * has ended. Every route that can end one calls this after its `set`.
  */
-function withdrawBroadcastNotices(
+export function withdrawBroadcastNotices(
   state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
   before: Broadcast | null,
 ): void {
@@ -958,7 +980,7 @@ function withdrawBroadcastNotices(
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
  */
-function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
+export function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
   if (!broadcast) return null;
   const tab = tabs.find((t) => t.id === broadcast.tabId);
   if (!tab?.root) return null;
@@ -1133,6 +1155,8 @@ export interface PendingClose {
    */
   scope: "tab" | "pane";
   tabId: string;
+  /** Every tab one question is about, `tabId` the first, where it is about several (#975). */
+  tabIds?: string[];
   /** The pane the question is about when `scope` is `pane`, and null when it is a tab. */
   paneId: string | null;
   /** The tab's or pane's title as it read when the question was asked. */
@@ -1172,6 +1196,8 @@ export interface CompletionSubject {
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
 export interface Appearance {
+  /** Use the person's Ghostty config where they set nothing here (#968); see `lib/ghostty`. */
+  ghosttyConfig: boolean;
   /**
    * The terminal palette: the sixteen ANSI colours, the foreground and the cursor.
    *
@@ -1184,6 +1210,19 @@ export interface Appearance {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
+  /** How heavy the terminal's ordinary text and its bold text are drawn, as CSS weights. */
+  fontWeight: number;
+  fontWeightBold: number;
+  /** Whole screen pixels added between terminal characters, xterm's own unit. */
+  letterSpacing: number;
+  /** The least contrast terminal text has with what is behind it, 1 to 21. 1 changes nothing. */
+  minimumContrast: number;
+  /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
+  fullScreenPadding: boolean;
+  /** Finished commands drawn closer together. */
+  compactCommands: boolean;
+  /** The whole window's size, 1 being its own. The terminal font's size is `fontSize`. */
+  interfaceZoom: number;
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
@@ -1193,6 +1232,17 @@ export interface Appearance {
    * starts guessing at every keystroke is one the person did not ask for.
    */
   inlineSuggestions: boolean;
+  /**
+   * Colour the command at the prompt as it is typed, and underline a program that does not
+   * exist (#971). Off by default: the prompt is the shell's own until the person asks.
+   */
+  commandColours: boolean;
+  /**
+   * Where no recorded command extends the line, suggest what the shell itself completes it
+   * with (#972); see `lib/shellsuggest`. A switch of its own, and off: it starts a shell at a
+   * pause in typing, and a completion script can run programs in the pane's folder.
+   */
+  shellSuggestions: boolean;
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
   /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
@@ -1200,6 +1250,13 @@ export interface Appearance {
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
+  /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
+  focusFollowsMouse: boolean;
+  /**
+   * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
+   * and never while the program in the pane has the mouse.
+   */
+  pasteOnClick: "off" | "middle" | "right";
   /**
    * Show a program's bell: a pulse on the pane border, and a marker on the tab when
    * the pane that rang was not the focused one.
@@ -1290,6 +1347,13 @@ export interface Appearance {
    * tabs open.
    */
   tabBarPosition: "top" | "bottom" | "left" | "right";
+  /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
+  tabCycle: "recent" | "position";
+  /** What a tab in a strip at the side says under its name, each on its own switch (#974). */
+  sideTabFolder: boolean;
+  sideTabBranch: boolean;
+  sideTabChanges: boolean;
+  sideTabAgent: boolean;
   /** Whether the file explorer column is shown. */
   explorerVisible: boolean;
   explorerSide: "left" | "right";
@@ -1557,6 +1621,7 @@ const PREVIOUS_DEFAULT_TERMINAL_FONT =
   '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
 
 export const DEFAULT_APPEARANCE: Appearance = {
+  ghosttyConfig: false,
   themeId: DEFAULT_PALETTE_ID,
   // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
   // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
@@ -1564,14 +1629,26 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
+  // xterm's own: `normal` and `bold`.
+  fontWeight: 400,
+  fontWeightBold: 700,
+  letterSpacing: 0,
+  minimumContrast: 1,
+  fullScreenPadding: true,
+  compactCommands: false,
+  interfaceZoom: 1,
   ligatures: false,
   gridLigatures: false,
   inlineSuggestions: false,
+  commandColours: false,
+  shellSuggestions: false,
   suggestionAcceptKey: "right",
   graphemes: false,
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
+  focusFollowsMouse: false,
+  pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
   clipboardWrites: "ask",
@@ -1584,6 +1661,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   optionAsMeta: "both",
   composerMode: "native",
   tabBarPosition: "top",
+  tabCycle: "recent",
+  sideTabFolder: true,
+  sideTabBranch: true,
+  sideTabChanges: true,
+  sideTabAgent: true,
   explorerVisible: false,
   explorerSide: "left",
   explorerShowHidden: false,
@@ -1648,13 +1730,17 @@ export function appearanceFromStored(stored: unknown): Appearance {
   delete rest.themeSync;
   delete rest.quietChrome;
 
-  return {
-    ...DEFAULT_APPEARANCE,
-    ...(rest as Partial<Appearance>),
-    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
-    readouts,
-    theme,
-  };
+  return withinLook(
+    {
+      ...DEFAULT_APPEARANCE,
+      ...(rest as Partial<Appearance>),
+      terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+      tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      readouts,
+      theme,
+    },
+    DEFAULT_APPEARANCE,
+  );
 }
 
 /**
@@ -2460,6 +2546,8 @@ interface WorkspaceState {
    * `App`'s mount both read, and a non-null path is still the one file on screen.
    */
   markdownFile: string | null;
+  /** The line of that file it was opened at, from a search result, or null. */
+  markdownLine: { path: string; line: number } | null;
   /**
    * Every file the panel has open, in the order they were opened.
    *
@@ -2553,7 +2641,10 @@ interface WorkspaceState {
   broadcast: Broadcast | null;
 
   // data
+  /** As drawn: the person's own record with Ghostty's values over it. `ownAppearance` is theirs. */
   appearance: Appearance;
+  /** What the person's Ghostty config gives, and what it is drawn over (#968). */
+  ghostty: GhosttyState;
   /**
    * How much Tervin explains, as spec 19.4 defines it.
    *
@@ -2679,6 +2770,8 @@ interface WorkspaceState {
    */
   workspaceDir: api.WorkspaceDirectory | null;
   gitStatus: api.RepoStatus | null;
+  /** How often git was read again. `gitStatus` stays null, and says nothing, outside a repository. */
+  gitReads: number;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
   /**
@@ -3583,7 +3676,7 @@ interface WorkspaceActions {
    * the set. A path that is already open is selected rather than added twice, so
    * following a link back to a file leaves the tabs where they were.
    */
-  setMarkdownFile: (path: string | null) => void;
+  setMarkdownFile: (path: string | null, line?: number) => void;
   /**
    * Close one file, leaving the others open.
    *
@@ -3716,6 +3809,10 @@ interface WorkspaceActions {
    * which would move a tab the length of the strip on one keystroke.
    */
   moveTab: (tabId: string, toIndex: number) => void;
+  /** Move several tabs together to a gap in the strip, 0 being in front of the first (#975). */
+  moveTabs: (tabIds: string[], gap: number) => void;
+  /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
+  setTabsPinned: (tabIds: string[], pinned: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -3951,6 +4048,10 @@ interface WorkspaceActions {
   setExternalStatus: (paneId: string, actor: string, text: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
+  /** Read the Ghostty config again, after it changed or its switch did. */
+  readGhostty: () => Promise<void>;
+  /** Stop holding a field as set in Tervin, so Ghostty's value is drawn. */
+  takeFromGhostty: (field: GhosttyField) => void;
   /**
    * Choose how much Tervin explains.
    *
@@ -4637,7 +4738,7 @@ interface WorkspaceActions {
    * stream's `ended` arrives — never before, because the stream is the one thing
    * that knows.
    */
-  tmuxConnections: Record<string, { session: string }>;
+  tmuxConnections: Record<string, { session: string; host?: string }>;
   /** The kept shells being reached now, by session: one press is one connection. */
   reachingShells: readonly string[];
   /**
@@ -4669,8 +4770,8 @@ interface WorkspaceActions {
    * A rename follows the tmux window unless the user pinned a name; a close ends
    * the tab because tmux watched the window end; `ended` marks every mapped pane as
    * having lost its connection — the supervisor-lost claim, never an exit, because
-   * no exit was observed. A window added mid-session is a stated limit: stage one
-   * builds tabs at attach, and the notice says to detach and attach again.
+   * no exit was observed. `arranged` and the tabs it keeps in step are `tmuxtabs.ts`'s; in a
+   * tab that is not kept so, a window added mid-session is a notice.
    */
   handleTmuxCcEvent: (event: api.TmuxCcEvent) => void;
   /**
@@ -5730,7 +5831,7 @@ export function planReadyNotice(): string {
 }
 
 /** Connections that ended before this window held them, by id: see `handleTmuxCcEvent`. */
-const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
+export const endedUnheld = new Map<string, Extract<api.TmuxCcEvent, { kind: "ended" }>>();
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
   // The toast list, its clock and the two pointer controls, spread in rather than written
@@ -5807,6 +5908,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   notebooksOpen: false,
   notebookFocus: null,
   markdownFile: null,
+  markdownLine: null,
   openFiles: [],
   commandHistoryOpen: false,
   describeCommandOpen: false,
@@ -5826,6 +5928,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
+  ghostty: GHOSTTY_OFF,
   disclosure: DEFAULT_DISCLOSURE,
   customPalettes: [],
   extensions: [],
@@ -5840,6 +5943,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   rootMoveNotice: null,
   workspaceDir: null,
   gitStatus: null,
+  gitReads: 0,
   blocks: [],
   blockFilter: { limit: 200 },
   blockDiagnostics: {},
@@ -6119,13 +6223,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ workflowsOpen, workflowFocus: workflowsOpen ? focus : null }),
   setNotebooksOpen: (notebooksOpen, focus = null) =>
     set({ notebooksOpen, notebookFocus: notebooksOpen ? focus : null }),
-  setMarkdownFile: (path) =>
+  setMarkdownFile: (path, line) =>
     set((state) => {
       // Closing takes the set with it, for the reason `openFiles` carries: an open file
       // nobody is looking at is a file the host would go on watching.
-      if (path === null) return { markdownFile: null, openFiles: [] };
+      if (path === null) return { markdownFile: null, markdownLine: null, openFiles: [] };
       return {
         markdownFile: path,
+        // A new object each time, so opening the same line again goes there again.
+        markdownLine: line === undefined ? null : { path, line },
         openFiles: state.openFiles.includes(path) ? state.openFiles : [...state.openFiles, path],
       };
     }),
@@ -6559,6 +6665,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.colour ? { colour: tab.colour } : {}),
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
+      ...(tab.pinned ? { pinned: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -6863,10 +6970,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const tabs = [...s.tabs];
       const [moved] = tabs.splice(from, 1);
       tabs.splice(to, 0, moved!);
+      const ordered = pinnedFirst(tabs);
+      if (ordered.every((t, i) => t === s.tabs[i])) return {};
       // `activeTabId` is deliberately untouched: moving the tab you are working in must
       // not move you out of it, and moving a background tab must not pull you into it.
-      return { tabs };
+      return { tabs: ordered };
     }),
+
+  moveTabs: (tabIds, gap) => set((s) => ({ tabs: movedTogether(s.tabs, tabIds, gap) })),
+
+  setTabsPinned: (tabIds, pinned) =>
+    set((s) => ({
+      tabs: pinnedFirst(
+        s.tabs.map((tab) => {
+          if (!tabIds.includes(tab.id) || Boolean(tab.pinned) === pinned) return tab;
+          const { pinned: _was, ...rest } = tab;
+          if (!pinned) return rest;
+          // A group is one run in the strip, and a pin would leave a piece of it at the front.
+          const { group: _left, groupCollapsed: _with, ...alone } = rest;
+          return { ...alone, pinned: true };
+        }),
+      ),
+    })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
 
@@ -7222,7 +7347,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // set is filtered against the tree rather than against the pane records, which is
     // what makes a move look the same as a close here even though the shell lives on.
     set({
-      tabs,
+      // A pane out of a pinned tab opens a tab that is not one.
+      tabs: pinnedFirst(tabs),
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
@@ -7585,7 +7711,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const name = group.trim();
       // Its own group again: moving it or taking a lone tab's collapse away would be news.
       if (name === (tab.group ?? "")) return {};
-      const { group: left, groupCollapsed: _old, ...rest } = tab;
+      // Joining a group lets a pin go, for the reason `setTabsPinned` gives.
+      const { group: left, groupCollapsed: _old, pinned: _pin, ...rest } = tab;
       const others = s.tabs.filter((t) => t.id !== tabId);
       const collapsed = others.some((t) => t.group === name && t.groupCollapsed);
       const moved = name ? { ...rest, group: name, ...(collapsed ? { groupCollapsed: true } : {}) } : rest;
@@ -7595,7 +7722,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const joined = name ? groups.lastIndexOf(name) : -1;
       const after = joined === -1 && left ? groups.lastIndexOf(left) : joined;
       const at = after === -1 ? s.tabs.indexOf(tab) : after + 1;
-      return { tabs: [...others.slice(0, at), moved, ...others.slice(at)] };
+      return { tabs: pinnedFirst([...others.slice(0, at), moved, ...others.slice(at)]) };
     }),
 
   setGroupCollapsed: (group, collapsed) =>
@@ -7635,9 +7762,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // ------------------------------------------------------------- appearance
 
   setAppearance: (patch) => {
-    const before = get().appearance;
-    const appearance = { ...before, ...patch };
-    set({ appearance });
+    const before = ownAppearance(get());
+    const unused = get().ghostty.kept === null;
+    const appearance = withinLook({ ...before, ...patch }, before);
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath.
+    for (const field of GHOSTTY_FIELDS) {
+      if (appearance[field] === undefined) Object.assign(appearance, { [field]: DEFAULT_APPEARANCE[field] });
+    }
+    set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
+    if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
     // arrives at the same erase. The list holds whatever was on the clipboard, which
@@ -7649,7 +7782,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
     // wrong one at the next launch (#437).
-    const json = JSON.stringify(appearance);
+    const json = JSON.stringify(storedRecord(appearance, get().ghostty));
     const save = () =>
       api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
@@ -7659,16 +7792,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     appearanceWrite = write;
     void write.then(() => {
       if (appearanceWrite === write) appearanceWrite = null;
+      if (unused && get().ghostty.kept !== null) void storeUsed();
     });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
     reportColorScheme(appearance, get().systemAppearance);
   },
 
+  readGhostty: () => refreshGhostty(ghosttyHost),
+
+  takeFromGhostty: (field) => get().setAppearance({ [field]: undefined }),
+
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
     const before = themeIsDark(appearance.theme, systemAppearance);
     set({ systemAppearance: system });
+    // A Ghostty config can name one theme for light and another for dark.
+    set(withGhostty(ownAppearance(get()), get().ghostty));
 
     const after = themeIsDark(appearance.theme, system);
     // Nothing is persisted and nothing is reported when the theme did not move. The OS
@@ -7827,9 +7967,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const known = get().extensions;
       const rows = await api.extensionList();
       get().setExtensions(rows);
-      for (const { id, problem } of rows) {
-        // Once, not again each time `settings.toml` is reloaded.
-        if (problem !== null && !known.some((k) => k.id === id && k.problem !== null)) {
+      for (const { id, problem, off } of rows) {
+        // Once, not again each time `settings.toml` is reloaded, and not of one the person switched off.
+        if (problem !== null && !off && !known.some((k) => k.id === id && k.problem !== null)) {
           get().pushNotice(t("extensions.notice", { id, why: problem }));
         }
       }
@@ -7908,7 +8048,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const raw = await api.settingsGet(APPEARANCE_KEY);
       if (raw) {
         const appearance = appearanceFromStored(JSON.parse(raw));
-        set({ appearance });
+        set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>)));
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
@@ -7939,6 +8079,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           );
         }
       }
+
+      // Not waited for past this: a config on a disk that does not answer would hold the first pane
+      // back. Local files take milliseconds, and what arrives late is still used.
+      await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
 
       // Refused rather than coerced, and said out loud when it is: a row holding
       // anything but the three levels is a level the user asked for and is not getting,
@@ -8311,6 +8455,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Not every project is a repository; that is not an error worth showing.
       set({ gitStatus: null });
     }
+    set((s) => ({ gitReads: s.gitReads + 1 }));
   },
 
   refreshBlocks: async (filter) => {
@@ -9733,9 +9878,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     let activeTabId: string | null = null;
 
     for (const window of attached.windows) {
-      // Reading order: top to bottom, left to right. tmux's layout string could
-      // reconstruct the exact nesting; stage one deliberately does not parse it, and
-      // the capability note beside the attach button names that limit.
+      // Reading order: top to bottom, left to right. A session kept in step with tmux has the
+      // exact nesting and is drawn by `tmuxtabs.ts`; this is a Task's run or a kept shell, which
+      // is one pane unless somebody split it there.
       const members = [...(byWindow.get(window.id) ?? [])].sort(
         (a, b) => a.top - b.top || a.left - b.left,
       );
@@ -9751,27 +9896,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
 
       for (const member of members) {
-        panes[member.paneId] = {
-          id: member.paneId,
-          title: `${attached.session} · ${window.name}`,
-          cwd: member.path,
-          threadId: null,
-          exited: false,
-          exitCode: null,
-          bell: false,
-          tmuxCc: {
-            connectionId: attached.connectionId,
-            ...(kept ? { kept: attached.session } : {}),
-          },
-          // Its directory is the host's, whatever this machine keeps at the same path (#933).
-          ...(alias ? { remote: true, sshProfile: alias } : {}),
-          // Said at creation because it will never be said by a signal: nothing
-          // local brackets commands in a pane whose bytes come through tmux, so no
-          // `pane://integration` event will ever arrive to explain the silence.
-          noBlocksReason:
-            "Commands here are not captured as Blocks: this pane's bytes arrive " +
-            "through tmux control mode, which stage one does not bracket.",
-        };
+        panes[member.paneId] = tmuxPane(attached, window.name, member, alias, kept);
       }
 
       const active = members.find((m) => m.active) ?? members[0]!;
@@ -9814,6 +9939,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   handleTmuxCcEvent: (event) => {
     const session = get().tmuxConnections[event.connectionId]?.session ?? "a tmux session";
     switch (event.kind) {
+      case "arranged":
+        // `routeToTmux`'s, below: it never reaches here.
+        break;
       case "windowRenamed":
         set((s) => ({
           tabs: s.tabs.map((t) =>
@@ -9835,7 +9963,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         break;
       }
       case "windowAdd":
-        // A stated limit rather than a silent one: stage one builds tabs at attach.
+        // A stated limit rather than a silent one: these tabs are built at attach.
         get().pushNotice(
           `tmux added a window to ${session}, not shown here. Detach and attach again ` +
             "to see it as a tab.",
@@ -9870,8 +9998,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           break;
         }
         get().pushNotice(
-          `Control mode to ${session} ended. The session and everything in it keeps ` +
-            "running under tmux; attach again from Connections.",
+          `Control mode to ${session} ended. ${t("tmux.ended")}`,
         );
         break;
       }
@@ -9934,6 +10061,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }),
 }));
 
+routeToTmux(useWorkspace);
+
 /**
  * The pane with focus, or null when the window has no tab or the tab has no pane.
  *
@@ -9986,6 +10115,20 @@ function followFocusChanges(
 }
 
 useWorkspace.subscribe(followFocusChanges);
+
+/** One record and the Ghostty config, as they are drawn together. */
+function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {
+  const dark = terminalIsDark(own, useWorkspace.getState().systemAppearance);
+  return drawnWith(own, ghostty, DEFAULT_APPEARANCE, dark);
+}
+
+const ghosttyHost: GhosttyHost = {
+  get: () => useWorkspace.getState(),
+  set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
+  defaults: DEFAULT_APPEARANCE,
+  stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
+  store: (record) => api.settingsSet(APPEARANCE_KEY, JSON.stringify(record)),
+};
 
 /**
  * Add what a change moved to the settings history (#926).
@@ -10262,8 +10405,16 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
 }
 
 /**
+ * Whether a command in this pane waits on a password where it cannot be seen (#976). A pane
+ * on screen has its own strip saying so, and the person may be typing it.
+ */
+export function passwordWaits(state: WorkspaceState, paneId: string): boolean {
+  return Boolean(state.panes[paneId]?.secureInput) && !visiblePanes(state).includes(paneId);
+}
+
+/**
  * A pane asking for someone: a bell or a program's notification not yet seen, a Thread
- * in that pane waiting on you, or a program in it reporting that it is blocked on input
+ * in that pane waiting on you, a password asked for out of sight, or a program in it reporting that it is blocked on input
  * (OSC 7501). The last is the program's claim and a state rather than an event, so no
  * visit clears it: it goes when the program says otherwise or stops being there to say it.
  *
@@ -10272,6 +10423,7 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
  */
 export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
+  if (passwordWaits(state, paneId)) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
 }
@@ -10554,8 +10706,9 @@ export function problems(state: WorkspaceState): Problem[] {
  * the hint then names a key that does something else.
  */
 export function useKeymap(): Keymap {
-  return keymapFor(
-    useWorkspace((s) => s.keybindings),
-    useWorkspace((s) => s.customKeybindings),
-  );
+  return keymapInForce({
+    keybindings: useWorkspace((s) => s.keybindings),
+    customKeybindings: useWorkspace((s) => s.customKeybindings),
+    ghostty: useWorkspace((s) => s.ghostty),
+  });
 }

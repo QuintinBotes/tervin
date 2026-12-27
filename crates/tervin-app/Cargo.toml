@@ -38,7 +38,8 @@ anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
-jiff.workspace = true
+# `serde`: a quiet hour is stored as the time a clock shows.
+jiff = { workspace = true, features = ["serde"] }
 parking_lot.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -152,20 +153,20 @@ objc2 = "0.6.4"
 # `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
 # as command objects whose arguments are a dictionary, and both classes were already in
 # the linked Foundation — this names them, it does not add a framework.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSCalendar", "NSData", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. `NSAlert` is spec 046's refused database,
 # said before quitting because no window opens over it. Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSWindow"] }
 # `UNNotification`, `UNNotificationAction`, `UNNotificationCategory` and
 # `UNNotificationResponse` are slice 18.1c's: the buttons on an approval banner are a
 # category of actions registered up front, and the answer arrives on a delegate as a
 # response naming the notification and the button. `UNNotificationActionIcon` stays out —
 # an SF Symbol beside "Approve" is decoration, and it would pull a framework in for it.
-objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 # The authorisation request takes a completion block and will not accept `nil` for it.
 # Slice 18.4b's Touch ID prompt takes a reply block on the same terms.
 block2 = "0.6.2"
@@ -197,6 +198,12 @@ e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = ["codegen"] }
+
+# Its own `main`, because AppKit's application object lives on the main thread and the test
+# harness runs every test off it.
+[[test]]
+name = "quit_question"
+harness = false
 
 [dev-dependencies]
 # Real transcript files on disk: the reader follows a file the agent is writing,

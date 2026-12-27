@@ -14,6 +14,7 @@
  */
 
 import { DISCLOSURE_LEVELS, type DisclosureLevel } from "./disclosure";
+import { isGhosttyField, type GhosttyState } from "./ghostty";
 import type { BindingOverrides } from "./keymap";
 import type { Appearance, ReadoutSwitches } from "./store";
 import type { StringKey } from "./strings";
@@ -51,20 +52,32 @@ type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "explorer
 
 /** Every other field and its name. A field added to the record does not compile until it is placed. */
 export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
+  ghosttyConfig: "settings.ghostty",
   theme: "settings.theme",
   terminalColours: "settings.terminalColours",
   themeId: "settings.label.terminalPalette",
   fontFamily: "settings.label.terminalFont",
   fontSize: "settings.field.terminalFontSize",
   lineHeight: "settings.field.terminalLineHeight",
+  fontWeight: "settings.field.fontWeight",
+  fontWeightBold: "settings.field.fontWeightBold",
+  letterSpacing: "settings.field.letterSpacing",
+  minimumContrast: "settings.field.minimumContrast",
+  fullScreenPadding: "settings.label.fullScreenPadding",
+  compactCommands: "settings.label.compactCommands",
+  interfaceZoom: "settings.field.interfaceZoom",
   ligatures: "settings.label.ligaturesInTheInterface",
   gridLigatures: "settings.changes.name.gridLigatures",
   inlineSuggestions: "settings.changes.name.inlineSuggestions",
+  commandColours: "settings.changes.name.commandColours",
+  shellSuggestions: "settings.changes.name.shellSuggestions",
   suggestionAcceptKey: "settings.changes.name.suggestionAcceptKey",
   graphemes: "settings.changes.name.graphemes",
   cursorStyle: "settings.field.cursorStyle",
   cursorBlink: "settings.label.blinkingCursor",
   copyOnSelect: "settings.label.copyOnSelect",
+  focusFollowsMouse: "settings.label.focusFollowsMouse",
+  pasteOnClick: "settings.label.pasteOnClick",
   visualBell: "settings.label.visualBell",
   audibleBell: "settings.label.audibleBell",
   blocksEnabled: "settings.changes.name.blocksEnabled",
@@ -75,6 +88,11 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   optionAsMeta: "settings.changes.name.optionAsMeta",
   composerMode: "settings.label.promptEditing",
   tabBarPosition: "settings.changes.name.tabBarPosition",
+  tabCycle: "settings.label.tabCycle",
+  sideTabFolder: "settings.changes.name.sideTabFolder",
+  sideTabBranch: "settings.changes.name.sideTabBranch",
+  sideTabChanges: "settings.changes.name.sideTabChanges",
+  sideTabAgent: "settings.changes.name.sideTabAgent",
   explorerSide: "settings.changes.name.explorerSide",
   explorerShowHidden: "settings.changes.name.explorerShowHidden",
   explorerShowIgnored: "settings.changes.name.explorerShowIgnored",
@@ -95,15 +113,22 @@ const GUARDED_CHORDS = ["agent.approve", "agent.mode"];
 
 export interface OrdinarySettings {
   appearance: Appearance;
+  /** What Ghostty's values are drawn over: those are not the person's changes (`lib/ghostty`). */
+  ghostty?: Pick<GhosttyState, "beneath" | "kept">;
   disclosure: DisclosureLevel;
   keybindings: BindingOverrides;
 }
 
-/** Every setting the history covers, flat, as it stands. */
-export function ordinarySettings(s: OrdinarySettings): Map<string, SettingValue> {
+/**
+ * Every setting the history covers, flat, as it stands. One that a Ghostty config can give and
+ * nobody set in Tervin has no value, unless `unset` is false, and then it has the default.
+ */
+export function ordinarySettings(s: OrdinarySettings, unset = true): Map<string, SettingValue> {
   const out = new Map<string, SettingValue>([["disclosure", s.disclosure]]);
+  const appearance = { ...s.appearance, ...s.ghostty?.beneath };
   for (const field of Object.keys(APPEARANCE_NAMES) as (keyof typeof APPEARANCE_NAMES)[]) {
-    out.set(`appearance.${field}`, s.appearance[field]);
+    const none = unset && s.ghostty?.kept && isGhosttyField(field) && !s.ghostty.kept.includes(field);
+    out.set(`appearance.${field}`, none ? undefined : appearance[field]);
   }
   for (const key of Object.keys(READOUT_NAMES) as (keyof ReadoutSwitches)[]) {
     out.set(`readouts.${key}`, s.appearance.readouts[key]);
@@ -121,8 +146,10 @@ export function withChanges(
   to: OrdinarySettings,
   at: number,
 ): SettingChange[] {
-  const before = ordinarySettings(from);
-  const after = ordinarySettings(to);
+  // The switch going on for the first time takes no setting away, so it is not told as that.
+  const unset = Boolean(from.ghostty?.kept && to.ghostty?.kept);
+  const before = ordinarySettings(from, unset);
+  const after = ordinarySettings(to, unset);
   let next = history;
   for (const setting of new Set([...before.keys(), ...after.keys()])) {
     const change = { setting, before: before.get(setting), after: after.get(setting), at };
@@ -149,7 +176,7 @@ export function withChanges(
  */
 export function historyFromStored(stored: unknown, now: OrdinarySettings): SettingChange[] {
   if (!Array.isArray(stored)) return [];
-  const known = ordinarySettings(now);
+  const known = ordinarySettings(now, false);
   return stored
     .flatMap((row: unknown): SettingChange[] => {
       if (typeof row !== "object" || row === null) return [];
@@ -163,6 +190,7 @@ export function historyFromStored(stored: unknown, now: OrdinarySettings): Setti
             (value === undefined || value === null || typeof value === "string")
           );
         }
+        if (value === undefined) return isGhosttyField(setting.replace(/^appearance\./, ""));
         return known.has(setting) && typeof value === typeof known.get(setting);
       };
       return fits(before) && fits(after) ? [{ setting, before, after, at }] : [];
