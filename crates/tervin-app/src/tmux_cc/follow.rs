@@ -147,8 +147,8 @@ impl Follow {
     /// Ask tmux how the session stands. One question at a time: a drag in another client is a line
     /// for every step of it.
     ///
-    /// Sent from a thread of its own. Most callers are the connection's reader, and one that waits
-    /// for tmux to take a line cannot read what tmux must say first.
+    /// Sent from a thread of its own, since most callers are the connection's reader and are best
+    /// left to read.
     pub(super) fn ask(self: &Arc<Self>) {
         {
             let mut state = lock(&self.state);

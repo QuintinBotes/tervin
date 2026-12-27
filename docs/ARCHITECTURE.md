@@ -3010,6 +3010,12 @@ because neither registry may know the other exists. When the stream ends, the pa
 mode ended and nothing more, the `pane://supervisor-lost` pattern, because no process was observed
 exiting.
 
+**A write to tmux is queued, as a write to a PTY is** (#998). Every pane's input passes through locks they
+share, on the window's main thread, so a client that stopped reading would stop them all.
+`ControlMode` keeps the bytes and the replies they expect in one queue behind one lock, and one thread writes them.
+Commands sent as one are queued whole or refused whole. Input past the bound is refused with a sentence;
+sizes, questions and a detach have a bound of their own. A detach nobody answers stops the client.
+
 ### A saved connection is stored, and a row this version cannot read survives the write
 
 `Connections::discover` re-reads `~/.ssh/config`, `/etc/shells` and tmux on every call, which is
