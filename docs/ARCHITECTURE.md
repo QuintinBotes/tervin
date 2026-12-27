@@ -157,6 +157,12 @@ was answered with allow, once no question has followed the hook's answer for `ST
 result that shows the call ran. Until then the timeline has `tool.requested`, a `command.proposed`
 marked enforceable where Tervin was asked, and a Thread that waits for permission (#945).
 
+**Nor is a Codex item or a line in a transcript (#948).** Codex can send `item/started` before it asks,
+with the same status as for a command that runs, so the start is said at once only where the item
+names a `processId`, and else by its first output or a result that shows it ran, dated when it was
+announced or, after a yes, when Tervin gave it. A transcript is read after the fact and only its
+results say what ran, so a pane's commands start and finish there.
+
 ## Tier is not a ranking
 
 `Structured` (1), `EnhancedCli` (2), `GenericTerminal` (3), and `Conversational`, numbered 0 rather

@@ -406,17 +406,12 @@ impl Line {
                             }
                             // A shell call is a command, and a command should become a
                             // Block — searchable and bookmarkable with the rest of the
-                            // user's history rather than only a tool row here.
+                            // user's history rather than only a tool row here. Its line is
+                            // written before anything may ask about the call, so its result is
+                            // what says that it ran (#948).
                             if let Some(command) = shell_command(&name, &input) {
                                 let call_id = crate::claude::normalize::call_key(&id, &input);
-                                shell_calls.started(id.clone(), (command.clone(), call_id.clone()));
-                                push(EventPayload::CommandStarted {
-                                    command,
-                                    block_id: None,
-                                    allowed: false,
-                                    call_id,
-                                    by_person: false,
-                                });
+                                shell_calls.started(id.clone(), (command, call_id));
                             }
                             push(EventPayload::ToolRequested {
                                 tool_use_id: id,
@@ -439,23 +434,33 @@ impl Line {
                                 }
                             }
 
-                            // A result for a shell call closes that command. The output
+                            // A result for a shell call says it ran, and closes it. The output
                             // comes from `toolUseResult` when the line carries it, which
                             // has stdout and stderr apart, and falls back to the block's
                             // own content when it does not.
-                            if let Some((command, call_id)) = shell_calls.finish(&id) {
+                            let evidence = serde_json::json!({
+                                "toolUseResult": self.tool_use_result,
+                                "toolDenialKind": self.tool_denial_kind,
+                                "permissionDecision": self.permission_decision,
+                                "tool_result_meta": self.tool_result_meta,
+                            });
+                            if let Some((command, call_id)) = shell_calls
+                                .finish(&id)
+                                .filter(|_| ran(&evidence, &id, is_error, &content))
+                            {
+                                // Nothing in the file says when it began: only that it was
+                                // called before this line, and may have waited since.
+                                push(EventPayload::CommandStarted {
+                                    command: command.clone(),
+                                    block_id: None,
+                                    allowed: false,
+                                    call_id: call_id.clone(),
+                                    by_person: false,
+                                });
                                 let streams = self
                                     .tool_use_result
                                     .as_ref()
                                     .and_then(|r| ToolUseResult::deserialize(r).ok());
-                                let evidence = serde_json::json!({
-                                    "toolUseResult": self.tool_use_result,
-                                    "toolDenialKind": self.tool_denial_kind,
-                                    "permissionDecision": self.permission_decision,
-                                    "tool_result_meta": self.tool_result_meta,
-                                });
-                                let refused =
-                                    crate::claude::normalize::not_run(&evidence, &id, is_error);
                                 let (stdout, stderr, interrupted) = match streams {
                                     Some(r) => (
                                         r.stdout.clone().unwrap_or_default(),
@@ -497,7 +502,7 @@ impl Line {
                                     exit_observed: false,
                                     block_id: None,
                                     call_id,
-                                    refused,
+                                    refused: false,
                                 });
                             }
 
@@ -532,6 +537,21 @@ impl Line {
 
         understood
     }
+}
+
+/// Whether a shell call's result says the command ran.
+///
+/// A command that ran and failed has an error for its result and no streams, as a refusal has
+/// (2.1.355). What tells it apart is the status it ended with, which its text begins with: that
+/// the call was accepted says only that it might run.
+fn ran(line: &serde_json::Value, id: &str, is_error: bool, content: &serde_json::Value) -> bool {
+    use crate::claude::normalize::{marked_not_run, not_run};
+    let text = flatten_text(content);
+    let status = text
+        .strip_prefix("Exit code ")
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|code| code.parse::<i32>().is_ok());
+    !marked_not_run(line, id) && (status || !not_run(line, id, is_error))
 }
 
 /// The command a shell tool call ran, if this is one.
@@ -1081,12 +1101,64 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_calls_events_carry_its_id_and_a_refusal_says_so() {
-        // #303: the Block pairs a result with its own call, and a refused call is not a run.
+    fn a_shell_call_is_not_started_until_its_result_says_it_ran() {
+        // #948: the call's line is written before anyone is asked about it.
+        let dir = tempfile::tempdir().unwrap();
+        let call = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{id}","name":"Bash","input":{{"command":"rm -rf build"}}}}]}},"timestamp":"2026-08-02T15:29:00.000Z"}}"#
+            )
+        };
+        // The shapes an error's line has in 2.1.355, an older refusal, and two made up here.
+        let result = |id: &str, text: &str, marks: &str| {
+            format!(
+                r#"{{"type":"user","toolUseResult":"Error: {text}"{marks},"message":{{"role":"user","content":[{{"type":"tool_result","content":"{text}","is_error":true,"tool_use_id":"{id}"}}]}},"timestamp":"2026-08-02T15:29:30.000Z"}}"#
+            )
+        };
+        let rejected =
+            r#","toolDenialKind":"permission-rule","permissionDecision":{"decision":"reject"}"#;
+        let accepted = r#","permissionDecision":{"decision":"accept"}"#;
+        for (text, marks, ran) in [
+            ("Permission for this action was denied.", rejected, false),
+            ("Permission for this action was denied.", "", false),
+            ("Exit code 1", accepted, true),
+            ("Exit code 1", "", true),
+            ("Exit code unavailable", "", false),
+            ("spawn /bin/bash ENOENT", accepted, false),
+        ] {
+            let path = write(&dir, "s.jsonl", &format!("{}\n", call("t9")));
+            let mut reader = TranscriptReader::new(&path);
+            let kinds = |entries: Vec<TranscriptEntry>| -> Vec<&'static str> {
+                entries.iter().map(|e| e.payload.kind()).collect()
+            };
+            assert_eq!(kinds(reader.read_new().unwrap()), ["tool.requested"]);
+            write(
+                &dir,
+                "s.jsonl",
+                &format!("{}\n{}\n", call("t9"), result("t9", text, marks)),
+            );
+            let said = kinds(reader.read_new().unwrap());
+            let want: &[&str] = if ran {
+                &[
+                    "command.started",
+                    "command.output",
+                    "command.completed",
+                    "tool.completed",
+                ]
+            } else {
+                &["tool.completed"]
+            };
+            assert_eq!(said, want, "{text} {marks}");
+        }
+    }
+
+    #[test]
+    fn a_shell_calls_events_carry_its_id() {
+        // #303: the Block pairs a result with its own call.
         let dir = tempfile::tempdir().unwrap();
         let call = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"rm -rf build"}}]},"timestamp":"2026-08-02T15:29:00.000Z"}"#;
-        let refused = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"Permission for this action was denied by the Claude Code auto mode classifier.","is_error":true,"tool_use_id":"t9"}]},"timestamp":"2026-08-02T15:29:30.000Z"}"#;
-        let path = write(&dir, "s.jsonl", &format!("{call}\n{refused}\n"));
+        let done = r#"{"type":"user","toolUseResult":{"stdout":"","stderr":"","interrupted":false},"message":{"role":"user","content":[{"type":"tool_result","content":"","tool_use_id":"t9"}]},"timestamp":"2026-08-02T15:29:30.000Z"}"#;
+        let path = write(&dir, "s.jsonl", &format!("{call}\n{done}\n"));
         let entries = TranscriptReader::new(&path).read_new().unwrap();
         assert!(entries.iter().any(|e| matches!(
             &e.payload,
@@ -1094,7 +1166,7 @@ mod tests {
         )));
         assert!(entries.iter().any(|e| matches!(
             &e.payload,
-            EventPayload::CommandCompleted { call_id: Some(c), refused: true, .. } if c == "t9"
+            EventPayload::CommandCompleted { call_id: Some(c), refused: false, .. } if c == "t9"
         )));
     }
 
