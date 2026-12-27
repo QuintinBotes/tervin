@@ -106,7 +106,7 @@ export function Asks({ press, busy }: { press: Press; busy: boolean }) {
 export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBreaker> }) {
   const { busy } = breaker;
   return (
-    <Section title="Circuit breaker">
+    <Section title="Circuit breaker" className="max-h-[70vh]">
       {breaker.problem && <Problem>{breaker.problem}</Problem>}
       {breaker.done && <p role="status" className="m-0">{breaker.done}</p>}
       {breaker.place && (

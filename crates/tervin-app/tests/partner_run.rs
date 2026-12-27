@@ -734,6 +734,19 @@ fn every_documented_exit_has_its_own_sentence_and_an_undocumented_one_says_so() 
         review,
         "codex returned 3 candidate findings. None counts until it is verified."
     );
+    let one = s(
+        Mode::Review,
+        codex,
+        Some(0),
+        "findings: 1 (candidates)\n",
+        line,
+        true,
+        None,
+    );
+    assert_eq!(
+        one,
+        "codex returned 1 candidate finding. It does not count until it is verified."
+    );
     let implement = s(Mode::Implement, codex, Some(0), "", line, true, Some("/wt"));
     assert_eq!(implement, "stack-partner exited 0.");
 }

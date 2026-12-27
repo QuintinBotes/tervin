@@ -112,7 +112,7 @@ it("every_row_from_last_json_says_self_reported", async () => {
     { kind: "result", status: "done", summary: "cached the reader", files_changed: ["src/a.rs"], checks_run: [{ command: "cargo test", passed: true }], open_questions: [] },
   ];
   for (const answer of answers) {
-    vi.spyOn(api, "partnerAnswer").mockResolvedValue(run({ answer, sentence: "codex returned 1 candidate findings. None counts until it is verified." }));
+    vi.spyOn(api, "partnerAnswer").mockResolvedValue(run({ answer, sentence: "codex returned 1 candidate finding. It does not count until it is verified." }));
     mount();
     const rows = await screen.findAllByTestId("partner-reported");
     expect(rows.length).toBe(answer.kind === "findings" ? 1 : 5);
