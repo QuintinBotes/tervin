@@ -13,9 +13,14 @@
  * `onLine` is optional (spec 043 FR-001). Given one, the number of each line on the side it
  * counts on (old for a removed line, new otherwise) is a button that names that line; without
  * one, the diff is drawn exactly as before.
+ *
+ * `edit` is optional too (#988): with it, each line of the new side has an Edit button at its end,
+ * and the line it names is a box. What may be written is the host's to say.
  */
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { DiffLineKind, Hunk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -39,9 +44,37 @@ export function hunkHeader(hunk: Hunk): string {
 
 export type DiffSide = "new" | "old";
 
-export function DiffView({ hunks, onLine, hunkActions, hunkNotes }: {
+export interface LineEdit {
+  /** The new-side line that is open. */
+  line: number | null;
+  busy: boolean;
+  onOpen: (line: number) => void;
+  onSave: (line: number, text: string) => void;
+  onCancel: () => void;
+}
+
+/** One line as a box: Return saves it and Escape lets it go. */
+function LineBox({ line, was, edit }: { line: number; was: string; edit: LineEdit }) {
+  const [text, setText] = useState(was);
+  return (
+    <form className="flex items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); if (!edit.busy) edit.onSave(line, text); }}>
+      <Input autoFocus aria-label={`Line ${line}`} value={text} onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          edit.onCancel();
+        }}
+        className="h-6 min-w-80 flex-1 px-1.5 font-mono text-[13px]" />
+      <Button type="submit" variant="outline" size="xs" disabled={edit.busy}>Save line</Button>
+      <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Cancel</Button>
+    </form>
+  );
+}
+
+export function DiffView({ hunks, onLine, edit, hunkActions, hunkNotes }: {
   hunks: Hunk[];
   onLine?: (hunk: Hunk, side: DiffSide, line: number) => void;
+  edit?: LineEdit | null;
   /** Drawn after each hunk's `@@` line: Review's Accept and Reject for that hunk. */
   hunkActions?: (hunk: Hunk) => ReactNode;
   /** Drawn under each hunk's `@@` line: what Proofmesh says of what the hunk deletes (#344),
@@ -77,11 +110,24 @@ export function DiffView({ hunks, onLine, hunkActions, hunkNotes }: {
             </div>
             {hunkNotes?.(hunk)}
             {hunk.lines.map((line, i) => (
-              <div key={i} data-diff-row={line.kind} className={cn(ROW, TINT[line.kind])}>
+              <div key={i} data-diff-row={line.kind} className={cn("group/line", ROW, TINT[line.kind])}>
                 {cell(hunk, "old", line.old_lineno, line.kind === "removed")}
                 {cell(hunk, "new", line.new_lineno, line.kind === "added" || line.kind === "context")}
                 <span>{SIGN[line.kind]}</span>
-                <span>{line.content}</span>
+                {edit && line.new_lineno !== null && edit.line === line.new_lineno ? (
+                  <LineBox line={line.new_lineno} was={line.content} edit={edit} />
+                ) : (
+                  <span>
+                    {line.content}
+                    {edit && line.new_lineno !== null && (
+                      <button type="button" aria-label={`Edit line ${line.new_lineno}`} disabled={edit.busy}
+                        onClick={() => edit.onOpen(line.new_lineno!)}
+                        className="ml-3 cursor-pointer text-xs text-terminal-muted opacity-0 group-hover/line:opacity-100 hover:underline focus-visible:opacity-100">
+                        Edit
+                      </button>
+                    )}
+                  </span>
+                )}
               </div>
             ))}
           </Fragment>

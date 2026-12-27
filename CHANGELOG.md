@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Commit, push, compare and edit a line in Review
+
+- Commit and push in Review commits what is staged, with your message, and shows every file it takes first. Your
+  hooks and signing run, and what they print is shown. If the staged files changed since you read them, nothing is
+  committed; if a hook changed the commit, it says which files.
+- Push is a button of its own. It shows the remote, the branch and the commits that go, passes Tervin Rules, and
+  never forces: a push the remote rejects is reported as rejected. No agent, trigger or script can press it.
+- Compare shows what a copy of the repo committed since it left any branch, tag or commit.
+- A line in an uncommitted diff can be edited where it is drawn. It is saved to the file, unless the file changed.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

@@ -95,6 +95,12 @@ function attributionLines(claim: api.PathAttribution | undefined) {
 }
 
 
+/** The blob a drawn diff ends at, or null where it ends at no file: what an edit is held to (#988). */
+function endsAt(file: api.FileDiff): string | null {
+  const id = file.raw_header.map((line) => /^index [0-9a-f]+\.\.([0-9a-f]{40,64})\b/.exec(line)?.[1]).find(Boolean);
+  return id && !/^0+$/.test(id) ? id : null;
+}
+
 /** Review's visit state, store selectors, reads, mutations and all derived words. */
 export function useChanges() {
   const selected = useWorkspace((s) => s.reviewFile);
@@ -126,6 +132,8 @@ export function useChanges() {
   const [partnerFor, setPartnerFor] = useState<string | null>(null);
   const [report, setReport] = useState<ApplyReport | null>(null);
   const [allFiles, setAllFiles] = useState(false);
+  /** The line being edited, of the file as it was drawn: any other drawing closes it. */
+  const [editing, setEditing] = useState<{ of: string; line: number } | null>(null);
   const [testBlock, setTestBlock] = useState<api.BlockSummary | null>(null);
   // A later read owns the surface. Late responses cannot restore a previous checkout.
   const request = useRef(0);
@@ -416,6 +424,34 @@ export function useChanges() {
     await load();
   }
 
+  const drawnFile = openPending && openPending.kind !== "unmerged" ? openPending : open;
+  const blob = drawnFile && !outside && !drawnFile.binary && !open?.binary && open?.kind !== "unmerged" ? endsAt(drawnFile) : null;
+  const drawnAs = `${selectedKey ?? ""}\u0000${drawnFile?.path ?? ""}\u0000${blob ?? ""}`;
+
+  async function saveLine(line: number, text: string) {
+    if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null) return;
+    applyingNow.current = true;
+    setApplying(true);
+    setReport(null);
+    const generation = request.current;
+    let failed: string | null = null;
+    try {
+      await api.gitEditLine(drawnFile.path, blob, line, text, root);
+    } catch (e) {
+      failed = describeError(e);
+    }
+    applyingNow.current = false;
+    setApplying(false);
+    if (generation !== request.current || !sameProject()) return;
+    if (failed !== null) {
+      // The box stays with what was typed in it: reading again would close it.
+      setReport({ text: null, failures: [`Line ${line} of ${drawnFile.path} was not saved. ${failed}`] });
+      return;
+    }
+    setEditing(null);
+    await load();
+  }
+
   const busy = applying || loading;
   const tests = testsLine(testBlock);
   const others = files.filter((d) => d !== open);
@@ -531,6 +567,13 @@ export function useChanges() {
           : () => showReview("blame", { root: selectedKey || null, path: open.old_path ?? open.path }),
         findings: findings.onHunk(open),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
+        edit: blob === null ? null : {
+          line: editing?.of === drawnAs ? editing.line : null,
+          busy,
+          onOpen: (line: number) => setEditing({ of: drawnAs, line }),
+          onSave: (line: number, text: string) => { void saveLine(line, text); },
+          onCancel: () => setEditing(null),
+        },
         onAccept: openPending && !openCannot ? () => void apply([{ file: openPending }], true, false) : null,
         onReject: openPending && !openCannot ? () => { setReport(null); setConfirming(openPending.path); } : null,
         confirm: openPending && confirming === openPending.path ? {

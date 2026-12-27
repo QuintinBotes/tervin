@@ -78,6 +78,7 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod remote;
+pub mod review_commit;
 pub mod review_git;
 pub mod review_voice;
 pub mod review_voice_run;
@@ -1507,6 +1508,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::checkpoint_blocks,
             commands::git_rebase_plan,
             commands::git_rebase_run,
+            review_commit::git_commit_offer,
+            review_commit::git_commit,
+            review_commit::git_push_offer,
+            review_commit::git_push,
+            review_commit::git_compare,
+            review_commit::git_edit_line,
             commands::code_map_read,
             // universal search
             commands::search_all,
