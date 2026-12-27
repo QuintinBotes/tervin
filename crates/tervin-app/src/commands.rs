@@ -68,6 +68,9 @@
 //!   `git_diff` and `review_attribution`, which only read, also take a checkout Tervin did
 //!   not cut where a Task and git's own worktree list both name it ([`review_read_root`]).
 //!   `git_apply_hunks` rebuilds the patch from that diff for the selected hunks.
+//! - [`program_missing`]: `cwd` is where a name typed at a prompt is looked for. The same helper,
+//!   and home itself, where a new pane often starts. Elsewhere the answer is "cannot tell", so
+//!   the question is not a way to ask what exists there.
 //!
 //! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
 //!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`],

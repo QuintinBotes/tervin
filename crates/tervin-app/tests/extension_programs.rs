@@ -1751,8 +1751,9 @@ fn switching_an_extension_off_stops_its_program_and_switching_it_on_starts_nothi
     program::switch_off(&ext.state, &root, ID).unwrap();
     until("it to be gone", || !alive(ext.pid("started")));
     let row = ext.row();
+    // Its keeper can see the switch before the stop that follows it, and says it in its own words.
     assert!(
-        !row.running && row.note.contains("you switched"),
+        !row.running && row.note.contains("switched"),
         "{}",
         row.note
     );

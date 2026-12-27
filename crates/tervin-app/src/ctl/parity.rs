@@ -194,7 +194,13 @@ pub static PARITY: &[Row] = &[
     },
     Row {
         person: "Focus a tab",
-        actions: &["tab.next", "tab.prev", "tab.goto"],
+        actions: &[
+            "tab.next",
+            "tab.prev",
+            "tab.goto",
+            "tab.cycle.next",
+            "tab.cycle.prev",
+        ],
         agent: Agent::Verb("focus-tab"),
     },
     Row {
