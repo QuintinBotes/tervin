@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { DRAFTS } from "./drafts";
+import { DRAFTS, noteReal } from "./drafts";
 import { FileExplorer } from "./FileExplorer";
 
 vi.mock("./TerminalPane", () => ({ writeToPane: vi.fn(), paneWriteRefusal: vi.fn() }));
@@ -52,7 +52,13 @@ beforeEach(() => {
 async function choose(name: string, action: string) {
   const row = (await screen.findByText(name)).closest('[role="treeitem"]')!;
   fireEvent.contextMenu(row);
-  fireEvent.click(screen.getByTestId(`explorer-menu-${action}`));
+  press(`explorer-menu-${action}`);
+}
+
+/** As a mouse does it: the press comes first, and it can take the thing away. */
+function press(id: string) {
+  fireEvent.mouseDown(screen.getByTestId(id));
+  fireEvent.click(screen.getByTestId(id));
 }
 
 const go = () => screen.getByTestId("explorer-change-go") as HTMLButtonElement;
@@ -88,7 +94,7 @@ describe("changing files from the tree", () => {
     fireEvent.click(screen.getByTestId("explorer-new-terminal"));
     // The folder the tree lists is made in from here, and not renamed or trashed.
     expect(screen.queryByTestId("explorer-menu-trash")).toBeNull();
-    fireEvent.click(screen.getByTestId("explorer-menu-file"));
+    press("explorer-menu-file");
     type("notes");
     fireEvent.click(go());
     await waitFor(() => expect(create).toHaveBeenLastCalledWith("/repo", "notes", false));
@@ -162,6 +168,67 @@ describe("changing files from the tree", () => {
     expect(notices()).toContain("there is no Trash here");
     expect(screen.getByTestId("explorer-change")).toBeTruthy();
     expect(DRAFTS.get("/repo/main.rs")).toBe("edited");
+  });
+
+  it("closes the menu on a press anywhere else", async () => {
+    render(<FileExplorer />);
+    fireEvent.contextMenu((await screen.findByText("main.rs")).closest('[role="treeitem"]')!);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("explorer-menu")).toBeNull();
+  });
+
+  it("keeps an edit made while the Trash was being asked, and says where it is", async () => {
+    let finish = () => {};
+    vi.spyOn(api, "fsTrash").mockReturnValue(new Promise((done) => (finish = () => done(undefined))));
+    DRAFTS.set("/repo/main.rs", "edited");
+    render(<FileExplorer />);
+    await choose("main.rs", "trash");
+    fireEvent.click(go());
+    // It is on its way: neither way out of the bar calls it off.
+    expect((screen.getByTestId("explorer-change-cancel") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByTestId("explorer-change"), { key: "Escape" });
+    expect(screen.getByTestId("explorer-change")).toBeTruthy();
+    DRAFTS.set("/repo/main.rs", "typed since");
+    await act(async () => finish());
+    expect(DRAFTS.get("/repo/main.rs")).toBe("typed since");
+    expect(notices()).toContain("still holds an unsaved edit under /repo/main.rs");
+  });
+
+  it("does not replace an edit that appeared under the new name during a rename", async () => {
+    vi.spyOn(api, "fsRename").mockImplementation(async () => {
+      DRAFTS.set("/repo/new.rs", "typed there");
+      return "/repo/new.rs";
+    });
+    DRAFTS.set("/repo/main.rs", "edited");
+    render(<FileExplorer />);
+    await choose("main.rs", "rename");
+    type("new.rs");
+    await act(async () => fireEvent.click(go()));
+    expect(DRAFTS.get("/repo/new.rs")).toBe("typed there");
+    expect(DRAFTS.get("/repo/main.rs")).toBe("edited");
+    expect(notices()).toContain("still holds an unsaved edit under /repo/main.rs");
+  });
+
+  it("asks about an edit that was opened through a link to the file", async () => {
+    vi.spyOn(api, "fsRename").mockResolvedValue("/repo/new.rs");
+    noteReal("/repo/link.rs", "/repo/main.rs");
+    DRAFTS.set("/repo/link.rs", "edited");
+    render(<FileExplorer />);
+    await choose("main.rs", "trash");
+    expect(screen.getByTestId("explorer-change-unsaved")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("explorer-change-cancel"));
+    await choose("main.rs", "rename");
+    type("new.rs");
+    await act(async () => fireEvent.click(go()));
+    expect([...DRAFTS]).toEqual([["/repo/new.rs", "edited"]]);
+  });
+
+  it("spells out a hidden character in the name being typed", async () => {
+    render(<FileExplorer />);
+    await choose("main.rs", "rename");
+    expect(screen.queryByTestId("explorer-change-reads")).toBeNull();
+    type("a\u202Etxt.exe");
+    expect(screen.getByTestId("explorer-change-reads").textContent).toContain("U+202E");
   });
 
   it("names a character in a file's name that would reorder the question", async () => {

@@ -10,6 +10,7 @@
 import { useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { visibleRuns } from "../lib/layouts";
 import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,12 +43,14 @@ export function FileChangeBar({
 
   async function go() {
     if (!ready) return;
+    // What the sentence above was about. An edit made after this press was not in it.
+    const agreed = unsaved.map((path) => [path, DRAFTS.get(path)] as const);
     const s = useWorkspace.getState();
     // The window's own spelling of the path, which is what its rows, tabs and edits are keyed by.
     const to = kind === "rename" ? `${at.slice(0, at.lastIndexOf("/"))}/${typed}` : `${at}/${typed}`;
     // An edit to a file that has since gone is still kept under its name, and nothing may
     // replace it unasked.
-    if (kind === "rename" && unsaved.length > 0 && unsavedUnder(to).some((path) => !isUnder(path, at))) {
+    if (kind === "rename" && unsaved.length > 0 && unsavedUnder(to).some((path) => !unsaved.includes(path))) {
       s.pushNotice(t("explorer.change.editThere"));
       return;
     }
@@ -62,9 +65,12 @@ export function FileChangeBar({
       return;
     }
     if (kind === "rename" || kind === "trash") {
-      for (const open of s.openFiles) if (isUnder(open, at)) s.closeFile(open);
-      if (kind === "rename") moveDrafts(at, to);
-      else for (const path of unsaved) DRAFTS.delete(path);
+      const now = useWorkspace.getState();
+      for (const open of now.openFiles) if (isUnder(open, at)) now.closeFile(open);
+      if (kind === "trash") for (const [path, text] of agreed) if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+      for (const path of kind === "rename" ? moveDrafts(at, to) : unsavedUnder(at)) {
+        now.pushNotice(t("explorer.change.editLeft", { path }));
+      }
     }
     onDone(kind === "trash" ? null : to);
   }
@@ -82,7 +88,8 @@ export function FileChangeBar({
         if (e.key !== "Escape") return;
         e.preventDefault();
         e.stopPropagation();
-        onCancel();
+        // Asked for already, and no longer this bar's to call off.
+        if (!busy) onCancel();
       }}
     >
       <div className="min-w-0 text-foreground [overflow-wrap:anywhere]">
@@ -109,6 +116,12 @@ export function FileChangeBar({
           className="min-h-0 min-w-0 font-mono text-xs"
         />
       )}
+      {kind !== "trash" && visibleRuns(typed).some((run) => typeof run !== "string") && (
+        // A field draws a direction character by obeying it.
+        <div className="min-w-0 text-foreground [overflow-wrap:anywhere]" data-testid="explorer-change-reads">
+          {t("explorer.change.reads")} <Literal text={typed} />
+        </div>
+      )}
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button
           type="submit"
@@ -125,6 +138,7 @@ export function FileChangeBar({
           // Focus lands on the way out of the one bar that takes something away.
           autoFocus={kind === "trash"}
           data-testid="explorer-change-cancel"
+          disabled={busy}
           onClick={onCancel}
         >
           {t(kind === "trash" ? "explorer.change.keep" : "explorer.change.cancel")}

@@ -345,12 +345,17 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     window.addEventListener("blur", close);
     // Capture, so a click that lands on another control closes this before that control
     // runs, which is the ordering every platform menu has.
-    window.addEventListener("mousedown", close, true);
+    const away = (e: MouseEvent) => {
+      // The menu's own rows are pressed with the same event, and closing first takes the row
+      // away before its click.
+      if (!(e.target as Element | null)?.closest?.('[data-testid="explorer-menu"]')) close();
+    };
+    window.addEventListener("mousedown", away, true);
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
-      window.removeEventListener("mousedown", close, true);
+      window.removeEventListener("mousedown", away, true);
       window.removeEventListener("keydown", onKey, true);
     };
   }, [menu]);
@@ -426,14 +431,24 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
     const handle = setTimeout(() => {
       void (async () => {
         try {
-          const paths = await api.pathComplete(trimmed, "any", root, PATH_RESULT_LIMIT);
-          if (!live) return;
-          setPathHits(paths);
           // Asked per search rather than cached: a rebuild can land between two
           // keystrokes, and a stale count is exactly the kind of number this panel is
           // not allowed to print beside a result list.
           const status = await api.pathIndexStatus();
           if (!live) return;
+          // The index keeps paths relative to its own root, and is asked in them. A row here
+          // opens, renames or trashes a file, so what comes back is made whole.
+          const base = `${status.root}/`;
+          const within = root === status.root ? null : root?.startsWith(base) ? root.slice(base.length) : root;
+          const paths = await api.pathComplete(trimmed, "any", within, PATH_RESULT_LIMIT);
+          if (!live) return;
+          setPathHits(
+            paths.map((hit) =>
+              hit.path.startsWith("/")
+                ? hit
+                : { ...hit, path: base + hit.path, positions: hit.positions.map((p) => p + base.length) },
+            ),
+          );
           setIndex(status);
 
           // The open files, read in parallel. Each is already inside the project and
@@ -1147,9 +1162,6 @@ function RowMenu({
       role="menu"
       aria-label={t("explorer.menu.label", { name: state.name })}
       data-testid="explorer-menu"
-      // The window-level listener that closes this is on `mousedown` in capture, so a
-      // press inside the menu would close it before the button's own click ran.
-      onMouseDown={(e) => e.stopPropagation()}
       style={{
         // Nudged inside the viewport so a menu summoned near an edge stays reachable.
         // Same arithmetic as the terminal's menu, against this one's own width and its 32px rows.

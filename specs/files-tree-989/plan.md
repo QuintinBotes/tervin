@@ -17,7 +17,7 @@ in the window, so none goes through Tervin Rules, for the reason `fs_write_text`
 - **Confined.** The folder is resolved by `confined_to_project`, opened once with `O_NOFOLLOW`, and the kernel is asked
   where that open directory is; `inside_project` decides on that answer. Create and rename are then made relative to
   the descriptor (`openat`, `mkdirat`, `renameatx_np`), as `replace_beside` does. After the change the directory is
-  asked where it is once more, and one that left the project is reported.
+  asked where it is once more, and one that left the project is reported; the change stays made.
 - **The entry, never what a link names.** Only the folder above an entry is resolved. The last name is looked at with
   `AT_SYMLINK_NOFOLLOW`, so renaming a link renames the link.
 - **Nothing is overwritten.** `O_EXCL`, `mkdirat`, and `RENAME_EXCL` (`RENAME_NOREPLACE` on Linux). The refusal is the
@@ -63,13 +63,15 @@ and half of it would be a process with nothing on screen.
 **What a person agrees to.** One switch per project and per server, off, kept under the canonical project root in the
 store and never read from the repository or from `settings.toml`. The sheet says what the program does on its own:
 rust-analyzer runs the project's build scripts and procedural macros, and the TypeScript server loads the project's own
-`typescript` and the plugins its `tsconfig.json` names. So turning one on is agreeing to run code from that project. It
-is offered only for a project whose `.tervin/` consent would be asked for in the same place.
+`typescript` and the plugins its `tsconfig.json` names. So turning one on is agreeing to run code from that project, and
+to hand the server the text of each open file it serves, an unsaved edit included. The sheet says both. It is offered
+only for a project whose `.tervin/` consent would be asked for in the same place.
 
 **The start.** `binaries::locate`, and the four answers it gives, so "not installed" is only said when it was looked for.
 The absolute path and arguments are put to Tervin Rules as the actor `language server “<name>”`; a hold goes to the
 approval sheet, a denial is the reason on the row, both in the audit. The path that was read is the one started. No
-shell. Its own process group. Standard error goes to a bounded ring. Nothing is downloaded, ever.
+shell. Its own process group. Standard error goes to a bounded ring. Tervin downloads nothing; what the server
+itself fetches is the server's, and the sheet says that too.
 
 **The host, `lsp.rs`.** It starts on the first open of a file it serves and stops on: the switch, another project, the
 last such file closing (after a minute), and quitting, with `sidecar.rs`'s SIGTERM then SIGKILL to the group. A crash is

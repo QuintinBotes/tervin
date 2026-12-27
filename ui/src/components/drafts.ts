@@ -29,15 +29,35 @@ export function isUnder(path: string, at: string): boolean {
   return path === at || path.startsWith(`${at}/`);
 }
 
-/** Every path at or inside `at` that has an unsaved edit. */
-export function unsavedUnder(at: string): string[] {
-  return [...DRAFTS.keys()].filter((path) => isUnder(path, at));
+/** The file each read path turned out to be, after links, as the host answered it. */
+const REAL = new Map<string, string>();
+
+export function noteReal(path: string, real: string): void {
+  if (path === real) REAL.delete(path);
+  else REAL.set(path, real);
 }
 
-/** Carry every edit at or inside `from` to the same place under `to`. */
-export function moveDrafts(from: string, to: string): void {
-  for (const path of unsavedUnder(from)) {
-    DRAFTS.set(to + path.slice(from.length), DRAFTS.get(path)!);
+/** `path` as it is spelled at or inside `at`, by its own name or by the file it is; else null. */
+function spelledUnder(path: string, at: string): string | null {
+  const real = REAL.get(path);
+  return isUnder(path, at) ? path : real !== undefined && isUnder(real, at) ? real : null;
+}
+
+/** Every path with an unsaved edit to a file at or inside `at`, a link to one included. */
+export function unsavedUnder(at: string): string[] {
+  return [...DRAFTS.keys()].filter((path) => spelledUnder(path, at) !== null);
+}
+
+/**
+ * Carry every edit at or inside `from` to the same place under `to`. Answers the paths left
+ * where they were, because an edit is already kept under the new name.
+ */
+export function moveDrafts(from: string, to: string): string[] {
+  return unsavedUnder(from).filter((path) => {
+    const there = to + spelledUnder(path, from)!.slice(from.length);
+    if (DRAFTS.has(there)) return true;
+    DRAFTS.set(there, DRAFTS.get(path)!);
     DRAFTS.delete(path);
-  }
+    return false;
+  });
 }

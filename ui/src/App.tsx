@@ -1322,9 +1322,8 @@ export default function App() {
           return;
         }
         // Escape in the file editor is Vim's while Vim has a mode or a command to leave.
-        if ((hit.action ?? hit.id) === "overlay.close" && e.key === "Escape" && vimTakesEscape(e.target)) {
-          return;
-        }
+        const bare = e.key === "Escape" && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+        if (bare && (hit.action ?? hit.id) === "overlay.close" && vimTakesEscape(e.target)) return;
         // Only a handled action consumes the key. Anything else falls through to
         // the program in the pane, which is what keeps vim and emacs usable.
         if (dispatchBinding(hit, pane)) {

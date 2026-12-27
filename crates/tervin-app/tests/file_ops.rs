@@ -225,6 +225,21 @@ fn a_trash_that_says_it_worked_and_moved_nothing_is_not_believed() {
 }
 
 #[test]
+fn a_trash_that_cannot_be_checked_is_not_called_done() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Place::new();
+    let file = p.file("a.txt", "mine");
+    let mode = |mode| fs::set_permissions(&p.project, fs::Permissions::from_mode(mode)).unwrap();
+    let e = trash(&file, &p.project, &[], |_| {
+        mode(0o000);
+        Ok(())
+    });
+    mode(0o755);
+    let e = e.unwrap_err();
+    assert!(e.message.contains("could not look"), "{}", e.message);
+}
+
+#[test]
 fn a_threads_own_checkout_is_neither_renamed_nor_trashed_nor_is_a_folder_around_it() {
     let p = Place::new();
     let checkout = p.project.join("trees/one");

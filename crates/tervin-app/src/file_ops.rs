@@ -63,8 +63,8 @@ impl<'a> Held<'a> {
     }
 
     /// What has `name` in the folder now, a link itself rather than what it names.
-    fn look(&self, name: &str) -> Result<libc::stat> {
-        let c = c_string(name.as_ref())?;
+    fn look(&self, name: &str) -> std::io::Result<libc::stat> {
+        let c = std::ffi::CString::new(name)?;
         let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
         // SAFETY: `dir` is open, `c` is NUL-terminated and outlives the call, and `stat` is room
         // for the one `stat` the call writes.
@@ -75,12 +75,6 @@ impl<'a> Held<'a> {
                 stat.as_mut_ptr(),
                 libc::AT_SYMLINK_NOFOLLOW,
             )
-        })
-        .map_err(|e| {
-            CommandError::new(
-                "no_such_path",
-                format!("{}: {e}", self.real.join(name).display()),
-            )
         })?;
         // SAFETY: the call above succeeded, so it filled `stat`.
         Ok(unsafe { stat.assume_init() })
@@ -89,8 +83,10 @@ impl<'a> Held<'a> {
     /// The entry a rename or the Trash is about. Refused where it is, or holds, a checkout Tervin
     /// cut for a Thread: a Thread may be working in it, and its removal is Tervin's own.
     fn entry(&self, name: &str) -> Result<libc::stat> {
-        let found = self.look(name)?;
         let at = self.real.join(name);
+        let found = self
+            .look(name)
+            .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", at.display())))?;
         let holds = |root: &PathBuf| root.canonicalize().is_ok_and(|root| root.starts_with(&at));
         if self.thread_worktrees.iter().any(holds) {
             return Err(CommandError::new(
@@ -273,10 +269,19 @@ pub fn trash(
     }
     to_trash(&at).map_err(not_moved)?;
     match held.look(name) {
-        Ok(still) if (still.st_dev, still.st_ino) == (found.st_dev, found.st_ino) => Err(
-            not_moved("macOS reported success and it is still there.".into()),
-        ),
-        _ => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        // Another entry took the name: this one is gone from it.
+        Ok(now) if (now.st_dev, now.st_ino) != (found.st_dev, found.st_ino) => Ok(()),
+        Ok(_) => Err(not_moved(
+            "macOS reported success and it is still there.".into(),
+        )),
+        Err(e) => Err(CommandError::new(
+            "not_trashed",
+            format!(
+                "macOS reported that {} went to the Trash, and Tervin could not look whether it is gone: {e}.",
+                at.display()
+            ),
+        )),
     }
 }
 

@@ -2034,6 +2034,9 @@ export const STRINGS = {
     "{n, plural, one {There is an unsaved edit here, and it goes too. It is in no file, so Tervin cannot bring it back.} other {There are # unsaved edits here, and they go too. They are in no file, so Tervin cannot bring them back.}}",
   "explorer.change.rename.unsaved":
     "{n, plural, one {There is an unsaved edit here. It goes to the new name with the file and is still not saved.} other {There are # unsaved edits here. They go to the new name with their files and are still not saved.}}",
+  "explorer.change.reads": "The name holds a hidden character:",
+  "explorer.change.editLeft":
+    "Tervin still holds an unsaved edit under {path}, where there is no file now. Make a file of that name and open it to have the edit back.",
   "explorer.change.editThere":
     "Nothing was renamed. Tervin still holds an unsaved edit under that name, and this one would replace it.",
   "explorer.menu.insert.nopane": "No pane is open, so there is nowhere to write the path.",

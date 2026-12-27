@@ -64,5 +64,7 @@ export function vimTakesEscape(target: EventTarget | null): boolean {
   const cm = view && loaded.getCM(view);
   const vim = cm?.state.vim;
   if (!cm || !vim) return false;
-  return Boolean(cm.state.dialog || vim.insertMode || vim.visualMode || vim.status);
+  // A line to type in: while a macro is recorded, what is there is a notice Escape cannot close.
+  const line = cm.state.dialog?.querySelector("input");
+  return Boolean(line || vim.insertMode || vim.insertModeReturn || vim.visualMode || vim.status);
 }

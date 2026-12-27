@@ -54,7 +54,7 @@ async function openEditor(editorVim: boolean): Promise<EditorView> {
   return view;
 }
 
-const press = (view: EditorView, key: string, mods: { meta?: boolean } = {}) =>
+const press = (view: EditorView, key: string, mods: { meta?: boolean; ctrl?: boolean; shift?: boolean } = {}) =>
   act(() => void pressKey(view.contentDOM, key, mods));
 /** With its `keyCode`, which is what Vim's command line reads and `pressKey` does not carry. */
 const enter = (line: Element) => void fireEvent.keyDown(line, { key: "Enter", keyCode: 13 });
@@ -103,6 +103,32 @@ describe("Vim keys in the editor", () => {
     expect(store().markdownFile).toBeNull();
   });
 
+  it("take Escape during one command out of insert mode", async () => {
+    const view = await openEditor(true);
+    press(view, "i");
+    press(view, "o", { ctrl: true });
+    expect(view.dom.textContent).toContain("(C-O)");
+    expect(vimTakesEscape(view.contentDOM)).toBe(true);
+    press(view, "Escape");
+    expect(store().markdownFile).toBe(PATH);
+  });
+
+  it("leave a chord made with Escape to the app", async () => {
+    useWorkspace.setState({ keybindings: { "overlay.close": "shift+escape" } });
+    const view = await openEditor(true);
+    press(view, "i");
+    press(view, "Escape", { shift: true });
+    expect(store().markdownFile).toBeNull();
+  });
+
+  it("do not hold Escape for the notice shown while a macro is recorded", async () => {
+    const view = await openEditor(true);
+    press(view, "q");
+    press(view, "a");
+    expect(view.dom.textContent).toContain("recording");
+    expect(vimTakesEscape(view.contentDOM)).toBe(false);
+  });
+
   it("leave the app's own chords working in insert mode", async () => {
     const view = await openEditor(true);
     press(view, "i");
@@ -142,5 +168,41 @@ describe("Vim keys in the editor", () => {
     await act(async () => finish({ path: PATH, bytes: 11 }));
     expect(text(view)).toBe("e\ntwo\nsix\n");
     expect(DRAFTS.get(PATH)).toBe("e\ntwo\nsix\n");
+  });
+
+  it.each(["lands", "is refused"])("keep an undo made while a save %s", async (end) => {
+    let finish = (_: api.WrittenFile) => {};
+    let refuse = (_: unknown) => {};
+    vi.spyOn(api, "fsWriteText").mockReturnValue(
+      new Promise((done, no) => {
+        finish = done;
+        refuse = no;
+      }),
+    );
+    const view = await openEditor(true);
+    press(view, "x");
+    fireEvent.click(screen.getByText("Save"));
+    expect(api.fsWriteText).toHaveBeenCalledTimes(1);
+    press(view, "u");
+    expect(text(view)).toBe("one\ntwo\nsix\n");
+    await act(async () => (end === "lands" ? finish({ path: PATH, bytes: 11 }) : refuse(new Error("no"))));
+    expect(text(view)).toBe("one\ntwo\nsix\n");
+    // Saved, the file holds the other text, so this is an edit. Refused, it holds this one.
+    expect(DRAFTS.get(PATH)).toBe(end === "lands" ? "one\ntwo\nsix\n" : undefined);
+  });
+
+  it("leave another tab alone when a save lands after it was opened", async () => {
+    let finish = (_: api.WrittenFile) => {};
+    vi.spyOn(api, "fsWriteText").mockReturnValue(new Promise((done) => (finish = done)));
+    const view = await openEditor(true);
+    press(view, "x");
+    fireEvent.click(screen.getByText("Save"));
+    vi.mocked(api.fsReadText).mockResolvedValue({ path: "/repo/b.txt", bytes: 2, text: "b\n", not_writable: null });
+    await act(async () => store().setMarkdownFile("/repo/b.txt"));
+    await waitFor(() => expect(screen.getByTestId("file-editor").textContent).toContain("b"));
+    await act(async () => finish({ path: PATH, bytes: 11 }));
+    const now = EditorView.findFromDOM(screen.getByTestId("file-editor"))!;
+    expect(text(now)).toBe("b\n");
+    expect(DRAFTS.has(PATH)).toBe(false);
   });
 });
