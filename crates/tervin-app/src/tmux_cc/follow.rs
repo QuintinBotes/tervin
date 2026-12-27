@@ -7,7 +7,7 @@
 //! tmux is told. What was told is not reported back, or the two would answer each other for ever.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -32,8 +32,9 @@ pub const HISTORY_ROWS: u32 = 9_900;
 /// neighbours, one report each, and half of such a pair is an arrangement nobody asked for.
 const SETTLE: Duration = Duration::from_millis(50);
 
-/// How long an action waits for tmux's answer, as `tmux_control` does for any command.
-const ANSWER: Duration = Duration::from_secs(10);
+/// How long until something the queue to tmux refused is tried again. Nothing else would bring the
+/// tabs back in step, and a second is soon enough for a client that was not reading at all.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// What a tab drawn from tmux can ask of it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -147,8 +148,8 @@ impl Follow {
     /// Ask tmux how the session stands. One question at a time: a drag in another client is a line
     /// for every step of it.
     ///
-    /// Sent from a thread of its own. Most callers are the connection's reader, and one that waits
-    /// for tmux to take a line cannot read what tmux must say first.
+    /// Sent from a thread of its own: most callers are the connection's reader, and a question the
+    /// queue refuses is asked again until it is taken.
     pub(super) fn ask(self: &Arc<Self>) {
         {
             let mut state = lock(&self.state);
@@ -160,10 +161,17 @@ impl Follow {
             state.ask_again = false;
         }
         let me = Arc::clone(self);
-        std::thread::spawn(move || me.question());
+        std::thread::spawn(move || {
+            while let Some(Err(e)) = me.question() {
+                if !matches!(e, ControlError::NotSent) {
+                    break;
+                }
+                std::thread::sleep(AGAIN);
+            }
+        });
     }
 
-    fn question(self: &Arc<Self>) {
+    fn question(self: &Arc<Self>) -> Option<Result<(), ControlError>> {
         let windows = Arc::new(Mutex::new(None));
         let heard = Arc::clone(&windows);
         let me = Arc::clone(self);
@@ -191,9 +199,10 @@ impl Follow {
                 }),
             )
         });
-        if !matches!(sent, Some(Ok(()))) {
+        if !matches!(sent, Some(Ok(()) | Err(ControlError::NotSent))) {
             lock(&self.state).asking = false;
         }
+        sent
     }
 
     /// Take in what tmux listed. `None` where the window already shows it, or where a size drawn here
@@ -341,9 +350,14 @@ impl Follow {
                 _ => return,
             }
         }
+        self.settle_after(SETTLE, window);
+    }
+
+    /// [`Self::settle`] a window that is marked as waiting, once `wait` is over.
+    fn settle_after(self: &Arc<Self>, wait: Duration, window: String) {
         let me = Arc::clone(self);
         std::thread::spawn(move || {
-            std::thread::sleep(SETTLE);
+            std::thread::sleep(wait);
             if let Some(win) = lock(&me.state).windows.get_mut(&window) {
                 win.waiting = false;
             }
@@ -365,7 +379,7 @@ impl Follow {
     /// Tell tmux the size and layout the window is drawn at, once every pane of it is drawn.
     fn settle(self: &Arc<Self>, window: &str) {
         let Some(conn) = self.conn() else { return };
-        let (size, layout) = {
+        let (size, layout, before) = {
             let mut state = lock(&self.state);
             let State { windows, drawn, .. } = &mut *state;
             let Some(win) = windows.get_mut(window) else {
@@ -396,22 +410,30 @@ impl Follow {
             if layout.is_none() && win.asked == Some(size) {
                 return;
             }
+            let before = (win.asked, win.line.clone(), win.layout.clone());
             win.asked = Some(size);
             win.telling = true;
             if let Some(fitted) = &layout {
                 win.line = fitted.line();
                 win.layout = fitted.clone();
             }
-            (size, layout.map(|fitted| fitted.line()))
+            (size, layout.map(|fitted| fitted.line()), before)
         };
 
         let (cols, rows) = size;
+        // A question where there is no layout to give, so that both have an answer to end on.
+        let arrange = match &layout {
+            Some(line) => format!("select-layout -t {window} '{line}'"),
+            None => "display-message -p ''".to_string(),
+        };
         let me = Arc::clone(self);
+        let after = Arc::clone(self);
+        let told = window.to_string();
         // Per window, since a tab that is split has more pane heads than one that is not. tmux before
-        // 3.3 has one size per client and refuses this form.
-        let sent = conn
-            .control
-            .command_with(
+        // 3.3 has one size per client and refuses this form. As a pair, so that a size is never
+        // told without its layout.
+        let sent = conn.control.command_pair(
+            (
                 &format!("refresh-client -C {window}:{cols}x{rows}"),
                 move |reply| {
                     if let (Err(ControlError::Refused(_)), Some(conn)) = (reply, me.conn()) {
@@ -420,24 +442,22 @@ impl Follow {
                         });
                     }
                 },
-            )
-            .and_then(|()| {
-                let me = Arc::clone(self);
-                let told = window.to_string();
-                // A question where there is no layout to give, so that both have an answer to end on.
-                let arrange = match &layout {
-                    Some(line) => format!("select-layout -t {window} '{line}'"),
-                    None => "display-message -p ''".to_string(),
-                };
-                conn.control.command_with(&arrange, move |_| {
-                    // Off the reader, as in [`Follow::ask`].
-                    std::thread::spawn(move || me.told(&told));
-                })
-            });
-        if sent.is_err() {
-            if let Some(win) = lock(&self.state).windows.get_mut(window) {
-                win.telling = false;
-            }
+            ),
+            (&arrange, move |_| {
+                // Off the reader, as in [`Follow::ask`].
+                std::thread::spawn(move || after.told(&told));
+            }),
+        );
+        let Err(e) = sent else { return };
+        let again = matches!(e, ControlError::NotSent);
+        if let Some(win) = lock(&self.state).windows.get_mut(window) {
+            // tmux heard none of it, so it stands as it did.
+            (win.asked, win.line, win.layout) = before;
+            win.telling = false;
+            win.waiting |= again;
+        }
+        if again {
+            self.settle_after(AGAIN, window.to_string());
         }
     }
 
@@ -526,16 +546,9 @@ impl Follow {
             _ => Vec::new(),
         };
         let me = Arc::clone(self);
-        let (send, answer) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
-        conn.control.command_with(&command, move |reply| {
-            if reply.is_ok() {
-                me.forget(&ended);
-            }
-            let _ = send.send(reply);
-        })?;
-        let reply = answer
-            .recv_timeout(ANSWER)
-            .map_err(|_| ControlError::TimedOut)??;
+        let reply = conn
+            .control
+            .command_first(&command, move |_| me.forget(&ended))?;
         let made = reply.text().trim().to_string();
         Ok((!made.is_empty()).then_some(made))
     }

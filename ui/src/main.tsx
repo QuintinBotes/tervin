@@ -38,6 +38,7 @@ import {
   previewFileDropAt,
 } from "./lib/filedrop";
 import { onFileDrag, uiLog } from "./lib/api";
+import { sayNotSent } from "./lib/notsent";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");
@@ -273,6 +274,7 @@ window.addEventListener("error", (event) => {
 });
 
 window.addEventListener("unhandledrejection", (event) => {
+  if (sayNotSent(event.reason)) return;
   report("Tervin hit an unhandled promise rejection", describe(event.reason));
 });
 

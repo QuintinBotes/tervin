@@ -711,3 +711,48 @@ fn the_largest_capture_tervin_asks_for_is_answered_whole() {
     let length = answer.recv_timeout(Duration::from_secs(60)).unwrap();
     assert_eq!(length.unwrap(), 100_000 * 1201 - 1);
 }
+
+/// Commands from many threads, between input for the pane, each get the answer to their own
+/// question, and a paste longer than one command arrives whole and in order.
+#[test]
+fn every_caller_gets_its_own_answer_and_a_paste_arrives_in_order() {
+    let Some(server) = TestServer::start("order") else {
+        return;
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&server.attach_spec("order"), heard.sink()).unwrap();
+    let pane = control.list_panes().unwrap()[0].id.clone();
+    let file = server.socket.with_file_name("pasted");
+    let paste: String = (0..4000).map(|n| format!("line {n}\n")).collect();
+    let start = format!("stty -echo; cat > '{}'\n", file.display());
+    control.send_bytes(&pane, start.as_bytes()).unwrap();
+    // `cat` reads from here on; before that the shell would read the paste as commands.
+    let deadline = Instant::now() + OUTPUT_WAIT;
+    while !file.exists() {
+        assert!(Instant::now() < deadline, "cat never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::scope(|scope| {
+        for caller in 0..8 {
+            let control = &control;
+            scope.spawn(move || {
+                for n in 0..100 {
+                    let asked = format!("{caller}-{n}");
+                    let reply = control.command(&format!("display-message -p {asked}"));
+                    assert_eq!(reply.unwrap().text(), asked);
+                }
+            });
+        }
+        control.send_bytes(&pane, paste.as_bytes()).unwrap();
+        control.send_bytes(&pane, b"\x04").unwrap();
+    });
+    let deadline = Instant::now() + OUTPUT_WAIT;
+    while std::fs::read_to_string(&file).unwrap().len() < paste.len() {
+        assert!(Instant::now() < deadline, "the paste never arrived");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        std::fs::read_to_string(&file).unwrap() == paste,
+        "out of order"
+    );
+}

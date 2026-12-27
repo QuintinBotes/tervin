@@ -554,8 +554,7 @@ impl TmuxCc {
         }
         let panes = Arc::clone(&conn.panes);
         let replay = lock(&conn.replay).clone();
-        conn.redraw
-            .store(replay.is_some() && conn.alone, Ordering::Relaxed);
+        let redraw = replay.is_some() && conn.alone;
         let capture = match &replay {
             // tmux's history, not only the screen.
             Some(_) => format!("{} -S -{REPLAY_ROWS}", capture_pane_command(&tmux_pane)),
@@ -591,6 +590,7 @@ impl TmuxCc {
                 binding.sink = Some(sink);
             }
         })?;
+        conn.redraw.store(redraw, Ordering::Relaxed);
         Ok(true)
     }
 
@@ -632,8 +632,14 @@ impl TmuxCc {
             true => {
                 // A program draws again only when its size changes, and a reconnect at the size
                 // it already has changes nothing: the prompt would stay above the replay's marker.
-                if conn.redraw.swap(false, Ordering::Relaxed) && rows > 1 {
-                    let _ = conn.control.refresh_client_size(cols.max(1), rows - 1);
+                if rows > 1 && conn.redraw.swap(false, Ordering::Relaxed) {
+                    let size = |rows| format!("refresh-client -C {}x{rows}", cols.max(1));
+                    // As a pair, or the first alone would leave the shell a row short.
+                    let sent = conn
+                        .control
+                        .command_pair((&size(rows - 1), |_| {}), (&size(rows), |_| {}));
+                    conn.redraw.store(sent.is_err(), Ordering::Relaxed);
+                    return Some(sent);
                 }
                 conn.control.refresh_client_size(cols.max(1), rows.max(1))
             }
@@ -736,23 +742,16 @@ impl TmuxCc {
     /// follows from the stream, as for any end nobody asked for.
     pub fn cut(&self, connection_id: &str) -> bool {
         let conn = lock(&self.connections).remove(connection_id);
-        conn.is_some()
+        // Said and not left to the drop, which waits for whoever else still holds it.
+        conn.map(|conn| conn.control.cut()).is_some()
     }
 
     /// Detach one connection cleanly. The `Ended` event arrives through the stream
     /// (`%exit`), so the cleanup and the announcement happen exactly once, on the
-    /// same path an unasked-for end uses.
+    /// same path an unasked-for end uses. Blocking, for a few seconds where tmux does not answer.
     pub fn detach(&self, connection_id: &str) -> Result<(), ControlError> {
-        // The `let` is the point of this line, and it is the shape every other method
-        // here uses. A `match` on the lookup keeps the guard alive for the whole match,
-        // so `detach()` — a blocking `write_all` to tmux's stdin, with no timeout of its
-        // own — ran under the registry lock. A server that has stopped draining its
-        // client's stdin is the case `COMMAND_TIMEOUT` exists for, and with a send-keys
-        // backlog already in the pipe that write blocks: every keystroke to every other
-        // control-mode pane queues behind it, since `write` takes this same lock and
-        // `pty_write` is synchronous on the keystroke path, and the reader thread's
-        // `%exit` cleanup blocks on it too. Cloning the `Arc` first costs one refcount
-        // and leaves the protocol call outside the lock.
+        // A `let`, as in every other method here: a `match` on the lookup would hold the registry
+        // for as long as the detach waits for tmux, and every pane's write takes that lock.
         let conn = lock(&self.connections).get(connection_id).map(Arc::clone);
         match conn {
             Some(conn) => conn.control.detach(),

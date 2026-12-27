@@ -281,6 +281,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.
 - Connections, on a host's row: tmux asks that host for its sessions and opens one as tabs.
 - A Task on another machine and a shell that stays there are as they were.
+- A tmux connection that stops reading no longer freezes the window. Tervin says that input was not sent, the other
+  panes work on, and Detach in Connections ends it.
 
 ### Choices for a workflow's arguments, sets of variables, and saved prompts
 
