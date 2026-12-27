@@ -1157,6 +1157,9 @@ pub fn run() -> anyhow::Result<()> {
         if !kept::wanted(store) {
             return state::Terminals::connect(&socket).keeping_no_more();
         }
+        if !kept::MAY_START {
+            return state::Terminals::connect(&socket);
+        }
         match std::env::current_exe() {
             Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
             Err(why) => state::Terminals::fallen_back(
