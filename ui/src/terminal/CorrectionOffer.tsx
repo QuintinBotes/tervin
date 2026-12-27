@@ -8,6 +8,7 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { commandCorrection, type BlockSummary } from "../lib/api";
+import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 
 /** What a shell exits with for a name it does not have, and what git does for one it does not. */
@@ -19,6 +20,7 @@ export function CorrectionOffer({ block, onFill, onDrawn }: {
   /** The offer has taken a row of the column, after the card that did. */
   onDrawn: () => void;
 }) {
+  const masked = useMasked();
   const [offer, setOffer] = useState<{ id: string; line: string } | null>(null);
   const asks = block.thread_id === null && MISTYPED.includes(block.exit_code ?? 0);
   useEffect(() => {
@@ -48,7 +50,7 @@ export function CorrectionOffer({ block, onFill, onDrawn }: {
         title={t("card.correction.title")}
         className="min-w-0 rounded border border-terminal-border px-1.5 text-left font-mono whitespace-pre-wrap text-terminal-foreground [overflow-wrap:anywhere] hover:underline focus-visible:underline"
       >
-        {offer.line}
+        {masked(offer.line)}
       </button>
     </div>
   );

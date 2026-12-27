@@ -208,6 +208,13 @@ export function runsOfLine(
 }
 
 /**
+ * Rows whose last cell was written to, so the program or the shell may have gone on in the next
+ * one without the terminal knowing (#981). Beside the row and not on it: a row is only its runs.
+ */
+const full = new WeakSet<CardRow>();
+export const fullRow = (row: CardRow): boolean => full.has(row);
+
+/**
  * Buffer lines `[from, to)` of the active buffer as logical lines: a row xterm marks as
  * wrapped is joined to the one before it, so a line the terminal broke for width is one line
  * in a card, which CSS rewraps at whatever width the card has.
@@ -233,6 +240,8 @@ export function logicalLines(term: Terminal, from: number, to: number): CardRow[
     } else {
       out.push(runs);
     }
+    if ((line.getCell(term.cols - 1)?.getChars() ?? "") !== "") full.add(out[out.length - 1]!);
+    else full.delete(out[out.length - 1]!);
   }
   return out;
 }

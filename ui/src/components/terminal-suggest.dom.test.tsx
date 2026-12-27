@@ -178,6 +178,22 @@ describe("Inline suggestions from history", () => {
     expect(ghost()).toBeNull();
   });
 
+  it("a_suggestion_that_would_show_a_covered_value_is_not_drawn_and_no_key_types_it", async () => {
+    const key = "gh" + "p_" + "aB3dE5gH7jK9mN2p".repeat(3);
+    vi.spyOn(api, "commandHistory").mockResolvedValue([
+      { command: `login ${key}`, uses: 1, age_hours: 1, failed_last_time: false },
+    ]);
+    await typedAtPrompt("login ");
+    await waitFor(() => expect(ghost()?.textContent).toBe(key));
+    useWorkspace.setState((s) => ({ appearance: { ...s.appearance, hideSecrets: true } }));
+    output("g");
+    await waitFor(() => expect(currentLine(PANE)).toBe("login g"));
+    await waitFor(() => expect(ghost()).toBeNull());
+    clearSent();
+    press("ArrowRight");
+    expect(sent()).toBe("\x1b[C");
+  });
+
   it("leaves_the_key_to_the_shell_when_nothing_is_drawn", async () => {
     await typedAtPrompt("cargo");
     clearSent();

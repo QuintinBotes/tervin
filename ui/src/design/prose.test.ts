@@ -685,6 +685,12 @@ const LONG_ON_PURPOSE: {
     why: "A consent surface, and the one route file contents take out of Tervin. Every clause bounds what turning it on hands an agent: the two switches it depends on, which projects, how many passages and of what age, that it is file contents going to whichever agent runs the server, what off answers, and what the Ledger keeps.",
   },
   {
+    file: "surfaces/settings/hidesecrets.tsx",
+    label: "Keys and passwords on screen",
+    category: "caveat",
+    why: "What covering is not (#981): that the program printed the value, that it is still recorded and read as before, that a pattern can miss one, and the four places it is not drawn over. Somebody who switches this on before sharing a screen needs every one of them.",
+  },
+  {
     file: "surfaces/settings/terminal.tsx",
     label: "Pane supervisor",
     category: "caveat",

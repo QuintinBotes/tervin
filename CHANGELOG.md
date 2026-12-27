@@ -161,6 +161,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - In zsh, a program that does not exist gets a dotted underline. Where Tervin cannot tell, there is none: with direnv
   or mise, after a `source`, or in a session taken back after a restart. Nothing is sent to the shell.
 
+### Keys and passwords can be covered on screen
+
+- Settings, Appearance, "Keys and passwords on screen" (off). Known shapes of keys, tokens and passwords, and your own
+  regular expressions, are drawn as dots in the terminal, in full-screen programs, on finished commands, in History
+  and in search. Press one to see it for 10 seconds; "Show a covered value" in the palette does it in a pane.
+- Copying or saving one asks first, and a screen reader is not given it.
+- It changes what is drawn. The program did print the value and it is still recorded, and a pattern can miss one.
+  Approvals, agent Threads, Review and the file editor are not covered.
+
 ### A menu on every finished command
 
 - Point at a finished command, or reach it with ⌘↑, and open Actions: copy the command, its output or both,

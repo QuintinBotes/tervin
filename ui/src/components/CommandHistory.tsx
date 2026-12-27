@@ -20,6 +20,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { useMasked } from "../lib/cover";
 import { describeError, useWorkspace } from "../lib/store";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "./ui/badge";
@@ -48,6 +49,7 @@ function drawnLines(command: string): string {
 }
 
 export function CommandHistory() {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<api.CommandSuggestion[]>([]);
@@ -180,9 +182,9 @@ export function CommandHistory() {
               >
                 <span
                   className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-pre text-foreground"
-                  title={hit.command}
+                  title={masked(hit.command)}
                 >
-                  {drawnLines(hit.command)}
+                  {drawnLines(masked(hit.command))}
                 </span>
                 {hit.failed_last_time && (
                   // The thing a shell cannot tell you, and the thing most worth knowing

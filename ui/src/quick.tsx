@@ -21,6 +21,7 @@ import "./design/fonts.css";
 import "./design/tailwind.css";
 import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
+import { CopyCovered } from "./design/tervin/CopyCovered";
 import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
@@ -86,6 +87,7 @@ export function QuickTerminal() {
       style={{ position: "fixed", inset: 0, display: "flex" }}
     >
       <TerminalPane paneId={paneId} active onFocus={() => {}} />
+      <CopyCovered />
     </div>
   );
 }

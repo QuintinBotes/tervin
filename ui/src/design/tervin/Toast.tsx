@@ -12,6 +12,7 @@ import type { ReviewText } from "@/lib/layouts";
 import type { ToastAction, ToastTone } from "@/lib/toasts";
 import { Button } from "@/components/ui/button";
 import { Said } from "@/design/tervin/Literal";
+import { useMasked } from "@/lib/cover";
 import { cn } from "@/lib/utils";
 
 const GLYPH: Record<ToastTone, { icon: LucideIcon; ink: string }> = {
@@ -40,6 +41,7 @@ export interface ToastProps {
 
 export function Toast({ tone, text, leaving, action, onDismiss, onHold, onRelease, wrap, parts }: ToastProps) {
   const { icon: Icon, ink } = GLYPH[tone];
+  const masked = useMasked();
   return (
     <div
       data-slot="toast"
@@ -57,7 +59,7 @@ export function Toast({ tone, text, leaving, action, onDismiss, onHold, onReleas
         data-slot="toast-text"
         className={cn("min-w-0", parts ? "[overflow-wrap:anywhere]" : wrap ? "text-pretty [overflow-wrap:anywhere]" : "whitespace-nowrap")}
       >
-        {parts ? <Said text={parts} /> : text}
+        {parts ? <Said text={parts} /> : masked(text)}
       </span>
       {action ? (
         <Button variant="outline" size="sm" data-testid={action.testId} onClick={action.onSelect}>

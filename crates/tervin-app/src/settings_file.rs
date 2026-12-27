@@ -37,6 +37,8 @@ pub fn path() -> PathBuf {
 enum Kind {
     Bool,
     Str,
+    /// A list of strings, written as an array.
+    Strs,
     /// A CSS font-family list, which the DOM renderer puts into a stylesheet.
     Font,
     Num(f64, f64),
@@ -80,6 +82,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("gridLigatures", Kind::Bool),
     ("inlineSuggestions", Kind::Bool),
     ("commandColours", Kind::Bool),
+    ("hideSecrets", Kind::Bool),
+    ("hideSecretPatterns", Kind::Strs),
     ("shellSuggestions", Kind::Bool),
     ("completions", Kind::OneOf(&["key", "tab", "typing"])),
     (
@@ -311,6 +315,7 @@ fn describe(kind: Kind) -> String {
     match kind {
         Kind::Bool => "true or false".into(),
         Kind::Str => "a string".into(),
+        Kind::Strs => "a list of strings".into(),
         Kind::Font => "a list of font names, without `;`, `{`, `}`, `<`, `>` or `\\`".into(),
         Kind::Num(lo, hi) => format!("a number from {lo} to {hi}"),
         Kind::Int(lo, hi) => format!("a whole number from {lo} to {hi}"),
@@ -347,6 +352,11 @@ fn check(kind: Kind, value: &Value) -> Result<Json, String> {
     let fits = match (kind, value) {
         (Kind::Bool, Value::Boolean(b)) => Some(Json::Bool(*b.value())),
         (Kind::Str, Value::String(s)) => Some(Json::String(s.value().clone())),
+        (Kind::Strs, Value::Array(list)) => list
+            .iter()
+            .map(|v| v.as_str().map(Json::from))
+            .collect::<Option<Vec<_>>>()
+            .map(Json::Array),
         (Kind::Font, Value::String(s))
             if !s
                 .value()
@@ -570,7 +580,11 @@ fn to_toml(kind: Kind, json: &Json) -> Result<Value, ()> {
             }
             Value::InlineTable(table)
         }
-        Json::Array(_) => return Err(()),
+        Json::Array(list) => Value::Array(
+            list.iter()
+                .map(|v| v.as_str().ok_or(()))
+                .collect::<Result<_, _>>()?,
+        ),
     };
     check(kind, &value).map(|_| value).map_err(|_| ())
 }
@@ -795,6 +809,35 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             text.replace("90", "300")
+        );
+    }
+
+    #[test]
+    fn the_patterns_that_cover_a_value_are_read_and_written_back_as_a_list() {
+        let store = store();
+        let text = "[appearance]\nhideSecrets = true\nhideSecretPatterns = ['corp-\\d+'] # ours\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        let after = store.kv_get("appearance").unwrap().unwrap();
+        let row: Json = serde_json::from_str(&after).unwrap();
+        assert_eq!(row["hideSecretPatterns"], serde_json::json!([r"corp-\d+"]));
+        assert!(read("[appearance]\nhideSecretPatterns = [1]\n").is_err());
+        assert!(read("[appearance]\nhideSecretPatterns = 'one'\n").is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, text).unwrap();
+        let mut next = row;
+        next["hideSecretPatterns"] = serde_json::json!([r"corp-\d+", "two"]);
+        write_back(&store, &path, "appearance", Some(&after), &next.to_string());
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("two") && written.contains("# ours"),
+            "{written}"
+        );
+        assert_eq!(apply(&store, &written), Ok(true));
+        assert_eq!(
+            serde_json::from_str::<Json>(&store.kv_get("appearance").unwrap().unwrap()).unwrap(),
+            next
         );
     }
 

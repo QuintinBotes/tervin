@@ -77,6 +77,14 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },
   { field: "welcomeOpen", open: () => useWorkspace.getState().setWelcome(true) },
   { field: "profileMenuOpen", open: () => useWorkspace.getState().setProfileMenu(true) },
+  {
+    // As `lib/cover` opens it: the answer takes the question away.
+    field: "pendingCopy",
+    open: () => {
+      const { setPendingCopy } = useWorkspace.getState();
+      setPendingCopy(() => setPendingCopy(null));
+    },
+  },
 ];
 
 /**

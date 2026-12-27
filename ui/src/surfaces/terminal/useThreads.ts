@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { writeClipboard } from "../../lib/clipboard";
+import { copyText } from "../../lib/cover";
 import {
   describeError,
   pendingDecisions,
@@ -557,7 +557,8 @@ export function useThreads() {
             void api
               .threadHandoff(thread.id)
               .then(async (handoff) => {
-                const copied = await writeClipboard(handoff.prompt);
+                const copied = await copyText(handoff.prompt);
+                if (copied === undefined) return;
                 s.pushNotice(copied ? t("threads.bundle.copied") : t("threads.bundle.refused"));
               })
               .catch((e) => s.pushNotice(describeError(e)));

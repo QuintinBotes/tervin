@@ -66,6 +66,7 @@ const NO_DEFAULT_CHORD = [
   "surface.usage",
   "terminal.copyJoined",
   "terminal.mouse",
+  "terminal.showCovered",
 ];
 
 describe("parseChord", () => {

@@ -12,13 +12,17 @@
  * at the prompt with no Return (#969, which replaced spec 049's FR-012); there is no Rerun.
  */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Bookmark, Check, MoreHorizontal } from "lucide-react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { CardRow, CellRun } from "@/terminal/wellc";
+import { useCovered, useMasked } from "@/lib/cover";
+import { blanked, insideKey, type SecretSpan } from "@/lib/secrets";
+import { fullRow } from "@/terminal/wellc";
+import { Cover, CoveredText } from "./Covered";
 import { StateGlyph } from "./StateGlyph";
 
 /**
@@ -29,6 +33,9 @@ export const FOLD_ROWS = 10;
 
 /** A control that reveals one or two lines costs more than the lines, so those just show. */
 export const FOLD_MIN_HIDDEN = 3;
+
+/** Lines read above the drawn ones for the start of a private key: one of 8,192 bits is a hundred. */
+const LEAD = 200;
 
 /** How near the top of what is loaded the reader is when more is: a few lines off screen. */
 const NEAR = "200px 0px";
@@ -59,9 +66,16 @@ export interface CardLink {
   open: () => void;
 }
 
-/** The runs, cut at each link's edges and grouped so one link is one element. */
-function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] {
-  const groups: { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] = [];
+/** A covered part of a line, cut out of it the way a link is (#981). */
+interface CardCover extends SecretSpan {
+  open?: undefined;
+}
+
+type Marked = CardLink | CardCover;
+
+/** The runs, cut at each link's and cover's edges and grouped so one of them is one element. */
+function linked(row: CardRow, links: Marked[]): { link: Marked | null; parts: { run: CellRun; text: string }[] }[] {
+  const groups: { link: Marked | null; parts: { run: CellRun; text: string }[] }[] = [];
   let at = 0;
   for (const run of row) {
     let from = 0;
@@ -81,8 +95,10 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
   return groups;
 }
 
+const NO_COVERS: readonly SecretSpan[] = [];
+
 /** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
-export const Line = memo(function Line({ row, current = false, linkify, ink }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null }) {
+export const Line = memo(function Line({ row, current = false, linkify, ink, covers = NO_COVERS }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[]; ink?: (run: CellRun) => string | null; covers?: readonly SecretSpan[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -95,7 +111,11 @@ export const Line = memo(function Line({ row, current = false, linkify, ink }: {
       data-match={current ? "current" : undefined}
       className={cn("min-h-[1lh] whitespace-pre-wrap [overflow-wrap:anywhere]", current && "rounded-sm bg-primary/25")}
     >
-      {linked(row, linkify ? linkify(row.map((r) => r.text).join("")) : []).map((group, g) => {
+      {linked(row, [
+        ...covers,
+        // Read with the covers blank: a link's title is the text it stands for.
+        ...(linkify ? linkify(blanked(textOf(row), covers)) : []),
+      ]).map((group, g) => {
         const parts = group.parts.map((part, i) => (
           <span key={i} style={runStyle(part.run, ink?.(part.run))}>
             {part.text}
@@ -103,6 +123,14 @@ export const Line = memo(function Line({ row, current = false, linkify, ink }: {
         ));
         if (!group.link) return parts;
         const link = group.link;
+        if (!link.open) {
+          const value = group.parts.map((part) => part.text).join("");
+          return (
+            <Cover key={`c${link.start}:${value}`} value={value}>
+              {parts}
+            </Cover>
+          );
+        }
         // The grid underlines a link under the pointer; a card does the same, and the text
         // keeps the program's own colour.
         return (
@@ -126,6 +154,24 @@ export const Line = memo(function Line({ row, current = false, linkify, ink }: {
     </div>
   );
 });
+
+const textOf = (row: CardRow) => row.map((run) => run.text).join("");
+
+/** The line the reading of `lines[from]` has to begin at. */
+function leadOf(lines: readonly CardRow[], from: number): number {
+  let at = from;
+  while (at > 0 && from - at < LEAD && (fullRow(lines[at - 1]!) || insideKey(textOf(lines[at] ?? [])))) at--;
+  return at;
+}
+
+/** The covered parts of a card's lines (#981). Read a line again only when one is new. */
+export function useCardCovers(rows: readonly CardRow[]): SecretSpan[][] {
+  const [lines, joined] = useMemo(
+    () => [rows.map(textOf), (i: number) => fullRow(rows[i - 1]!)] as const,
+    [rows],
+  );
+  return useCovered(lines, joined);
+}
 
 /** How a card's command ended, as `StateGlyph` draws it, or a sentence where nothing said. */
 function Ending({ status, exitCode }: { status: BlockStatus | null; exitCode: number | null }) {
@@ -257,7 +303,13 @@ export function CommandCard({
   // A match in the folded part opens the card, as pressing the control would.
   const open = opened || (match !== null && match < hidden);
   const first = open || hidden === 0 ? above : hidden;
-  const shown = lines.slice(first - above);
+  const from = first - above;
+  const shown = lines.slice(from);
+  // From further up than is drawn, where a value or a key goes on from a line folded away.
+  const lead = useMemo(() => leadOf(lines, from), [lines, from]);
+  const covers = useCardCovers(useMemo(() => lines.slice(lead), [lines, lead])).slice(from - lead);
+  const masked = useMasked();
+  const named = command === null ? null : masked(command);
 
   useLayoutEffect(() => {
     if (before.current === null) return;
@@ -355,7 +407,7 @@ export function CommandCard({
           </button>
         )}
         {shown.map((row, i) => (
-          <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} />
+          <Line key={first + i} row={row} current={first + i === match} linkify={linkify} ink={ink} covers={covers[i]?.length ? covers[i] : undefined} />
         ))}
         {folds && (
           <button
@@ -375,7 +427,7 @@ export function CommandCard({
     </>
   );
   const name = [
-    command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs),
+    named === null ? (title ?? "") : cardName(named, status, exitCode, durationMs),
     bookmarked && t("card.bookmarked"),
     selected && t("card.selected"),
   ]
@@ -427,8 +479,8 @@ export function CommandCard({
             <span aria-hidden className="text-terminal-muted">
               $
             </span>
-            <span data-command="" className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={command}>
-              {command}
+            <span data-command="" className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={named ?? undefined}>
+              <CoveredText text={command} />
             </span>
           </>
         )}
@@ -472,8 +524,8 @@ export function CommandCard({
             ref={menu}
             type="button"
             aria-haspopup="menu"
-            aria-label={t("card.menu", { command: command ?? "" })}
-            title={t("card.menu", { command: command ?? "" })}
+            aria-label={t("card.menu", { command: named ?? "" })}
+            title={t("card.menu", { command: named ?? "" })}
             onClick={(event) => onMenu(event.currentTarget)}
             className="rounded text-terminal-muted opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:text-terminal-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >

@@ -291,7 +291,7 @@ describe("spec 049: selecting and copying in the column", () => {
     const lines = feed.querySelectorAll("[data-line]");
     const selection = selectAcross(lines[0]!, lines[lines.length - 1]!);
     const { selectedText } = await import("./HistoryColumn");
-    expect(selectedText(feed, selection)).toBe("1\n2\n$ printf done\ndone");
+    expect(selectedText(feed, selection)?.text).toBe("1\n2\n$ printf done\ndone");
   });
 
   it("a_wrapped_line_copies_without_a_break", async () => {
@@ -301,7 +301,7 @@ describe("spec 049: selecting and copying in the column", () => {
     const feed = screen.getByRole("feed");
     const line = [...feed.querySelectorAll("[data-line]")].find((l) => l.textContent === long)!;
     const { selectedText } = await import("./HistoryColumn");
-    expect(selectedText(feed, selectAcross(line, line))).toBe(long);
+    expect(selectedText(feed, selectAcross(line, line))?.text).toBe(long);
   });
 
   it("starting_a_selection_in_the_cards_clears_the_grids", async () => {

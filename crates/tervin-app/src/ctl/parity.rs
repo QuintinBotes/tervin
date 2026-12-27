@@ -319,6 +319,14 @@ pub static PARITY: &[Row] = &[
         ),
     },
     Row {
+        person: "Show a covered value on screen",
+        actions: &["terminal.showCovered"],
+        agent: Agent::Refused(
+            "The cover is over what the person's screen draws. read-screen gives the text of a \
+             pane the person attached as the program printed it.",
+        ),
+    },
+    Row {
         person: "Turn mouse reporting off for a pane",
         actions: &["terminal.mouse"],
         agent: Agent::Refused("Which program hears the person's mouse is the person's choice."),

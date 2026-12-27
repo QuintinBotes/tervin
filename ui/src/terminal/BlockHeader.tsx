@@ -47,6 +47,7 @@
 
 import { memo } from "react";
 import type { BlockStatus } from "../lib/api";
+import { useMasked } from "../lib/cover";
 import { formatDuration } from "../lib/time";
 import { RoleIcon } from "../design/tervin/roles";
 import { StateGlyph } from "../design/tervin/StateGlyph";
@@ -157,6 +158,7 @@ export const BlockHeader = memo(function BlockHeader({
   rows,
   filledRows,
 }: BlockHeaderProps) {
+  const shown = useMasked()(command);
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;
   const fill = filledRows === null ? null : fillNote(filledRows, rows);
@@ -186,8 +188,8 @@ export const BlockHeader = memo(function BlockHeader({
         <span className="block-card-role">{role.label}</span>
       )}
 
-      <span className="block-card-command min-w-0 truncate" title={command}>
-        {command}
+      <span className="block-card-command min-w-0 truncate" title={shown}>
+        {shown}
       </span>
 
       {/* Beside the command rather than under it: the header is one terminal row tall in

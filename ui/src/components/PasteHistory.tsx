@@ -27,6 +27,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PASTE_HISTORY_CAP, clear, entries, summarise } from "../lib/pasteboard";
+import { useMasked } from "../lib/cover";
 import { useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput, CommandItem, CommandList } from "./ui/command";
@@ -35,6 +36,7 @@ import { Shortcut } from "./Shortcut";
 import { paneTextRefusal, paneWriteRefusal, pasteIntoPane } from "./TerminalPane";
 
 export function PasteHistory() {
+  const masked = useMasked();
   const s = useWorkspace();
   const [query, setQuery] = useState("");
   /**
@@ -164,7 +166,8 @@ export function PasteHistory() {
         ) : (
           <div role="listbox" aria-label="Paste history entries">
             {hits.map((text, i) => {
-              const { preview, detail } = summarise(text);
+              const { preview: first, detail } = summarise(text);
+              const preview = masked(first);
               return (
                 <CommandItem
                   key={text}

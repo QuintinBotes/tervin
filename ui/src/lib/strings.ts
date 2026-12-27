@@ -2285,6 +2285,28 @@ export const STRINGS = {
   "pane.copy.joined.done": "{n, plural, one {Copied, with # line break taken out.} other {Copied, with # line breaks taken out.}}",
   "pane.copy.joined.none":
     "Nothing was copied: no selected line was broken at the edge of the pane. Command-C copies the selection as it is.",
+  // Never called protection: it is about what is drawn (#981).
+  "cover.word": "[covered]",
+  "cover.spoken": "covered",
+  "cover.press": "Covered value. Press to show it for 10 seconds.",
+  "cover.none": "There is no covered value on this pane's screen.",
+  "cover.copy.title": "Copy a covered value?",
+  "cover.copy.body":
+    "What you are copying or saving holds a value that is covered on screen, or a line your own patterns have not read. It is written as the program printed it, where other programs can read it.",
+  "cover.copy.yes": "Copy it",
+  "cover.copy.no": "Do not copy",
+  "cover.pattern.invalid": "The pattern {pattern} is not a regular expression Tervin can read, so nothing is covered by it.",
+  "cover.pattern.stopped":
+    "The pattern {pattern} took longer than 2 seconds and was stopped. Nothing is covered by it until you change it or restart Tervin.",
+  "cover.pattern.unavailable":
+    "The pattern {pattern} could not be run, so nothing is covered by it until you change it or restart Tervin.",
+  "cover.settings.switch": "Cover keys, tokens and passwords",
+  "cover.settings.switch.hint":
+    "In the terminal, full-screen programs, command cards, History, search and copied text. A press shows one for 10 seconds, and copying one asks first.",
+  "cover.settings.hint":
+    "This changes what is drawn and nothing else. The program did print the value, it is still recorded in History, and agents and scripts read it as before. A value is found by its shape, so a pattern can miss one. Approvals, agent Threads, Review and the file editor are not covered.",
+  "cover.settings.patterns":
+    "Your own patterns · one regular expression per line, kept as plain text, so write the shape of a value and not the value",
   "pane.mouse.keep": "Keep the mouse from programs here",
   "pane.mouse.give": "Let programs here use the mouse",
   "pane.mouse.kept": "Programs in this pane no longer get the mouse: a drag selects text.",
@@ -3276,6 +3298,7 @@ export const STRINGS = {
   "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
   "settings.changes.name.commandColours": "Command colours",
+  "settings.changes.name.hideSecrets": "Keys and passwords on screen",
   "settings.changes.name.shellSuggestions": "Suggestions from the shell's completions",
   "settings.changes.name.completions": "When completions are shown",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",
