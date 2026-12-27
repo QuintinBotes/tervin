@@ -962,11 +962,14 @@ async fn every_path_that_could_touch_a_held_thread_is_refused() {
         .await
         .is_err());
     // A record nobody can read still speaks for its Thread and its worktree.
+    let own = record(&id);
     std::fs::write(record_path(&id), "{").unwrap();
     assert!(refuse(Some(&id), None, None).is_err());
     assert!(refuse(None, None, Some(&world.cwd)).is_err());
     assert!(holds::refuse_forget(&second, None).is_err());
     assert!(holds::holding(&id).is_some());
+    // Put back, for the test's own cleanup to find its agent by.
+    own.write().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
