@@ -60,7 +60,12 @@ export function RebaseView() {
   return <View title="Rebase" onRefresh={rebase.again}><RebaseRows rebase={rebase} /></View>;
 }
 
+/** One per project: a message typed in one, and what a press there came to, are not another's. */
 export function CommitView() {
+  return <CommitPage key={useWorkspace((s) => s.environment?.project_root ?? "")} />;
+}
+
+function CommitPage() {
   const view = useCommit();
   return <View title="Commit and push" onRefresh={view.again}><CommitRows view={view} /></View>;
 }

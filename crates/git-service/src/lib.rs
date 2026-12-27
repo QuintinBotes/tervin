@@ -390,7 +390,7 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 10] = [
+const RUNS_PROGRAMS: [&str; 11] = [
     "status",
     "diff",
     "add",
@@ -401,6 +401,8 @@ const RUNS_PROGRAMS: [&str; 10] = [
     "checkout-index",
     "hash-object",
     "update-index",
+    // It writes the trees it made back into the index.
+    "write-tree",
 ];
 
 /// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
@@ -734,6 +736,13 @@ impl GitService {
         contained.command.envs(AS_STORED);
         contained.command.env("GIT_LITERAL_PATHSPECS", "1");
         self.answer(cwd, args, contained, input, GIT_LIMIT)
+    }
+
+    /// A contained command that reads and writes `index` in place of the checkout's own.
+    fn run_on_index(&self, root: &Path, args: &[&str], index: &Path) -> Result<Vec<u8>> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        contained.command.env("GIT_INDEX_FILE", index);
+        self.answer(root, args, contained, None, GIT_LIMIT)
     }
 
     /// A contained command's stdout, or why it failed.
@@ -2180,27 +2189,28 @@ impl GitService {
             out.set_permissions(std::fs::Permissions::from_mode(before.mode() & 0o7777))?;
             out.sync_all()
         })();
-        // The same file, unwritten since it was read, or nothing is replaced.
-        let same = std::fs::symlink_metadata(&at).is_ok_and(|now| {
-            (
-                now.dev(),
-                now.ino(),
-                now.len(),
-                now.mtime(),
-                now.mtime_nsec(),
-                // A chmod moves only this.
-                now.ctime(),
-                now.ctime_nsec(),
-            ) == (
-                before.dev(),
-                before.ino(),
-                before.len(),
-                before.mtime(),
-                before.mtime_nsec(),
-                before.ctime(),
-                before.ctime_nsec(),
-            )
-        });
+        // The same file, unwritten since it was read and still under no link, or nothing is replaced.
+        let same = refuse_linked(root, path).is_ok()
+            && std::fs::symlink_metadata(&at).is_ok_and(|now| {
+                (
+                    now.dev(),
+                    now.ino(),
+                    now.len(),
+                    now.mtime(),
+                    now.mtime_nsec(),
+                    // A chmod moves only this.
+                    now.ctime(),
+                    now.ctime_nsec(),
+                ) == (
+                    before.dev(),
+                    before.ino(),
+                    before.len(),
+                    before.mtime(),
+                    before.mtime_nsec(),
+                    before.ctime(),
+                    before.ctime_nsec(),
+                )
+            });
         // shortcut: a write landing between this check and the rename is still lost; no
         // filesystem call compares and swaps a path's contents.
         let renamed = match written {

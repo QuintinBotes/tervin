@@ -25,6 +25,8 @@ trigger, a routine or an agent; a test names every file that may mention them.
 - `shown` is the branch, HEAD and tree that were drawn. They are read again right before git runs,
   and any difference refuses. The diff drawn is of that tree object, not of the index, so what was
   read and what is compared are the same thing.
+- git runs on a copy of the index, made while Tervin holds the index lock and found to be the shown
+  tree. The copy becomes the index afterwards. Another git that stages meanwhile is refused.
 - git's own staged-set commit: no `-a`, no path, so nothing unstaged is added.
 - Hooks, signing and filters run as the person's own git runs them, with the login shell's PATH.
   A hook may change what is committed (a formatter does). Tervin does not undo that: it reads the
@@ -32,15 +34,15 @@ trigger, a routine or an agent; a test names every file that may mention them.
 - The message goes on standard input. An empty one is refused.
 - Refused during a merge, rebase, cherry-pick, revert or bisect, with a conflict unsettled, and
   while the agent in that copy says it is in a turn.
-- Bounded at ten minutes; then SIGTERM to the whole session, and SIGKILL five seconds later. HEAD is
-  read afterwards whatever git answered, so a commit that landed before a slow post-commit hook is
+- Bounded at ten minutes; then SIGTERM to the whole session, and SIGKILL five seconds later. The
+  branch is read afterwards whatever git answered, so a commit that landed before a slow post-commit hook is
   reported as made.
 
 **Push**
 - The remote is git's own answer (`branch.<name>.pushRemote`, `remote.pushDefault`,
   `branch.<name>.remote`), else `origin`, else the only remote. The remote branch is always the same
   name. A Task's branch cut from `origin/main` has that as its upstream, and is not pushed there.
-- The refspec is `<the full commit id shown>:refs/heads/<branch>`: no `+`, no `--force` in any form,
+- The refspec is `<the full commit id shown>^0:refs/heads/<branch>`: no `+`, no `--force` in any form,
   and a configured `remote.<name>.push` or `push.default` is not consulted. `--no-follow-tags` and
   `--recurse-submodules=no`, because neither a tag nor another repository was shown.
 - The offer is read, compared with what was shown, put to Rules, and read and compared again,
@@ -48,9 +50,10 @@ trigger, a routine or an agent; a test names every file that may mention them.
 - A branch known to be behind the remote gets a reason and no button. A rejection is reported as
   one. No forceful step is named or offered.
 - A branch with no upstream gets one after the push, by `git branch --set-upstream-to`.
+- A remote fetched from another address than it is pushed to is not described by what was fetched.
 - A run that timed out or failed with no rejection is `Unobserved`: nobody saw whether it landed.
 
-**Both** pass Tervin Rules as the person's own command and publish-guard where installed (026 T042:
+**Both** carry the checkout they were drawn in, and are refused in any other. Both pass Tervin Rules as the person's own command and publish-guard where installed (026 T042:
 at commit and at push), and append one Run to the Ledger.
 
 **Compare**: the typed text goes to `git rev-parse --verify --end-of-options <text>^{commit}`; only
@@ -63,7 +66,9 @@ link are refused. The line's own ending is kept.
 
 ## Known limits
 
-- Between the last check and git taking its index lock another git can stage something. The commit
-  is read back and says so; it is not prevented.
+- git reads the remote's address itself. One changed in the moment between Tervin's last reading and
+  git's is not caught: git takes no address that it would also track.
+- The line writer is Reject's: a folder swapped for a link, or another editor's save, in the moment
+  between its last check and its rename is not caught.
 - `git add` of an untracked file is still done in a pane: Review stages tracked changes only.
 - `push.default=upstream` with another name on the remote is not followed; the target shown is.

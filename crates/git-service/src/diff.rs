@@ -260,10 +260,10 @@ fn unmerged_path(line: &str) -> Option<&str> {
 /// Ambiguous when a path contains " b/", so the authoritative values come from
 /// the `---`/`+++` or `rename` lines that follow; this is only the initial guess.
 fn parse_diff_git_paths(line: &str) -> Result<(Option<String>, String)> {
-    let rest = line.trim_start_matches("diff --git ").trim();
+    let rest = line.trim_start_matches("diff --git ");
     if let Some(idx) = rest.find(" b/") {
         let old = strip_prefix_marker(&rest[..idx])?;
-        let new = strip_prefix_marker(rest[idx + 1..].trim())?;
+        let new = strip_prefix_marker(&rest[idx + 1..])?;
         return Ok((Some(old), new));
     }
     Ok((None, strip_prefix_marker(rest)?))
@@ -275,7 +275,7 @@ fn strip_prefix_marker(s: &str) -> Result<String> {
     // diff dialects put a timestamp after it. A tab inside a name is quoted as `\t`, so the
     // cut comes before the unquoting, which would turn that `\t` into a real one.
     let s = s.split('\t').next().unwrap_or(s);
-    let s = unquote(s.trim())?;
+    let s = unquote(s)?;
     for p in ["a/", "b/", "i/", "w/", "c/", "o/"] {
         if let Some(rest) = s.strip_prefix(p) {
             return Ok(rest.to_string());
@@ -288,8 +288,9 @@ fn strip_prefix_marker(s: &str) -> Result<String> {
 ///
 /// git writes every byte outside printable ASCII as three octal digits (`café` is
 /// `caf\303\251`), so the name is rebuilt as bytes and only then read as UTF-8.
+///
+/// Nothing is trimmed: a space is part of a name, and `note ` read as `note` is another file.
 fn unquote(s: &str) -> Result<String> {
-    let s = s.trim();
     if !(s.starts_with('"') && s.ends_with('"') && s.len() >= 2) {
         return Ok(s.to_string());
     }

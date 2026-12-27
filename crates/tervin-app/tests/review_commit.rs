@@ -12,7 +12,7 @@ use git_service::GitService;
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
 use tervin_app::commands::CommandError;
 use tervin_app::publish_guard::Guard;
-use tervin_app::review_commit::{edit_line, Presses};
+use tervin_app::review_commit::{edit_line, still_at, Presses};
 use tervin_app::review_git::{self, Checkout, Seen};
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -75,7 +75,7 @@ fn fixture(guard: Option<&'static str>, denied: bool) -> Option<Fixture> {
         // The rules Tervin ships, answered as a press answers them.
         permit: Box::new(move |command, checkout| {
             heard.lock().unwrap().push(command.to_string());
-            let context = ActionContext::user(&checkout.path.display().to_string());
+            let context = ActionContext::user(checkout.path.display().to_string());
             match rules.evaluate(command, ActionKind::Command, &context) {
                 _ if denied => Err(CommandError {
                     code: "rules".into(),
@@ -135,19 +135,19 @@ fn a_commit_and_a_push_each_pass_rules_and_are_the_persons_own_run() {
         return;
     };
     let made = f.commit("a secret plan").unwrap();
-    assert_eq!(f.head(), made.commit);
+    let made = made.commit.unwrap();
+    assert_eq!(f.head(), made);
     assert_eq!(f.remote(), "", "a commit pushes nothing");
     let pushed = f.push().unwrap();
     assert_eq!(pushed.landed, Some(true), "{pushed:?}");
-    assert!(f.remote().starts_with(&made.commit), "{}", f.remote());
+    assert!(f.remote().starts_with(&made), "{}", f.remote());
 
     let asked = f.asked.lock().unwrap();
     assert_eq!(asked[0], "git commit -F -", "the message is no argument");
     assert_eq!(
         asked[1],
         format!(
-            "git push --porcelain --no-follow-tags --recurse-submodules=no -- origin {}:refs/heads/main",
-            made.commit
+            "git push --porcelain --no-follow-tags --recurse-submodules=no -- origin '{made}^0:refs/heads/main'"
         )
     );
     let runs = f.presses.store.all_runs().unwrap();
@@ -162,7 +162,7 @@ fn a_commit_and_a_push_each_pass_rules_and_are_the_persons_own_run() {
         );
     }
     assert!(runs.iter().any(|r| r.run.gate == Gate::EnforcedAllow
-        && r.run.intent == format!("Push main at {} to origin", made.commit)));
+        && r.run.intent == format!("Push main at {made} to origin")));
 }
 
 #[test]
@@ -227,6 +227,17 @@ fn a_line_outside_the_open_project_is_not_edited() {
     );
 }
 
+/// Two clones on one commit with one tree make the same offer.
+#[test]
+fn an_offer_drawn_in_another_copy_of_the_repo_is_refused() {
+    let Some(f) = fixture(None, false) else {
+        return;
+    };
+    still_at(&f.checkout, &f.checkout.path).unwrap();
+    let refused = still_at(&f.checkout, &f.dir.path().join("clone")).unwrap_err();
+    assert_eq!(refused.code, "another_project");
+}
+
 /// A command only the window can call is a person's press only while nothing else in the process
 /// calls what is behind it.
 #[test]
@@ -263,7 +274,10 @@ fn a_commit_and_a_push_are_reached_only_from_the_window() {
             let text = std::fs::read_to_string(path).unwrap_or_default();
             [
                 "review_commit::",
-                "Presses",
+                "Presses::",
+                "Presses {",
+                "\"git_commit\"",
+                "\"git_push\"",
                 "commit_staged",
                 "push_as_shown",
                 "PushOffer",

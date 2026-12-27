@@ -429,14 +429,14 @@ export function useChanges() {
   const drawnAs = `${selectedKey ?? ""}\u0000${drawnFile?.path ?? ""}\u0000${blob ?? ""}`;
 
   async function saveLine(line: number, text: string) {
-    if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null) return;
+    if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null || project === null) return;
     applyingNow.current = true;
     setApplying(true);
     setReport(null);
     const generation = request.current;
     let failed: string | null = null;
     try {
-      await api.gitEditLine(drawnFile.path, blob, line, text, root);
+      await api.gitEditLine(drawnFile.path, blob, line, text, project, root);
     } catch (e) {
       failed = describeError(e);
     }

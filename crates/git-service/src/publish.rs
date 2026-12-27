@@ -11,15 +11,17 @@
 //!
 //! **A push never forces.** Its one refspec has no `+`, and no form of the flag is in this file.
 
+use std::hash::{BuildHasher as _, RandomState};
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tervin_core::binaries;
 
+use crate::conflict::HeldIndex;
 use crate::{
     git, none_if_empty, refuse_linked, spawn_failed, DiffMode, FileDiff, GitError, GitService,
     Result, DIFF, REVIEW_DIFF,
@@ -65,7 +67,8 @@ pub struct Staged {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Committed {
-    pub commit: String,
+    /// `None` where git ran and what it made could not be read back.
+    pub commit: Option<String>,
     /// What git and the hooks printed.
     pub output: String,
     /// How the commit differs from what was shown, where it does.
@@ -82,6 +85,12 @@ pub struct PushOffer {
     pub remote: String,
     /// Every address the remote is pushed to, with no credential in it.
     pub urls: Vec<String>,
+    /// The addresses as they are, credentials and all, as a hash only this process can make: two
+    /// that are drawn alike are still two.
+    pub address: String,
+    /// The remote is fetched from another address than it is pushed to, so what this clone last
+    /// saw says nothing about where this goes.
+    pub apart: bool,
     /// Where this clone last saw the remote's branch. `None` is a branch the push would create.
     pub known: Option<String>,
     /// The upstream the branch has now; `None` is one the push would set.
@@ -94,10 +103,16 @@ pub struct PushOffer {
 }
 
 impl PushOffer {
-    /// The one command a press runs, after `git`. The commit goes by its id, so a branch that
-    /// moves meanwhile sends nothing that was not shown.
+    /// What goes and where. The commit goes by its id, so a branch that moves meanwhile sends
+    /// nothing that was not shown. `^0` is that commit, and is no name a branch can have: git
+    /// looks for a branch called by the bare id first.
+    fn refspec(&self) -> String {
+        format!("{}^0:refs/heads/{}", self.head, self.branch)
+    }
+
+    /// The one command a press runs, after `git`.
     pub fn args(&self) -> Vec<String> {
-        let refspec = format!("{}:refs/heads/{}", self.head, self.branch);
+        let refspec = self.refspec();
         [
             "push",
             "--porcelain",
@@ -161,7 +176,13 @@ impl Ran {
 
 /// `git args` as the person's own terminal runs it, but with nothing to ask at: no terminal, and
 /// credentials only from their helper or agent.
-fn press(root: &Path, args: &[&str], input: &[u8], limit: Duration) -> Result<Ran> {
+fn press(
+    root: &Path,
+    args: &[&str],
+    input: &[u8],
+    index: Option<&Path>,
+    limit: Duration,
+) -> Result<Ran> {
     let started = Instant::now();
     let (mut from, to) = std::io::pipe()?;
     let mut command = git(root);
@@ -169,6 +190,9 @@ fn press(root: &Path, args: &[&str], input: &[u8], limit: Duration) -> Result<Ra
     // does not have.
     if let Ok(path) = std::env::join_paths(binaries::search_dirs()) {
         command.env("PATH", path);
+    }
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
     }
     command
         .args(args)
@@ -204,23 +228,23 @@ fn press(root: &Path, args: &[&str], input: &[u8], limit: Duration) -> Result<Ra
         }
         let _ = done.send(());
     });
-    let ends_by = |child: &mut std::process::Child, deadline: Instant| loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < deadline => {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() < limit => {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            _ => return None,
+            _ => break None,
         }
     };
-    let status = ends_by(&mut child, started + limit);
     if status.is_none() {
         // SIGTERM first, on which git removes its lock files.
         // SAFETY: the child has not been reaped, so the group it leads is still its own.
         unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGTERM) };
-        if ends_by(&mut child, Instant::now() + STOPPING).is_none() {
-            binaries::end_whole(&mut child);
-        }
+        // Until git and everything it started have closed the pipe. Then the whole group, whether
+        // or not git itself is gone: a hook's own child can ignore the first signal.
+        let _ = ended.recv_timeout(STOPPING);
+        binaries::end_whole(&mut child);
     }
     // Something a hook left running can hold the pipe after git is gone.
     let _ = ended.recv_timeout(Duration::from_secs(1));
@@ -235,8 +259,33 @@ fn press(root: &Path, args: &[&str], input: &[u8], limit: Duration) -> Result<Ra
     })
 }
 
-/// `url` as it can be shown: no password, and no user where that is the token.
+/// See [`PushOffer::address`]. Keyed anew in each process, so it tells nobody what it was made of.
+fn address(urls: &[String]) -> String {
+    static KEY: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    format!("{:016x}", KEY.hash_one(urls))
+}
+
+/// `url` as it can be shown: no password, no user where that is the token, and no query.
 fn without_credentials(url: &str) -> String {
+    let shown = without_user(url);
+    match shown.split_once('?') {
+        Some((address, _)) if shown.contains("://") => format!("{address}?(hidden)"),
+        _ => shown,
+    }
+}
+
+/// `output` with none of `urls` in it as it is: a hook is handed the address, and git prints it.
+fn without_addresses(mut output: String, urls: &[String]) -> String {
+    for url in urls {
+        output = output.replace(url, &without_credentials(url));
+        if let Some(at) = url.find('?').filter(|_| url.contains("://")) {
+            output = output.replace(&url[at..], "?(hidden)");
+        }
+    }
+    output
+}
+
+fn without_user(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };
@@ -316,7 +365,45 @@ impl GitService {
         Ok(())
     }
 
+    /// The first commit on `shown`'s branch since `shown`, and where that branch is now. `None`
+    /// where it has not moved; an error where what is there does not follow from what was shown.
+    /// It reads the branch and not HEAD, which a hook can have moved to another one.
+    fn made_since(&self, root: &Path, shown: &StagedId) -> Result<Option<(String, String)>> {
+        let tip = match &shown.branch {
+            // An empty answer for a branch with no commit, and an error only for a failed read.
+            Some(branch) => {
+                let own = format!("refs/heads/{branch}");
+                self.run(
+                    root,
+                    &["for-each-ref", "--format=%(objectname)", "--", &own],
+                )?
+                .trim()
+                .to_string()
+            }
+            None => self.resolve_commit(root, "HEAD")?,
+        };
+        if tip.is_empty() && shown.head.is_none() || Some(&tip) == shown.head.as_ref() {
+            return Ok(None);
+        }
+        let unknown = || refused("the branch is not on the commit that was shown");
+        let before = shown.head.as_ref().map(|head| format!("^{head}"));
+        let mut args = vec!["rev-list", "--first-parent", "--reverse", &tip];
+        args.extend(before.as_deref());
+        let first = self.run(root, &args)?;
+        let first = first.lines().next().ok_or_else(unknown)?.to_string();
+        if let Some(head) = &shown.head {
+            if self.resolve_commit(root, &format!("{first}^"))? != *head {
+                return Err(unknown());
+            }
+        }
+        Ok(Some((first, tip)))
+    }
+
     /// Commit what is staged, where it is still what was `shown`.
+    ///
+    /// Under git's own index lock, on a copy of the index that is the shown tree, so nothing
+    /// another git stages meanwhile is in it: that git is refused until this ends. Hooks are told
+    /// which index is meant, as git tells them for every commit.
     pub fn commit_staged(
         &self,
         root: &Path,
@@ -326,30 +413,65 @@ impl GitService {
     ) -> Result<Committed> {
         self.commit_as_shown(root, shown, message)?;
         let message = message.trim();
-        let ran = press(root, &["commit", "-F", "-"], message.as_bytes(), limit)?;
-        // Read whatever git answered: a commit is made before its post-commit hook runs.
-        let Some(commit) = self
-            .head_commit(root)
-            .filter(|now| Some(now) != shown.head.as_ref())
-        else {
-            return Err(refused(format!(
-                "git {} and made no commit. It said:\n{}",
-                ran.ending(limit),
-                ran.output
-            )));
+        let mut ended = None;
+        let installed = HeldIndex::take(self, root)?.with_copy(|index| {
+            let tree = self.run_on_index(root, &["write-tree"], index)?;
+            let now = StagedId {
+                branch: self.head_branch(root),
+                head: self.head_commit(root),
+                tree: String::from_utf8_lossy(&tree).trim().to_string(),
+            };
+            if now != *shown || self.operation(root).is_some() {
+                return Err(refused(format!("What is staged here {MOVED}")));
+            }
+            let args = ["commit", "-F", "-"];
+            let ran = press(root, &args, message.as_bytes(), Some(index), limit)?;
+            ended = Some((ran, self.made_since(root, shown)));
+            Ok(())
+        });
+        let Some((ran, made)) = ended else {
+            installed?;
+            return Err(refused("git was not run, so nothing was committed."));
         };
         let mut notes = Vec::new();
-        if !ran.ok() {
+        if let Err(e) = installed {
             notes.push(format!(
-                "git {}, and the branch is at {} now. Read what it said.",
-                ran.ending(limit),
-                short(&commit)
+                "What is staged here could not be brought up to date afterwards: {e}"
             ));
         }
-        let tree = self.resolve_tree(root, &commit)?;
-        if tree != shown.tree {
+        // Read whatever git answered: a commit is made before its post-commit hook runs.
+        let (commit, tip) = match made {
+            Ok(Some(made)) => made,
+            Ok(None) if !ran.ok() => {
+                return Err(refused(format!(
+                    "git {} and made no commit. It said:\n{}",
+                    ran.ending(limit),
+                    ran.output
+                )))
+            }
+            unread => {
+                notes.push(format!(
+                    "git {}, and Tervin could not tell which commit it made{}. Read the branch's history before you commit again.",
+                    ran.ending(limit),
+                    unread.err().map(|e| format!(": {e}")).unwrap_or_default()
+                ));
+                return Ok(Committed {
+                    commit: None,
+                    output: ran.output,
+                    note: none_if_empty(&notes.join(" ")),
+                });
+            }
+        };
+        if !ran.ok() {
             notes.push(format!(
-                "The commit is not exactly what was shown: a hook, or another git, changed {}.{}",
+                "git {} after the commit was made. Read what it said.",
+                ran.ending(limit)
+            ));
+        }
+        match self.resolve_tree(root, &commit) {
+            Ok(tree) if tree == shown.tree => {}
+            Ok(tree) => notes.push(format!(
+                "The commit is not exactly what was shown: a hook changed {}.{}",
                 self.named_changes(root, &shown.tree, &tree),
                 match &shown.head {
                     Some(head) => format!(
@@ -358,20 +480,26 @@ impl GitService {
                     ),
                     None => String::new(),
                 }
-            ));
+            )),
+            Err(e) => notes.push(format!("What is in the commit could not be read back: {e}")),
         }
-        let parent = self.resolve_commit(root, &format!("{commit}^")).ok();
-        if parent != shown.head {
-            notes.push("It is not on the commit that was shown: something else committed here at the same moment.".into());
+        if tip != commit {
+            notes.push(format!("The branch went on to {} after it.", short(&tip)));
         }
         if self.head_branch(root) != shown.branch {
             notes.push("This copy of the repo is on another branch now.".into());
         }
         Ok(Committed {
-            commit,
+            commit: Some(commit),
             output: ran.output,
             note: none_if_empty(&notes.join(" ")),
         })
+    }
+
+    /// Every address `remote` is pushed to, as git uses them.
+    fn push_urls(&self, root: &Path, remote: &str) -> Result<Vec<String>> {
+        let args = ["remote", "get-url", "--push", "--all", "--", remote];
+        Ok(self.run(root, &args)?.lines().map(String::from).collect())
     }
 
     /// Where `root`'s branch would be pushed. It reads what this clone already has and asks no
@@ -424,14 +552,6 @@ impl GitService {
             }
         }
         .to_string();
-        let urls = self
-            .run(
-                root,
-                &["remote", "get-url", "--push", "--all", "--", &remote],
-            )?
-            .lines()
-            .map(without_credentials)
-            .collect();
         let known = self
             .resolve_commit(root, &format!("refs/remotes/{remote}/{branch}"))
             .ok();
@@ -477,11 +597,18 @@ impl GitService {
             },
             None => None,
         };
+        // Last, so what a press is held to is read as late as it can be.
+        let fetched = self.run(root, &["remote", "get-url", "--", &remote])?;
+        let urls = self.push_urls(root, &remote)?;
+        let apart = urls.iter().any(|url| url != fetched.trim_end_matches('\n'));
+        let refused = refused.filter(|_| !apart);
         Ok(PushOffer {
             branch,
             head,
             remote,
-            urls,
+            address: address(&urls),
+            urls: urls.iter().map(|url| without_credentials(url)).collect(),
+            apart,
             known,
             upstream,
             count,
@@ -506,10 +633,21 @@ impl GitService {
         self.push_as_shown(root, shown)?;
         let args = shown.args();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let ran = press(root, &args, b"", limit)?;
-        // `--porcelain` starts a ref the remote did not take with `!`, in no language. With two
-        // addresses the other may have taken it.
-        let rejected = ran.output.lines().any(|line| line.starts_with("!\t"));
+        let urls = self.push_urls(root, &shown.remote)?;
+        if address(&urls) != shown.address {
+            return Err(refused(format!("Where this push would go {MOVED}")));
+        }
+        let mut ran = press(root, &args, b"", None, limit)?;
+        ran.output = without_addresses(ran.output, &urls);
+        // `--porcelain`'s own line for this one ref, in no language. `!` alone is not a rejection:
+        // it also starts `[remote failure]`, where the remote may have taken it and not said so.
+        // With two addresses the other may have taken it.
+        let record = format!("!\t{}\t", shown.refspec());
+        let rejected = ran.output.lines().any(|line| {
+            line.strip_prefix(&record).is_some_and(|said| {
+                said.starts_with("[rejected]") || said.starts_with("[remote rejected]")
+            })
+        });
         let landed = match (ran.ok(), rejected && shown.urls.len() == 1) {
             (true, _) => Some(true),
             (false, true) => Some(false),
@@ -681,7 +819,7 @@ mod tests {
         let message = "--amend is only text\n\nand so is this";
         let made = commit(&repo, message).unwrap();
         assert_eq!(made.note, None, "{made:?}");
-        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), made.commit);
+        assert_eq!(Some(repo.read_git(&["rev-parse", "HEAD"])), made.commit);
         assert_eq!(repo.read_git(&["log", "-1", "--format=%B"]), message);
         assert_eq!(repo.read_git(&["show", "HEAD:a.txt"]), "one");
         assert_eq!(repo.read_git(&["ls-tree", "--name-only", "HEAD"]), "a.txt");
@@ -787,8 +925,102 @@ mod tests {
         let made = svc()
             .commit_staged(repo.path(), &shown, "x", limit)
             .unwrap();
-        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), made.commit);
+        assert_eq!(Some(repo.read_git(&["rev-parse", "HEAD"])), made.commit);
         assert!(made.note.unwrap().contains("Tervin stopped it"));
+    }
+
+    /// The hook stands for a pane's `git add` at the worst moment: it names the checkout's own index.
+    #[test]
+    fn what_another_git_stages_during_a_commit_is_refused_and_not_in_it() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.write("a.txt", "two\n");
+        repo.git(&["add", "a.txt"]);
+        repo.write("b.txt", "not shown\n");
+        hook(
+            &repo,
+            "pre-commit",
+            "GIT_INDEX_FILE=.git/index git add b.txt || echo refused",
+        );
+        let made = commit(&repo, "x").unwrap();
+        assert!(made.output.contains("refused"), "{made:?}");
+        assert_eq!(made.note, None, "{made:?}");
+        assert_eq!(repo.read_git(&["ls-tree", "--name-only", "HEAD"]), "a.txt");
+        // The index is the checkout's again: nothing staged, nothing locked.
+        assert_eq!(repo.read_git(&["status", "--porcelain"]), "?? b.txt");
+        repo.git(&["add", "b.txt"]);
+    }
+
+    #[test]
+    fn a_hook_that_leaves_the_branch_does_not_change_which_commit_was_made() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.git(&["branch", "other"]);
+        repo.write("a.txt", "two\n");
+        repo.git(&["add", "a.txt"]);
+        hook(&repo, "post-commit", "git switch -q other");
+        let made = commit(&repo, "x").unwrap();
+        assert_eq!(made.commit, Some(repo.read_git(&["rev-parse", "main"])));
+        assert_ne!(made.commit, Some(repo.read_git(&["rev-parse", "HEAD"])));
+        assert!(made.note.unwrap().contains("another branch now"));
+
+        // Taken back by the hook: git said it made one, and there is none to name.
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "three\n");
+        repo.git(&["add", "a.txt"]);
+        hook(&repo, "post-commit", "git reset -q --soft HEAD^");
+        let made = commit(&repo, "x").unwrap();
+        assert_eq!(made.commit, None);
+        assert!(made.note.unwrap().contains("could not tell"));
+    }
+
+    /// What a hook started can ignore the signal that ends git and the hook.
+    #[test]
+    fn nothing_a_hook_started_outlives_the_limit() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.write("a.txt", "two\n");
+        repo.git(&["add", "a.txt"]);
+        hook(
+            &repo,
+            "pre-commit",
+            "(trap '' TERM; echo > started; sleep 8; echo > outlived) >/dev/null 2>&1 & wait",
+        );
+        let shown = svc().staged(repo.path()).unwrap().id;
+        let limit = Duration::from_secs(3);
+        assert!(svc()
+            .commit_staged(repo.path(), &shown, "x", limit)
+            .is_err());
+        assert!(repo.path().join("started").exists());
+        std::thread::sleep(Duration::from_secs(7));
+        assert!(!repo.path().join("outlived").exists());
+    }
+
+    /// `write-tree` writes the index, and an index that is written runs a hook.
+    #[test]
+    fn reading_what_is_staged_runs_no_hook_the_configuration_names() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.write("a.txt", "two\n");
+        repo.git(&["add", "a.txt"]);
+        let mark = repo.path().join(".git/ran");
+        let command = format!("touch '{}'", mark.display());
+        repo.git(&["config", "hook.mark.command", &command]);
+        repo.git(&["config", "hook.mark.event", "post-index-change"]);
+        svc().staged(repo.path()).unwrap();
+        assert!(!mark.exists());
     }
 
     #[test]
@@ -901,6 +1133,63 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_named_like_the_commit_is_not_pushed_in_its_place() {
+        if !have_git() {
+            return;
+        }
+        let (repo, _bare) = with_remote();
+        repo.commit_file("a.txt", "two\n", "second");
+        let offer = svc().push_offer(repo.path()).unwrap();
+        repo.git(&["switch", "-q", "-c", "later"]);
+        repo.commit_file("a.txt", "three\n", "not shown");
+        let later = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["switch", "-q", "main"]);
+        repo.git(&["update-ref", &format!("refs/heads/{}", offer.head), &later]);
+        let pushed = svc().push(repo.path(), &offer, PRESS_LIMIT).unwrap();
+        assert_eq!(pushed.landed, Some(true), "{pushed:?}");
+        assert_eq!(remote_at(&repo, "main"), offer.head);
+    }
+
+    /// A hook's own `!` is not the remote's, and a push it stops never reached one.
+    #[test]
+    fn a_push_with_no_answer_from_the_remote_is_not_called_rejected() {
+        if !have_git() {
+            return;
+        }
+        let (repo, _bare) = with_remote();
+        repo.commit_file("a.txt", "two\n", "second");
+        // It is handed the address, and prints it.
+        let at = repo.read_git(&["remote", "get-url", "origin"]);
+        hook(
+            &repo,
+            "pre-push",
+            "printf '!\\tno: %s\\t[rejected]\\n' \"$2\"; exit 1",
+        );
+        let offer = svc().push_offer(repo.path()).unwrap();
+        let pushed = svc().push(repo.path(), &offer, PRESS_LIMIT).unwrap();
+        assert!(pushed.output.contains(&format!("no: {at}")), "{pushed:?}");
+        assert_eq!(pushed.landed, None, "{pushed:?}");
+    }
+
+    #[test]
+    fn a_remote_pushed_to_elsewhere_is_not_described_by_what_was_fetched() {
+        if !have_git() {
+            return;
+        }
+        let (repo, _bare) = with_remote();
+        let offer = svc().push_offer(repo.path()).unwrap();
+        assert!(!offer.apart && offer.refused.is_some());
+        let other = tempfile::tempdir().unwrap();
+        let at = other.path().to_str().unwrap();
+        repo.git(&["init", "--bare", at]);
+        repo.git(&["remote", "set-url", "--push", "origin", at]);
+        let offer = svc().push_offer(repo.path()).unwrap();
+        assert!(offer.apart && offer.refused.is_none(), "{offer:?}");
+        let pushed = svc().push(repo.path(), &offer, PRESS_LIMIT).unwrap();
+        assert_eq!(pushed.landed, Some(true), "{pushed:?}");
+    }
+
+    #[test]
     fn a_push_that_is_not_the_one_shown_sends_nothing() {
         if !have_git() {
             return;
@@ -961,9 +1250,43 @@ mod tests {
             ("ssh://git@example.com/x", "ssh://git@example.com/x"),
             ("git@example.com:o/r.git", "git@example.com:o/r.git"),
             ("https://example.com/o/r", "https://example.com/o/r"),
+            (
+                "https://example.com/r?key=abc",
+                "https://example.com/r?(hidden)",
+            ),
         ] {
             assert_eq!(without_credentials(url), shown);
         }
+        let urls = ["https://example.com/r?key=abc".to_string()];
+        let said = without_addresses(format!("hook: {}\nTo r?key=abc", urls[0]), &urls);
+        assert_eq!(said, "hook: https://example.com/r?(hidden)\nTo r?(hidden)");
+        // Drawn alike, and still two.
+        let other = ["https://example.com/r?key=def".to_string()];
+        assert_ne!(address(&urls), address(&other));
+    }
+
+    #[test]
+    fn a_name_that_ends_in_a_space_is_edited_and_not_the_one_without() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("note", "same\n");
+        repo.commit_file("note ", "old\n", "first");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-q", "--amend", "--no-edit"]);
+        repo.write("note ", "same\n");
+        let files = svc().diff(repo.path(), DiffMode::Unstaged, "").unwrap();
+        assert_eq!(files[0].path, "note ");
+        let id = repo.read_git(&["hash-object", "note "]);
+        svc()
+            .edit_line(repo.path(), &files[0].path, &id, 1, "mine")
+            .unwrap();
+        let read = |name| std::fs::read_to_string(repo.path().join(name)).unwrap();
+        assert_eq!(
+            (read("note"), read("note ")),
+            ("same\n".into(), "mine\n".into())
+        );
     }
 
     #[test]

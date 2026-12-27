@@ -60,8 +60,10 @@ export function useCommit() {
       label: busy && pressed === "commit" ? "Committing" : "Commit",
       hooks: busy && pressed === "commit" ? "git is running, with your own hooks and signing. Tervin stops it after 10 minutes." : null,
       onPress: !view || files.length === 0 ? null : () => press("commit", async () => {
-        const { branch, head, tree } = view;
-        const made = await api.gitCommit(root, { branch, head, tree }, message);
+        const { at, branch, head, tree } = view;
+        const made = await api.gitCommit(root, at, { branch, head, tree }, message);
+        // The message stays: whether it was used is the thing nobody knows.
+        if (made.commit === null) throw new Error([made.note, made.output].filter(Boolean).join("\n"));
         setMessage("");
         return { said: `Committed ${short(made.commit)}. Nothing was pushed.${made.note ? ` ${made.note}` : ""}`, output: made.output };
       }),
@@ -70,8 +72,10 @@ export function useCommit() {
     push: {
       problem: going.problem,
       sentence: !offer ? (going.problem ? null : "Reading where this branch goes.")
+        : offer.apart
+          ? `${offer.remote} is fetched from another address than this goes to, so this clone cannot say what is there. ${offer.count} ${offer.count === 1 ? "commit" : "commits"} here ${offer.count === 1 ? "is" : "are"} not on the one it fetches.`
         : offer.known === null
-          ? `This creates ${offer.branch} on ${offer.remote}: this clone has not seen it there. ${count(offer.count)}`
+          ? `This clone has not seen ${offer.branch} on ${offer.remote}, so the push creates it unless it is there by now. ${count(offer.count)}`
           : `This adds to ${to}, last seen at ${short(offer.known)}. ${count(offer.count)}`,
       facts: offer ? [
         { name: "Remote", value: `${offer.remote} · ${offer.urls.join(", ")}` },
@@ -86,7 +90,7 @@ export function useCommit() {
       label: busy && pressed === "push" ? "Pushing" : `Push to ${to}`,
       hooks: busy && pressed === "push" ? "git is running, with your own hooks. Tervin stops it after 10 minutes." : null,
       onPress: !offer || offer.refused !== null ? null : () => press("push", async () => {
-        const pushed = await api.gitPush(root, offer);
+        const pushed = await api.gitPush(root, push!.at, offer);
         // Neither other ending is a push that happened, so neither is said as one.
         if (pushed.landed !== true) throw new Error([pushed.note, pushed.output].filter(Boolean).join("\n"));
         return { said: `Pushed ${offer.branch} at ${short(offer.head)} to ${to}.${pushed.note ? ` ${pushed.note}` : ""}`, output: pushed.output };
@@ -108,7 +112,12 @@ export function useCompare() {
   const [asked, setAsked] = useState<string | null>(null);
   const found = useHostRead(useMemo(() => (asked ? () => api.gitCompare(root, asked) : null), [root, asked]));
   const change = found.value;
-  const read = (name: string) => { setTyped(name); setAsked(name.trim() || null); };
+  const against = asked?.replace(/^refs\/heads\//, "");
+  const read = (name: string) => {
+    setAsked(name.trim() || null);
+    // The same name can be another commit by now.
+    if (name.trim() === asked) found.again();
+  };
   return {
     again: () => { branches.again(); found.again(); },
     checkouts: useCheckouts(),
@@ -118,12 +127,13 @@ export function useCompare() {
     typed,
     onTyped: setTyped,
     onRead: () => read(typed),
-    onBranch: read,
+    // In full, because a tag of the same name would be read before the branch.
+    onBranch: (name: string) => { setTyped(name); read(`refs/heads/${name}`); },
     problem: found.problem,
     sentence: !asked ? "Choose a branch, or type a branch, a tag or a commit."
-      : !change ? (found.problem ? null : `Reading what changed since ${asked}.`)
-      : change.files.length === 0 ? `Nothing is committed here that ${asked} does not have.`
-      : `What was committed here since it left ${asked}, at ${short(change.base)}. Uncommitted work is not in it.`,
+      : !change ? (found.problem ? null : `Reading what changed since ${against}.`)
+      : change.files.length === 0 ? `No file committed here differs from where it left ${against}.`
+      : `What was committed here since it left ${against}, at ${short(change.base)}. Uncommitted work is not in it.`,
     candidate: change && change.files.length > 0
       ? { key: `${change.base}..${change.head}`, files: change.files, problem: null, range: `${short(change.base)}..${short(change.head)}`, again: found.again }
       : null,

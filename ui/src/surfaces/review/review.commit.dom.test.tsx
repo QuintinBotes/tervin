@@ -28,12 +28,14 @@ function file(path: string, blob = BLOB): api.FileDiff {
   };
 }
 
+const AT = "/repo";
 const staged: api.CommitView = {
+  at: AT,
   branch: "work", head: HEAD, tree: "e".repeat(40), files: [file("a.txt")],
   identity: { name: "Ada", email: "ada@localhost" },
 };
 const offer: api.PushOffer = {
-  branch: "work", head: HEAD, remote: "origin", urls: ["https://example.com/r.git"], known: null,
+  branch: "work", head: HEAD, remote: "origin", urls: ["https://example.com/r.git"], address: "1", apart: false, known: null,
   upstream: null, count: 1, commits: ["aaaaaaa mine"], refused: null,
 };
 
@@ -52,8 +54,8 @@ beforeEach(() => {
   vi.spyOn(api, "gitCheckouts").mockResolvedValue([]);
   vi.spyOn(api, "gitBranches").mockResolvedValue([]);
   vi.spyOn(api, "gitCommitOffer").mockResolvedValue(staged);
-  vi.spyOn(api, "gitPushOffer").mockResolvedValue({ offer, command: "git push -- origin x:refs/heads/work" });
-  useWorkspace.setState({ reviewView: "changes", reviewAt: { root: null, path: null }, reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
+  vi.spyOn(api, "gitPushOffer").mockResolvedValue({ at: AT, offer, command: "git push -- origin x:refs/heads/work" });
+  useWorkspace.setState({ environment: { project_root: AT } as Awaited<ReturnType<typeof api.environment>>, reviewView: "changes", reviewAt: { root: null, path: null }, reviewFile: null, notices: [], dismissedNotices: [], threads: {} });
 });
 
 afterEach(() => {
@@ -81,7 +83,7 @@ describe("Commit and push", () => {
     fireEvent.change(view.getByLabelText("Commit message"), { target: { value: "why" } });
     fireEvent.click(press);
     await waitFor(() => expect(view.container.textContent).toContain("Nothing was pushed."));
-    expect(commit).toHaveBeenCalledWith(null, { branch: "work", head: HEAD, tree: staged.tree }, "why");
+    expect(commit).toHaveBeenCalledWith(null, AT, { branch: "work", head: HEAD, tree: staged.tree }, "why");
     expect(view.getByLabelText("What git printed").textContent).toBe("lint ok");
     expect(push).not.toHaveBeenCalled();
   });
@@ -96,18 +98,33 @@ describe("Commit and push", () => {
     expect(box.value).toBe("why");
   });
 
+  it("a_commit_nobody_could_read_back_is_not_said_to_be_made", async () => {
+    vi.spyOn(api, "gitCommit").mockResolvedValue({ commit: null, output: "", note: "Tervin could not tell which commit it made." });
+    const view = await open();
+    fireEvent.change(view.getByLabelText("Commit message"), { target: { value: "why" } });
+    fireEvent.click(view.getByRole("button", { name: "Commit" }));
+    expect((await view.findByRole("alert")).textContent).toContain("could not tell");
+    expect(view.queryByText(/^Committed/)).toBeNull();
+  });
+
+  it("a_remote_fetched_from_elsewhere_is_not_said_to_be_known", async () => {
+    vi.spyOn(api, "gitPushOffer").mockResolvedValue({ at: AT, offer: { ...offer, apart: true, known: HEAD }, command: "git push" });
+    const view = await open();
+    expect(view.getByRole("region", { name: "Push" }).textContent).toContain("this clone cannot say what is there");
+  });
+
   it("a_push_shows_the_remote_and_the_branch_it_creates_before_its_button_and_sends_them_back", async () => {
     const push = vi.spyOn(api, "gitPush").mockResolvedValue({ landed: true, output: "", note: null });
     const view = await open();
     const part = within(view.getByRole("region", { name: "Push" }));
-    for (const said of ["This creates work on origin", "https://example.com/r.git", "none yet; the push sets it to origin/work", "aaaaaaa mine"]) {
+    for (const said of ["has not seen work on origin, so the push creates it", "https://example.com/r.git", "none yet; the push sets it to origin/work", "aaaaaaa mine"]) {
       expect(view.getByRole("region", { name: "Push" }).textContent).toContain(said);
     }
     expect(part.getByTestId("push-command").textContent).toContain("git push -- origin");
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(part.getByRole("button", { name: "Push to origin/work" }));
     await part.findByText(/^Pushed work at aaaaaaaa/);
-    expect(push).toHaveBeenCalledWith(null, offer);
+    expect(push).toHaveBeenCalledWith(null, AT, offer);
   });
 
   it("a_push_that_did_not_land_is_an_alert_and_offers_nothing_forceful", async () => {
@@ -124,7 +141,7 @@ describe("Commit and push", () => {
   });
 
   it("a_branch_that_cannot_be_pushed_says_why_and_has_no_button", async () => {
-    vi.spyOn(api, "gitPushOffer").mockResolvedValue({ offer: { ...offer, refused: "origin has 2 commits that work does not." }, command: "git push" });
+    vi.spyOn(api, "gitPushOffer").mockResolvedValue({ at: AT, offer: { ...offer, refused: "origin has 2 commits that work does not." }, command: "git push" });
     useWorkspace.setState({ reviewView: "commit" });
     const view = render(<ReviewSurface />);
     await view.findByText("origin has 2 commits that work does not.");
@@ -144,6 +161,9 @@ describe("Compare", () => {
     await waitFor(() => expect(view.getByTestId("candidate-file").textContent).toContain("c.txt"));
     expect(compare).toHaveBeenCalledWith(null, "v1");
     expect(view.container.textContent).toContain("since it left v1, at aaaaaaaa");
+    // The same name again: it can be another commit by now.
+    fireEvent.click(view.getByRole("button", { name: "Compare" }));
+    await waitFor(() => expect(compare).toHaveBeenCalledTimes(2));
   });
 });
 
@@ -168,7 +188,7 @@ describe("Editing a line", () => {
     fireEvent.change(box, { target: { value: "\tnewer" } });
     fireEvent.submit(box);
     await waitFor(() => expect(view.queryByLabelText("Line 2")).toBeNull());
-    expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 2, "\tnewer", undefined);
+    expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 2, "\tnewer", "/repo", undefined);
     expect(vi.mocked(api.gitDiff).mock.calls.length).toBeGreaterThan(reads);
   });
 

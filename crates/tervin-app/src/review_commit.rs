@@ -30,6 +30,8 @@ use crate::work::project_key;
 /// What is staged, and who git would name as its author.
 #[derive(Debug, Serialize)]
 pub struct CommitView {
+    /// The checkout this was read in, which a press sends back.
+    pub at: PathBuf,
     #[serde(flatten)]
     pub staged: Staged,
     pub identity: Identity,
@@ -38,6 +40,8 @@ pub struct CommitView {
 /// Where a push goes, and the command line a press puts to Rules and runs.
 #[derive(Debug, Serialize)]
 pub struct PushView {
+    /// As [`CommitView::at`].
+    pub at: PathBuf,
     pub offer: PushOffer,
     pub command: String,
 }
@@ -166,9 +170,16 @@ impl Presses {
             .commit_staged(&checkout.path, shown, message, self.limit);
         let on = shown.branch.as_deref().unwrap_or("no branch");
         let (intent, outcome) = match &made {
-            Ok(made) => (
-                format!("Commit what was staged on {on}, as {}", made.commit),
+            Ok(Committed {
+                commit: Some(commit),
+                ..
+            }) => (
+                format!("Commit what was staged on {on}, as {commit}"),
                 Outcome::Ok,
+            ),
+            Ok(_) => (
+                format!("Commit what was staged on {on}; which commit was made could not be read"),
+                Outcome::Unobserved,
             ),
             Err(_) => (
                 format!("Commit what was staged on {on}; no commit was made"),
@@ -219,6 +230,22 @@ impl Presses {
     }
 }
 
+/// Whether `checkout` is the one that was drawn. The open project is the process's, and another
+/// window can have moved it to a copy of the repo that looks the same.
+pub fn still_at(checkout: &Checkout, at: &Path) -> Result<()> {
+    if checkout.path == at {
+        return Ok(());
+    }
+    Err(another_project())
+}
+
+fn another_project() -> CommandError {
+    CommandError::new(
+        "another_project",
+        "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",
+    )
+}
+
 fn joined(a: Option<String>, b: Option<String>) -> Option<String> {
     match (a, b) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
@@ -243,6 +270,7 @@ pub async fn git_commit_offer(
 ) -> Result<CommitView> {
     in_checkout(&state, root, |git, checkout| {
         Ok(CommitView {
+            at: checkout.path.clone(),
             staged: git.staged(&checkout.path)?,
             identity: git_service::identity::identity(&checkout.path),
         })
@@ -256,12 +284,14 @@ pub async fn git_commit(
     window: tauri::Window,
     state: State<'_, Arc<AppState>>,
     root: Option<String>,
+    at: PathBuf,
     shown: StagedId,
     message: String,
 ) -> Result<Committed> {
     from_the_window(&window)?;
     let presses = Presses::of(&state);
     in_checkout(&state, root, move |_, checkout| {
+        still_at(checkout, &at)?;
         presses.commit(checkout, &shown, &message)
     })
     .await
@@ -276,6 +306,7 @@ pub async fn git_push_offer(
     at_checkout(&state, root, |git, checkout| {
         let offer = git.push_offer(&checkout.path)?;
         Ok(PushView {
+            at: checkout.path.clone(),
             command: line(&offer.args()),
             offer,
         })
@@ -290,11 +321,13 @@ pub async fn git_push(
     window: tauri::Window,
     state: State<'_, Arc<AppState>>,
     root: Option<String>,
+    at: PathBuf,
     shown: PushOffer,
 ) -> Result<Pushed> {
     from_the_window(&window)?;
     let presses = Presses::of(&state);
     at_checkout(&state, root, move |_, checkout| {
+        still_at(checkout, &at)?;
         presses.push(checkout, &shown)
     })
     .await
@@ -322,9 +355,13 @@ pub async fn git_edit_line(
     line: usize,
     text: String,
     root: Option<String>,
+    drawn_in: PathBuf,
 ) -> Result<()> {
     let git = state.git.clone();
     let project = state.project_root();
+    if project_key(&project) != project_key(&drawn_in) {
+        return Err(another_project());
+    }
     let threads = state.thread_worktrees();
     blocking(move || {
         let dir = review_root(root, &project, &threads)?;
