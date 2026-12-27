@@ -348,6 +348,7 @@ pub fn set_ask(state: &AppState, id: &str, ask: &str, on: bool) -> Result<()> {
         .map_err(CommandError::from)?;
     if let Some(run) = state.programs.named(id).filter(|_| !on) {
         run.session.lock().take_back(ask);
+        state.programs.publish(|| state.project_root());
     }
     Ok(())
 }

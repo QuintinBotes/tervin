@@ -3289,7 +3289,15 @@ export interface SidecarGroup {
   sidecar: string;
   status: { text: string; done: number | null; unit: string | null } | null;
   badges: SidecarBadge[];
-  rows: { list: string; id: string; main: string; sub: string | null; tag: string | null }[];
+  rows: {
+    list: string;
+    id: string;
+    /** The Task it is about, by id, or null where it is drawn in Settings alone. */
+    target: string | null;
+    main: string;
+    sub: string | null;
+    tag: string | null;
+  }[];
   forms: SidecarForm[];
   ended: string | null;
 }
@@ -3299,7 +3307,12 @@ export type FormReply =
   | { state: "cancelled" };
 
 export const SIDECAR_CONTRIBUTIONS_EVENT = "sidecar://contributions";
-export const sidecarContributions = () => invoke<SidecarGroup[]>("sidecar_contributions");
+/** Mirrors `sidecar::Snapshot`. The higher number is the later one, however the two arrived. */
+export interface ContributionsSnapshot {
+  seq: number;
+  groups: SidecarGroup[];
+}
+export const sidecarContributions = () => invoke<ContributionsSnapshot>("sidecar_contributions");
 export const formAnswer = (sidecar: string, formId: string, answer: FormReply) =>
   invoke<void>("form_answer", { sidecar, formId, answer });
 
@@ -4983,6 +4996,10 @@ export const extensionLog = (id: string) => invoke<string | null>("extension_log
 /** Switch one ask on or off. It holds from the program's next call. */
 export const extensionAsk = (id: string, ask: string, allowed: boolean) =>
   invoke<void>("extension_ask", { id, ask, allowed });
+
+/** What extensions have on panes: groups with badges and nothing else. The event has the same. */
+export const EXTENSION_CONTRIBUTIONS_EVENT = "extension://contributions";
+export const extensionContributions = () => invoke<ContributionsSnapshot>("extension_contributions");
 
 export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
   invoke<void>("extension_form_answer", { id, formId, answer });

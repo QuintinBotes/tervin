@@ -2570,6 +2570,30 @@ impl AppState {
         panes.insert(pane_id, pane);
     }
 
+    /// A pane's process ended. The record stays, because what it printed is still read, and what
+    /// programs put on it goes.
+    pub fn end_pane(
+        &self,
+        pane_id: &PaneId,
+        exit_code: Option<i32>,
+    ) -> Vec<block_engine::BlockEvent> {
+        let events = match self.panes.write().get_mut(pane_id) {
+            Some(pane) => {
+                pane.exited = true;
+                pane.builder.on_session_end(exit_code)
+            }
+            None => Vec::new(),
+        };
+        crate::sidecar::target_gone(self, pane_id.as_str());
+        events
+    }
+
+    /// Drop a pane's record, and what programs put on it.
+    pub fn forget_pane(&self, pane_id: &PaneId) {
+        self.panes.write().remove(pane_id);
+        crate::sidecar::target_gone(self, pane_id.as_str());
+    }
+
     /// Store a trigger set and put the compiled result in force.
     ///
     /// The order is the guarantee. Written first, so a store that refused the write

@@ -20,6 +20,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { TaskContributed } from "@/components/Contributed";
 import { MapHeader } from "./UnknotMap";
 import { RowMenu } from "./RowMenu";
 import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
@@ -312,6 +313,7 @@ function BoardCard({
             <LaneRows lanes={card.arena.lanes} />
           </div>
         )}
+        <TaskContributed taskId={card.id} />
         <AgentLine card={card} />
         {card.tests && <TestsLine tests={card.tests} />}
         {(card.openReview || card.openTerminal) && (

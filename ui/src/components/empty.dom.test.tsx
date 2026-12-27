@@ -1308,6 +1308,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/FileCompare.tsx": { sites: true },
   "components/ConnectionsPanel.tsx": { sites: true },
   // Spec 041. Neither is a list a person fills, so neither draws an empty-state block.
+  "components/Contributed.tsx": {
+    sites: false,
+    because: "What a program put on one pane or one Task. Where none did, nothing is drawn, on purpose.",
+  },
   "components/ContributionsPanel.tsx": {
     sites: false,
     because:

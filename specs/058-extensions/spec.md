@@ -1,6 +1,6 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952) and 4 (#955) are built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 4 (#955) and, for panes, 5 (#956) are built.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -90,7 +90,7 @@ releases that were noticed soon after.
 | 2 | The Extensions page | 1 |
 | 3 | Install from a Git address, pinned to a commit | 1 |
 | 4 | Programs: a sidecar for the person, with `[asks]` checked on every call | 1 |
-| 5 | Slots drawn where they belong: pane header, Task card | 4 |
+| 5 | Slots drawn where they belong: pane header; the Task card for a sidecar only, see `specs/extensions-956/plan.md` | 4 |
 | 6 | Catalogues: signed, added by address, revocable | 3 |
 | 7 | Updates as a diff | 3 |
 | 8 | An author's kit: new, check, pack, the numbered contract, one real example | 4 |

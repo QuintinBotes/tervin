@@ -1345,9 +1345,11 @@ pub fn run() -> anyhow::Result<()> {
             {
                 use tauri::Emitter;
                 let tell = handle.clone();
-                ctl_state.sidecars.set_tell(Arc::new(move |event, payload| {
+                let tell: sidecar::Tell = Arc::new(move |event, payload| {
                     let _ = tell.emit(event, payload);
-                }));
+                });
+                ctl_state.sidecars.set_tell(Arc::clone(&tell));
+                ctl_state.programs.set_tell(tell);
             }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
@@ -1474,6 +1476,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_log,
             commands::extension_ask,
             commands::extension_form_answer,
+            commands::extension_contributions,
             commands::sidecar_list,
             commands::sidecar_start,
             commands::sidecar_stop,

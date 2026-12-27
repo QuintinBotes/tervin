@@ -206,6 +206,7 @@ import { PaneDrawing } from "../terminal/drawing";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
+import { PaneContributed } from "./Contributed";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -7343,29 +7344,28 @@ function PaneHead({
         )
       }
       programStatus={
-        externalStatus || programStatus ? (
-          <>
-            {externalStatus && (
-              // An outside tool's claim, under its name as the host recorded it, never as
-              // Tervin's. The name leads and the line is cut at the end, so a narrow pane
-              // loses the claim before it loses who made it.
-              <span
-                data-testid="pane-head-external-status"
-                className="min-w-0 truncate"
-                title={t("pane.head.externalStatus", externalStatus)}
-              >
-                {t("pane.head.externalStatus", externalStatus)}
-              </span>
-            )}
-            {programStatus && (
-              // The program's own claim (OSC 7501), marked as its own: a glyph and a word, and
-              // no motion, because Tervin cannot see whether it is true.
-              <span data-testid="pane-head-status" data-program-status={programStatus}>
-                {programStatusLabel(programStatus)}
-              </span>
-            )}
-          </>
-        ) : null
+        <>
+          {externalStatus && (
+            // An outside tool's claim, under its name as the host recorded it, never as
+            // Tervin's. The name leads and the line is cut at the end, so a narrow pane
+            // loses the claim before it loses who made it.
+            <span
+              data-testid="pane-head-external-status"
+              className="min-w-0 truncate"
+              title={t("pane.head.externalStatus", externalStatus)}
+            >
+              {t("pane.head.externalStatus", externalStatus)}
+            </span>
+          )}
+          {programStatus && (
+            // The program's own claim (OSC 7501), marked as its own: a glyph and a word, and
+            // no motion, because Tervin cannot see whether it is true.
+            <span data-testid="pane-head-status" data-program-status={programStatus}>
+              {programStatusLabel(programStatus)}
+            </span>
+          )}
+          <PaneContributed paneId={paneId} />
+        </>
       }
       where={where}
       whereTitle={whereTitle}

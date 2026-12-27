@@ -11,8 +11,9 @@
  * An extension's program (spec 058) shows the same things, drawn by the same panel on its own row.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as api from "../lib/api";
+import { useSidecarGroups } from "../lib/contributions";
 import { t } from "../lib/strings";
 import { FormSheet } from "./FormSheet";
 import { Button } from "./ui/button";
@@ -123,20 +124,7 @@ export function ContributionsPanel({
   );
 }
 
-/** The panel, fed by the host: read once, then redrawn on every `sidecar://contributions`. */
+/** The panel, fed by the host. */
 export function SidecarContributions() {
-  const [groups, setGroups] = useState<api.SidecarGroup[]>([]);
-  useEffect(() => {
-    let live = true;
-    api.sidecarContributions().then(
-      (g) => live && setGroups(g),
-      () => {},
-    );
-    const off = api.on<api.SidecarGroup[]>(api.SIDECAR_CONTRIBUTIONS_EVENT, (g) => live && setGroups(g));
-    return () => {
-      live = false;
-      void off.then((stop) => stop());
-    };
-  }, []);
-  return <ContributionsPanel groups={groups} />;
+  return <ContributionsPanel groups={useSidecarGroups()} />;
 }

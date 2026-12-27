@@ -1124,7 +1124,11 @@ program as itself, when it sends no nonce, and never as the sidecar. Conceded: a
 sidecar starts, and one it hands its connection to, speaks as the sidecar. What a
 sidecar contributes is cleaned of control and bidi characters, refused whole over a cap or on a
 word Tervin does not know, and drawn by Tervin's components with Tervin's name for it; no field
-reaches an HTML sink, and none can place an approve, allow or merge control. A finding is the one thing it
+reaches an HTML sink, and none can place an approve, allow or merge control. A badge on a pane or a
+Task, and a row on a Task, is drawn there under that name (#956). A badge, and a row on a Task, is refused if one of its words
+opens like approved, allowed, permitted, authorised or waiting, or is "you" or "your". That is a rule
+about words: another language, a synonym, a look-alike letter, a tick or the program's own name is
+not caught, and the name before the claim is what says whose it is. A finding is the one thing it
 says that is stored: a row on the Task it names, under Tervin's name for the sidecar, a candidate that
 decides nothing and carries no command. A form's answer goes
 only to the run that asked, and the sheet says not to type a password into it.
@@ -1157,7 +1161,9 @@ network. The sheet says so before the install. What Tervin does decide:
   installed copy, as `extension “<id>”`. It runs in `/`, where no project's rules speak, with no
   shell. Tervin does not mark the copy as downloaded, so macOS asks nothing of its own about it.
 - **What it may ask Tervin for.** The manifest's `[asks]` is a closed list: show a status, rows, a
-  form or a badge about a pane, and read each pane's id and folder. Each call is checked against the
+  form or a badge about a pane, drawn in that pane's header under the extension's name and the word
+  rule above, and read each pane's id and folder. It cannot put anything on a Task, and the refusal
+  is the same whether the Task is there. Each call is checked against the
   manifest that was started and against the switches on the page, at the call; both rows of the audit
   are written before anything is done. No other request is answered, the verbs of `tervin ctl` among
   them. Answering an approval and reading what a pane printed have no name to ask for them by, and a

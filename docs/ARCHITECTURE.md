@@ -2892,6 +2892,14 @@ too rather than judged as any other caller's. A call is checked for its process,
 connection agreed, the manifest's ask and the person's switch, which is read again under the lock the
 call acts in, and both audit rows are written before it acts.
 
+**What a program puts on a pane or a Task is sent, not polled** (#956). `Sidecars::publish` sends the whole
+list on `sidecar://contributions`, and for extensions their badges alone on `extension://contributions`, after
+each change and never the same list twice. Each has a number, and a window keeps the highest, because two
+sends can arrive the other way round; a window's own read is numbered with them.
+`AppState::end_pane`, `forget_pane` and `task_delete` take what was on a target
+with it, under the lock a contribution is written in. `ui/src/lib/contributions.ts` sorts both by target, and
+`ui/src/components/Contributed.tsx` reads one target each, so a change draws a badge again and no terminal.
+
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
 and size checks as every other member and returns its bytes' SHA-256 and nothing else: no
