@@ -46,6 +46,7 @@ import {
   SwitchRow,
   TextField,
 } from "./controls";
+import { TerminalImage } from "./terminalimage";
 import { TerminalLook, TerminalMouse } from "./terminallook";
 import { FromGhostty } from "./ghostty";
 import {
@@ -366,6 +367,7 @@ export function AppearanceSection() {
       </div>
 
       <TerminalLook />
+      <TerminalImage />
 
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing

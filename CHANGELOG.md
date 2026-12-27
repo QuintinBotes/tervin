@@ -20,6 +20,13 @@ marked superseded. Each entry below says what a person who used one of them does
 - It does not hide while a question of its own is open, such as the one before a paste of several lines.
 - With a Retina screen beside one that is not, it now opens on the screen the pointer is on.
 
+### A picture behind the terminal
+
+- Settings, Appearance: choose a PNG or JPEG from this Mac. It is off until you do. It is drawn dimmed, behind the
+  terminal only, and never blurred. The slider stops where text in the terminal's own colours would be hard to read:
+  sooner for a bright picture on the dark terminal, and for a dark one on the light terminal.
+- Tervin keeps its own copy, so you can move or delete the original. "Remove the copy" deletes it.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

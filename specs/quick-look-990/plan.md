@@ -1,6 +1,6 @@
 # Quick terminal placement (#990) and a background image (#995)
 
-Three commands are added to the IPC surface. Nothing in the rules, the ledger, the shell hooks or
+Five commands are added to the IPC surface. Nothing in the rules, the ledger, the shell hooks or
 the SQLite schema changes.
 
 ## #990
@@ -16,13 +16,13 @@ the SQLite schema changes.
 
 ## #995
 
-- `terminal_image_set(path | null)`: the host opens the path the person picked in the dialog, refuses
-  anything that is not a regular file of at most 20 MB, reads the first bytes for PNG or JPEG and the
-  size in pixels from the header, and copies the bytes to `data_dir()/terminal-image`, owner-only.
-  `null` deletes the copy. It answers nothing of the file but a refusal.
-- `terminal_image_read()`: takes no path. It answers the copy's bytes, checked again, over the raw
-  IPC channel. The page makes a `blob:` of them, which the content policy already allows. The asset
-  protocol stays off and no capability changes.
+- `terminal_image_choose()`: the host opens the dialog, refuses anything that is not a regular file of
+  at most 20 MB, a PNG or JPEG by its bytes and at most 50 megapixels by its header, and answers the bytes.
+- `terminal_image_keep(keep)`: stores what was chosen in `data_dir()/terminal-image`, owner-only, once the
+  page has drawn it. `terminal_image_remove()` deletes it. Both tell the other windows.
+- `terminal_image_read()` answers the copy, checked again, over the raw IPC channel. The page makes a
+  `blob:` of it, which the content policy already allows.
+- None of the four takes a path. The asset protocol stays off and no capability changes.
 - **A copy, not a path.** A stored path would be a path that `settings.toml`, or anything else that
   writes the row, could point at another file to be read at each launch. A copy also stays when the
   original moves, and macOS does not ask about the Desktop or Documents folder at each launch.
@@ -31,3 +31,5 @@ the SQLite schema changes.
   drawn, and an animated file is one still frame.
 - The strength is a share of the picture over `--terminal`. Its limit is computed from the extremes.
 - `allowTransparency` is set only while a picture is drawn.
+- The limit holds the terminal's two inks at 4.5:1 and each palette colour that clears 3:1 on the plain
+  ground at 3:1. `docs/DESIGN.md`, "The one picture", has the numbers.

@@ -4559,6 +4559,18 @@ again from settings before a write.
 webview that opened it. The global hotkey, the Dock icon and "Open Tervin" raise `main`. A setting
 changed in one window reaches another at its next launch.
 
+### The picture behind the terminal is a copy
+
+`tervin-app/src/terminal_image.rs` (#995). `terminal_image_choose` opens the dialog in the host, so no path crosses
+from the page, and answers the picked file's bytes if they are a PNG or a JPEG of at most 20 MB and 50
+megapixels. The page draws them, and only then does `terminal_image_keep` copy them to
+`data_dir()/terminal-image`, so a damaged file does not take the place of a sound one. `terminal_image_read`
+answers that file, checked again, as raw bytes; a change to it is told to the other windows. **It is a copy because a
+stored path would be one that `settings.toml`, or anything else that writes a setting, could point at another
+file, read at each launch.** The asset protocol stays off, so the web view still reads no local file by itself.
+`ui/src/lib/terminalimage.ts` draws the bytes once on a canvas, measures that canvas and shows it, so what was
+measured is what is behind the text. xterm's ground is clear only while a picture is drawn.
+
 ### The quick terminal is a second window with a page of its own
 
 Spec 035. `tervin-app/src/quick.rs` builds a borderless window labelled `quick` on

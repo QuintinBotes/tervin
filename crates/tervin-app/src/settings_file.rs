@@ -72,6 +72,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("fontWeightBold", Kind::Int(100, 900)),
     ("letterSpacing", Kind::Int(-2, 8)),
     ("minimumContrast", Kind::Num(1.0, 21.0)),
+    ("terminalImage", Kind::Bool),
+    ("terminalImageStrength", Kind::Int(1, 35)),
     ("fullScreenPadding", Kind::Bool),
     ("compactCommands", Kind::Bool),
     // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.

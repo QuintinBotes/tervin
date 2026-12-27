@@ -23,6 +23,9 @@ const SRC = join(new URL("./", import.meta.url).pathname, "..");
 /** The one file allowed to write a colour, and so exempt from the colour scan. */
 const THEME_FILE = "design/theme.css";
 
+/** The one module that draws a picture (#995); `terminalimage.dom.test.tsx` holds where. */
+const PICTURE_FILE = "lib/terminalimage.ts";
+
 /** Files whose colours are data and not the interface's paint. */
 const COLOUR_DATA = new Set([
   // The terminal palettes a person picks from, and xterm's 256-colour table.
@@ -234,6 +237,31 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
     },
   },
 
+  // The owner's exception (#995): one picture, behind the terminal's grid, sharp and dimmed.
+  a_picture_is_drawn_behind_the_terminal_and_on_no_other_surface: {
+    scan: (file) =>
+      file.name === PICTURE_FILE
+        ? []
+        : // A font's file and an SVG's own `url(#id)` are not pictures.
+          hits(
+            file,
+            /\bbackgroundImage\b|\bbackground-image\b|\bbg-\[url|\burl\((?!["']?[^)"']*\.(?:woff2?|ttf)|#)|\bdrawPicture\b/g,
+          ).filter((hit) => hit !== "components/TerminalPane.tsx: drawPicture"),
+    breaks: { name: "surfaces/board/x.tsx", text: `<i style={{ backgroundImage: "url(a.png)" }} className="bg-[url(a.png)]" />` },
+  },
+
+  nothing_is_blurred: {
+    // `.blur()` on an element is about the keyboard.
+    scan: (file) => [
+      ...hits(file, /(?<![.\w])blur\(/g),
+      ...classLiterals(file.text)
+        .flatMap((literal) => literal.split(/\s+/))
+        .filter((name) => /(?:^|:)blur(?:-|$)/.test(name))
+        .map((name) => `${file.name}: class ${name}`),
+    ],
+    breaks: { name: "lib/x.tsx", text: `<i className="hover:blur" />` },
+  },
+
   no_component_asks_for_a_class_the_pages_own_sheets_define: {
     // The page's own sheets are `tervin/app.css`, which defines none, and xterm's, whose
     // elements a utility of the same name would restyle. The old tokens and the Glow imports are `nothing_of_the_old_system_remains`'s,
@@ -370,7 +398,7 @@ describe("what the interface is allowed to ask Tailwind for", () => {
 
   it("reads_the_files_it_names_so_an_empty_walk_cannot_pass", () => {
     const names = new Set(EVERYTHING.map((file) => file.name));
-    for (const file of [...MAY_READ_ATTENTION, ...COLOUR_DATA, ...LOGO, "App.tsx", "components/TerminalPane.tsx"]) {
+    for (const file of [...MAY_READ_ATTENTION, ...COLOUR_DATA, ...LOGO, PICTURE_FILE, "App.tsx", "components/TerminalPane.tsx"]) {
       expect(names.has(file), `${file} is not a source file`).toBe(true);
     }
   });

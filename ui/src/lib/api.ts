@@ -6386,6 +6386,17 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
 
+/** Ask the person for a picture to go behind the terminal (#995): its bytes, none if they chose none. */
+export const terminalImageChoose = () => invoke<ArrayBuffer>("terminal_image_choose");
+
+/** Store the picture last chosen, which this page has drawn, or let it go. */
+export const terminalImageKeep = (keep: boolean) => invoke<void>("terminal_image_keep", { keep });
+
+export const terminalImageRemove = () => invoke<void>("terminal_image_remove");
+
+/** The copy's bytes. It takes no path: what the page can read is that one file. */
+export const terminalImageRead = () => invoke<ArrayBuffer>("terminal_image_read");
+
 // ------------------------------------------------------------ connections
 
 export interface ShellProfile {

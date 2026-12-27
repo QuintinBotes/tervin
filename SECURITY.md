@@ -1367,6 +1367,13 @@ the file can move a built-in action to another chord, except the two that answer
 agent may do; it cannot add a custom binding that types text.
 The file is written owner-only, and a link at its name is followed and stays a link.
 
+### The picture behind the terminal
+
+The picture behind the terminal (#995) is read from the file you pick, once, and only if its bytes are a PNG or a
+JPEG within 20 MB and 50 megapixels. The host opens that dialog, so the web view cannot name a file. Tervin
+keeps an owner-only copy in its own folder, and that copy is all the web view can ask for again. `settings.toml` can
+switch the copy on and off and cannot name a file. No address is ever loaded, and the picture is sent nowhere.
+
 ### The Ghostty config, which can name any file
 
 Tervin reads Ghostty's own config (#968) and never writes it. A dotfiles repository can write it too,
