@@ -14773,6 +14773,10 @@ pub async fn window_new(
             "A new window is opened from a Tervin workspace window.",
         ));
     }
+    // From the choice of a label until a window has it: a layout asks for several at once (#982), and
+    // two that chose the same one would leave one unopened and the other without its tabs.
+    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _making = MAKING.lock();
     let open = app.webview_windows();
     // A closed window's label is not reused in this run (#330): its close is still being
     // carried out, and must not act on the window that took its name.
