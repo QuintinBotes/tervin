@@ -43,6 +43,7 @@ marked superseded. Each entry below says what a person who used one of them does
   commands too, and Command history draws each line of a command that has several.
 - A row with no exit status reads "Ended, no exit status" in Runs as well, and is no longer called a success.
 - An agent whose request Tervin holds is under Waiting on you only, and not under Running as well.
+- The first Sixel image a pane is shown is drawn. On a busy machine it could be left out without a word.
 - The sidebar marks More while you are in one of its places. An open trace in Runs no longer cuts off the Gate,
   and Review's Circuit breaker section is tall enough to read.
 
