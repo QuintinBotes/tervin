@@ -243,6 +243,9 @@ pub(crate) fn listing(store: &Store, id: &str) -> Listing {
     if off && listing.declared.is_ok() {
         listing.declared = Err("A catalogue you added revoked its files".into());
     }
+    if listing.declared.is_ok() && extensions::switched_off(store, id) {
+        listing.declared = Err(extensions::OFF.into());
+    }
     listing
 }
 
@@ -564,6 +567,23 @@ pub fn remove(state: &AppState, root: &Path, id: &str) -> Result<()> {
     delete_home(id)
 }
 
+/// Switch the extension off, on the person's press, and stop its program. Nothing of it is offered
+/// and nothing starts it until [`crate::extension_catalogue::turn_on`].
+pub fn switch_off(state: &AppState, root: &Path, id: &str) -> Result<()> {
+    let _changing = CHANGING.lock();
+    // Off first: a program that will not stop is at least not started again.
+    extensions::switch_off(&state.store, root, id)?;
+    if state
+        .programs
+        .stop_and_wait(id, "Stopped because you switched the extension off.")
+    {
+        return Ok(());
+    }
+    Err(failed(format!(
+        "{id} is off and cannot be started again, and Tervin could not stop its program."
+    )))
+}
+
 fn stopped(state: &AppState, id: &str, why: &str) -> Result<()> {
     if state.programs.stop_and_wait(id, why) {
         return Ok(());
@@ -585,6 +605,12 @@ fn withdrawn(store: &Store, id: &str) -> Option<Vec<String>> {
 /// Whether the person has left `ask` on. A list that cannot be read withdraws every one.
 pub(crate) fn allowed(store: &Store, id: &str, ask: Ask) -> bool {
     withdrawn(store, id).is_some_and(|names| !names.iter().any(|name| name == ask.name()))
+}
+
+/// Whether a call for `ask` is answered now: another Tervin's switch is seen here before this one's
+/// check stops the program.
+fn may(store: &Store, id: &str, ask: Ask) -> bool {
+    !extensions::switched_off(store, id) && allowed(store, id, ask)
 }
 
 /// Switch one ask of `id` on or off. It holds from the program's next call, and what was shown
@@ -879,7 +905,7 @@ fn call(
         let may: Vec<_> = run
             .asks
             .iter()
-            .filter(|ask| allowed(&state.store, id, **ask))
+            .filter(|ask| may(&state.store, id, **ask))
             .map(|ask| ask.name())
             .collect();
         return Ok(json!({ "ok": true, "api": API, "asks": may }));
@@ -912,13 +938,13 @@ fn call(
         ));
     }
     let withdrawn = || format!("“{}” is switched off for {id}.", ask.name());
-    if !allowed(&state.store, id, ask) {
+    if !may(&state.store, id, ask) {
         return Err(deny(Refusal::Withdrawn, withdrawn()));
     }
     // What refused it, where that was not the request itself.
     let word = std::cell::Cell::new(Refusal::Request);
     let commit = || {
-        if !allowed(&state.store, id, ask) {
+        if !may(&state.store, id, ask) {
             word.set(Refusal::Withdrawn);
             return Err(withdrawn());
         }

@@ -20,7 +20,7 @@ use crate::extension_catalogue::{self, Revocation};
 use crate::extension_git::{self, Fetched, Held, Origin, Way};
 use crate::extension_program::{self, ProgramView};
 use crate::extension_update::{self, Changes};
-use crate::state::{consent_at, record_consent_at, withdraw_consent, Consent};
+use crate::state::{consent_at, record_consent_at, renew_consent, withdraw_consent, Consent};
 use block_engine::extension::{self, Adds, Extension, Palette};
 use block_engine::Store;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,10 @@ pub const ORIGIN_PREFIX: &str = "extension.origin:";
 
 /// The `kv` prefix the version kept to go back to is stored under, before the extension's id.
 pub const PREVIOUS_PREFIX: &str = "extension.previous:";
+
+/// The `kv` prefix that says the person switched an extension off, before its id. By id and not by
+/// digest: an update of one that is off is off too.
+pub const OFF_PREFIX: &str = "extension.off:";
 
 /// What a workflow's path and a palette's id start with when an extension adds them, followed
 /// by `<id>/`. A project's workflow path starts with `workflows/`, and no palette id the person can write
@@ -56,6 +60,7 @@ pub struct FileView {
     /// Relative to the extension's folder.
     pub path: String,
     pub bytes: usize,
+    pub sha256: String,
     pub adds: &'static str,
     /// Whether the copy can be run, which the digest covers.
     pub executable: bool,
@@ -83,7 +88,9 @@ pub struct Sheet {
     /// where none is installed. Sent back, so a sheet that was compared with one install never
     /// replaces another, nor the same bytes with other answers beside them.
     pub replaces: Option<String>,
-    /// What differs from that copy, where it is in use: one that changed after it was agreed to is
+    /// Whether the person switched that copy off, which an install leaves as it is.
+    pub off: bool,
+    /// What differs from that copy, where it is in use or only switched off: one that changed after it was agreed to is
     /// not what anybody chose to compare with.
     pub update: Option<Changes>,
     /// The catalogue that lists exactly these files, where they were fetched from its entry.
@@ -102,12 +109,14 @@ pub struct Row {
     pub ours: bool,
     /// Why nothing of it is used. `None` when it is in use.
     pub problem: Option<String>,
+    /// Whether that is because the person switched it off, and nothing else.
+    pub off: bool,
     /// As in [`Sheet`]. `extension_program::rows` says where it stands.
     pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
     /// Its palettes, only when it is in use.
     pub palettes: Vec<Palette>,
-    /// Where its files came from, only when it is in use: a changed copy is not that commit.
+    /// Where its files came from, in use or not. `None` for a changed copy, which is not that commit.
     pub origin: Option<Provenance>,
     /// What catalogues revoked of these files, whether the person turned it on again or not.
     pub revoked: Vec<Revocation>,
@@ -220,6 +229,7 @@ pub(crate) fn files_of(extension: &Extension) -> Vec<FileView> {
             FileView {
                 path: file.path.clone(),
                 bytes: file.bytes.len(),
+                sha256: extension_update::sha256_of(&file.bytes),
                 executable: file.executable,
                 adds,
                 name,
@@ -268,6 +278,33 @@ fn ours(store: &Store, id: &str) -> bool {
     )
 }
 
+/// Whether the person switched `id` off. A record that cannot be read is off.
+pub(crate) fn switched_off(store: &Store, id: &str) -> bool {
+    store
+        .kv_get(&format!("{OFF_PREFIX}{id}"))
+        .map_or(true, |kept| kept.is_some())
+}
+
+/// What the row of one the person switched off says.
+pub(crate) const OFF: &str = "You switched it off";
+
+/// Record that the person switched `id` off. The answer to its files is given anew first, so a
+/// start pressed or a sheet drawn before this, in any Tervin, is about an answer that is gone.
+pub(crate) fn switch_off(store: &Store, root: &Path, id: &str) -> Result<()> {
+    let there = ids(root)?.iter().any(|known| known == id);
+    if !there || !renew_consent(store, &format!("{CONSENT_PREFIX}{id}"))? {
+        return Err(not_installed(id));
+    }
+    Ok(store.kv_set(&format!("{OFF_PREFIX}{id}"), "true")?)
+}
+
+fn not_installed(id: &str) -> CommandError {
+    CommandError::new(
+        "no_such_extension",
+        format!("No extension called {id} is installed."),
+    )
+}
+
 /// Read one installed copy, and say why it is not used when it is not.
 fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<String>) {
     if !ours(store, id) {
@@ -283,11 +320,24 @@ fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<Stri
         Consent::Given { .. } if extension_catalogue::is_off(store, &read.digest) => {
             Some("A catalogue you added revoked its files.".to_string())
         }
+        Consent::Given { .. } if switched_off(store, id) => Some(format!("{OFF}.")),
         Consent::Given { .. } => None,
         Consent::Stale { .. } => Some("Its files changed after you agreed to them.".to_string()),
         Consent::Unasked => Some("You have not agreed to the files in it.".to_string()),
     };
     (Some(read), problem)
+}
+
+/// Whether `problem` is the person's own switch and nothing else.
+fn is_own_switch(problem: Option<&str>) -> bool {
+    problem.and_then(|why| why.strip_suffix('.')) == Some(OFF)
+}
+
+/// The installed copy of `id` where it is the one agreed to and no catalogue turned it off. One the
+/// person switched off is here: it can be compared with and kept, and offers nothing.
+fn intact(store: &Store, root: &Path, id: &str) -> Option<Extension> {
+    let (read, problem) = copy(store, root, id);
+    read.filter(|_| problem.is_none() || is_own_switch(problem.as_deref()))
 }
 
 /// The installed extensions whose bytes are the ones the person agreed to.
@@ -326,10 +376,8 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                     .as_ref()
                     .and_then(|r| extension_catalogue::revoked(store, &r.digest).ok())
                     .unwrap_or_default(),
-                origin: match (&read, &problem) {
-                    (Some(read), None) => provenance(store, read),
-                    _ => None,
-                },
+                origin: read.as_ref().and_then(|read| provenance(store, read)),
+                off: is_own_switch(problem.as_deref()),
                 folder: root.join(&id),
                 previous: previous(store, root, &id),
                 ours: ours(store, &id),
@@ -408,7 +456,7 @@ pub fn check(
     ))
 }
 
-/// Where the copy of `id` that is in use came from, for [`check`], with the branch, tag or commit
+/// Where the copy of `id` came from, for [`check`], with the branch, tag or commit
 /// the person wrote this time. `at` is when the row they pressed said it was installed: another
 /// window may have put one from another address there since, which this press does not name.
 pub fn source_of(
@@ -418,10 +466,7 @@ pub fn source_of(
     at: &str,
     revision: Option<String>,
 ) -> Result<Source> {
-    let recorded = match copy(store, root, id) {
-        (Some(read), None) => provenance(store, &read),
-        _ => None,
-    };
+    let recorded = intact(store, root, id).and_then(|read| provenance(store, &read));
     if recorded.as_ref().is_some_and(|kept| kept.at != at) {
         return Err(CommandError::new(
             "extension_changed",
@@ -453,8 +498,8 @@ fn sheet(
     way: &Way,
 ) -> Result<Sheet> {
     let id = &read.manifest.id;
-    let update = match copy(store, root, id) {
-        (Some(was), None) => {
+    let update = match intact(store, root, id) {
+        Some(was) => {
             let from = provenance(store, &was).map(|kept| kept.from);
             let now = match &origin {
                 Some(origin) => Source::Git(origin.clone()),
@@ -477,6 +522,7 @@ fn sheet(
     Ok(Sheet {
         folder,
         origin,
+        off: replaces.is_some() && switched_off(store, id),
         replaces,
         update,
         files: files_of(read),
@@ -635,10 +681,7 @@ fn install_read(
         ));
     }
 
-    let was = match copy(store, root, id) {
-        (Some(was), None) => Some(was),
-        _ => None,
-    };
+    let was = intact(store, root, id);
     let was_from = was.as_ref().and_then(|was| provenance(store, was));
     let origin = origin.map(|now| {
         let before = was_from.as_ref().map(|kept| &kept.from);
@@ -699,6 +742,10 @@ fn install_read(
             let record = || -> Result<()> {
                 record_consent_at(store, &keys[0], digest)?;
                 keep_origin(store, id, origin, digest)?;
+                if !replaces {
+                    // Left by a switch that met a Remove in another Tervin.
+                    store.kv_delete(&format!("{OFF_PREFIX}{id}"))?;
+                }
                 match &kept {
                     Some(kept) => store.kv_set(&keys[2], &serde_json::to_string(kept)?)?,
                     None => store.kv_delete(&keys[2])?,
@@ -790,10 +837,7 @@ fn delete(path: &Path) -> std::io::Result<()> {
 /// recorded is deleted.
 pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
     if !ids(root)?.iter().any(|known| known == id) || !ours(store, id) {
-        return Err(CommandError::new(
-            "no_such_extension",
-            format!("No extension called {id} is installed."),
-        ));
+        return Err(not_installed(id));
     }
     // Moved to a name that is no id first: a delete that stops halfway then leaves something that
     // is neither listed nor used.
@@ -801,6 +845,7 @@ pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
     std::fs::rename(root.join(id), &old).map_err(|e| failed("remove it", e))?;
     withdraw_consent(store, &format!("{CONSENT_PREFIX}{id}"))?;
     store.kv_delete(&format!("{ORIGIN_PREFIX}{id}"))?;
+    store.kv_delete(&format!("{OFF_PREFIX}{id}"))?;
     let kept = previous(store, root, id);
     store.kv_delete(&format!("{PREVIOUS_PREFIX}{id}"))?;
     let kept = kept.map_or(Ok(()), |kept| delete(&root.join(kept.copy)));
@@ -1111,6 +1156,81 @@ mod tests {
         assert_eq!(bench.offered(), (1, 1, 1));
         // The changed copy is gone and not kept to go back to: nobody agreed to it.
         assert_eq!(std::fs::read_dir(bench.root()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn one_switched_off_adds_nothing_through_an_update_until_the_person_switches_it_on() {
+        let bench = Bench::new();
+        bench.install();
+        let (store, root) = (&bench.store, bench.root());
+        let drawn = checked(&bench);
+        assert_eq!(bench.offered(), (1, 1, 1));
+
+        switch_off(store, &root, ID).unwrap();
+        let row = bench.rows().remove(0);
+        assert_eq!(bench.offered(), (0, 0, 0));
+        assert!(row.off && row.ours && !row.files.is_empty());
+        assert_eq!(row.problem.as_deref(), Some("You switched it off."));
+        assert!(row.origin.is_some(), "where it is from is not said");
+        // A sheet drawn before the press was compared with a copy in use.
+        assert!(take(&bench, &drawn).is_err());
+
+        // Other files under the same id are off too, and what they replace is kept.
+        version(&bench, "2.0.0");
+        let newer = checked(&bench);
+        assert!(newer.off && newer.update.is_some());
+        take(&bench, &newer).unwrap();
+        assert_eq!(bench.rows()[0].version, "2.0.0");
+        assert_eq!(bench.offered(), (0, 0, 0));
+        let kept = || bench.rows().remove(0).previous.unwrap();
+        assert_eq!(kept().version, "1.0.0");
+        go_back(store, &root, ID, &kept().digest, |_| Ok(())).unwrap();
+        assert_eq!(
+            (bench.rows()[0].version.as_str(), kept().version.as_str()),
+            ("1.0.0", "2.0.0")
+        );
+        assert!(bench.rows()[0].off);
+
+        // On is no answer to files nobody was shown.
+        let on = || crate::extension_catalogue::turn_on_at(store, ID, &[]);
+        std::fs::write(root.join(ID).join("LICENSE"), "MIT.").unwrap();
+        on().unwrap();
+        assert!(!bench.rows()[0].off);
+        assert_eq!(bench.offered(), (0, 0, 0));
+        bench.install();
+        assert_eq!(bench.offered(), (1, 1, 1));
+
+        // Removing forgets it, and nothing is switched that is not installed.
+        switch_off(store, &root, ID).unwrap();
+        remove(store, &root, ID).unwrap();
+        assert!(switch_off(store, &root, ID).is_err() && on().is_err());
+        assert_eq!(
+            consent_at(store, &format!("{CONSENT_PREFIX}{ID}"), ""),
+            Consent::Unasked
+        );
+        // What a switch that met the Remove would have left.
+        store.kv_set(&format!("{OFF_PREFIX}{ID}"), "true").unwrap();
+        bench.install();
+        assert_eq!(bench.offered(), (1, 1, 1));
+    }
+
+    #[test]
+    fn a_file_is_listed_with_the_hash_any_other_tool_gives_it() {
+        let bench = Bench::new();
+        bench.put("LICENSE", "abc");
+        let sheet = inspect(
+            &bench.store,
+            &bench.root(),
+            &bench.source(),
+            &Way::default(),
+        )
+        .unwrap();
+        let file = sheet.files.iter().find(|f| f.path == "LICENSE").unwrap();
+        // SHA-256 of "abc", from FIPS 180-2.
+        assert_eq!(
+            file.sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]

@@ -1486,7 +1486,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::extension_ask,
             commands::extension_form_answer,
             commands::extension_contributions,
-            commands::extension_turn_on,
+            commands::extension_switch,
             commands::catalogue_list,
             commands::catalogue_look,
             commands::catalogue_add,

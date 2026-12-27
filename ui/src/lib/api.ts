@@ -4902,6 +4902,7 @@ export interface SavedParameter {
 export interface ExtensionFile {
   path: string;
   bytes: number;
+  sha256: string;
   adds: "manifest" | "program" | "palette" | "workflow" | "commands" | "nothing";
   /** Whether the installed copy of it can be run. */
   executable: boolean;
@@ -5018,7 +5019,9 @@ export interface ExtensionSheet {
   digest: string;
   /** Which install this replaces, as the host named it, or null for none. Sent back as it is. */
   replaces: string | null;
-  /** Null where nothing is installed or that copy is not in use. */
+  /** Whether the person switched off the one it replaces, which an install leaves as it is. */
+  off: boolean;
+  /** Null where nothing is installed or that copy is not the one agreed to. */
   update: ExtensionChanges | null;
   /** The catalogue whose entry these files are, by their digest. Null where none was asked. */
   listed: string | null;
@@ -5044,11 +5047,13 @@ export interface ExtensionRow {
   ours: boolean;
   /** Why nothing of it is used, or null when it is in use. */
   problem: string | null;
+  /** Whether that is because the person switched it off, and nothing else. */
+  off: boolean;
   program: ExtensionProgram | null;
   files: ExtensionFile[];
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
-  /** Only while it is in use. Null where Tervin has no record of it. `at` is when it was installed. */
+  /** Null where Tervin has no record of it, and for a copy that changed. `at` is when it was installed. */
   origin: (ExtensionSource & { at: string }) | null;
   /** The version the last update replaced, which Tervin keeps. */
   previous: { version: string; digest: string; origin: (ExtensionSource & { at: string }) | null } | null;
@@ -5102,9 +5107,9 @@ export const extensionContributions = () => invoke<ContributionsSnapshot>("exten
 export const extensionFormAnswer = (id: string, formId: string, answer: FormReply) =>
   invoke<void>("extension_form_answer", { id, formId, answer });
 
-/** Turn a revoked extension on again, over the revocations its row showed. Starts nothing. */
-export const extensionTurnOn = (id: string, revoked: ExtensionRevocation[]) =>
-  invoke<ExtensionRow[]>("extension_turn_on", { id, revoked });
+/** Switch one off, which stops its program, or on, over the revocations its row showed. Starts nothing. */
+export const extensionSwitch = (id: string, on: boolean, revoked: ExtensionRevocation[]) =>
+  invoke<ExtensionRow[]>("extension_switch", { id, on, revoked });
 
 /** One extension a catalogue lists. Mirrors `extension_catalogue::Entry`. */
 export interface CatalogueEntry {

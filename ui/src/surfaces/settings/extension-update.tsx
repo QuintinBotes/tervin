@@ -162,7 +162,7 @@ export function WhatDiffers({ sheet, update }: { sheet: api.ExtensionSheet; upda
   );
 }
 
-/** Under an extension in use: a check, which connects only on its press, and the way back. */
+/** Under an extension: a check of one whose copy is as it was agreed to, which connects only on its press, and the way back. */
 export function UpdateRow({
   row,
   onCheck,
@@ -172,7 +172,9 @@ export function UpdateRow({
   onCheck: (revision: string | null) => void;
   onBack: (previous: NonNullable<api.ExtensionRow["previous"]>) => void;
 }) {
-  const { id, origin, previous } = row;
+  const { id, previous } = row;
+  // The host compares with no other: one that changed or was revoked has no check.
+  const origin = row.problem === null || row.off ? row.origin : null;
   const git = origin && "address" in origin ? origin : null;
   // A commit names the files that are already here, so it is left for the person to write another.
   const [revision, setRevision] = useState(git && git.revision?.toLowerCase() !== git.commit ? (git.revision ?? "") : "");

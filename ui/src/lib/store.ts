@@ -7827,9 +7827,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const known = get().extensions;
       const rows = await api.extensionList();
       get().setExtensions(rows);
-      for (const { id, problem } of rows) {
-        // Once, not again each time `settings.toml` is reloaded.
-        if (problem !== null && !known.some((k) => k.id === id && k.problem !== null)) {
+      for (const { id, problem, off } of rows) {
+        // Once, not again each time `settings.toml` is reloaded, and not of one the person switched off.
+        if (problem !== null && !off && !known.some((k) => k.id === id && k.problem !== null)) {
           get().pushNotice(t("extensions.notice", { id, why: problem }));
         }
       }

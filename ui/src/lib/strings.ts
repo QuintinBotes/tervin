@@ -619,7 +619,18 @@ export const STRINGS = {
     "Palettes, workflows, saved commands and programs you installed from a folder or a Git address.",
   "extensions.about":
     "An extension is a folder of files that Tervin copies and keeps for you, whichever project is open. One can also run a program, which starts only when you press Start. A workflow from one is started by you, and each step goes through Tervin Rules.",
+  "extensions.heading.installed": "Installed",
+  "extensions.heading.notUsed": "Tervin does not use these",
+  "extensions.heading.add": "Add an extension",
+  "extensions.loading": "Reading which extensions are installed.",
   "extensions.none": "No extensions are installed.",
+  "extensions.unread": "Tervin could not read which extensions are installed, so a list here can be an older one.",
+  "extensions.unread.again": "Read the list again",
+  "extensions.switch": "Use {id}",
+  "extensions.switchedOff": "{id} is off. Nothing of it is offered or started.",
+  "extensions.stillNotUsed": "{id} is not in use. {why}",
+  "extensions.busy": "Tervin is still doing what you pressed before this. Press again when it is done.",
+  "extensions.switchedOn": "{id} is on. Nothing was started.",
   "extensions.pick": "Install from a folder",
   "extensions.git.address": "Git address",
   "extensions.git.revision": "Commit, branch or tag",
@@ -627,7 +638,7 @@ export const STRINGS = {
   "extensions.git.about":
     "Tervin contacts that address only when you press the button. It sends no sign-in. For a github.com address it also asks api.github.com for the repository's number, by its owner and name, so a later check can tell when the name belongs to another repository. It does not look for a newer commit until you press Check for an update.",
   "extensions.git.reading": "Reading {address}",
-  "extensions.fromFolder": "From a folder on this Mac.",
+  "extensions.fromUnknown": "Tervin has no record of where these files are from.",
   "extensions.fromSource": "Installed from {source}, {when}.",
   "extensions.update.check": "Check for an update",
   "extensions.update.check.label": "Check for an update to {id}",
@@ -637,9 +648,9 @@ export const STRINGS = {
   "extensions.update.take": "Update",
   "extensions.update.leave": "Leave it as it is",
   "extensions.update.until":
-    "Version {version} stays in use until you press Update. Tervin then keeps it, so you can go back to it.",
+    "Version {version} stays installed until you press Update. Tervin then keeps it, so you can go back to it.",
   "extensions.update.untilSame":
-    "Version {version} stays in use until you press Update. The files are the same ones, so that changes where Tervin says they are from and keeps nothing to go back to.",
+    "Version {version} stays installed until you press Update. The files are the same ones, so that changes where Tervin says they are from and keeps nothing to go back to.",
   "extensions.update.untilProgram": "Its program is left as it is until then. Update stops it first, and starts nothing.",
   "extensions.update.anotherRepository":
     "This is another repository than the one you installed from. GitHub's number for it was {was} and is now {now}, so treat it as a new publisher: read everything in it as you would the first time.",
@@ -655,7 +666,7 @@ export const STRINGS = {
   "extensions.update.program.gone": "It no longer runs a program. This was its command:",
   "extensions.update.program.was": "Its command changed. It was:",
   "extensions.update.program.now": "It would be:",
-  "extensions.update.nothingNew": "It asks Tervin for nothing new, and what it runs is the same.",
+  "extensions.update.nothingNew": "It asks Tervin for nothing new, and its command is the same.",
   "extensions.update.noFile": "No file differs from version {version}.",
   "extensions.update.files": "{n, plural, one {# file differs} other {# files differ}} from version {version}.",
   "extensions.update.everything": "Everything in version {version}",
@@ -680,6 +691,7 @@ export const STRINGS = {
   "extensions.source.unknown": "a place Tervin has no record of",
   "extensions.dataOnly": "Data only",
   "extensions.runsProgram": "Runs a program",
+  "extensions.kindUnknown": "Not known whether it runs a program",
   "extensions.program.warning": "Runs a program as you. Tervin does not stop what that program does on its own.",
   // The two after a pass are said only where the host saw the self-test pass since it was opened.
   "extensions.program.confined":
@@ -703,6 +715,7 @@ export const STRINGS = {
   "extensions.program.start.label": "Start the program of {id}",
   "extensions.program.stop.label": "Stop the program of {id}",
   "extensions.program.log.label": "Log of {id}",
+  "extensions.program.loading": "Reading where its program stands.",
   "extensions.program.unread": "Tervin could not read where its program stands: {why}",
   "extensions.executable": "Can be run as a program",
   "extensions.summary":
@@ -722,6 +735,12 @@ export const STRINGS = {
   "extensions.adds.commands": "{n, plural, one {# saved command.} other {# saved commands.}}",
   "extensions.adds.nothing": "Adds nothing. It is copied with the rest.",
   "extensions.sheet.title": "Install {id} {version}?",
+  "extensions.sheet.adds": "What it adds",
+  "extensions.sheet.program": "Its program",
+  "extensions.sheet.noProgram": "Its manifest names no program.",
+  "extensions.sheet.files": "Its files",
+  "extensions.sheet.off": "You switched {id} off. It stays off until you switch it on.",
+  "extensions.file.hash": "SHA-256 {hash}",
   "extensions.sheet.what":
     "{n, plural, one {This is the # file} other {These are all # files}} in the folder. Tervin copies them, and nobody has reviewed them for you. If one of the copies changes later, Tervin stops using the extension and asks you again.",
   "extensions.sheet.from": "From {address} at commit {commit}.",
@@ -741,6 +760,8 @@ export const STRINGS = {
   "catalogues.title": "Catalogues",
   "catalogues.about":
     "A catalogue is a signed list of extensions that somebody keeps in a public Git repository. Tervin comes with none. It contacts an address only when you press a button here, so what a catalogue revokes reaches you only when you read it again.",
+  "catalogues.loading": "Reading which catalogues you added.",
+  "catalogues.none": "No catalogue is listed.",
   "catalogues.unread": "Tervin could not read which catalogues you added.",
   "catalogues.address": "Catalogue address",
   "catalogues.look": "Read a catalogue to add it",
@@ -751,13 +772,13 @@ export const STRINGS = {
   "catalogues.stopped": "The read on {when} was stopped, and what was read before is kept.",
   "catalogues.key": "Signed with {key}",
   "catalogues.search": "Search names and descriptions",
-  "catalogues.listed": "Listed is not reviewed: a catalogue says where an extension's files are, and nobody has reviewed the code for you.",
+  "catalogues.listed": "Listed is not reviewed: a catalogue says where an extension's files are, and nobody has reviewed the code for you. The list does not say what runs a program; the page you see before an install does.",
   "catalogues.found": "{n, plural, one {# extension.} other {# extensions.}}",
   "catalogues.found.first": "The first {n} are drawn.",
   "catalogues.more": "Draw {n} more",
   "catalogues.entry.from": "From {repository}, listed by {address}",
   "catalogues.install": "Install",
-  "catalogues.install.label": "Install {id} {version}",
+  "catalogues.install.label": "Install {id} {version} from {address}",
   "catalogues.sheet.title": "Add this catalogue?",
   "catalogues.sheet.key": "The list is signed with the key that has this fingerprint:",
   "catalogues.sheet.means":

@@ -16,6 +16,9 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.
   What it adds is listed under its name, and Remove deletes Tervin's copy.
+- Each extension in use has a switch. Off, nothing of it is offered and its program is stopped, and it stays off
+  through an update. The page lists what you have, then what Tervin does not use and why, then where to get more.
+- The sheet before an install has the SHA-256 of each file as well as the one over all of them.
 - If a file in the installed copy changes, the extension is not used until you have read it again.
 - Or from a Git address: a public `https` one, at a commit, or a branch or tag that Tervin turns into a commit.
   The list and the row show the whole commit. Tervin connects when you press the button and never by itself.

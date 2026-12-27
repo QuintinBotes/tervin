@@ -353,13 +353,14 @@ describe("workflows and notebooks in the command palette", () => {
     const file: api.ExtensionFile = {
       path: "workflows/tag.yaml",
       bytes: 40,
+      sha256: "4".repeat(64),
       adds: "workflow",
       name: "Tag a build",
       commands: [{ name: null, command: "git tag {{version}}" }],
       executable: false,
     };
     const row: api.ExtensionRow = {
-      id: "example-dev.tag", folder: "/x", version: "1.0.0", ours: true, problem: null, program: null, files: [file], palettes: [], origin: null, revoked: [], previous: null,
+      id: "example-dev.tag", folder: "/x", version: "1.0.0", ours: true, problem: null, off: false, program: null, files: [file], palettes: [], origin: null, revoked: [], previous: null,
     };
     act(() => useWorkspace.getState().setExtensions([row]));
     search(view, "Tag a build");

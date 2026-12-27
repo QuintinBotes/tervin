@@ -21,7 +21,7 @@
 use crate::commands::{CommandError, Result};
 use crate::extension_git::{self, Fetched, Scratch, Signed, Way, INDEX, SIGNATURE};
 use crate::extensions;
-use crate::state::{consented_digest, record_consent_at, AppState};
+use crate::state::{consented_digest, renew_consent, AppState};
 use block_engine::extension::{is_id, is_version, plain_char};
 use block_engine::Store;
 use serde::{Deserialize, Serialize};
@@ -710,13 +710,14 @@ fn mark(store: &Store, by: &str, row: &Revoked) -> Result<()> {
     }
 }
 
-/// Turn `id` on again, on the person's press, over the revocations its row showed. Starts nothing.
+/// Turn `id` on again, on the person's press: over the revocations its row showed, where it was
+/// revoked, and over the person's own off. Starts nothing.
 pub fn turn_on(state: &AppState, id: &str, shown: &[Revocation]) -> Result<()> {
     let _changing = crate::extension_program::CHANGING.lock();
     turn_on_at(&state.store, id, shown)
 }
 
-fn turn_on_at(store: &Store, id: &str, shown: &[Revocation]) -> Result<()> {
+pub(crate) fn turn_on_at(store: &Store, id: &str, shown: &[Revocation]) -> Result<()> {
     let changed = || {
         refused(format!(
             "What was revoked of {id} is not what its row showed. Read the row again."
@@ -727,17 +728,20 @@ fn turn_on_at(store: &Store, id: &str, shown: &[Revocation]) -> Result<()> {
     let key = format!("{REVOKED_PREFIX}{digest}");
     let was = store.kv_get(&key)?;
     let mut now = revoked(store, &digest)?;
-    if now.is_empty() || now != shown {
+    let off = extensions::switched_off(store, id);
+    if now != shown || (now.is_empty() && !off) {
         return Err(changed());
     }
     // An answer of its own, and first: a start that was pressed or approved before it, in any
     // Tervin, is held to the answer it was pressed under and ends.
-    record_consent_at(store, &consent, &digest)?;
-    now.iter_mut().for_each(|r| r.on = true);
-    if store.kv_swap(&key, was.as_deref(), &serde_json::to_string(&now)?)? {
-        return Ok(());
+    if !renew_consent(store, &consent)? {
+        return Err(changed());
     }
-    Err(changed())
+    now.iter_mut().for_each(|r| r.on = true);
+    if !now.is_empty() && !store.kv_swap(&key, was.as_deref(), &serde_json::to_string(&now)?)? {
+        return Err(changed());
+    }
+    Ok(store.kv_delete(&format!("{}{id}", extensions::OFF_PREFIX))?)
 }
 
 /// A real repository over the transport `extension_git.rs`'s tests stand up, and signatures the
@@ -1085,7 +1089,21 @@ mod tests {
         for shown in [&other[..], &[]] {
             assert!(turn_on_at(&desk.store, ID, shown).is_err());
         }
+        // Switched off and on by the person, a revoked one is still revoked.
+        extensions::switch_off(&desk.store, &desk.root(), ID).unwrap();
+        assert!(turn_on_at(&desk.store, ID, &[]).is_err());
+        assert!(!desk.in_use());
         turn_on_at(&desk.store, ID, &row.revoked).unwrap();
+        assert!(desk.in_use());
+        // What was said of these files says nothing of others that were put there switched off.
+        extensions::switch_off(&desk.store, &desk.root(), ID).unwrap();
+        let other = Bench::new();
+        other.put("LICENSE", "other");
+        desk.install(&other);
+        assert!(turn_on_at(&desk.store, ID, &row.revoked).is_err());
+        assert!(!desk.in_use());
+        desk.install(&theirs);
+        turn_on_at(&desk.store, ID, &desk.row().revoked).unwrap();
         assert!(desk.in_use());
         assert!(desk.row().revoked[0].on, "the row says it no more");
         desk.publish(2, json!([]), revoke("It sends your keys away"));

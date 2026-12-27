@@ -3608,6 +3608,19 @@ pub fn record_consent_at(
     Ok(Consent::Given { at })
 }
 
+/// Give the answer under `key` anew, for the files it is about already, and say whether it still
+/// stood: nothing is written where another Tervin replaced it or took it back since it was read.
+pub(crate) fn renew_consent(store: &Store, key: &str) -> Result<bool, block_engine::StoreError> {
+    let was = store.kv_get(key)?;
+    let read = was
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<ConsentRecord>(text).ok());
+    match read {
+        Some(record) => store.kv_swap(key, was.as_deref(), &consent_record(&record.digest).1),
+        None => Ok(false),
+    }
+}
+
 /// An answer given now, as it is stored, and when that is.
 fn consent_record(digest: &str) -> (String, String) {
     let at = tervin_core::now().to_rfc3339();

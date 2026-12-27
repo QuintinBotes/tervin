@@ -184,6 +184,7 @@ function Program({ row, again }: { row: api.ExtensionProgramRow; again: () => vo
 export function useExtensionPrograms(rows: api.ExtensionRow[], changed: () => void) {
   const [programs, setPrograms] = useState<api.ExtensionProgramRow[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
+  const [answered, setAnswered] = useState(false);
   const any = rows.some((row) => row.program !== null) || programs.length > 0;
   const asked = useRef(0);
   const copies = useRef<string | null>(null);
@@ -195,6 +196,7 @@ export function useExtensionPrograms(rows: api.ExtensionRow[], changed: () => vo
       (found) => {
         if (mine !== asked.current) return;
         setPrograms(found);
+        setAnswered(true);
         setFailed(null);
         const now = found.map((row) => `${row.id} ${row.digest}`).join("\n");
         if (copies.current !== null && copies.current !== now) changed();
@@ -213,17 +215,17 @@ export function useExtensionPrograms(rows: api.ExtensionRow[], changed: () => vo
     return () => clearInterval(again);
   }, [any, read, rows]);
 
-  return (id: string) => {
+  return ({ id, program }: api.ExtensionRow) => {
     const found = programs.find((p) => p.id === id);
-    if (!found) return null;
-    const key = `program-${id}`;
-    if (failed) {
+    if (!found && program === null) return null;
+    if (failed || !answered) {
       return (
-        <p key={key} className="m-0 pb-3 pl-4 text-sm">
-          {t("extensions.program.unread", { why: failed })}
+        <p className="m-0 pb-3 pl-4 text-sm">
+          {failed ? t("extensions.program.unread", { why: failed }) : t("extensions.program.loading")}
         </p>
       );
     }
-    return <Program key={key} row={found} again={read} />;
+    // One that is not in use and was never started stands nowhere, and its row says why.
+    return found ? <Program row={found} again={read} /> : null;
   };
 }

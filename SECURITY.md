@@ -1184,6 +1184,10 @@ changes nothing: the list read before stays, and its row says when and why the r
   on again over that reason: it stays on until a catalogue gives another, and its program waits for a new Start.
   Tervin keeps what was revoked, so removing the catalogue or the extension turns nothing on, and the same files installed later are off
   too. Any catalogue you add can do this to any extension, whoever listed it: the row says which one did.
+- **Your own switch** (#953) is kept by the extension's id, so an update or an install over it stays off. Off stops its
+  program before the press is answered, refuses a start and refuses every call of a program that is still there. Another
+  open Tervin looks every two seconds and stops its own; an approval that one was already asking for stays on its sheet, and
+  approving it starts nothing. On starts nothing, turns no revocation around, and is no answer to a copy that changed.
 
 *What is left.* A revocation reaches you only when you read, and a server that keeps answering with an old signed list looks
 the same as one with no news: the row says when the list was read and its number. Tervin cannot know whose key a

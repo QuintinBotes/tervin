@@ -3730,18 +3730,24 @@ pub async fn extension_form_answer(
     blocking(move || crate::extension_program::answer_form(&app, &id, &form_id, answer)).await
 }
 
-/// Turn an extension a catalogue revoked on again, over the revocations its row showed. Starts
-/// nothing.
+/// Switch an extension off, which stops its program, or on again, over the revocations its row
+/// showed where a catalogue turned it off. Starts nothing.
 #[tauri::command]
-pub async fn extension_turn_on(
+pub async fn extension_switch(
     state: State<'_, Arc<AppState>>,
     id: String,
+    on: bool,
     revoked: Vec<crate::extension_catalogue::Revocation>,
 ) -> Result<Vec<crate::extensions::Row>> {
     let app = Arc::clone(&state);
     blocking(move || {
-        crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
-        crate::extensions::list(&app.store, &crate::extensions::dir())
+        let root = crate::extensions::dir();
+        if on {
+            crate::extension_catalogue::turn_on(&app, &id, &revoked)?;
+        } else {
+            crate::extension_program::switch_off(&app, &root, &id)?;
+        }
+        crate::extensions::list(&app.store, &root)
     })
     .await
 }
@@ -14018,6 +14024,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
+    (crate::extensions::OFF_PREFIX, "extension_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -21673,6 +21680,7 @@ mod tests {
             format!("{}an-id", crate::state::USER_RULE_PREFIX),
             format!("{}a.b", crate::extension_program::WITHDRAWN_PREFIX),
             format!("{}a.b", crate::extensions::PREVIOUS_PREFIX),
+            format!("{}a.b", crate::extensions::OFF_PREFIX),
             format!("{}ab12", crate::extension_catalogue::REVOKED_PREFIX),
             format!("{}https://x", crate::extension_catalogue::CATALOGUE_PREFIX),
             format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),

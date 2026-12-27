@@ -267,7 +267,7 @@ direction characters are taken out of what is shown, and a run of spaces is draw
 | `contract` | `hello` did not come first on the connection, or named another number |
 | `unknown_operation` | The contract has no such operation |
 | `not_asked` | The manifest does not ask for it |
-| `withdrawn` | The person has switched it off |
+| `withdrawn` | The person has switched it off, or the whole extension |
 | `request` | The request itself: a field that is missing, unknown or over its limit, or a pane or a form that is not there |
 | `not_recorded` | Tervin could not write the call in its audit, so it did not act on it |
 <!-- refusals:end -->

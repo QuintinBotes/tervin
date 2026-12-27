@@ -7,7 +7,7 @@
  * `Literal`. Listed is not reviewed, and the page says so where the entries are.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Literal } from "@/design/tervin/Literal";
 import { SettingsNote, SettingsRow } from "@/design/tervin/Settings";
 import * as api from "../../lib/api";
@@ -32,11 +32,21 @@ export function Revocations({ revoked }: { revoked: api.ExtensionRevocation[] })
 }
 
 /** Whose key signed it, before anything is kept. */
-function AddSheet({ sheet, onAdd, onCancel }: { sheet: api.CatalogueSheet; onAdd: () => void; onCancel: () => void }) {
+function AddSheet({
+  sheet,
+  heading,
+  onAdd,
+  onCancel,
+}: {
+  sheet: api.CatalogueSheet;
+  heading: (title: string) => ReactNode;
+  onAdd: () => void;
+  onCancel: () => void;
+}) {
   const title = t("catalogues.sheet.title");
   return (
     <section aria-label={title} data-testid="catalogue-sheet" className="flex min-w-0 flex-col gap-2 border-t py-3 text-sm">
-      <h3 className="m-0 text-sm font-medium">{title}</h3>
+      {heading(title)}
       <span className="break-all">
         <Literal text={sheet.address} />
       </span>
@@ -58,20 +68,24 @@ function AddSheet({ sheet, onAdd, onCancel }: { sheet: api.CatalogueSheet; onAdd
 
 /**
  * `doing` runs one request at a time and says a refusal, `say` says what happened, `onSheet` draws
- * an entry's files to answer about, and `changed` reads the installed extensions again.
+ * an entry's files to answer about, `changed` reads the installed extensions again, and `heading`
+ * is the title of a sheet, which takes the keyboard.
  */
 export function Catalogues({
   doing,
   say,
   onSheet,
   changed,
+  heading,
 }: {
   doing: (what: () => Promise<void>) => Promise<void>;
   say: (text: string | null) => void;
   onSheet: (sheet: api.ExtensionSheet) => void;
   changed: () => Promise<void>;
+  heading: (title: string) => ReactNode;
 }) {
   const [catalogues, setCatalogues] = useState<api.Catalogue[]>([]);
+  const [listed, setListed] = useState(false);
   const [sheet, setSheet] = useState<api.CatalogueSheet | null>(null);
   const [address, setAddress] = useState("");
   const [wanted, setWanted] = useState("");
@@ -81,6 +95,7 @@ export function Catalogues({
   const list = useCallback(async () => {
     try {
       setCatalogues(await api.catalogueList());
+      setListed(true);
       setUnread(false);
     } catch (e) {
       setUnread(true);
@@ -134,7 +149,11 @@ export function Catalogues({
     <div className="flex min-w-0 flex-col border-t" data-testid="catalogues">
       <h3 className="m-0 pt-3 text-sm font-medium">{t("catalogues.title")}</h3>
       <SettingsNote>{t("catalogues.about")}</SettingsNote>
-      {unread && <SettingsNote>{t("catalogues.unread")}</SettingsNote>}
+      {unread ? (
+        <SettingsNote>{t("catalogues.unread")}</SettingsNote>
+      ) : (
+        catalogues.length === 0 && <SettingsNote>{t(listed ? "catalogues.none" : "catalogues.loading")}</SettingsNote>
+      )}
       {catalogues.map((c) => (
         <SettingsRow
           key={c.address}
@@ -203,7 +222,7 @@ export function Catalogues({
                   <SettingsButton
                     variant="ghost"
                     size="inline"
-                    label={t("catalogues.install.label", { id: entry.id, version: entry.version })}
+                    label={t("catalogues.install.label", { id: entry.id, version: entry.version, address: from.address })}
                     onClick={() => void install(from, entry)}
                   >
                     {t("catalogues.install")}
@@ -222,7 +241,7 @@ export function Catalogues({
         </div>
       )}
       {sheet ? (
-        <AddSheet sheet={sheet} onAdd={() => void add(sheet)} onCancel={() => setSheet(null)} />
+        <AddSheet sheet={sheet} heading={heading} onAdd={() => void add(sheet)} onCancel={() => setSheet(null)} />
       ) : (
         <div className="flex flex-col gap-2 border-t py-3">
           <LabelledInput mono label={t("catalogues.address")} value={address} onChange={setAddress} />

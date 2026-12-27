@@ -2901,7 +2901,9 @@ fingerprint it prints with the pinned one, and only then parses. The signed text
 database. An entry's `sha256` is `extension::read`'s digest, the one consent is to, so
 nothing new is hashed. Every revocation of a list, installed or not, is copied to `extension.revoked:<digest>`, which every reader of an
 installed copy asks beside the consent: what is off depends on neither the catalogue nor the extension still being there.
-Turning one on again records the consent anew, which ends any start made under the old one.
+Turning one on again records the consent anew, which ends any start made under the old one. The person's own switch
+(#953) is `extension.off:<id>`, asked in the same two places, `extensions.rs`'s `copy` and `extension_program.rs`'s `listing`,
+and records the consent anew both ways.
 
 **An extension's program is a sidecar with another owner** (spec 058, #955). `sidecar.rs` runs both, and
 `Owner` is what differs: a program's runs are in `AppState::programs`, which no project change
