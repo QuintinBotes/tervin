@@ -19,8 +19,8 @@
 use crate::sidecar_file::is_bidi;
 use crate::workflow::{self, Workflow};
 use crate::workspace_dir::{
-    hex, open_read_only, parse_commands, read_bounded, FileCommand, Kind, Link, Trouble,
-    MAX_MEMBER_DEPTH,
+    hex, open_read_only, parse_commands, read_up_to, FileCommand, Kind, Link, Trouble,
+    MAX_MEMBER_BYTES, MAX_MEMBER_DEPTH,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -40,7 +40,11 @@ pub const API: i64 = 0;
 pub const MAX_FILES: usize = 256;
 
 /// The most bytes all the files may hold. Every installed extension is hashed again each time a
-/// picker opens, so this bounds that read; it is a hundred times a large set of palettes.
+/// picker opens, and one whose program runs every two seconds, so this bounds that read; it is a
+/// hundred times a large set of palettes.
+///
+/// One file may be all of it, because sixteen of [`MAX_MEMBER_BYTES`] cost the same to read and
+/// hash. A file Tervin parses keeps that smaller bound, in [`text`].
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
 /// The longest id. It becomes a folder's name, and is drawn beside everything the extension adds.
@@ -273,6 +277,18 @@ pub fn is_id(text: &str) -> bool {
         })
 }
 
+/// [`is_id`], or the sentence that says what an id is.
+pub fn check_id(id: &str) -> Result<(), String> {
+    if is_id(id) {
+        return Ok(());
+    }
+    Err(format!(
+        "its id is {id:?}. An id is a publisher and a name with a dot between them, in lowercase \
+         letters, digits and hyphens, at most {MAX_ID_CHARS} characters, such as \
+         example-dev.colours"
+    ))
+}
+
 /// Read `text` as an `extension.toml`, or say in one sentence why it cannot be used.
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     // First and alone: a manifest written for another number can hold what this one has no name for.
@@ -289,14 +305,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     }
     let file: ManifestFile = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut manifest = file.extension;
-    if !is_id(&manifest.id) {
-        return Err(format!(
-            "its id is {:?}. An id is a publisher and a name with a dot between them, in \
-             lowercase letters, digits and hyphens, at most {MAX_ID_CHARS} characters, such as \
-             example-dev.colours",
-            manifest.id
-        ));
-    }
+    check_id(&manifest.id)?;
     let parts: Vec<&str> = manifest.version.split('.').collect();
     let number =
         |part: &&str| (1..=9).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
@@ -508,24 +517,24 @@ fn collect(
                     .st_mode
                     & 0o100
                     != 0;
-                let bytes = read_bounded(file).map_err(|trouble| match trouble {
-                    Trouble::TooLarge { bytes, limit } => {
-                        format!(
-                            "{path} is {bytes} bytes. Tervin takes at most {limit} in one file."
-                        )
-                    }
+                // What is left of the whole, so a folder that is refused costs no more to read than
+                // one that is taken.
+                let left = (MAX_TOTAL_BYTES - *total) as u64;
+                let bytes = read_up_to(file, left).map_err(|trouble| match trouble {
+                    Trouble::TooLarge { bytes, .. } if bytes > MAX_TOTAL_BYTES as u64 => format!(
+                        "{path} is {bytes} bytes. Tervin takes at most {MAX_TOTAL_BYTES} in one \
+                         file."
+                    ),
+                    Trouble::TooLarge { .. } => format!(
+                        "Its files are more than {MAX_TOTAL_BYTES} bytes together, which is as much \
+                         as Tervin takes."
+                    ),
                     Trouble::Unreadable { detail } => {
                         format!("{path} could not be read: {detail}.")
                     }
                     other => format!("{path} could not be read: {other:?}."),
                 })?;
                 *total += bytes.len();
-                if *total > MAX_TOTAL_BYTES {
-                    return Err(format!(
-                        "Its files are more than {MAX_TOTAL_BYTES} bytes together, which is as much \
-                         as Tervin takes."
-                    ));
-                }
                 out.push((path, bytes, executable));
             }
             FileType::Symlink => {
@@ -623,7 +632,15 @@ fn known_command_keys(text: &str) -> Result<(), String> {
     }
 }
 
+/// The text of a file Tervin parses: a document a person typed, bounded as `.tervin/`'s are.
 fn text(bytes: &[u8]) -> Result<&str, String> {
+    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+        return Err(format!(
+            "it is {} bytes, and Tervin reads at most {MAX_MEMBER_BYTES} of a manifest, a palette, \
+             a workflow or commands.toml",
+            bytes.len()
+        ));
+    }
     std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".into())
 }
 
@@ -633,7 +650,8 @@ fn plain(text: &str) -> bool {
     text.chars().all(plain_char)
 }
 
-fn plain_char(c: char) -> bool {
+/// Whether `c` can be drawn as it is: see [`plain`].
+pub fn plain_char(c: char) -> bool {
     !(c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_bidi(c))
 }
 
@@ -933,8 +951,29 @@ mod tests {
         assert!(refusal(&dir).contains("more than 256 files"));
 
         let dir = whole();
-        std::fs::write(dir.path().join("big"), vec![b'x'; 256 * 1024 + 1]).unwrap();
-        assert!(refusal(&dir).starts_with("big is 262145 bytes"));
+        std::fs::write(dir.path().join("big"), vec![b'x'; MAX_TOTAL_BYTES + 1]).unwrap();
+        assert!(refusal(&dir).starts_with("big is 4194305 bytes"));
+
+        // One file may be as large as all of them together, for a compiled program, and one that
+        // Tervin parses may not.
+        let dir = whole();
+        let large = "x".repeat(256 * 1024 + 1);
+        std::fs::write(dir.path().join("big"), &large).unwrap();
+        read(&dir.path().canonicalize().unwrap()).unwrap();
+        for name in [
+            "workflows/a.yaml",
+            "palettes/a.json",
+            "commands.toml",
+            MANIFEST,
+        ] {
+            let dir = whole();
+            std::fs::write(dir.path().join(name), &large).unwrap();
+            let said = refusal(&dir);
+            assert!(
+                said.starts_with(name) && said.contains("at most 262144"),
+                "{said}"
+            );
+        }
 
         let dir = whole();
         for i in 0..16 {

@@ -25,6 +25,9 @@ marked superseded. Each entry below says what a person who used one of them does
   and read which folder each pane is in. It cannot ask to answer an approval or to read what a pane printed.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
+- To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
+  `docs/EXTENSION-API.md`, whose contract is number 0 and may change. Read the folder again, on the row, reads the
+  folder you installed it from.
 
 ### ⌘N opens a terminal
 

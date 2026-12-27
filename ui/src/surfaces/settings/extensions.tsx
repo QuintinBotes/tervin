@@ -11,6 +11,9 @@
  * A row that is not in use says why, and offers the same list over the copy as it is now. "Data
  * only" is what the manifest declares, and is not a finding about the files; the other word is
  * "Runs a program", and `extension-program.tsx` draws that program.
+ *
+ * "Read the folder again" is for a person writing one: the folder it was installed from, through the
+ * same list. Nothing watches that folder, and nothing is read without the press.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -160,6 +163,18 @@ export function ExtensionsSection() {
 
   const read = (folder: string) => doing(async () => setSheet(await api.extensionInspect(folder)));
 
+  /** The same list as a pick, unless what is there is what is in use. */
+  const reread = (id: string, folder: string) =>
+    doing(async () => {
+      const sheet = await api.extensionInspect(folder);
+      // Listed again: the copy can have changed since the page was drawn, and then it is not in use.
+      const now = await api.extensionList();
+      useWorkspace.getState().setExtensions(now);
+      if (now.some((row) => row.id === id && row.problem === null && sheet.id === id && sheet.digest === row.digest)) {
+        setSaid(t("extensions.reread.same", { id }));
+      } else setSheet(sheet);
+    });
+
   async function pick() {
     const picked = await open({ directory: true, multiple: false, title: t("extensions.pick") });
     if (typeof picked === "string") await read(picked);
@@ -244,6 +259,16 @@ export function ExtensionsSection() {
                   onClick={() => void read(row.folder)}
                 >
                   {t("extensions.again")}
+                </SettingsButton>
+              )}
+              {row.source !== null && (
+                <SettingsButton
+                  variant="ghost"
+                  size="inline"
+                  label={t("extensions.reread.label", { id: row.id })}
+                  onClick={() => void reread(row.id, row.source!)}
+                >
+                  {t("extensions.reread")}
                 </SettingsButton>
               )}
               {row.ours && (

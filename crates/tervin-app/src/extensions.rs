@@ -30,6 +30,8 @@ pub const CONSENT_PREFIX: &str = "extension.consent:";
 
 /// The `kv` prefix the address an install came from is stored under, before the extension's id.
 pub const ORIGIN_PREFIX: &str = "extension.origin:";
+/// The `kv` prefix the folder an install read is stored under, before the extension's id.
+pub const SOURCE_PREFIX: &str = "extension.folder:";
 
 /// What a workflow's path and a palette's id start with when an extension adds them, followed
 /// by `<id>/`. A project's workflow path starts with `workflows/`, and no palette id the person can write
@@ -93,6 +95,10 @@ pub struct Row {
     /// As in [`Sheet`]. `extension_program::rows` says where it stands.
     pub program: Option<ProgramView>,
     pub files: Vec<FileView>,
+    /// The digest of the copy as it is now. Empty where it was not read.
+    pub digest: String,
+    /// The folder it was installed from, while that is still there to read again.
+    pub source: Option<PathBuf>,
     /// Its palettes, only when it is in use.
     pub palettes: Vec<Palette>,
     /// Where its files came from, only when it is in use: a changed copy is not that commit.
@@ -117,7 +123,7 @@ fn provenance(store: &Store, read: &Extension) -> Option<Provenance> {
     (kept.digest == read.digest).then_some(kept)
 }
 
-fn files_of(extension: &Extension) -> Vec<FileView> {
+pub(crate) fn files_of(extension: &Extension) -> Vec<FileView> {
     extension
         .files
         .iter()
@@ -201,6 +207,28 @@ fn ours(store: &Store, id: &str) -> bool {
     )
 }
 
+/// The folder the last install of `id` read. `None` where the files agreed to since are from
+/// somewhere else, whichever road they came by.
+pub(crate) fn source(store: &Store, id: &str) -> Option<PathBuf> {
+    let kept = store.kv_get(&format!("{SOURCE_PREFIX}{id}")).ok()??;
+    let (digest, folder): (String, PathBuf) = serde_json::from_str(&kept).ok()?;
+    let answer = consent_at(store, &format!("{CONSENT_PREFIX}{id}"), &digest);
+    matches!(answer, Consent::Given { .. }).then_some(folder)
+}
+
+/// Record that the files under `digest` were read from `folder`.
+pub(crate) fn keep_source(store: &Store, id: &str, folder: &Path, digest: &str) -> Result<()> {
+    let kept = serde_json::to_string(&(digest, folder))?;
+    Ok(store.kv_set(&format!("{SOURCE_PREFIX}{id}"), &kept)?)
+}
+
+/// What is installed now did not come from a folder.
+pub(crate) fn forget_source(store: &Store, id: &str) -> Result<()> {
+    Ok(store
+        .kv_delete(&format!("{SOURCE_PREFIX}{id}"))
+        .map(|_| ())?)
+}
+
 /// Read one installed copy, and say why it is not used when it is not.
 fn copy(store: &Store, root: &Path, id: &str) -> (Option<Extension>, Option<String>) {
     if !ours(store, id) {
@@ -258,6 +286,7 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                 },
                 folder: root.join(&id),
                 ours: ours(store, &id),
+                source: source(store, &id).filter(|folder| folder.is_dir()),
                 id,
                 version: read
                     .as_ref()
@@ -266,18 +295,33 @@ pub fn list(store: &Store, root: &Path) -> Result<Vec<Row>> {
                 problem,
                 program: read.as_ref().and_then(extension_program::view),
                 files: read.as_ref().map(files_of).unwrap_or_default(),
+                digest: read.map(|r| r.digest).unwrap_or_default(),
                 palettes,
             }
         })
         .collect())
 }
 
-/// Read a folder the person picked, for the sheet. Writes nothing.
-pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
+/// Whether two paths are one folder. Not read off the paths, resolved or not: every folder of a
+/// Mac's data volume has a second name under `/System/Volumes/Data` that resolves to itself.
+pub(crate) fn same_folder(one: &Path, other: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |path: &Path| path.metadata().ok().map(|at| (at.dev(), at.ino()));
+    id(one).is_some_and(|one| Some(one) == id(other))
+}
+
+/// Read a folder a person named, with every link in its path resolved first.
+pub(crate) fn read_folder(folder: &Path) -> Result<(PathBuf, Extension)> {
     let folder = folder
         .canonicalize()
         .map_err(|e| failed("open that folder", e))?;
     let read = extension::read(&folder).map_err(unusable)?;
+    Ok((folder, read))
+}
+
+/// Read a folder the person picked, for the sheet. Writes nothing.
+pub fn inspect(root: &Path, folder: &Path) -> Result<Sheet> {
+    let (folder, read) = read_folder(folder)?;
     sheet(root, &read, folder, None)
 }
 
@@ -530,6 +574,7 @@ pub fn remove(store: &Store, root: &Path, id: &str) -> Result<()> {
     std::fs::rename(root.join(id), &old).map_err(|e| failed("remove it", e))?;
     withdraw_consent(store, &format!("{CONSENT_PREFIX}{id}"))?;
     store.kv_delete(&format!("{ORIGIN_PREFIX}{id}"))?;
+    store.kv_delete(&format!("{SOURCE_PREFIX}{id}"))?;
     delete(&old).map_err(|e| failed("delete all of its copy", e))
 }
 

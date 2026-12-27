@@ -951,3 +951,166 @@ fn more_than_the_bound_in_a_minute_is_refused_and_written_down_once() {
         .filter(|r| r.action == "read pane.cwd" && r.decision.as_deref() == Some("denied"));
     assert_eq!(denied.count(), 1);
 }
+
+// #959: the document is held to the tables by `the_contract_document_is_what_the_code_does`, and to
+// what the socket answers here.
+#[test]
+fn every_request_the_contract_document_shows_is_answered_as_it_says() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(SPEAKS, EVERY).running();
+    let pane = ext.pane("a title");
+    let mut voice = ext.voice();
+    let mut form = String::new();
+    let mut verbs = Vec::new();
+    let document = include_str!("../../../docs/EXTENSION-API.md");
+    for shown in document.split("```json\n").skip(1) {
+        let (request, rest) = shown.split_once('\n').expect("a request");
+        let (reply, _) = rest.split_once("\n```").expect("its reply");
+        let request = request.replace("pane-1", &pane).replace("form-1", &form);
+        let request: Value = serde_json::from_str(&request).expect("a request in JSON");
+        verbs.push(format!("{} {}", request["verb"], request["kind"]));
+        let said = voice.call(request);
+        if let Some(id) = said["form_id"].as_str() {
+            form = id.to_string();
+        }
+        let reply = reply.replace("pane-1", &pane).replace("form-1", &form);
+        let reply: Value = serde_json::from_str(&reply).expect("a reply in JSON");
+        assert_eq!(said, reply);
+    }
+    verbs.sort();
+    verbs.dedup();
+    assert_eq!(verbs.len(), 7, "hello and six operations: {verbs:?}");
+}
+
+/// The one example with a program, as it is in the repository: its own script, started by the
+/// person's press, speaks to the real socket through `nc`.
+#[test]
+fn the_example_program_shows_the_disk_through_what_its_manifest_asks_for() {
+    let _lock = one_at_a_time();
+    if !["/usr/bin/nc", "/bin/nc"]
+        .iter()
+        .any(|nc| Path::new(nc).exists())
+    {
+        eprintln!("nc is not installed; the example was not started here");
+        return;
+    }
+    const EXAMPLE: &str = "tervin-examples.disk-space";
+    let ext = Fixture::with(RUNS, &[]);
+    // The default access mode, as a person has it: the program's token is what is answered.
+    let mode = tervin_app::state::ACCESS_MODE_KEY;
+    ext.state.store.kv_delete(mode).unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/disk-space");
+    let root = extensions::dir();
+    let sheet = extensions::inspect(&root, &folder).expect("a sheet");
+    program::install(&ext.state, &root, &sheet.folder, &sheet.digest, false).expect("installed");
+    ext.control(true);
+    ext.rule(rules_engine::Effect::Allow);
+    let row = ext.row();
+    let started = program::start(&ext.state, EXAMPLE, &row.digest).map_err(|e| e.message);
+    assert_eq!(started, Ok(Started::Running));
+
+    let shown = || serde_json::to_value(ext.row().shown).unwrap();
+    let log = || program::log(&ext.state, EXAMPLE).unwrap_or_default();
+    until("its rows", || {
+        assert!(ext.row().running, "it ended: {}", log());
+        shown()["rows"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 3)
+    });
+    let shown = shown();
+    let text = shown["status"]["text"].as_str().unwrap();
+    let full = text
+        .strip_prefix("Disk ")
+        .and_then(|text| text.strip_suffix("% full"))
+        .and_then(|n| n.parse::<u32>().ok());
+    assert!(full.is_some_and(|n| n <= 100), "{text}");
+    assert_eq!(shown["status"]["unit"], "GiB free");
+    assert_eq!(shown["rows"][2]["main"], "Size");
+    assert_eq!(log().trim(), "", "nothing it asked for was refused");
+
+    program::stop(&ext.state, EXAMPLE);
+    until("it to stop", || !ext.row().running);
+}
+
+/// Its connection is refused whatever it says after that, so it ends and Start can be pressed again.
+#[test]
+fn the_example_program_ends_when_its_hello_is_refused() {
+    if !["/usr/bin/nc", "/bin/nc"]
+        .iter()
+        .any(|nc| Path::new(nc).exists())
+    {
+        eprintln!("nc is not installed; the example was not started here");
+        return;
+    }
+    let held = tempfile::tempdir().expect("a place for a socket");
+    let at = held.path().join("ctl.sock");
+    let socket = std::os::unix::net::UnixListener::bind(&at).expect("a socket");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/extensions/disk-space/bin/disk-space");
+    let mut child = std::process::Command::new(script)
+        .env("TERVIN_CTL_SOCKET", &at)
+        .env("TERVIN_EXTENSION_TOKEN", "t")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the example");
+    let (mut stream, _) = socket.accept().expect("its connection");
+    let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    assert!(lines.next().unwrap().unwrap().contains("hello"));
+    writeln!(
+        stream,
+        r#"{{"ok":false,"refused":"not_recorded","error":"x"}}"#
+    )
+    .unwrap();
+    until("it to end", || child.try_wait().unwrap().is_some());
+    assert!(!child.wait().unwrap().success());
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut said).unwrap();
+    assert!(said.contains("not_recorded"), "the log says why: {said}");
+    assert!(lines.next().is_none(), "and it sent nothing more");
+}
+
+// #959: "Read the folder again" is the folder the person installed from, and only while what is
+// installed came from there.
+#[test]
+fn the_folder_it_was_installed_from_is_offered_again_while_it_is_there() {
+    let _lock = one_at_a_time();
+    let ext = Fixture::with(RUNS, &["show row"]);
+    ext.install();
+    let root = extensions::dir();
+    let row = || extensions::list(&ext.state.store, &root).unwrap().remove(0);
+    let from = ext.folder.path().canonicalize().unwrap();
+    assert_eq!(row().source.as_ref(), Some(&from));
+    let sheet = |folder: &Path| extensions::inspect(&root, folder).unwrap();
+    assert_eq!(sheet(&from).digest, row().digest, "nothing changed yet");
+
+    // A change is in the folder and not in what Tervin uses, until it is agreed to.
+    ext.write(SPEAKS, &["show row"]);
+    assert_ne!(sheet(&from).digest, row().digest);
+    ext.install();
+    assert_eq!(sheet(&from).digest, row().digest);
+
+    // Agreeing to a copy that was changed is not a new folder to read.
+    std::fs::write(ext.copy().join("notes"), "x").unwrap();
+    let copy = sheet(&ext.copy());
+    // On a Mac it has a second name, which is no other folder.
+    let second = Path::new("/System/Volumes/Data").join(copy.folder.strip_prefix("/").unwrap());
+    for folder in [&copy.folder, &second] {
+        if folder.exists() {
+            program::install(&ext.state, &root, folder, &copy.digest, true).unwrap();
+        }
+        assert_eq!((row().problem, row().source.as_ref()), (None, Some(&from)));
+    }
+
+    // Agreed to by any other road, the folder is not where these files are from.
+    let key = format!("{}{ID}", extensions::SOURCE_PREFIX);
+    let kept = ext.state.store.kv_get(&key).unwrap().unwrap();
+    let other = kept.replace(&copy.digest, &"0".repeat(64));
+    ext.state.store.kv_set(&key, &other).unwrap();
+    assert_eq!(row().source, None);
+    ext.state.store.kv_set(&key, &kept).unwrap();
+
+    std::fs::remove_dir_all(&from).unwrap();
+    assert_eq!(row().source, None);
+    program::remove(&ext.state, &root, ID).unwrap();
+    assert_eq!(ext.state.store.kv_get(&key).unwrap(), None);
+}

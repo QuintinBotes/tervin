@@ -4972,6 +4972,10 @@ export interface ExtensionRow {
   problem: string | null;
   program: ExtensionProgram | null;
   files: ExtensionFile[];
+  /** The digest of the copy as it is now. Empty where it was not read. */
+  digest: string;
+  /** The folder it was installed from, while that is still there to read again. */
+  source: string | null;
   /** Only while it is in use. `registerExtensionPalettes` checks each one. */
   palettes: unknown[];
   /** Only while it is in use. Null for one from a folder. `at` is when it was installed. */
