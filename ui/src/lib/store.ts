@@ -1394,13 +1394,14 @@ export interface Appearance {
    * directory, one on a remote host — is the cost that keeps people running tmux under a
    * terminal that cannot do this.
    *
-   * The processes are not revived — unless a daemon is holding them, which is the
-   * user's own decision and never Tervin's — and each restored pane says which of the
-   * two happened to it, above its new prompt. Recent output is kept in the same local
+   * The processes are not revived, unless they went on in the background
+   * (`keepTerminals`), and each restored pane says which of the two happened to it, above its new prompt. Recent output is kept in the same local
    * database as Blocks, ages out on the history retention window (which never prunes a
    * Block), and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
+  /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
+  keepTerminals: boolean;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1673,6 +1674,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   newButtonAction: "tab",
   keyHints: false,
   restoreSession: true,
+  keepTerminals: true,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",

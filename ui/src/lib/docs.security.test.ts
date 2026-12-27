@@ -68,6 +68,7 @@ const SECURITY = read("SECURITY.md");
 const WORKSPACE_DIR = read("crates/block-engine/src/workspace_dir.rs");
 const DAEMON_SERVER = read("crates/terminal-core/src/daemon/server.rs");
 const DAEMON_PROCESS = read("crates/tervin-app/src/daemon.rs");
+const KEPT = read("crates/tervin-app/src/kept.rs");
 const CTL = read("crates/tervin-app/src/ctl.rs");
 const SCRIPTING = read("crates/tervin-app/src/macos.rs");
 const SDEF = read("crates/tervin-app/Tervin.sdef");
@@ -289,7 +290,7 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     where: "## Local attack surface",
     claim: "the daemon log is 0600 however old it is",
     test: "a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited",
-    source: "crates/tervin-app/src/daemon.rs",
+    source: "crates/tervin-app/src/kept.rs",
   },
   {
     where: "## Local attack surface",
@@ -460,7 +461,7 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain("`0700`");
 
     const detached = constant(DAEMON_PROCESS, "MAX_DETACHED") / (24 * 60 * 60);
-    const idle = constant(DAEMON_PROCESS, "DEFAULT_IDLE_TIMEOUT") / 60;
+    const idle = constant(KEPT, "DEFAULT_IDLE_TIMEOUT") / 60;
     expect(LOCAL_SURFACE).toContain(`${NUMERAL[detached]} days`);
     expect(LOCAL_SURFACE).toContain(`${NUMERAL[idle]} minutes`);
 
@@ -468,11 +469,13 @@ describe("SECURITY.md against the code it describes", () => {
     expect(LOCAL_SURFACE).toContain(`${replay / 1024} KiB`);
   });
 
-  it("the_document_and_the_daemon_agree_that_nothing_starts_one_on_the_users_behalf", () => {
-    // The opt-in is the reason a second process holding your shells is acceptable at
-    // all. Both halves say it, and this is what stops one of them saying it alone.
-    expect(DAEMON_PROCESS).toContain("It does not start itself.");
-    expect(LOCAL_SURFACE).toContain("Nothing starts one on your behalf.");
+  it("the_document_and_the_code_agree_that_a_launch_starts_the_daemon_and_a_login_never_does", () => {
+    // That it is said, can be switched off and is no login item is why a second process
+    // holding your shells is acceptable at all (#992).
+    expect(KEPT).toContain("Tervin starts it at launch, by default.");
+    expect(LOCAL_SURFACE).toContain("The pane daemon, which Tervin starts itself.");
+    expect(LOCAL_SURFACE).toContain("It is not a login item");
+    expect(read("crates/tervin-app/Cargo.toml")).not.toContain("autostart");
     // And the single-instance answer is a live lock rather than a written-down pid.
     expect(DAEMON_SERVER).toContain("flock");
     expect(LOCAL_SURFACE).toContain("`<socket>.lock`");

@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Terminals keep running after you quit or update
+
+- Your terminals now go on when you quit Tervin, update it, or it crashes, and the next launch shows them again.
+  Before, that needed `tervin daemon start`. A switch in Settings, Shell turns it off from the next launch.
+- Quitting names the terminals that go on, also ones at a prompt, and "Quit and End Terminals" ends them all.
+- Settings, Shell lists what is still running, with a Stop on each. `tervin attach` shows one in any other
+  terminal; Ctrl-\ and then `d` leaves it running.
+- An update that cannot use the process holding them names them and asks before it closes any.
+- Agents Tervin started, and the quick terminal, still end when it quits.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

@@ -41,30 +41,87 @@ pub fn read_lineage(pid: u32) -> Option<Lineage> {
 #[cfg(target_os = "macos")]
 const PROC_FLAG_TRACED: u32 = 0x2;
 
+/// What a pane's terminal shows now: the program in front, and the folder its shell is in.
+///
+/// Names only. A program's arguments can hold a password, so they are not read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Doing {
+    pub program: Option<String>,
+    pub cwd: Option<String>,
+}
+
+/// What `child`'s terminal is doing, or nothing when that process is gone or its id was reused.
 #[cfg(target_os = "macos")]
-fn read_bsd_info(pid: u32) -> Option<Lineage> {
-    let pid_arg = libc::c_int::try_from(pid).ok()?;
-    let size = std::mem::size_of::<libc::proc_bsdinfo>();
-    let size_arg = libc::c_int::try_from(size).ok()?;
-    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
-    // SAFETY: the buffer is a `proc_bsdinfo` of exactly the size passed, which is what
-    // `PROC_PIDTBSDINFO` writes; the call writes no more than `size_arg` bytes.
-    let wrote = unsafe {
-        libc::proc_pidinfo(
-            pid_arg,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            info.as_mut_ptr().cast(),
-            size_arg,
-        )
+pub fn doing(child: &ChildProcess) -> Doing {
+    let Some(info) = bsd_info(child.pid).filter(|info| lineage(info).process == *child) else {
+        return Doing::default();
     };
+    // `e_tpgid` is the terminal's foreground group, whose leader is the program a person sees.
+    // A leader that has ended leaves the shell to name.
+    let front = info.e_tpgid;
+    let program = (front != 0)
+        .then(|| bsd_info(front))
+        .flatten()
+        .or(Some(info))
+        .map(|info| {
+            text(&info.pbi_name).unwrap_or_else(|| text(&info.pbi_comm).unwrap_or_default())
+        })
+        .filter(|name| !name.is_empty());
+    let paths = ask::<libc::proc_vnodepathinfo>(child.pid, libc::PROC_PIDVNODEPATHINFO);
+    Doing {
+        program,
+        cwd: paths.and_then(|paths| text(paths.pvi_cdir.vip_path.as_flattened())),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn doing(_child: &ChildProcess) -> Doing {
+    Doing::default()
+}
+
+/// A C string in a fixed buffer, or `None` when it is empty.
+#[cfg(target_os = "macos")]
+fn text(raw: &[libc::c_char]) -> Option<String> {
+    let bytes: Vec<u8> = raw
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// One `proc_pidinfo` answer, whole or not at all. `T` is the struct `flavor` writes.
+#[cfg(target_os = "macos")]
+fn ask<T>(pid: u32, flavor: libc::c_int) -> Option<T> {
+    let pid_arg = libc::c_int::try_from(pid).ok()?;
+    let size = std::mem::size_of::<T>();
+    let size_arg = libc::c_int::try_from(size).ok()?;
+    let mut info = std::mem::MaybeUninit::<T>::zeroed();
+    // SAFETY: the buffer is the plain C struct `flavor` writes, of exactly the size passed;
+    // the call writes no more than `size_arg` bytes.
+    let wrote =
+        unsafe { libc::proc_pidinfo(pid_arg, flavor, 0, info.as_mut_ptr().cast(), size_arg) };
     // A short answer is a failure, not a partial description.
     if usize::try_from(wrote).ok()? != size {
         return None;
     }
     // SAFETY: the kernel filled all `size` bytes, checked above, and every field is plain data.
-    let info = unsafe { info.assume_init() };
-    Some(Lineage {
+    Some(unsafe { info.assume_init() })
+}
+
+#[cfg(target_os = "macos")]
+fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+    ask(pid, libc::PROC_PIDTBSDINFO)
+}
+
+#[cfg(target_os = "macos")]
+fn read_bsd_info(pid: u32) -> Option<Lineage> {
+    bsd_info(pid).map(|info| lineage(&info))
+}
+
+#[cfg(target_os = "macos")]
+fn lineage(info: &libc::proc_bsdinfo) -> Lineage {
+    Lineage {
         process: ChildProcess {
             pid: info.pbi_pid,
             started_sec: info.pbi_start_tvsec,
@@ -72,7 +129,7 @@ fn read_bsd_info(pid: u32) -> Option<Lineage> {
         },
         parent: info.pbi_ppid,
         traced: info.pbi_flags & PROC_FLAG_TRACED != 0,
-    })
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -99,6 +156,21 @@ mod tests {
         assert_eq!(Some(me.process), read(std::process::id()));
         assert_eq!(me.parent, std::os::unix::process::parent_id());
         assert!(!me.traced);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn what_a_process_does_is_its_name_and_folder_and_nothing_of_a_reused_id() {
+        let me = read(std::process::id()).expect("this process can read itself");
+        let now = doing(&me);
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(now.cwd.as_deref(), here.to_str());
+        assert!(now.program.is_some());
+        let earlier = ChildProcess {
+            started_sec: me.started_sec - 1,
+            ..me
+        };
+        assert_eq!(doing(&earlier), Doing::default());
     }
 
     #[test]

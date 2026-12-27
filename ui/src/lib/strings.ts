@@ -3260,7 +3260,7 @@ export const STRINGS = {
   "settings.newer.releases":
     "Then quit Tervin and open the new build. The releases are at https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes end. Shells held by `tervin daemon` keep running, but a new build may not be able to use a daemon started by this one. Tervin then says so, and stopping that daemon ends its shells.",
+    "Threads do not carry on when Tervin quits: the agents it started on this Mac lose their connection to it, and one that ignores that may keep running. The port forwards, gates, sidecars, reviews and partner runs it started are stopped, and the shells in its panes go on, unless keeping terminals running is off. A new build may not be able to use the process that holds them. It then names them and asks before it ends any.",
   "settings.localFirst.hint":
     "Tervin sends only your prompt and the attachments you choose as the content of a turn.",
   "settings.auditLog.hint":
@@ -3441,7 +3441,26 @@ export const STRINGS = {
   "settings.aliases.hint":
     "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
   "settings.supervisor.hint":
-    "Which process owns your panes' pseudo-terminals: this window, unless a daemon is already listening when Tervin starts. Tervin never starts one. A daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+    "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+  "settings.keepTerminals": "Terminals that keep running",
+  "settings.label.keepTerminals": "Keep terminals running when Tervin quits",
+  "settings.keepTerminals.hint":
+    "A process of Tervin's own holds your terminals, so they go on when you quit, when you update and when the window crashes. It starts with Tervin and never at login, and it ends five minutes after nothing uses it. Terminals nobody shows for seven days are ended.",
+  "settings.keepTerminals.next": "Applies at the next launch. Terminals already kept stay until you stop them.",
+  "settings.keepTerminals.needsRestore": "Reopen last session is off, so no pane would come back to them.",
+  "settings.keepTerminals.none": "No terminal is being kept.",
+  "settings.keepTerminals.attach": "Any other terminal can show one: tervin attach.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "tab {n}",
+  "settings.keepTerminals.notShown": "not in this window",
+  "settings.keepTerminals.otherVersion":
+    "Another version of Tervin holds this one, so this version cannot show it.",
+  "settings.keepTerminals.readAgain": "Read again",
+  "settings.keepTerminals.stop": "Stop",
+  "settings.keepTerminals.stopOne": "Stop {name}",
+  "settings.keepTerminals.stopping": "Stopping…",
+  "settings.keepTerminals.sure": "Stop it and what runs in it",
+  "settings.keepTerminals.keep": "Keep it",
   "settings.shellIntegration.hint":
     "Optional: with it, every command becomes a Block carrying its exact text, exit status, duration and working directory. Tervin appends one fenced line and backs the file up first.",
   "settings.orphanBindings.hint":
@@ -4831,6 +4850,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.secretAddress.hint",
+  "settings.keepTerminals.hint",
+  "settings.keepTerminals.next",
+  "settings.keepTerminals.needsRestore",
+  "settings.keepTerminals.otherVersion",
   "settings.keepRunning.hint",
   "settings.keepRunning.asks",
   "settings.keepRunning.risk",

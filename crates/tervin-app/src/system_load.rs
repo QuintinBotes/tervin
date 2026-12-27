@@ -19,10 +19,10 @@
 //! loud rather than quietly absorbed:
 //!
 //! - **Panes held by the pane supervisor** are children of the daemon, not of this
-//!   window, and the daemon's other clients' panes cannot be told apart from this
-//!   window's. Counting them would over-claim and leaving them silent would under-claim,
-//!   so under a daemon the caller passes [`PANES_UNDER_A_SUPERVISOR`] and the figure
-//!   becomes a floor that says so.
+//!   window, so the caller names the daemon too and its descendants are counted. They are
+//!   terminals Tervin opened, this launch or an earlier one. Where the daemon's process
+//!   cannot be named the caller passes [`PANES_UNDER_A_SUPERVISOR`] and the figure becomes
+//!   a floor that says so.
 //! - **The webview's helper processes**, which macOS starts from launchd rather than
 //!   from the app, so they are nobody's children here. They are not counted and the
 //!   figure does not become a floor for them: this is a figure about what Tervin
@@ -116,19 +116,20 @@ pub struct Share {
 /// this module can and cannot attribute, and a second copy at the one place that knows
 /// about supervisors is a second copy to keep true.
 pub const PANES_UNDER_A_SUPERVISOR: &str =
-    "Panes are held by the pane supervisor, which is not a child of this window, and its \
-     other clients' panes cannot be told apart from this window's, so none of them is counted.";
+    "Panes are held by the pane supervisor, whose process could not be found, so none of them \
+     is counted.";
 
 /// Said on every platform but the one this repository claims.
 pub const NOT_MACOS: &str =
     "Tervin reads this machine's load through macOS's own ps and vm_stat, and has no \
      reading on this platform.";
 
-/// Read the machine now, attributing to Tervin everything descended from `tervin`.
+/// Read the machine now, attributing to Tervin everything descended from `roots`: this
+/// process, and the pane supervisor where one holds the panes.
 ///
 /// `unattributable` is a reason the answer is already a floor before the walk starts —
 /// [`PANES_UNDER_A_SUPERVISOR`] is the one the app passes.
-pub fn read(tervin: u32, unattributable: Option<String>) -> SystemLoad {
+pub fn read(roots: &[u32], unattributable: Option<String>) -> SystemLoad {
     let table = match process_table() {
         Ok(table) => table,
         // Both figures, not only the CPU one. The memory figure would still be readable
@@ -144,7 +145,7 @@ pub fn read(tervin: u32, unattributable: Option<String>) -> SystemLoad {
             }
         }
     };
-    reading_from(&table, tervin, unattributable.as_deref())
+    reading_from(&table, roots, unattributable.as_deref())
 }
 
 /// The reading itself, from a process table already in hand.
@@ -152,8 +153,8 @@ pub fn read(tervin: u32, unattributable: Option<String>) -> SystemLoad {
 /// Split from [`read`] so a test can hand it a real table with a row in it that cannot be
 /// read. That is the condition [`Share::floor`] exists for, and a healthy machine does not
 /// produce one on demand.
-fn reading_from(table: &Table, tervin: u32, unattributable: Option<&str>) -> SystemLoad {
-    let ours = descendants(table, tervin);
+fn reading_from(table: &Table, roots: &[u32], unattributable: Option<&str>) -> SystemLoad {
+    let ours = descendants(table, roots);
     let floor = floor_reason(table, unattributable);
 
     let cpu = match cores() {
@@ -341,9 +342,9 @@ fn parse_row(line: &str) -> Option<Row> {
 /// Breadth-first over the parent links rather than an ancestor walk per pid, because an
 /// ancestor walk needs a guard against a cycle and this cannot loop: a pid is queued only
 /// on the step that first inserts it.
-fn descendants(table: &Table, root: u32) -> HashSet<u32> {
+fn descendants(table: &Table, roots: &[u32]) -> HashSet<u32> {
     let mut found = HashSet::new();
-    let mut frontier = vec![root];
+    let mut frontier = roots.to_vec();
     while let Some(parent) = frontier.pop() {
         for row in table.rows.iter().filter(|row| row.ppid == parent) {
             if found.insert(row.pid) {
@@ -354,7 +355,7 @@ fn descendants(table: &Table, root: u32) -> HashSet<u32> {
     // A machine where something has been reparented to this pid after it exited cannot
     // happen — this process is the one asking — but the root is removed rather than
     // assumed absent, because the set is the claim.
-    found.remove(&root);
+    found.retain(|pid| !roots.contains(pid));
     found
 }
 
@@ -559,12 +560,12 @@ mod tests {
         };
         let me = std::process::id();
         let table = until(|table| {
-            let ours = descendants(table, me);
+            let ours = descendants(table, &[me]);
             // Two: the shell Tervin started, and the `sleep` the shell started. The
             // second is the claim — Tervin never asked for it and is answerable for it.
             ours.contains(&child.id()) && ours.len() >= 2
         });
-        let found = table.map(|table| descendants(&table, me));
+        let found = table.map(|table| descendants(&table, &[me]));
         let _ = child.kill();
         let _ = child.wait();
 
@@ -598,7 +599,7 @@ mod tests {
         };
         let me = std::process::id();
         let table = until(|table| {
-            let ours = descendants(table, me);
+            let ours = descendants(table, &[me]);
             ours.contains(&child.id()) && ours.len() >= 2
         });
         let _ = child.kill();
@@ -644,7 +645,7 @@ mod tests {
             Err(_) => return,
         };
         let me = std::process::id();
-        let seen = until(|table| descendants(table, me).contains(&child.id()));
+        let seen = until(|table| descendants(table, &[me]).contains(&child.id()));
         let outcome = seen.map(|table| {
             // The real table, with one line of it made unreadable. That is the condition
             // the floor exists for, and a machine cannot be asked to produce it: what it
@@ -655,9 +656,9 @@ mod tests {
                 unreadable: 1,
             };
             (
-                reading_from(&table, me, None),
-                reading_from(&damaged, me, None),
-                reading_from(&table, me, Some(PANES_UNDER_A_SUPERVISOR)),
+                reading_from(&table, &[me], None),
+                reading_from(&damaged, &[me], None),
+                reading_from(&table, &[me], Some(PANES_UNDER_A_SUPERVISOR)),
             )
         });
         let _ = child.kill();

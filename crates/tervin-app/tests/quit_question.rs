@@ -39,7 +39,11 @@ fn main() {
     assert!(keys[0] != "Cancel=" && keys[1] == "Quit=", "{keys:?}");
     // with_nothing_running_quit_just_quits
     assert_eq!(run("idle"), ["ended"]);
-    println!("quit_question: 5 passed");
+    // ending_the_terminals_is_offered_only_where_some_go_on_and_has_no_key
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    let keys = run("keys with terminals");
+    assert_eq!(keys[1..], ["Quit=", "Quit and End Terminals="], "{keys:?}");
+    println!("quit_question: 6 passed");
 }
 
 #[cfg(target_os = "macos")]
@@ -51,7 +55,7 @@ mod child {
     use objc2::{class, define_class, msg_send, MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSApplication, NSApplicationDelegate};
     use objc2_foundation::{NSDate, NSRunLoop};
-    use tervin_app::quit::platform;
+    use tervin_app::quit::{platform, Answer, Question};
 
     define_class!(
         #[unsafe(super(NSObject))]
@@ -74,8 +78,13 @@ mod child {
     pub fn run(mode: &str) {
         let mtm = MainThreadMarker::new().expect("the main thread");
         let app = NSApplication::sharedApplication(mtm);
-        if mode == "keys" {
-            for button in platform::alert(mtm, "Quit Tervin?", "").buttons().iter() {
+        let question = |title: &str| Question {
+            title: title.to_string(),
+            text: String::new(),
+            ends_terminals: title == "keys with terminals",
+        };
+        if mode.starts_with("keys") {
+            for button in platform::alert(mtm, &question(mode)).buttons().iter() {
                 let key = button.keyEquivalent().to_string();
                 println!("{}={}", button.title(), key.escape_debug());
             }
@@ -86,7 +95,7 @@ mod child {
         app.finishLaunching();
 
         let mode = mode.to_string();
-        let asks = move || (mode != "idle").then(|| (mode.clone(), String::new()));
+        let asks = move || (mode != "idle").then(|| question(&mode));
         platform::install(Box::new(asks), answer).expect("the question is installed");
 
         app.terminate(None);
@@ -102,10 +111,10 @@ mod child {
     }
 
     /// Stands where the alert does. The second answer is Quit.
-    fn answer(mode: &str, _text: &str) -> bool {
+    fn answer(question: &Question) -> Answer {
         println!("asked");
         let nth = ASKED.fetch_add(1, Ordering::SeqCst);
-        match mode {
+        match question.title.as_str() {
             "shutdown" => shut_down(),
             "twice" => {
                 NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).terminate(None);
@@ -113,7 +122,11 @@ mod child {
             }
             _ => {}
         }
-        nth == 1
+        if nth == 1 {
+            Answer::Quit
+        } else {
+            Answer::Stay
+        }
     }
 
     /// Let the run loop do what is waiting on it.

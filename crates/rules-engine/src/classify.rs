@@ -9369,6 +9369,10 @@ mod tests {
             "tervin ctl run-command --pane 1 'export FOO=1'",
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
+            "tervin attach",
+            "tervin attach 019a2b",
+            "/Applications/Tervin.app/Contents/MacOS/tervin attach 019a2b",
+            "script -q /dev/null 'tervin attach 019a2b'",
             "tervin ctl list-approvals",
             "tervin ctl answer req_1 --reason no",
             "/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x",
@@ -9489,6 +9493,7 @@ mod tests {
             "npm run screenshot",
             "grep -nc x f",
             "ls ~/src/tervin/run.sh",
+            "ls ~/src/tervin; ls attach",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }

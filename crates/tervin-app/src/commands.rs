@@ -536,11 +536,25 @@ pub async fn pty_spawn(
         Arc::new(AtomicBool::new(true)),
     );
 
-    state.terminals.spawn(config, sink).map_err(|e| {
+    // The quick terminal's one pane is in no saved session, so no later launch would show it
+    // again: it ends with Tervin, as it always has (#992).
+    let opened = if webview.label() == crate::window::QUICK_WINDOW {
+        state.terminals.spawn_here(config, sink).map(|()| None)
+    } else {
+        state.terminals.spawn(config, sink)
+    };
+    let not_kept = opened.map_err(|e| {
         // Nothing runs in it, and quitting would ask about it (#976).
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
+    if let Some(why) = not_kept {
+        state.notice(why.clone());
+        let _ = app.emit(
+            crate::ctl::REQUESTS_EVENT,
+            serde_json::json!({ "notice": why }),
+        );
+    }
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),
@@ -12224,6 +12238,31 @@ pub async fn daemon_status(state: State<'_, Arc<AppState>>) -> Result<crate::sta
     blocking(move || Ok(shared.terminals.daemon_status())).await
 }
 
+/// The terminals that go on without Tervin, whichever version's supervisor holds them (#992).
+#[tauri::command]
+pub async fn kept_terminals(state: State<'_, Arc<AppState>>) -> Result<Vec<crate::kept::Kept>> {
+    let app = state.inner().clone();
+    blocking(move || {
+        app.kept_terminals()
+            .map_err(|e| CommandError::new("kept_terminals", e))
+    })
+    .await
+}
+
+/// End one of them, and answer once it has ended.
+#[tauri::command]
+pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+    let app = state.inner().clone();
+    blocking(move || {
+        let Some(socket) = app.terminals.kept_socket() else {
+            return Ok(());
+        };
+        crate::kept::end(&socket, &PaneId::from_external(pane_id))
+            .map_err(|e| CommandError::new("kept_terminal_end", e))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnvironment> {
     let dir = tervin_core::paths::shell_dir();
@@ -14059,9 +14098,9 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 /// What this machine is doing, and how much of it Tervin started.
 ///
 /// The measurement is [`crate::system_load`]; what this adds is the one thing that
-/// module cannot know for itself. Panes held by a daemon are not children of this
-/// window, so under a supervisor the attribution is a floor and the module is told why
-/// rather than left to report a total it cannot support.
+/// module cannot know for itself: which processes are Tervin's. Panes held by a daemon are not
+/// children of this window, so the daemon is named beside it, and where it cannot be named the
+/// module is told why the figure is a floor.
 ///
 /// Off the async runtime, because the reading is two subprocesses and the module header
 /// above says nothing blocking runs there. Measured at 27ms a reading on a ten-core
@@ -14070,16 +14109,23 @@ pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Tas
 pub async fn system_load(
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::system_load::SystemLoad> {
-    let unattributable = match state.terminals.status().kind {
-        crate::state::SupervisorKind::Daemon => {
-            Some(crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string())
-        }
-        crate::state::SupervisorKind::Window => None,
-    };
     // This process, because every pane this window opens and every agent an adapter
     // launches is spawned from here: its descendants are exactly what Tervin started.
-    let tervin = std::process::id();
-    blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
+    // And the process that holds the terminals, whose panes are no child of this one.
+    let (supervised, socket) = match state.terminals.status().kind {
+        crate::state::SupervisorKind::Daemon => (true, state.terminals.kept_socket()),
+        crate::state::SupervisorKind::Window => (false, None),
+    };
+    blocking(move || {
+        let holder = socket
+            .as_deref()
+            .and_then(terminal_core::daemon::server::running_daemon_pid);
+        let unattributable = (supervised && holder.is_none())
+            .then(|| crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string());
+        let roots: Vec<u32> = std::iter::once(std::process::id()).chain(holder).collect();
+        Ok(crate::system_load::read(&roots, unattributable))
+    })
+    .await
 }
 
 // ============================================================ the toolchain
