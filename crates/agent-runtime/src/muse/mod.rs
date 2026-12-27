@@ -172,7 +172,9 @@ pub fn capabilities() -> Capabilities {
         ),
         subagents: unobserved("Muse reports a subagent as an item with its own session."),
         reasoning_text: unobserved("Muse streams reasoning as items."),
-        image_input: unobserved("A prompt can carry an image."),
+        image_input: CapabilityLevel::unsupported(
+            "Tervin does not send Muse an image yet. Name the file's path in the prompt instead.",
+        ),
         cost_reporting: unobserved(
             "Muse reports tokens for each model call. Every model in this install's catalogue \
              has no price, so Tervin would show tokens and never derive money.",
@@ -1391,7 +1393,7 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
 }
 
 /// A prompt with its attachments before it as their text. An image is refused, not sent,
-/// until a Muse image turn has been seen (`image_input` is Partial).
+/// until a Muse image turn has been seen (`image_input` is Unsupported).
 fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
     crate::runtime::with_attachments(content, attachments).ok_or_else(|| {
         RuntimeError::not_sent(MuseRuntime::refuse(

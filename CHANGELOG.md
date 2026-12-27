@@ -12,6 +12,18 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Hand a command, a picture or a file to an agent
+
+- A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,
+  where you see exactly what goes, and nothing is sent until you send it. Of a file, only the path goes.
+- Paste a PNG or JPEG into the composer, or drop one on it, for an agent that takes pictures. For one that does not, Tervin
+  says why.
+- Pasting a picture into a pane with the keyboard types a file's path for the agent running there, with no Return. On a host you reached with
+  `ssh` and a name from your config, Tervin shows what it would copy and where, and asks first.
+- The composer says when text you attach holds something that looks like a key, a token or a password.
+- A picture for a local endpoint was left out without a word, and an ACP agent that takes none was told so in your place. Both
+  are now refused, and you are told.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

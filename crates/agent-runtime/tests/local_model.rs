@@ -1264,6 +1264,28 @@ async fn a_shut_down_local_session_refuses_and_records_nothing() {
         .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
 }
 
+/// #979: the picture used to be left out of what was sent, with nothing said.
+#[tokio::test]
+async fn an_image_for_a_local_endpoint_is_refused_and_no_prompt_is_recorded() {
+    let endpoint = endpoint(&["m"], Behaviour::Stream(vec![delta("hi")])).await;
+    let mut launched = launch(&endpoint, "first").await;
+    drain_until_settled(&mut launched).await;
+    let image = agent_runtime::runtime::Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let error = (launched.session.send_input("look".into(), vec![image]))
+        .await
+        .expect_err("text only");
+    assert!(error.to_string().contains("text only"), "{error}");
+    assert!(std::iter::from_fn(|| launched.events.try_recv().ok())
+        .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
+    // Refused before the turn was taken, so the next one goes.
+    (launched.session.send_input("again".into(), Vec::new()))
+        .await
+        .unwrap();
+}
+
 // ------------------------------------------- what stands where the picker would be
 
 /// A port nothing holds: bound to learn a free number, then released, so a connection

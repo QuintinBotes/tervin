@@ -52,6 +52,8 @@
 //! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
 //!   the entry goes through the same helper and is then held open; the entry's own name is one
 //!   plain name and never followed (`crate::file_ops`).
+//! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
+//!   dropped on that window.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -6575,6 +6577,9 @@ pub struct AgentsOverview {
     /// Whether each runtime can fork a Thread (#915), as `model_selection` is: a Thread read back
     /// after a restart has no session to say so.
     pub forks: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Whether each runtime takes an image with a prompt (#979), as `model_selection` is: the
+    /// composer says so before a Thread has started.
+    pub image_input: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -6686,6 +6691,10 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .iter()
         .map(|a| (a.runtime_id().to_string(), a.capabilities().fork))
         .collect();
+    let image_input = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().image_input))
+        .collect();
 
     Ok(AgentsOverview {
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
@@ -6696,6 +6705,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         tiers,
         model_selection,
         forks,
+        image_input,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })

@@ -51,11 +51,12 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
-pub mod file_ops;
 pub mod far_shell;
+pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
+pub mod hand_over;
 pub mod handoff_snapshots;
 pub mod holds;
 pub mod host_plugins;
@@ -1241,6 +1242,7 @@ pub fn run() -> anyhow::Result<()> {
         // the two lines that carry it out.
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
+            hand_over::window_event(window.label(), event);
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1477,6 +1479,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            hand_over::dropped_image,
+            hand_over::pane_image_offer,
+            hand_over::pane_image_copy,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,

@@ -5669,6 +5669,19 @@ because a paste's gate counts line feeds and nothing else.
 An earlier exception, the remote shell-integration installer, wrote files on the other machine and went on
 2026-09-02; `far_shell.rs` writes none; judge a new surface by the argument above rather than by precedent.
 
+**A picture pasted into a pane becomes a path** (#979). Tervin has no channel to an agent it did not start, and
+a terminal has none for a picture that every agent reads, so `tervin-app/src/hand_over.rs` makes the picture a file
+and the window types its path through `writeToPane`, with no Return. Where the file goes is decided by where the
+pane's program runs. On this machine it is a private file in the account's temporary folder. On a host that the
+pane's own `ssh` went to it is a copy, and a copy leaves this machine, so `remote/picture.rs` first composes a sheet
+with the host, its key, the new file, the size and the command line, connecting to nothing. One press sends what the
+sheet says: the host composes it again and refuses where it differs, and `set -C` there refuses a file that exists.
+Only `ssh` and a name from the person's config is repeated. An option that changes where `ssh` goes or who it is
+there would have to be repeated too, and one missed is a file on a machine nobody named. A container is refused. What
+Tervin cannot see it says: a pane whose place is not known gets a path on this Mac and a notice. A picture for an
+agent Tervin runs takes the other way, `Attachment::Image` in `ui/src/lib/images.ts`, and only where that runtime
+says it takes images: an adapter that does not refuses it before a turn is recorded, and leaves nothing out in silence.
+
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the
 obvious write runs the first line and queues the rest. A multi-line step used to be submitted inside

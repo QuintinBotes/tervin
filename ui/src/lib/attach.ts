@@ -9,6 +9,7 @@
 import * as api from "./api";
 import { plainText } from "./plaintext";
 import { useWorkspace } from "./store";
+import { t } from "./strings";
 
 /**
  * The most text one attachment carries, in bytes: about eight thousand tokens, which is a long
@@ -105,6 +106,51 @@ export function watchStarts(): () => void {
 
 /* --------------------------------------------------------------- the four sources */
 
+/** A finished command and its recorded output, as the text that is sent. */
+export async function readCommand(block: api.BlockSummary): Promise<PickedText> {
+  const output = shown(await api.blockOutput(block.id)).replace(/\n+$/, "");
+  const command = bounded(shown(block.command), MAX_ATTACHED / 4, "start");
+  const name = bounded(oneLine(command.text), 200, "start").text;
+  const line = `$ ${command.text}${command.of === null ? "" : `\n(the command is cut by Tervin: ${command.of} bytes)`}\n`;
+  return {
+    kind: "text",
+    label: `command: ${name}`,
+    name,
+    text: compose(
+      `A command Tervin recorded, and its output (${ended(block)}):${block.output_truncated ? "\nTervin recorded only part of this output." : ""}`,
+      line,
+      output || "(Tervin recorded no output)",
+      "end",
+    ),
+  };
+}
+
+/** Stage something for the next prompt and show it there. The person sends it, or removes it. */
+export function handOver(attachment: Record<string, unknown>): void {
+  const s = useWorkspace.getState();
+  s.stageAttachment(attachment);
+  s.setSurface("agents");
+}
+
+/** What one staged attachment is, in the words its chip carries in both composers. */
+export function describeAttachment(attachment: Record<string, unknown>): string {
+  const kind = String(attachment.kind ?? "context");
+  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
+  if (kind === "selection") return t("thread.attachment.selection", { n: String(attachment.text ?? "").length });
+  if (kind === "text") return String(attachment.name);
+  if (kind === "block") return t("thread.attachment.block", { command: String(attachment.command ?? "") });
+  if (kind === "image")
+    return t("thread.attachment.image", { kind: attachment.media_type === "image/png" ? "PNG" : "JPEG" });
+  return kind;
+}
+
+/** The text an attachment is sent as, where the composer holds all of it: `Attachment::to_prompt_text`. */
+export function sentText(attachment: Record<string, unknown>): string | null {
+  if (attachment.kind === "text") return String(attachment.text);
+  if (attachment.kind === "selection") return `Selected terminal output:\n\`\`\`\n${String(attachment.text)}\n\`\`\``;
+  return null;
+}
+
 /**
  * Finished commands whose line holds `query`, newest first, and whether some were held back
  * because this window cannot say how they were typed.
@@ -124,23 +170,7 @@ export async function commandRows(query: string, most: number): Promise<{ rows: 
       kind: "Command",
       name: oneLine(block.command),
       detail: ended(block),
-      read: async () => {
-        const output = shown(await api.blockOutput(block.id)).replace(/\n+$/, "");
-        const command = bounded(shown(block.command), MAX_ATTACHED / 4, "start");
-        const name = bounded(oneLine(command.text), 200, "start").text;
-        const line = `$ ${command.text}${command.of === null ? "" : `\n(the command is cut by Tervin: ${command.of} bytes)`}\n`;
-        return {
-          kind: "text",
-          label: `command: ${name}`,
-          name,
-          text: compose(
-            `A command Tervin recorded, and its output (${ended(block)}):${block.output_truncated ? "\nTervin recorded only part of this output." : ""}`,
-            line,
-            output || "(Tervin recorded no output)",
-            "end",
-          ),
-        };
-      },
+      read: () => readCommand(block),
     }));
   return { rows, older: blocks.some((block) => !seenStarting.has(block.id)) };
 }

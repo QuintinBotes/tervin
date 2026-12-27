@@ -1485,7 +1485,7 @@ impl AcpSession {
     }
 
     /// Render a prompt as ACP content blocks.
-    fn prompt_blocks(&self, content: &str, attachments: &[Attachment]) -> Vec<Value> {
+    fn prompt_blocks(&self, content: &str, attachments: &[Attachment]) -> Result<Vec<Value>> {
         let images = self.conn.shared.image_prompts.load(Ordering::SeqCst);
         let mut blocks = Vec::new();
 
@@ -1496,15 +1496,16 @@ impl AcpSession {
                     "mimeType": media_type,
                     "data": data,
                 })),
-                // An agent that did not declare image support is told in words
-                // rather than sent a block it will reject.
-                Attachment::Image { media_type, .. } => blocks.push(json!({
-                    "type": "text",
-                    "text": format!(
-                        "[An image ({media_type}) was attached, but this agent does not \
-                         accept images, so it was not sent.]"
-                    ),
-                })),
+                // Refused and not replaced by a sentence, which only the agent would read: the
+                // person would think it had been seen (#979).
+                Attachment::Image { .. } => {
+                    return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                        runtime: self.runtime_id.clone(),
+                        feature: "an image attachment: this agent did not say it takes images. \
+                                  Name the file's path in the prompt instead"
+                            .into(),
+                    }))
+                }
                 other => {
                     if let Some(text) = other.to_prompt_text() {
                         blocks.push(json!({ "type": "text", "text": text }));
@@ -1514,7 +1515,7 @@ impl AcpSession {
         }
 
         blocks.push(json!({ "type": "text", "text": content }));
-        blocks
+        Ok(blocks)
     }
 }
 
@@ -1527,6 +1528,7 @@ impl AgentSession for AcpSession {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         let session_id = shared.session_id().map_err(RuntimeError::not_sent)?;
+        let blocks = self.prompt_blocks(&content, &attachments)?;
 
         // ACP runs one turn at a time. Queuing silently would reorder the
         // conversation; saying so lets the user interrupt first.
@@ -1540,7 +1542,6 @@ impl AgentSession for AcpSession {
             )));
         }
 
-        let blocks = self.prompt_blocks(&content, &attachments);
         // Emitted before the write so a reply cannot precede it; from here a failure may
         // have sent something.
         let events = shared.normalizer.lock().user_prompt(&content, &attachments);

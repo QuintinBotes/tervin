@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 
 /// A photo from a camera is 5 to 15 MB; more is a file nobody means to put behind text.
-const MAX_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Decoded, a picture is four bytes a pixel: 200 MB at this many, once, before it is scaled down.
 /// Above any camera's ordinary output, and a small file can claim far more.
@@ -49,7 +49,7 @@ pub fn settle(keep: bool, dest: &Path) -> Result<(), String> {
 }
 
 /// The bytes of a picture somebody keeps anywhere, through a link too.
-fn check(from: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn check(from: &Path) -> Result<Vec<u8>, String> {
     // Before it is opened, because opening a pipe waits for a writer.
     let kind = std::fs::metadata(from).map_err(|e| format!("cannot be read: {e}"))?;
     if !kind.is_file() {
@@ -94,7 +94,13 @@ fn read_checked(file: std::fs::File) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err("is larger than 20 MB.".into());
     }
-    let Some((width, height)) = size_in_pixels(&bytes) else {
+    drawable(&bytes)?;
+    Ok(bytes)
+}
+
+/// Whether the header is a PNG's or a JPEG's, with a size a window can decode.
+pub(crate) fn drawable(bytes: &[u8]) -> Result<(), String> {
+    let Some((width, height)) = size_in_pixels(bytes) else {
         return Err("is not a PNG or JPEG picture.".into());
     };
     if width == 0 || height == 0 {
@@ -105,7 +111,7 @@ fn read_checked(file: std::fs::File) -> Result<Vec<u8>, String> {
             "is {width} by {height} pixels. The most is 50 megapixels."
         ));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// Width and height from the header of a PNG or a JPEG, and `None` for anything else. What the
