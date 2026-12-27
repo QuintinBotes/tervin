@@ -113,7 +113,7 @@ function layout(a: string, b: string) {
 }
 
 describe("the pane's menu", () => {
-  const readScreen = { name: "Let an agent read this screen once" };
+  const readScreen = { name: "Let an agent read or watch this screen once" };
 
   it("the_menu_attaches_the_screen_from_the_right_clicked_pane_for_one_read", async () => {
     const { view, a } = await twoPanes();
@@ -136,8 +136,30 @@ describe("the pane's menu", () => {
       alternate: false,
     });
     expect(useWorkspace.getState().notices).toContainEqual(
-      expect.stringMatching(/tervin ctl read-screen.*once.*five minutes/),
+      expect.stringMatching(/five minutes.*once.*tervin ctl read-screen.*wait-text/),
     );
+  });
+
+  it("a_screen_given_to_an_agent_can_be_taken_back_from_the_same_menu", async () => {
+    const { view, b } = await twoPanes();
+    const back = { name: "Take this screen back" };
+    vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: true, listening: true, socket: "/x", mode: "spawned" });
+    vi.spyOn(api, "ctlAttachScreen").mockResolvedValue(undefined);
+    const take = vi.spyOn(api, "ctlTakeScreenBack").mockResolvedValue(true);
+
+    let menu = within(menuOn(view.container, b));
+    expect(menu.queryByRole("menuitem", back)).toBeNull();
+    const row = await menu.findByRole("menuitem", readScreen);
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    menu = within(menuOn(view.container, b));
+    await act(async () => {
+      fireEvent.click(menu.getByRole("menuitem", back));
+    });
+
+    expect(take).toHaveBeenCalledExactlyOnceWith("backend_2");
+    expect(within(menuOn(view.container, b)).queryByRole("menuitem", back)).toBeNull();
   });
 
   // The menu leaves the keyboard with the terminal, so Escape is pressed there and the shell must

@@ -940,7 +940,9 @@ export function UniversalSearch() {
 
   // Hold on to the row that Enter would take, once Enter takes one: rows still arrive above it.
   useEffect(() => {
-    if (phase === "answered" && chosen === null && view.rows[0]) setChosen(view.rows[0].key);
+    const first = view.rows[0];
+    // Only while nothing is chosen: an arrow key pressed before this runs has chosen already.
+    if (phase === "answered" && chosen === null && first) setChosen((now) => now ?? first.key);
   }, [phase, chosen, view.rows]);
 
   // Keeps the selected row on screen when the list is longer than the box, which it very

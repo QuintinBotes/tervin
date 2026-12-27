@@ -51,8 +51,8 @@ pub mod extension_git;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
-pub mod file_ops;
 pub mod far_shell;
+pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -1851,6 +1851,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::ctl_status,
             commands::ctl_set,
             commands::ctl_attach_screen,
+            commands::ctl_take_screen_back,
+            commands::ctl_watched_screen,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,

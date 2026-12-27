@@ -1492,6 +1492,8 @@ pub struct AppState {
     pub thread_watch: Arc<crate::thread_watch::ThreadWatch>,
     /// The screens the person attached for `tervin ctl read-screen`, one read each.
     pub screens: Arc<crate::ctl::screen::Screens>,
+    /// The panes scripts made with `tervin ctl split-pane`, for the most one may have.
+    pub ctl_splits: Arc<crate::ctl::splits::Splits>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1831,6 +1833,7 @@ impl AppState {
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             thread_watch: Arc::default(),
             screens: Arc::default(),
+            ctl_splits: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
@@ -1972,6 +1975,12 @@ impl AppState {
             let mut held = self.secure_input.write();
             let began = !held.contains_key(pane_id);
             held.entry(pane_id.clone()).or_insert_with(Instant::now);
+            drop(held);
+            // Here and not at the wait's next look, which a short prompt could begin and end
+            // between. Whatever it was asking about, the pane has read a password since.
+            self.screens
+                .watches
+                .end(pane_id.as_str(), crate::ctl::screen_wait::End::SecureInput);
             return began;
         }
         let ended = self.secure_input.write().remove(pane_id).is_some();
@@ -2802,6 +2811,7 @@ impl AppState {
             }
             None => Vec::new(),
         };
+        self.screens.pane_gone(pane_id.as_str());
         crate::sidecar::target_gone(self, pane_id.as_str());
         events
     }
@@ -2809,6 +2819,7 @@ impl AppState {
     /// Drop a pane's record, and what programs put on it.
     pub fn forget_pane(&self, pane_id: &PaneId) {
         self.panes.write().remove(pane_id);
+        self.screens.pane_gone(pane_id.as_str());
         crate::sidecar::target_gone(self, pane_id.as_str());
         // A notice still held for quiet hours would open a pane that is not there.
         crate::macos::notify::program::drop_held(pane_id);

@@ -375,6 +375,9 @@ pub struct SpawnRequest {
     /// A set of variables to start it with, by id: its secrets never pass through the window.
     #[serde(default)]
     pub variable_set: Option<String>,
+    /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
+    #[serde(default)]
+    pub split_token: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -538,6 +541,13 @@ pub async fn pty_spawn(
             window: webview.label().to_string(),
         },
     );
+
+    if let Some(token) = &request.split_token {
+        if let Err(why) = state.ctl_splits.opened(token, pane_id.as_str(), &cwd) {
+            state.forget_pane(&pane_id);
+            return Err(CommandError::new("pty_spawn", why));
+        }
+    }
 
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
@@ -14439,7 +14449,7 @@ pub async fn ctl_set(
 }
 
 /// The person attaching a pane's screen from its menu, for one `tervin ctl read-screen`
-/// (spec 040 T028). The screen is what the window draws for that pane; the host keeps it for
+/// (spec 040 T028) or one `wait-text` (#986). The screen is what the window draws for that pane; the host keeps it for
 /// one read within five minutes.
 #[tauri::command]
 pub fn ctl_attach_screen(
@@ -14482,6 +14492,43 @@ pub fn attach_screen(
     }
     state.screens.attach(pane_id, screen);
     Ok(())
+}
+
+/// The person taking back a screen they attached, from the same menu: the attach goes, and so
+/// does a wait looking at the pane. False when an agent had used it or it had lapsed.
+#[tauri::command]
+pub fn ctl_take_screen_back(state: State<'_, Arc<AppState>>, pane_id: String) -> bool {
+    state.screens.take_back(&pane_id)
+}
+
+/// The window sending a pane's screen as it is now to the `wait-text` looking at it. False when
+/// none is, and then the window sends no more.
+#[tauri::command]
+pub fn ctl_watched_screen(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    watched_screen(&state, &pane_id, wait, screen)
+}
+
+/// [`ctl_watched_screen`] without a window, for the tests.
+pub fn watched_screen(
+    state: &Arc<AppState>,
+    pane_id: &str,
+    wait: u64,
+    screen: crate::ctl::screen::Screen,
+) -> bool {
+    if crate::ctl::screen::unfit(&screen).is_some() {
+        // Dropped, a screen that could have had the text would read as one that did not.
+        state
+            .screens
+            .watches
+            .end(pane_id, crate::ctl::screen_wait::End::NoScreen);
+        return false;
+    }
+    state.screens.watches.show(pane_id, wait, screen)
 }
 
 /// The global hotkey as it stands: the chord chosen, and whether the OS took it.

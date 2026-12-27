@@ -36,6 +36,7 @@ import {
   type Keymap,
 } from "./keymap";
 import type { Appearance } from "./store";
+import { TMUX_KEYS } from "./tmuxkeys";
 
 /** The settings a Ghostty config can give a value to. */
 export const GHOSTTY_FIELDS = [
@@ -635,11 +636,14 @@ export function keymapInForce(s: {
   keybindings: BindingOverrides;
   customKeybindings: CustomBinding[];
   ghostty: GhosttyState;
+  appearance: Pick<Appearance, "tmuxKeys">;
 }): Keymap {
   const keys = s.ghostty.read?.keys ?? [];
-  if (keys.length === 0) return keymapFor(s.keybindings, s.customKeybindings);
-  const { overrides, custom } = ghosttyLayer(keys, s.keybindings, s.customKeybindings);
-  return keymapFor(overrides, custom);
+  const { overrides, custom } =
+    keys.length === 0
+      ? { overrides: s.keybindings, custom: s.customKeybindings }
+      : ghosttyLayer(keys, s.keybindings, s.customKeybindings);
+  return keymapFor(overrides, s.appearance.tmuxKeys ? [...custom, ...TMUX_KEYS] : custom);
 }
 
 // ------------------------------------------------- what is drawn and what is kept
