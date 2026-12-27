@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Review lists what a Task has changed while it is still working
+
+- What a Task started from Board has changed in its copy of the repo, and not committed, is now in Review's list
+  and in the sidebar's count while the Task is in progress. Before, it was not listed until the Task was up for its
+  verdict and you had chosen it there.
+- Opening the change of the Task you have chosen no longer lets go of that Task or of the note you had begun.
+
 ### A pane you cannot see gives memory back
 
 - A pane out of sight for a minute lets go of what it was drawn with, and draws itself again when you go back to

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
@@ -173,6 +173,35 @@ it("approve_is_not_offered_for_work_review_could_not_read_and_says_why", async (
   expect(approve().disabled).toBe(true);
   await act(async () => { answer([]); });
   await waitFor(() => expect(approve().disabled).toBe(false));
+});
+
+it("opening_the_chosen_tasks_own_change_keeps_the_task_and_opening_another_lets_go_of_it", async () => {
+  const [owned, other] = ["/copies/thr_a", "/copies/thr_b"];
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { worktree: owned, branch: "task/a" }))]);
+  // The other is of a Task still in progress, which has no verdict to give yet.
+  vi.mocked(api.threadWorktrees).mockResolvedValue([
+    { path: owned, branch: "task/a", in_use: true, uncommitted: 1 },
+    { path: other, branch: "task/b", in_use: true, uncommitted: 1 },
+  ]);
+  const edited = (path: string): api.FileDiff => ({ path, old_path: null, kind: "modified", binary: false, hunks: [],
+    added_lines: 1, removed_lines: 0, raw_header: [] });
+  vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) =>
+    root === owned ? [edited("src/a.rs")] : root === other ? [edited("src/b.rs")] : []);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const sets = () => within(view.getByTestId("review-sets")).getAllByRole("button");
+  const note = () => view.queryByLabelText("Verdict note") as HTMLTextAreaElement | null;
+  await waitFor(() => expect(sets()).toHaveLength(2));
+  fireEvent.change(note()!, { target: { value: "Half written" } });
+
+  fireEvent.click(sets()[0]!);
+  await waitFor(() => expect(view.getByTestId("review-file").textContent).toContain("src/a.rs"));
+  expect(note()?.value).toBe("Half written");
+  expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain(owned);
+
+  fireEvent.click(sets()[1]!);
+  await waitFor(() => expect(view.getByTestId("review-file").textContent).toContain("src/b.rs"));
+  expect(view.getByRole("region", { name: "Task verdict" }).textContent).not.toContain(owned);
 });
 
 it("a_checkout_tervin_did_not_cut_can_be_approved_and_offers_no_accept_or_reject", async () => {
