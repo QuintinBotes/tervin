@@ -2554,6 +2554,19 @@ candidate the shell would read as more than one plain word is not offered, becau
 belongs to whoever wrote it. Commands a person stopped being suggested are in a `kv` row,
 `suggestions.ignored`, and not in `settings.toml`: they are command lines, and that file gets committed.
 
+### A mistyped command is put right from names on this machine
+
+`shell-integration/src/correction.rs` answers one whole line or nothing (#973). After an exit of 127 it
+holds the line's first word against the programs `tervin_core::binaries` can find, the alias snapshot
+and seven builtins; after git's own refusal it takes a name from the list git printed. That list is a
+program's output and so anybody's text: all it can contribute is a plain subcommand name within three
+edits of the word that was typed. A word found among those names is never corrected, since a 127 then came from
+inside the command; a function defined since the snapshot is not among them. Between two names as close
+as each other, letters in the wrong order, having been run before and the first letter decide, in that
+order, and where they do not there is no answer.
+`command_correction` asks it only about a person's own command on this machine. The card draws the line
+whole beneath it and pressing fills it with no Return, at an empty prompt only.
+
 ## Configuration a person edits by hand is watched, and keeps the last good value
 
 Three files are read at startup and are meant to be opened in an editor: `agents.toml`,

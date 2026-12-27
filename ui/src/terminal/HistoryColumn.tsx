@@ -37,6 +37,7 @@ import {
   uncounted,
   type HistoryCard,
 } from "./history";
+import { CorrectionOffer } from "./CorrectionOffer";
 import { nestedIn, outsideAny } from "./nesting";
 
 let watching = false;
@@ -110,6 +111,7 @@ export function HistoryColumn({
   onEscape,
   onSelectStart,
   onLink,
+  onFill,
 }: {
   paneId: string;
   columnRef: Ref<HTMLDivElement>;
@@ -119,6 +121,8 @@ export function HistoryColumn({
   onSelectStart?: () => void;
   /** Open a link the way the grid's link provider opens it (`activateLink`). */
   onLink?: (match: LinkMatch) => void;
+  /** Put a corrected line at the pane's prompt, with no Return. */
+  onFill?: (line: string) => void;
 }) {
   const cards = useSyncExternalStore(subscribeHistory, () => historyCards(paneId));
   const pending = useSyncExternalStore(subscribeHistory, () => pendingBlocks(paneId));
@@ -173,6 +177,7 @@ export function HistoryColumn({
     [links],
   );
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
+  const last = cards[cards.length - 1]?.block;
   const outside = outsideAny([...records, ...pending], agents, bound);
 
   return (
@@ -254,6 +259,9 @@ export function HistoryColumn({
         // above it are scrolled out of view and are still there to scroll back to.
         return card.key === cleared ? [drawn, <div key="cleared" data-testid="history-cleared" className="history-cleared" />] : drawn;
       })}
+      {onFill && last && pending.length === 0 && (
+        <CorrectionOffer block={last} onFill={onFill} onDrawn={() => followBottom(own.current)} />
+      )}
       {outside.length > 0 && (
         <CommandCard
           command={null}

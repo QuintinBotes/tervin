@@ -1856,6 +1856,12 @@ export const blockGet = (blockId: string) => invoke<Block | null>("block_get", {
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
+/**
+ * The line a mistyped command was probably meant to be (#973), or null: nothing was close, two
+ * names were, or the command ran on another machine. Worked out on this one; nothing is sent.
+ */
+export const commandCorrection = (blockId: string) => invoke<string | null>("command_correction", { blockId });
+
 /** A page of a Block's stored output, its escape sequences on (`block_output_page`). */
 export interface OutputPage {
   /** The byte the page starts at, which is the next call's `before`; 0 at the beginning. */

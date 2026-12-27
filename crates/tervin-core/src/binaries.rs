@@ -219,6 +219,26 @@ fn search_dirs_over(inherited: Option<&OsStr>, login: Option<&OsStr>) -> Vec<Pat
     dirs
 }
 
+/// The names of the programs in `dirs` that `keep` answers yes to.
+///
+/// For a caller that has a name nobody can resolve and wants the ones near it (#973). `keep` is
+/// asked before the file is looked at, so a few names cost a few `stat`s and not thousands.
+/// A relative entry is left out for the reason an empty one is in [`resolve_in`].
+pub fn programs_named(
+    dirs: &[PathBuf],
+    keep: impl Fn(&str) -> bool,
+) -> std::collections::BTreeSet<String> {
+    dirs.iter()
+        .filter(|dir| dir.is_absolute())
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (keep(&name) && is_executable_file(&entry.path())).then_some(name)
+        })
+        .collect()
+}
+
 /// A file that can actually be run.
 ///
 /// The mode check is not pedantry. A directory on PATH can hold a non-executable

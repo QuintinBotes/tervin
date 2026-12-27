@@ -2534,6 +2534,72 @@ pub async fn block_output(state: State<'_, Arc<AppState>>, block_id: String) -> 
     .await
 }
 
+/// The most of a command's output that is read for git's "did you mean", which is under 200 bytes:
+/// a command that printed more than this did something else.
+const CORRECTION_OUTPUT: u64 = 4 * 1024;
+
+/// The line a mistyped command was probably meant to be, or nothing (#973).
+///
+/// For a command a person ran on this machine that exited 127, or that git did not know. Worked
+/// out by [`shell_integration::correction`] from what is installed here; nothing is run, written
+/// or sent, and what comes back is only offered: the window fills it without a Return.
+#[tauri::command]
+pub async fn command_correction(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+) -> Result<Option<String>> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        correction_of(
+            &store,
+            &id,
+            &crate::aliases_snapshot(),
+            &tervin_core::binaries::search_dirs_without_probe(),
+        )
+    })
+    .await
+}
+
+/// [`command_correction`] over names given rather than discovered.
+fn correction_of(
+    store: &block_engine::Store,
+    id: &BlockId,
+    aliases: &ShellAliases,
+    dirs: &[PathBuf],
+) -> Result<Option<String>> {
+    let Some(block) = store.get_block(id).map_err(CommandError::from)? else {
+        return Ok(None);
+    };
+    // The names are this machine's, so they say nothing about a command that ran on another.
+    let (Some(exit_code), None, LOCAL_HOST) =
+        (block.exit_code, &block.thread_id, block.host.as_str())
+    else {
+        return Ok(None);
+    };
+    if block.output.total_bytes > CORRECTION_OUTPUT {
+        return Ok(None);
+    }
+    let output = store.read_full_output(id).map_err(CommandError::from)?;
+    let used = store
+        .command_history(None, 200)
+        .map_err(CommandError::from)?
+        .into_iter()
+        .filter(|hit| !hit.failed_last_time())
+        .filter_map(|hit| hit.command.split_whitespace().next().map(String::from))
+        .collect();
+    Ok(shell_integration::correction::correct(
+        &block.command,
+        exit_code,
+        &block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output)),
+        &shell_integration::correction::Names {
+            dirs,
+            aliases,
+            used: &used,
+        },
+    ))
+}
+
 /// The most lines one page of stored output holds: as many as a pane's saved history does
 /// (`serialisePane`), so a card holding one page restores as much as one read off the screen.
 const PAGE_LINES: usize = 2_000;
@@ -25137,6 +25203,58 @@ mod tests {
         block.output.total_bytes = output.len() as u64;
         store.upsert_block(&block).expect("record the Block");
         block.id.as_str().to_string()
+    }
+
+    #[test]
+    fn a_mistyped_command_is_corrected_from_its_block_and_only_one_that_ran_here() {
+        use std::os::unix::fs::PermissionsExt;
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let path = tempfile::tempdir().expect("a PATH directory");
+        let program = path.path().join("docker");
+        std::fs::write(&program, "#!/bin/sh\n").expect("a program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let dirs = [path.path().to_path_buf()];
+        let ask = |id: String| {
+            correction_of(
+                &store,
+                &BlockId::from_external(id),
+                &ShellAliases::default(),
+                &dirs,
+            )
+            .expect("an answer")
+        };
+
+        let missing = "zsh: command not found: dokcer\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "dokcer ps -a", 127, missing)).as_deref(),
+            Some("docker ps -a")
+        );
+        // As a pane records it: colour on, and each line ended by the terminal's CR LF.
+        let git = "git: 'comit' is not a git command. See 'git --help'.\r\n\r\n\
+                   The most similar command is\r\n\t\u{1b}[1mcommit\u{1b}[m\r\n";
+        assert_eq!(
+            ask(record_a_block(&store, "git comit -m x", 1, git)).as_deref(),
+            Some("git commit -m x")
+        );
+        assert_eq!(ask(record_a_block(&store, "dokcer ps", 0, "")), None);
+        assert_eq!(ask("blk_gone".to_string()), None);
+
+        // The same failure on another machine, and one of an agent's.
+        let id = record_a_block(&store, "dokcer ps", 127, missing);
+        let mut block = store
+            .get_block(&BlockId::from_external(id))
+            .expect("reading it")
+            .expect("the Block");
+        // A new id, because a Block's host is not changed once it is written.
+        block.id = BlockId::new();
+        block.host = "build-server".into();
+        store.upsert_block(&block).expect("one from elsewhere");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
+        block.id = BlockId::new();
+        block.host = LOCAL_HOST.into();
+        block.thread_id = Some(ThreadId::from_external("thr_1".to_string()));
+        store.upsert_block(&block).expect("an agent's");
+        assert_eq!(ask(block.id.as_str().to_string()), None);
     }
 
     #[test]

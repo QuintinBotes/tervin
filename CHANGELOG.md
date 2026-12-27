@@ -24,6 +24,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - ⌘E under zsh: a word with only one completion is offered whole. It was offered as its missing letters, `ut` for
   `git checko`.
 
+### A mistyped command is offered with the right spelling
+
+- After "command not found", or when git does not know a subcommand, the line you probably meant is under the card.
+  Press it and it is at your prompt; you press Return. It comes from the programs, aliases and functions on this
+  Mac and from git's own message, and nothing is sent anywhere. Nothing is offered when nothing is close, or when
+  nothing tells two close names apart.
+- Only the first word of a line, or git's subcommand, is looked at, and git's message only in English.
+
 ### Extensions that carry palettes, workflows and saved commands
 
 - Settings, Advanced, Extensions installs one from a folder. You see every file and command line in it first.

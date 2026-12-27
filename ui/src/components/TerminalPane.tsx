@@ -3700,6 +3700,39 @@ function liftSuggestion(paneId: string): Handles["suggestion"] {
   return drawn;
 }
 
+/**
+ * Whether the pane is at a prompt with nothing typed at it.
+ *
+ * `currentLine` reads as far as the cursor, which ⌃A puts before the line. What is after it is
+ * read too, and only text at the right edge with a gap before it is let pass, as a right prompt.
+ */
+function atEmptyPrompt(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!atItsPrompt(handles) || currentLine(paneId) !== "") return false;
+  const { term } = handles;
+  const buffer = term.buffer.active;
+  const row = buffer.baseY + buffer.cursorY;
+  if (buffer.getLine(row + 1)?.isWrapped) return false;
+  const after = buffer.getLine(row)?.translateToString(true, buffer.cursorX) ?? "";
+  // zsh leaves the last column empty after a right prompt, unless told not to.
+  return after === "" || (after.startsWith("  ") && buffer.cursorX + after.length >= term.cols - 1);
+}
+
+/**
+ * Put a whole line at a prompt with nothing on it, and give the pane the keyboard (#973).
+ *
+ * Only an empty one: joined to what is there it would be a line nobody was shown, and typed at
+ * a running program it would be that program's input.
+ */
+function fillEmptyPrompt(paneId: string, line: string): void {
+  if (!atEmptyPrompt(paneId)) {
+    useWorkspace.getState().pushNotice(t("card.correction.busy"));
+    return;
+  }
+  typeAtPrompt(paneId, line);
+  handlesByPane.get(paneId)?.term.focus();
+}
+
 /** Type `text` with no Return, and say so where it could not be. */
 function typeAtPrompt(paneId: string, text: string): void {
   const wrote = writeToPane(paneId, text);
@@ -6956,6 +6989,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
             onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
             onLink={(match) => void activateLink(match, paneId)}
+            onFill={(line) => fillEmptyPrompt(paneId, line)}
             columnRef={(el) => {
               if (el) columnsByPane.set(paneId, el);
               else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);
