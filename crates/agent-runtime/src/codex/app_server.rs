@@ -192,8 +192,6 @@ struct Held {
     /// What Codex asked and nobody answered, in order, while what it printed unattended is
     /// still being read: a later line can say it was withdrawn. `None` once that is read.
     replay: Mutex<Option<Vec<Asked>>>,
-    /// When the line being read was printed, while catching up.
-    printed: Mutex<Option<tervin_core::Timestamp>>,
 }
 
 /// Where the reader of a held Codex stopped.
@@ -452,6 +450,9 @@ impl Shared {
         if decided {
             self.decided.lock().insert(id.to_string());
         }
+        if let Some((item, true)) = item {
+            self.normalizer.lock().allowed(item);
+        }
         let marked = item.map(|(item, allowed)| {
             let set = if allowed {
                 &self.accepted_items
@@ -566,11 +567,7 @@ impl Shared {
                 let _ = raws.send(raw);
             }
         }
-        let printed = self.held.as_ref().and_then(|held| *held.printed.lock());
-        for mut event in events {
-            if let Some(at) = printed {
-                event.ts = at;
-            }
+        for event in events {
             if matches!(
                 event.payload,
                 EventPayload::ThreadState {
@@ -589,7 +586,7 @@ impl Shared {
     fn printing(&self, ms: u64) {
         if let Some(held) = &self.held {
             let late = ms > 0 && held.replay.lock().is_some();
-            *held.printed.lock() = late.then(|| printed_at(ms)).flatten();
+            self.normalizer.lock().printed = late.then(|| printed_at(ms)).flatten();
         }
     }
 
@@ -1114,7 +1111,6 @@ fn connect(
                 let_go: watch::channel(false).0,
                 reader: Mutex::new(None),
                 replay: Mutex::new(Some(open)),
-                printed: Mutex::new(None),
             });
             let shared = Arc::new(shared);
             let from = ReadTo {
@@ -1429,8 +1425,8 @@ async fn read_held(
                         "Codex wrote one line longer than {limit} MiB, and Tervin did not read it."
                     );
                     let said = diagnostic(Severity::Error, message.clone(), "codex");
-                    let event = shared.normalizer.lock().event(message, said);
                     shared.printing(at);
+                    let event = shared.normalizer.lock().event(message, said);
                     shared.emit(vec![event]);
                     shared.printing(0);
                 }
@@ -1683,7 +1679,7 @@ async fn on_line(shared: &Arc<Shared>, trimmed: &str) {
                 again: false,
             };
             if let Some(held) = &shared.held {
-                asked.at = *held.printed.lock();
+                asked.at = shared.normalizer.lock().printed;
                 if let Some(replay) = held.replay.lock().as_mut() {
                     replay.push(asked);
                     return;

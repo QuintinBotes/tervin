@@ -2435,7 +2435,7 @@ pub(crate) fn not_run(line: &Value, id: &str, is_error: bool) -> bool {
 }
 
 /// Whether the host itself marks call `id` as one it did not run.
-fn marked_not_run(line: &Value, id: &str) -> bool {
+pub(crate) fn marked_not_run(line: &Value, id: &str) -> bool {
     let reject = Value::from("reject");
     let marked = line
         .get("tool_result_meta")

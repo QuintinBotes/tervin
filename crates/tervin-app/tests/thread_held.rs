@@ -536,6 +536,53 @@ async fn a_command_running_across_the_quit_is_one_block_and_one_run_with_its_own
     assert_eq!(world.state.store.count_blocks().unwrap(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_command_asked_about_across_the_quit_starts_with_the_yes_and_is_one_run() {
+    // #948: Codex announces the command and then asks, and neither says that it started.
+    let mut world = world!();
+    let id = world.launched().await;
+    let about = |method: &str, status: &str, exit: Option<i32>| {
+        let mut line = command(method, status, exit);
+        line["params"]["item"]["id"] = "c600".into();
+        line["params"]["item"]["command"] = LINE.into();
+        line
+    };
+    let started = |world: &World| {
+        let events = world.state.store.thread_events(&id, 1000).unwrap();
+        let kinds = events.iter().map(|e| e.payload.kind());
+        kinds.filter(|k| *k == "command.started").count()
+    };
+    world
+        .say(&[about("item/started", "inProgress", None), asks(600, LINE)])
+        .await;
+    world.asked().await;
+    world.across().await;
+    let request = world.asked().await;
+    assert_eq!(started(&world), 0);
+    sleep(Duration::from_secs(2)).await;
+    let answered = tervin_core::now();
+    assert_eq!(world.answer(&request, once())["result"], "approved");
+    until("the command", || world.ran()).await;
+    // Its end is printed with no Tervin running, and read by the next one.
+    assert_eq!(world.quit().await, 1);
+    world
+        .say(&[about("item/completed", "completed", Some(0))])
+        .await;
+    sleep(Duration::from_secs(2)).await;
+    world.reopen().await;
+    let runs = || world.state.store.list_runs(None, None, 50, None).unwrap();
+    until("its Run", || !runs().is_empty()).await;
+    sleep(Duration::from_millis(300)).await;
+    let runs = runs();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let late = (runs[0].run.started_at - answered).as_millis();
+    assert!(
+        (0..1500).contains(&late),
+        "{late}ms after the yes: {runs:?}"
+    );
+    assert_eq!(started(&world), 1);
+}
+
 // ------------------------------------------------------------------ T006: the rules
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
