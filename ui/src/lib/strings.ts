@@ -2533,7 +2533,7 @@ export const STRINGS = {
     "Parsed as {name}, chosen by this file's name. The colour is that parse and nothing else was checked.",
 
   "viewer.footer.editor":
-    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and nothing here checks whether the file compiles.",
+    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and Tervin does not check whether the file compiles. What a language server you turned on says is in the bar above.",
   "viewer.footer.rendered.edit": "your unsaved edit",
   "viewer.footer.rendered.file": "the file's own text",
   "viewer.footer.rendered":
@@ -2543,6 +2543,54 @@ export const STRINGS = {
   "viewer.footer.noEditor":
     " There is no editor here: writing to this file was not possible, and the reason is above.",
   "viewer.noNewline": "No newline at end of file.",
+
+  "lsp.label": "Language server",
+  "lsp.off": "Errors, hover and go to definition from {server} are off for this project.",
+  "lsp.absent": "No errors, hover or definitions here: {why}",
+  "lsp.idle": "{server} is on for this project and is not running.",
+  "lsp.starting": "{server} is starting.",
+  "lsp.stopped": "{server} stopped, so nothing checks this file: {why}",
+  "lsp.waiting": "{server} is running and has not answered about this text yet.",
+  "lsp.busy": "It is still working: {what}.",
+  "lsp.nothing": "{server} reported nothing about this text.",
+  "lsp.nothingYet": "{server} has reported nothing about this text so far.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}, {notes, plural, one {# note} other {# notes}} in this text.",
+  "lsp.unnumbered": "It does not say which edit its reports are about, so they can be about an earlier one.",
+  "lsp.notRead": "The language server has not read this text yet. Try again in a moment.",
+  "lsp.moved": "The text changed while the language server was answering.",
+  "lsp.said": "{server} says: {words}",
+  "lsp.refused": "{server} asked Tervin to {what}. Tervin refused.",
+  "lsp.severity.error": "Error",
+  "lsp.severity.warning": "Warning",
+  "lsp.severity.information": "Note",
+  "lsp.severity.hint": "Hint",
+  "lsp.list.show": "Show the list",
+  "lsp.list.hide": "Hide the list",
+  "lsp.list.more": "{n, plural, one {# more is} other {# more are}} not listed.",
+  "lsp.describe": "Describe",
+  "lsp.describe.why": "What the language server says about the name at the cursor",
+  "lsp.describe.none": "The language server has nothing to say about this place.",
+  "lsp.define": "Go to definition",
+  "lsp.define.why": "Opens where the name at the cursor is defined ({key} in the editor)",
+  "lsp.define.none": "The language server found no definition for this place.",
+  "lsp.define.closed": "Not opened: {why}",
+  "lsp.look": "Look again",
+  "lsp.turnOn": "Turn on…",
+  "lsp.turnOff": "Turn off",
+  "lsp.turnOff.why": "Stops it, and forgets your yes for this project",
+  "lsp.again": "Start again",
+  "lsp.consent.what":
+    "Start {server} for this project? Tervin starts it now, and each time you open a file it reads here, until you turn it off.",
+  "lsp.consent.program": "Program",
+  "lsp.consent.real": "Which is",
+  "lsp.consent.args": "Arguments",
+  "lsp.consent.noArgs": "none",
+  "lsp.consent.folder": "Folder",
+  "lsp.consent.can":
+    "It runs with your rights: it can run this project's code and use the network, and Tervin does not watch or stop that. It is given the text of the files you open here, unsaved edits included.",
+  "lsp.consent.yes": "Start it for this project",
+  "lsp.consent.no": "Not now",
 
   "viewer.link.external": "Opens {url} in your browser",
   "viewer.link.here": "Opens {path} here",
@@ -5147,6 +5195,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "viewer.footer.rendered",
   "viewer.footer.plain",
   "viewer.footer.noEditor",
+  "lsp.consent.what",
+  "lsp.consent.can",
+  "lsp.nothingYet",
+  "lsp.unnumbered",
   // Review: what a reject cannot undo, why a file was refused or cannot be applied, and
   // the two halves of an empty list that keep it from reading as "the agent changed
   // nothing". Every one of them is the sentence a shorter version drops.

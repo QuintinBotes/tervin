@@ -102,10 +102,9 @@
  *
  * Vim keys are `vimkeys.ts`'s: off by default, and loaded only when they are on.
  *
- * No autocompletion, no linting, no formatting, no language server, no multiple cursors.
- * Each of those is a claim about the file — that this is the right completion, that this
- * line is wrong — and Tervin has checked none of them. The editor edits; the diagnostics
- * a Block already carries are real because a compiler produced them.
+ * No autocompletion, no formatting, no multiple cursors, and no checking of its own. What is
+ * wrong with a line, what a name is and where it is defined come from a language server the
+ * person turned on, through `LanguageServer.tsx`, and are drawn as that server's words.
  */
 
 import { useEffect, useRef } from "react";
@@ -572,6 +571,10 @@ export interface CodeEditorProps {
   onSave: () => void;
   /** Vim keys are on in Settings and could not be loaded, so this editor has none. */
   onVimMissing: () => void;
+  /** What a language server draws here, read once when the editor is made. */
+  extension?: Extension;
+  /** The editor while it exists, and null once it does not. */
+  onView?: (view: EditorView | null) => void;
 }
 
 /**
@@ -594,6 +597,8 @@ export function CodeEditor({
   vim,
   onSave,
   onVimMissing,
+  extension = [],
+  onView,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
@@ -656,13 +661,16 @@ export function CodeEditor({
           spellcheck: "false",
         }),
         ...(mode ? [mode.extension()] : []),
+        extension,
       ],
     });
     const created = new EditorView({ state, parent });
     view.current = created;
     saveWith(created, () => save.current());
     mirrored.current = text;
+    onView?.(created);
     return () => {
+      onView?.(null);
       created.destroy();
       view.current = null;
     };

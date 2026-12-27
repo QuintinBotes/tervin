@@ -903,7 +903,13 @@ fn context(state: &AppState, owner: Owner, name: &str, cwd: &Path) -> ActionCont
 }
 
 /// The two rows every gated launch leaves; the `decided` row's id when it was written.
-fn audit(state: &AppState, actor: &str, line: &str, verdict: &str, reason: &str) -> Option<String> {
+pub(crate) fn audit(
+    state: &AppState,
+    actor: &str,
+    line: &str,
+    verdict: &str,
+    reason: &str,
+) -> Option<String> {
     let _ = state.store.append_audit(
         None,
         actor,
@@ -1493,7 +1499,7 @@ fn keep(
 
 /// Whether the child `pid` has exited, without reaping it: until it is reaped, its group id
 /// cannot be given to another process.
-fn exited(pid: i32) -> bool {
+pub(crate) fn exited(pid: i32) -> bool {
     // SAFETY: siginfo_t is plain data, and waitid writes only into it.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let answered = unsafe {
