@@ -39,6 +39,8 @@ Today any process running as the user may connect. With verbs that act, the defa
 
 ### User Story 2 - Split a pane from outside (Priority: P1)
 
+**Built 2026-12-27 as #924, narrower than this story**: the owner allowed a pane beside the caller's own only, so there is no `--pane`, and at most four for one caller.
+
 The first new verb, chosen first because it runs nothing: `split-pane --pane <id> [--direction right|down] [--cwd <dir>]` asks the window for a new shell beside an existing pane.
 
 **Independent Test**: `external_control.rs`: `a_split_denied_by_a_rule_opens_no_pane_and_the_caller_is_told_why`, `a_split_is_audited_before_it_is_decided`, `a_split_outside_the_project_is_refused_by_the_containment_rule`. A DOM test for the listener: `a_split_request_adds_a_leaf_beside_the_named_pane`.

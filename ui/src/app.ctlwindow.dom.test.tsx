@@ -83,7 +83,7 @@ async function fromTheHost(
   verb: api.CtlWindowAct["verb"],
   paneId: string,
   name?: string,
-  close: Pick<api.CtlWindowAct, "ending" | "panes"> = {},
+  close: Pick<api.CtlWindowAct, "ending" | "panes" | "split"> = {},
 ) {
   const handler = handlers.get(api.CTL_WINDOW_EVENT);
   if (!handler) throw new Error("App registered no ctl://window listener");
@@ -190,6 +190,60 @@ describe("a pane or tab verb from outside", () => {
     await fromTheHost("close-tab", secondBackend, undefined, { panes: [secondBackend] });
     expect(useWorkspace.getState().panes[first]).toBeDefined();
     expect(useWorkspace.getState().panes[second]).toBeDefined();
+  });
+
+  const split = { direction: "down" as const, cwd: "/asked", token: "place-1" };
+
+  it("a_split_pane_opens_beside_the_pane_that_asked_and_the_keyboard_stays_where_it_was", async () => {
+    await mountApp();
+    const { first, second, secondBackend } = await twoTabs();
+    const { activeTabId, surface } = useWorkspace.getState();
+    await act(async () =>
+      useWorkspace.setState((s) => ({
+        tabs: s.tabs.map((t) => (t.id === tabOf(second)!.id ? { ...t, zoomedPaneId: first } : t)),
+      })),
+    );
+    await fromTheHost("split-pane", secondBackend, undefined, { split });
+    await panesReady(4);
+
+    const s = useWorkspace.getState();
+    const tab = tabOf(second)!;
+    // Beside the one that asked, which is not the focused one, and below it as it said.
+    const root = tab.root!;
+    if (root.type !== "split") throw new Error("the tab is one pane");
+    const half = root.children[1]!;
+    if (half.type !== "split") throw new Error("the asking pane was not split");
+    expect(half.direction).toBe("column");
+    expect(listPanes(half)[0]).toBe(second);
+    expect([s.activeTabId, tab.activePaneId, tab.zoomedPaneId, s.surface]).toEqual([
+      activeTabId,
+      first,
+      first,
+      surface,
+    ]);
+    // Told to the host by the place it held, in the folder it checked, with nothing to type.
+    const [request] = vi.mocked(api.ptySpawn).mock.calls.at(-1)!;
+    expect(request).toMatchObject({ cwd: "/asked", split_token: "place-1" });
+    expect(s.panes[listPanes(half)[1]!]!.heldCommand).toBeUndefined();
+    // The shell that asked is the same one: splitting it did not start it again.
+    expect(spawnCount).toBe(4);
+    expect(s.notices.some((n) => n.includes("agent-x") && n.includes("split-pane"))).toBe(true);
+  });
+
+  it("a_split_pane_in_a_tab_tmux_arranges_opens_nothing_and_says_why", async () => {
+    await mountApp();
+    const { second, secondBackend } = await twoTabs();
+    await act(async () =>
+      useWorkspace.setState((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tabOf(second)!.id ? { ...t, tmuxCc: { connectionId: "c", window: "@1" } } : t,
+        ),
+      })),
+    );
+    const before = useWorkspace.getState().tabs;
+    await fromTheHost("split-pane", secondBackend, undefined, { split });
+    expect(useWorkspace.getState().tabs).toBe(before);
+    expect(useWorkspace.getState().notices.some((n) => n.startsWith("No pane was opened"))).toBe(true);
   });
 
   it("a_verb_naming_a_pane_this_window_does_not_hold_changes_nothing", async () => {

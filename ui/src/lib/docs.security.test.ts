@@ -654,7 +654,8 @@ describe("SECURITY.md against the code it describes", () => {
     // in `ctl.rs` either way and a file-wide search cannot tell them apart.
     // `known_block` is where `read_block` reads, the store first and then the running Blocks.
     const readBlock = rustFn(CTL, "read_block") + rustFn(CTL, "known_block");
-    const openTab = rustFn(CTL, "open_tab");
+    // `open_folder` is the containment `open_tab` shares with `split-pane` (#924).
+    const openTab = rustFn(CTL, "open_tab") + rustFn(CTL, "open_folder");
     const sendText = rustFn(CTL, "send_text");
 
     expect(readBlock).toContain("deps.store.get_block(");

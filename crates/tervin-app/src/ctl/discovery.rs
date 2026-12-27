@@ -93,6 +93,14 @@ const LIMITS: &[(&str, &str)] = &[
     ),
     ("open-tab", "Only inside the open project or your home."),
     (
+        "split-pane",
+        "Only beside the pane you were started in, which Tervin reads from your process and not \
+         from an id; refused from tmux, from a sidecar and in the quick terminal. The folder \
+         meets open-tab's rule. At most four such panes open at once, counting those a pane you \
+         made made. The window refuses it in a tab that follows a tmux session, and says so to \
+         the person: the reply says it was handed over, never that it opened.",
+    ),
+    (
         "answer",
         "Only deny is taken: a grant from outside is off, by the owner's decision of \
          2026-11-07; the person grants in the window.",

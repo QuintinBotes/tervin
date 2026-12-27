@@ -790,6 +790,11 @@
     "done": "boolean",
     "ok": "boolean"
   },
+  "ctl split-pane": {
+    "detail": "string",
+    "done": "boolean",
+    "ok": "boolean"
+  },
   "ctl try-command": {
     "alias": "boolean",
     "command": "string",

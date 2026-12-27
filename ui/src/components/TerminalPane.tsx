@@ -4992,6 +4992,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus }: Props) {
           args: startArgs,
           env: startEnv,
           thread_id: threadId,
+          ...(pane?.splitToken ? { split_token: pane.splitToken } : {}),
         },
         (bytes, signedMarks) => {
           if (handles.disposed) return;

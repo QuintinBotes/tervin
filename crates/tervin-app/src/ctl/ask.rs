@@ -905,6 +905,8 @@ mod tests {
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
+            splits: Arc::default(),
         };
         (deps, writes)
     }

@@ -148,6 +148,21 @@ why: its pane was busy or had moved when the person approved it, for example. `w
 answers. `answer <request-id> deny` refuses a held request; it is the only answer taken from
 outside.
 
+## Open a pane beside yours
+
+```sh
+"$TERVIN_BIN" ctl split-pane right            # in the directory you run it from
+"$TERVIN_BIN" ctl split-pane down <directory>
+```
+
+It asks the window for a shell beside **your own** pane. Tervin reads which pane that is from your
+process, so there is no id to give, and a program running inside tmux, a sidecar or a script outside
+Tervin is refused. The directory has to be inside the project or the person's home. Nothing is typed
+in the new pane and the keyboard stays where the person had it. You may have four such panes open
+at once, and a pane you made counts for you when it asks for more: close one with `close-pane`. The
+answer says the request was handed to the window. Find the new pane with `list-panes` before you
+send to it: in a tab that follows a tmux session the window opens none, and tells the person why.
+
 ## Press a key, focus or close a pane, raise a notice
 
 ```sh
@@ -251,8 +266,8 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
-| Split a pane, or open one beside another | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
-| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent splitting or moving them would move what the person is reading. Splitting panes from scripts is not built, by the owner's decision; open-tab gives an agent a shell of its own. |
+| Split a pane, or open one beside another | `tervin ctl split-pane (only beside its own pane)` |
+| Resize, zoom, swap or move panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |
 | Focus a pane | `tervin ctl focus-pane` |
 | Focus a tab | `tervin ctl focus-tab` |
 | Close a pane | `tervin ctl close-pane` |

@@ -369,6 +369,9 @@ pub struct SpawnRequest {
     pub env: Vec<(String, String)>,
     /// Attribute this pane's Blocks to a Thread.
     pub thread_id: Option<String>,
+    /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
+    #[serde(default)]
+    pub split_token: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -541,6 +544,9 @@ pub async fn pty_spawn(
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
+    if let Some(token) = &request.split_token {
+        state.ctl_splits.opened(token, pane_id.as_str());
+    }
 
     Ok(SpawnResponse {
         pane_id: pane_id.to_string(),

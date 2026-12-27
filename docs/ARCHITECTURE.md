@@ -4596,7 +4596,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|list-threads|wait-thread|read-thread|
+start|status|stop`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -4655,6 +4655,15 @@ with its number. What no event says, that a process has gone or that a request o
 again every quarter of a second (`AppState::ctl_followed`). `WaitingForPermission` alone ends no wait: an
 adapter announces it for requests the rules answer by themselves. A lost supervisor ends no wait as
 `ended`, for the reason `pane://supervisor-lost` is not an exit.
+
+`tervin-app/src/ctl/splits.rs` is `split-pane` (#924). `serve_connection` already walks the caller's
+parent chain to admit it, and the pane that walk found (`CtlDeps::caller_pane`) is the only pane the
+verb can name: the request has no field for one, and any field it does not know refuses the whole.
+The most panes one caller may have is kept here and not in the window, by a token the window hands
+back in `SpawnRequest::split_token` once the shell has started; a pane it made counts for the pane
+that asked first, or four could each make four. The place is taken when the act is carried out, so a
+request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
+`splitFocusedPane`, which splits the pane you are in and takes the keyboard.
 
 `tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
 after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,

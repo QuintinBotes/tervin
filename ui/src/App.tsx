@@ -74,6 +74,7 @@ import { beginReorderDrag } from "./lib/reorder";
 import "./lib/passwordnotice";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
+import { splitBeside } from "./lib/ctlsplit";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
@@ -916,6 +917,16 @@ export default function App() {
         // A status is not something done to the person's window, so it raises no notice.
         if (p.verb === "set-status") {
           s.setExternalStatus(paneId, p.actor, p.name ?? "");
+          return;
+        }
+        if (p.verb === "split-pane") {
+          const opened = p.split && splitBeside(useWorkspace, paneId, p.split, makePane);
+          s.pushNotice(
+            t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
+              actor: p.actor,
+              verb: p.verb,
+            }),
+          );
           return;
         }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {

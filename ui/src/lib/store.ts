@@ -509,6 +509,8 @@ export interface Pane {
    * tab or a committed layout's pane has none, because the project is not what it asked for.
    */
   fallbackCwd?: string;
+  /** Set on a pane `tervin ctl split-pane` made; the host counts it for its caller by this. */
+  splitToken?: string;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.

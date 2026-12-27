@@ -569,6 +569,8 @@ export const STRINGS = {
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
   "app.notice.ctlActed": "{actor} did {verb} over external control.",
+  "app.notice.ctlSplitRefused":
+    "No pane was opened: {actor} asked for {verb} in a tab that tmux arranges. tmux splits that one.",
   "app.notice.ctlCloseRefused":
     "Nothing was closed: {actor} asked for {verb}, and something started running or the tab changed after Tervin looked.",
   "app.notice.noPaneToSelect": "No pane is focused, so there is no terminal to select in.",

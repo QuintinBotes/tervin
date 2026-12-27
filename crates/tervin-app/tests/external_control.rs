@@ -5517,6 +5517,177 @@ fn a_caller_started_in_a_pane_is_answered_and_the_audit_row_names_the_pane() {
     );
 }
 
+// ------------------------------------------------------------------ split-pane (#924)
+
+/// Run `lines`, each `tervin ctl <args>`, from inside a pane, and give that pane and each answer.
+fn from_a_pane(ws: &Workspace, lines: &[&str]) -> (PaneId, Vec<String>) {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let outs: Vec<_> = (0..lines.len())
+        .map(|n| scratch.path().join(n.to_string()))
+        .collect();
+    let script: Vec<String> = lines
+        .iter()
+        .zip(&outs)
+        .map(|(args, out)| ctl_line(ws, args, out))
+        .collect();
+    let (pane_id, _) = ws.open_shell_running(&format!("{}; sleep 30", script.join("; ")));
+    let answers = outs.iter().map(|out| wait_for_file(out)).collect();
+    (pane_id, answers)
+}
+
+/// What the window was asked to split: the pane, and the act.
+fn splits(handed: &Handed) -> Vec<(String, bool, std::path::PathBuf, String)> {
+    let handed = handed.lock().unwrap_or_else(|e| e.into_inner());
+    handed
+        .iter()
+        .filter_map(|(pane, _, act)| match act {
+            ctl::WindowAct::SplitPane { down, cwd, token } => {
+                Some((pane.clone(), *down, cwd.clone(), token.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_split_opens_beside_the_callers_own_pane_in_a_folder_that_was_checked_and_audited() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    // Another pane is open, so "the only pane" is not what makes this pass.
+    let (other, _) = ws.open_shell();
+    let folder = ws.home().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let asked = format!("split-pane down '{}'", folder.display());
+    let (caller, answers) = from_a_pane(&ws, &[&asked]);
+
+    let reply: Value = serde_json::from_str(answers[0].trim()).expect("JSON");
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    let split = splits(&handed);
+    assert_eq!(split.len(), 1, "{split:?}");
+    assert_eq!(split[0].0, caller.as_str());
+    assert_ne!(split[0].0, other.as_str());
+    assert!(split[0].1, "it asked for down");
+    assert_eq!(split[0].2, folder);
+    let action = format!("split-pane down {}", folder.display());
+    assert_eq!(
+        rows_for(&ws, &action),
+        vec![
+            (
+                "external tool “tervin ctl”".to_string(),
+                "requested".to_string(),
+                None
+            ),
+            by_tervin("allowed")
+        ]
+    );
+}
+
+#[test]
+fn a_split_from_a_caller_in_no_pane_is_refused_whatever_pane_it_names() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (mut client, handed) = ws.serve_windowed();
+    let (pane_id, _) = ws.open_shell();
+    let home = ws.home().display().to_string();
+
+    let ask = json!({ "verb": "split-pane", "direction": "right", "cwd": home });
+    let reply = client.call(ask.clone());
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|why| why.contains("could not trace")),
+        "{reply}"
+    );
+    // An id, a text and a submit are refused by name rather than ignored.
+    for (field, value) in [
+        ("pane_id", json!(pane_id.as_str())),
+        ("text", json!("ls")),
+        ("submit", json!(true)),
+    ] {
+        let mut ask = ask.clone();
+        ask[field] = value;
+        let reply = client.call(ask);
+        assert_eq!(reply["ok"], json!(false), "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|why| why.contains(field)),
+            "{reply}"
+        );
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+#[test]
+fn a_split_outside_the_project_and_home_is_refused_as_open_tab_refuses_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    let (_, answers) = from_a_pane(&ws, &["split-pane right /etc", "open-tab /etc"]);
+    for answer in &answers {
+        assert!(
+            answer.contains("is outside the open project and your home directory"),
+            "{answer}"
+        );
+    }
+    assert!(splits(&handed).is_empty());
+}
+
+#[test]
+fn a_split_a_rule_denies_does_not_happen_and_says_why() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    ws.rule(
+        "No panes from outside",
+        rules_engine::Pattern::Program {
+            program: "split-pane".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (_, answers) = from_a_pane(&ws, &[&asked]);
+    assert!(answers[0].contains("No panes from outside"), "{answers:?}");
+    assert!(splits(&handed).is_empty());
+}
+
+/// The fifth is refused, and a pane it made does not have four of its own.
+#[test]
+fn a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open().narrow();
+    let (_client, handed) = ws.serve_windowed();
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (first, answers) = from_a_pane(&ws, &[&asked, &asked, &asked, &asked, &asked]);
+    for answer in &answers[..4] {
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+    }
+    assert!(answers[4].contains("4 panes"), "{answers:?}");
+    let made = splits(&handed);
+    assert_eq!(made.len(), 4);
+    assert!(made.iter().all(|split| split.0 == first.as_str()));
+
+    // One of the four opened, and asks for a pane of its own from inside.
+    let (child, late) = {
+        let scratch = tempfile::tempdir().unwrap();
+        let (go, out) = (scratch.path().join("go"), scratch.path().join("out"));
+        let (child, _) = ws.open_shell_running(&format!(
+            "while [ ! -e '{}' ]; do sleep 0.05; done; {}; sleep 30",
+            go.display(),
+            ctl_line(&ws, &asked, &out)
+        ));
+        ws.state.ctl_splits.opened(&made[0].3, child.as_str());
+        std::fs::write(&go, "").unwrap();
+        (child, wait_for_file(&out))
+    };
+    assert_ne!(child, first);
+    assert!(late.contains("4 panes"), "{late}");
+    assert_eq!(splits(&handed).len(), 4);
+}
+
 #[test]
 fn same_user_mode_answers_a_caller_outside_every_pane_and_says_it_was_not_traced() {
     let _lock = one_at_a_time();
@@ -7972,6 +8143,16 @@ fn window_answers(answers: &mut contract::Answers) {
         assert_eq!(reply["ok"], json!(true), "{verb}: {reply}");
         answers.add(&format!("ctl {verb}"), reply);
     }
+    drop(ws);
+
+    // Asked from inside a pane, which is the only place it is answered.
+    let ws = Workspace::open().narrow();
+    let _window = ws.serve_windowed();
+    let asked = format!("split-pane right '{}'", ws.home().display());
+    let (_, split) = from_a_pane(&ws, &[&asked]);
+    let split: Value = serde_json::from_str(split[0].trim()).expect("JSON");
+    assert_eq!(split["ok"], json!(true), "{split}");
+    answers.add("ctl split-pane", split);
     drop(ws);
 
     let ws = Workspace::open();

@@ -47,6 +47,8 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_RUN_COMMAND: &str = "run-command";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
+/// A pane beside the caller's own (#924), by the owner's answer of 2026-12-27.
+pub const VERB_SPLIT_PANE: &str = "split-pane";
 
 /// The read verbs, which answer and never act.
 ///
@@ -525,6 +527,24 @@ pub static CTL: WordSpec = WordSpec {
             }],
             sentence: "ask the open window for a new tab; the directory must be inside \
                        the project or your home, and without one the window chooses",
+        },
+        VerbSpec {
+            verb: VERB_SPLIT_PANE,
+            flags: &[KEY],
+            operands: &[
+                OperandSpec {
+                    value: "<right|down>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<directory>",
+                    required: false,
+                },
+            ],
+            sentence: "ask the open window for a pane beside the one this runs in, never another; \
+                       the directory must be inside the project or your home, and is the current \
+                       one when not given; nothing is typed, the keyboard stays where it was, \
+                       and one caller may have four such panes open",
         },
         VerbSpec {
             verb: VERB_LIST_THREADS,
@@ -2102,6 +2122,7 @@ mod tests {
                 VERB_READ_SCREEN,
                 VERB_TRY_COMMAND,
                 VERB_OPEN_TAB,
+                VERB_SPLIT_PANE,
                 VERB_LIST_THREADS,
                 VERB_WAIT_THREAD,
                 VERB_READ_THREAD,

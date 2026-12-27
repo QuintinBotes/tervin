@@ -29,10 +29,11 @@ pub struct Row {
     pub agent: Agent,
 }
 
-/// The arrangement is the person's: splits and moves rearrange what they are reading.
-const LAYOUT: &str = "The arrangement of panes is the person's: an agent splitting or moving \
-     them would move what the person is reading. Splitting panes from scripts is not built, \
-     by the owner's decision; open-tab gives an agent a shell of its own.";
+/// The arrangement is the person's: a move rearranges what they are reading. `split-pane` is the
+/// one exception, beside the caller's own pane (owner, 2026-12-27).
+const LAYOUT: &str = "The arrangement of panes is the person's: an agent moving or resizing \
+     them would move what the person is reading. split-pane opens one pane beside the agent's \
+     own, and nothing else changes the arrangement.";
 
 /// The scrollback stays the person's: only the screen is served, and only on an attach.
 const SCROLLBACK: &str = "The scrollback is not served to an agent. read-screen \
@@ -157,7 +158,7 @@ pub static PARITY: &[Row] = &[
             "pane.split.down",
             "pane.duplicate",
         ],
-        agent: Agent::Refused(LAYOUT),
+        agent: Agent::Verb("split-pane (only beside its own pane)"),
     },
     Row {
         person: "Resize, zoom, swap or move panes and tabs",

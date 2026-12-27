@@ -880,6 +880,18 @@ every external verb leaves whether it was allowed or refused
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
 
+**`split-pane` opens a pane beside its caller's own, never one it names** (#924, the owner's answer of
+2026-12-27). The pane is the one the caller's process descends from, read on that request; a caller
+traced to none is refused, a sidecar and a program inside tmux among them
+(`a_split_from_a_caller_in_no_pane_is_refused_whatever_pane_it_names`). The directory passes
+`open-tab`'s containment and is always present. A text, a submit or any other field refuses the
+request, so nothing is typed. It is put to Tervin Rules, rated Moderate, and leaves the two audit
+rows (`a_split_opens_beside_the_callers_own_pane_in_a_folder_that_was_checked_and_audited`). One
+caller may have four such panes open, those its own panes made included; the count is kept in memory,
+so a restart of Tervin starts it again
+(`a_caller_may_have_four_panes_it_made_and_a_pane_it_made_counts_for_it`). A program running as you
+can still open shells without asking Tervin at all: the cap bounds a script in a loop, not an attacker.
+
 **`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
 refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated
 and without an audit row, and serves each request Tervin is holding projected onto ten fields by

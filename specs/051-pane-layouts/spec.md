@@ -2,7 +2,7 @@
 
 **Feature Branch**: `051-pane-layouts`
 **Created**: 2026-11-15 (written against `57ee73c` on `spec-051-pane-layouts`, made from `redesign-shadcn`)
-**Status**: Built, 2026-11-16, except T008 (built 2026-12-22), T043 (`tervin ctl split`, blocked on Q7) and what tasks.md lists as not observed. Owner decisions Q1 and Q4 are answered; Q2, Q3, Q5, Q6, Q7 and Q8 are not, and their defaults stand. The Context below is the tree at `57ee73c`, before this spec.
+**Status**: Built, 2026-11-16, except T008 (built 2026-12-22), T043 (`tervin ctl split`, built 2026-12-27 as `split-pane`, #924) and what tasks.md lists as not observed. Owner decisions Q1 and Q4 are answered; Q2, Q3, Q5, Q6, Q7 and Q8 are not, and their defaults stand. The Context below is the tree at `57ee73c`, before this spec.
 **Input**: Owner, 2026-11-15: "On the terminal we need to create parity and improve on what is out there for the most popular terminal apps in terms of splitting the screen and adding new terminal and terminal layouts."
 
 Companion documents: [research.md](research.md) holds what each competitor does, with a primary source for every cell; [plan.md](plan.md), [tasks.md](tasks.md) and [review-gate.md](review-gate.md).
@@ -243,7 +243,7 @@ Grounded in what Tervin is: a terminal people run coding agents in, with Blocks,
 
 ### User Story 11 - A program can open a split through the control socket (Priority: P3) `[BLOCKED: owner]` `[REVIEW]`
 
-Only if Q7 says yes. `tervin ctl split --right|--down [dir]` with `open-tab`'s containment for the directory, its audit rows, and nothing typed.
+Built 2026-12-27 as `split-pane` (#924), only beside the caller's own pane. The design was: `tervin ctl split --right|--down [dir]` with `open-tab`'s containment for the directory, its audit rows, and nothing typed.
 
 ### Edge Cases
 
@@ -303,5 +303,5 @@ Each has a default the tasks build if no answer comes (T046 to T053).
 - **Q4** Opening a layout: beside the open tabs (today) or replacing the current tab. Default: beside, with "Replace this tab" as a second row that asks first.
 - **Q5** Broadcast leaving agent and full-screen panes out. Default: left out, named, and addable.
 - **Q6** Non-terminal leaves (a Thread timeline, a diff) in the pane tree. Default: not in this spec.
-- **Q7** `tervin ctl split`. Default: not built.
+- **Q7** `tervin ctl split`. Answered 2026-12-27: yes, beside the caller's own pane only (#924).
 - **Q8** Restoring a zoom after a relaunch. Default: restored; a zoom is part of an arrangement.

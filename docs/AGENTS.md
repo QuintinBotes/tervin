@@ -1834,7 +1834,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-seven verbs over a local socket that a running
+`tervin ctl` is the scripting surface: thirty-eight verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1868,6 +1868,7 @@ tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl run-command --pane <pane-id> [--timeout <seconds>] "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+tervin ctl split-pane <right|down> [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
 tervin ctl focus-tab --pane <pane-id>
@@ -1930,7 +1931,7 @@ quits or external control goes off. Every pane names the binary and the socket i
 for the agent.
 
 The break in that list is the surface's one structural decision: **reading is free and
-acting is gated.** `send-text`, `run-command` and `open-tab` reach a pane or a window, so `--submit` goes through
+acting is gated.** `send-text`, `run-command`, `open-tab` and `split-pane` reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The six below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
 the gate but what they are allowed to contain. The last two are about permission requests a
@@ -1942,6 +1943,15 @@ Each success prints the server's one JSON line on stdout; a refusal goes to stde
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
 project or your home, nothing else.
+
+`split-pane` opens a pane beside the one its caller runs in, and only that one: Tervin finds it by
+walking the caller's parent chain, and a request that names a pane, a text or a submit is refused.
+The directory meets `open-tab`'s rule and is always in the request, so the one Tervin Rules read,
+the audit keeps and the pane opens in are the same. It types nothing and moves neither your keyboard
+nor the tab in front. It is rated Moderate and let through; a rule can deny it or put it to you. One
+caller may have four such panes open, and a pane it made counts for it: four halvings of a common
+window leave the smallest pane that still shows a prompt and some output. The count is this run of
+Tervin's. In a tab that follows a tmux session nothing is opened and a notice says so.
 
 `send-text` types the text at the prompt and sends no Return of its own — the rule every
 picker in the window follows, held one layer down: a text carrying its own return is refused whole, never

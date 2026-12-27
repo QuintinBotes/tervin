@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A script can open a pane beside its own
+
+- `tervin ctl split-pane right` or `down`, with a directory if you like, opens a shell beside the pane the script
+  runs in, never beside another. Nothing is typed in it and your keyboard stays where it was. It works only while
+  external control is on, Tervin Rules can deny it, and each one is in the audit log.
+- One script can have four such panes open. In a tab that follows a tmux session it opens none, and a notice says so.
+
 ### Suggestions at the prompt do more
 
 - ⌘→ types only the next word of the grey suggestion. ⇧⌘⌫ stops that command being suggested, in every project;

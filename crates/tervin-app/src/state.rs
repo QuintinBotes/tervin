@@ -1355,6 +1355,8 @@ pub struct AppState {
     pub thread_watch: Arc<crate::thread_watch::ThreadWatch>,
     /// The screens the person attached for `tervin ctl read-screen`, one read each.
     pub screens: Arc<crate::ctl::screen::Screens>,
+    /// The panes scripts made with `tervin ctl split-pane`, for the most one may have.
+    pub ctl_splits: Arc<crate::ctl::splits::Splits>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1688,6 +1690,7 @@ impl AppState {
             blocks: Arc::new(crate::block_watch::BlockWatch::default()),
             thread_watch: Arc::default(),
             screens: Arc::default(),
+            ctl_splits: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test

@@ -140,6 +140,7 @@ pub mod discovery;
 mod keys;
 pub mod parity;
 pub mod screen;
+pub mod splits;
 pub mod watch;
 
 /// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
@@ -537,6 +538,13 @@ pub enum WindowAct {
     /// A line on the pane's header, already cleaned and capped, drawn as the actor reported it;
     /// empty takes it away (spec 040 T017).
     SetStatus(String),
+    /// A pane beside this one (#924), its shell in `cwd`. `token` is the place held for it in
+    /// [`splits::Splits`], which the window hands back when the shell starts.
+    SplitPane {
+        down: bool,
+        cwd: PathBuf,
+        token: String,
+    },
 }
 
 /// Most characters a `set-status` line keeps: a header holds a name, a directory and a branch
@@ -558,6 +566,7 @@ impl WindowAct {
             Self::ExpandGroup => crate::cli::VERB_EXPAND_GROUP,
             Self::Notify(_) => crate::cli::VERB_NOTIFY,
             Self::SetStatus(_) => crate::cli::VERB_SET_STATUS,
+            Self::SplitPane { .. } => crate::cli::VERB_SPLIT_PANE,
         }
     }
 }
@@ -616,12 +625,19 @@ pub fn window_emitter(app: tauri::AppHandle, state: Arc<AppState>) -> WindowDoor
             WindowAct::CloseTab { ending, panes } => (*ending, Some(panes)),
             _ => (false, None),
         };
+        let split = match act {
+            WindowAct::SplitPane { down, cwd, token } => Some(json!({
+                "direction": if *down { "down" } else { "right" },
+                "cwd": cwd, "token": token,
+            })),
+            _ => None,
+        };
         let _ = app.emit_to(
             crate::window::owner_of(&state, &pane),
             WINDOW_EVENT,
             json!({
                 "verb": act.verb(), "paneId": pane_id, "name": name, "actor": actor,
-                "ending": ending, "panes": panes,
+                "ending": ending, "panes": panes, "split": split,
             }),
         );
     })
@@ -699,6 +715,8 @@ pub struct CtlDeps {
     pub ground: Arc<dyn Fn(&str) -> rules_engine::Ground + Send + Sync>,
     /// The screens the person attached, each waiting for one `read-screen`.
     pub screens: Arc<screen::Screens>,
+    /// The panes callers made with `split-pane`, for the most one caller may have (#924).
+    pub splits: Arc<splits::Splits>,
     /// Which sidecar a request's nonce names, and the one this request was found to be from.
     pub nonces: Nonces,
     /// Every live pane's child as recorded at spawn: what [`admit`] walks a caller's parent
@@ -707,6 +725,9 @@ pub struct CtlDeps {
     /// How the caller of the request being handled was judged, written into the `requested`
     /// audit row: set on each request's own copy of these deps, `None` before one is judged.
     pub origin: Option<String>,
+    /// The pane the caller's own process lineage was traced to, set the same way. The one answer
+    /// to "which pane is asking": an id a request states is never read as it.
+    pub caller_pane: Option<String>,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -864,8 +885,10 @@ impl CtlDeps {
             tab_of: Arc::new(move |pane_id| tabs.ctl_tab_of(pane_id)),
             ground: Arc::new(move |cwd| grounds.ground_at(cwd)),
             screens: Arc::clone(&state.screens),
+            splits: Arc::clone(&state.ctl_splits),
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
+            caller_pane: None,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
@@ -1307,6 +1330,8 @@ enum Request {
     Watch,
     // Validate the entire object after attribution so even a malformed field is in its log.
     Contribute(Map<String, Value>),
+    // The same, so a text, a submit or a pane id in one is refused by name rather than ignored.
+    SplitPane(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1908,6 +1933,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
             Some((key, fields)) => {
                 let (mut deps, keys) = (deps.clone(), Arc::clone(&keys));
                 deps.origin = Some(origin.clone());
+                let from_pane = from_pane.clone();
                 let admitted = tokio::task::spawn_blocking(move || {
                     keys.admit(&deps, keys::caller(&deps, from_pane), &key, &fields)
                 })
@@ -1947,6 +1973,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
             Ok(request) => {
                 let mut deps = deps.clone();
                 deps.origin = Some(origin);
+                deps.caller_pane = from_pane;
                 // The handlers read SQLite and write to a pty, both blocking; off the
                 // accept loop's worker so a slow disk cannot back up the listener.
                 tokio::task::spawn_blocking(move || handle(request, &deps))
@@ -2041,6 +2068,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::OpenTab { cwd, tool } => {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
+        Request::SplitPane(fields) => splits::split(deps, &fields),
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -3152,6 +3180,30 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
     }
 }
 
+/// `cwd` as the folder a new tab or pane may start in, or why it may not: there, a directory, and
+/// inside the open project or the home directory. One check for every verb that opens a shell.
+fn open_folder(deps: &CtlDeps, cwd: &str, what: &str) -> Result<PathBuf, String> {
+    let resolved = Path::new(cwd)
+        .canonicalize()
+        .map_err(|e| format!("{cwd} cannot be opened: {e}."))?;
+    if !resolved.is_dir() {
+        return Err(format!(
+            "{cwd} is not a directory, and a {what} opens in one."
+        ));
+    }
+    if !crate::commands::contained_by(
+        &resolved,
+        &(deps.project_root)(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(format!(
+            "{} is outside the open project and your home directory.",
+            resolved.display()
+        ));
+    }
+    Ok(resolved)
+}
+
 /// Ask the window for a new tab, in a directory the containment rule accepts.
 ///
 /// The same rule, from the same function, that a `tervin://project` link passes:
@@ -3163,54 +3215,18 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
 /// twice — which is how the two would come to disagree.
 pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
     let ctx = deps.context(tool, (deps.project_root)().display().to_string());
-    let validated = match cwd {
+    let validated = match cwd.map(|cwd| open_folder(deps, cwd, "tab").map_err(|why| (cwd, why))) {
         None => None,
-        Some(cwd) => {
-            let named = cwd.to_string();
-            let resolved = match Path::new(cwd).canonicalize() {
-                Ok(resolved) => resolved,
-                Err(e) => {
-                    let reason = format!("{named} cannot be opened: {e}.");
-                    audit(
-                        deps,
-                        &ctx.actor,
-                        &format!("open-tab {named}"),
-                        "denied",
-                        &reason,
-                    );
-                    return error(reason);
-                }
-            };
-            if !resolved.is_dir() {
-                let reason = format!("{named} is not a directory, and a tab opens in one.");
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            if !crate::commands::contained_by(
-                &resolved,
-                &(deps.project_root)(),
-                dirs::home_dir().as_deref(),
-            ) {
-                let reason = format!(
-                    "{} is outside the open project and your home directory.",
-                    resolved.display()
-                );
-                audit(
-                    deps,
-                    &ctx.actor,
-                    &format!("open-tab {named}"),
-                    "denied",
-                    &reason,
-                );
-                return error(reason);
-            }
-            Some(resolved)
+        Some(Ok(resolved)) => Some(resolved),
+        Some(Err((named, reason))) => {
+            audit(
+                deps,
+                &ctx.actor,
+                &format!("open-tab {named}"),
+                "denied",
+                &reason,
+            );
+            return error(reason);
         }
     };
 
@@ -3430,6 +3446,10 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_OPEN_TAB
             )));
         }
+        Some(crate::cli::VERB_SPLIT_PANE) => match split_pane_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_THREADS })
         }
@@ -4116,6 +4136,33 @@ fn wait_request(rest: &[String], wait: &WaitVerb) -> Result<Value, String> {
     Ok(request)
 }
 
+/// What `ctl split-pane`'s remaining words ask for. The folder is always sent, and whole: the
+/// rules, the audit and the window are all given the one the pane opens in, and a relative one
+/// means the caller's directory rather than Tervin's.
+fn split_pane_request(rest: &[String]) -> Result<Value, String> {
+    let verb = crate::cli::VERB_SPLIT_PANE;
+    let (direction, folder) = match rest {
+        [direction] => (direction, None),
+        [direction, folder] => (direction, Some(folder)),
+        _ => {
+            return Err(format!(
+                "`{verb}` takes a direction, right or down, and at most one directory"
+            ))
+        }
+    };
+    if !matches!(direction.as_str(), "right" | "down") {
+        return Err(format!(
+            "`{verb}` takes right or down first, and `{direction}` is neither"
+        ));
+    }
+    let here = std::env::current_dir()
+        .map_err(|e| format!("`{verb}` could not read the directory it was run in: {e}"))?;
+    let cwd = folder.map_or_else(|| here.clone(), |folder| here.join(folder));
+    Ok(json!({
+        "verb": verb, "direction": direction, "cwd": cwd, "tool": CLI_TOOL,
+    }))
+}
+
 /// What `ctl list-blocks`'s remaining words ask for. Anything else is refused by name.
 fn list_blocks_request(rest: &[String]) -> Result<Value, String> {
     match rest {
@@ -4373,6 +4420,7 @@ mod tests {
                 ..Default::default()
             }),
             screens: Arc::default(),
+            splits: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
             driver: Arc::new(|_, _| None),
@@ -4381,6 +4429,7 @@ mod tests {
                 Arc::new(|_: &crate::drive::Record| Ok(())),
             )),
             origin: None,
+            caller_pane: None,
         };
         (deps, calls)
     }

@@ -1561,6 +1561,8 @@ export interface SpawnRequest {
   args?: string[];
   env?: [string, string][];
   thread_id?: string | null;
+  /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
+  split_token?: string | null;
 }
 
 export interface SpawnResponse {
@@ -9368,7 +9370,8 @@ export interface CtlWindowAct {
     | "group-tab"
     | "collapse-group"
     | "expand-group"
-    | "set-status";
+    | "set-status"
+    | "split-pane";
   paneId: string;
   name: string | null;
   /** Who asked, in the host's frame: `external tool “<name>”`. */
@@ -9378,6 +9381,8 @@ export interface CtlWindowAct {
   ending?: boolean;
   /** `close-tab` only: the tab's panes, by backend id, as the host checked them. */
   panes?: string[] | null;
+  /** `split-pane` only: a folder the host checked, and the place it holds for the new pane. */
+  split?: { direction: "right" | "down"; cwd: string; token: string } | null;
 }
 
 /**

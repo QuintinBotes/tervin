@@ -4998,6 +4998,9 @@ pub enum ControlEffect {
     /// Stops or suspends what is running and starts nothing, which is how an agent stops a
     /// command it started: Ctrl-C, Ctrl-Z.
     Stops,
+    /// Opens a pane with a shell waiting at its prompt beside the pane that asked, and types
+    /// nothing in it (#924).
+    Opens,
     /// Closes a pane or tab in which Tervin saw nothing running; its scrollback goes with it.
     Discards,
     /// Runs whatever is at the pane's prompt, or confirms what its program asks: Return.
@@ -5108,6 +5111,11 @@ pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) ->
                     RiskLevel::Moderate,
                     "stops or suspends what is running in the pane, and starts nothing",
                 ),
+                ControlEffect::Opens => (
+                    RiskLevel::Moderate,
+                    "opens a pane with a new shell beside the one that asked, and types nothing \
+                     in it",
+                ),
                 ControlEffect::Discards => (
                     RiskLevel::Moderate,
                     "closes it with its scrollback; Tervin saw nothing running in it",
@@ -5169,6 +5177,7 @@ mod subject_tests {
             (ControlEffect::Reads, RiskLevel::Low),
             (ControlEffect::Shows, RiskLevel::Low),
             (ControlEffect::Stops, RiskLevel::Moderate),
+            (ControlEffect::Opens, RiskLevel::Moderate),
             (ControlEffect::Discards, RiskLevel::Moderate),
             (ControlEffect::Runs, RiskLevel::High),
             (ControlEffect::Ends, RiskLevel::High),
