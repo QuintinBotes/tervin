@@ -236,7 +236,7 @@ than your history setting, 30 days by default; Blocks and the Ledger are not. An
 stub, with its ids (the agent's own id for the call among them), its date and the answer given, and
 nothing of who asked, what for or why. Raw payloads are stored unredacted so an audit is faithful to what the
 runtime said; redaction happens at export, and an export states that it redacted rather than
-implying the original was clean.
+implying the original was clean. A Thread copied or saved as Markdown (#987) is not redacted, and says so.
 
 **Checkpoints are a second, unencrypted copy of an agent's working files.** Before each prompt to an
 agent with a worktree of its own, and after each command that finishes there, Tervin stores that

@@ -264,7 +264,8 @@
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
 //!   one *writes*, so the bound is on the other side: the contents are never the
-//!   caller's. Both commands write a document `.tervin/` already holds, so the most this
+//!   caller's. Both commands write a document `.tervin/` already holds, and
+//!   `thread_export` writes a Thread this machine recorded, named by its id, so the most this
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
@@ -17797,7 +17798,7 @@ fn export_run(
 /// The destination is deliberately unconfined — it is the point of the feature, and the
 /// audit at the top of this file carries the argument. What bounds this is the other
 /// argument: the *contents* are never the caller's. Both commands above write a document
-/// `.tervin/` already holds, so the worst this route can do is put a file the user can
+/// `.tervin/` already holds, and `thread_export` a Thread this machine recorded, so the worst this route can do is put a file the user can
 /// already read somewhere else on their own disk.
 ///
 /// Three refusals rather than a best effort, each naming what a reader can act on:
@@ -17811,7 +17812,7 @@ fn export_run(
 /// No directory is created. The save dialog hands back a path inside a directory that
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
-fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
+pub(crate) fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
     let expanded = shellexpand_tilde(destination.trim());
     if expanded.is_empty() {
         return Err(CommandError::new(

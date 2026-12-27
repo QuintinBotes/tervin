@@ -4752,6 +4752,17 @@ export interface ThreadPage {
 export const threadEvents = (threadId: string, limit: number, mayOmit: string[] = [], before: string | null = null) =>
   invoke<ThreadPage>("thread_events", { threadId, limit, mayOmit, before });
 
+/** A Thread as Markdown: the text where no file was named, or the file it was written to. */
+export interface ThreadExport {
+  markdown: string | null;
+  path: string | null;
+  bytes: number;
+}
+
+/** `thread_export`: the host renders what it recorded; `destination` is a file the person chose. */
+export const threadExport = (threadId: string, destination: string | null) =>
+  invoke<ThreadExport>("thread_export", { threadId, destination });
+
 export interface PreviewRow {
   id: number;
   /** Scheme, host and port: what the grant may reach. */

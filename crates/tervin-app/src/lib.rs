@@ -96,6 +96,7 @@ pub mod state;
 pub mod system_load;
 pub mod tasks;
 pub mod terminfo;
+pub mod thread_export;
 pub mod thread_watch;
 pub mod tmux_cc;
 pub mod toolchain;
@@ -1601,6 +1602,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_recent,
             commands::plan_read,
             commands::plan_save,
+            thread_export::thread_export,
             commands::thread_rename,
             commands::thread_forget,
             commands::threads_forget_all,

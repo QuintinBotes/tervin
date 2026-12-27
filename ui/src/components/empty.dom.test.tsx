@@ -1547,6 +1547,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "components/PromptMenus.tsx": {
+    sites: false,
+    because:
+      "Two menus over a text box, each drawn only while it has a row or a read that failed to " +
+      "name. With neither, `PathComplete` under it says what `@` can still complete.",
+  },
   "surfaces/specs/IssuesSheet.tsx": {
     sites: false,
     because:
@@ -1593,6 +1599,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "Sixteen fixed ANSI slots and three chromes. Neither can be empty.",
   },
   "components/ThreadPanel.tsx": { sites: true },
+  "components/ThreadRecord.tsx": {
+    sites: false,
+    because:
+      "An agent that reported no task list has no line here, because nothing says it keeps one. " +
+      "The two export buttons are drawn either way.",
+  },
   "components/Triggers.tsx": { sites: true },
   "components/UniversalSearch.tsx": { sites: true },
   "components/Workflows.tsx": { sites: true },

@@ -44,6 +44,7 @@ import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
+import { usePromptMenus } from "../../components/PromptMenus";
 
 /**
  * Where the composer's next send goes.
@@ -153,6 +154,7 @@ export function describeAttachment(attachment: Record<string, unknown>): string 
     const text = String(attachment.text ?? "");
     return t("thread.attachment.selection", { n: text.length });
   }
+  if (kind === "text") return String(attachment.name);
   if (kind === "block")
     return t("thread.attachment.block", { command: String(attachment.command ?? "") });
   return kind;
@@ -410,6 +412,8 @@ export function useComposer() {
   /** How many file rows the completer found, which only the completer knows. */
   const [pathCount, setPathCount] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  /** The slash menu's reading of the draft, from the hook below, which needs the addressee. */
+  const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
   const focusedCwd = useWorkspace((st) => {
     const tab = st.tabs.find((candidate) => candidate.id === st.activeTabId);
@@ -438,6 +442,7 @@ export function useComposer() {
   const syncPathQuery = useCallback(
     (value: string, cursor: number) => {
       setPathQuery(route === "agent" ? api.atPathQuery(value, cursor) : null);
+      syncSlash.current(value, cursor, route === "agent");
       setPickerSelected(0);
     },
     [route],
@@ -452,6 +457,7 @@ export function useComposer() {
   const chooseRoute = useCallback((next: ComposerRoute) => {
     setRoute(next);
     setPathQuery(null);
+    syncSlash.current("", 0, false);
   }, []);
 
   /**
@@ -684,6 +690,23 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  // The agent's own commands belong to the Thread this prompt goes to, and to no launch: what
+  // the next agent will offer is not known before it says.
+  const menus = usePromptMenus({
+    prompt,
+    setPrompt,
+    inputRef,
+    commands: route === "agent" && continuesThread && !elsewhere ? (thread?.info?.metadata?.slash_commands ?? null) : null,
+    agent: profiles.find((p) => p.id === thread?.info?.profile_id)?.name ?? thread?.info?.runtime_id ?? "",
+    current: continuesThread ? threadId : null,
+    at: pathQuery,
+    closeAt: () => setPathQuery(null),
+    before: mentionRows.length,
+    files: pathCount,
+    selected: pickerSelected,
+    setSelected: setPickerSelected,
+  });
+  syncSlash.current = menus.sync;
   /**
    * Whether Escape interrupts the selected Thread's turn (spec 048 T052): only in the native
    * mode, where Escape means nothing to a text box, and on the evidence `stoppable` reads. In
@@ -1007,7 +1030,10 @@ export function useComposer() {
       syncPathQuery(value, cursor);
     },
     onCaret: (value: string, cursor: number) => syncPathQuery(value, cursor),
-    onBlur: () => setPathQuery(null),
+    onBlur: () => {
+      setPathQuery(null);
+      menus.closeSlash();
+    },
     label: t("thread.composer.label"),
     /**
      * What the one-line composer says at rest (`design/screens/Main.html`'s `Message
@@ -1046,7 +1072,10 @@ export function useComposer() {
      * takes. Negative while a Thread row is highlighted, which draws no file row selected —
      * exactly one row on the whole picker is current at a time.
      */
-    pathSelected: pickerSelected - mentionRows.length,
+    pathSelected: pickerSelected - mentionRows.length - menus.sources,
+    /** The agent's own commands, and what `@` offers beside Threads and files (#987). */
+    slashMenu: menus.slashMenu,
+    atSources: menus.atSources,
     relativeTo: focusedCwd,
     onPathCount: setPathCount,
     onPathAccept: acceptAt,
@@ -1107,8 +1136,8 @@ export function useComposer() {
       alt: boolean;
       meta: boolean;
     }): "picker-down" | "picker-up" | "picker-close" | "picker-accept" | "send" | "route" | "interrupt" | null => {
-      const rows = mentionRows.length + pathCount;
-      if (pathQuery && rows > 0) {
+      const rows = pathQuery ? mentionRows.length + menus.sources + pathCount : menus.slashRows;
+      if (rows > 0) {
         if (stroke.key === "ArrowDown") {
           setPickerSelected((i) => Math.min(i + 1, rows - 1));
           return "picker-down";
@@ -1119,9 +1148,11 @@ export function useComposer() {
         }
         if (stroke.key === "Escape") {
           setPathQuery(null);
+          menus.closeSlash();
           return "picker-close";
         }
-        if (stroke.key === "Enter" && !stroke.shift) return "picker-accept";
+        // A slash command typed whole is sent by the send chord, as any prompt is.
+        if (stroke.key === "Enter" && !stroke.shift && (pathQuery || !isSubmit(stroke))) return "picker-accept";
       }
       if (escInterrupts && stroke.key === "Escape" && !stroke.shift && !stroke.ctrl && !stroke.alt && !stroke.meta) {
         stop();
@@ -1261,6 +1292,7 @@ export function useComposer() {
      */
     attachments: s.stagedAttachments.map((attachment, index) => ({
       key: index,
+      attachment,
       label: describeAttachment(attachment),
       remove: t("thread.attachments.remove"),
       onRemove: () => s.removeAttachment(index),

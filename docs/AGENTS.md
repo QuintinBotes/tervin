@@ -1718,6 +1718,29 @@ Nothing reaches a provider that you did not attach. Attach a Block, a diff, a
 selection, or a file with `@path` in the composer. Every attachment appears in the
 timeline as `context.attached`, so the transcript records what was shared.
 
+`@` also offers finished commands, past conversations, commits of the open project and its workflows. Picking one
+puts its text above your prompt with its size; open it to read exactly what will be sent. Text over 32 KiB is cut and says
+so. A commit is its subject and its diff against its first parent. A command that started while its pane was reading a
+password is not offered; Tervin knows that only for commands run since this window opened.
+
+## The agent's own slash commands
+
+Type `/` at the start of a prompt to a running agent to see the commands it reported. Choosing one writes it in the box and
+sends nothing. An agent that reported none has no menu, and neither has a new Thread before its agent starts. This is
+**Partial**: it is tested with recorded and scripted sessions, nobody has watched it with a live agent, and some
+agents may not run a command that has an attachment in front of it.
+
+## The agent's task list, and a Thread as Markdown
+
+Where an agent reports its own task list with states, the Thread shows it as a count in words, such as `2 done, 1 in
+progress`, with the time it was reported. It says so when the agent is no longer updating it. Tervin reads the lists that
+ACP's `plan`, Codex and Claude Code's `TodoWrite` report. The Claude Code release recorded in this repository no longer has
+`TodoWrite`, and Tervin does not read what replaced it, so it shows no list there. This is **Partial**: no live agent's list has been
+watched in a window.
+
+**Copy as Markdown** and **Save as Markdown** give the Thread as Tervin recorded it: prompts and messages whole, everything
+else a line each. The first lines say what is left out, and nothing is redacted.
+
 This holds for local endpoints too. They feel safe, which is exactly what makes the
 shortcut tempting.
 

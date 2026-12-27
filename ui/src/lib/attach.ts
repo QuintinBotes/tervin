@@ -1,0 +1,267 @@
+/**
+ * What a person can put into a prompt from its menus: the agent's own slash commands, and a
+ * finished command, a past conversation, a commit or a workflow behind `@` (#987).
+ *
+ * An attachment made here is its own text, whole: the composer shows it and its size, and the
+ * host sends those bytes with nothing put around them (`Attachment::Text`).
+ */
+
+import * as api from "./api";
+import { plainText } from "./plaintext";
+
+/**
+ * The most text one attachment carries, in bytes: about eight thousand tokens, which is a long
+ * test run's end and still a small part of what a model holds. What is cut is said in the text.
+ */
+export const MAX_ATTACHED = 32 * 1024;
+
+/** Text the person picked. `name` is for the window; the host reads `label` and `text`. */
+export interface PickedText extends Record<string, unknown> {
+  kind: "text";
+  /** What the Thread's timeline records. Never a conversation's title, which is a prompt's words. */
+  label: string;
+  name: string;
+  text: string;
+}
+
+/** Something behind `@` that is not a file or a Thread to address, read only when it is picked. */
+export interface AtRow {
+  key: string;
+  kind: string;
+  name: string;
+  detail: string;
+  read: () => Promise<PickedText>;
+}
+
+export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
+
+/** At most `max` bytes of `text`, from the end a reader needs, on a whole character. */
+export function bounded(text: string, max: number, keep: "start" | "end"): { text: string; of: number | null } {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= max) return { text, of: null };
+  const continues = (at: number) => (bytes[at]! & 0xc0) === 0x80;
+  let at = keep === "start" ? max : bytes.length - max;
+  while (at < bytes.length && continues(at)) at += keep === "start" ? -1 : 1;
+  const kept = keep === "start" ? bytes.subarray(0, at) : bytes.subarray(at);
+  return { text: new TextDecoder().decode(kept), of: bytes.length };
+}
+
+/** Untrusted text as it reads: hidden characters written out, an emoji left an emoji. */
+function shown(text: string): string {
+  return plainText(text.replace(/\r\n/g, "\n")).replace(/(\p{Extended_Pictographic})<U\+FE0F>/gu, "$1\uFE0F");
+}
+
+const oneLine = (text: string): string => shown(text).replace(/\s+/g, " ").trim();
+
+/** `body` in a fence longer than any run of backticks in it, so it cannot end its own. */
+function fenced(body: string): string {
+  const longest = Math.max(2, ...[...body.matchAll(/`+/g)].map((run) => run[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}text\n${body}\n${fence}`;
+}
+
+/**
+ * `lead`, then `head` whole and as much of `body` as the bound leaves, fenced, and a sentence
+ * where some of it was left behind.
+ */
+function compose(lead: string, head: string, body: string, keep: "start" | "end"): string {
+  const cut = bounded(body, MAX_ATTACHED - byteLength(head), keep);
+  const said =
+    cut.of === null
+      ? ""
+      : `\nCut by Tervin: this is the ${keep === "start" ? "first" : "last"} ${byteLength(cut.text)} of ${cut.of} bytes.`;
+  return `${lead}\n${fenced(head + cut.text)}${said}`;
+}
+
+/** How a finished command ended, as recorded; no code is invented for one that has none. */
+function ended(block: api.BlockSummary): string {
+  return block.exit_code === null ? block.status : `exit ${block.exit_code}`;
+}
+
+/* ------------------------------------------------------------ password questions */
+
+/** Host pane ids reading input they do not echo, and the Blocks that started in one meanwhile. */
+const secretPanes = new Set<string>();
+const typedAtPassword = new Set<string>();
+
+/**
+ * Remember which commands started while their pane was reading a password: what was typed there
+ * may be one. Held in this window's memory only, so a command from before it opened is not known.
+ */
+export function watchPasswordQuestions(): () => void {
+  const listening = [
+    api.on<api.PaneSecureInput>("pane://secure-input", ({ paneId, active }) => {
+      if (active) secretPanes.add(paneId);
+      else secretPanes.delete(paneId);
+    }),
+    api.on<api.BlockSummary>("block://started", (block) => {
+      if (secretPanes.has(block.pane_id)) typedAtPassword.add(block.id);
+    }),
+  ];
+  return () => {
+    for (const one of listening) void one.then((stop) => stop()).catch(() => {});
+  };
+}
+
+/* --------------------------------------------------------------- the four sources */
+
+/** Finished commands whose line holds `query`, newest first. */
+export async function commandRows(query: string, most: number): Promise<AtRow[]> {
+  const blocks = await api.blocksQuery({
+    command_contains: query || null,
+    statuses: ["succeeded", "failed", "interrupted", "unknown"],
+    // More than are drawn, for the ones left out below.
+    limit: most * 4,
+  });
+  return blocks
+    .filter((block) => !typedAtPassword.has(block.id) && block.command.trim() !== "")
+    .slice(0, most)
+    .map((block) => ({
+      key: `block:${block.id}`,
+      kind: "Command",
+      name: oneLine(block.command),
+      detail: ended(block),
+      read: async () => {
+        const output = shown(await api.blockOutput(block.id)).replace(/\n+$/, "");
+        const command = bounded(shown(block.command), MAX_ATTACHED / 4, "start");
+        const name = bounded(oneLine(command.text), 200, "start").text;
+        const line = `$ ${command.text}${command.of === null ? "" : `\n(the command is cut by Tervin: ${command.of} bytes)`}\n`;
+        return {
+          kind: "text",
+          label: `command: ${name}`,
+          name,
+          text: compose(
+            `A command that ran in a terminal and its output (${ended(block)}):`,
+            line,
+            output || "(it printed nothing)",
+            "end",
+          ),
+        };
+      },
+    }));
+}
+
+/** Recorded conversations but the one the prompt goes to, most recently touched first. */
+export async function conversationRows(current: string | null): Promise<AtRow[]> {
+  const threads = await api.threadsRecent(200);
+  return threads
+    .filter((thread) => thread.id !== current)
+    .map((thread) => {
+      const name = oneLine(thread.task_title) || thread.id;
+      return {
+        key: `thread:${thread.id}`,
+        kind: "Conversation",
+        name,
+        detail: oneLine(thread.agent.display_name),
+        read: async () => {
+          const { markdown } = await api.threadExport(thread.id, null);
+          // The host's own words about what is left out end at the rule; the record follows it.
+          const [head = "", ...rest] = (markdown ?? "").split("\n---\n");
+          return {
+            kind: "text",
+            label: "conversation",
+            name,
+            text: compose(`${head.trim()}\n`, "", rest.join("\n---\n").trim(), "end"),
+          };
+        },
+      };
+    });
+}
+
+/** One file's diff, as `git diff` writes it. */
+function patch(file: api.FileDiff): string {
+  const sign = { context: " ", added: "+", removed: "-", no_newline: "" } as const;
+  const hunks = file.hunks.flatMap((hunk) => [
+    `@@ -${hunk.old_start},${hunk.old_lines} +${hunk.new_start},${hunk.new_lines} @@${hunk.section ? ` ${hunk.section}` : ""}`,
+    ...hunk.lines.map((line) => sign[line.kind] + (line.kind === "no_newline" ? "\\ No newline at end of file" : line.content)),
+  ]);
+  return [...(file.raw_header.length > 0 ? file.raw_header : [file.path]), ...hunks].join("\n");
+}
+
+/** The commits behind the project and its live Tasks. */
+export async function commitRows(): Promise<AtRow[]> {
+  const { rows } = await api.gitGraph();
+  return rows.map((commit) => {
+    const short = commit.sha.slice(0, 8);
+    const subject = oneLine(commit.subject);
+    return {
+      key: `commit:${commit.sha}`,
+      kind: "Commit",
+      name: `${short} ${subject}`,
+      detail: oneLine(commit.author),
+      read: async () => {
+        const parent = commit.parents[0];
+        const files = parent ? await api.gitDiff({ range: { base: parent, candidate: commit.sha } }) : [];
+        const what = !parent
+          ? "It has no parent, so its changes were not read."
+          : `What it changed${commit.parents.length > 1 ? ", against its first parent" : ""}:`;
+        return {
+          kind: "text",
+          label: `commit ${short}`,
+          name: `${short} ${subject}`,
+          text: compose(
+            "A commit. Only the first line of its message is here.",
+            "",
+            `commit ${commit.sha}\nAuthor: ${oneLine(commit.author)}\nDate: ${commit.date}\n\n${subject}\n\n${what}\n${shown(files.map(patch).join("\n"))}`,
+            "start",
+          ),
+        };
+      },
+    };
+  });
+}
+
+/** The project's and the installed extensions' workflows, as written: holes are not filled. */
+export async function workflowRows(): Promise<AtRow[]> {
+  const { workflows } = await api.workflows();
+  return workflows.map((workflow) => {
+    const name = oneLine(workflow.name);
+    return {
+      key: `workflow:${workflow.extension ?? ""}:${workflow.path}`,
+      kind: "Workflow",
+      name,
+      detail: workflow.extension ? `from ${oneLine(workflow.extension)}` : "",
+      read: async () => ({
+        kind: "text",
+        label: `workflow: ${name}`,
+        name,
+        text: compose(
+          "A workflow, as its file writes it. Nothing was run.",
+          "",
+          [
+            name,
+            ...(workflow.description ? [shown(workflow.description)] : []),
+            ...workflow.steps.map((step) => `\n${step.name ? `# ${oneLine(step.name)}\n` : ""}${shown(step.command)}`),
+          ].join("\n"),
+          "start",
+        ),
+      }),
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ slash commands */
+
+/** The word after a `/` that opens the prompt, while the caret is still in it. */
+export function slashQuery(value: string, cursor: number): string | null {
+  return /^\/(\S*)$/.exec(value.slice(0, cursor))?.[1] ?? null;
+}
+
+/**
+ * The commands the agent reported that match, those starting with the word first, and how many
+ * were reported under a name that hides something and so cannot be offered as it reads.
+ */
+export function slashMatches(reported: readonly string[], query: string): { names: string[]; unfit: number } {
+  const all = [...new Set(reported.map((name) => name.replace(/^\//, "")))];
+  const fit = all.filter((name) => name !== "" && name.length <= 100 && !/\s/.test(name) && plainText(name) === name);
+  const typed = query.toLowerCase();
+  const matching = fit.filter((name) => name.toLowerCase().includes(typed));
+  const starts = (name: string) => name.toLowerCase().startsWith(typed);
+  return {
+    // A name already typed whole is not a completion, and a menu over it would take Return.
+    names: matching.length === 1 && matching[0] === query
+      ? []
+      : [...matching.filter(starts), ...matching.filter((name) => !starts(name))],
+    unfit: all.length - fit.length,
+  };
+}

@@ -2973,6 +2973,12 @@ a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
 
+**A Thread leaves as Markdown through one renderer** (#987). `thread_export` in `tervin-app/src/thread_export.rs`
+takes a Thread's id and, for Save, the file the person chose, and never the contents, so a file holds what Tervin
+recorded. The text opens with what it leaves out. Recorded text goes inside fences and code spans, with hidden characters
+written as `<U+XXXX>`, so none of it can read as another speaker. Copy and a conversation attached with `@`
+use the same route with no file.
+
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows
 read the discovery listing rather than search results. And a layout there is JSON rather than TOML,
