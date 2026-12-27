@@ -63,6 +63,7 @@ import {
   type Tab,
   type ThreadView,
   heldIfAgent,
+  paneWantsYou,
 } from "./lib/store";
 import type { LaunchConfiguration } from "./lib/layouts";
 import type { SavedPane, TabColour } from "./lib/session";
@@ -118,6 +119,8 @@ import {
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { rangeTo, toggled } from "./lib/taborder";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
+import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
+import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
 import { cycleTab } from "./surfaces/terminal/tabcycle";
 import { TabMenu } from "./design/tervin/TabMenu";
 import { Shell } from "./shell/Shell";
@@ -436,10 +439,11 @@ const PINNED_PANEL_FIXED_CHROME = 340 + 32;
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
  *
- * The literal is `TabStrip`'s own, and the two have to move together: a strip that got
- * wider without this would take the extra out of the well.
+ * `TabStrip` draws it and the arithmetic below reads it: a strip that got wider without this
+ * would take the extra out of the well. Wide enough for a branch name of about 28 characters
+ * under a tab's name (#974); it was 168 while a side tab was its name alone.
  */
-const TAB_STRIP_W = 168;
+const TAB_STRIP_W = 224;
 
 /**
  * The sidebar's two widths, which stand between the window edge and every surface.
@@ -479,7 +483,7 @@ export function sidebarIsRail(windowWidth: number, railExpanded: boolean): boole
  *    open beside a 56-column well.
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
- *  - **A vertical tab strip**, 168px on the left or the right, likewise.
+ *  - **A vertical tab strip**, `TAB_STRIP_W` on the left or the right, likewise.
  *  - **The sidebar**, which is the only one of the four that is always drawn: 256 with its
  *    labels, 64 as the rail. The full width takes 192px more out of the well, so the
  *    inspector has to close 192px sooner beside it.
@@ -2203,6 +2207,12 @@ export function TabStrip({
   // the same tick and a state write would not be visible yet.
   const abandoned = useRef(false);
   const picked = usePickedTabs();
+  // A strip at the side says more of each tab, and can be searched (#974).
+  const vertical = s.appearance.tabBarPosition === "left" || s.appearance.tabBarPosition === "right";
+  useSideTabReads(vertical);
+  const facts = useSideTabFacts();
+  const [typed, setTyped] = useState("");
+  const query = vertical ? typed.trim() : "";
   const folderColours = useFolderColours();
   useEffect(() => {
     void loadFolderColours();
@@ -2235,7 +2245,9 @@ export function TabStrip({
     const group = useWorkspace.getState().tabs.find((tab) => tab.id === id)?.group;
     (
       document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`) ??
-      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null)
+      (group ? document.querySelector<HTMLElement>(`[data-tab-group="${CSS.escape(group)}"]`) : null) ??
+      // Renamed to something the search does not match, so it is the search that hides it.
+      document.querySelector<HTMLElement>("[data-side-tab-search]")
     )?.focus();
   }, [renaming]);
 
@@ -2291,8 +2303,6 @@ export function TabStrip({
   // thing it recorded.
   if (s.tabs.length === 0 && !trailing) return null;
 
-  const position = s.appearance.tabBarPosition;
-  const vertical = position === "left" || position === "right";
   const opens = NEW_TERMINAL[s.appearance.newButtonAction];
   // Null when the tab closed, or a restore replaced the workspace, with the menu still up.
   const menuTab = menu && s.tabs.find((t) => t.id === menu.tabId);
@@ -2300,10 +2310,17 @@ export function TabStrip({
   // The folder a colour is for: the one whose colour the tab wears, else the pane's own.
   const menuFolder = menuTab ? folderOf(menuTab) : null;
 
-  return (
+  const rows = vertical ? new Map(s.tabs.map((tab) => [tab.id, sideTabRow(tab, s, facts)])) : null;
+  const matches = (tab: Tab) => !query || tabMatches(tab, rows!.get(tab.id)!, s, query);
+  const found = s.tabs.filter(matches);
+  const unseen = query
+    ? s.tabs.filter((t) => !found.includes(t) && t.root && listPanes(t.root).some((id) => paneWantsYou(s, id)))
+    : [];
+
+  const strip = (
     <div
       ref={stripRef}
-      className={vertical ? "flex min-w-0 flex-col" : "tv-tabs min-w-0"}
+      className={vertical ? "flex min-w-0 flex-1 flex-col" : "tv-tabs min-w-0"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
       // surface area: the Terminal surface's composer draws the route pair as a
@@ -2323,10 +2340,6 @@ export function TabStrip({
       style={
         vertical
           ? {
-              // Wide enough for a truncated title. A vertical strip is the only
-              // arrangement that stays readable with twenty tabs open.
-              width: 168,
-              flex: "none",
               minHeight: 0,
               overflow: "auto",
               padding: "6px 0",
@@ -2449,7 +2462,8 @@ export function TabStrip({
         const inFront = panes.length > 0 ? s.panes[tab.activePaneId ?? ""] : undefined;
         const folderColour = tab.colour || inFront?.remote ? null : folderColourAt(folderColours, inFront?.cwd ?? null);
         const collapsed = !!tab.group && !!s.tabs.find((t) => t.group === tab.group)!.groupCollapsed;
-        const chip = tab.group && s.tabs[index - 1]?.group !== tab.group && (
+        // A search is through every tab, so it takes no notice of a collapse and draws no heads.
+        const chip = !query && tab.group && s.tabs[index - 1]?.group !== tab.group && (
           <button
             className="tv-tab"
             data-tab-group={tab.group}
@@ -2469,7 +2483,7 @@ export function TabStrip({
             {collapsed && <span className="text-muted-foreground">· {members} tabs</span>}
           </button>
         );
-        const hidden =
+        const hidden = query ? !found.includes(tab) :
           collapsed &&
           tab.id !== s.activeTabId &&
           !anyBell &&
@@ -2587,8 +2601,8 @@ export function TabStrip({
               if (dragged.current) return;
               // ⌘ adds one tab to the picked and ⇧ every tab up to it, as in a list in Finder;
               // neither moves you. ⌃ is ⌘ elsewhere, and on macOS never gets here.
-              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, s.activeTabId, tab.id));
-              if (e.shiftKey) return pickTabs(rangeTo(s.tabs.map((t) => t.id), s.activeTabId, tab.id));
+              if (e.metaKey || e.ctrlKey) return pickTabs(toggled(picked, found.some((f) => f.id === s.activeTabId) ? s.activeTabId : null, tab.id));
+              if (e.shiftKey) return pickTabs(rangeTo(found.map((t) => t.id), s.activeTabId, tab.id));
               pickTabs([]);
               if (onSelectTab) onSelectTab(tab.id);
               else s.setActiveTab(tab.id);
@@ -2679,7 +2693,18 @@ export function TabStrip({
               // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
-              ...(vertical ? { justifyContent: "flex-start", margin: "0 6px" } : {}),
+              // The facts take a line of their own under the name, so the box wraps.
+              ...(vertical
+                ? {
+                    justifyContent: "flex-start",
+                    flexWrap: "wrap",
+                    rowGap: 2,
+                    height: "auto",
+                    minHeight: 28,
+                    padding: "5px 10px",
+                    margin: "0 6px",
+                  }
+                : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2769,7 +2794,8 @@ export function TabStrip({
               />
             )}
             <span
-              className="min-w-0 truncate"
+              // From nothing and growing beside a wrap, or a long name would take a line of its own.
+              className={vertical ? "min-w-0 flex-[1_1_0] truncate text-left" : "min-w-0 truncate"}
               // Named in full on hover, because the strip truncates and a pinned name is
               // one someone chose. `full` rather than `shown` is the other half of the
               // shortening: the tab reads `tervin` and the hover still says which
@@ -2846,6 +2872,7 @@ export function TabStrip({
                 // change width on hover and shuffle every tab after it sideways.
                 position: "absolute",
                 right: 2,
+                ...(vertical ? { top: 5 } : {}),
                 width: 16,
                 textAlign: "center",
                 borderRadius: 6,
@@ -2862,6 +2889,7 @@ export function TabStrip({
             >
               ✕
             </span>
+            {rows && <SideTabFacts row={rows.get(tab.id)!} />}
           </button>
         );
       })}
@@ -2953,6 +2981,34 @@ export function TabStrip({
           }
         />
       )}
+    </div>
+  );
+  if (!vertical) return strip;
+  return (
+    // A vertical strip is the only arrangement that stays readable with twenty tabs open.
+    <div className="flex min-h-0 flex-none flex-col" style={{ width: TAB_STRIP_W }}>
+      <SideTabSearch
+        value={typed}
+        onChange={(value) => {
+          // A picked tab the search hides would be closed or moved with the ones on screen.
+          pickTabs([]);
+          setTyped(value);
+        }}
+        onFirst={() => {
+          if (!found[0]) return;
+          pickTabs([]);
+          (onSelectTab ?? s.setActiveTab)(found[0].id);
+        }}
+        note={
+          query
+            ? [
+                t("sideTab.shown", { shown: found.length, n: s.tabs.length }),
+                ...(unseen.length > 0 ? [t("sideTab.hiddenWaiting", { n: unseen.length })] : []),
+              ].join(" · ")
+            : null
+        }
+      />
+      {strip}
     </div>
   );
 }

@@ -522,10 +522,15 @@ const OUTBOUND: &[Site] = &[
                   Create issues runs one `gh issue create` per issue the sheet showed, on its \
                   own press. Launchpad reads the same repository's open issues and pull \
                   requests when it is opened, refreshed or focused again, and one issue's \
-                  text when a person makes it a Task. Nothing at startup and nothing on a \
-                  timer.",
-        carries: "on a read, the repository's name, the Task's branch name and a pull \
-                  request or job number. On Create, the title, body, base and branch on \
+                  text when a person makes it a Task. A side tab's pull request \
+                  (`tab_pull_request`) is read only behind a switch that is off by default \
+                  and that the host reads first: once for each branch a side tab is on in \
+                  the open project or a worktree cut from it, and again, once the answer is \
+                  over two minutes old, when a command ends, the window regains focus or \
+                  the tabs or their settings change. \
+                  Nothing else at startup and nothing on a timer.",
+        carries: "on a read, the repository's name, the branch name of the Task or of \
+                  a side tab's folder, and a pull request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \
                   approved commit. On Create issues, each issue's title, labels and body \
                   as the sheet showed them. `gh` adds its own token, which Tervin never \

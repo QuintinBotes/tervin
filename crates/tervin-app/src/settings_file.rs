@@ -95,6 +95,10 @@ const APPEARANCE: &[(&str, Kind)] = &[
         Kind::OneOf(&["top", "bottom", "left", "right"]),
     ),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
+    ("sideTabFolder", Kind::Bool),
+    ("sideTabBranch", Kind::Bool),
+    ("sideTabChanges", Kind::Bool),
+    ("sideTabAgent", Kind::Bool),
     ("explorerVisible", Kind::Bool),
     ("explorerSide", Kind::OneOf(&["left", "right"])),
     ("explorerShowHidden", Kind::Bool),
@@ -703,6 +707,13 @@ mod tests {
         assert!(err[2].starts_with("line 4: `appearance.clipboardWrites` is not read"));
         assert!(err[3].starts_with("line 5: `notifications` is not read"));
         assert!(read("[appearance]\nrestoreSession = true\n").is_err());
+        // What lets a side tab ask GitHub is a row of its own, which no line here reaches (#974).
+        assert!(read(&format!(
+            "\"{}\" = true\n",
+            crate::pull_request::TAB_PULLS_KEY
+        ))
+        .is_err());
+        assert!(!mirrors(crate::pull_request::TAB_PULLS_KEY));
         assert!(read("[keybindings]\n\"agent.approve\" = \"a\"\n").is_err());
         assert_eq!(
             appearance(&store),

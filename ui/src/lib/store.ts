@@ -1297,6 +1297,11 @@ export interface Appearance {
   tabBarPosition: "top" | "bottom" | "left" | "right";
   /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
   tabCycle: "recent" | "position";
+  /** What a tab in a strip at the side says under its name, each on its own switch (#974). */
+  sideTabFolder: boolean;
+  sideTabBranch: boolean;
+  sideTabChanges: boolean;
+  sideTabAgent: boolean;
   /** Whether the file explorer column is shown. */
   explorerVisible: boolean;
   explorerSide: "left" | "right";
@@ -1592,6 +1597,10 @@ export const DEFAULT_APPEARANCE: Appearance = {
   composerMode: "native",
   tabBarPosition: "top",
   tabCycle: "recent",
+  sideTabFolder: true,
+  sideTabBranch: true,
+  sideTabChanges: true,
+  sideTabAgent: true,
   explorerVisible: false,
   explorerSide: "left",
   explorerShowHidden: false,
@@ -2688,6 +2697,8 @@ interface WorkspaceState {
    */
   workspaceDir: api.WorkspaceDirectory | null;
   gitStatus: api.RepoStatus | null;
+  /** How often git was read again. `gitStatus` stays null, and says nothing, outside a repository. */
+  gitReads: number;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
   /**
@@ -5853,6 +5864,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   rootMoveNotice: null,
   workspaceDir: null,
   gitStatus: null,
+  gitReads: 0,
   blocks: [],
   blockFilter: { limit: 200 },
   blockDiagnostics: {},
@@ -8345,6 +8357,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Not every project is a repository; that is not an error worth showing.
       set({ gitStatus: null });
     }
+    set((s) => ({ gitReads: s.gitReads + 1 }));
   },
 
   refreshBlocks: async (filter) => {

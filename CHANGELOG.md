@@ -35,6 +35,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - Give a folder a colour, and every tab open in it or below it shows that colour, unless the tab has its own.
 - The word beside a tab whose name you typed is now "named", since "pinned" is what a pinned tab is.
 
+### Side tabs that say what is in them
+
+- With Tabs at the left or right, each tab shows its folder, its branch, the lines added and removed, and what its
+  agent is doing. Each has a switch in Settings, Layout. The strip is wider for it.
+- The tab's pull request, its number and state, is a switch there too. It is off until you turn it on, because it asks
+  github.com through your own `gh`.
+- A box over the tabs filters them by name, folder, branch, pull request or agent, and says when a tab it hides wants you.
+- Git is read only in the open project and its worktrees. A tab elsewhere says it was not read, or that its answer is old.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

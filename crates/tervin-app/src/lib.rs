@@ -1586,6 +1586,7 @@ pub fn run() -> anyhow::Result<()> {
             work::stack_doctor,
             work::pr_compose,
             work::pr_status,
+            pull_request::tab_pull_request,
             work::pr_create,
             work::pr_check_log,
             work::pr_merge,

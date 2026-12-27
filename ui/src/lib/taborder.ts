@@ -42,6 +42,7 @@ export function toggled(picked: string[], active: string | null, id: string): st
 /** Every tab from the one in front to `id`, which is what ⇧-click picks. */
 export function rangeTo(strip: string[], active: string | null, id: string): string[] {
   const to = strip.indexOf(id);
-  const from = active === null ? to : Math.max(0, strip.indexOf(active));
+  // A search may have left the one in front out of the list.
+  const from = strip.includes(active ?? "") ? strip.indexOf(active!) : to;
   return strip.slice(Math.min(from, to), Math.max(from, to) + 1);
 }

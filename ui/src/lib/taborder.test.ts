@@ -25,5 +25,7 @@ describe("the order of tabs", () => {
     expect(toggled([], "a", "c")).toEqual(["a", "c"]);
     expect(toggled(["a", "c"], "a", "a")).toEqual(["c"]);
     expect(rangeTo(["a", "b", "c", "d"], "c", "a")).toEqual(["a", "b", "c"]);
+    // The one in front is not in a filtered list, so there is no range to it.
+    expect(rangeTo(["a", "b", "c"], "x", "c")).toEqual(["c"]);
   });
 });
