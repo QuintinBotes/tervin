@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { FOUND_LABEL, FOUND_ROW } from "../../design/tervin/Settings";
 import { ChoiceRow, Group, SwitchRow } from "./controls";
+import { FromGhostty } from "./ghostty";
 
 const RANGE = "w-full max-w-xs accent-primary";
 
@@ -117,6 +118,7 @@ export function TerminalLook() {
           aria-label={t("settings.field.minimumContrast")}
           onChange={(e) => s.setAppearance({ minimumContrast: Number(e.target.value) })}
         />
+        <FromGhostty field="minimumContrast" />
       </Group>
       <Group label={t("settings.field.interfaceZoom")} hint={t("settings.interfaceZoom.hint")}>
         <NumberSelect
@@ -156,6 +158,7 @@ export function TerminalMouse() {
         label={t("settings.label.focusFollowsMouse")}
         hint={t("settings.focusFollowsMouse.hint")}
       />
+      <FromGhostty field="focusFollowsMouse" />
       <div {...FOUND_ROW} className="flex min-w-0 flex-wrap items-start gap-2">
         <span {...FOUND_LABEL}>{t("settings.label.pasteOnClick")}</span>
         <ChoiceRow

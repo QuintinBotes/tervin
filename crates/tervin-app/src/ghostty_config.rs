@@ -297,6 +297,8 @@ fn value_of(key: &str, value: &str) -> Result<Option<String>, String> {
         | "cursor-style"
         | "cursor-style-blink"
         | "scrollback-limit-lines"
+        | "minimum-contrast"
+        | "focus-follows-mouse"
         | "theme" => Some(value.to_string()),
         // Empty puts Ghostty's default back, for these as for any option.
         "palette" | "background" | "foreground" | "cursor-color" if value.is_empty() => {
@@ -555,6 +557,17 @@ mod tests {
         m.write("support/config", "font-size = 12\n");
         m.write("support/config.ghostty", "font-size = 13\n");
         assert_eq!(m.values("font-size"), ["10", "11", "12", "13"]);
+    }
+
+    #[test]
+    fn contrast_and_the_pane_under_the_pointer_reach_the_window_with_their_values() {
+        let m = machine();
+        m.write(
+            "xdg/ghostty/config",
+            "minimum-contrast = 3\nfocus-follows-mouse = true\n",
+        );
+        assert_eq!(m.values("minimum-contrast"), ["3"]);
+        assert_eq!(m.values("focus-follows-mouse"), ["true"]);
     }
 
     #[test]

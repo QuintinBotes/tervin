@@ -58,6 +58,8 @@ describe("the values of a Ghostty config", () => {
       "cursor-style = bar",
       "cursor-style-blink = false",
       "scrollback-limit-lines = 50_000",
+      "minimum-contrast = 1.1",
+      "focus-follows-mouse = true",
     ]);
     expect(values).toEqual({
       fontFamily: `"Fira Code", "Symbols", ${DEFAULT_APPEARANCE.fontFamily}`,
@@ -65,6 +67,8 @@ describe("the values of a Ghostty config", () => {
       cursorStyle: "bar",
       cursorBlink: false,
       scrollback: 50_000,
+      minimumContrast: 1.1,
+      focusFollowsMouse: true,
     });
     expect(unused).toEqual([]);
   });
@@ -87,8 +91,8 @@ describe("the values of a Ghostty config", () => {
   });
 
   it("a_value_past_what_tervin_allows_is_the_nearest_it_does_and_says_so", () => {
-    const r = read(["font-size = 80", "scrollback-limit-lines = unlimited"]);
-    expect(r.values).toEqual({ fontSize: 32, scrollback: 100_000 });
+    const r = read(["font-size = 80", "scrollback-limit-lines = unlimited", "minimum-contrast = 0"]);
+    expect(r.values).toEqual({ fontSize: 32, scrollback: 100_000, minimumContrast: 1 });
     expect(r.sources.fontSize![0]!.why).toContain("32");
     expect(r.sources.scrollback![0]!.why).toContain("100");
   });
@@ -389,6 +393,15 @@ describe("the switch", () => {
     s().takeFromGhostty("fontSize");
     expect(s().appearance.fontSize).toBe(18);
     await vi.waitFor(() => expect(stored()).not.toHaveProperty("fontSize"));
+  });
+
+  it("a_contrast_given_back_to_ghostty_leaves_tervins_default_when_the_config_is_switched_off", async () => {
+    rows.appearance = JSON.stringify({ ghosttyConfig: true });
+    await s().loadAppearance();
+    s().setAppearance({ minimumContrast: 7 });
+    s().takeFromGhostty("minimumContrast");
+    s().setAppearance({ ghosttyConfig: false });
+    expect(s().appearance.minimumContrast).toBe(DEFAULT_APPEARANCE.minimumContrast);
   });
 
   it("a_size_written_in_settings_toml_while_it_runs_wins_too", async () => {

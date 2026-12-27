@@ -171,8 +171,8 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Tervin can use your Ghostty config
 
 - Settings, Appearance, Ghostty config has one switch. With it on, Tervin takes your font and size, your theme's
-  sixteen colours, cursor
-  style and blink, and scrollback lines from the files Ghostty reads, and the keys for actions Tervin has too.
+  sixteen colours, cursor style and blink, scrollback lines, smallest contrast and whether the pane under the pointer
+  takes the keyboard from the files Ghostty reads, and the keys for actions Tervin has too.
 - What you set in Tervin wins. Settings shows the line each value and key came from, and lists every line it does
   not use with the reason. Padding is one: Tervin has no setting for it.
 - A key that would type or send something to the terminal is never taken over. Tervin never writes Ghostty's files.
