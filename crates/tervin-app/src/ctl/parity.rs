@@ -311,6 +311,19 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Refused("The font size is the person's display setting."),
     },
     Row {
+        person: "Copy the selection with its lines joined",
+        actions: &["terminal.copyJoined"],
+        agent: Agent::Refused(
+            "The selection and the clipboard are the person's. read-screen gives the text of a \
+             pane the person attached.",
+        ),
+    },
+    Row {
+        person: "Turn mouse reporting off for a pane",
+        actions: &["terminal.mouse"],
+        agent: Agent::Refused("Which program hears the person's mouse is the person's choice."),
+    },
+    Row {
         person: "Approve a held request",
         // A press on the card; no chord approves (spec 048 T047, #175).
         actions: &[],
