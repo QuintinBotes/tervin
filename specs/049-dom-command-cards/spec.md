@@ -135,7 +135,7 @@ A finished card longer than the fold shows its last lines and a control naming h
 - **FR-009**: Links in a card come from `findLinks`, the matcher the grid's link provider and path decorations use, and open through the same route.
 - **FR-010**: The column is a `feed` of `article`s; ⌘↑ and ⌘↓ move focus between cards.
 - **FR-011**: Nesting is a pure function over Blocks: an agent Block nests in a pane Block when its Thread is bound to that pane and it started inside the pane Block's interval. Nothing is nested by matching command text.
-- **FR-012**: Nothing on a card writes to a pane. No "Rerun", no "Insert". The picker invariant in `CLAUDE.md` is untouched.
+- **FR-012** (replaced by #969: a card's menu types the command at the prompt with no Return; nothing on a card runs anything): Nothing on a card writes to a pane. No "Rerun", no "Insert". The picker invariant in `CLAUDE.md` is untouched.
 - **FR-013**: Card list changes are per Block, not per frame; the grid box's height and the follow-output scroll are written imperatively from xterm's render callbacks, never through React state.
 - **FR-014**: No Block schema change, no change to the shell-integration hooks, the OSC scanner or Block capture.
 

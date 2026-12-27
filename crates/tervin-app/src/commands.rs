@@ -268,6 +268,8 @@
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
+//! - [`block_export`] — `destination` under the same rule and the same argument: the contents
+//!   are one Block's command and output, composed here from the store by its id.
 //!
 //! One path on this list comes from neither the webview nor the user, and it is the
 //! reason the list is a list rather than a rule:
@@ -17272,7 +17274,7 @@ fn export_workflow(root: &Path, path: &str, destination: &str) -> Result<Export>
 
 /// Write a notebook to a file the user named, optionally with what its runs printed.
 ///
-/// This is the one place in the product where command output is written into a document.
+/// This and [`block_export`] are where command output is written to a file the user named.
 /// The committed notebook never holds any — `notebook_save` writes a reference and
 /// nothing else, because `.tervin/` is committed and output routinely carries a token, an
 /// internal hostname or a home directory. An export is a file the user asked for, at a
@@ -17291,6 +17293,72 @@ pub async fn notebook_export(
     let root = state.project_root();
     let store = state.store.clone();
     blocking(move || export_notebook(&store, &root, &path, &destination, include_output)).await
+}
+
+/// Write one recorded command and what it printed to a file the user named (#969).
+///
+/// The window names a Block and a place; the text is composed here from the store, so this
+/// route cannot be used to write anything else.
+#[tauri::command]
+pub async fn block_export(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    destination: String,
+) -> Result<Export> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || export_block(&store, &id, &destination)).await
+}
+
+/// [`block_export`] without the Tauri wrapper, so a test drives a real store and real files.
+fn export_block(store: &block_engine::Store, id: &BlockId, destination: &str) -> Result<Export> {
+    let block = store
+        .get_block(id)
+        .map_err(CommandError::from)?
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_block",
+                "This command is no longer in this machine's history, so nothing was written.",
+            )
+        })?;
+    if block.status == BlockStatus::Running {
+        return Err(CommandError::new(
+            "block_running",
+            "The command has not finished, so its output is not stored yet. Nothing was written.",
+        ));
+    }
+    // `read_full_output` answers with the inline head when the spill file is gone, and a file
+    // holding the first lines alone would read as all of them.
+    let output = match &block.output.spill_path {
+        Some(path) => std::fs::read(path).map_err(|e| {
+            CommandError::new(
+                "output_unreadable",
+                format!("The stored output could not be read, so nothing was written: {e}"),
+            )
+        })?,
+        None => block.output.inline,
+    };
+    let mut text = format!(
+        "$ {}\n{}",
+        block.command,
+        block_engine::parse::strip_ansi(&String::from_utf8_lossy(&output))
+    );
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    // Cut at the capture limit, an agent's excerpt, or a disk that filled while it was captured,
+    // which leaves the flag unset and the count short.
+    if block.output.truncated || (output.len() as u64) < block.output.total_bytes {
+        // In the file and not only in the window, because the file outlives the window.
+        text.push_str("[Tervin: this is what was recorded. The command may have printed more.]\n");
+    }
+    let (written, bytes) = write_export(destination, text.as_bytes())?;
+    Ok(Export {
+        path: written.display().to_string(),
+        bytes,
+        runs_written: 1,
+        runs_unresolved: 0,
+    })
 }
 
 /// [`notebook_export`] without the Tauri wrapper, so a test drives real files and a real
@@ -17796,9 +17864,9 @@ fn export_run(
 ///
 /// The destination is deliberately unconfined — it is the point of the feature, and the
 /// audit at the top of this file carries the argument. What bounds this is the other
-/// argument: the *contents* are never the caller's. Both commands above write a document
-/// `.tervin/` already holds, so the worst this route can do is put a file the user can
-/// already read somewhere else on their own disk.
+/// argument: the *contents* are never the caller's. Two callers write a document `.tervin/`
+/// already holds and [`export_block`] writes a recorded Block, so the worst this route can
+/// do is put something the user can already read somewhere else on their own disk.
 ///
 /// Three refusals rather than a best effort, each naming what a reader can act on:
 ///
@@ -17812,8 +17880,9 @@ fn export_run(
 /// exists, so a missing parent means something else is wrong, and quietly making
 /// directories on somebody's disk is more than an export was asked to do.
 fn write_export(destination: &str, text: &[u8]) -> Result<(PathBuf, usize)> {
-    let expanded = shellexpand_tilde(destination.trim());
-    if expanded.is_empty() {
+    // Not trimmed: a name may end in a space, and without it the path is another file.
+    let expanded = shellexpand_tilde(destination);
+    if expanded.trim().is_empty() {
         return Err(CommandError::new(
             "bad_destination",
             "No file was named, so nothing was written.",
@@ -25874,6 +25943,71 @@ mod tests {
                 "{landed}"
             );
             assert_eq!((written.runs_written, written.runs_unresolved), (0, 1));
+        }
+
+        #[test]
+        fn a_saved_command_is_the_line_and_its_whole_output_with_no_escape_sequences() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let id = record_a_block(
+                &store,
+                "npm test",
+                1,
+                "\u{1b}[31mFAIL\u{1b}[0m a.ts\n1 failed",
+            );
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let to = destination(&out, "npm-test.txt");
+
+            let written = export_block(&store, &BlockId::from_external(id), &to).expect("saved");
+            let landed = std::fs::read_to_string(&to).expect("the saved file");
+            assert_eq!(landed, "$ npm test\nFAIL a.ts\n1 failed\n");
+            assert_eq!((written.path, written.bytes), (to, landed.len()));
+        }
+
+        #[test]
+        fn output_the_store_holds_in_part_is_said_in_the_file_or_refused_and_never_passed_off() {
+            let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+            let out = tempfile::TempDir::new().expect("a temporary directory");
+            let mut block = block_engine::Block::new(
+                tervin_core::PaneId::new(),
+                tervin_core::SessionId::new(),
+                "yes",
+                "/fixture",
+                "local",
+            );
+            block.output.inline = b"y\n".to_vec();
+            let save = |block: &block_engine::Block, name: &str| {
+                store.upsert_block(block).expect("record the Block");
+                export_block(&store, &block.id, &destination(&out, name))
+            };
+
+            let running = save(&block, "running.txt").expect_err("saved a running command");
+            assert_eq!(running.code, "block_running");
+
+            block.status = block_engine::BlockStatus::Interrupted;
+            block.output.truncated = true;
+            save(&block, "cut.txt").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "cut.txt")).unwrap();
+            assert!(landed.starts_with("$ yes\ny\n[Tervin: "), "{landed}");
+
+            // The disk filled while it was captured: the count is the only thing that says so.
+            block.output.truncated = false;
+            block.output.total_bytes = 900_000;
+            save(&block, "part.txt ").expect("saved");
+            let landed = std::fs::read_to_string(destination(&out, "part.txt ")).unwrap();
+            assert!(
+                landed.contains("The command may have printed more."),
+                "{landed}"
+            );
+            // Under the name the dialog gave, and not under a neighbour's.
+            assert!(!std::path::Path::new(&destination(&out, "part.txt")).exists());
+
+            // The spill file went: the inline head is not the output.
+            block.output.spill_path = Some(scratch(&out).join("gone"));
+            let gone = save(&block, "gone.txt").expect_err("saved the head as the whole");
+            assert_eq!(gone.code, "output_unreadable");
+            for name in ["running.txt", "gone.txt"] {
+                assert!(!std::path::Path::new(&destination(&out, name)).exists());
+            }
         }
 
         #[test]

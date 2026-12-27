@@ -2968,6 +2968,8 @@ does leave one unresolved, a run recorded on another machine arriving with someb
 a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
+`block_export` is the other route to a file: one command and its output, from a card's menu, composed
+by the host from the Block's id.
 
 Two consequences elsewhere. `.tervin/` is invisible to the file index by construction, since
 `file-index` builds its walker with `.hidden(true)`, so the palette's workflow and notebook rows

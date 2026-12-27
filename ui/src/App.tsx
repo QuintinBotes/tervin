@@ -89,6 +89,7 @@ import {
   clearPane,
   currentLine,
   goToBlock,
+  goToBookmark,
   paneIdForBackendPane,
   paneObservability,
   scrollbackKey,
@@ -4386,6 +4387,13 @@ export function dispatchAction(
       // `at-end` says nothing: the first or last command is already on screen.
       return "done";
     }
+
+    case "bookmark.prev":
+    case "bookmark.next":
+      if (!pane) s.pushNotice(t("app.notice.noPaneForBlocks"));
+      else if (!goToBookmark(pane, action === "bookmark.next"))
+        s.pushNotice(t(action === "bookmark.next" ? "app.notice.noLaterBookmark" : "app.notice.noEarlierBookmark"));
+      return "done";
 
     case "terminal.zoomIn":
       s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });

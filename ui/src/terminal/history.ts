@@ -143,6 +143,8 @@ export interface PaneHistory {
   resume(source: UnattributedSource | null): void;
   /** The next release's rows no Block owns came from `source` (a restored session). */
   markSource(source: UnattributedSource): void;
+  /** A command's start mark has been read and its end has not. */
+  running(): boolean;
   /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
   removeCards(): void;
   /** Read the page above the ones a card has, or its last page if it has none. */
@@ -223,6 +225,14 @@ export function pendingBlocks(paneId: string): readonly BlockSummary[] {
   return byPane.get(paneId)?.pending ?? NO_BLOCKS;
 }
 
+/**
+ * Whether a command is running in the pane: its `133;C` has been read and no end, or its record
+ * says so. The mark comes first, since the record is an event of its own that arrives after it.
+ */
+export function commandRunning(paneId: string): boolean {
+  return (byPane.get(paneId)?.running() ?? false) || pendingBlocks(paneId).some((b) => b.status === "running");
+}
+
 const NO_BLOCKS: readonly BlockSummary[] = [];
 
 /**
@@ -252,6 +262,22 @@ export function noteAgentBlocks(blocks: readonly BlockSummary[]): void {
     agents.delete(oldest);
   }
   agentSnapshot = [...agents.values()];
+  notify();
+}
+
+/** A bookmark was set or removed: every card holding that Block says so. */
+export function noteBookmark(blockId: string, bookmarked: boolean): void {
+  const put = (b: BlockSummary) => (b.id === blockId ? { ...b, bookmarked } : b);
+  for (const entry of byPane.values()) {
+    if (entry.snapshot.some((c) => c.block?.id === blockId)) {
+      entry.snapshot = entry.snapshot.map((c) => (c.block?.id === blockId ? { ...c, block: put(c.block) } : c));
+    }
+  }
+  const agent = agents.get(blockId);
+  if (agent) {
+    agents.set(blockId, put(agent));
+    agentSnapshot = [...agents.values()];
+  }
   notify();
 }
 
@@ -587,6 +613,9 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       const past = term.buffer.active.cursorX > 0 ? 1 : 0;
       const written = contentEnd() - cursorLine();
       for (const b of open) b.end ??= term.registerMarker(b.below ? past : Math.max(past, written)) ?? null;
+    },
+    running() {
+      return open.some((b) => b.end === null);
     },
     bind(ordinal, block) {
       const entry = byPane.get(paneId);

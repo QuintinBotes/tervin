@@ -315,7 +315,10 @@ of 45 lines" and its button says what pressing it does. An opened card with more
 a "Show earlier lines, 3000 above" button before its first line, so a keyboard needs no scrolling
 to reach it; lines that arrive are not announced. ⌘↑ from the grid's first command moves
 focus to the newest card, ⌘↑ and ⌘↓ walk the cards, and ⌘↓ past the newest or Escape returns
-to the grid. Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
+to the grid. ⇧⌘↑ and ⇧⌘↓ walk the bookmarked cards only. Each card has an "Actions for npm test"
+button, reached with Tab, and Shift-F10 on the card opens the same menu; Space selects the card,
+the count of selected commands is a status, and Escape drops the selection before it leaves the
+cards (`cardmenu.dom.test.tsx`). Vi-mode scrollback walks the grid only, and its strip names the two chords. Observed
 in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx`, `terminal-scrollback-vi.dom.test.tsx`
 and `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.

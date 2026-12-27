@@ -3533,6 +3533,35 @@ export const STRINGS = {
   "card.checkpoint.title":
     "Checkpoint {sha}, taken just after this command finished: this copy of the repo as it was then. Opens it in Review, where it can be restored.",
   "card.copied": "Copied the output of {command}",
+  "card.copiedCommands": "{n, plural, one {Copied # command} other {Copied # commands}}",
+  "card.copiedOutputs": "Copied the output of {n} commands",
+  "card.copiedBoth": "{n, plural, one {Copied # command and its output} other {Copied # commands and their output}}",
+  "card.copyEmpty": "There is no output to copy, so nothing was copied.",
+  "card.copyRefused": "The clipboard refused the text, so nothing was copied.",
+  "card.menu": "Actions for {command}",
+  "card.menu.footer":
+    "Put back types the command at this pane's prompt. No Return is sent with it; your shell's key bindings apply.",
+  "card.menu.copyCommand": "Copy command",
+  "card.menu.copyBoth": "Copy command and output",
+  "card.menu.bookmark": "Bookmark",
+  "card.menu.unbookmark": "Remove bookmark",
+  "card.menu.put": "Put back at the prompt",
+  "card.menu.putSudo": "Put back with sudo",
+  "card.menu.save": "Save to a file…",
+  "card.menu.select": "Select",
+  "card.menu.deselect": "Remove from selection",
+  "card.bookmarked": "Bookmarked",
+  "card.selected": "Selected",
+  "card.selection": "{n, plural, one {# command selected} other {# commands selected}}",
+  "card.selection.commands": "Copy commands",
+  "card.selection.outputs": "Copy outputs",
+  "card.selection.both": "Copy both",
+  "card.selection.clear": "Clear selection",
+  "card.put.running": "A command is running in this pane, so there is no prompt to put it at. Nothing was typed.",
+  "card.put.noShell": "This pane has no shell this window can reach, so nothing was typed.",
+  "card.saved": "Wrote {bytes} bytes to {path}.",
+  "app.notice.noEarlierBookmark": "No earlier bookmarked command in this pane. History lists every bookmark.",
+  "app.notice.noLaterBookmark": "No later bookmarked command in this pane.",
   "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
   "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
   "card.fold.full": "Show the full output ({size})",
@@ -4096,6 +4125,8 @@ export type Vars = Record<string, string | number>;
  * list that is no longer in the catalogue fails, so the flag cannot outlive its sentence.
  */
 export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
+  "card.menu.footer",
+  "card.put.running",
   // Spec 026: what a partner says is its report, and the doctor's claim is its own.
   "partner.selfReported",
   // Spec 031: a judge decides nothing, and a test seen once is not a criterion met.

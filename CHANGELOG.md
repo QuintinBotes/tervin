@@ -26,6 +26,14 @@ marked superseded. Each entry below says what a person who used one of them does
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
 
+### A menu on every finished command
+
+- Point at a finished command, or reach it with ⌘↑, and open Actions: copy the command, its output or both,
+  bookmark it, save both to a file you choose, or put the command back at the prompt.
+- Putting it back sends no Return. With `sudo` in front is offered only for one simple command, where it would
+  run the same thing as root: not for a pipe, a redirect, a leading variable, a builtin, an alias or a function.
+- Select several (Space, or ⌘-click a header) and copy them together. ⇧⌘↑ and ⇧⌘↓ move between bookmarks.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

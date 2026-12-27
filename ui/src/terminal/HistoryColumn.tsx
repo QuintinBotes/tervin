@@ -15,13 +15,15 @@
  * The list changes once per release and once per record (`subscribeHistory`), never per frame.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import * as api from "../lib/api";
-import { writeClipboard } from "../lib/clipboard";
 import { findLinks, type LinkMatch } from "../lib/links";
 import { t, type StringKey } from "../lib/strings";
-import { describeError, useWorkspace } from "../lib/store";
-import { CommandCard } from "../design/tervin/CommandCard";
+import { useWorkspace } from "../lib/store";
+import { Button } from "../components/ui/button";
+import { CommandCard, type CommandCardProps } from "../design/tervin/CommandCard";
+import { CardMenu, type CardMenuHandle } from "./CardMenu";
+import { copyBlocks } from "./cardactions";
 import {
   agentBlocks,
   bodyOf,
@@ -93,23 +95,14 @@ export function selectedText(column: HTMLElement, selection: Selection | null): 
   return out.join("\n");
 }
 
-function copyOutput(block: api.BlockSummary): void {
-  void api
-    .blockOutput(block.id)
-    .then(async (text) => {
-      if (await writeClipboard(text)) useWorkspace.getState().pushNotice(t("card.copied", { command: block.command }));
-    })
-    .catch((e: unknown) =>
-      useWorkspace.getState().pushNotice(t("card.copyFailed", { command: block.command, detail: describeError(e) })),
-    );
-}
-
 export function HistoryColumn({
   paneId,
   columnRef,
   onEscape,
   onSelectStart,
   onLink,
+  onInsert,
+  canSave = false,
 }: {
   paneId: string;
   columnRef: Ref<HTMLDivElement>;
@@ -119,6 +112,10 @@ export function HistoryColumn({
   onSelectStart?: () => void;
   /** Open a link the way the grid's link provider opens it (`activateLink`). */
   onLink?: (match: LinkMatch) => void;
+  /** Type a line at the pane's prompt with no Return, and answer whether it was typed. */
+  onInsert?: (line: string) => boolean;
+  /** This window may open a save dialog. */
+  canSave?: boolean;
 }) {
   const cards = useSyncExternalStore(subscribeHistory, () => historyCards(paneId));
   const pending = useSyncExternalStore(subscribeHistory, () => pendingBlocks(paneId));
@@ -140,6 +137,22 @@ export function HistoryColumn({
   const bound = useRef(new Set<string>()).current;
   if (threadId) bound.add(threadId);
   const own = useRef<HTMLDivElement | null>(null);
+  const menu = useRef<CardMenuHandle>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const pick = (id: string) =>
+    setPicked((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  /** What the menu and the selection put on every card that has a record. */
+  const actions = (block: api.BlockSummary) => ({
+    onCopy: () => void copyBlocks([block], "output"),
+    onMenu: (anchor: HTMLElement) => menu.current?.open(block, anchor),
+    bookmarked: block.bookmarked,
+    selected: picked.has(block.id),
+    onSelect: () => pick(block.id),
+  });
 
   useEffect(watchAgentBlocks, []);
   useEffect(() => {
@@ -174,8 +187,13 @@ export function HistoryColumn({
   );
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
   const outside = outsideAny([...records, ...pending], agents, bound);
+  // Looked up now, so a command ⌘K or the ceiling took from the pane leaves the selection too.
+  const chosen = [...records, ...agents]
+    .filter((b) => picked.has(b.id))
+    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
 
   return (
+    <>
     <div
       ref={(el) => {
         own.current = el;
@@ -197,7 +215,9 @@ export function HistoryColumn({
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        onEscape();
+        // The selection goes first, as in a list; the next Escape leaves the column.
+        if (chosen.length > 0) setPicked(new Set());
+        else onEscape();
       }}
       onScroll={(event) => {
         event.currentTarget.dataset.follow = atBottom(event.currentTarget) ? "" : "off";
@@ -239,13 +259,13 @@ export function HistoryColumn({
             match={found?.key === card.key ? found.line : null}
             linkify={linkify}
             notes={notes}
-            onCopy={block ? () => copyOutput(block) : undefined}
+            {...(block ? actions(block) : {})}
             checkpoint={block ? checkpointOf(block.id) : undefined}
             posinset={i + 1}
             setsize={cards.length}
             nested={
               inside.length > 0
-                ? inside.map((a) => <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} />)
+                ? inside.map((a) => <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} actions={actions(a)} />)
                 : undefined
             }
           />
@@ -263,19 +283,54 @@ export function HistoryColumn({
           durationMs={null}
           lines={[]}
           nested={outside.map((a) => (
-            <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} />
+            <AgentCard key={a.id} block={a} agent={name(a.thread_id)} checkpoint={checkpointOf(a.id)} actions={actions(a)} />
           ))}
         />
       )}
+      {chosen.length > 0 && (
+        <div
+          role="group"
+          aria-label={t("card.selection", { n: chosen.length })}
+          data-testid="card-selection"
+          className="sticky bottom-0 flex flex-none flex-wrap items-center gap-2 rounded-lg border border-terminal-border bg-terminal-card px-3 py-1.5 font-sans text-xs text-terminal-foreground"
+        >
+          <span role="status" className="mr-auto tabular-nums">
+            {t("card.selection", { n: chosen.length })}
+          </span>
+          <Button variant="outline" size="xs" onClick={() => void copyBlocks(chosen, "command")}>
+            {t("card.selection.commands")}
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => void copyBlocks(chosen, "output")}>
+            {t("card.selection.outputs")}
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => void copyBlocks(chosen, "both")}>
+            {t("card.selection.both")}
+          </Button>
+          <Button variant="ghost" size="xs" onClick={() => setPicked(new Set())}>
+            {t("card.selection.clear")}
+          </Button>
+        </div>
+      )}
     </div>
+    <CardMenu
+      ref={menu}
+      paneId={paneId}
+      insert={(line) => onInsert?.(line) ?? false}
+      focusGrid={onEscape}
+      canSave={canSave}
+      isSelected={(id) => picked.has(id)}
+      onSelect={pick}
+    />
+    </>
   );
 }
 
 /** An agent's own command: what it reported, which is an excerpt (`AgentBlocks` keeps 64 KiB). */
-function AgentCard({ block, agent, checkpoint }: {
+function AgentCard({ block, agent, checkpoint, actions }: {
   block: api.BlockSummary;
   agent: string;
   checkpoint?: { sha: string; onOpen: () => void };
+  actions: Partial<CommandCardProps>;
 }) {
   // The summary carries the first line of output and no more; the whole excerpt is a
   // `block_output` read, which Copy output makes.
@@ -291,7 +346,7 @@ function AgentCard({ block, agent, checkpoint }: {
       lines={lines}
       notes={[t("card.agent.excerpt")]}
       checkpoint={checkpoint}
-      onCopy={() => copyOutput(block)}
+      {...actions}
     />
   );
 }

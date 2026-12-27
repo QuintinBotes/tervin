@@ -8,11 +8,12 @@
  * again at the card's width. The colours are the program's own, written inline because they
  * are data rather than design; everything else is the theme's tokens.
  *
- * **Nothing on a card writes to a pane** (spec FR-012, `CLAUDE.md`'s picker rule): there is no
- * Rerun and no Insert. Copy output reads the Block's stored text, which is not a pane.
+ * **Nothing on a card runs anything** (`CLAUDE.md`'s picker rule). Its menu can type the command
+ * at the prompt with no Return (#969, which replaced spec 049's FR-012); there is no Rerun.
  */
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Bookmark, Check, MoreHorizontal } from "lucide-react";
 import type { BlockStatus } from "@/lib/api";
 import { t } from "@/lib/strings";
 import { formatDuration } from "@/lib/time";
@@ -194,6 +195,12 @@ export interface CommandCardProps {
   nested?: ReactNode;
   /** Copy the whole stored output. Absent where there is no record to read it from. */
   onCopy?: () => void;
+  /** Open the card's menu, anchored to the button given. Absent where there is no record to act on. */
+  onMenu?: (anchor: HTMLElement) => void;
+  bookmarked?: boolean;
+  /** One of several commands picked to be copied together, and how it is picked. */
+  selected?: boolean;
+  onSelect?: () => void;
   /** The checkpoint taken after the command (spec 017), and Review opened on it. Absent where there is none. */
   checkpoint?: { sha: string; onOpen: () => void };
   /** Position in the feed, for `aria-posinset`; a nested card has none. */
@@ -222,6 +229,10 @@ export function CommandCard({
   notes = [],
   nested,
   onCopy,
+  onMenu,
+  bookmarked = false,
+  selected = false,
+  onSelect,
   checkpoint,
   posinset,
   setsize,
@@ -321,7 +332,14 @@ export function CommandCard({
     return () => far.disconnect();
   }, [opened]);
 
-  const name = command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs);
+  const menu = useRef<HTMLButtonElement>(null);
+  const name = [
+    command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs),
+    bookmarked && t("card.bookmarked"),
+    selected && t("card.selected"),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <article
       ref={article}
@@ -329,15 +347,36 @@ export function CommandCard({
       aria-label={name}
       aria-posinset={posinset}
       aria-setsize={setsize}
-      tabIndex={posinset === undefined ? undefined : -1}
+      data-bookmarked={bookmarked || undefined}
+      data-selected={selected || undefined}
+      // A nested card is focused only by the bookmark keys.
+      tabIndex={posinset === undefined && !bookmarked ? undefined : -1}
+      onKeyDown={(event) => {
+        // The card's own keys, while the card itself has the keyboard and not a control in it.
+        if (event.target !== event.currentTarget) return;
+        if (event.key === " " && onSelect) onSelect();
+        else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && menu.current) onMenu?.(menu.current);
+        else return;
+        event.preventDefault();
+      }}
       className={cn(
         "group/card flex-none rounded-lg border border-terminal-border text-terminal-foreground",
+        "data-[selected]:border-primary",
         inner ? "mt-2 bg-terminal" : "bg-terminal-card",
         "focus-visible:outline-2 focus-visible:outline-ring",
       )}
     >
       <div
         data-slot="command-card-header"
+        onClick={(event) => {
+          if ((event.metaKey || event.ctrlKey) && onSelect) onSelect();
+        }}
+        onContextMenu={(event) => {
+          if (!onMenu || !menu.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu(menu.current);
+        }}
         className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-b border-terminal-border px-3 py-1.5 last:border-b-transparent"
       >
         {command === null ? (
@@ -351,6 +390,18 @@ export function CommandCard({
               {command}
             </span>
           </>
+        )}
+        {selected && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs">
+            <Check aria-hidden className="size-3" />
+            {t("card.selected")}
+          </span>
+        )}
+        {bookmarked && (
+          <span className="inline-flex items-center gap-1 font-sans text-xs text-terminal-muted">
+            <Bookmark aria-hidden className="size-3" />
+            {t("card.bookmarked")}
+          </span>
         )}
         {ranBy !== null && <span className="text-xs text-terminal-muted">{t("card.agent.ran", { agent: ranBy })}</span>}
         {checkpoint && (
@@ -373,6 +424,19 @@ export function CommandCard({
             className="font-sans text-xs text-terminal-muted underline-offset-2 opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:underline focus-visible:underline"
           >
             {t("card.copy")}
+          </button>
+        )}
+        {onMenu && (
+          <button
+            ref={menu}
+            type="button"
+            aria-haspopup="menu"
+            aria-label={t("card.menu", { command: command ?? "" })}
+            title={t("card.menu", { command: command ?? "" })}
+            onClick={(event) => onMenu(event.currentTarget)}
+            className="rounded text-terminal-muted opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:text-terminal-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <MoreHorizontal aria-hidden className="size-4" />
           </button>
         )}
         {command !== null && (
