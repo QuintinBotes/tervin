@@ -2325,7 +2325,7 @@ function contextBoost(s: ReturnType<typeof useWorkspace.getState>): ReadonlySet<
  *
  * The completion menu filters its rows with it too (#993).
  */
-export function rank<T extends Pick<Entry, "label" | "category" | "hint" | "reason" | "keys">>(
+export function rank<T extends Pick<Entry, "label" | "hint" | "reason" | "keys"> & { category: string }>(
   entries: T[],
   query: string,
   boosted: ReadonlySet<string>,
