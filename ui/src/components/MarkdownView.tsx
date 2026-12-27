@@ -110,6 +110,7 @@ import { diffLines } from "../lib/linediff";
 import { FileView, isMarkdownPath } from "./FileView";
 import { CodeEditor, modeFor, openFind } from "./CodeEditor";
 import { FileCompare } from "./FileCompare";
+import { useLanguageServer } from "./LanguageServer";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
@@ -708,6 +709,7 @@ export function MarkdownView() {
         // panel's copy of the same fact, which the next Save sends as `expected`.
         BASELINES.set(path, text);
         setReloaded(null);
+        if (shown()) language.saved(text);
         s.pushNotice(
           `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
         );
@@ -724,6 +726,20 @@ export function MarkdownView() {
         setSaving(false);
       });
   }
+
+  const language = useLanguageServer({
+    // A document has no language server, and a file that cannot be written has no editor.
+    path: file !== null && file.not_writable === null && path !== null && !isMarkdownPath(path) ? path : null,
+    text: draft ?? file?.text ?? "",
+    open: (target, line) => {
+      if (path === null) return;
+      // The host names the file itself, and this one may have been opened through a link.
+      const to = target === file?.path ? path : target;
+      if (to !== path) setHistory((prev) => [...prev, path]);
+      s.setMarkdownFile(to, line);
+    },
+    draw: (blocks) => <MarkdownBlocks blocks={blocks} onFollow={follow} />,
+  });
 
   if (path === null) return null;
   // Which of the two renderings this file gets, decided once and read four times below.
@@ -749,7 +765,7 @@ export function MarkdownView() {
   // here as well as inside `CodeEditor` because the label and the footer are this
   // panel's and the parse is the editor's, and both have to be answering about the same
   // file — `modeFor` is a pure function of the path, so the two calls cannot disagree.
-  const language = modeFor(path);
+  const grammar = modeFor(path);
   const labels = openFileLabels(s.openFiles);
   const nothingToShow =
     file !== null && showing === "reading" && (rendered ? blocks.length === 0 : text === "");
@@ -1040,12 +1056,12 @@ export function MarkdownView() {
                 className="text-xs text-muted-foreground"
                 data-testid="file-language"
                 title={
-                  language
-                    ? t("viewer.language.why", { name: language.name })
+                  grammar
+                    ? t("viewer.language.why", { name: grammar.name })
                     : t("viewer.language.none.why")
                 }
               >
-                {language ? language.name : t("viewer.language.none")}
+                {grammar ? grammar.name : t("viewer.language.none")}
               </span>
             )}
 
@@ -1237,6 +1253,8 @@ export function MarkdownView() {
                 vim={s.appearance.editorVim}
                 onSave={save}
                 onVimMissing={() => s.pushNotice(t("viewer.vim.missing"))}
+                extension={language.extension}
+                onView={language.onView}
               />
             </div>
           ) : rendered ? (
@@ -1251,6 +1269,8 @@ export function MarkdownView() {
             <FileView text={text} at={at} />
           )}
         </div>
+
+        {language.bar}
 
         <div
           className="flex-none border-t px-3 py-2 text-xs text-pretty text-muted-foreground"

@@ -54,6 +54,8 @@ a half-typed command, its command line), and closes the panel otherwise. `:w` pr
 
 ## 3. Language servers: planned, not built
 
+Built since, from `specs/language-servers-989/plan.md`, which replaces this section.
+
 Left out of this branch. It is a program from outside with a protocol, a consent, a life and three pieces of interface,
 and half of it would be a process with nothing on screen.
 

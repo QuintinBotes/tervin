@@ -2533,7 +2533,7 @@ export const STRINGS = {
     "Parsed as {name}, chosen by this file's name. The colour is that parse and nothing else was checked.",
 
   "viewer.footer.editor":
-    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and nothing here checks whether the file compiles.",
+    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and Tervin does not check whether the file compiles. What a language server you turned on says is in the bar above.",
   "viewer.footer.rendered.edit": "your unsaved edit",
   "viewer.footer.rendered.file": "the file's own text",
   "viewer.footer.rendered":
@@ -2543,6 +2543,54 @@ export const STRINGS = {
   "viewer.footer.noEditor":
     " There is no editor here: writing to this file was not possible, and the reason is above.",
   "viewer.noNewline": "No newline at end of file.",
+
+  "lsp.label": "Language server",
+  "lsp.off": "Errors, hover and go to definition from {server} are off for this project.",
+  "lsp.absent": "No errors, hover or definitions here: {why}",
+  "lsp.idle": "{server} is on for this project and is not running.",
+  "lsp.starting": "{server} is starting.",
+  "lsp.stopped": "{server} stopped, so nothing checks this file: {why}",
+  "lsp.waiting": "{server} is running and has not answered about this text yet.",
+  "lsp.busy": "It is still working: {what}.",
+  "lsp.nothing": "{server} reported nothing about this text.",
+  "lsp.nothingYet": "{server} has reported nothing about this text so far.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# error} other {# errors}}, {warnings, plural, one {# warning} other {# warnings}}, {notes, plural, one {# note} other {# notes}} in this text.",
+  "lsp.unnumbered": "It does not say which edit its reports are about, so they can be about an earlier one.",
+  "lsp.notRead": "The language server has not read this text yet. Try again in a moment.",
+  "lsp.moved": "The text changed while the language server was answering.",
+  "lsp.said": "{server} says: {words}",
+  "lsp.refused": "{server} asked Tervin to {what}. Tervin refused.",
+  "lsp.severity.error": "Error",
+  "lsp.severity.warning": "Warning",
+  "lsp.severity.information": "Note",
+  "lsp.severity.hint": "Hint",
+  "lsp.list.show": "Show the list",
+  "lsp.list.hide": "Hide the list",
+  "lsp.list.more": "{n, plural, one {# more is} other {# more are}} not listed.",
+  "lsp.describe": "Describe",
+  "lsp.describe.why": "What the language server says about the name at the cursor",
+  "lsp.describe.none": "The language server has nothing to say about this place.",
+  "lsp.define": "Go to definition",
+  "lsp.define.why": "Opens where the name at the cursor is defined ({key} in the editor)",
+  "lsp.define.none": "The language server found no definition for this place.",
+  "lsp.define.closed": "Not opened: {why}",
+  "lsp.look": "Look again",
+  "lsp.turnOn": "Turn on…",
+  "lsp.turnOff": "Turn off",
+  "lsp.turnOff.why": "Stops it, and forgets your yes for this project",
+  "lsp.again": "Start again",
+  "lsp.consent.what":
+    "Start {server} for this project? Tervin starts it now, and each time you open a file it reads here, until you turn it off.",
+  "lsp.consent.program": "Program",
+  "lsp.consent.real": "Which is",
+  "lsp.consent.args": "Arguments",
+  "lsp.consent.noArgs": "none",
+  "lsp.consent.folder": "Folder",
+  "lsp.consent.can":
+    "It runs with your rights: it can run this project's code and use the network, and Tervin does not watch or stop that. It is given the text of the files you open here, unsaved edits included.",
+  "lsp.consent.yes": "Start it for this project",
+  "lsp.consent.no": "Not now",
 
   "viewer.link.external": "Opens {url} in your browser",
   "viewer.link.here": "Opens {path} here",
@@ -2702,6 +2750,22 @@ export const STRINGS = {
     "xterm's built-in renderer. The slower of the two and the one with no GPU in the path.",
   "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
   "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
+  "settings.newTab.terminal": "Terminal",
+  "settings.newTab.worktree": "Git worktree",
+  "settings.newTab.gone": "a layout that is gone",
+  "settings.newTab.why":
+    "What New tab opens. New terminal and the + button always open a terminal. A layout from this list is one you saved; its commands are typed or shown to you first, as when you open it yourself.",
+  "settings.folder.default": "Default",
+  "settings.folder.focused": "Where you are working",
+  "settings.folder.project": "The open project",
+  "settings.folder.home": "Your home folder",
+  "settings.folder.choose": "Choose a folder…",
+  "settings.folder.why":
+    "Default is the folder of your default terminal profile. Without one, a tab and a pane start where you are working, and a window in the open project. If a folder you choose here is gone, the terminal starts in the open project.",
+  "settings.label.newTabOpens": "New tab opens",
+  "settings.label.newWindowFolder": "New window starts in",
+  "settings.label.newTabFolder": "New tab starts in",
+  "settings.label.newPaneFolder": "New pane starts in",
   "settings.newTerminal.tab": "The + button and New terminal open a new tab with a shell in it.",
   "settings.newTerminal.pane": "The + button and New terminal split the focused pane.",
   "settings.newTerminal.window": "The + button and New terminal open another window with a shell in it.",
@@ -3173,6 +3237,52 @@ export const STRINGS = {
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",
+  "template.newBranch": "The name of the new branch. It must not exist yet.",
+  "template.base": "The branch to start from. Empty means the commit that is checked out now.",
+  "template.pickFolder": "Choose a folder…",
+  "template.worktree.makes": "Open makes a Git worktree at",
+  "template.worktree.on": "on the new branch",
+  "template.worktree.from": "starting from",
+  "template.worktree.head": "the commit that is checked out now",
+  "template.worktree.stays": "Tervin never removes it.",
+  "template.worktree.leftUnopened":
+    "The worktree at {path} was made and is still there. Nothing was opened in it and no command was run, because its review was closed or the project changed first.",
+  "template.worktree.elsewhere":
+    "No command was run. In the new worktree, {path} leads to another folder than the one you saw. Each command is offered in its terminal.",
+  "template.offered": "Not run. It is offered in its terminal, and you press Return.",
+  "template.noShell": "Its shell did not start.",
+  "template.worktree.dirs":
+    "A pane whose folder is not in that commit opens at the root of the worktree.",
+  "template.asksFirst":
+    "This layout asks before it opens. With your answers in it, everything it would open and run is shown here first.",
+  "template.startsNothing": "No command is started.",
+  "template.starts":
+    "Each command above, except where it says otherwise, is run in its own terminal, after Tervin Rules has read it. A tab that opens behind another starts its commands when you first go to it.",
+  "template.open": "Open",
+  "template.openAndStart": "Open and run {n, plural, one {# command} other {# commands}}",
+  "template.review": "Review",
+  "template.back": "Back",
+  "template.cancel": "Cancel",
+  "template.window": "Window {n}",
+  "template.windows": "{n} windows",
+  "template.asks": "asks for {names}",
+  "template.in": "in",
+  "template.runs": "Opens",
+  "template.notStarted": "{command} was not run in {title}. {reason}",
+  "template.chosenGone":
+    "The layout that New tab opens is gone, so this is a terminal. Settings, Appearance says what New tab opens.",
+  "template.opensIn": "Opens in",
+  "template.opensIn.saved": "The same folders",
+  "template.opensIn.folder": "A folder you choose",
+  "template.opensIn.worktree": "A new Git worktree",
+  "template.kind.text": "Ask for text",
+  "template.kind.folder": "Ask for a folder",
+  "template.kind.branch": "Ask for a branch",
+  "template.kind.host": "Ask for a host",
+  "template.kind.none": "Not a question",
+  "template.everyWindow": "Every window, not only this one",
+  "template.editorHint":
+    "Write {example} in a command to be asked for it. A layout that asks shows you every command with your answers in it, and runs them when you press Open.",
   "commandFile.title": "Run this file?",
   "commandFile.where": "File",
   "commandFile.target": "Leads to",
@@ -3793,7 +3903,7 @@ export const STRINGS = {
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.layouts.hint":
-    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours.",
+    "Named pane arrangements you can reopen. A saved command is offered and Return is yours, unless the arrangement asks you something: then you see every command, and Open runs them.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",
@@ -5085,6 +5195,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "viewer.footer.rendered",
   "viewer.footer.plain",
   "viewer.footer.noEditor",
+  "lsp.consent.what",
+  "lsp.consent.can",
+  "lsp.nothingYet",
+  "lsp.unnumbered",
   // Review: what a reject cannot undo, why a file was refused or cannot be applied, and
   // the two halves of an empty list that keep it from reading as "the agent changed
   // nothing". Every one of them is the sentence a shorter version drops.
@@ -5181,6 +5295,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "connections.saved.hint",
   "connections.shells.hint",
   "connections.layouts.hint",
+  "settings.newTab.why",
+  "settings.folder.why",
+  "template.starts",
+  "template.editorHint",
   // Tooltips that are caveats. A control's `title` is the weakest indication
   // `docs/INDICATION.md` allows and these four are carrying a limit in it anyway: what a
   // measurement is not, what an absence cannot be told apart from, and what forgetting or

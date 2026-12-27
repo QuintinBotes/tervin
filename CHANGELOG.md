@@ -23,11 +23,32 @@ marked superseded. Each entry below says what a person who used one of them does
 - The composer says when text you attach holds something that looks like a key, a token or a password.
 - A picture for a local endpoint was left out without a word, and an ACP agent that takes none was told so in your place. Both
   are now refused, and you are told.
-
 - With `disclosure.prompt_text` on, a tool that reads a Codex or Muse Thread with `tervin ctl read-thread` got the text you had
   attached with the prompt too, a command's output among it. It now gets what you typed and how long the attached part was. An
   older prompt that Tervin cannot divide, and a handoff's packet, are withheld whole, and so is what Codex or Muse said about
   a failure or an error, which can repeat the prompt.
+
+### Tab templates, what ⌘T opens, and layouts with several windows
+
+- A saved layout can ask before it opens. Write `{{branch}}` in a command and choose what it asks for: text, a folder, a
+  branch or a host. It can also open in a folder you choose, or in a new Git worktree. You see every folder and every command
+  with your answers in it, and one press opens them and runs the commands. Tervin never removes the worktree.
+- "New tab in a Git worktree" in the command palette asks for a branch and opens one terminal there.
+- Settings, Appearance, New tab opens: a terminal, as now and by default, a Git worktree, or one of your saved layouts. ⌘N and
+  the + button always open a terminal.
+- Settings, Appearance: the folder a new window, a new tab and a new pane start in, each on its own.
+- A layout can hold every open window: turn on "Every window" where you save it. A layout you saved before opens as it did, and its
+  commands are still typed and not run.
+
+### Errors, hover and go to definition in the file panel
+
+- They come from a language server that is already on your Mac: rust-analyzer, typescript-language-server, gopls,
+  pyright-langserver or clangd. Tervin installs none.
+- It is off. The bar under the editor turns it on for one project, after it shows the program's path, its arguments
+  and the folder. The server can run the project's code and use the network.
+- Errors are underlined and listed, and each goes to its place. Hover with the pointer, or press Describe. F12 goes to the
+  definition; one outside the project is named and not opened.
+- The marks go when you type and come back when the server has read the new text. The bar says when it has not answered.
 
 ### Completions on Tab, or while you type
 

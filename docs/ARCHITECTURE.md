@@ -2852,6 +2852,29 @@ replaced" is the kernel's refusal (`O_EXCL`, `RENAME_EXCL`) and not a look befor
 is the refusal and nothing unlinks instead. The unsaved edits are the window's (`components/drafts.ts`),
 so the window is where they are asked about.
 
+### A language server answers about one numbered text
+
+`tervin-app/src/language_server.rs` gives the file panel errors, hover and go to definition (#989). The
+programs are a closed table and a project can add nothing to it, because a server can run the project's
+code and the person's yes has to be about something the project did not choose. That is also why
+`rustup`'s stand-in for `rust-analyzer` is resolved outside the project: inside it, `rust-toolchain.toml`
+would pick the program.
+
+The host numbers every text it hands over, with one count for every window and every server, and keeps each
+report under its number. A report for another
+number is dropped, and the window draws one only on the very text it sent, so an edit takes the marks off
+until the server has answered again. That is stricter than most editors, which slide old marks along with
+the text, and it is why "nothing is marked" is never drawn as "nothing is wrong": the bar says which of
+"reported nothing", "has not answered", "is still loading" and "stopped" is true. Some servers do not
+repeat a set that did not change, so one that offers `textDocument/diagnostic` is asked for each text. A
+server that does not number its reports can be late by any number of edits; the bar says that instead of
+"about this text".
+
+One thread reads, one writes and one waits for the end. A text waits outside the queue while the server is
+behind, and only the newest is kept, so a server that stops reading costs one text and never a blocked
+command. cargo runs in a group of its own under `rust-analyzer`, so the processes under a server are
+remembered by id and start time while it lives and are ended with it.
+
 ### The text cap is an editor's number now
 
 `MAX_TEXT_FILE` was a mebibyte, and the largest file in the tree,
@@ -3279,6 +3302,27 @@ about a directory stops at that check**: `pty_spawn` changes directory by path, 
 afterwards is followed and a directory removed afterwards starts the shell in `$HOME`; closing that
 needs the spawn to consume a host-held handle, which is a follow-up spec of its own (SECURITY.md
 says the same).
+
+**A layout can ask before it opens, and hold several windows** (#982). A tab template is a layout with
+`questions` (`text`, `folder`, `branch` or `host`), `opensIn` (`folder` or `worktree`), or both, and a tab may
+carry the number of the `window` it opens in. There is no second model of a pane and no SQLite step: a layout
+without the fields reads and opens as it did, also one with `{{x}}` in a command. `ui/src/lib/templates.ts` reads the
+fields, all or nothing, and refuses a `choices_command`. `tervin-app/src/tab_templates.rs` decides what an answer
+may be and puts it into the commands: one plain line, no leading `-` or space for a branch or a host, and one word,
+single-quoted where it needs to be. An answer is a whole word or joined to plain text, as in `--branch=`: `${{x}}` would
+make it a variable's name. It refuses a value with a quote or a backslash, a place inside quotes, and a command with a
+backslash, a backtick, `((` or `[[`, because no one spelling of those is right in every shell. `template_fill` writes nothing;
+`template_worktree_cut` is the press, makes the worktree beside the repository only where it was shown and at the commit that was
+shown, and nothing removes it. Beside the repository, not under Tervin's own worktrees, because `project_root_for` does not follow a pane into those.
+
+`openLayout` is the one door: it hands a template to the panel that asks, and other windows' tabs to `window_new`,
+which holds the opening until that window takes it, once. The commands of an answered template go through
+`lib/steprunner.ts`, one run for each pane (`ui/src/components/templatestart.ts`), under the argument that module has
+already: every line was on screen before the press. A committed template does the same in the review above, which checks the file,
+the directories and the filled commands again at Open, watches the project until the panes open, and runs nothing where a
+directory leads to another place in the new worktree than the one that was drawn. A layout with no question still only offers its commands,
+and a pane on another machine, or a command with a character
+the review draws as an escape, keeps that offer in a template too.
 
 **A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
 guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a
@@ -4700,7 +4744,10 @@ to the issuer address in it. `spikes.md`, "S1, finished for internet windows", h
 single-writer; each webview has its own store, so tabs and panes are per window, and Threads, the
 Board and the waiting list are the process's and read the same in every window.
 `capabilities/default.json` binds `main` and `main-*` with one grant, so no workspace window holds a
-permission another lacks, and `window_new` refuses any other window.
+permission another lacks, and `window_new` refuses any other window. A window can be given what it opens
+(#982): `window_new` keeps it under the new label and `window_opening_take` answers it once. To save every window as one
+layout, the window with the form asks the others over `layout://ask`; one that does not answer in three seconds
+stops the save.
 
 **Events.** `api.on` listens with its own window as target, so `emit_to` reaches one window
 and `emit` still reaches all. What a window *acts on* goes to one window: a pane's notice and its

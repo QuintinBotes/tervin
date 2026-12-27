@@ -1181,6 +1181,19 @@ libyaml, so the code reading a cloned repository's workflow files is C semantics
 syntax. That is written beside the dependency in `block-engine/Cargo.toml`, and it is in Known
 gaps below.
 
+**A layout may ask questions, make a Git worktree and run its commands** (#982). One from `.tervin/` still opens only
+through its review, and only while the project's `.tervin/` is enabled. Your answers are put into its commands
+first, and the review then shows each command as it would be submitted, each folder, each window and the worktree. One press
+opens them, after the file, the folders and the filled commands were read again and are the same. Each command is then put
+to Tervin Rules and typed with a Return in a terminal of its own. An answer is a value: control and direction characters are
+refused, a branch or a host that starts with `-` is refused, and in a command it is one word, quoted where it needs to be, or it is
+refused: also where the command joins it to a `$`, puts it inside quotes, or holds `((` or `[[`. **The command around it is the file's own**: `sh -c {{x}}` runs what you answer, and `ssh {{host}}` goes where
+you say. A layout cannot name a command that lists answers. The worktree is made with your repository's own Git hooks, as
+`git worktree add` does, and Tervin never removes it. It starts at the commit you were shown, and if a folder leads elsewhere in it, or you
+closed the review or changed project meanwhile, nothing is run. **What Tervin cannot see is input another program sends to that
+new terminal in the moment before the line**, such as `tervin ctl send-text`: keys you type there stop it, that does not. A layout with
+no questions still only types its commands.
+
 **A workflow may name a command that lists an argument's choices** (`choices_command`, #984). It is in the command
 lines you read before you enable the project's `.tervin/`, and listing, filling or opening the workflow
 runs nothing. A press shows the whole command, the folder and what Tervin Rules says of it; a second press runs it,
@@ -1192,6 +1205,32 @@ A picked value goes into the workflow's line **unquoted**, as a typed one does, 
 holds a character your shell acts on is pointed out beside the field, and the next screen shows the whole line. An
 extension's workflow cannot name such a command. A saved prompt can, and
 it is one you wrote, so the project's `.tervin/` need not be enabled for it.
+
+### A language server, which runs beside the file panel
+
+A language server (`crates/tervin-app/src/language_server.rs`, #989) is a program from outside that can run the project's
+own code: build scripts, plugins, an interpreter. It is off, and opening a file starts nothing. The bar under the
+editor asks first, and shows the program's absolute path, where that leads if it is a link, its arguments, the folder,
+and that it can run the project's code and use the network. The yes is for that path, those arguments and that project;
+another path asks again. It is kept in Tervin's database, never in the project or in `settings.toml`. After a yes the
+server starts by itself when a file it reads is opened, until it is turned off.
+
+**The project chooses none of it.** The programs and their arguments are a table in Tervin. One found inside the
+project, in a Thread's checkout or through a relative PATH entry is refused, and `rustup`'s stand-in is resolved outside
+the project, where no `rust-toolchain.toml` is read, by a `rustup` held to the same rule before it is run. Tervin Rules reads the command line: a deny starts nothing, and a
+rule that would ask is answered by the yes. Every start is in the audit. Tervin downloads and installs nothing.
+
+**What is not held.** The server runs with your rights and is not confined. What it reads, runs and sends is its own,
+and Tervin does not watch it. It is given the text of the files you open that it serves, unsaved edits included. The yes
+is for a path: a program replaced at the same path is started without a new question.
+
+**What it says is data.** Messages over 8 MiB, or that are not the protocol, stop it. Control and direction characters are taken
+out, and hover text goes through the panel's own renderer: no HTML, no image is fetched, and a link does nothing until
+it is pressed. It cannot change a file or open anything through Tervin: `workspace/applyEdit` and `window/showDocument` are
+answered no and the bar says so, and Tervin never sends `workspace/executeCommand`. A definition outside the project is
+named and not opened. Turning it off, opening another project and quitting end its process group and the processes seen
+under it. One that detached itself from its parent before Tervin looked, which it does once a second, is not found. macOS signals a
+process by its id alone: Tervin checks the start time right before, and the moment between the two is not closed.
 
 ### Sidecars, which a project's `.tervin/` asks Tervin to start
 

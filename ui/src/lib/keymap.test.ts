@@ -54,7 +54,8 @@ function chorded(): KeyBinding[] {
  * The actions with no default chord: the five places under More, which have no digit
  * (spec 048 left three, spec 010 added Graph, spec 011 built Usage), New pane and Swap pane
  * with next, whose chords spec 051 gave to New tab and Next tab, and the two of #978 that a
- * pane's menu already offers.
+ * pane's menu already offers. The Git worktree tab (#982) asks before it opens, and New tab can be
+ * set to it.
  */
 const NO_DEFAULT_CHORD = [
   "pane.new",
@@ -64,6 +65,7 @@ const NO_DEFAULT_CHORD = [
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "tab.worktree",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",

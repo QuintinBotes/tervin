@@ -1207,6 +1207,13 @@ describe("who a sequence asks Tervin Rules as", () => {
         "Run on a `.command` file opened from Finder, under the whole of its text and the " +
         "one line submitted (#985). The host reads the file again before the write.",
     },
+    {
+      file: "components/templatestart.ts",
+      trigger: false,
+      consent:
+        "Open on a tab template (#982), under every command of every pane in every window with " +
+        "the answers in it. One run for each pane, submitting the line that was drawn.",
+    },
     // A fourth was here until phase 2b: the Tasks surface's workflow listing, with the
     // same Run button under the same lines. The surface is retired and the caller left
     // with it, which is a row leaving this table rather than a rule changing.

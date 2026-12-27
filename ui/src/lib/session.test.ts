@@ -215,6 +215,16 @@ describe("buildSnapshot", () => {
     expect(snap.activeTabIndex).toBe(0);
   });
 
+  it("keeps_the_tab_in_front_when_a_tmux_tab_before_it_is_left_out", () => {
+    const state = twoTabs();
+    const tmux = { ...state.tabs[0]!, id: "tmux", root: leaf("px"), activePaneId: "px" };
+    state.panes.px = pane("px", { tmuxCc: { connectionId: "c1" } });
+    state.tabs.unshift(tmux);
+    for (const [at, tab] of state.tabs.slice(1).entries()) {
+      expect(buildSnapshot({ ...state, activeTabId: tab.id }, WHEN).activeTabIndex).toBe(at);
+    }
+  });
+
   it("never references a pane it does not carry", () => {
     // The invariant that matters: a tree naming a pane with no entry restores as a gap.
     const state = twoTabs();

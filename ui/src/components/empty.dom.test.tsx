@@ -1288,6 +1288,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One file, shown whole or with the reason it is not; its warnings are drawn only where there are any.",
   },
+  "components/TabTemplates.tsx": {
+    sites: false,
+    because: "One layout, which has a question or it would not be on screen; a template with no command says that Open starts none.",
+  },
   "components/LaunchModal.tsx": {
     sites: false,
     because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
@@ -1352,6 +1356,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     because: "The explorer's bar for one entry: a name to type or a question to answer, and no list.",
   },
   "components/FileExplorer.tsx": { sites: true },
+  "components/LanguageServer.tsx": {
+    sites: false,
+    because: "The bar under the editor. Its lists are drawn only with something in them, and its one sentence says why there is nothing.",
+  },
   "components/HostNote.tsx": {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
@@ -1433,6 +1441,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Spec 015: the connector rows are a fixed registry, never empty; no MCP server named " +
       "is one plain line saying which files were read, as a read that failed is.",
   },
+  "surfaces/settings/newtabs.tsx": { sites: false, because: "Four selects whose fixed choices are always there; saved layouts only add to one." },
   "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
   "surfaces/settings/notifications.tsx": {
     sites: false,

@@ -68,6 +68,7 @@ pub mod kept;
 pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
+pub mod language_server;
 pub mod ledger;
 pub mod login_item;
 pub mod macos;
@@ -114,6 +115,7 @@ pub mod speckit;
 pub mod stack;
 pub mod state;
 pub mod system_load;
+pub mod tab_templates;
 pub mod tasks;
 pub mod terminal_image;
 pub mod terminfo;
@@ -1158,6 +1160,9 @@ pub fn run() -> anyhow::Result<()> {
         if !kept::wanted(store) {
             return state::Terminals::connect(&socket).keeping_no_more();
         }
+        if !kept::MAY_START {
+            return state::Terminals::connect(&socket);
+        }
         match std::env::current_exe() {
             Ok(exe) => kept::open(&socket, &exe, &ask_to_replace),
             Err(why) => state::Terminals::fallen_back(
@@ -1243,6 +1248,12 @@ pub fn run() -> anyhow::Result<()> {
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
             hand_over::window_event(window.label(), event);
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .state::<Arc<state::AppState>>()
+                    .language_servers
+                    .left(window.label());
+            }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1414,6 +1425,7 @@ pub fn run() -> anyhow::Result<()> {
                     let _ = tell.emit(event, payload);
                 });
                 ctl_state.sidecars.set_tell(Arc::clone(&tell));
+                ctl_state.language_servers.set_tell(Arc::clone(&tell));
                 ctl_state.programs.set_tell(tell);
             }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
@@ -1486,6 +1498,11 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_close,
             commands::pane_places,
             commands::window_new,
+            commands::window_opening_take,
+            commands::workspace_windows,
+            tab_templates::template_questions,
+            tab_templates::template_fill,
+            tab_templates::template_worktree_cut,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,
@@ -1839,6 +1856,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,
+            commands::lsp_state,
+            commands::lsp_switch,
+            commands::lsp_sync,
+            commands::lsp_ask,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
@@ -1993,6 +2014,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             link_state.programs.stop_all("Stopped because Tervin quit.");
+            link_state.language_servers.stop_all();
             gates::stop_all();
             // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
             review_voice_run::stop_all(std::time::Duration::from_secs(8));

@@ -1241,6 +1241,9 @@ pub struct AppState {
     /// Workspace windows the person closed in this run (#330). Their webview's last save
     /// is dropped, so a closed window is not offered again at the next launch.
     pub closed_windows: Mutex<HashSet<String>>,
+    /// What a window that is being built is to open in place of its saved session (#982), by its
+    /// label: taken once by that window, so a reload restores what it holds by then.
+    pub window_openings: Mutex<HashMap<String, String>>,
     /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
     /// Saved output is kept for the union, so one window's save cannot delete another's.
     pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
@@ -1261,6 +1264,8 @@ pub struct AppState {
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The file panel's language servers (#989).
+    pub language_servers: crate::language_server::Servers,
     /// The programs of the person's extensions (spec 058), which no project change touches.
     pub programs: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
@@ -1762,6 +1767,7 @@ impl AppState {
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
+            window_openings: Mutex::new(HashMap::new()),
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
@@ -1770,6 +1776,7 @@ impl AppState {
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            language_servers: crate::language_server::Servers::default(),
             programs: crate::sidecar::Sidecars::of_extensions(),
             // This binary, which answers `tervin preview` before it starts the app.
             previews: Arc::new(crate::drive::Previews::new(

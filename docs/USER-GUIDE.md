@@ -40,6 +40,15 @@ Settings › Keyboard › Completions can open it on Tab as well, or list the an
 you type. Both ask a shell Tervin starts in the pane's folder, so your completion scripts run then too.
 In `settings.toml` it is `completions` under `[appearance]`: `"key"`, `"tab"` or `"typing"`.
 
+**New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
+worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
+pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,
+`newTabFolder` and `newPaneFolder` (`"default"`, `"focused"`, `"project"`, `"home"` or a whole path) under `[appearance]`.
+
+**Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
+and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
+command with your answers in it, and runs them when you press Open. Without a question the commands are only typed.
+
 **Terminal profiles** are kept in `terminals.toml` in Tervin's configuration directory: a program,
 its arguments, a starting directory, environment and a theme. A new pane opens with the default
 profile.

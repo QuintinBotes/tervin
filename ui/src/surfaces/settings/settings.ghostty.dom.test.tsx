@@ -98,9 +98,9 @@ it("the_shortcut_sheet_lists_a_key_from_ghostty", async () => {
   useWorkspace.getState().setAppearance({ ghosttyConfig: true });
   await waitFor(() => expect(useWorkspace.getState().ghostty.read).not.toBeNull());
   render(<KeyReference />);
-  // Tervin's own row for a new tab, and Ghostty's with the key it took.
+  // Tervin's own row for a new tab, the one in a Git worktree, and Ghostty's with the key it took.
   const text = document.body.textContent!;
-  expect(text.split("New tab").length - 1).toBe(2);
+  expect(text.split("New tab").length - 1).toBe(3);
   expect(text).toContain(formatChord("mod+k"));
 });
 

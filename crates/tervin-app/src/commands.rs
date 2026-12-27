@@ -54,6 +54,8 @@
 //!   plain name and never followed (`crate::file_ops`).
 //! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
 //!   dropped on that window.
+//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`] and [`lsp_ask`] — the file panel's language server.
+//!   The same helper, and then under the project's own folder, so a Thread's checkout is refused.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -13267,7 +13269,7 @@ pub struct TextFile {
 /// may not have. A file that is not UTF-8 is refused by name for the same reason: a
 /// lossy decode round-trips wrongly, and a wrong round trip through Save is data loss
 /// with a green tick on it.
-const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 
 /// Read one text file out of the open project, for the markdown viewer.
 ///
@@ -13477,6 +13479,79 @@ pub async fn fs_trash(state: State<'_, Arc<AppState>>, path: String) -> Result<(
     let worktrees = state.worktree_roots();
     let to_trash = crate::file_ops::to_the_trash;
     blocking(move || crate::file_ops::trash(&path, &root, &worktrees, to_trash)).await
+}
+
+/// The language server bar for one file of the project (#989). Starts no server; `look` is the
+/// person's press on Look again, which may start the login shell to find one.
+#[tauri::command]
+pub async fn lsp_state(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    look: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::language_server::state(&app, &path, look).map_err(lsp_refused)).await
+}
+
+/// Exactly what the bar showed the person when they said yes: compared with what is found now,
+/// and never used in its place.
+#[derive(Debug, Deserialize)]
+pub struct ShownServer {
+    pub program: String,
+    pub args: Vec<String>,
+    pub folder: String,
+}
+
+/// The person's yes to the server `shown`, for this project, or with none their no (#989).
+#[tauri::command]
+pub async fn lsp_switch(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    shown: Option<ShownServer>,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let shown = shown.map(|s| (s.program, s.args, s.folder));
+    blocking(move || crate::language_server::switch(&app, &path, shown).map_err(lsp_refused)).await
+}
+
+/// Hand the text on screen to the server the person agreed to, starting it, or with none say the
+/// panel left the file (#989).
+#[tauri::command]
+pub async fn lsp_sync(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    text: Option<String>,
+    saved: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::sync(&app, &owner, &path, text, saved).map_err(lsp_refused)
+    })
+    .await
+}
+
+/// What a running language server says about one place in the text numbered `version` (#989).
+#[tauri::command]
+pub async fn lsp_ask(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    what: crate::language_server::Ask,
+    at: crate::language_server::Position,
+) -> Result<crate::language_server::Answer> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::ask(&app, &owner, &path, version, what, at).map_err(lsp_refused)
+    })
+    .await
+}
+
+fn lsp_refused(why: String) -> CommandError {
+    CommandError::new("language_server", why)
 }
 
 /// Watch one open file, so a change to it is noticed while it is open rather than at Save.
@@ -14378,6 +14453,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
     (crate::extensions::OFF_PREFIX, "extension_switch"),
+    (crate::language_server::AGREED_PREFIX, "lsp_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -14825,14 +14901,25 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
 ///
 /// Only a workspace window may ask: the quick terminal has no New window. `async` because a window
 /// built from a synchronous command waits on the thread that has to build it.
+///
+/// `opening` is the window's own JSON, what the new one starts with (#982). It is kept for that
+/// window alone and not read here.
 #[tauri::command]
-pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+pub async fn window_new(
+    app: AppHandle,
+    window: tauri::Window,
+    opening: Option<String>,
+) -> Result<()> {
     if !crate::window::is_workspace(window.label()) {
         return Err(CommandError::new(
             "not_a_workspace_window",
             "A new window is opened from a Tervin workspace window.",
         ));
     }
+    // From the choice of a label until a window has it: a layout asks for several at once (#982), and
+    // two that chose the same one would leave one unopened and the other without its tabs.
+    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _making = MAKING.lock();
     let open = app.webview_windows();
     // A closed window's label is not reused in this run (#330): its close is still being
     // carried out, and must not act on the window that took its name.
@@ -14842,8 +14929,49 @@ pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
             .map(String::as_str)
             .chain(closed.iter().map(String::as_str)),
     );
-    crate::window::build_workspace(&app, &label)
-        .map_err(|e| CommandError::new("window_new", e.to_string()))
+    let state = app.state::<Arc<AppState>>();
+    // Before the window is built: its page may ask as soon as it loads.
+    if let Some(opening) = opening {
+        if opening.len() > MAX_WINDOW_OPENING {
+            return Err(CommandError::new(
+                "opening_too_long",
+                "That layout is too large to open in a new window.",
+            ));
+        }
+        state.window_openings.lock().insert(label.clone(), opening);
+    }
+    crate::window::build_workspace(&app, &label).map_err(|e| {
+        state.window_openings.lock().remove(&label);
+        CommandError::new("window_new", e.to_string())
+    })
+}
+
+/// Most bytes one window may hand the next: a layout of a few hundred panes, environments
+/// included, is well inside it.
+const MAX_WINDOW_OPENING: usize = 1024 * 1024;
+
+/// What this window was built to open, once (#982). `None` for a window that restores its session.
+#[tauri::command]
+pub fn window_opening_take(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+) -> Option<String> {
+    state.window_openings.lock().remove(window.label())
+}
+
+/// The workspace windows on screen, which saving a layout of every window has to hear from (#982).
+#[tauri::command]
+pub fn workspace_windows(app: AppHandle) -> Vec<String> {
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, window)| {
+            crate::window::is_workspace(label) && window.is_visible().unwrap_or(false)
+        })
+        .map(|(label, _)| label)
+        .collect();
+    labels.sort();
+    labels
 }
 
 #[tauri::command]
@@ -14962,7 +15090,9 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     let moved = *state.project_root.lock() != path;
-    *state.project_root.lock() = path.to_path_buf();
+    state
+        .language_servers
+        .between_starts(|| *state.project_root.lock() = path.to_path_buf());
     // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
     if moved {
         state
@@ -14973,6 +15103,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     state.proofmesh_watch.keep_only(path);
     // And so do sidecars (spec 041).
     state.sidecars.keep_only(path);
+    state.language_servers.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store

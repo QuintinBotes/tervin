@@ -307,8 +307,8 @@ function pendingRequest(): api.ApprovalRequest {
  * `keys: ""` in `DEFAULT_BINDINGS`: the five places under More since spec 048 (spec 010
  * added Graph and spec 011 built Usage), where the digits stop at the four primary places,
  * New pane and Swap pane with next since spec 051, whose chords went to New tab and
- * Next tab, and the two of #978 a pane's menu already offers. Each is bound by whoever
- * wants it bound. Written out so that a tenth action
+ * Next tab, and the two of #978 a pane's menu already offers, and the Git worktree tab of #982. Each is bound by whoever
+ * wants it bound. Written out so that another action
  * losing its chord is a failure here rather than one fewer press.
  */
 const NO_DEFAULT_CHORD = [
@@ -319,6 +319,7 @@ const NO_DEFAULT_CHORD = [
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "tab.worktree",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",
@@ -419,7 +420,9 @@ describe("which bindings actually do something", () => {
       ["terminal.mouse", "o", t("pane.mouse.kept")],
       ["terminal.showCovered", "l", t("cover.none")],
     ];
-    const all = [...given, ...panes, ...inTerminal];
+    // Asks for a branch and opens nothing yet: what it opens is `templates.dom.test.tsx`'s.
+    const asks: [string, string][] = [["tab.worktree", "j"]];
+    const all = [...given, ...panes, ...inTerminal, ...asks];
     expect(all.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
     for (const [id] of all) expect(ACTION_STATUS[id]?.where, id).toBe("window");
 
