@@ -16,6 +16,8 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - A Claude Code Thread no longer says a command started, or was only observed, while you are being asked about it.
   The Thread reads as waiting. The command is said to have started once it is allowed, and a refused one never is.
+- A call to one of Tervin's own MCP tools that Tervin refused is in the Ledger as refused, with its reason, and one
+  that failed as failed. Both were recorded as succeeded, or not at all.
 
 ### A pane you cannot see gives memory back
 

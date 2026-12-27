@@ -357,7 +357,11 @@ fn went_wrong(run: &Run) -> bool {
 pub struct Answer {
     /// The JSON-RPC `result` payload.
     pub result: Value,
-    /// What to record as having been asked, or `None` for a call that answered nothing.
+    /// How it ended, as its Ledger row says: worked, failed, or refused by Tervin or by the
+    /// answer to its own form (#946).
+    pub outcome: Outcome,
+    /// What to record as having been asked. `None` where nothing was answered: a form, a tool
+    /// there is not, or a call that did not work, whose row is made from its reason.
     pub recorded: Option<String>,
 }
 
@@ -599,7 +603,7 @@ const KNOWLEDGE_TOOLS: [&str; 3] = [APPEND, "tervin_knowledge_search", "tervin_m
 fn not_serving(store: &Store, name: &str) -> Option<Answer> {
     (store.kv_get(SERVE_KEY).ok().flatten().as_deref() != Some("on")).then(|| Answer {
         recorded: Some(format!("mcp {name} refused: project knowledge is off")),
-        ..failure(NOT_SERVING.to_string())
+        ..refusal(NOT_SERVING.to_string())
     })
 }
 
@@ -641,21 +645,23 @@ fn append(
         .unwrap_or("");
     let said = match tervin_work::note_text(said) {
         Ok(said) => said,
-        Err(why) => return Ok(failure(why)),
+        Err(why) => return Ok(refusal(why)),
     };
     let question = question(&project, &said);
     let host = match host_says(caller, modern, params, &question)? {
         Host::Ask => {
             return Ok(match board.room_for_a_note(&project) {
                 Ok(()) => Answer {
+                    outcome: Outcome::Ok,
                     result: form(&caller.key, &question, &said),
                     recorded: None,
                 },
-                Err(e) => failure(e.to_string()),
+                Err(e) => not_noted(e),
             })
         }
         Host::Declined => {
             return Ok(Answer {
+                outcome: Outcome::Refused,
                 result: text(
                     "Not proposed. The client answered the form with a decline or a cancel, \
                      so Tervin recorded no note.",
@@ -669,6 +675,7 @@ fn append(
     Ok(
         match board.propose_note(&project, &caller.name, &said, tervin_core::now()) {
             Ok(note) => Answer {
+                outcome: Outcome::Ok,
                 result: text(&format!(
                     "Proposed. A person decides in Tervin; this call does not wait, and \
                      nothing is written to the notes file until then.\nProject: {project}"
@@ -678,9 +685,18 @@ fn append(
                     note.id
                 )),
             },
-            Err(e) => failure(e.to_string()),
+            Err(e) => not_noted(e),
         },
     )
+}
+
+/// The answer to a note the board did not take: refused where there is no room for it, and
+/// failed where the board could not be read or written.
+fn not_noted(e: tervin_work::WorkError) -> Answer {
+    match e {
+        tervin_work::WorkError::Invalid(why) => refusal(why),
+        e => failure(e.to_string()),
+    }
 }
 
 /// Answer one of [`KNOWLEDGE_TOOLS`]. While they are off nothing is opened.
@@ -733,6 +749,7 @@ fn answer_from_knowledge(
         })
         .collect();
     Ok(Answer {
+        outcome: Outcome::Ok,
         result: text(&format!(
             "{} of {} note(s) about {project}, newest first. An external author's name is \
              what it called itself.\n{}",
@@ -765,13 +782,13 @@ fn knowledge_search(
     if store.kv_get(PASSAGES_KEY).ok().flatten().as_deref() != Some("on") {
         return Ok(Answer {
             recorded: recorded("refused, passages are off"),
-            ..failure(NO_PASSAGES.to_string())
+            ..refusal(NO_PASSAGES.to_string())
         });
     }
     if !crate::knowledge::indexing_on(store, project) {
         return Ok(Answer {
             recorded: recorded("refused, the project is not indexed"),
-            ..failure(format!(
+            ..refusal(format!(
                 "{project} is not indexed. A person switches search on for it in Tervin's \
                  Diagnostics, Project search, and the index is built then (knowledge_reindex)."
             ))
@@ -780,14 +797,22 @@ fn knowledge_search(
     let db = caller.data.join("knowledge.sqlite3");
     let found = match crate::knowledge::indexed_passages(&db, project, query, false) {
         Ok(found) => found,
+        // Switched on and not indexed yet: nothing went wrong.
+        Err(e) if e.code == "not_indexed" => {
+            return Ok(Answer {
+                recorded: recorded("refused, the project is not indexed yet"),
+                ..refusal(e.message)
+            })
+        }
         Err(e) => {
             return Ok(Answer {
-                recorded: recorded(&format!("refused, {}", e.code)),
+                recorded: recorded(&format!("failed, {}", e.code)),
                 ..failure(e.message)
             })
         }
     };
     Ok(Answer {
+        outcome: Outcome::Ok,
         result: text(&format!(
             "{} passage(s) of {project}, best first, as the files were when last indexed.\n{}",
             found.len(),
@@ -837,6 +862,7 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                 String::new()
             };
             Answer {
+                outcome: Outcome::Ok,
                 result: text(&format!(
                     "{} run(s), newest first.{note}\n{}",
                     rows.len(),
@@ -905,6 +931,7 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                 Err(e) => return failure(format!("Tervin could not read its ledger: {e}")),
             };
             Answer {
+                outcome: Outcome::Ok,
                 result: text(&said),
                 recorded: Some("mcp tervin_verify_ledger".to_string()),
             }
@@ -925,6 +952,7 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
                 })
                 .collect();
             Answer {
+                outcome: Outcome::Ok,
                 result: text(&format!(
                     "{} Thread(s), newest first, {MOST_ROWS} at most.\n{}",
                     rows.len(),
@@ -937,6 +965,7 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
         // Refused by name. A server that answered an unknown tool with something
         // plausible would be inviting a client to depend on a tool it does not have.
         other => Answer {
+            outcome: Outcome::Refused,
             result: json!({
                 "isError": true,
                 "content": [{ "type": "text", "text": format!("Tervin has no tool called {other}.") }]
@@ -960,8 +989,45 @@ fn text(body: &str) -> Value {
 fn failure(why: String) -> Answer {
     Answer {
         result: json!({ "isError": true, "content": [{ "type": "text", "text": why }] }),
+        outcome: Outcome::Failed,
         recorded: None,
     }
+}
+
+/// The answer to a call Tervin did not carry out because of a switch, a limit or what it held.
+fn refusal(why: String) -> Answer {
+    Answer {
+        outcome: Outcome::Refused,
+        ..failure(why)
+    }
+}
+
+/// Bytes of an answer's reason kept in a Ledger row.
+///
+/// Enough for every sentence here. A database's own error can be longer, and a row in a chain
+/// nobody can shorten is no place for all of it.
+const REASON_IN_LEDGER: usize = 300;
+
+/// The Ledger line for `name`'s answer, or `None` where the call leaves no row.
+fn intent_of(name: &str, answer: &Answer) -> Option<String> {
+    if answer.recorded.is_some() || answer.outcome == Outcome::Ok {
+        return answer.recorded.clone();
+    }
+    // A name Tervin does not have is the client's own text, and no tool of Tervin's was called.
+    tools()
+        .as_array()?
+        .iter()
+        .find(|tool| tool["name"] == name)?;
+    let why = answer.result["content"][0]["text"].as_str().unwrap_or("");
+    let mut cut = why.len().min(REASON_IN_LEDGER);
+    while !why.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    Some(format!(
+        "mcp {name} {}: {}",
+        answer.outcome.as_str(),
+        &why[..cut]
+    ))
 }
 
 /// Record an answered call in the ledger, as an external actor.
@@ -972,8 +1038,9 @@ fn failure(why: String) -> Answer {
 /// it is — only that it runs as this user.
 ///
 /// [`Gate::Ungated`] rather than anything stronger, and it is accurate: nothing was
-/// classified because nothing was done. A read is not an action.
-fn record(store: &Store, intent: &str, cwd: &str) {
+/// classified because nothing was done. A read is not an action. A refused call is the
+/// exception: Tervin held it, and a switch, a limit or the answer to its form stopped it.
+fn record(store: &Store, intent: &str, outcome: Outcome, cwd: &str) {
     let at = tervin_core::now();
     let run = Run {
         id: tervin_core::RunId::new(),
@@ -990,8 +1057,11 @@ fn record(store: &Store, intent: &str, cwd: &str) {
         ended_at: at,
         // Nothing ran, so nothing exited. Not zero.
         exit_code: None,
-        outcome: Outcome::Ok,
-        gate: Gate::Ungated,
+        outcome,
+        gate: match outcome {
+            Outcome::Refused => Gate::EnforcedDeny,
+            _ => Gate::Ungated,
+        },
         thread_id: None,
         block_id: None,
         cost_json: None,
@@ -1134,8 +1204,8 @@ pub fn handle(store: &Store, caller: &mut Caller, request: &Value) -> Option<Val
                 Ok(call_tool(store, caller, name, &arguments))
             };
             answer.map(|answer| {
-                if let Some(intent) = &answer.recorded {
-                    record(store, intent, &caller.cwd);
+                if let Some(intent) = intent_of(name, &answer) {
+                    record(store, &intent, answer.outcome, &caller.cwd);
                 }
                 answer.result
             })
@@ -2168,6 +2238,10 @@ mod tests {
                 run.intent,
                 format!("mcp {tool} refused: project knowledge is off")
             );
+            assert_eq!(
+                (run.outcome, run.gate),
+                (Outcome::Refused, Gate::EnforcedDeny)
+            );
         }
         assert!(!knowing.data.path().join("board.sqlite3").exists());
     }
@@ -2201,6 +2275,65 @@ mod tests {
         knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
         let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
         assert_eq!(said(&result), NOT_SERVING);
+    }
+
+    #[test]
+    fn a_refused_call_is_recorded_as_refused_a_failed_one_as_failed_and_only_a_working_one_as_ok() {
+        let knowing = Knowing::new();
+        let newest = || {
+            let run = knowing.store.recent_runs(1).unwrap().remove(0).run;
+            (run.outcome, run.gate, run.intent)
+        };
+        let search = |query: &str| {
+            knowing.call("tervin_knowledge_search", json!({ "query": query }));
+            newest()
+        };
+        let refused = |why: &str| (Outcome::Refused, Gate::EnforcedDeny, why.to_string());
+
+        assert_eq!(
+            search("a"),
+            refused("mcp tervin_knowledge_search \"a\": refused, passages are off")
+        );
+        knowing.store.kv_set(PASSAGES_KEY, "on").unwrap();
+        assert_eq!(
+            search("b"),
+            refused("mcp tervin_knowledge_search \"b\": refused, the project is not indexed")
+        );
+        // Left no row at all before.
+        knowing.call(APPEND, json!({ "text": " " }));
+        assert_eq!(
+            newest(),
+            refused("mcp tervin_memory_append refused: A note needs some text.")
+        );
+
+        knowing.indexed(&[("a.md", "walrus\n".into())]);
+        let worked = "mcp tervin_knowledge_search \"walrus\": 1 passage(s)".to_string();
+        assert_eq!(search("walrus"), (Outcome::Ok, Gate::Ungated, worked));
+
+        // An index that cannot be read is a fault, and nobody refused anything.
+        std::fs::write(
+            knowing.data.path().join("knowledge.sqlite3"),
+            "not a database",
+        )
+        .unwrap();
+        let failed = "mcp tervin_knowledge_search \"c\": failed, knowledge_failed".to_string();
+        assert_eq!(search("c"), (Outcome::Failed, Gate::Ungated, failed));
+        std::fs::write(knowing.data.path().join("board.sqlite3"), "not a database").unwrap();
+        knowing.call("tervin_memory_list", json!({}));
+        let (outcome, gate, intent) = newest();
+        assert_eq!((outcome, gate), (Outcome::Failed, Gate::Ungated));
+        assert!(
+            intent.starts_with("mcp tervin_memory_list failed: "),
+            "{intent}"
+        );
+    }
+
+    #[test]
+    fn a_tool_tervin_does_not_have_leaves_no_row_with_the_clients_words_in_it() {
+        let knowing = Knowing::new();
+        let result = knowing.call("rm -rf /", json!({}));
+        assert_eq!(result["isError"], json!(true));
+        assert!(knowing.store.recent_runs(5).unwrap().is_empty());
     }
 
     #[test]
@@ -2296,6 +2429,8 @@ mod tests {
         let result = knowing.call("tervin_knowledge_search", json!({"query": "walrus"}));
         assert_eq!(result["isError"], json!(true));
         assert!(said(&result).contains("knowledge_reindex"), "{result}");
+        let run = &knowing.store.recent_runs(1).unwrap()[0].run;
+        assert_eq!(run.outcome, Outcome::Refused, "{}", run.intent);
     }
 
     #[test]
