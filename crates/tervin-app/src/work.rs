@@ -9705,6 +9705,8 @@ pub fn preview_launch(
             profile.name,
             profile.missing_secrets().join(", ")
         ));
+    } else if let Err(why) = crate::secret_address::refuse_elsewhere(&profile) {
+        unmet = Some(why.message);
     }
     let branch = draft
         .branch
@@ -12587,10 +12589,13 @@ with open(sys.argv[1], 'a') as lock:
             &mut found,
             needle,
         );
-        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/work.rs");
+        found.sort();
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The queue's own scratch checkout, which no Thread and no container is ever given.
+        let scratch = src.join("work/merge_queue/set.rs");
         assert_eq!(
             found,
-            [(work, 1)],
+            [(scratch, 1), (src.join("work.rs"), 1)],
             "a Thread worktree removed anywhere but `remove_thread_worktree` skips the \
              check that a container is not still writing it; call that function instead"
         );

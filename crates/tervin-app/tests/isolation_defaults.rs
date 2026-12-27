@@ -203,6 +203,38 @@ fn container_unmet(prepared: &PreparedLaunch) -> Option<String> {
 }
 
 #[test]
+fn a_task_is_not_launched_on_a_profile_that_uses_a_secret_by_a_local_address() {
+    if !git_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut with_secret = profile();
+    with_secret.secret_address = Some(agent_runtime::profile::SecretAddress {
+        name: "MADE_UP_TOKEN".into(),
+        host: "api.example.test".into(),
+        address_env: "MADE_UP_URL".into(),
+    });
+    let unmet = |profile: AgentProfile| {
+        preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.repo(),
+            &f.root().join("trees"),
+            &[profile],
+            &HashMap::from([("fixture".into(), options())]),
+            &f.draft(None),
+            &f.docker(ready_probe()),
+        )
+        .unwrap()
+        .view
+        .launch_unmet
+    };
+    assert_eq!(unmet(profile()), None);
+    let said = unmet(with_secret).expect("it could be launched");
+    assert!(said.contains("only a Thread you start yourself"), "{said}");
+}
+
+#[test]
 fn a_saved_default_tier_is_the_one_the_next_preview_preselects() {
     if !git_available() {
         return;

@@ -28,9 +28,10 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { EditImpact } from "@/design/tervin/EditImpact";
-import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
+import { answerStillReaches, deferralTarget, holdEndsIn, sheetRequest, useWorkspace } from "../lib/store";
 import { unseenIn } from "../lib/steprunner";
 import { t } from "../lib/strings";
+import { CommandStages } from "@/design/tervin/CommandStages";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
 import { visibleRuns } from "../lib/layouts";
 import { Literal, Runs } from "@/design/tervin/Literal";
@@ -166,6 +167,17 @@ export function ApprovalSheet() {
     };
   }, [request?.id]);
 
+  // Drawn again the moment the hold runs out, as the card in the pane is: nothing in the store
+  // changes then, and the sheet would go on saying it is held.
+  const [, redraw] = useState(0);
+  const endsAt = request ? holdEndsIn(request, 0) : NaN;
+  useEffect(() => {
+    const left = endsAt - Date.now();
+    if (!(left > 0)) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), left + 1);
+    return () => clearTimeout(timer);
+  }, [endsAt]);
+
   if (!request) return null;
 
   const risk = request.risk;
@@ -181,13 +193,15 @@ export function ApprovalSheet() {
   /**
    * Whether answering can still reach the thing that asked.
    *
-   * Read once per render rather than on a ticker. A deadline here is Claude Code's hook
+   * Read per render, and once more at the deadline, rather than on a ticker. A deadline here is Claude Code's hook
    * and is a few seconds wide: a countdown at one-second resolution would be a number
    * that is wrong as often as it is right, and a bar would be worse — `TaskProgress`
    * carries no total for exactly this reason. What a reader needs is the fact, not a
    * clock.
    */
   const reaches = answerStillReaches(request, Date.now());
+  /** Whether a refusal pressed now stops the action: never past the deadline (`tooLate`, below). */
+  const stops = request.interceptable && reaches;
   /**
    * Where the request goes if the user moves it out of here, when anywhere will take it.
    *
@@ -295,17 +309,21 @@ export function ApprovalSheet() {
             </Badge>
             <Badge
               variant="outline"
-              className={request.interceptable ? "text-success" : undefined}
+              className={stops ? "text-success" : undefined}
               data-testid="approval-gate"
             >
-              {request.interceptable ? t("gate.stoppable") : t("gate.unstoppable")}
+              {stops ? t("gate.stoppable") : t("gate.unstoppable")}
             </Badge>
           </div>
           {/* One sentence, and which one is the whole difference the sheet exists to show.
               Neither is a hedge: a stoppable request really is held, and an
               observation really cannot be taken back. */}
           <p className="text-xs text-muted-foreground [text-wrap:pretty]">
-            {request.interceptable ? t("approval.held") : t("approval.observed")}
+            {stops
+              ? t("approval.held")
+              : request.interceptable
+                ? t("approval.heldPast")
+                : t("approval.observed")}
           </p>
 
           {/*
@@ -355,6 +373,8 @@ export function ApprovalSheet() {
             )}
           </div>
 
+          <CommandStages stages={request.stages} agent={request.actor} />
+
           {/* Characters that draw nothing make the line above read as another one (#530). */}
           {unseenIn(command).length > 0 && (
             <Notice testId="approval-unseen" role="alert">
@@ -388,8 +408,8 @@ export function ApprovalSheet() {
             </div>
             <div className="contents">
               <dt className="text-muted-foreground">Stoppable</dt>
-              <dd className={request.interceptable ? "text-success" : undefined}>
-                {request.interceptable ? "yes" : "no"}
+              <dd className={stops ? "text-success" : undefined}>
+                {stops ? "yes" : "no"}
               </dd>
             </div>
             <div className="contents">

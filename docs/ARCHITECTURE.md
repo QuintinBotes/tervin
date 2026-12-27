@@ -574,6 +574,18 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
+`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. The route, three
+names, is on the `AgentProfile`; the value is in `Desk`, in memory, with the whole profile it was
+pasted for, so any change to it asks for a new paste. Whoever replaces the profiles does it through
+`put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
+`resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
+stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is
+false unless `thread_start` set it, so a launch path that says nothing is refused, and `resolve_launch` refuses
+such a profile for the same reason. A `Grant` holds the session weakly: a Thread taken out of
+`AppState::threads` ends it with no call to make. The value is read under the same lock that ends a grant,
+after the audit row is written and with nothing awaited before the send. A request is parsed by `httparse`,
+one to a connection, and made again from its checked parts; the caller's bytes are never forwarded.
+
 `tervin-app/src/scf_runner.rs` (#328) is Tervin as SCF's local runner, over the same `request`. SCF
 leases a run once and fails it when the lease is lost, so a run is leased only by a press, by the id of
 the run that was shown, and only where SCF's board task for it names one repository that a remote of the
@@ -819,7 +831,7 @@ a keyword that matched; a rating is that row's alone and no rule reads it. Only 
 waits on its own child, records an exit or a signal. `tervin route` opens the board with
 `Store::open_current`, which creates, migrates and re-journals nothing. Schema 16 is spec 032's `decisions`: a person's answer to a question, whatever asked it (a `.tervin/specs` question, a spec-kit marker, an Orbit run), one row per question by its unique key `(project_root, source, question_ref)`, outside the Ledger's seal as `verdicts` is. No backfill: `spec_questions.resolution` keeps the answers an older build wrote, and the read draws them under any decision. Schema 17 is spec 043's `line_comments`: a comment a person wrote on one line of a Task's diff, with the hunk it was written on, kept until it is sent and deleted then, since the prompt it went in is the record. Schema 18 is spec 031's `arenas` and `arena_lanes`, two new tables written and read by `tervin-work/src/store/arena.rs`; "An arena is several launches and one ordinary Task" says what they hold. Schema 19 is spec 030's `routines`, `routine_fires` and
 `routine_fire_tasks`: `UNIQUE (routine_id, fire_key)` is what makes a date fire once, so a claim
-is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
+is flushed to the disk before any launch and every board connection flushes its checkpoints. Schema 20 is spec 013's `merge_queue`, one new table written and read by `tervin-work/src/store/merge_queue.rs`; "An approval waits as a row, and is not a verdict until it lands" says what a row is. Schema 21 is spec 043's `findings`: what an outside reviewer said of a Task's diff, as it said it, with what a person made of it, in `tervin-work/src/store/findings.rs`; a Spec's own findings are another thing. Schema 22 adds `from_thread`, `from_branch` and `from_worktree` to `arenas`: who a handoff arena took its Task from, NULL in every other arena. Schema 23 (#857) adds `merge_queue.base`, the merge base Review showed, and `verdicts.base`, the branch an approved pull request merged into; NULL is a row from before it, on which nothing is merged until the approval is given again. Schema 24 (#850) adds `arena_opinions`, what a judge answered about an arena and which commits it was sent. Schema 25 (#849) adds `source`, `detail` and `task_id` to `spec_questions`: a question a Grill raised is a row beside the file's own, with what its agent wrote and the Task it grilled; every older row reads `tervin-spec`, which is what it was. Schema 26 (#829) adds `merge_set_tasks`: the Tasks a person chose to merge together, with no foreign key, so a deleted Task still keeps its set from landing without it. `memory_notes` arrived with that spec, at schema 6: a note an agent proposed
 or a person added, which is `proposed`, `approved` or `refused`, and only an approved one is ever
 rendered. What is present beyond the
 eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
@@ -869,7 +881,7 @@ Each choice there has a reason that a refactor could lose. `PtySession::spawn` m
 the daemon or in the window, whichever owns the pty, so it crosses no socket. The environment names a
 file and never holds the secret, because the kernel keeps a process's first environment readable. The
 signature covers a count, so a copy of an old mark is refused; the end-of-prompt mark alone may repeat, and only
-while it is the newest, because a line editor redraws its prompt. A signed payload with a control byte in
+while it is the newest (the hook's `clear=done` aside, which bash follows with its prompt), because a line editor redraws its prompt. A signed payload with a control byte in
 it is refused, since a program could open a sequence and let the shell's own mark finish it. The hash is
 HalfSipHash-2-4, because bash 3.2, zsh, fish, PowerShell and nushell can all compute it with
 builtins, and a process per prompt was not acceptable.
@@ -1155,7 +1167,7 @@ the named readers or fixtures. They do not promise forward compatibility.
 | Format | Current format version | Stable since | Test |
 | --- | --- | --- | --- |
 | Workspace SQLite | schema 4 | not stable | `block-engine/tests/schema_fixtures.rs` |
-| Board SQLite | schema 25 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| Board SQLite | schema 26 | not stable | `tervin-work/tests/schema_fixtures.rs` |
 | SQLite sidecars | — | not stable | No format compatibility test |
 | Pre-step copies | the store's previous schema | not stable | `block-engine/tests/copy_before_a_step.rs`, `tervin-work/tests/copy_before_a_step.rs` |
 | Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
@@ -1696,19 +1708,24 @@ to seal its stored cost JSON bytes.
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
 declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
 events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
-The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+The parsers and the normaliser are tested against bytes Muse Code 1.5.5 wrote to a real pipe, what the adapter sends is held to that
+version's own schema, and
 `muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
 registers it, and a launch is refused** until the gating permission profile is known: which of the
 host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
-on the person's own configuration (spec 003 T002), and a session started on the host's default can
-start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+on the person's own configuration (spec 003 T002), and a session started on the host's default is
+`:auto-review` on 1.5.5 with an empty configuration, where an AI answers and not a person. Every session is started in `promptUnmatched`; a profile or launch naming
 another approval mode is refused with a sentence true of that mode, and so is a profile argument
-that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+that removes the sandbox, the durable session or the single stdio client. `session/resume` has no
+mode of its own and the host ignores one it is sent, so a resume is followed by
+`session/setApprovalMode` and refused unless the answer is `promptUnmatched`; nobody is asked for one of its requests before that, and
+a session Muse later moves to another mode is ended. `~/.local/bin/muse` is a
 launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
 that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
 `--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
-`--version` through answers the same. The tests never start an unrestricted host: each runs inside
-a seatbelt profile that denies the network, on an empty temporary configuration.
+`--version` through answers the same. The tests that run by default never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary home and configuration, with none
+of the person's variables. The two under `TERVIN_LIVE_MUSE=1` that take a real turn use the person's own configuration.
 
 Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
 with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
@@ -1720,7 +1737,7 @@ a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: 
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
-`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+`.muse/hooks.json`, `.mcp.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
 
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
@@ -1998,6 +2015,21 @@ verified. No answer of `cb` skips a check. A step that rebased and then stopped,
 settled, leaves a new tree, whose session `cb` can call unverified until it is verified again or ended;
 an approval that merges without the queue, above, does not ask `cb` at all.
 
+**Tasks a person chose land together or not at all** (#829, `tervin-app/src/work/merge_queue/set.rs`).
+No plan and no coordinator makes a set, because nothing Tervin records shows that two Tasks are
+independent (spec 012 D11). Review's Look says what was seen: a dependency the Board records, files
+both changed, and whether the branches merge in turn in a trial that moves nothing
+(`GitService::merges_in_turn`). Every Approve of a member is a row, the set takes its turn when each
+has one, and one that waits holds up nobody. Its step asks of every member what a step asks of one
+Task, makes each one commit on the one before it in a detached scratch worktree under `board.sets`
+beside the board file, and runs the project's checks once on the last commit. No Task's branch is
+written, so a set that stops leaves nothing to put back. Every verdict is written in one board
+transaction with one fast-forward of the target inside it. The rows hold their commits before the
+checks start, so a crash after the fast-forward is recorded by the next step. Where the target was
+moved back into the middle of a set, the step says so and the set is taken apart. The commits before
+the last are not checked alone, and the scratch worktree has no installed packages, so a check that
+needs them has to install them.
+
 `crates/tervin-app/tests/merge_queue.rs` drives this over real repositories and real checks.
 
 ### A Task's port is a recorded number, and archive keeps it
@@ -2129,15 +2161,18 @@ Tervin's own environment by name and presence. No field on the wire can hold a k
 
 ### A host's plugins are what the host says
 
-`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from `claude plugin list --json` and
-`codex plugin list --json`, with `claude plugin marketplace list --json` for where a Claude
-marketplace came from (spec 004). A row exists because a host listed the plugin and each cell names
-the host it came from; Tervin infers nothing from a cache or a marketplace folder. Each list is
-bounded by `HOST_LIST_TIMEOUT` and the hosts are read side by side. A skill is a directory name
-under the `skills/` of the install path a host reports, and nothing under it is opened. Nothing in
-it writes: installing on a host is `ui/src/lib/hostinstall.ts` composing a sequence the person
-reads in full and runs through the steprunner, and `hostinstall.scan.test.ts` holds that no other
-file names a host's install verb. Muse's half waits until Muse is installed.
+`tervin-app/src/host_plugins.rs` draws Settings' plugin rows from the plugin list each of `claude`,
+`codex` and `muse` prints as JSON, with Claude's and Muse's marketplace lists for where a marketplace
+came from (spec 004). A row exists because a host listed the plugin and each cell names the host it
+came from; Tervin infers nothing from a cache or a marketplace folder. Each list is bounded by
+`HOST_LIST_TIMEOUT` and the hosts are read side by side. Codex is asked without its remote catalogue,
+which did not answer in two minutes, and the rows say what that leaves out. A skill is a name Muse
+gives, or a directory name under the `skills/` of the install path Claude reports, and nothing under
+it is opened. Muse's list does not say which hooks wait for the person's review, so a plugin that
+declares any is asked about once more with `plugins inspect`, for Settings only; where that gives no
+answer nothing is offered for approval. Nothing here writes: installing on a host, and approving on Muse, is
+`ui/src/lib/hostinstall.ts` composing a sequence the person reads in full and runs through the
+steprunner, and `hostinstall.scan.test.ts` holds that no other file names a host's install verb.
 
 ### The hook client is the same binary
 
@@ -2629,6 +2664,12 @@ A resume that started writes `last_seen_at`, and a report of an end from before 
 drawn or acted on (`RemoteRun::seen_since`). A Reconnect's writes carry the run they are about and are
 refused where the board names another, or saw this one since (`set_task_last_seen`, `end_host_run`).
 
+A host can also be reached and never answer, because the program on it hangs. So each wait here has a
+limit, `HOST_LIMIT` for a question or a script and `FETCH_LIMIT` for the fetch, and past it Tervin ends
+its own `ssh` and lets the Task go. The answer says Tervin stopped waiting and nothing about the run: a
+question is one the host did not answer, and a launch or resume whose whole script was sent may have
+started. `ssh -G` and `ssh-keygen` ask this machine and have no limit.
+
 Nothing contacts that host again until the person presses Reconnect on the card, one press for one
 host. `remote::reconnect` compares the host key `ssh -G` and `ssh-keygen -F` find now with the one
 recorded at launch and refuses a different one before anything is sent, checks the worktree with
@@ -2670,6 +2711,22 @@ control. `remote::resume` opens a new window in the run's session, or the sessio
 no longer lists it, in the same worktree, records one Run observed and not gated, and the card
 says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
 does not say what the CLI resumed. A session made again gets this host's pause hooks.
+
+`tervin-app/src/remote/shell.rs` keeps a plain shell on such a host (spec 057, slice 1), on the same
+script, handshake, host-key check and attach as a Task there. Open makes one tmux session and nothing
+else, from a sheet the window hands back whole: `open` composes it again and refuses where any part
+differs, so what was read is what is sent. The `kv` row `remote.shell:<session>` is written before the
+script goes, one press at a time per shell (`Busy`), and is taken back only where the host said that nothing was made, because a Tervin that dies in between has
+to leave the name of what it may have made. A row holds the times and host keys and no output.
+A host's listing draws at most 100 windows or panes, a Task's included, and a script's answer is read
+to 1 MiB. Its connection sets `Attach::own`: `OWN_CONNECTION` goes ahead of the person's config, where ssh takes the
+first value it reads, so nothing is forwarded, and it shares no control socket, since a shared
+connection keeps the forwarding it was opened with. That connection ends when its last pane closes, and the
+shell does not. Nothing connects on a timer. `ended` is a word only tmux may say: a stream that stops
+gives "Not connected to `<alias>`", and a session tmux does not list is "no longer on" it. A reconnected pane is
+resized one row short and back on its first resize, because a program draws again only when its size
+changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
+connection until Reconnect asks, because tmux ends the stream without saying why.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
@@ -4321,8 +4378,12 @@ evaluated by the real `RulesEngine` as its own external actor, so the audit tabl
 attribute a script's command to the user or an agent. An allowed command is written after
 the keys that clear the shell's line, at once or once approved (`clearing`, one function), because the gate reads one line and the audit records that line: without it the shell
 runs the allowed command joined to whatever was already at the prompt, and the record names
-something that never ran. zsh gets its kill-buffer first, since end of line at a line's end goes on to the
-next line of a pasted block; fish does not, since that key copies the line there. A half-typed line is lost to that rather than refused for, because no shell
+something that never ran. The default keys clear nothing in vi mode or when they are rebound, so the zsh and bash hooks bind a key of
+Tervin's own in the Emacs and vi keymaps and say at each prompt, as `7373;clear=`, whether it is there; `clear_line` presses it, waits for
+the hook's signed `clear=done`, and only then writes the command, if the pane is at the same prompt still. A binding alone was not enough: a search left open, or a
+plugin that moves the keymap after the hook looked, would have taken the line. The zsh widget kills the buffer and does not assign it,
+because zsh 5.9 dies when a widget shortens the line under a vi operator. The other shells
+get the Emacs keys, unasked. A half-typed line is lost to that rather than refused for, because no shell
 reports its edit buffer (#936). One that needs an approval is held for the person, once-only and with a
 deadline, and the caller is answered at once with a request id for `request-status` rather than kept
 waiting (`tervin-app/src/ctl/ask.rs`). On an approval Tervin checks the pane again before it sends.

@@ -317,6 +317,40 @@ describe("a new pane opens where you are working", () => {
     expect(useWorkspace.getState().panes[focusedPane()]?.cwd).toBe("/from/its/startup/file");
   });
 
+  it("what_is_typed_into_a_new_pane_before_its_shell_answers_reaches_that_shell_in_order", async () => {
+    const view = await mountWithOnePane();
+    let answer!: (response: api.SpawnResponse) => void;
+    vi.mocked(api.ptySpawn).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const type = (text: string) => {
+      for (const c of text) fireEvent.keyPress(paneInput(view), { key: c, charCode: c.charCodeAt(0) });
+    };
+    pressKey(paneInput(view), "d", { meta: true });
+    // Before the pane has even asked for a shell, and again while the shell is starting.
+    type("l");
+    expect(api.ptySpawn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalledTimes(2));
+    type("s");
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    await act(async () => answer(ANSWER));
+    type("!");
+
+    const sent = vi.mocked(api.ptyWrite).mock.calls;
+    expect(sent.map(([to]) => to)).toEqual([ANSWER.pane_id, ANSWER.pane_id, ANSWER.pane_id]);
+    expect(sent.map(([, bytes]) => new TextDecoder().decode(bytes)).join("")).toBe("ls!");
+  });
+
+  it("what_was_typed_for_a_shell_that_never_started_is_not_kept_for_the_next_one", async () => {
+    const view = await mountWithOnePane();
+    let fail!: (reason: unknown) => void;
+    vi.mocked(api.ptySpawn).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalledTimes(2));
+    fireEvent.keyPress(paneInput(view), { key: "x", charCode: 120 });
+    await act(async () => fail(new Error("no such shell")));
+    fireEvent.keyPress(paneInput(view), { key: "y", charCode: 121 });
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
   it("a_pane_opened_in_a_directory_somebody_named_is_given_no_fallback", async () => {
     // A Task's worktree that has gone must not become a shell in the person's own checkout.
     const view = await mountWithOnePane();

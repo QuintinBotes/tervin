@@ -139,7 +139,7 @@ describe("docs/AGENTS.md describes the runtimes the source describes", () => {
 
   it("the document gives every answer a runtime can give about an instruction file", () => {
     const variants = variantsOf("crates/agent-runtime/src/instructions.rs", "Readership");
-    expect(variants).toEqual(["Native", "Ignored", "Injectable", "Unknown"]);
+    expect(variants).toEqual(["Native", "AfterTrust", "Ignored", "Injectable", "Unknown"]);
 
     const found = section("instruction files");
     expect(bullets(found)).toHaveLength(variants.length);

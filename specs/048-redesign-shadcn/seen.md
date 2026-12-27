@@ -1710,3 +1710,8 @@ In `docs/superpowers/TODO.md`, under "What the real window showed".
 The pack draws neither, so both are composed from this spec's components, as 018 T034 rules: the label, the `Badge`, the
 outline `Button` and the muted note that Specs already uses, with the rest of the answer in a closed `details`. Seen in
 jsdom only. No picture of it was taken in the real window, in either theme.
+
+## Spec 003: Muse's model row, the command's stages and the question card (#98)
+
+The pack draws none of them, so they are composed from this spec's components (003 T039). Seen in jsdom only: Muse is
+not registered, so the real window has none to show.

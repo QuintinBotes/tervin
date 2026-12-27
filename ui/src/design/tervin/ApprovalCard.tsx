@@ -31,6 +31,7 @@ import { t } from "@/lib/strings";
 import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
 import { RaiseTokenLimit } from "@/design/tervin/TokenLimit";
+import { CommandStages } from "./CommandStages";
 import { NamedReaches } from "./UnknotReach";
 import { Literal } from "@/design/tervin/Literal";
 
@@ -127,6 +128,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
             >
               <Literal text={request.action} preserveNewlines />
             </div>
+            <CommandStages stages={request.stages} agent={agent} />
           </div>
 
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] gap-x-6 gap-y-3.5">

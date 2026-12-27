@@ -128,6 +128,8 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
           onChange={(next) => onChange(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
             ? { model: next, effort: undefined } : { model: next })} />
       )}
+      {/* The profile's own model is a row the host adds, so the runtime's missing list is still said. */}
+      {models.length > 0 && profile?.models_absent && <p className="text-xs text-muted-foreground">{profile.models_absent}</p>}
     </Choice>
     {efforts.length > 0 ? (
       <Choice caption={t("thread.effort.label")}>
@@ -146,11 +148,18 @@ function AgentChoices({ preview, draft, lane = "", onChange }: {
 /** What the host found of one launch's agent: where its program is, which route, which tools. */
 function AgentFacts({ preview, draft, current }: { preview: api.LaunchPreview; draft: api.LaneDraft; current: boolean }) {
   const profile = preview.profiles.find((entry) => entry.id === (draft.profileId ?? preview.profile_id));
+  const path = profile?.located?.kind === "on_path" || profile?.located?.kind === "on_login_path" ? profile.located.value : null;
+  // The version is discovery's, and only of this very program on this machine: another install,
+  // a host's or an image's own, answers for itself.
+  const here = preview.isolation === "worktree" && !preview.host;
+  const found = useWorkspace((s) => s.agentsDiscovery)?.discovered
+    .find((one) => one.runtime_id === profile?.runtime_id && one.path === path && one.version !== null);
   return <>
     {profile?.conversational && <p className="text-xs text-muted-foreground">Conversational: this runtime writes no files.</p>}
     {profile && <p className="text-xs text-muted-foreground" data-located={profile.located?.kind}>
-      {profile.runtime_id}
-      {(profile.located?.kind === "on_path" || profile.located?.kind === "on_login_path") && ` · ${profile.located.value}`}
+      {here && found && path !== null
+        ? t("launch.runsOn", { runtime: found.display_name, version: found.version!, path })
+        : `${profile.runtime_id}${path !== null ? ` · ${path}` : ""}`}
       {profile.note && ` · ${profile.note}`}
       {profile.permission_mode && ` · permission mode ${profile.permission_mode}`}
     </p>}

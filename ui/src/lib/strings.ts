@@ -89,7 +89,7 @@ export const STRINGS = {
   "app.tabClose.label": "Confirm closing a tab",
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
-  "app.tabClose.ends": "Closing the tab ends its shells.",
+  "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
   "app.tabGroup.help":
@@ -119,6 +119,7 @@ export const STRINGS = {
   "board.handoff.tests": "Handoff ready: to {role}, because tests passed in Block {block} at {time}",
   "board.handoff.ended": "Handoff ready: to {role}, because its Thread's last turn ended at {time}",
   "board.handoff.launch": "Launch handoff",
+  "launch.runsOn": "Runs on {runtime} {version} at {path}",
   "launch.handoff.title": "Hand off this Task",
   "launch.handoff.lanes":
     "One agent takes the Task over. With two or more, each works in its own checkout from the same packet, and you pick one in Review.",
@@ -1097,6 +1098,7 @@ export const STRINGS = {
   "approval.heading.required": "Approval required",
   "approval.heading.observed": "Action observed",
   "approval.held": "It is held on your answer. Refusing actually refuses.",
+  "approval.heldPast": "It was held on your answer, and its deadline has passed.",
   "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
   "approval.action.label": "the line that will run",
   "approval.action.claim": "as it will run: a variable shows as itself, never its value",
@@ -1302,9 +1304,15 @@ export const STRINGS = {
   "agents.outside": "Not started by Tervin",
   "agents.outside.note": "Tervin can see this agent's commands but cannot pause or stop them.",
   "agents.observedAt": "observed {time}",
-  // Spec 003 adds the question event. Until then a question is drawn as an absence.
+  // An agent whose runtime sent the question itself draws it with its answers (spec 003).
   "agents.question.absent":
-    "Tervin receives no question event from an agent, so it cannot draw the answers here. The question is in the agent's terminal.",
+    "Tervin holds no open question from this agent, so it cannot draw the answers here. If it is asking, the question is in its terminal.",
+  "agents.question.mayEnd": "Until you start on a question, {agent} may end it unanswered.",
+  "agents.question.pickSeveral": "More than one can be picked, then sent together.",
+  "agents.question.send": "Send answer",
+  "agents.question.sent": "Picked: {answer}. {agent} has not confirmed it yet.",
+  "agents.question.together": "Questions asked together are answered together, once each has an answer.",
+  "agents.question.timedOut": "timed out, unanswered",
   "agents.approval.elsewhere":
     "Tervin is not holding this request, so it cannot be answered here. The agent is asking in its terminal.",
   "agents.review.elsewhere": "The agent asked for a review. Its terminal says of what.",
@@ -2234,6 +2242,46 @@ export const STRINGS = {
   "connections.title.rename": "Change this connection's name",
   "connections.title.unresolved": "The hostname did not resolve",
 
+  // A shell kept on a host (spec 057).
+  "host.lost": "Not connected to {host}. Tervin cannot see that shell now.",
+  "host.lost.heard": "Not connected to {host}. Last heard at {at}. Tervin cannot see that shell now.",
+  "host.lost.task": "Reconnect is on the Task's card, on the Board.",
+  "host.here.files": "These are files on this Mac. This pane is on {host}.",
+  "host.here.git": "This is Git on this Mac. The focused pane is on {host}.",
+  "host.here.review":
+    "Review reads this Mac's checkout. Fetch a branch from {host} to review it here.",
+  "host.link.localhost":
+    "In this pane localhost is {host}, not this Mac, so nothing was opened. Forward the port in Connections.",
+  "host.reconnect": "Reconnect",
+  "host.reconnecting": "Connecting…",
+  "keptShell.label": "Shells that stay on a host",
+  "keptShell.hint":
+    "Kept by the host's own tmux, so they outlive the connection and Tervin. Nothing is reached until you press Reconnect or End.",
+  "keptShell.open": "Open a shell that stays",
+  "keptShell.open.why":
+    "Kept by the host's own tmux. You read what it does there before anything is sent.",
+  "keptShell.sheet": "Open a shell that stays on {host}",
+  "keptShell.folder": "Folder on {host}",
+  "keptShell.show": "Show what it does",
+  "keptShell.reaches": "Reaches",
+  "keptShell.key": "Host key",
+  "keptShell.options": "ssh options",
+  "keptShell.runs": "Runs there",
+  "keptShell.script": "Which reads",
+  "keptShell.attach": "Then, and at each Reconnect",
+  "keptShell.agree": "By pressing Open you agree to this being put on {host}.",
+  "keptShell.press": "Open on {host}",
+  "keptShell.opening": "Opening…",
+  "keptShell.connected": "connected",
+  "keptShell.heard": "last heard {at}",
+  "keptShell.unconfirmed": "Tervin could not confirm that it was made",
+  "keptShell.missing": "no longer on {host} when asked {at}; no exit was observed",
+  "keptShell.end": "End shell on {host}",
+  "keptShell.end.sure": "End it and what runs in it",
+  "keptShell.keep": "Keep it",
+  "keptShell.forget": "Forget",
+  "keptShell.forget.why": "Takes it off this list. A shell still on the host is not ended.",
+
   "palette.placeholder.hex": "#rrggbb",
   "palette.title.terminalPalette": "Terminal palette",
   "palette.title.textAndCursor": "Text and cursor",
@@ -2474,20 +2522,32 @@ export const STRINGS = {
   "settings.tools.unread": "Tervin could not check which agent tools are installed. {reason}",
   "settings.tools.checking": "Checking which agent tools are installed.",
   "settings.tools.none": "Tervin knows of no agent tools to look for.",
-  "settings.hostPlugins.reading": "Asking claude and codex which plugins they have.",
+  "settings.hostPlugins.reading": "Asking claude, codex and muse which plugins they have.",
   "settings.hostPlugins.unknotPane":
     "A host started in a pane carries no TERVIN_AGENT.",
   "settings.hostPlugins.unread": "Tervin could not ask the hosts which plugins they have. {reason}",
   "settings.hostPlugins.readAt": "Plugins, as each host listed them at {time}.",
   "settings.hostPlugins.notInstalled": "{binary} was not found on the login PATH.",
   "settings.hostPlugins.unproven": "Could not tell whether {binary} is installed: {reason}",
-  "settings.hostPlugins.failed": "`{binary} plugin list` failed: {reason}",
-  "settings.hostPlugins.timedOut": "`{binary} plugin list` did not answer in 10 s.",
+  "settings.hostPlugins.failed": "`{command}` failed: {reason}",
+  "settings.hostPlugins.timedOut": "`{command}` did not answer in 10 s.",
   "settings.hostPlugins.noPlugins": "{binary} reports no plugins.",
   "settings.hostPlugins.cell": "{host} {version}",
   "settings.hostPlugins.cellDisabled": "{host} {version}, disabled",
   "settings.hostPlugins.from": " from {marketplace}",
   "settings.hostPlugins.skills": "{host} skills: {names}",
+  "settings.hostPlugins.family": ", read as {family}",
+  "settings.hostPlugins.codexRemote":
+    "Codex is asked without its remote catalogue, which can take minutes: a plugin it keeps at OpenAI is not listed.",
+  "settings.hostPlugins.museSkills": "Muse's skills in this project: {names}",
+  "settings.hostPlugins.museSkillsNone": "Muse lists no skills in this project.",
+  "settings.hostPlugins.museSaid": "Muse says: {said}",
+  "settings.hostPlugins.held": "Muse holds this until you approve it.",
+  "settings.hostPlugins.activate": "Activate on Muse",
+  "settings.hostPlugins.museMarketplaces":
+    "Muse did not say which marketplaces it has, so no install on it is offered.",
+  "settings.hostPlugins.museTrust": "Muse holds the plugin's hooks and MCP servers until you approve them; Tervin lists them here first.",
+  "settings.hostPlugins.museActivate": "Each approve line lets Muse run one of the things listed above. The line before it stops the run if that has changed since.",
   "settings.hostPlugins.disabled": "Disabled",
   "settings.hostPlugins.install": "Install on {host}",
   "settings.hostPlugins.consent": "Run types these lines into the focused pane one at a time, and each is put to Tervin Rules first. Nothing is sent before you press Run.",
@@ -2524,6 +2584,7 @@ export const STRINGS = {
   "settings.label.addAModelEndpoint": "Add a model endpoint",
   "settings.label.addAnAcpAgent": "Add an ACP agent",
   "settings.label.agentProfiles": "Agent profiles",
+  "settings.label.secretAddress": "A secret by a local address",
   "settings.label.routingRules": "Your routing rules",
   "settings.label.aliasesAndFunctions": "Aliases and functions",
   "settings.label.allowExternalControl": "Allow external control",
@@ -2934,6 +2995,24 @@ export const STRINGS = {
     "Read from your shell aliases and config directories, and nothing is adopted automatically.",
   "settings.agentProfiles.hint":
     "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.secretAddress.hint":
+    "Lets an agent read from one site with a secret, without Tervin handing it the secret. Off until you set it up here.",
+  "settings.secretAddress.route":
+    "{profile} is given a stand-in as {name}, and an address on this Mac as {address_env}. Requests to that address go to {host}.",
+  "settings.secretAddress.profile": "Agent profile",
+  "settings.secretAddress.name": "Secret's variable",
+  "settings.secretAddress.host": "Site it goes to",
+  "settings.secretAddress.address": "Variable for the address",
+  "settings.secretAddress.value": "The secret itself",
+  "settings.secretAddress.allows":
+    "Tervin will send the secret to {host} only, over HTTPS, as Authorization: Bearer, and only to read (GET and HEAD). Some sites change things on a read, and Tervin cannot tell.",
+  "settings.secretAddress.hold": "Hold it until Tervin closes",
+  "settings.secretAddress.held":
+    "Tervin holds the secret in memory. {n, plural, one {One Thread} other {# Threads}} can use it now.",
+  "settings.secretAddress.forget": "Forget the secret",
+  "settings.secretAddress.remove": "Remove",
+  "settings.secretAddress.partial":
+    "Tervin passes a stand-in under this name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets the secret.",
   "settings.routing.rules": "{n, plural, one {# rule} other {# rules}}",
   "settings.routing.off": "{n} off",
   "settings.routing.default": "default {runtime}",
@@ -3284,6 +3363,11 @@ export const STRINGS = {
   "approvalCard.heading": "Agent is waiting for approval",
   // Not "waiting": Tervin could not have stopped this one, so nothing is held.
   "approvalCard.headingObserved": "Agent action observed",
+  "approvalCard.stages": "How {agent} split the command",
+  "approvalCard.stage.incomplete": "(not the whole of it)",
+  "approvalCard.stage.resolution": "{agent} marks it:",
+  "approvalCard.stage.prefix": "{agent} suggests always allowing:",
+  "approvalCard.stage.noRule": ". Tervin writes no such rule.",
   "approvalCard.waited": "{agent} · waiting {age}",
   "approvalCard.age.now": "under 1 min",
   "approvalCard.age.minutes": "{n} min",
@@ -3431,9 +3515,9 @@ export const STRINGS = {
   "mergeQueue.reading": "Reading the merge queue.",
   "mergeQueue.unread": "The merge queue could not be read: {why}",
   "mergeQueue.empty":
-    "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it and its branch has the target's newest commit. Any other waits here.",
+    "Nothing is queued. Approve and merge merges a Task at once where nothing is ahead of it, it is in no set and its branch has the target's newest commit. Any other waits here.",
   "mergeQueue.how":
-    "Branches merge one at a time. Each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
+    "Branches merge one at a time, and a set in one move. Outside a set, each is rebased onto the one before it, made one commit and {checks}, then that commit is merged. Send back or Reject takes a Task out.",
   "mergeQueue.checks.none": "is not checked, because this project has no checks",
   "mergeQueue.checks.one": "has the project's 1 check run on it",
   "mergeQueue.checks.many": "has the project's {n} checks run on it",
@@ -3447,12 +3531,37 @@ export const STRINGS = {
     "Merge next tries it again. Approve and merge in the verdict merges it as it is, without these checks, where its branch has the target's newest commit.",
   "mergeQueue.stopped.candidate":
     "Merge next tries it again. Approve and merge in the verdict starts again from Orbit's candidate, and these checks run again.",
-  "mergeQueue.breaker": "circuit-breaker, asked before the rebase: {words}.",
+  "mergeQueue.breaker": "circuit-breaker, asked before the merge: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
   "mergeQueue.lane": "Arena lane {lane}, picked by you. {then}",
   "mergeQueue.check": "{name}: {said}, as Tervin observed it.",
+  "mergeQueue.with": "Merges together with {key}, all or none.",
+  "mergeQueue.waits": "Approved. Waits for {keys} of its set.",
+  "mergeQueue.stopped.set":
+    "Merge next tries the whole set again. Take the set apart to merge each on its own.",
+  "mergeSet.title": "Merge together",
+  "mergeSet.how":
+    "Choose Tasks in Review for the queue to merge all together or not at all. Tervin does not know whether Tasks are independent. Look shows what it sees of them.",
+  "mergeSet.look": "Look",
+  "mergeSet.looking": "Looking",
+  "mergeSet.dependency": "The Board records that {key} waits on {on}.",
+  "mergeSet.dependency.none":
+    "The Board records no direct dependency between them. Only Tasks imported from one tasks.md can have one.",
+  "mergeSet.shared": "{keys} each changed {path}.",
+  "mergeSet.shared.none": "Not seen to overlap: no file is changed by more than one of them.",
+  "mergeSet.trial": "Tried on {target} at {at}, their commits merged one after another with no conflict. Nothing was moved.",
+  "mergeSet.trial.conflict": "Tried at {at}, {key} did not merge after {after}: conflict in {files}.",
+  "mergeSet.uncommitted": "Not in that trial: changes no commit holds, on {keys}.",
+  "mergeSet.then":
+    "A set waits until each Task is approved. The project's checks then run once, on all of them together in a fresh checkout, and all merge or none does.",
+  "mergeSet.make": "Make a set",
+  "mergeSet.break": "Take apart",
+  "mergeSet.approved": "{key}: approved",
+  "mergeSet.unapproved": "{key}: not approved yet",
+  "mergeSet.left": "{key}: no longer in Review",
+  "mergeSet.deleted": "{key}: deleted from the Board",
   "mergeQueue.approved":
-    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it.",
+    "Approved, and in the merge queue. Nothing is merged yet. The first in the queue starts now; Merge next starts each one after it. A Task in a set waits for the rest of its set.",
   "mergeQueue.approve.waits": "Approved already: it is in the merge queue below",
   "verdict.approve.reading": "Reading this Task's change",
   "verdict.approve.unread": "This Task's change could not be read here, so there is nothing to approve yet. {why}",
@@ -4233,6 +4342,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // until you say so.
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
+  "settings.secretAddress.hint",
   "settings.newer.hint",
   "settings.newer.ahead",
   "settings.newer.failed",
@@ -4256,6 +4366,13 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // `docs/INDICATION.md` allows and these four are carrying a limit in it anyway: what a
   // measurement is not, what an absence cannot be told apart from, and what forgetting or
   // detaching leaves running. A shortened one is a promise the control does not keep.
+  "host.lost",
+  "host.lost.heard",
+  "host.here.files",
+  "host.here.git",
+  "host.here.review",
+  "keptShell.agree",
+  "keptShell.forget.why",
   "connections.title.connectTime",
   "connections.title.noAnswer",
   "connections.title.refused",

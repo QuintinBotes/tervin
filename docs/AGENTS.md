@@ -229,8 +229,8 @@ before its own rules, for every agent that asks Tervin.
 every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
 Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
 nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
-shows only in a real model turn on your own Muse configuration, and a session started on Muse's
-default can start on `:unrestricted`, which asks nothing. Until it is observed every launch is
+shows only in a real model turn on your own Muse configuration, and Muse's own default is not a
+safe guess: on 1.5.5, with an empty configuration, it is `:auto-review`, where an AI answers and not you. Until it is observed every launch is
 refused, and Muse is registered with nothing.
 
 What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
@@ -240,7 +240,12 @@ never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for
 an error Muse returns for an answer is recorded and never read as an allowance
 (`the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow`). A profile or a
 launch asking for another approval mode is refused with a sentence true of that mode, and so is
-a profile argument that turns off the sandbox, the durable session or the approval prompts.
+a profile argument that turns off the sandbox, the durable session or the approval prompts, lets a
+second client in, or sets a single Muse setting (`-c`). A resumed session keeps the mode it was left
+in, whatever the resume asks for, so Tervin sets the mode again and opens the Thread only when Muse
+answers that it asks (`a_session_left_in_allow_all_is_put_back_to_asking_before_it_is_handed_over`).
+A request shows how Muse split the command and the rule it suggests, as text: Tervin writes no rule
+from it. A question is answered on its card in Agents; one nobody touches can time out, and says so.
 Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
 checks for an update with `curl` on every invocation.
 
@@ -503,6 +508,28 @@ the offer says which variable it did that to, because a profile that stayed quie
 would look complete and then fail to authenticate. There is no vault and no Keychain
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
+
+### A secret the agent uses and is not given
+
+A name in `secrets_from_env` hands the agent the value: it, and everything it starts, can read it. For a tool that
+takes its address from a variable there is another way, off until you set it up. In Settings, Agents, "A secret by
+a local address", pick a profile and name the secret's variable (`EXAMPLE_TOKEN`), one site (`api.example.com`)
+and the variable the tool reads its address from (`EXAMPLE_URL`), then paste the value. The profile keeps the
+names; Tervin keeps the value in memory until you press Forget, change the profile or close Tervin.
+
+A Thread you start in the composer, or resume, then has a stand-in in `EXAMPLE_TOKEN` and
+`http://127.0.0.1:<port>` in `EXAMPLE_URL`. The tool sends its request there with
+`Authorization: Bearer <the stand-in>`, and Tervin sends it on to the site with the real value. For example:
+
+```sh
+curl -H "Authorization: Bearer $EXAMPLE_TOKEN" "$EXAMPLE_URL/v1/items"
+```
+
+It reads only: `GET` and `HEAD`, no body, answers up to 4 MiB, and no redirect to another site. A refusal comes back
+as 400, 401, 405, 502 or 503 with a line that starts "Tervin:". A tool whose address is fixed does not work with
+it, nor does a network that needs a proxy. **This is Partial, not a wall**: an agent runs as you and may find
+another copy, and it can misuse what the secret allows. [SECURITY.md](../SECURITY.md#a-secret-an-agent-can-use-and-not-see)
+has the list. A narrow, short-lived token is still the best defence.
 
 ## Model providers
 
@@ -1216,9 +1243,11 @@ edited it behind your back would turn a reviewable artefact into one with two au
 for Claude Code and ignored by Codex, so an undifferentiated list is how somebody comes
 to believe an instruction file is governing an agent that has never seen it. Every file
 is therefore reported against a runtime — the active Thread's, unless you pick another —
-and there are four answers:
+and there are five answers:
 
 - **the runtime reads it itself**, in which case Tervin must not also inject it;
+- **the runtime reads it once you trust the workspace in it**, which is Muse's rule; Tervin does not
+  read whether you have, so it is not called in force;
 - **the runtime ignores it**, reported so nobody assumes it is in force;
 - **the runtime reads no instruction files**, so Tervin *could* pass this one in;
 - **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
@@ -1237,6 +1266,12 @@ recorded beside the claim, so a change in behaviour becomes a stale note instead
 confident wrong answer. The same binary knows
 about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which is why
 those are reported as ignored for it.
+
+**Muse reads one file per folder**: `AGENTS.md`, or `CLAUDE.md` where there is no `AGENTS.md`
+beside it, and none of a project's until you trust the workspace in Muse. That was observed on
+1.5.5 with its echo provider and no network. For a file in your home directory or below the
+project root the list says it cannot tell. The `AGENTS.md` row at the root also says, in one
+line, what Claude, Codex and Muse each do with it.
 
 **Discovery reads names and sizes, never contents.** A file's text is read when you ask to
 see it, or when you ask Tervin to pass it into a runtime that reads nothing; both are
@@ -1886,8 +1921,11 @@ the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
 the shell's own keys for clearing its line, so what the shell runs is the line the rules read rather than that line
 joined to whatever was sitting at the prompt, on either side of the cursor. **A line you were typing
 there is discarded**: no shell tells Tervin what is in its editor, so it cannot refuse for one. A line begun and not finished, such as one ending in `&&`, is
-not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In a shell in vi mode a line left
-there is not cleared and can run with the one sent, whoever approved it ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
+not in the editor any more: until the shell is at a new prompt nothing is sent, and the answer says so. In zsh and bash this holds in vi mode and with
+your clearing keys rebound too: the shell has to answer that its line is empty first, and where it does not, as with a search left open, the command is
+not sent and the answer says why. In fish, Nushell and PowerShell in vi mode a line left
+there can still run with the one sent. In any shell your bindings on printable characters, such as `jj` in vi mode, act on the line sent as they do on
+your typing ([SECURITY.md](../SECURITY.md)). It goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that needs an approval
@@ -2394,8 +2432,8 @@ scripted agent over a real pipe.
 | `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
 | `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
 | `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
-| `crates/agent-runtime/src/muse/mod.rs:1562` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
-| `crates/agent-runtime/src/muse/mod.rs:1571` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/muse/mod.rs:1715` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
+| `crates/agent-runtime/src/muse/mod.rs:1724` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
 | `crates/agent-runtime/src/isolation.rs:1176` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
 
 ### Completions and the macOS section

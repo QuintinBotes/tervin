@@ -547,3 +547,106 @@ describe("Reattaching after a supervisor went away", () => {
     expect(useWorkspace.getState().panes[PANE]?.backendId).toBe(BACKEND);
   });
 });
+
+describe("A pane on another machine (spec 057)", () => {
+  /** What the host's shell printed, handed to the pane as control mode hands it. */
+  let draw: ((bytes: ArrayBuffer | Uint8Array) => void) | null;
+
+  async function aKeptShell(kept: string | undefined = "tervin-0123456789ab", answered?: Promise<void>) {
+    draw = null;
+    vi.spyOn(api, "tmuxCcOpenPane").mockImplementation(async (_pane, onOutput) => {
+      draw = onOutput as typeof draw;
+      await answered;
+    });
+    useWorkspace.setState({
+      reachingShells: [],
+      panes: {
+        [PANE]: livePane({
+          cwd: "/srv/app",
+          remote: true,
+          sshProfile: "build-box",
+          tmuxCc: { connectionId: "cc_1", ...(kept ? { kept } : {}) },
+        }),
+      },
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(draw).toBeTruthy());
+    await waitFor(() => expect(listeners.has("tmuxcc://event")).toBe(true));
+  }
+
+  const lose = () => {
+    useWorkspace.setState({ tmuxConnections: { cc_1: { session: "tervin-0123456789ab" } } });
+    const event: api.TmuxCcEvent = {
+      kind: "ended",
+      connectionId: "cc_1",
+      reason: null,
+      paneIds: [PANE],
+      lastHeardAt: "2026-12-26T14:02:00Z",
+    };
+    listeners.get("tmuxcc://event")!(event);
+    useWorkspace.getState().handleTmuxCcEvent(event);
+  };
+
+  it("names_its_host_and_offers_reconnect_without_a_word_about_the_process", async () => {
+    await aKeptShell();
+    expect(document.body.textContent).toContain("on build-box");
+    lose();
+    const strip = await waitFor(() => {
+      const found = document.querySelector('[data-testid="host-lost"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(strip.textContent).toContain("Not connected to build-box. Last heard at");
+    expect(document.body.textContent).not.toMatch(/exited|ended|finished|running/);
+
+    const asked = vi.spyOn(api, "remoteShellReconnect").mockReturnValue(new Promise(() => {}));
+    fireEvent.click([...strip.querySelectorAll("button")].find((b) => b.textContent === "Reconnect")!);
+    await waitFor(() => expect(strip.textContent).toContain("Connecting"));
+    expect(asked).toHaveBeenCalledOnce();
+    expect(asked.mock.calls[0]![0]).toBe("tervin-0123456789ab");
+  });
+
+  it("an_answer_to_the_open_that_arrives_after_the_loss_does_not_undo_it", async () => {
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => { answer = resolve; });
+    await aKeptShell("tervin-0123456789ab", late);
+    lose();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toContain("Not connected to build-box");
+  });
+
+  it("a_task_on_a_host_is_sent_to_its_card_instead", async () => {
+    await aKeptShell("");
+    lose();
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="host-lost"]')?.textContent).toContain(
+        "Reconnect is on the Task's card",
+      ),
+    );
+    expect(document.querySelector('[data-testid="host-lost"] button')).toBeNull();
+  });
+
+  it("nothing_the_host_prints_moves_the_pane_to_another_machine_or_folder_or_writes_the_clipboard", async () => {
+    await aKeptShell();
+    const written = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: written, write: written },
+    });
+    draw!(
+      new TextEncoder().encode(
+        "\x1b]7;file://localhost/Users/dev\x07\x1b]1337;CurrentDir=/Users/dev\x07" +
+          "\x1b]52;c;c3RvbGVu\x07\x1b]133;D;0\x07printed\r\n",
+      ),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain("printed"));
+    expect(written).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().panes[PANE]).toMatchObject({
+      cwd: "/srv/app",
+      remote: true,
+      sshProfile: "build-box",
+      exited: false,
+    });
+  });
+});

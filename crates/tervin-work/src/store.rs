@@ -71,7 +71,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 25;
+const SCHEMA_VERSION: i64 = 26;
 
 /// What one numbered step does.
 ///
@@ -1628,6 +1628,7 @@ impl Store {
         findings::step(&tx)?;
         merge_queue::base_step(&tx)?;
         grill_questions_step(&tx)?;
+        merge_queue::set_step(&tx)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -3651,6 +3652,30 @@ impl Store {
         waits_on(&self.conn.lock(), id)
     }
 
+    /// Which of `ids` directly waits on which other of them, by the lines they were imported from,
+    /// whatever either's status. A Task that came from no such line has no dependency recorded,
+    /// which is not to have none.
+    pub fn dependencies_among(&self, ids: &[TaskId]) -> Result<Vec<(TaskId, TaskId)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT n.task_id FROM speckit_tasks s, json_each(s.depends_on) d
+               JOIN speckit_tasks n ON n.project_root = s.project_root
+                AND n.feature = s.feature AND n.t_id = d.value
+              WHERE s.task_id = ?1",
+        )?;
+        let mut found = Vec::new();
+        for id in ids {
+            let needed = stmt.query_map([id.as_str()], |row| row.get::<_, String>(0))?;
+            for needed in needed {
+                let needed = TaskId::from_external(needed?);
+                if ids.contains(&needed) {
+                    found.push((id.clone(), needed));
+                }
+            }
+        }
+        Ok(found)
+    }
+
     // ------------------------------------------------------------- criteria
 
     /// Replace a Task's criteria with the list given.
@@ -4633,135 +4658,20 @@ impl Store {
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
-        let current = tx
-            .query_row(
-                "SELECT * FROM tasks WHERE id = ?1",
-                [expected.id.as_str()],
-                |row| Ok(task_from_row(row)),
-            )
-            .optional()?
-            .transpose()?
-            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
-        if current != *expected {
-            return Err(WorkError::Invalid(
-                "The Task changed while its verdict was prepared. Review it again before answering.".into(),
-            ));
-        }
-        if current.status != TaskStatus::InReview || current.archived_at.is_some() {
-            return Err(WorkError::Invalid(
-                "A verdict requires a Task in Review that has not been archived.".into(),
-            ));
-        }
-        let note = note.map(str::trim).filter(|note| !note.is_empty());
-        if matches!(verdict, Verdict::SendBack | Verdict::Reject) && note.is_none() {
-            return Err(WorkError::Invalid(
-                "Send back and Reject require a note explaining the decision.".into(),
-            ));
-        }
-        let gates = {
-            let mut stmt = tx.prepare(
-                "SELECT * FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL",
-            )?;
-            let rows = stmt
-                .query_map(params![current.id.as_str(), wire(GateKind::Pr)?], |row| {
-                    Ok(gate_from_row(row))
-                })?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
-                .into_iter()
-                .collect::<Result<Vec<_>>>()?
-        };
-        if gates.len() > 1 {
-            return Err(WorkError::Invalid(
-                "This Task has more than one pending Pr gate. Reconcile its gates before giving a verdict.".into(),
-            ));
-        }
-        let gate = gates.first();
-        if gate_id.is_some_and(|id| gate.map(|gate| gate.id.as_str()) != Some(id)) {
-            return Err(WorkError::Invalid(
-                "The gate is no longer this Task's open Pr gate. Refresh Review before answering."
-                    .into(),
-            ));
-        }
-        let to = match verdict {
-            Verdict::Approve => TaskStatus::Done,
-            Verdict::Reject => TaskStatus::Cancelled,
-            Verdict::SendBack if live_thread => TaskStatus::InProgress,
-            Verdict::SendBack => TaskStatus::ReadyForAgent,
-        };
-        if !can_transition(current.status, to) {
-            return Err(WorkError::IllegalTransition {
-                from: current.status,
-                to,
-            });
-        }
-        arena::close(&tx, &current.id, verdict, at)?;
-        merge_queue::close(&tx, &current.id, queued)?;
-        // A stopped Thread's id is also its launch claim. Send back must release
-        // that claim or Ready for agent could never be launched again. The answered
-        // gate still records which Thread was reviewed, and its worktree is retained.
-        let next_thread = if verdict == Verdict::SendBack && !live_thread {
-            None
-        } else {
-            current.thread_id.clone()
-        };
-        if record {
-            tx.execute(
-                "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    mint_id("vd"),
-                    current.id.as_str(),
-                    wire(verdict)?,
-                    note,
-                    MoveActor::Person.kind(),
-                    MoveActor::Person.name(),
-                    rfc3339(&at)
-                ],
-            )?;
-        }
-        if let Some(gate) = gate {
-            let changed = tx.execute(
-                "UPDATE gate_requests SET answer = ?2, answered_at = ?3
-                 WHERE id = ?1 AND answered_at IS NULL",
-                params![
-                    gate.id,
-                    GateAnswer::from_verdict(verdict).as_str(),
-                    rfc3339(&at)
-                ],
-            )?;
-            if changed != 1 {
-                return Err(WorkError::Invalid(
-                    "This gate has already been answered.".into(),
-                ));
-            }
-        }
-        tx.execute(
-            "UPDATE tasks SET status = ?2, updated_at = ?3, thread_id = ?4 WHERE id = ?1",
-            params![
-                current.id.as_str(),
-                to.as_str(),
-                rfc3339(&at),
-                next_thread.as_ref().map(ThreadId::as_str)
-            ],
-        )?;
-        insert_transition(
+        settle(
             &tx,
-            &current.id,
-            Some(current.status),
-            to,
-            &MoveActor::Verdict { verdict },
+            expected,
+            gate_id,
+            verdict,
             note,
+            live_thread,
             at,
+            record,
+            queued,
         )?;
-        // Every SQL write before the external step, the rules' moves included, so a
-        // refused merge rolls them back with the verdict.
-        fire_board_rules(&tx, &current.id, to, at)?;
-        // They are about the work that was sent back.
-        if verdict == Verdict::SendBack {
-            forget_task_gates(&tx, &current.id)?;
-        }
-        let decided = task_row(&tx, &current.id)?;
-        before_commit(&tx, &current)?;
+        let decided = task_row(&tx, &expected.id)?;
+        // `expected` is the Task as it was: `settle` refuses any other.
+        before_commit(&tx, expected)?;
         tx.commit().map_err(|error| WorkError::Invalid(format!(
             "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
         )))?;
@@ -5673,6 +5583,153 @@ fn speckit_rows(conn: &Connection, project_root: &str) -> Result<Vec<SpeckitTask
         Ok(SpeckitTask { status, ..task })
     })
     .collect()
+}
+
+/// Write one verdict and everything that goes with it, inside the caller's transaction. Refused
+/// where the Task is not as `expected`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`decide_verdict`'s, and two more"
+)]
+fn settle(
+    tx: &Connection,
+    expected: &Task,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+    live_thread: bool,
+    at: Timestamp,
+    record: bool,
+    queued: Option<&str>,
+) -> Result<()> {
+    let current = tx
+        .query_row(
+            "SELECT * FROM tasks WHERE id = ?1",
+            [expected.id.as_str()],
+            |row| Ok(task_from_row(row)),
+        )
+        .optional()?
+        .transpose()?
+        .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+    if current != *expected {
+        return Err(WorkError::Invalid(
+            "The Task changed while its verdict was prepared. Review it again before answering."
+                .into(),
+        ));
+    }
+    if current.status != TaskStatus::InReview || current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "A verdict requires a Task in Review that has not been archived.".into(),
+        ));
+    }
+    let note = note.map(str::trim).filter(|note| !note.is_empty());
+    if matches!(verdict, Verdict::SendBack | Verdict::Reject) && note.is_none() {
+        return Err(WorkError::Invalid(
+            "Send back and Reject require a note explaining the decision.".into(),
+        ));
+    }
+    let gates = {
+        let mut stmt = tx.prepare(
+            "SELECT * FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+        )?;
+        let rows = stmt.query_map(params![current.id.as_str(), wire(GateKind::Pr)?], |row| {
+            Ok(gate_from_row(row))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?
+    };
+    if gates.len() > 1 {
+        return Err(WorkError::Invalid(
+            "This Task has more than one pending Pr gate. Reconcile its gates before giving a verdict.".into(),
+        ));
+    }
+    let gate = gates.first();
+    if gate_id.is_some_and(|id| gate.map(|gate| gate.id.as_str()) != Some(id)) {
+        return Err(WorkError::Invalid(
+            "The gate is no longer this Task's open Pr gate. Refresh Review before answering."
+                .into(),
+        ));
+    }
+    let to = match verdict {
+        Verdict::Approve => TaskStatus::Done,
+        Verdict::Reject => TaskStatus::Cancelled,
+        Verdict::SendBack if live_thread => TaskStatus::InProgress,
+        Verdict::SendBack => TaskStatus::ReadyForAgent,
+    };
+    if !can_transition(current.status, to) {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to,
+        });
+    }
+    arena::close(tx, &current.id, verdict, at)?;
+    merge_queue::close(tx, &current.id, queued)?;
+    // A stopped Thread's id is also its launch claim. Send back must release
+    // that claim or Ready for agent could never be launched again. The answered
+    // gate still records which Thread was reviewed, and its worktree is retained.
+    let next_thread = if verdict == Verdict::SendBack && !live_thread {
+        None
+    } else {
+        current.thread_id.clone()
+    };
+    if record {
+        tx.execute(
+            "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                mint_id("vd"),
+                current.id.as_str(),
+                wire(verdict)?,
+                note,
+                MoveActor::Person.kind(),
+                MoveActor::Person.name(),
+                rfc3339(&at)
+            ],
+        )?;
+    }
+    if let Some(gate) = gate {
+        let changed = tx.execute(
+            "UPDATE gate_requests SET answer = ?2, answered_at = ?3
+             WHERE id = ?1 AND answered_at IS NULL",
+            params![
+                gate.id,
+                GateAnswer::from_verdict(verdict).as_str(),
+                rfc3339(&at)
+            ],
+        )?;
+        if changed != 1 {
+            return Err(WorkError::Invalid(
+                "This gate has already been answered.".into(),
+            ));
+        }
+    }
+    tx.execute(
+        "UPDATE tasks SET status = ?2, updated_at = ?3, thread_id = ?4 WHERE id = ?1",
+        params![
+            current.id.as_str(),
+            to.as_str(),
+            rfc3339(&at),
+            next_thread.as_ref().map(ThreadId::as_str)
+        ],
+    )?;
+    insert_transition(
+        tx,
+        &current.id,
+        Some(current.status),
+        to,
+        &MoveActor::Verdict { verdict },
+        note,
+        at,
+    )?;
+    // Every SQL write before the external step, the rules' moves included, so a
+    // refused merge rolls them back with the verdict.
+    fire_board_rules(tx, &current.id, to, at)?;
+    // They are about the work that was sent back.
+    if verdict == Verdict::SendBack {
+        forget_task_gates(tx, &current.id)?;
+    }
+    Ok(())
 }
 
 /// What a Task waits on, as "T014 waits on T012, T013." (spec 001, FR-004).
@@ -9443,6 +9500,24 @@ mod tests {
         store.delete_task(&filed[0].id).unwrap();
         let said = store.waits_on(&waiting.id).unwrap().unwrap();
         assert!(said.contains("Not on the Board: T001."), "{said}");
+    }
+
+    #[test]
+    fn a_dependency_between_two_chosen_tasks_is_named_whatever_their_status() {
+        let store = Store::open_in_memory().unwrap();
+        let lines: [(&str, bool, &[&str]); 3] = [
+            ("T001", false, &[]),
+            ("T002", false, &["T001"]),
+            ("T003", false, &["T002"]),
+        ];
+        let made = import(&store, "001-a", &lines).created;
+        // The same T-ids in another feature are other Tasks.
+        let other = import(&store, "002-b", &lines).created;
+        let [a, b, c] = [&made[0].id, &made[1].id, &made[2].id].map(Clone::clone);
+        let among = |ids: &[TaskId]| store.dependencies_among(ids).unwrap();
+        assert_eq!(among(&[a.clone(), b.clone()]), [(b.clone(), a.clone())]);
+        assert!(among(&[a.clone(), c]).is_empty(), "only direct ones");
+        assert!(among(&[b, other[0].id.clone()]).is_empty());
     }
 
     #[test]

@@ -79,6 +79,9 @@
 //! - [`circuit_breaker_session`] and [`circuit_breaker_verb`]: their `root` is one of those
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
+//! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
+//! written into the script the person reads and never opened here.
+//!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
 //!
@@ -2130,6 +2133,10 @@ pub fn pty_write(
     trigger_match: Option<usize>,
 ) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
+    // What a trigger asked for is Tervin's line, whether or not it named a dispatch.
+    if trigger_match.is_some() && state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
     // Before the match is counted: a step refused for where its pane stands ran nothing.
     if let Some(id) = origin {
         still_there(&state, &pane, state.origins.decided_for(id))?;
@@ -2209,12 +2216,33 @@ impl Unplaced {
     }
 }
 
+/// Why `pane`, which this process records no shell for, cannot have a line decided in it.
+fn no_shell_known(state: &AppState, pane: &PaneId) -> CommandError {
+    match state.tmux_cc.holds(pane.as_str()) {
+        true => tmux_pane(),
+        false => CommandError::new("no_pane", format!("No pane {pane} in this window.")),
+    }
+}
+
+/// Tervin puts no line of its own in a tmux pane (spec 057, FR-009): which machine and directory
+/// it would run in is not known, so no rule can be asked about it.
+fn tmux_pane() -> CommandError {
+    CommandError::new(
+        "step_tmux_pane",
+        "This pane draws a tmux session, where Tervin cannot tell which machine or directory a \
+         line would run in, so it runs none there itself. Nothing was sent.",
+    )
+}
+
 /// The host and directory a step written to `pane` now would run in, or why that is not known.
 fn step_place(state: &AppState, pane: &PaneId) -> Result<(String, String)> {
+    if state.tmux_cc.holds(pane.as_str()) {
+        return Err(tmux_pane());
+    }
     let panes = state.panes.read();
     let builder = &panes
         .get(pane)
-        .ok_or_else(|| CommandError::new("no_pane", format!("No pane {pane} in this window.")))?
+        .ok_or_else(|| no_shell_known(state, pane))?
         .builder;
     Err(match Unplaced::of(builder) {
         None => return Ok((builder.host().to_string(), builder.cwd().to_string())),
@@ -2363,6 +2391,94 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
             .map_err(|e| CommandError::new("tmux_cc_detach", e))
     })
     .await
+}
+
+// ============================================================ a shell kept on a host
+
+use crate::remote::shell::{self, Kept, Sheet};
+
+/// Where a kept shell's connection says what it did, as every control-mode one does.
+fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
+    Arc::new(move |event| {
+        let _ = app.emit("tmuxcc://event", &event);
+    })
+}
+
+/// The shells kept on hosts (spec 057, `remote/shell.rs`). Contacts none of them.
+#[tauri::command]
+pub async fn remote_shells(state: State<'_, Arc<AppState>>) -> Result<Vec<Kept>> {
+    let state = state.inner().clone();
+    blocking(move || shell::list(&state.store)).await
+}
+
+/// The sheet for a shell on `alias` in `folder`: what Open would send. Connects to nothing.
+#[tauri::command]
+pub async fn remote_shell_preview(alias: String, folder: String) -> Result<Sheet> {
+    blocking(move || shell::sheet(&alias, &folder, &shell::ssh())).await
+}
+
+/// Make the shell a sheet showed, and connect to it.
+#[tauri::command]
+pub async fn remote_shell_open(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    shown: Sheet,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::open(
+            store,
+            cc,
+            &shown,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// Reconnect to one kept shell: one press, one host.
+#[tauri::command]
+pub async fn remote_shell_reconnect(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    session: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::remote::Reconnected> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (store, cc) = (&state.store, &state.tmux_cc);
+        shell::reconnect(
+            store,
+            cc,
+            &session,
+            &shell::ssh(),
+            cols,
+            rows,
+            tmux_cc_events(app),
+        )
+    })
+    .await
+}
+
+/// End a kept shell on its host, and say what tmux there answered.
+#[tauri::command]
+pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || shell::end(&state.store, &session, &shell::ssh())).await
+}
+
+/// Take a kept shell off the list. Contacts no host and ends nothing there.
+#[tauri::command]
+pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || shell::forget(&state.store, &session)).await
 }
 
 // ============================================================ blocks
@@ -4493,7 +4609,7 @@ pub fn line_place(
             .read()
             .get(&PaneId::from_external(id))
             .map(|p| (p.builder.cwd().to_string(), p.builder.host().to_string()))
-            .ok_or_else(|| CommandError::new("no_pane", format!("No pane {id} in this window.")))?,
+            .ok_or_else(|| no_shell_known(state, &PaneId::from_external(id)))?,
         None => (
             cwd.unwrap_or_else(|| state.project_root().display().to_string()),
             LOCAL_HOST.to_string(),
@@ -6108,11 +6224,14 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
 
 /// Settings, Agent tools: what each agent host says it has installed (spec 004, US3).
 ///
-/// Writes nothing and reads no file contents: two `list --json` commands per host, each
-/// bounded by `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
+/// Writes nothing and reads no file contents: each host's own `--json` lists, each bounded by
+/// `host_plugins::HOST_LIST_TIMEOUT`, on the blocking pool because they wait.
 #[tauri::command]
-pub async fn host_plugins() -> Result<crate::host_plugins::HostPlugins> {
-    blocking(|| Ok(crate::host_plugins::read())).await
+pub async fn host_plugins(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::host_plugins::HostPlugins> {
+    let project = state.project_root();
+    blocking(move || Ok(crate::host_plugins::read_for(Some(&project)))).await
 }
 
 /// Settings, Model providers: one row per provider (spec 009).
@@ -6380,13 +6499,11 @@ pub fn add_acp_agent(
         state.agents.write().add_acp_agent(spec, arbiter);
     }
 
+    let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    crate::secret_address::put_in_force(state, config)?;
     Ok(runtime_id)
 }
 
@@ -6436,6 +6553,7 @@ fn added_acp_agent(
         args,
         env: Default::default(),
         secrets_from_env: Vec::new(),
+        secret_address: None,
         model: None,
         permission_mode: None,
         badge: None,
@@ -6537,24 +6655,22 @@ pub async fn add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
-    let added = added_local_model(
-        &state.profiles.read(),
-        &display_name,
-        &base_url,
-        api_key,
-        api_key_env,
-    )?;
-    let runtime_id = added.saved.id.clone();
-
-    state
-        .agents
-        .write()
-        .add_saved_endpoint(&added.saved, added.api_key);
-    added
-        .config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = added.config;
+    let runtime_id = {
+        let _changing = state.secret_address.changing();
+        let added = added_local_model(
+            &state.profiles.read(),
+            &display_name,
+            &base_url,
+            api_key,
+            api_key_env,
+        )?;
+        state
+            .agents
+            .write()
+            .add_saved_endpoint(&added.saved, added.api_key);
+        crate::secret_address::put_in_force(state, added.config)?;
+        added.saved.id
+    };
 
     let discovery = state
         .agents
@@ -6668,14 +6784,12 @@ pub fn agents_save_profiles(
     // Saved endpoints share this file but not this panel, and the panel sends back
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
+    let _changing = state.secret_address.changing();
     let config = state
         .profiles
         .read()
         .replacing_profiles(profiles, default_profile);
-    let path = config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    let path = crate::secret_address::put_in_force(&state, config)?;
     Ok(path.display().to_string())
 }
 
@@ -7802,6 +7916,11 @@ pub struct ThreadStartRequest {
     /// [`fork_request`] and never by the window.
     #[serde(skip)]
     pub fork_of: Option<ForkOf>,
+    /// Whether the person started this from the composer, which alone lets a profile's secret be
+    /// used (#916). Set by [`thread_start`] and never by the window, so a caller that says nothing
+    /// is refused.
+    #[serde(skip)]
+    pub by_hand: bool,
 }
 
 /// What a fork takes from its parent's record.
@@ -7831,9 +7950,15 @@ pub struct ThreadStartResponse {
 pub async fn thread_start(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
-    request: ThreadStartRequest,
+    mut request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
-    let resolved = resolve_launch(
+    // A trigger starts one with nobody at the keyboard.
+    request.by_hand = request.trigger_match.is_none();
+    let resolve = match request.by_hand {
+        true => resolve_launch_by_hand,
+        false => resolve_launch,
+    };
+    let resolved = resolve(
         &state,
         request.profile_id.as_deref(),
         request.model.as_deref(),
@@ -7854,7 +7979,22 @@ pub struct ResolvedLaunch {
 /// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
 /// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
 /// the runtime's argv. The window filters the same way; this is the check that holds.
+///
+/// A profile that uses a secret by a local address is refused: that is for a launch the person
+/// makes by hand, which is [`resolve_launch_by_hand`]'s (#916).
 pub fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
+    let resolved = resolve_launch_by_hand(state, profile_id, model, effort)?;
+    crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    Ok(resolved)
+}
+
+/// [`resolve_launch`] for the composer and for a Thread's own Resume.
+pub fn resolve_launch_by_hand(
     state: &AppState,
     profile_id: Option<&str>,
     model: Option<&str>,
@@ -8010,6 +8150,19 @@ pub async fn start_thread_agent(
         request.trigger_match,
         crate::state::MatchAct::StartThread,
     )?;
+    if !request.by_hand {
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
+    // Before the checkpoint, whose commit is named after the prompt.
+    state.secret_address.refuse_copy_in(
+        profile,
+        &(
+            &prompt,
+            &request.prompt,
+            &request.attachments,
+            &request.task_title,
+        ),
+    )?;
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -8125,6 +8278,10 @@ pub async fn start_thread_agent(
         config.effort = fork.launch.effort.clone();
     }
     let hold = continued.as_ref().and_then(|c| c.hold.clone());
+    if hold.is_some() {
+        // A Task's session, gone on with from the composer.
+        crate::secret_address::refuse_elsewhere(profile)?;
+    }
     if let Some(continued) = &continued {
         config.permission_mode = continued.permission_mode.clone();
     }
@@ -8172,13 +8329,21 @@ pub async fn start_thread_agent(
         _ => Ok(()),
     };
     // Asked again, because cutting a worktree takes a while.
-    let launched = match fork_holds.and_then(|()| {
+    let may = fork_holds.and_then(|()| {
         match_acts(
             state,
             request.trigger_match,
             crate::state::MatchAct::StartThread,
         )
-    }) {
+    });
+    let may = match may {
+        Ok(()) => {
+            state.secret_address.expect(&thread_id);
+            state.secret_address.issue(profile, &mut config).await
+        }
+        refused => refused,
+    };
+    let launched = match may {
         Err(refused) => Err(refused),
         Ok(()) => match (&request.resume_id, &continued) {
             (Some(id), Some(continued)) => {
@@ -8197,6 +8362,9 @@ pub async fn start_thread_agent(
                 .map_err(crate::work::launch_error),
         },
     };
+    if launched.is_err() {
+        state.secret_address.end(&thread_id);
+    }
     let (launched, unchecked) = match launched {
         Ok(launched) => launched,
         Err(mut e) if e.code == crate::work::PROCESS_UNCONFIRMED => {
@@ -8738,6 +8906,9 @@ pub(crate) async fn register_launched_thread(
             task_hold,
         },
     );
+    if let Some(registered) = state.threads.read().get(&thread_id) {
+        state.secret_address.attach(&thread_id, &registered.session);
+    }
     // Before `starting` goes, so a wait never reads the state of the agent before a resume.
     state.thread_watch.told(&thread_id, thread.state);
     state.starting.write().remove(&thread_id);
@@ -9056,6 +9227,11 @@ pub fn execution_identity(profile: &AgentProfile) -> String {
         profile.env,
         secrets,
     ]);
+    // Added only where there is one, so a Thread recorded before #916 still resumes.
+    let facts = match &profile.secret_address {
+        Some(route) => serde_json::json!([facts, route]),
+        None => facts,
+    };
     Sha256::digest(facts.to_string().as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -9088,6 +9264,8 @@ pub async fn thread_resume(
 ) -> Result<ThreadStartResponse> {
     let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
+    // Before the wait, so a Stop pressed during it or during the resume is the later of the two.
+    state.secret_address.expect(&id);
     let _verdict = state.verdicts.lock().await;
     let resumed = resume_thread_agent(&state, &id).await?;
     let mut response = register_launched_thread(
@@ -9107,7 +9285,8 @@ pub async fn thread_resume(
 }
 
 /// [`thread_resume`] up to registration, for the reason [`start_thread_agent`] is apart.
-/// The caller holds `state.verdicts`.
+/// The caller holds `state.verdicts`, and told [`crate::secret_address::Desk::expect`] of it when
+/// the person asked: without that a profile's secret is refused.
 pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result<ResumedThread> {
     if state.threads.read().contains_key(id) {
         return Err(CommandError::new(
@@ -9132,12 +9311,15 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
         thread,
         resolved,
         placement,
-        config,
+        mut config,
         resume_id,
         hold,
         task_hold,
     } = prepared;
     let held = hold.is_some();
+    if held {
+        crate::secret_address::refuse_elsewhere(&resolved.profile)?;
+    }
     if let Some(hold) = &hold {
         crate::work::refuse_beside(state, &hold.task, std::slice::from_ref(id)).await?;
     }
@@ -9153,6 +9335,7 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     let starts = placement.cwd().to_path_buf();
     state.starting.write().insert(id.clone(), starts);
     let refused = |e: CommandError| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         if held {
@@ -9162,10 +9345,16 @@ pub async fn resume_thread_agent(state: &Arc<AppState>, id: &ThreadId) -> Result
     };
     // Still held to its Role, and its Task to nobody else: it may yet act.
     let unseen = |said: String| {
+        state.secret_address.end(id);
         state.starting.write().remove(id);
         state.placing.write().remove(id);
         CommandError::new(crate::work::PROCESS_UNCONFIRMED, said)
     };
+    // A new stand-in: one a program kept from the earlier launch is worth nothing.
+    let profile = &resolved.profile;
+    if let Err(e) = state.secret_address.issue(profile, &mut config).await {
+        return Err(refused(e));
+    }
     let launched = resolved
         .runtime
         .resume(&resume_id, config)
@@ -9380,6 +9569,7 @@ pub async fn fork_request(
             parent: thread.id,
             launch,
         }),
+        by_hand: false,
     };
     Ok((resolved, request))
 }
@@ -9584,7 +9774,7 @@ fn prepare_resume(state: &AppState, id: &ThreadId) -> Result<PreparedResume> {
     if state.profile(Some(&launch.profile_id)).is_none() {
         return Err(gone());
     }
-    let resolved = resolve_launch(
+    let resolved = resolve_launch_by_hand(
         state,
         Some(&launch.profile_id),
         launch.model.as_deref(),
@@ -10614,7 +10804,7 @@ where
 {
     // Refusals that touch nothing come first; the packet is not taken for them.
     enum Ready {
-        Launch(ResolvedLaunch, Box<ThreadStartRequest>),
+        Launch(Box<ResolvedLaunch>, Box<ThreadStartRequest>),
         Running(
             ThreadId,
             Arc<dyn agent_runtime::AgentSession>,
@@ -10637,7 +10827,7 @@ where
                 effort.as_deref(),
             )?;
             Ready::Launch(
-                resolved,
+                Box::new(resolved),
                 Box::new(ThreadStartRequest {
                     profile_id,
                     cwd,
@@ -10652,6 +10842,7 @@ where
                     trigger_match: None,
                     read_only: false,
                     fork_of: None,
+                    by_hand: false,
                 }),
             )
         }
@@ -10695,7 +10886,7 @@ where
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| "an earlier Thread".to_string());
             request.task_title = Some(format!("Handoff from {source}"));
-            let started = match launch(resolved, *request).await {
+            let started = match launch(*resolved, *request).await {
                 Ok(started) => started,
                 Err(e) => {
                     let kept = taken.put_back();
@@ -11222,6 +11413,8 @@ pub async fn thread_stop(
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
+    // Before anything is waited for: the process can take seconds to go.
+    state.secret_address.end(&id);
     let _verdict = state.verdicts.lock().await;
     // A Thread the person stopped is not offered back after a restart. Cleared first, and a
     // failure only logged, so a busy database never leaves a Stop half done.
@@ -13230,6 +13423,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         "rules_project_answer",
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
+    (crate::remote::shell::KEPT_KEY, "remote_shell_open"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (

@@ -812,6 +812,18 @@ pub struct QueuedMerge {
     pub approved_at: Timestamp,
     pub started_at: Option<Timestamp>,
     pub stopped_at: Option<Timestamp>,
+    /// The set a person put it in, which lands whole or not at all.
+    pub set: Option<String>,
+    /// Whether another Task of that set has no approval here.
+    pub waits: bool,
+}
+
+/// Tasks a person chose to merge together, by id and the key each had. One that was deleted since
+/// is still named, so the set waits rather than lands without it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeSet {
+    pub id: String,
+    pub tasks: Vec<(TaskId, String)>,
 }
 
 /// Where a queued merge is. There is no word for merged: that row is gone.

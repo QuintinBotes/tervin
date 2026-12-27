@@ -152,6 +152,14 @@ describe("Claude Code's AGENTS.md beside a CLAUDE.md", () => {
     }
   });
 
+  it("is what Muse reads, and a root CLAUDE.md only without it", () => {
+    const claudeMd = at("claude_md", root);
+    expect(readershipIn(agents, [agents, claudeMd], "muse").readership).toBe("after_trust");
+    expect(readershipIn(claudeMd, [agents, claudeMd], "muse").readership).toBe("ignored");
+    expect(readershipIn(claudeMd, [claudeMd], "muse").readership).toBe("after_trust");
+    expect(readershipIn(at("claude_md", { scope: "user" }), [], "muse").readership).toBe("unknown");
+  });
+
   it("is read alone, beside a nested CLAUDE.md, and by Codex", () => {
     const nested = at("claude_md", { scope: "nested", relative_dir: "crates/x" });
     expect(readershipIn(agents, [agents], "claude-code").readership).toBe("native");

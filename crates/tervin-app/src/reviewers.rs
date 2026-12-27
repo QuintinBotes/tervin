@@ -469,11 +469,18 @@ pub(crate) fn hunk_of(files: &[git_service::FileDiff], finding: &ReviewFinding) 
             number.map(u64::from) == Some(finding.line)
         })
     })?;
-    // The window compares this with its own text of a hunk, which ends at its last line.
+    // The window compares this with its own text of a hunk, which ends at its last line and holds
+    // no line's `\r`: `parse_unified_diff` shows a CRLF file's lines without it.
     let raw = hunk.raw.strip_suffix(b"\n").unwrap_or(&hunk.raw);
     // A comment is refused past the same bound, so a longer hunk could not be commented on.
-    (raw.len() <= crate::work::MAX_COMMENT_PATCH_BYTES)
-        .then(|| String::from_utf8_lossy(raw).into_owned())
+    (raw.len() <= crate::work::MAX_COMMENT_PATCH_BYTES).then(|| {
+        let text = String::from_utf8_lossy(raw);
+        let lines: Vec<&str> = text
+            .split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            .collect();
+        lines.join("\n")
+    })
 }
 
 /// The Task Review drew the change set under when its sheet opened, and the window's mark of the
@@ -751,4 +758,27 @@ pub async fn finding_judge(
 #[tauri::command]
 pub async fn reviewer_stop(run_id: String) -> Result<bool> {
     Ok(stop(&run_id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finding_on_a_crlf_file_is_kept_with_the_hunk_the_window_draws() {
+        let diff = b"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n\
+                     @@ -1,2 +1,2 @@\n one\r\n-two\r\n+three\r\n";
+        let files = git_service::parse_unified_diff(diff).unwrap();
+        let finding: ReviewFinding = serde_json::from_value(serde_json::json!({
+            "path": "a.txt", "line": 2, "end_line": null, "side": "new",
+            "severity": "blocking", "text": "wrong", "failing_case": null,
+            "evidence": null, "cut": [],
+        }))
+        .unwrap();
+        // As `hunkPatch` in `useComments.ts` writes it, from the lines the window is sent.
+        assert_eq!(
+            hunk_of(&files, &finding).as_deref(),
+            Some("@@ -1,2 +1,2 @@\n one\n-two\n+three")
+        );
+    }
 }

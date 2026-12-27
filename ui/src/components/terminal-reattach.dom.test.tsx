@@ -324,6 +324,18 @@ describe("A pane that took its session back", () => {
     expect(writes.map((write) => write.text)).toEqual(["a", "b", "\x1b[2;3R"]);
   });
 
+  it("says_it_records_nothing_when_told_so_before_the_attach_is_answered", async () => {
+    // The daemon says it straight after the boundary (#161), on another channel than the answer.
+    outcome = {
+      kind: "live",
+      missing: null,
+      beforeAnswer: () =>
+        listeners.get("pane://integration")!({ paneId: BACKEND, state: "secret_printed" }),
+    };
+    expect(await noticeOnce()).toContain("Tervin records nothing more here");
+    expect(useWorkspace.getState().panes[PANE]?.noBlocksReason).toContain("printed the secret");
+  });
+
   it("is_marked_as_reading_a_password_before_anything_typed_reaches_it", async () => {
     outcome = {
       kind: "live",

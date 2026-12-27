@@ -1120,6 +1120,8 @@ pub struct AppState {
     pub sidecars: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
     pub previews: Arc<crate::drive::Previews>,
+    /// The one secret agents may use by a local address and never see (#916).
+    pub secret_address: Arc<crate::secret_address::Desk>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1606,6 +1608,7 @@ impl AppState {
                     })
                 },
             )),
+            secret_address: Arc::new(crate::secret_address::Desk::new(Arc::clone(&store))),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -2326,6 +2329,8 @@ impl AppState {
                 host: pane.builder.host().to_string(),
                 unplaced: crate::commands::Unplaced::of(&pane.builder),
                 shell: pane.builder.shell().map(str::to_string),
+                clear_key: pane.builder.line_clearing().0.map(str::to_string),
+                cleared: pane.builder.line_clearing().1,
             })
             .collect()
     }
@@ -4944,6 +4949,9 @@ impl TervinArbiter {
                 self.holds.note_call(&request.id, call);
                 request.call_id = Some(call.to_string());
             }
+            if runtime_id == agent_runtime::muse::RUNTIME_ID {
+                request.stages = agent_runtime::muse::protocol::stages(input);
+            }
             if reports {
                 self.holds.note_reports(&request.id);
             }
@@ -7470,6 +7478,36 @@ mod tests {
         assert_eq!(held.action, "rm -rf /");
         assert_eq!(held.kind, ActionKind::Command);
         assert!(held.risk.level >= RiskLevel::High, "{:?}", held.risk);
+    }
+
+    #[tokio::test]
+    async fn a_muse_request_carries_its_stages_as_text_and_they_change_no_rating() {
+        let (arbiter, _dir) = arbiter();
+        let command = "cargo test && rm -rf /";
+        let plain = serde_json::json!({"kind": "shell", "command": command});
+        let (_, plain) = muse_asks(&arbiter, plain).await;
+        assert!(plain.stages.is_empty());
+
+        // A stage Muse calls safe, and a prefix it suggests, over a line that is not safe.
+        let (arbiter, _dir) = self::arbiter();
+        let subject = serde_json::json!({"kind": "shell", "command": command, "stages": [
+            {"argv": ["cargo", "test"], "argvComplete": true, "position": 1, "totalStages": 2,
+             "requirementId": {"approvalId": "a-1", "sourceIndex": 0},
+             "resolution": {"kind": "knownSafe"}},
+            {"argv": ["rm", "-rf", "/"], "argvComplete": false, "position": 2, "totalStages": 2,
+             "requirementId": {"approvalId": "a-1", "sourceIndex": 1},
+             "resolution": {"kind": "unresolved"},
+             "suggestedPrefix": {"argvPrefix": ["rm"], "label": "rm"}}]});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(
+            serde_json::to_value(&held.stages).unwrap(),
+            serde_json::json!([
+                {"argv": ["cargo", "test"], "complete": true, "position": 1, "resolution": "knownSafe"},
+                {"argv": ["rm", "-rf", "/"], "complete": false, "position": 2, "suggested_prefix": "rm"}])
+        );
+        assert_eq!(held.risk.level, plain.risk.level, "{:?}", held.risk);
+        assert_eq!(held.available_scopes, plain.available_scopes);
+        assert!(held.once_only);
     }
 
     #[tokio::test]

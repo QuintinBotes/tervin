@@ -384,6 +384,55 @@ export interface QuestionRow {
   message: string | null;
   /** Where the answer is given: its pane, or its timeline. */
   answer: () => void;
+  /** The questions its runtime put to the person itself, which are answered on the card. */
+  asked: AskedQuestion[];
+  /** Sends one question's labels. Answers with why it was not taken, or null. */
+  send: (questionId: string, labels: string[]) => Promise<string | null>;
+  /** The person started on that question, which stops the runtime's own countdown (spec 003). */
+  engage: (questionId: string) => void;
+}
+
+/** One question a runtime asked, still open, or ended by its own clock. */
+export interface AskedQuestion {
+  id: string;
+  header: string;
+  question: string;
+  options: string[];
+  several: boolean;
+  timedOut: boolean;
+}
+
+/**
+ * The questions a Thread's session leaves on its card, in the order asked. One the
+ * runtime settled is gone, except one that timed out: nobody answered it, and the card says so
+ * for as long as the Thread still waits.
+ */
+export function askedQuestions(thread: ThreadView): AskedQuestion[] {
+  const asked = new Map<string, AskedQuestion>();
+  for (const { payload } of thread.events) {
+    const id = payload.question_id as string;
+    if (payload.type === "question.asked") {
+      asked.set(id, {
+        id,
+        header: payload.header as string,
+        question: payload.question as string,
+        options: payload.options as string[],
+        several: payload.selection === "multiple",
+        timedOut: false,
+      });
+    } else if (payload.type === "question.closed" && payload.outcome === "timedOut" && asked.has(id)) {
+      asked.set(id, { ...asked.get(id)!, timedOut: true });
+    } else if (payload.type === "question.answered" || payload.type === "question.closed") {
+      asked.delete(id);
+    } else if (payload.type === "thread.started") {
+      // A new session asks again what it still wants. A prompt settles nothing: only the
+      // runtime's own settlement ends a question.
+      asked.clear();
+    }
+  }
+  // One that timed out before a later question is history, which the timeline keeps.
+  const open = [...asked.values()].filter((one) => !one.timedOut);
+  return open.length > 0 ? open : [...asked.values()];
 }
 
 /** One held decision, as the inbox draws it. */
@@ -397,6 +446,7 @@ export interface InboxRow {
   risk: { level: string; tone: string };
   /** The line that would run, as it would run. */
   action: string;
+  stages?: api.CommandStage[];
   /** The widest place it names, and whether that is outside the copy of the repo. */
   reach: { text: string; leaves: boolean } | null;
   /**
@@ -782,6 +832,7 @@ export function useAgents() {
           reach === null
             ? t("inbox.reach.none.why")
             : (request.blast?.named ?? []).map((p) => p.text).join("\n"),
+        stages: request.stages,
         observed: stoppable ? null : t("inbox.observed"),
         tooLate: reaches ? null : t("inbox.tooLate"),
         deadline: deadlineKind(request, now),
@@ -919,6 +970,11 @@ export function useAgents() {
             s.setSurface("terminal");
           } else open(view);
         },
+        asked: view.state === "awaiting_input" ? askedQuestions(view) : [],
+        send: (questionId, labels) =>
+          api.threadAnswerQuestion(view.id, questionId, labels).then(() => null, describeError),
+        // Not said: the countdown runs on, and an answer that came too late says so itself.
+        engage: (questionId) => void api.threadQuestionEngaged(view.id, questionId).catch(() => undefined),
       };
     });
 

@@ -34,10 +34,15 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
     again();
   }
   const sub = (row: api.MergeQueueRow, at: number) => {
+    if (row.waits) {
+      const missing = read.value?.sets.find((set) => set.id === row.set)?.tasks.filter((task) => !task.approved) ?? [];
+      return `${t("mergeQueue.waits", { keys: missing.map((task) => task.key).join(", ") })} ${row.reason ?? ""}`.trim();
+    }
     if (row.state === "merging") return t("mergeQueue.now", { target: row.target });
     if (row.state === "stopped") return row.reason;
     const ahead = rows[at - 1];
     if (!ahead) return t("mergeQueue.first", { target: row.target });
+    if (row.set !== null && ahead.set === row.set) return t("mergeQueue.with", { key: ahead.key });
     const [path, ...more] = shared(ahead.key, row.key);
     return !path ? t("mergeQueue.behind", { key: ahead.key })
       : more.length === 0 ? t("mergeQueue.behind.paths", { key: ahead.key, path })
@@ -45,6 +50,7 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
   };
   return {
     again,
+    sets: read.value?.sets ?? [],
     problem: read.problem && t("mergeQueue.unread", { why: read.problem }),
     sentence: read.problem ? null : !read.value ? t("mergeQueue.reading") : rows.length === 0 ? t("mergeQueue.empty")
       : t("mergeQueue.how", { checks: checks === 0 ? t("mergeQueue.checks.none") : checks === 1
@@ -63,11 +69,11 @@ export function useMergeQueue(reviews: unknown, shared: (a: string, b: string) =
         text: t("mergeQueue.check", { name: check.name, said: check.said }),
         output: check.result === "pass" ? "" : check.output,
       })),
-      override: row.state === "stopped" && at === 0 && checks > 0
-        ? t(row.candidate ? "mergeQueue.stopped.candidate" : "mergeQueue.stopped.override") : null,
+      override: row.state !== "stopped" || at !== 0 || row.waits ? null
+        : row.set !== null ? t("mergeQueue.stopped.set") : checks > 0 ? t(row.candidate ? "mergeQueue.stopped.candidate" : "mergeQueue.stopped.override") : null,
     })),
     next: rows.length > 0 ? {
-      disabled: starting || rows[0]!.state === "merging",
+      disabled: starting || rows[0]!.state === "merging" || rows[0]!.waits,
       onPress: () => { void next(); },
     } : null,
   };

@@ -250,6 +250,10 @@ fn launch(asked: &Asked, decided: &Decided) -> i32 {
         );
         return cli::EXIT_FAILED;
     }
+    if let Err(why) = crate::secret_address::refuse_elsewhere(&decided.profile) {
+        eprintln!("tervin route: {}", why.message);
+        return cli::EXIT_FAILED;
+    }
     let missing = decided.profile.missing_secrets();
     if !missing.is_empty() {
         eprintln!(

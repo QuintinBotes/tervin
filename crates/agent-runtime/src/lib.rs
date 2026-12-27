@@ -79,7 +79,7 @@ pub use instructions::{
 pub use local::{known_local_endpoints, LocalEndpoint, LocalModelRuntime};
 pub use mcp::{McpConfig, McpServer};
 pub use path::{resolve_in, Located};
-pub use profile::{AgentProfile, ImportCandidate, ProfileConfig, SavedEndpoint};
+pub use profile::{AgentProfile, ImportCandidate, ProfileConfig, SavedEndpoint, SecretAddress};
 pub use registry::{agent_programs, RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery, HostHooks,

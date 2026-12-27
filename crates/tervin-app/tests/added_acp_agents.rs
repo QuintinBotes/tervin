@@ -296,6 +296,7 @@ impl World {
             trigger_match: None,
             read_only: false,
             fork_of: None,
+            by_hand: false,
         };
         // No prompt, as a handoff starts one: the fixture answers nothing past the handshake.
         let started = tokio::time::timeout(

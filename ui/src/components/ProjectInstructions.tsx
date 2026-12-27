@@ -71,6 +71,7 @@ const KIND_COLUMN = 182;
 const RUNTIMES: { id: string; label: string }[] = [
   { id: "claude-code", label: "Claude Code" },
   { id: "codex", label: "Codex" },
+  { id: "muse", label: "Muse" },
   { id: "gemini", label: "Gemini CLI" },
   { id: "cursor-agent", label: "Cursor" },
   { id: "local-11434", label: "A local model" },
@@ -166,17 +167,24 @@ export function ProjectInstructions() {
       ) : (
         <div className="flex min-w-0 flex-col">
           {paired.map(({ file, readership }) => (
-            <div key={file.path} className="flex min-w-0 items-baseline gap-2 px-4 py-1">
-              <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
-                {KIND_LABEL[file.kind]}
-              </span>
-              <span className={DETAIL}>
-                {/* The directory, not just the filename: three nested CLAUDE.md
-                    files are otherwise three identical rows. */}
-                {scopeLabel(file.scope)} · {formatBytes(file.bytes)}
-                {file.kind === "claude_local" && " · personal, not committed"}
-              </span>
-              <ReadershipTag readership={readership} />
+            <div key={file.path} className="flex min-w-0 flex-col">
+              <div className="flex min-w-0 items-baseline gap-2 px-4 py-1">
+                <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
+                  {KIND_LABEL[file.kind]}
+                </span>
+                <span className={DETAIL}>
+                  {/* The directory, not just the filename: three nested CLAUDE.md
+                      files are otherwise three identical rows. */}
+                  {scopeLabel(file.scope)} · {formatBytes(file.bytes)}
+                  {file.kind === "claude_local" && " · personal, not committed"}
+                </span>
+                <ReadershipTag readership={readership} />
+              </div>
+              {file.kind === "agents" && file.scope.scope === "project_root" && (
+                <span className="px-4 pb-1 text-xs text-muted-foreground" data-testid="agents-md-per-host">
+                  {agentsMdPerHost(file, discovered.files)}
+                </span>
+              )}
             </div>
           ))}
           {discovered.truncated && (
@@ -245,6 +253,25 @@ export function ProjectInstructions() {
 }
 
 /**
+ * What each of the three hosts does with a root `AGENTS.md`, in one line: the file reads as
+ * shared by all of them, and it is the one Claude drops beside a `CLAUDE.md`.
+ */
+function agentsMdPerHost(file: api.InstructionFile, files: api.InstructionFile[]): string {
+  const reads = (runtime: string) =>
+    ["native", "after_trust"].includes(readershipIn(file, files, runtime).readership);
+  const beside = files.find(
+    (f) => (f.kind === "claude_md" || f.kind === "claude_local") && f.scope.scope === "project_root",
+  );
+  const claude = reads("claude-code")
+    ? "read"
+    : `ignored, ${beside ? KIND_LABEL[beside.kind] : "CLAUDE.md"} is present`;
+  return (
+    `Claude: ${claude}. Codex: ${reads("codex") ? "read" : "ignored"}. ` +
+    `Muse: ${reads("muse") ? "read after workspace trust" : "ignored"}.`
+  );
+}
+
+/**
  * The readership badge.
  *
  * `native` carries its evidence in a title, because a claim about what someone
@@ -256,6 +283,12 @@ function ReadershipTag({ readership }: { readership: api.Readership }) {
       return (
         <Badge variant="outline" className="text-success" title={readership.evidence}>
           in force
+        </Badge>
+      );
+    case "after_trust":
+      return (
+        <Badge variant="outline" title={readership.evidence}>
+          after trust
         </Badge>
       );
     case "ignored":
@@ -322,6 +355,15 @@ export function readershipFor(
       return kind === "agents"
         ? native("Codex reads AGENTS.md as its instruction file")
         : ignored;
+    case "muse":
+      return kind === "agents" || kind === "claude_md"
+        ? {
+            readership: "after_trust",
+            evidence:
+              "Muse reads AGENTS.md, or CLAUDE.md where no AGENTS.md is beside it, and only after " +
+              "you trust the workspace in Muse (observed in 1.5.5)",
+          }
+        : ignored;
     case "gemini":
     case "gemini-acp":
       return kind === "gemini_md"
@@ -348,8 +390,10 @@ export function readershipFor(
 }
 
 /**
- * `readershipFor` with the one sibling rule: Claude Code loads a root `AGENTS.md` only where
- * the project has no root `CLAUDE.md` or `CLAUDE.local.md`. Mirrors `Discovered::for_runtime`.
+ * `readershipFor` with the rules that depend on where a file is and what is beside it: Claude
+ * Code loads a root `AGENTS.md` only where the project has no root `CLAUDE.md` or
+ * `CLAUDE.local.md`, and Muse a root `CLAUDE.md` only where it has no root `AGENTS.md`.
+ * Mirrors `Discovered::for_runtime`, which says why Muse is unknown outside the root.
  */
 export function readershipIn(
   file: api.InstructionFile,
@@ -371,7 +415,17 @@ export function readershipIn(
         "@AGENTS.md, or Claude's instructionFiles setting, still loads it, and Tervin reads neither",
     };
   }
-  return readershipFor(file.kind, runtimeId);
+  const own = readershipFor(file.kind, runtimeId);
+  if (runtimeId !== "muse" || own.readership !== "after_trust") return own;
+  if (!atRoot(file)) return { readership: "unknown" };
+  if (file.kind === "claude_md" && files.some((f) => f.kind === "agents" && atRoot(f))) {
+    return {
+      readership: "ignored",
+      evidence:
+        "Muse reads one file per folder, and AGENTS.md comes before CLAUDE.md (observed in 1.5.5)",
+    };
+  }
+  return own;
 }
 
 /**

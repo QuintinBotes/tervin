@@ -1023,3 +1023,57 @@ it("an_arena_the_host_refuses_says_why_beside_the_disabled_press", async () => {
   expect(button.disabled).toBe(true);
   expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Lane B: Choose a model before launching.");
 });
+
+// Spec 003 T026. Muse is not registered, so its profile is written in the host's shape.
+const muse = (over: Partial<api.LaunchProfile> = {}): Partial<api.LaunchPreview> => ({
+  profiles: [...preview().profiles, { id: "muse", name: "Muse Code", runtime_id: "muse", models: [{ value: "muse-spark-1.3", label: "muse-spark-1.3" }], efforts: [], models_absent: null, default_model: "muse-spark-1.3", located: { kind: "on_login_path", value: "/opt/bin/muse" }, note: null, conversational: false, lifecycle_unmet: null, permission_mode: null, ...over }],
+  profile_id: "muse", model: "muse-spark-1.3",
+});
+const modelRow = () => [...document.querySelectorAll("[data-slot=launch-choice]")].find((one) => one.textContent?.startsWith("Model"))!;
+
+it("muse_models_are_their_own_group_named_muse_code", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(muse())); mount(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Model" })); await flush();
+  const rows = screen.getAllByRole("option");
+  expect(rows.map((one) => one.textContent)).toEqual(["muse-spark-1.3"]);
+  expect(rows[0]!.parentElement!.firstElementChild!.textContent).toBe("Muse Code");
+});
+
+it("the_runtime_line_says_runs_on_muse_code_version_at_path", async () => {
+  const found = (path: string) => ({ discovered: [{ runtime_id: "muse", display_name: "Muse Code", version: "1.5.5", path }], import_candidates: [] }) as unknown as api.AgentsDiscovery;
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(muse()));
+  useWorkspace.setState({ agentsDiscovery: found("/opt/bin/muse") });
+  mount(); await flush();
+  const line = () => document.querySelector("[data-located]")!.textContent;
+  expect(line()).toBe("Runs on Muse Code 1.5.5 at /opt/bin/muse");
+  // Another install's version is not this one's, and before discovery there is none to say.
+  act(() => useWorkspace.setState({ agentsDiscovery: found("/usr/local/bin/muse") }));
+  expect(line()).toBe("muse · /opt/bin/muse");
+  act(() => useWorkspace.setState({ agentsDiscovery: null }));
+  expect(line()).toBe("muse · /opt/bin/muse");
+});
+
+it("the_version_found_here_is_not_said_of_an_image_or_a_host", async () => {
+  useWorkspace.setState({ agentsDiscovery: { discovered: [{ runtime_id: "muse", display_name: "Muse Code", version: "1.5.5", path: "/opt/bin/muse" }], import_candidates: [] } as unknown as api.AgentsDiscovery });
+  for (const away of [{ isolation: "container" }, onHost] as Partial<api.LaunchPreview>[]) {
+    vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ ...muse(), ...away })); mount(); await flush();
+    expect(document.querySelector("[data-located]")!.textContent).toBe("muse · /opt/bin/muse");
+    cleanup();
+  }
+});
+
+it("an_empty_catalogue_says_muse_reported_no_models_and_launch_stays_enabled", async () => {
+  // The host's own two sentences (`MuseRuntime::launch_options`), beside the row it adds for the
+  // model the profile names, which is what Launch stays enabled on.
+  const said = "Muse reported no models (catalogue: bundledCatalog).";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(muse({ models_absent: said }))); mount(); await flush();
+  expect(modelRow().textContent).toContain(said);
+  expect((screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("an_unread_catalogue_says_the_models_have_not_been_read_and_never_that_muse_reported_none", async () => {
+  const said = "Muse's models have not been read since Tervin started. A launch uses the model its profile names.";
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview(muse({ models_absent: said }))); mount(); await flush();
+  expect(modelRow().textContent).toContain(said);
+  expect(modelRow().textContent).not.toContain("reported no models");
+});

@@ -156,7 +156,7 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Twenty-eight, as of this writing, and the test above fails when a twenty-ninth appears. Twenty-two reach
+Twenty-nine, as of this writing, and the test above fails when a thirtieth appears. Twenty-three reach
 something, two of them only ever on this machine. One passes a checked URL to an agent and
 one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
@@ -174,7 +174,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `session-manager/src/tmux_control.rs` | The host behind an alias from your own `~/.ssh/config`, to speak to that host's own `tmux` in control mode (spec 045). Only a plain alias is accepted (letters, digits, `.`, `_` and `-`), so `user@host` or an `ssh://` address is refused and your config decides the host, user, port and keys. Tervin adds `-T`, `-o ConnectTimeout=10`, `-o StrictHostKeyChecking=yes`, so a server whose key this machine does not know is not connected to whatever your config says, and a keepalive that ends a connection silent for a minute, and never `-A` (where your config shares one connection between commands, one already open keeps the options it was opened with); a `ForwardAgent` in your config is yours. Without an alias this is a local `tmux` and reaches nothing. | The remote command line, `tmux -C attach-session -t =<session>` with the socket and config the caller named, each word single-quoted, and refused before anything is sent if a word holds a quote, backslash, `!` or control character, which a non-POSIX login shell such as fish could read as a second command. The `ssh` child's environment is cleared to `HOME`, `LOGNAME`, `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in your config has nothing of Tervin's to send. Then the control-mode commands Tervin sends and the bytes you type into that session's panes. `host_command` is the same spawn, under the same rules, for the words a caller gives it; `remote.rs` is its one caller. |
-| `tervin-app/src/remote.rs` | The host behind the alias you pick in the launch modal for a Task on a host, from your own `~/.ssh/config`, once per press of Launch, of Reconnect or Resume on its card, of an approval of that Task, or of Merge next where the merge queue lands it (spec 045), through `tmux_control`'s `host_command` and so under its rules. Never at startup, on a preview, when a card is drawn or on a timer. It also runs `ssh -G <alias>`, which reads your config and opens no connection, so `ssh-keygen -F` can read that host's key from this machine's known-hosts files. | At Launch, the command line `'sh' '-s'` and, on standard input, the script the preview showed you byte for byte: the repository path, commit, branch, worktree path and tmux session name on the host, the agent's command line, and the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode attach `tmux_control.rs` describes. At Resume, a script naming the worktree, the session and the CLI's own resume words (`--continue`, `resume --last`). After Fetch branch, `git status --porcelain` on that worktree, whose file names come back to this machine and are shown to you. After an approval, `tmux list-panes`, `git rev-parse --verify HEAD`, `git status --porcelain --ignored` and `git worktree remove`, never `--force`, on that worktree; a pane still running, a commit the merge does not hold, uncommitted work and ignored files there are named and left. Before every connection after a launch, the host keys this machine holds for the alias are compared with those recorded at launch, a local read, and one of them has to be there still. No key, no environment variable and no file from this machine. The agent there is not gated by Tervin: the only gate is its CLI's own permission prompt, which waits in its pane. A profile argument that turns that prompt off, or can (`--settings`, `--allowedTools`), is refused. Tervin does not read or check the CLI's own settings on the host, and one there can let the agent act without asking. |
+| `tervin-app/src/remote.rs` | The host behind the alias you pick in the launch modal for a Task on a host, from your own `~/.ssh/config`, once per press of Launch, of Reconnect or Resume on its card, of an approval of that Task, or of Merge next where the merge queue lands it (spec 045), through `tmux_control`'s `host_command` and so under its rules. Never at startup, on a preview, when a card is drawn or on a timer. `remote/shell.rs` (spec 057) sends through this file: from a host's row in Connections, once per press of Open, Reconnect or End on a shell kept there, on a connection of its own, never one shared with your other `ssh` commands, with agent, X11 and port forwarding off whatever your config says; a jump host on the way follows your config, and the sheet says so. It also runs `ssh -G <alias>`, at a preview too, which reads your config and opens no connection of its own, though a `Match exec` there runs its command as at every `ssh`, so `ssh-keygen -F` can read that host's key from this machine's known-hosts files. | At Launch, the command line `'sh' '-s'` and, on standard input, the script the preview showed you byte for byte: the repository path, commit, branch, worktree path and tmux session name on the host, the agent's command line, and the Task's prompt. At Reconnect, `test -d <worktree>`, then the control-mode attach `tmux_control.rs` describes. At Resume, a script naming the worktree, the session and the CLI's own resume words (`--continue`, `resume --last`). After Fetch branch, `git status --porcelain` on that worktree, whose file names come back to this machine and are shown to you. After an approval, `tmux list-panes`, `git rev-parse --verify HEAD`, `git status --porcelain --ignored` and `git worktree remove`, never `--force`, on that worktree; a pane still running, a commit the merge does not hold, uncommitted work and ignored files there are named and left. For a kept shell: at Open, `'sh' '-s'` and the script its sheet showed byte for byte, which holds the folder and the session name; then, and at Reconnect, the control-mode attach; at End, `tmux kill-session` on that one name. Before every connection after a launch or an Open, the host keys this machine holds for the alias are compared with those recorded then, a local read, and one of them has to be there still, so another key you have since accepted for that host is accepted here too. No key, no environment variable and no file from this machine. The agent there is not gated by Tervin: the only gate is its CLI's own permission prompt, which waits in its pane. A profile argument that turns that prompt off, or can (`--settings`, `--allowedTools`), is refused. Tervin does not read or check the CLI's own settings on the host, and one there can let the agent act without asking. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `tervin-app/src/proofmesh.rs` | Nowhere. Your own `proofmesh`, if you have installed it, started as a local stdio child when something in Tervin asks it about a project. It opens no connection, by its documentation, and reads the code graph it built when you indexed that project. Tervin calls five of its read tools and refuses every other before anything is sent (`a_tool_off_the_allowlist_is_refused_before_anything_is_started`). On a press in Review or the Graph surface it also runs `proofmesh completeness`, `proofmesh tests --changed` or `proofmesh export` (into a temporary directory it removes) with the same environment. Beside each answer it runs `proofmesh status`, which starts nothing, and on the person's press `proofmesh watch` for the open project, which re-indexes it as it changes, until they stop it or the project closes. The watch is refused for a repository a person trusted Proofmesh to build, since its index then runs the build and may restore packages over the network. A launch the person gives Proofmesh to starts it as the agent's own MCP server, under the agent's environment. | Over a pipe: paths, lines and symbol names in that project. Its environment is cleared down to `PATH` and `PROOFMESH_DATA_DIR` (`the_child_is_given_a_path_and_the_data_directory_and_nothing_else`). |
 | `tervin-app/src/pull_request.rs` | github.com, through your own `gh` and the sign-in it already has, about the one repository your `origin` names. It reads when you choose a Task in Review whose `origin` is on github.com, when the window regains focus with one chosen, on Refresh, and when you tick a failed check. Create and Merge each run once, on their own press, after Tervin Rules has read the command. Nothing at startup, nothing on a timer, and Create and Merge are reached only from the window (`tervins_own_create_and_merge_are_reached_only_from_the_window`). The issue sheet of a spec-kit feature (`issues.rs`) uses the same `gh`: it reads the repository's name as GitHub gives it, its issues and labels, and the body of an issue whose title names one of the feature's Tasks, when you open it, and Create issues runs one `gh issue create` per issue it showed, on that press, each read by Tervin Rules first. Launchpad (`issues.rs`) reads that repository's open issues and pull requests when you open or refresh it, and one issue's text when you press Make a Task, and changes nothing there (`an_open_issue_becomes_one_task_that_names_it_and_nothing_is_sent`). That is about these two buttons: a `gh` run in a shell, yours or an agent's, is a command Tervin Rules decides. | On a read: the repository's name, the Task's branch name, and a pull request or job number. On Create: the title, body, base and branch on screen when you pressed, and nothing else (`the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold`). On Merge: the number, and the commit you approved, which GitHub is told to refuse any other than. On Create issues: each issue's title, labels and body as the sheet showed them, the body on stdin. `gh` adds the token you signed in with, which Tervin never reads; a `GH_TOKEN` or `GITHUB_TOKEN` in Tervin's own environment is kept from it. Tervin pushes nothing. `gh`'s usage reports and update check are switched off. |
@@ -184,6 +184,7 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `tervin-app/src/review_voice_run.rs` | Claude, through your own Claude Code, by the review-voice plugin's `review`. It starts only from Run on a sheet Tervin builds first from local commits. Nothing is posted to GitHub. | The diff and the convention documents, which the sheet shows whole, and whatever its agents then read of the rest: any file of that commit, and everything review-voice writes in the review's folder, which is the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, its configuration at the base commit (reviewer names, repository list, commands), and excerpts of past reviews from its store, which can be other people's and from other repositories. Tervin does not check which account Claude Code is signed in to. No API key and no GitHub token is passed. |
 | `tervin-app/src/scf.rs` | The SCF server you named in Settings, Integrations (HTTPS, or HTTP on loopback only), on your press and never at startup. A read goes through your own `scf-cli` or `forge-cli`: the board, a project's specs, the approvals or one run. Following a run opens `GET <url>/agent/runs/<id>/events` and reconnects, a second doubling to a minute, until the run ends or you stop following. Opening an approval is `GET /approvals/<id>` and its `/context`, and with a deciding token held the list of pending approvals of that kind; pressing one of the answers SCF offers reads it again and sends one `POST /approvals/<id>/decision`. Start in SCF, on a Task, sends one `POST /agent/runs` when you press it on its sheet. Every other request goes through one function that sends it once, never again on its own, and reads at most 4 MiB in 30 seconds, and a second more for each 100 KB it sends. No redirect is followed and no proxy is used. | To the command line: the read's name, a project or run id, the URL and the variable's name as arguments, and the token only as that one variable, in an environment cleared down to `PATH` and `HOME`. On the stream: the run id, `Last-Event-ID` and the token as a bearer header. With a start: the Task's title, text and acceptance criteria, the owner and name out of the project's `origin` remote, and the id of the SCF task you picked, all of it shown on the sheet first (`what_the_start_sheet_shows_is_the_body_that_is_sent_and_nothing_else_is`). With an answer: the action, your note, and on a spec gate the ids of the facts you were shown. An approval is read and answered with the deciding token you pasted, which is held in memory for that one server until Tervin closes, you forget it or you save another server, and is in no variable, child process, database, Ledger row or IPC answer (`neither_token_reaches_the_window_or_the_database_and_the_note_is_not_kept`, `the_deciding_token_is_not_given_to_scfs_command_line_and_is_out_of_what_it_says`); an approval read without one uses the variable's token. No scrollback, file or environment. Tervin keeps the URL and the variable's name; that token is read for one use and is in no argument, row, Ledger entry or IPC payload (`the_token_value_appears_in_no_argument_no_row_and_no_ipc_payload`, `the_token_is_in_no_thread_event_no_ledger_row_and_no_ipc_payload`). |
 | `tervin-app/src/scf_runner.rs` | The same SCF server, through `scf.rs`'s one-request function, and nothing until you press Register under Board, SCF, Run. A press each: `POST /runner/registrations`; the read of one run and its board task; `POST /runner/leases` for that run, which reads both again first; `POST /runner/runs/<id>/result`; and the read of the run that Ask SCF makes. While a lease is held, and without a press: `POST /runner/runs/<id>/renew` at a third of its life and `/events` as the leased Task's agent works, until the lease ends. Leasing runs your repository's own `git fetch --all` where the commit SCF names is not here. | Registering: the name "Tervin". Leasing: the runner's id and the run's. Events: the tool's name (one with anything but letters, digits and `_-.:` goes as "other") and kind, whether it failed and how long it took, each permission decision and who made it, commits and uncommitted files as counts, and tokens and cost as numbers (`an_event_says_the_tool_the_decision_and_counts_and_nothing_an_agent_wrote`). The result: the commits since SCF's, as a git bundle of that one branch, with their messages and authors, and the summary, model, tool names and isolation, all on the sheet first, each commit with its own change (`a_commit_that_takes_back_another_is_shown_and_a_merge_is_not_sent`, `only_the_work_that_was_shown_is_sent_and_only_once`). No prompt, message, command, output or uncommitted file. Registering, leasing and reading a run use the variable's token; renewing, events and the result use the lease's own, which SCF gives, is held in memory while the lease is, and is in no variable, child process, database, Ledger row, log or IPC answer (`the_lease_token_is_in_no_store_ledger_prompt_environment_or_answer`). |
+| `tervin-app/src/secret_address.rs` | The one site you named for a secret in Settings, Agents, over HTTPS on port 443, when an agent you started by hand asks its local address for something. `GET` and `HEAD` only. No redirect is followed, no proxy is used and nothing is sent twice. It is also a listening port, on `127.0.0.1` only, while such a Thread runs. See [A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see) | The secret, in `Authorization`, and what the agent chose: the path, the query, and `Accept`, `Accept-Language`, `If-None-Match`, `If-Modified-Since` and `User-Agent` where it sent them. No other header and no body |
 | `tervin-app/src/preview_guard.rs` | This machine only: the address you opened a browser preview on, and any you named with `--also`. It is the proxy that preview's page is given, and it refuses every other address. | What the page sends to the dev server it came from. Nothing of Tervin's. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
 | `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board, or a routine you turned on does, and once for all the lanes when you launch an arena. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. `fetch_from_host` reaches the host behind one alias from your ssh config, as `ssh://<alias><worktree>`, when you press Fetch branch on a Task that ran there (spec 045), with `StrictHostKeyChecking=yes`, a 10 s connect limit and `--no-recurse-submodules`, so it reaches no submodule's remote. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
@@ -200,7 +201,11 @@ that program sends. **A reviewer is one too** (spec 043): a program you name by 
 change set the sheet listed on its standard input, a working directory, `HOME` and
 `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no other variable. It can read your files and reach the
 network on its own, and the sheet says so. One that is an MCP tool is called by a Claude Code Thread you
-start from its sheet, and Tervin hands the change set to that Thread and to no server. And **the model endpoint client respects proxy settings** in the environment
+start from its sheet, and Tervin hands the change set to that Thread and to no server. **Your own `claude`, `codex` and `muse` are asked for their
+plugin lists** when Settings, Agent tools opens and by the features that look for an installed plugin.
+Tervin sends nothing, but Codex, with its own sign-in, asks chatgpt.com which of its plugins your
+account has (observed on 0.180.0); Tervin turns off the larger catalogue request it would also make.
+What `claude` and `muse` send while listing was not observed. And **the model endpoint client respects proxy settings** in the environment
 (`ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`). The provider test in
 `agent-runtime/src/models.rs` uses no proxy. Its button names one destination, and a network
 that requires a proxy for it answers "could not establish" with the error's kind. The ACP registry
@@ -360,11 +365,14 @@ session ending kills anything it started. A session launched in a container is o
 terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
 host, outside the container and its mounts.
 
-**One listening network port in a build you can download, and only while a browser preview is
-open.** It is the preview's guard, the next paragraph's subject: on `127.0.0.1`, at a port macOS
-picks, in the preview's own process, and it answers nobody without a random password made for that
-window and kept in memory. A program running as you that gets past that reaches the dev server it
-could have reached anyway. The gate uses a Unix socket specifically to avoid opening one. There is
+**Two kinds of listening network port in a build you can download, each only while something you
+started needs it.** One is a browser preview's guard, the next paragraph's subject: on `127.0.0.1`,
+at a port macOS picks, in the preview's own process, and it answers nobody without a random password
+made for that window and kept in memory. A program running as you that gets past that reaches the
+dev server it could have reached anyway. The other is the address that adds a secret, on `127.0.0.1`,
+at a port macOS picks, in Tervin's own process, one for each Thread that uses it. It answers nobody
+without that launch's stand-in, and closes when the Thread stops
+([A secret an agent can use and not see](#a-secret-an-agent-can-use-and-not-see)). The gate uses a Unix socket specifically to avoid opening one. There is
 one other way to get a Tervin that listens and you have to compile it yourself: the **E2E WebDriver server**, an HTTP server compiled *inside* the
 app that can click, type, read the DOM and evaluate script in the webview, bound to
 `TAURI_WEBDRIVER_PORT`. In a terminal emulator that is a shell on a port, and the app would look
@@ -490,7 +498,8 @@ write each prompt mark, each command line and each finished command's status as 
 into the stream the command also writes to, and that stream is the only place Tervin learns that a
 command ended and how. So any program, any file a command prints and any directory name in a prompt
 could write the same bytes, and until issue #161 Tervin believed them. Each pane now has a secret of
-its own. The hook puts a value worked out from it on every mark, each value works once, and a mark
+its own. The hook puts a value worked out from it on every mark, each value works once (the end of a prompt again while it is the newest, or only the answer that the line is empty
+came after it, because an editor redraws its prompt), and a mark
 without one is output: it opens, closes and names nothing, on the host and in the window. This was
 observed on a real PTY with zsh, bash and fish 4.10.0
 (`a_program_that_prints_a_pass_does_not_finish_a_command`,
@@ -675,7 +684,7 @@ an audit row (`nobody_outside_the_window_can_grant_a_command_put_to_the_person`,
 `a_command_nobody_answers_expires_and_runs_nothing`,
 `switching_external_control_off_withdraws_what_is_waiting`). What the approval runs is the line
 shown, typed on a cleared line, and the sheet writes out every invisible character in it. What reaches the pty for an allowed command, approved by a person or let through at once, is
-the keys that clear the line (`^X^K`, which is zsh's kill-buffer and is left out for fish, then end-of-line and kill-line), then the command, then the return Tervin appends after the rules have answered,
+the keys that clear the line, then the command, then the return Tervin appends after the rules have answered,
 so what runs is the line that was judged, with text left and right of the cursor gone, and every line of a pasted block
 (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`, and
 `an_immediate_submit_runs_only_the_decided_line_with_text_on_both_sides_of_the_cursor` in a real bash and zsh; fish, Nushell and PowerShell were not installed where it was written). That discards a line you were
@@ -683,10 +692,28 @@ typing: no shell tells Tervin what is in its editor, so it cannot know there is 
 A line begun and not finished (`make &&`, then Return) is out of the editor's reach and would run with the one sent, so after a
 Return nothing is submitted, by either route, until the shell starts a command and draws a prompt again. Conceded: one typed
 ahead, before the prompt that reads it is drawn, is not seen.
-Conceded and not closed: those keys are the default Emacs-style bindings'. In vi mode, tried on 2026-12-26 in bash 3.2 and zsh, a line left at the prompt is not cleared:
-in bash what was right of the cursor runs too, in zsh both sides can, and from vi command mode the first
-letters of the sent line are taken as commands, so another line runs. A rebinding of either key does the same. An empty
-prompt in insert mode is not affected. The answer then names no Block, because the line that ran is not the one sent.
+
+**In zsh and bash the line is cleared with a key of Tervin's own, in vi mode and with your own clearing keys rebound too** (#936).
+The hook binds it in the Emacs, vi insert and vi command keymaps, and in zsh's `main` (`ESC[7373~` in zsh; `^X^^` and `^X^_` in bash),
+looks at every prompt whether it is still there, and says so in a signed mark. Tervin presses it first and sends the
+command only when the shell answers, in a signed mark again, that its line is empty; the command goes with the key once more in the
+same write, and not at all if the pane has come to another prompt since. Where the shell does not answer within two seconds, as with a vi `/` search or bash's vi replace mode left open, the
+command is not sent, by either route, and the answer says why. Where the hook says the key is not there, nothing is written and the
+rules are not asked: a binding of yours is in its place, line editing is off, `main` in zsh is the vi command keymap, or
+the shell runs a hook from before this change. A binding of yours is not replaced, except that bash before 4.3 cannot list what
+`bind -x` bound, so one of those on these keys, or on `^X` alone in a vi keymap, is
+(`a_submit_runs_only_the_decided_line_in_vi_mode_and_with_the_keys_rebound`, in a real bash 3.2 and zsh 5.9; the bash keys
+were also tried by hand in bash 5.2, outside Tervin).
+Conceded: bash 3.2 shows a hook nothing of its line, so there the answer says that the clearing key was bound when it was pressed, and
+not what the line held. A key pressed between the answer and the command, milliseconds apart, is cleared with the rest, unless it opens a
+mode that takes every key, such as a search. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
+gets the keys below.
+Conceded and not closed, in every shell: the command is typed, so your editor reads it as it reads your typing. A binding of yours on
+printable characters acts on it, and with `jj` bound to leave insert mode `echo jjabc` runs as `echo bc`, though the record names what was sent. With
+Return rebound the command stays at the prompt, though the answer says it was submitted.
+Conceded and not closed: fish, Nushell and PowerShell still get the default Emacs-style keys (`^X^K`, left out for a shell known to be fish, then
+end-of-line and kill-line), with no answer asked for. In vi mode there, or with one of those rebound, a line left at the
+prompt can run with the one sent, or another in its place.
 
 **A caller's key makes a repeat give the first answer, and gives nobody an approval** (#925). It is read
 once the caller has been admitted, and a repeat reaches no handler, so it cannot send, ask or grant
@@ -860,6 +887,18 @@ discovered (`the_connections_payload_carries_the_control_mode_note_never_a_bare_
 bytes go from the control stream to the pane's own channel and pass no `BlockBuilder`, so nothing
 there is recorded as a command, and the trigger scanner, which lives inside a pane's builder, is
 never handed them either.
+
+**A shell kept on a host is drawn the same way, and is less yours than the pane looks** (spec 057). The
+host's own `tmux` holds it, so anyone with your account or root there can join it, read it and type in it,
+and the sheet you agree to says so. Nothing is installed. What you type is not judged by Tervin Rules, as over
+`ssh`; Tervin itself puts no line there, whether a tool, a trigger or a workflow step asks
+(`a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so`). A saved
+command you pick is typed there and not run. A lost connection never says the
+shell exited, and a session that lists more than 100 windows or panes is refused. This Mac keeps the alias,
+folder, session name, host key fingerprints and the times it was opened and last heard, and none of its
+output. A shell is found again by its session's name, which holds 48 random bits: a person with your
+account there who renames it and gives another session that name gets that one reached, or ended. It has been
+tried only against an `sshd` on this machine.
 
 **A control line Tervin cannot classify is kept, and kept bounded.** `session-manager` hands an
 unrecognised `%` notification up whole rather than dropping it, and the host records it instead of
@@ -1182,6 +1221,49 @@ a person chose, with nobody pressing. It is held to no more than that person's o
 - A fire starts at most ten agents. There is no limit across routines, and nothing caps what they
   spend.
 
+### A secret an agent can use and not see
+
+**Off until you set it up.** In Settings, Agents you give one agent profile a secret's variable name, one site
+and a variable for an address, and paste the value (#916). A Thread you then start in the composer, or
+resume, is given a stand-in under that name and an address on this Mac. Tervin checks each request to the
+address, makes a new one from the checked parts, puts the value in `Authorization` and sends it to the one site
+over HTTPS. The file on disk holds the three names. **Tervin holds the value in memory only** and puts it in no
+file, argument, agent's environment, database, audit row, log or message; it crosses from the window to
+Tervin once, when you paste it, and is never sent back. It is not in the Keychain.
+
+**What is refused, with nothing sent**: any method but `GET` and `HEAD`, a body, another address or `Host`, a
+header that changes the method, a wrong or ended stand-in, and a request whose audit row cannot be written.
+What the site answers is read whole first. An answer over 4 MiB, a compressed one, and a redirect to another
+address are not passed on, and `Set-Cookie` never is. The launch itself is refused when no value is held, when the
+profile changed since you pasted it, when either name is already set in the profile, in Tervin's environment or in your login shell,
+when the login shell cannot be asked, and when any variable, argument or the prompt holds the value. A fork, a
+Thread started by a handoff, a trigger, a container, a check and everything the Board or a routine launches are refused too.
+Nothing is sent until the agent has finished starting. The stand-in stops working at Stop, when the agent
+exits, at a resume, which makes a new one, at any change to the profile and at Forget. Codex in its `exec` mode exits
+after each turn, so there it works for the first turn at most.
+
+**What it does not protect against:**
+
+- **A program running as you**, the agent included. It can read a copy of the value kept somewhere else, such as
+  a file or another name in your login shell, and may be able to read Tervin's memory. Memory is not scrubbed,
+  and what you pasted may still be on the clipboard.
+- **Misuse.** An agent that is talked into it can read anything the secret can read on that site and pass
+  it on. Some sites change things on a `GET`, and Tervin cannot tell.
+- **The stand-in.** Whatever reads it, a child of the agent or a program on this Mac, can use the secret through
+  Tervin until that launch ends.
+- **A site that gives the value back changed.** An answer that holds the value exactly as pasted is withheld. One
+  that holds it encoded, split or escaped **is passed on**, and so is a new token the site hands out in an
+  answer's body.
+- **The value typed to the agent.** A first prompt that holds it is refused. A later message to a running agent is
+  not looked at, and is sent and recorded like any other.
+- **What the site logs.** Tervin's own audit log has the name, the site, the method, the outcome and the time of
+  each request sent, and never the path or the query. Closing Tervin while a site answers leaves that request
+  without its outcome.
+
+`crates/tervin-app/tests/secret_address.rs` drives this with a real agent process, real `curl` and a real HTTPS
+server on this machine. No run has shown a real agent using it, nor that an agent's own command sandbox lets
+a tool reach an address on this Mac.
+
 ### An agent in a container
 
 **A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
@@ -1326,11 +1408,12 @@ either re-prompts on every launch or becomes unreadable. Tervin stores no secret
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. Settings, Model providers is one of two places Tervin takes a
+in [Known gaps](#known-gaps) below. Settings, Model providers is one of three places Tervin takes a
 key for itself: when you press a provider's Test, the variable the button names is read from Tervin's
 environment and, where that lacks it, from your login shell, which runs your login files to answer,
 for that one request. The value is not written to a file, logged, sent to the window or kept between
-presses. SCF's deciding token is the other: you paste it in Board, SCF, Approvals, and Tervin keeps
+presses. The secret an agent uses by a local address is another, pasted in Settings, Agents and kept in memory
+until you forget it, change its profile or close Tervin. SCF's deciding token is the third: you paste it in Board, SCF, Approvals, and Tervin keeps
 it in memory for one server until it closes or you forget it, because a variable would hand it to
 every agent in a pane. A leased SCF run's token, which SCF gives and you never see, is held in memory in
 the same way until the lease ends. Each value does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
