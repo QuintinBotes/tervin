@@ -140,8 +140,11 @@ lines" control, and folds again once it is two column heights out of view. The o
 the program's own, written inline because they are data. Nothing on a card runs anything:
 there is no Rerun, and its menu types the command at the prompt with no Return (#969). The menu is
 one per column, `terminal/CardMenu.tsx`, and its entries are a list in `terminal/cardactions.ts`:
-copy the command, its output or both, bookmark, select, save to a file, put back, put back with
-`sudo`. Selected cards are copied together from a bar at the column's foot. A command that
+copy the command, its output or both, bookmark, find, filter, select, save to a file, put back, put back with
+`sudo`. Selected cards are copied together from a bar at the column's foot. "Find in this output" and "Show
+only matching lines" open a bar on the card (`terminal/OutputFilter.tsx`, #970): a view of the
+stored output that writes nothing, whose regular expressions run in a thread that is ended after two
+seconds. The live grid is not filtered. A command that
 finished in an agent's copy of the repo carries a `cp_` chip naming its checkpoint, which opens
 Review's Checkpoints on that copy; the chip is absent until the checkpoint exists, and stays absent
 where one could not be taken (spec 017).

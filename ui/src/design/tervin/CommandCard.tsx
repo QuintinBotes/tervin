@@ -81,7 +81,7 @@ function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts
 }
 
 /** Kept while its row is the same: a pane holds up to 2,000 cards and draws them all at each command's end. */
-const Line = memo(function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
+export const Line = memo(function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
@@ -201,6 +201,8 @@ export interface CommandCardProps {
   /** One of several commands picked to be copied together, and how it is picked. */
   selected?: boolean;
   onSelect?: () => void;
+  /** Wraps the lines and their fold while the output is searched or filtered (#970). `found`: `match` is in here. */
+  filter?: (body: ReactNode, found: boolean) => ReactNode;
   /** The checkpoint taken after the command (spec 017), and Review opened on it. Absent where there is none. */
   checkpoint?: { sha: string; onOpen: () => void };
   /** Position in the feed, for `aria-posinset`; a nested card has none. */
@@ -233,6 +235,7 @@ export function CommandCard({
   bookmarked = false,
   selected = false,
   onSelect,
+  filter,
   checkpoint,
   posinset,
   setsize,
@@ -333,6 +336,40 @@ export function CommandCard({
   }, [opened]);
 
   const menu = useRef<HTMLButtonElement>(null);
+  const output = (
+    <>
+        {folds && !open && (
+          <span className="sr-only">
+            {size === null
+              ? t("card.fold.showing", { shown: FOLD_ROWS, total })
+              : t("card.fold.showingLast", { shown: shown.length })}
+          </span>
+        )}
+        {open && above > 0 && onEarlier && (
+          <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
+            {t("card.earlier", { n: above })}
+          </button>
+        )}
+        {shown.map((row, i) => (
+          <Line key={first + i} row={row} current={first + i === match} linkify={linkify} />
+        ))}
+        {folds && (
+          <button
+            ref={toggle}
+            type="button"
+            aria-expanded={open}
+            onClick={() => {
+              if (open || size === null) return turn(!open);
+              asked.current = true;
+              onEarlier?.();
+            }}
+            className="mt-0.5 font-sans text-xs text-terminal-muted underline"
+          >
+            {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
+          </button>
+        )}
+    </>
+  );
   const name = [
     command === null ? (title ?? "") : cardName(command, status, exitCode, durationMs),
     bookmarked && t("card.bookmarked"),
@@ -451,38 +488,9 @@ export function CommandCard({
           </span>
         )}
       </div>
-      {(shown.length > 0 || folds || notes.length > 0 || nested) && (
+      {(shown.length > 0 || folds || notes.length > 0 || nested || filter) && (
         <div ref={body} data-slot="command-card-body" className="select-text px-3 py-2">
-          {folds && !open && (
-            <span className="sr-only">
-              {size === null
-                ? t("card.fold.showing", { shown: FOLD_ROWS, total })
-                : t("card.fold.showingLast", { shown: shown.length })}
-            </span>
-          )}
-          {open && above > 0 && onEarlier && (
-            <button ref={earlier} type="button" onClick={onEarlier} className="mb-0.5 font-sans text-xs text-terminal-muted underline">
-              {t("card.earlier", { n: above })}
-            </button>
-          )}
-          {shown.map((row, i) => (
-            <Line key={first + i} row={row} current={first + i === match} linkify={linkify} />
-          ))}
-          {folds && (
-            <button
-              ref={toggle}
-              type="button"
-              aria-expanded={open}
-              onClick={() => {
-                if (open || size === null) return turn(!open);
-                asked.current = true;
-                onEarlier?.();
-              }}
-              className="mt-0.5 font-sans text-xs text-terminal-muted underline"
-            >
-              {open ? t("card.fold.fewer") : size !== null ? t("card.fold.full", { size }) : t("card.fold.more", { n: hidden })}
-            </button>
-          )}
+          {filter ? filter(output, match !== null) : output}
           {notes.map((note) => (
             <p key={note} className="mt-1 font-sans text-xs text-terminal-muted">
               {note}

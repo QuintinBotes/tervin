@@ -121,12 +121,14 @@ export interface CardMenuContext {
   canSave: boolean;
   selected: boolean;
   onSelect: () => void;
+  /** Open the bar on the card: `only` hides the lines that do not match (#970). */
+  onFilter: (only: boolean) => void;
   /** {@link sudoLine}'s answer, or null while it is asked. */
   sudo: string | null;
 }
 
 /** The entries of a finished command's menu. */
-export function cardMenuItems({ paneId, block, insert, canSave, selected, onSelect, sudo }: CardMenuContext): RowMenuItem[] {
+export function cardMenuItems({ paneId, block, insert, canSave, selected, onSelect, onFilter, sudo }: CardMenuContext): RowMenuItem[] {
   const put = (line: string) => () => {
     // Typed while a program runs, the line would be that program's input.
     if (commandRunning(paneId)) say(t("card.put.running"));
@@ -140,6 +142,8 @@ export function cardMenuItems({ paneId, block, insert, canSave, selected, onSele
       label: t(block.bookmarked ? "card.menu.unbookmark" : "card.menu.bookmark"),
       onSelect: () => void setBookmark(block.id, !block.bookmarked),
     },
+    { label: t("card.menu.find"), onSelect: () => onFilter(false) },
+    { label: t("card.menu.filter"), onSelect: () => onFilter(true) },
     { label: t(selected ? "card.menu.deselect" : "card.menu.select"), onSelect },
     ...(canSave ? [{ label: t("card.menu.save"), onSelect: () => void saveBlock(block) }] : []),
     { label: t("card.menu.put"), onSelect: put(block.command) },

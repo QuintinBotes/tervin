@@ -97,7 +97,7 @@ export const uncounted = (card: HistoryCard): boolean =>
  * event. Not when it was cut at the capture ceiling: the screen has the last lines and the
  * store does not.
  */
-const settles = (card: HistoryCard): boolean =>
+export const settles = (card: HistoryCard): boolean =>
   card.block !== null && card.block.status !== "running" && card.block.output_total > 0 && !card.block.output_truncated;
 
 /** Whether this card's last page is on its way, or about to be asked for. */
@@ -149,6 +149,8 @@ export interface PaneHistory {
   removeCards(): void;
   /** Read the page above the ones a card has, or its last page if it has none. */
   readPage(key: string): Promise<void>;
+  /** The page that ends at byte `before`, or the last, as a card would draw it, and kept nowhere. */
+  readRows(id: string, before: number | null): Promise<{ start: number; above: number; rows: CardRow[]; paneOnly: boolean }>;
   /** The text of the page that ends at byte `before`, as a card would draw it, and kept nowhere. */
   readText(id: string, before: number): Promise<{ start: number; above: number; lines: string[] }>;
   /** Let go of every page of a card but its last. */
@@ -668,9 +670,12 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       publish(EMPTY);
     },
     readPage,
+    async readRows(id, before) {
+      const { start, linesAbove: above, bytes, paneOnly } = await blockOutputPage(id, before);
+      return { start, above, paneOnly, rows: await parseOutput(bytes, term.cols, term.options.theme) };
+    },
     async readText(id, before) {
-      const { start, linesAbove: above, bytes } = await blockOutputPage(id, before);
-      const rows = await parseOutput(bytes, term.cols, term.options.theme);
+      const { start, above, rows } = await history.readRows(id, before);
       return { start, above, lines: rows.map((row) => row.map((r) => r.text).join("")) };
     },
     releasePages(key) {

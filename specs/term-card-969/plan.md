@@ -38,4 +38,4 @@ offered it either, because `sudo` starts programs.
 ## Filtering (#970)
 
 A view of the stored output, drawn in the card. It writes nothing and calls no new command. A
-person's regular expression runs in a Web Worker that is ended after a second.
+person's regular expression runs in a Web Worker that is ended after two seconds.

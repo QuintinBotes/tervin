@@ -19,6 +19,8 @@ export function CardMenu({
   paneId,
   insert,
   focusGrid,
+  openFilter,
+  focusFilter,
   canSave,
   isSelected,
   onSelect,
@@ -27,16 +29,20 @@ export function CardMenu({
   /** Type a line at the prompt, and answer whether it was typed. */
   insert: (line: string) => boolean;
   focusGrid: () => void;
+  /** Open the filter bar on a card, and put the keyboard in it. */
+  openFilter: (id: string, only: boolean) => void;
+  focusFilter: () => void;
   isSelected: (id: string) => boolean;
   onSelect: (id: string) => void;
 }) {
   const [on, setOn] = useState<{ block: BlockSummary; anchor: HTMLElement } | null>(null);
   const [open, setOpen] = useState(false);
   const [sudo, setSudo] = useState<string | null>(null);
-  const typed = useRef(false);
+  /** Where the keyboard goes when the menu closes, or null for back to the button. */
+  const next = useRef<(() => void) | null>(null);
   useImperativeHandle(ref, () => ({
     open: (block, anchor) => {
-      typed.current = false;
+      next.current = null;
       setSudo(null);
       setOn({ block, anchor });
       setOpen(true);
@@ -70,10 +76,10 @@ export function CardMenu({
         <RowMenuContent
           aria-label={t("card.menu", { command: on.block.command })}
           anchor={on.anchor}
-          // The menu holds the keyboard until it has closed, so the grid takes it here.
+          // The menu holds the keyboard until it has closed, so it moves on here.
           finalFocus={() => {
-            if (!typed.current) return on.anchor;
-            focusGrid();
+            if (!next.current) return on.anchor;
+            next.current();
             return false;
           }}
           footer={t("card.menu.footer")}
@@ -83,7 +89,11 @@ export function CardMenu({
             canSave,
             sudo,
             insert: (line) => {
-              typed.current = insert(line);
+              if (insert(line)) next.current = focusGrid;
+            },
+            onFilter: (only) => {
+              openFilter(on.block.id, only);
+              next.current = focusFilter;
             },
             selected: isSelected(on.block.id),
             onSelect: () => onSelect(on.block.id),

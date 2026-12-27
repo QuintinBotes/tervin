@@ -15,13 +15,15 @@
  * The list changes once per release and once per record (`subscribeHistory`), never per frame.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import * as api from "../lib/api";
 import { findLinks, type LinkMatch } from "../lib/links";
 import { t, type StringKey } from "../lib/strings";
 import { useWorkspace } from "../lib/store";
 import { Button } from "../components/ui/button";
 import { CommandCard, type CommandCardProps } from "../design/tervin/CommandCard";
+import { OutputFilter } from "./OutputFilter";
+import { loadOutput } from "./filterlines";
 import { CardMenu, type CardMenuHandle } from "./CardMenu";
 import { copyBlocks } from "./cardactions";
 import {
@@ -145,13 +147,34 @@ export function HistoryColumn({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  /** What the menu and the selection put on every card that has a record. */
+  const [filtering, setFiltering] = useState<{ id: string; only: boolean } | null>(null);
+  /** What the menu, the selection and the filter put on every card that has a record. */
   const actions = (block: api.BlockSummary) => ({
     onCopy: () => void copyBlocks([block], "output"),
     onMenu: (anchor: HTMLElement) => menu.current?.open(block, anchor),
     bookmarked: block.bookmarked,
     selected: picked.has(block.id),
     onSelect: () => pick(block.id),
+    filter:
+      filtering?.id === block.id
+        ? (body: ReactNode, found: boolean) => (
+            <OutputFilter
+              // Asked for again from the menu, in the other mode, it starts again.
+              key={String(filtering.only)}
+              command={block.command}
+              only={filtering.only}
+              load={() => loadOutput(paneId, block)}
+              linkify={linkify}
+              aside={found}
+              onClose={() => {
+                own.current?.querySelector("[data-card-filter]")?.closest("article")?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus();
+                setFiltering(null);
+              }}
+            >
+              {body}
+            </OutputFilter>
+          )
+        : undefined,
   });
 
   useEffect(watchAgentBlocks, []);
@@ -317,6 +340,8 @@ export function HistoryColumn({
       paneId={paneId}
       insert={(line) => onInsert?.(line) ?? false}
       focusGrid={onEscape}
+      openFilter={(id, only) => setFiltering({ id, only })}
+      focusFilter={() => own.current?.querySelector<HTMLElement>("[data-card-filter]")?.focus()}
       canSave={canSave}
       isSelected={(id) => picked.has(id)}
       onSelect={pick}
