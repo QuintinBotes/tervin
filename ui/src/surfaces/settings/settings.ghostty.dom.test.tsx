@@ -10,6 +10,9 @@ import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/re
 import * as api from "../../lib/api";
 import { GHOSTTY_OFF } from "../../lib/ghostty";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { KeyReference } from "../../components/KeyReference";
+import { formatChord } from "../../lib/keymap";
+import { ChangesSection } from "./changes";
 import { FromGhostty, GhosttySection } from "./ghostty";
 import { KeysSection } from "./keyboard";
 
@@ -77,6 +80,28 @@ it("a_value_set_in_tervin_is_said_to_win_and_can_be_given_back", async () => {
     within(view.getByTestId("ghostty-value-fontSize")).getByRole("button", { name: /Use Ghostty's value/ }),
   );
   expect(useWorkspace.getState().appearance.fontSize).toBe(18);
+});
+
+it("a_change_put_back_is_ghosttys_value_again_and_not_tervins_default", async () => {
+  useWorkspace.getState().setAppearance({ ghosttyConfig: true });
+  await waitFor(() => expect(useWorkspace.getState().ghostty.read).not.toBeNull());
+  useWorkspace.setState({ settingsHistory: [] });
+  useWorkspace.getState().setAppearance({ fontSize: 16 });
+  const view = render(<ChangesSection />);
+  expect(view.getByTestId("settings-change").textContent).toContain("not set in Tervin to 16");
+  fireEvent.click(within(view.getByTestId("settings-change")).getByRole("button"));
+  expect(useWorkspace.getState().appearance.fontSize).toBe(18);
+  useWorkspace.setState({ settingsHistory: null });
+});
+
+it("the_shortcut_sheet_lists_a_key_from_ghostty", async () => {
+  useWorkspace.getState().setAppearance({ ghosttyConfig: true });
+  await waitFor(() => expect(useWorkspace.getState().ghostty.read).not.toBeNull());
+  render(<KeyReference />);
+  // Tervin's own row for a new tab, and Ghostty's with the key it took.
+  const text = document.body.textContent!;
+  expect(text.split("New tab").length - 1).toBe(2);
+  expect(text).toContain(formatChord("mod+k"));
 });
 
 it("the_keyboard_table_says_which_of_tervins_keys_ghostty_took", async () => {

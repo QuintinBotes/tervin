@@ -2590,7 +2590,9 @@ finds the files Ghostty reads, follows `config-file` and `theme`, and answers on
 name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
 appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
 is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
-compares settings reads that. Its keys are laid under the person's own by `keymapInForce`, which is
+compares settings reads that. Once the switch has been on, `storedRecord` leaves out every such field
+nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
+default. Its keys are laid under the person's own by `keymapInForce`, which is
 what every caller resolves against.
 
 **Two of those three hold something called a profile, and they are different things.**

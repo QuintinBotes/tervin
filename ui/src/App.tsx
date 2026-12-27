@@ -4399,7 +4399,9 @@ export function dispatchAction(
       s.setAppearance({ fontSize: Math.max(s.appearance.fontSize - 1, 9) });
       return "done";
     case "terminal.zoomReset":
-      s.setAppearance({ fontSize: 13 });
+      // The size it started from, which is Ghostty's where the config gives one (#968).
+      if (s.ghostty.read?.values.fontSize) s.takeFromGhostty("fontSize");
+      else s.setAppearance({ fontSize: 13 });
       return "done";
 
     default:

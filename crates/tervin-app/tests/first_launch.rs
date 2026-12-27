@@ -15,5 +15,7 @@ fn only_the_first_launch_on_a_machine_says_it_is_the_first() {
         state.store.kv_get("firstRun").expect("read")
     };
     assert_eq!(first_run().as_deref(), Some("true"));
+    // A profile file taken away to have it written again is not a new machine.
+    std::fs::remove_file(agent_runtime::ProfileConfig::path()).expect("the profile file");
     assert_eq!(first_run().as_deref(), Some("false"));
 }

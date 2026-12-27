@@ -1395,7 +1395,15 @@ impl AppState {
         refuse_newer_databases()?;
         tervin_core::paths::ensure_dirs()?;
 
+        // Asked before `open` makes it: with a database there, somebody has used Tervin here, and
+        // the window asks them before it changes how their Tervin looks (#968).
+        let first_run = tervin_core::paths::workspace_db()
+            .symlink_metadata()
+            .is_err();
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
+        if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
+            tracing::warn!("whether this is a first launch was not stored: {e}");
+        }
         // Opened here rather than lazily on the first Spec command, because the
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
@@ -1477,13 +1485,7 @@ impl AppState {
         // Write the file on first run so there is something to edit. Only where nothing is
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
-        let first_run = ProfileConfig::path().symlink_metadata().is_err();
-        // Every launch writes that file, so without it nobody has used Tervin here before. The
-        // window asks before it changes the look of a Tervin somebody already uses (#968).
-        if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
-            tracing::warn!("whether this is a first launch was not stored: {e}");
-        }
-        if first_run {
+        if ProfileConfig::path().symlink_metadata().is_err() {
             if let Err(e) = profiles.save() {
                 notices.push(format!("Could not write the agent profile file: {e}"));
             }

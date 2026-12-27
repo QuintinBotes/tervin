@@ -31,20 +31,22 @@ The file is untrusted, and `config-file` and `theme` can name any file the perso
 answer is what decides whether this is a way to read a file into the window.
 
 - Regular files only, opened without waiting on a pipe and checked on the open handle.
-- 256 KiB a file, 32 files, 4,096 characters a line and 2,000 setting lines in all.
+- 256 KiB a file, 4,096 characters a line, and 32 files and 2,000 setting lines in all, themes included.
 - A line's name is sent only when it is one of Ghostty's documented option names, a fixed list in
   `ghostty_options.txt`. Any other line is a line number and "not a Ghostty setting".
 - A line's value is sent only for the options Tervin reads. Colours are sent only as `#rrggbb`.
 - For a key binding, the trigger and the action's name are sent. The action's parameter is sent only
-  for the actions Tervin maps, so what `text:` would type stays in the host.
+  for the actions Tervin maps, so what `text:` would type stays in the host. Any other parameter
+  leaves its `:` behind, because Ghostty refuses `close_surface:x`.
 - A read error names the file and quotes nothing from it.
 
 ## What the window does with it
 
 `ui/src/lib/ghostty.ts` turns the lines into values, keys and a list of lines not used with the
 reason. The values are drawn over the appearance record and never stored in it: `setAppearance`
-stores the person's own record. A field is Tervin's own when it differs from the default or was set
-in Tervin since the switch went on (`ghosttyKept`). Keys are extra bindings under the person's own;
+stores the person's own record. When the switch first goes on, a field is Tervin's own when it
+differs from the default. From then on (`ghosttyUsed`) the stored record leaves the others out, so a
+field in it or in `settings.toml` is one the person set, also when it is the default. Keys are extra bindings under the person's own;
 one takes a chord from a Tervin default and never from a chord the person set. An action that would
 type text or start something is never mapped.
 
@@ -53,7 +55,8 @@ type text or start something is never mapped.
 `ghosttyConfig` in the appearance record, also in `settings.toml`. A first launch of Tervin on this
 machine that finds a config turns it on and says so. Anyone who already used Tervin is told once
 that it can be turned on, and nothing changes until they do. `firstRun` is what tells the two
-apart: whether the agent profile file, which every launch writes, was missing.
+apart: whether the workspace database was there before this launch opened it. The launch waits one
+second for the config and no longer, so a disk that does not answer cannot hold the first pane back.
 
 Turning it on from `settings.toml` loosens nothing: that file can already set each of these values
 and move these chords, and the two chords it may not set are not in the mapping either.

@@ -21,6 +21,7 @@ import { GHOSTTY_COLOURS, registerGhosttyPalettes, type TerminalPalette } from "
 import { readGhosttyTheme } from "../design/theme-file";
 import {
   DEFAULT_BINDINGS,
+  GHOSTTY_ROW,
   PERFORMABLE_ACTIONS,
   customBindingLabel,
   formatChord,
@@ -46,11 +47,13 @@ export const GHOSTTY_FIELDS = [
   "scrollback",
 ] as const;
 export type GhosttyField = (typeof GHOSTTY_FIELDS)[number];
+export const isGhosttyField = (field: string): field is GhosttyField =>
+  (GHOSTTY_FIELDS as readonly string[]).includes(field);
 
 /** Whether this launch is the first on this machine. The host writes it (`FIRST_RUN_KEY`). */
 const FIRST_RUN_KEY = "firstRun";
-/** The fields set in Tervin while the switch was on, as a JSON list. */
-const KEPT_KEY = "ghosttyKept";
+/** Set once the switch has been on: from then on the stored record holds only what was set in Tervin. */
+const USED_KEY = "ghosttyUsed";
 
 /** Where a line is, and what is said about it. */
 export interface GhosttyNote {
@@ -79,8 +82,8 @@ export interface GhosttyRead {
   values: Partial<Omit<Pick<Appearance, GhosttyField>, "themeId">>;
   /** The palette for a light terminal and for a dark one. */
   themes: { light?: TerminalPalette; dark?: TerminalPalette };
-  /** Where each value came from; `why` says what was changed on the way, or is empty. */
-  sources: Partial<Record<GhosttyField, GhosttyNote>>;
+  /** The lines each value came from; `why` says what was changed on the way, or is empty. */
+  sources: Partial<Record<GhosttyField, GhosttyNote[]>>;
   keys: GhosttyKey[];
   unused: GhosttyNote[];
 }
@@ -88,15 +91,27 @@ export interface GhosttyRead {
 export interface GhosttyState {
   /** Null while the switch is off, and until the config has been read. */
   read: GhosttyRead | null;
-  /** Fields set in Tervin while the switch was on, so a value put back to the default counts. */
-  kept: GhosttyField[];
+  /** Whether the person, or a first launch, has answered the switch. */
+  decided: boolean;
+  /**
+   * The fields set in Tervin, so that one set to the default counts. Null until the switch has been
+   * on. From then on the stored record leaves the others out, which makes a field in it, or in
+   * `settings.toml`, one the person set.
+   */
+  kept: GhosttyField[] | null;
   /** What the person's own record holds for the fields Ghostty's value is drawn over. */
   beneath: Partial<Appearance>;
   /** Whether the terminal is dark, which is which of the config's two themes is drawn. */
   dark: boolean;
 }
 
-export const GHOSTTY_OFF: GhosttyState = { read: null, kept: [], beneath: {}, dark: true };
+export const GHOSTTY_OFF: GhosttyState = {
+  read: null,
+  decided: false,
+  kept: null,
+  beneath: {},
+  dark: true,
+};
 
 // ---------------------------------------------------------------- the values
 
@@ -111,6 +126,9 @@ const BOOLEANS: Record<string, boolean> = {
   true: true, t: true, T: true, "1": true,
   false: false, f: false, F: false, "0": false,
 };
+
+/** Not drawn by Tervin, and still what decides whether a palette is said to be for a light terminal. */
+const TEXT_COLOURS = ["background", "foreground", "cursor-color"];
 
 const REPLACED = "A later line replaces it.";
 const CLEARED = "A later line clears it.";
@@ -165,6 +183,19 @@ const FIELD_OF: Record<string, Exclude<GhosttyField, "themeId" | "fontFamily">> 
   "scrollback-limit-lines": "scrollback",
 };
 
+function noteOf(config: api.GhosttyConfig, { file, line, key, value, action }: api.GhosttyLine): GhosttyNote {
+  return {
+    at: `${config.files[file]?.path ?? "?"}, line ${line}`,
+    line:
+      key === null
+        ? "This line"
+        : value === null
+          ? key
+          : `${key} = ${value}${action === null ? "" : `=${action}`}`,
+    why: "",
+  };
+}
+
 /** What a config says, line by line. `defaults` is Tervin's own record, for the fallback font. */
 export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearance): GhosttyRead {
   const read: GhosttyRead = {
@@ -184,27 +215,18 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
   };
   const fonts: string[] = [];
   const colours: Record<string, string> = {};
-  const keys = new Map<string, GhosttyKey>();
+  const bindings: Bindings = { keys: new Map(), last: null };
 
   for (const row of config.lines) {
     const { key, value, action } = row;
     const field = FIELD_OF[key ?? ""];
-    const note: GhosttyNote = {
-      at: `${config.files[row.file]?.path ?? "?"}, line ${row.line}`,
-      line:
-        key === null
-          ? "This line"
-          : value === null
-            ? key
-            : `${key} = ${value}${action === null ? "" : `=${action}`}`,
-      why: "",
-    };
+    const note = noteOf(config, row);
     if (row.problem !== null) {
       refuse(note, `Not used: ${row.problem}.`);
     } else if (key === null || key === "config-file") {
       continue;
     } else if (key === "keybind") {
-      readKey(value ?? "", action, note, keys, refuse);
+      readKey(value ?? "", action, note, bindings, refuse);
     } else if (value === null || !(field || ["font-family", "palette", "theme"].includes(key))) {
       // A colour's line still decides what the palette says it was drawn for.
       if (value) colours[key] = value;
@@ -224,7 +246,9 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
         if (slot === key || slot.startsWith(`${key} `)) drop(slot, CLEARED);
       }
       if (key === "font-family") fonts.length = 0;
-      else if (key === "palette") for (const slot of Object.keys(colours)) delete colours[slot];
+      else if (key === "palette") {
+        for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
+      }
       else if (field) delete read.values[field];
     } else if (key === "font-family") {
       if (NOT_A_FONT.test(value)) {
@@ -249,17 +273,39 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
   }
 
   for (const [key, field] of Object.entries(FIELD_OF)) {
-    const note = inForce.get(key)?.[0];
-    if (note) read.sources[field] = note;
+    const notes = inForce.get(key);
+    if (notes) read.sources[field] = notes;
   }
   if (fonts.length > 0) {
     // Tervin's own list behind it, so a font that is not installed is not a proportional one.
     read.values.fontFamily = [...fonts.map((f) => `"${f}"`), defaults.fontFamily].join(", ");
-    read.sources.fontFamily = inForce.get("font-family")![0];
+    read.sources.fontFamily = inForce.get("font-family")!;
   }
   readThemes(config, colours, inForce, read, refuse);
-  read.keys = [...keys.values()];
+  read.keys = [...bindings.keys.values()];
   return read;
+}
+
+/** A theme file's colours. It is a config file to Ghostty, so the lines that are not one are said. */
+function themeColours(
+  config: api.GhosttyConfig,
+  theme: api.GhosttyConfig["themes"][number],
+  refuse: (note: GhosttyNote, why: string) => void,
+): Record<string, string> {
+  const colours: Record<string, string> = {};
+  for (const row of theme.lines) {
+    const note = noteOf(config, row);
+    const [index = "", colour = ""] = (row.value ?? "").split("=");
+    if (row.problem !== null) refuse(note, `Not used: ${row.problem}.`);
+    else if (row.key !== "palette") {
+      if (row.key && row.value && TEXT_COLOURS.includes(row.key)) colours[row.key] = row.value;
+      refuse(note, UNUSED_OPTIONS[row.key ?? ""] ?? "Tervin takes only the colours 0 to 15 from a theme.");
+    } else if (row.value === "") {
+      for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
+    } else if (Number(index) > 15) refuse(note, "Tervin's palette holds the colours 0 to 15.");
+    else colours[`palette ${index}`] = colour;
+  }
+  return colours;
 }
 
 /** The palette for each half, from the theme and then the config's own colours over it. */
@@ -271,21 +317,16 @@ function readThemes(
   refuse: (note: GhosttyNote, why: string) => void,
 ): void {
   const line = inForce.get("theme")?.[0];
-  const slot = Object.keys(colours).find((c) => c.startsWith("palette "));
+  const own = [...inForce].flatMap(([slot, notes]) => (slot.startsWith("palette ") ? notes : []));
   const broken = config.themes.filter((theme) => theme.problem !== null);
   if (line && broken.length > 0) {
     refuse(line, broken.map((theme) => `${theme.name}: ${theme.problem}.`).join(" "));
   }
+  const ofThemes = new Map(config.themes.map((theme) => [theme, themeColours(config, theme, refuse)]));
   for (const mode of ["light", "dark"] as const) {
     const theme = config.themes.find((candidate) => candidate[mode] && candidate.problem === null);
-    if (!theme && !slot) continue;
-    const all: Record<string, string> = { ...GHOSTTY_COLOURS };
-    for (const [key, value] of theme?.colours ?? []) {
-      const [index, colour] = value.split("=");
-      if (key !== "palette") all[key] = value;
-      else if (Number(index) <= 15) all[`palette ${index}`] = colour!;
-    }
-    Object.assign(all, colours);
+    if (!theme && own.length === 0) continue;
+    const all: Record<string, string> = { ...GHOSTTY_COLOURS, ...(theme && ofThemes.get(theme)), ...colours };
     // Ghostty draws a cursor nobody coloured in the text's colour.
     all["cursor-color"] ??= all.foreground!;
     const text = Object.entries(all).map(([key, value]) =>
@@ -299,7 +340,7 @@ function readThemes(
       id: `ghostty:${mode}`,
       note: "From your Ghostty config.",
     };
-    read.sources.themeId = (theme && line) || inForce.get(slot ?? "")?.[0] || line;
+    read.sources.themeId = config.themes.some((t) => t.problem === null) && line ? [line, ...own] : own;
   }
 }
 
@@ -335,19 +376,39 @@ const ACTIONS: Record<string, string> = {
   "jump_to_prompt:1": "block.next",
 };
 
+/** What one of those does otherwise than Ghostty. */
+const DIFFERS: Record<string, string> = {
+  "move_tab:-1": "Tervin stops at the first tab, where Ghostty goes round to the last.",
+  "move_tab:1": "Tervin stops at the last tab, where Ghostty goes round to the first.",
+};
+
 /** Actions that put something into the terminal. Never taken over, whatever they would send. */
 const TYPES = new Set([
   "text", "csi", "esc", "cursor_key", "paste_from_clipboard", "paste_from_selection",
   "write_scrollback_file", "write_screen_file", "write_selection_file",
 ]);
 
+/** Why Ghostty itself refuses the action, so that the line changes nothing. The host leaves the `:`. */
+function invalid(action: string): string | null {
+  const [name = "", parameter = ""] = action.split(":");
+  if (action.endsWith(":") && name in ACTIONS) return "That action takes no parameter.";
+  if (/^(in|de)crease_font_size$/.test(name) && !/^\d+(\.\d+)?$/.test(parameter)) return "It does not say by how much.";
+  return null;
+}
+
 /** The Tervin action a Ghostty one is, or why there is none. */
 function actionFor(action: string): { action: string; arg?: string; note?: string } | { why: string } {
   const [name = "", parameter = ""] = action.split(":");
   if (TYPES.has(name)) return { why: "It would send something to the terminal, and Tervin takes no such key from a file." };
   const same = ACTIONS[action];
-  if (same) return { action: same };
-  if (name === "goto_tab" && /^[1-9]\d{0,3}$/.test(parameter)) return { action: "tab.goto", arg: parameter };
+  if (same) return { action: same, ...(DIFFERS[action] ? { note: DIFFERS[action] } : {}) };
+  if (name === "goto_tab" && /^[1-9]\d{0,3}$/.test(parameter)) {
+    return {
+      action: "tab.goto",
+      arg: parameter,
+      note: "With fewer tabs Tervin says so, where Ghostty goes to the last one.",
+    };
+  }
   if (name === "increase_font_size" || name === "decrease_font_size") {
     return {
       action: name === "increase_font_size" ? "terminal.zoomIn" : "terminal.zoomOut",
@@ -410,51 +471,79 @@ function chordOf(trigger: string): string | null {
   return key === null ? null : [...["mod", "ctrl", "alt", "shift"].filter((m) => modifiers.has(m)), key].join("+");
 }
 
-/** Read one `keybind` line into `keys`, which holds what is in force so far by its chord. */
+interface Bindings {
+  /** What is in force so far, by its chords. */
+  keys: Map<string, GhosttyKey>;
+  /** The binding a `chain` line would add to. */
+  last: string | null;
+}
+
+/** Read one `keybind` line into `bindings`. */
 function readKey(
   trigger: string,
   action: string | null,
   note: GhosttyNote,
-  keys: Map<string, GhosttyKey>,
+  bindings: Bindings,
   refuse: (note: GhosttyNote, why: string) => void,
 ): void {
+  const { keys, last } = bindings;
+  const drop = (written: string, why: string) => {
+    refuse(keys.get(written)!.note, why);
+    keys.delete(written);
+  };
   if (action === null) {
-    for (const earlier of keys.values()) refuse(earlier.note, CLEARED);
-    keys.clear();
+    for (const written of [...keys.keys()]) drop(written, CLEARED);
+    bindings.last = null;
     if (trigger === "clear") {
       refuse(note, "It clears the lines above it, which is done. Tervin's own keys stay; Settings, Keyboard changes them.");
     }
     return;
   }
-  if (trigger === "chain") return refuse(note, "Tervin runs one action for a key.");
+  const wrong = invalid(action);
+  if (wrong) return refuse(note, wrong);
+  if (trigger === "chain") {
+    // The key would do both in Ghostty. Doing the first alone is not what the config says.
+    if (last !== null && keys.has(last)) drop(last, "A chain line adds a second action to it, and Tervin runs one action for a key.");
+    return refuse(note, "Tervin runs one action for a key.");
+  }
+  bindings.last = null;
   if (/^[^+>/]+\//.test(trigger)) return refuse(note, "Tervin has no key tables.");
   let rest = trigger;
   let performable = false;
+  let declined: string | null = null;
   for (;;) {
     const flag = /^(all|global|unconsumed|performable):/.exec(rest)?.[1];
     if (!flag) break;
-    if (flag === "global") return refuse(note, "A key held system-wide is set in Settings, Keyboard.");
-    if (flag === "all") return refuse(note, "Tervin sends a key's action to one pane.");
-    if (flag === "unconsumed") return refuse(note, "Tervin does not both act on a key and pass it on.");
-    performable = true;
+    if (flag === "global") declined = "A key held system-wide is set in Settings, Keyboard.";
+    else if (flag === "all") declined = "Tervin sends a key's action to one pane.";
+    else if (flag === "unconsumed") declined = "Tervin does not both act on a key and pass it on.";
+    else performable = true;
     rest = rest.slice(flag.length + 1);
   }
-  const parts = rest.split(">");
-  if (parts.length > 2) return refuse(note, "Tervin reads a sequence of two keys and no more.");
-  const chords = parts.map(chordOf);
-  if (chords.includes(null)) return refuse(note, "Tervin cannot name that key.");
-  const written = chords.join(" ");
-  const parsed = parseSequence(written);
-  if (!parsed) return refuse(note, "Tervin cannot name that key.");
+  const chords = rest.split(">").map(chordOf);
+  const unknown = chords.indexOf(null);
+  const known = unknown < 0 ? chords : chords.slice(0, unknown);
 
-  // Ghostty lets the last line for a key stand, also when Tervin has nothing for its action.
-  const earlier = keys.get(written);
-  if (earlier) refuse(earlier.note, REPLACED);
-  keys.delete(written);
+  // The last line for a key stands, also when Tervin has nothing for it. So does a sequence over
+  // its own first key, and a key over the sequences it starts.
+  let replaced = false;
+  for (const written of [...keys.keys()]) {
+    const earlier = written.split(" ");
+    if (!earlier.every((chord, at) => at >= known.length || chord === known[at])) continue;
+    const starts = earlier.length < chords.length;
+    if (starts ? action === "unbind" || earlier.length > known.length : unknown >= 0) continue;
+    drop(written, REPLACED);
+    replaced = true;
+  }
   if (action === "unbind") {
-    if (!earlier) refuse(note, "Tervin's own keys stay; Settings, Keyboard changes them.");
+    if (!replaced) refuse(note, "Tervin's own keys stay; Settings, Keyboard changes them.");
     return;
   }
+  if (declined) return refuse(note, declined);
+  if (chords.length > 2) return refuse(note, "Tervin reads a sequence of two keys and no more.");
+  const written = chords.join(" ");
+  const parsed = unknown < 0 ? parseSequence(written) : null;
+  if (!parsed) return refuse(note, "Tervin cannot name that key.");
   if (action === "ignore") return refuse(note, "Tervin has no action that does nothing.");
 
   const mine = actionFor(action);
@@ -473,6 +562,7 @@ function readKey(
     performable,
     note: { ...note, why: mine.note ?? "" },
   });
+  bindings.last = written;
 }
 
 /** Whether pressing one of two bindings could be the start, or the whole, of the other. */
@@ -508,7 +598,7 @@ export function ghosttyLayer(
 
   keys.forEach((key, index) => {
     const chords = parseSequence(key.keys)!;
-    const row: CustomBinding = { ...key, id: `ghostty:${index}` };
+    const row: CustomBinding = { ...key, id: `${GHOSTTY_ROW}${index}` };
     const label = customBindingLabel(row);
     if (key.action in overrides) {
       out.unused.push({ ...key.note, why: `You chose the key for ${label} in Tervin.` });
@@ -576,32 +666,52 @@ export function drawnWith(
   for (const field of GHOSTTY_FIELDS) {
     const value =
       field === "themeId" ? ghostty.read?.themes[dark ? "dark" : "light"]?.id : ghostty.read?.values[field];
-    if (value === undefined || ghostty.kept.includes(field) || own[field] !== defaults[field]) continue;
+    if (value === undefined || (ghostty.kept?.includes(field) ?? own[field] !== defaults[field])) continue;
     Object.assign(beneath, { [field]: own[field] });
     Object.assign(over, { [field]: value });
   }
   return { appearance: { ...own, ...over }, ghostty: { ...ghostty, beneath, dark } };
 }
 
-function storeKept(kept: GhosttyField[]): void {
-  // Best-effort like every other setting's write.
-  void api.settingsSet(KEPT_KEY, JSON.stringify(kept)).catch(() => {});
+/** A record without the fields nobody set in Tervin. */
+function withoutUnset(record: Record<string, unknown>, kept: GhosttyField[] | null): Record<string, unknown> {
+  const left = { ...record };
+  if (kept) for (const field of GHOSTTY_FIELDS) if (!kept.includes(field)) delete left[field];
+  return left;
 }
 
-/** The state after the person set these fields in Tervin, while Ghostty's values were in force. */
-export function keptInTervin(ghostty: GhosttyState, patch: Partial<Appearance>): GhosttyState {
-  const more = GHOSTTY_FIELDS.filter((f) => f in patch && !ghostty.kept.includes(f));
-  if (ghostty.read === null || more.length === 0) return ghostty;
-  const kept = [...ghostty.kept, ...more];
-  storeKept(kept);
-  return { ...ghostty, kept };
+/** The person's own record as it is stored. The switch is left out until it is answered. */
+export function storedRecord({ ghosttyConfig, ...own }: Appearance, { kept, decided }: GhosttyState) {
+  return withoutUnset(decided ? { ghosttyConfig, ...own } : own, kept);
 }
 
-/** The state after the person gave one field back to Ghostty. */
-export function releasedToGhostty(ghostty: GhosttyState, field: GhosttyField): GhosttyState {
-  const kept = ghostty.kept.filter((f) => f !== field);
-  storeKept(kept);
-  return { ...ghostty, kept };
+/** The state for a record just read. */
+export function ghosttyFromStored(ghostty: GhosttyState, stored: Record<string, unknown>): GhosttyState {
+  return {
+    ...ghostty,
+    decided: typeof stored.ghosttyConfig === "boolean",
+    kept: ghostty.kept && GHOSTTY_FIELDS.filter((field) => field in stored),
+  };
+}
+
+/** Say that the stored record holds only what was set in Tervin, once it does. */
+export const storeUsed = () => api.settingsSet(USED_KEY, "true").catch(() => {});
+
+/** The state after the person set these fields in Tervin, or gave one up as undefined. `own` is their record before. */
+export function keptInTervin(
+  ghostty: GhosttyState,
+  patch: Partial<Appearance>,
+  own: Appearance,
+  defaults: Appearance,
+): GhosttyState {
+  const kept =
+    ghostty.kept ??
+    (patch.ghosttyConfig ? GHOSTTY_FIELDS.filter((field) => own[field] !== defaults[field]) : null);
+  return {
+    ...ghostty,
+    decided: ghostty.decided || patch.ghosttyConfig !== undefined,
+    kept: kept && GHOSTTY_FIELDS.filter((f) => (f in patch ? patch[f] !== undefined : kept.includes(f))),
+  };
 }
 
 /** What `store.ts` hands over, so that the reading of the config stays out of it. */
@@ -609,7 +719,8 @@ export interface GhosttyHost {
   get: () => Drawn & { pushNotice: (message: string) => void };
   set: (own: Appearance, ghostty: GhosttyState) => void;
   defaults: Appearance;
-  /** Store one record under the appearance's own key. */
+  /** The appearance record as it is stored now, or an empty one. */
+  stored: () => Promise<Record<string, unknown>>;
   store: (record: object) => Promise<unknown>;
 }
 
@@ -619,6 +730,8 @@ const messageOf = (e: unknown) =>
 /** Read the config again, or let go of it when the switch is off. */
 export async function refreshGhostty({ get, set, defaults }: GhosttyHost): Promise<void> {
   if (!ownAppearance(get()).ghosttyConfig) {
+    // A terminal profile can name one of these palettes, so they go too.
+    registerGhosttyPalettes([]);
     if (get().ghostty.read !== null) set(ownAppearance(get()), { ...get().ghostty, read: null });
     return;
   }
@@ -637,39 +750,46 @@ export async function refreshGhostty({ get, set, defaults }: GhosttyHost): Promi
  * At launch: use the config where the switch is on, and answer for somebody who never said.
  *
  * On for a first launch of Tervin, which has no look to change, and it says so. For anyone who
- * used Tervin before it stays off and they are told once that it is there. `stored` is the
- * appearance record as it was stored, or an empty one.
+ * used Tervin before it stays off and they are told once that it is there.
  */
-export async function loadGhostty(host: GhosttyHost, stored: Record<string, unknown>): Promise<void> {
-  const { get, set, store } = host;
+export async function loadGhostty(host: GhosttyHost): Promise<void> {
+  const { get, set, stored, store, defaults } = host;
+  /** Answer the switch, and when it goes on hold what the person's own file says as set in Tervin. */
+  const answer = async (on: boolean) => {
+    const record = { ...(await stored()), ghosttyConfig: on };
+    const own = ownAppearance(get());
+    const present = GHOSTTY_FIELDS.filter((field) => field in record);
+    const kept = !on
+      ? get().ghostty.kept
+      : // Tervin wrote a record with every field in it, defaults too. One with fewer, a person did.
+        present.length < GHOSTTY_FIELDS.length
+        ? present
+        : present.filter((field) => own[field] !== defaults[field]);
+    set({ ...own, ghosttyConfig: on }, { ...get().ghostty, decided: true, kept });
+    await store(withoutUnset(record, kept));
+    if (on) await storeUsed();
+  };
   try {
-    const kept: unknown = JSON.parse((await api.settingsGet(KEPT_KEY)) ?? "[]");
-    if (Array.isArray(kept)) {
-      set(ownAppearance(get()), {
-        ...get().ghostty,
-        kept: GHOSTTY_FIELDS.filter((f) => kept.includes(f)),
-      });
+    if (get().ghostty.kept === null && (await api.settingsGet(USED_KEY)) === "true") {
+      set(ownAppearance(get()), ghosttyFromStored({ ...get().ghostty, kept: [] }, await stored()));
     }
-    if (typeof stored.ghosttyConfig !== "boolean") {
+    if (!get().ghostty.decided) {
       const { files } = await api.ghosttyConfig();
       // Nothing to say, and asked again at the next launch.
       if (files.length === 0) return;
       const first = (await api.settingsGet(FIRST_RUN_KEY)) === "true";
-      let { ghostty } = get();
-      if (first) {
-        // A first launch holds a record only when a `settings.toml` came with the person's
-        // dotfiles, and then every field in it is one they wrote.
-        ghostty = { ...ghostty, kept: GHOSTTY_FIELDS.filter((f) => f in stored) };
-        storeKept(ghostty.kept);
+      // Answered in Settings while the files were being read.
+      if (!get().ghostty.decided) {
+        await answer(first);
+        get().pushNotice(
+          first
+            ? "Tervin is using your Ghostty config. Settings, Appearance says what it took from it and turns it off."
+            : "Tervin can use your Ghostty config: its font, theme, cursor, scrollback and keys. Turn it on in Settings, Appearance.",
+        );
       }
-      set({ ...ownAppearance(get()), ghosttyConfig: first }, ghostty);
-      get().pushNotice(
-        first
-          ? "Tervin is using your Ghostty config. Settings, Appearance says what it took from it and turns it off."
-          : "Tervin can use your Ghostty config: its font, theme, cursor, scrollback and keys. Turn it on in Settings, Appearance.",
-      );
-      // The stored fields and this one, so a default nobody chose is not stored as a choice.
-      await store({ ...stored, ghosttyConfig: first });
+    } else if (get().ghostty.kept === null && ownAppearance(get()).ghosttyConfig) {
+      // Switched on in `settings.toml`.
+      await answer(true);
     }
   } catch {
     // Not decided, so the next launch asks again; a switch that is on is still read below.

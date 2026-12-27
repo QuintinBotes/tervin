@@ -31,6 +31,7 @@ import {
   ACTION_STATUS,
   customBindingLabel,
   DEFAULT_BINDINGS,
+  GHOSTTY_ROW,
   KEY_CONTEXTS,
   type KeyBinding,
 } from "../lib/keymap";
@@ -166,6 +167,17 @@ export function KeyReference() {
           elsewhere: elsewhereFor(custom.action),
         };
       }),
+      // And the Ghostty config's, which are in the keymap and in no list of the person's.
+      ...keymap
+        .all()
+        .filter((binding) => binding.id.startsWith(GHOSTTY_ROW))
+        .map((binding) => ({
+          binding,
+          keys: binding.keys,
+          chord: keymap.keysFor(binding.id),
+          absent: null,
+          elsewhere: elsewhereFor(binding.action ?? binding.id),
+        })),
     ];
   }, [keymap, customs]);
 

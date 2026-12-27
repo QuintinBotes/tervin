@@ -24,14 +24,14 @@ export function FromGhostty({ field }: { field: GhosttyField }) {
   if (!source || !(field in ghostty.beneath)) return null;
   return (
     <div className={NOTE} data-testid={`from-ghostty-${field}`}>
-      {t("settings.ghostty.from", { line: source.line, at: source.at })}
+      {source.map(({ line, at }) => t("settings.ghostty.from", { line, at })).join(". ")}
     </div>
   );
 }
 
 function Where({ note }: { note: GhosttyNote }) {
   return (
-    <span className="min-w-0 flex-1 break-words">
+    <span className="block min-w-0 flex-1 break-words">
       <code className="font-mono text-xs">{note.line}</code>
       <span className={`${NOTE} block`}>
         {note.at}
@@ -80,7 +80,11 @@ export function GhosttySection() {
                 return (
                   <li key={field} className={ITEM} data-testid={`ghostty-value-${field}`}>
                     <span className="w-40 flex-none">{name}</span>
-                    <Where note={source} />
+                    <span className="min-w-0 flex-1">
+                      {source.map((note) => (
+                        <Where key={note.at} note={note} />
+                      ))}
+                    </span>
                     {field in beneath ? (
                       <span className={NOTE}>{t("settings.ghostty.inUse")}</span>
                     ) : field === "themeId" && !read.themes[s.ghostty.dark ? "dark" : "light"] ? (

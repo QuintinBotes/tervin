@@ -56,12 +56,14 @@ import {
   GHOSTTY_FIELDS,
   GHOSTTY_OFF,
   drawnWith,
+  ghosttyFromStored,
   keptInTervin,
   keymapInForce,
   loadGhostty,
   ownAppearance,
   refreshGhostty,
-  releasedToGhostty,
+  storeUsed,
+  storedRecord,
   type GhosttyField,
   type GhosttyHost,
   type GhosttyState,
@@ -7660,8 +7662,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   setAppearance: (patch) => {
     const before = ownAppearance(get());
+    const unused = get().ghostty.kept === null;
     const appearance = { ...before, ...patch };
-    set(withGhostty(appearance, keptInTervin(get().ghostty, patch)));
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath.
+    for (const field of GHOSTTY_FIELDS) {
+      if (appearance[field] === undefined) Object.assign(appearance, { [field]: DEFAULT_APPEARANCE[field] });
+    }
+    set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
     if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
@@ -7674,7 +7681,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the next launch deletes saved output on the strength of it (#483).
     // In the order chosen: two answers to one switch, saved the other way round, are the
     // wrong one at the next launch (#437).
-    const json = JSON.stringify(appearance);
+    const json = JSON.stringify(storedRecord(appearance, get().ghostty));
     const save = () =>
       api.settingsSet(APPEARANCE_KEY, json).catch((e) => {
         if (appearance.restoreSession === before.restoreSession) return;
@@ -7684,6 +7691,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     appearanceWrite = write;
     void write.then(() => {
       if (appearanceWrite === write) appearanceWrite = null;
+      if (unused && get().ghostty.kept !== null) void storeUsed();
     });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
@@ -7692,13 +7700,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   readGhostty: () => refreshGhostty(ghosttyHost),
 
-  takeFromGhostty: (field) => {
-    const ghostty = releasedToGhostty(get().ghostty, field);
-    // Without the config in force while the default goes back, or that would count as set here.
-    set({ ghostty: { ...ghostty, read: null } });
-    get().setAppearance({ [field]: DEFAULT_APPEARANCE[field] });
-    set(withGhostty(ownAppearance(get()), { ...ghostty, beneath: {} }));
-  },
+  takeFromGhostty: (field) => get().setAppearance({ [field]: undefined }),
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
@@ -7945,14 +7947,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const raw = await api.settingsGet(APPEARANCE_KEY);
       if (raw) {
         const appearance = appearanceFromStored(JSON.parse(raw));
-        const was = ownAppearance(get());
-        // Read before, so what moved was just written in `settings.toml`, which is set in Tervin.
-        const moved =
-          get().settingsHistory === null
-            ? []
-            : GHOSTTY_FIELDS.filter((field) => appearance[field] !== was[field]);
-        const patch = Object.fromEntries(moved.map((field) => [field, appearance[field]]));
-        set(withGhostty(appearance, keptInTervin(get().ghostty, patch)));
+        set(withGhostty(appearance, ghosttyFromStored(get().ghostty, JSON.parse(raw) as Record<string, unknown>)));
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
@@ -7984,7 +7979,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         }
       }
 
-      await loadGhostty(ghosttyHost, raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+      // Not waited for past this: a config on a disk that does not answer would hold the first pane
+      // back. Local files take milliseconds, and what arrives late is still used.
+      await Promise.race([loadGhostty(ghosttyHost), new Promise((late) => setTimeout(late, 1_000))]);
 
       // Refused rather than coerced, and said out loud when it is: a row holding
       // anything but the three levels is a level the user asked for and is not getting,
@@ -10043,6 +10040,7 @@ const ghosttyHost: GhosttyHost = {
   get: () => useWorkspace.getState(),
   set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
   defaults: DEFAULT_APPEARANCE,
+  stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
   store: (record) => api.settingsSet(APPEARANCE_KEY, JSON.stringify(record)),
 };
 

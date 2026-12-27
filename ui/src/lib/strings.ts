@@ -2499,7 +2499,7 @@ export const STRINGS = {
   "settings.ghostty": "Ghostty config",
   "settings.ghostty.switch": "Use my Ghostty config",
   "settings.ghostty.hint":
-    "Font, theme, cursor, scrollback and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
+    "Font, the theme's sixteen colours, cursor, scrollback in lines and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
   "settings.ghostty.none": "No Ghostty config was found.",
   "settings.ghostty.again": "Read it again",
   "settings.ghostty.values": "Settings in your Ghostty config",
@@ -2881,6 +2881,7 @@ export const STRINGS = {
   "settings.changes.chord.none": "no shortcut",
   "settings.changes.chord.default": "the default ({value})",
   "settings.changes.empty": "empty",
+  "settings.changes.unset": "not set in Tervin",
   "settings.changes.name.gridLigatures": "Ligatures in the terminal grid",
   "settings.changes.name.inlineSuggestions": "Inline suggestions",
   "settings.changes.name.suggestionAcceptKey": "Key that accepts a suggestion",

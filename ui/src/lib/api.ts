@@ -4981,21 +4981,23 @@ export interface ExtensionRow {
 /** The person's Ghostty config, as `ghostty_config.rs` reads it. Mirrors `ghostty_config::Config`. */
 export interface GhosttyConfig {
   files: { path: string; problem: string | null }[];
-  lines: {
-    file: number;
-    line: number;
-    key: string | null;
-    value: string | null;
-    action: string | null;
-    problem: string | null;
-  }[];
+  lines: GhosttyLine[];
   themes: {
     name: string;
     light: boolean;
     dark: boolean;
-    colours: [string, string][];
+    lines: GhosttyLine[];
     problem: string | null;
   }[];
+}
+
+export interface GhosttyLine {
+  file: number;
+  line: number;
+  key: string | null;
+  value: string | null;
+  action: string | null;
+  problem: string | null;
 }
 
 export const ghosttyConfig = () => invoke<GhosttyConfig>("ghostty_config");

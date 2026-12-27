@@ -17,8 +17,8 @@ It is a real terminal: `vim`, `less`, `tmux`, `ssh`, mouse reporting and bracket
 they do elsewhere. ⌘T opens a tab, ⌘D splits the pane, ⌥⌘ and an arrow moves focus between panes,
 and ⌘/ lists every binding as it is bound now. Every binding can be changed in Settings › Keyboard.
 
-**If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, theme, cursor,
-scrollback and keys from its files. What you set in Tervin wins, and the lines it does not use are
+**If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
+theme's sixteen colours, cursor, scrollback in lines and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
 
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,

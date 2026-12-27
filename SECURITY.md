@@ -1286,7 +1286,7 @@ The file is written owner-only, and a link at its name is followed and stays a l
 Tervin reads Ghostty's own config (#968) and never writes it. A dotfiles repository can write it too,
 and its `config-file` and `theme` lines can name any file you can read, so
 `crates/tervin-app/src/ghostty_config.rs` limits what comes back rather than which files are named. It
-reads regular files only, 256 KB each, 32 of them and 2,000 settings in all. It hands the window a
+reads regular files only, 256 KB each, 32 of them and 2,000 settings in all, themes included. It hands the window a
 line's name only when Ghostty documents that option, and a value only for the few options Tervin uses.
 Every other line is a line number
 (`nothing_of_a_file_that_is_not_a_config_reaches_the_window`). A key binding can move a built-in action

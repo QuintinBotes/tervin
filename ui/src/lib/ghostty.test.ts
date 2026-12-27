@@ -7,35 +7,43 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findPalette } from "../design/themes";
+import { findPalette, resolvePalette } from "../design/themes";
 import * as api from "./api";
 import { GHOSTTY_OFF, ghosttyLayer, keymapInForce, ownAppearance, readGhosttyConfig } from "./ghostty";
-import { ordinarySettings } from "./settingshistory";
+import { historyFromStored, ordinarySettings } from "./settingshistory";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./store";
 
 type Theme = api.GhosttyConfig["themes"][number];
 
 /** `key = value` lines as the host hands them over; a key binding's is `trigger=action`. */
-function config(lines: string[], themes: Partial<Theme>[] = []): api.GhosttyConfig {
+const rowsOf = (lines: string[], file: number): api.GhosttyLine[] =>
+  lines.map((text, index) => {
+    const [key = "", rest = ""] = text.split(/ = ?(.*)/s);
+    const bind = key === "keybind" ? /^(.+?)=([a-z_].*)$/.exec(rest) : null;
+    return {
+      file,
+      line: index + 1,
+      key,
+      value: bind ? bind[1]! : rest,
+      action: bind ? bind[2]! : null,
+      problem: null,
+    };
+  });
+
+/** A theme, its file's lines written as they stand in it. */
+type ThemeFile = Partial<Omit<Theme, "lines">> & { lines?: string[] };
+
+function config(lines: string[], themes: ThemeFile[] = []): api.GhosttyConfig {
   return {
-    files: [{ path: "~/.config/ghostty/config", problem: null }],
-    lines: lines.map((text, index) => {
-      const [key = "", rest = ""] = text.split(/ = ?(.*)/s);
-      const bind = key === "keybind" ? /^(.+?)=([a-z_].*)$/.exec(rest) : null;
-      return {
-        file: 0,
-        line: index + 1,
-        key,
-        value: bind ? bind[1]! : rest,
-        action: bind ? bind[2]! : null,
-        problem: null,
-      };
-    }),
-    themes: themes.map((theme) => ({ name: "T", light: true, dark: true, colours: [], problem: null, ...theme })),
+    files: ["config", "themes/T"].map((name) => ({ path: `~/.config/ghostty/${name}`, problem: null })),
+    lines: rowsOf(lines, 0),
+    themes: themes.map((theme) => ({
+      name: "T", light: true, dark: true, problem: null, ...theme, lines: rowsOf(theme.lines ?? [], 1),
+    })),
   };
 }
 
-const read = (lines: string[], themes?: Partial<Theme>[]) =>
+const read = (lines: string[], themes?: ThemeFile[]) =>
   readGhosttyConfig(config(lines, themes), DEFAULT_APPEARANCE);
 /** Line number to the reason it is not used. */
 const reasons = (r: ReturnType<typeof read>) =>
@@ -81,8 +89,8 @@ describe("the values of a Ghostty config", () => {
   it("a_value_past_what_tervin_allows_is_the_nearest_it_does_and_says_so", () => {
     const r = read(["font-size = 80", "scrollback-limit-lines = unlimited"]);
     expect(r.values).toEqual({ fontSize: 32, scrollback: 100_000 });
-    expect(r.sources.fontSize!.why).toContain("32");
-    expect(r.sources.scrollback!.why).toContain("100");
+    expect(r.sources.fontSize![0]!.why).toContain("32");
+    expect(r.sources.scrollback![0]!.why).toContain("100");
   });
 
   it("a_line_that_cannot_be_used_is_listed_with_why_and_changes_nothing", () => {
@@ -102,15 +110,23 @@ describe("the values of a Ghostty config", () => {
   });
 
   it("a_theme_is_drawn_with_the_configs_own_colours_over_it_and_ghosttys_under_it", () => {
-    const { themes } = read(
+    const { themes, unused, sources, values } = read(
       ["theme = Night", "palette = 1=#ff0000", "palette = 20=#00ff00"],
-      [{ name: "Night", colours: [["palette", "1=#111111"], ["palette", "2=#222222"], ["background", "#000000"]] }],
+      [{ name: "Night", lines: ["palette = 1=#111111", "palette = 2=#222222", "background = #000000", "font-size = 17"] }],
     );
     expect(themes.dark!.ansi.red).toBe("#ff0000");
     expect(themes.dark!.ansi.green).toBe("#222222");
     // Neither sets blue, so it is the colour Ghostty itself would draw.
     expect(themes.dark!.ansi.blue).toBe("#81a2be");
     expect(themes.dark!.name).toBe("Night");
+    // A theme is a config file to Ghostty, so what else is in it is said like any other line.
+    expect(values.fontSize).toBeUndefined();
+    expect(unused.filter((n) => n.at.includes("themes/T")).map((n) => n.line)).toEqual([
+      "background = #000000",
+      "font-size = 17",
+    ]);
+    // Every line the palette came from, for when Tervin's own setting stops them.
+    expect(sources.themeId!.map((n) => n.line)).toEqual(["theme = Night", "palette = 1=#ff0000"]);
   });
 
   it("a_theme_that_was_not_found_is_said_and_no_palette_is_made_up", () => {
@@ -164,6 +180,52 @@ describe("the keys of a Ghostty config", () => {
     expect(Object.keys(reasons(r))).toEqual(["1", "3", "4", "5", "6"]);
   });
 
+  it("a_sequence_replaces_the_key_it_starts_with_and_a_key_the_sequences_it_starts", () => {
+    const inForce = (...lines: string[]) => read(lines.map((l) => `keybind = ${l}`)).keys.map((k) => k.keys);
+    expect(inForce("cmd+u=close_surface", "cmd+u>n=new_tab")).toEqual(["mod+u n"]);
+    expect(inForce("cmd+u>n=new_tab", "cmd+u>m=new_tab", "cmd+u=close_surface")).toEqual(["mod+u"]);
+    // Also when the later line is one Tervin cannot take: the first is no longer what Ghostty does.
+    expect(inForce("cmd+u=new_tab", "cmd+u>n>m=new_tab")).toEqual([]);
+    expect(inForce("cmd+u=new_tab", "cmd+u>catch_all=new_tab")).toEqual([]);
+    expect(inForce("cmd+u=new_tab", "unconsumed:cmd+u=text:")).toEqual([]);
+    expect(inForce("cmd+u=new_tab", "cmd+i=new_tab", "chain=text:")).toEqual(["mod+u"]);
+    // Unbinding a sequence leaves the key, and an unbound key takes its sequences along.
+    expect(inForce("cmd+u=new_tab", "cmd+u>n=unbind")).toEqual(["mod+u"]);
+    expect(inForce("cmd+u>n=new_tab", "cmd+u=unbind")).toEqual([]);
+  });
+
+  it("an_action_ghostty_refuses_is_no_key_and_replaces_none", () => {
+    const r = read([
+      "keybind = cmd+u=new_tab",
+      "keybind = cmd+u=close_surface:",
+      "keybind = cmd+u=increase_font_size:bad",
+    ]);
+    expect(r.keys.map((k) => k.action)).toEqual(["tab.new"]);
+    expect(Object.keys(reasons(r))).toEqual(["2", "3"]);
+  });
+
+  it("a_key_that_does_not_do_quite_what_ghosttys_does_says_so", () => {
+    const { keys } = read(["keybind = cmd+digit_9=goto_tab:9", "keybind = cmd+u=move_tab:1"]);
+    expect(keys.map((k) => k.note.why)).toEqual([
+      expect.stringContaining("goes to the last one"),
+      expect.stringContaining("goes round to the first"),
+    ]);
+  });
+
+  it("one_press_that_is_two_chords_runs_the_persons_own", () => {
+    // QWERTZ: the key named Y writes z, so this press is both ⌘Y by its place and ⌘Z by its letter.
+    const press = { key: "z", code: "KeyY", metaKey: true, shiftKey: false, altKey: false, ctrlKey: false };
+    vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh" });
+    const { keys } = read(["keybind = cmd+key_z=clear_screen"]);
+    const keymap = keymapInForce({
+      keybindings: { "palette.open": "mod+y" },
+      customKeybindings: [],
+      ghostty: { ...GHOSTTY_OFF, read: { ...read([]), keys } },
+    });
+    expect(keymap.resolve(press as KeyboardEvent, "terminal")).toBe("palette.open");
+    vi.unstubAllGlobals();
+  });
+
   it("takes_a_chord_from_a_default_and_never_from_one_the_person_chose", () => {
     const { keys } = read(["keybind = cmd+k=new_tab", "keybind = cmd+j=new_window", "keybind = cmd+y=close_tab"]);
     const free = ghosttyLayer(keys, {}, []);
@@ -198,8 +260,8 @@ describe("the switch", () => {
     answer = config(
       ["font-size = 18", "theme = Both", "keybind = cmd+y=new_tab"],
       [
-        { name: "Day", dark: false, colours: [["palette", "1=#aa0000"]] },
-        { name: "Night", light: false, colours: [["palette", "1=#ff5555"]] },
+        { name: "Day", dark: false, lines: ["palette = 1=#aa0000"] },
+        { name: "Night", light: false, lines: ["palette = 1=#ff5555"] },
       ],
     );
     useWorkspace.setState({
@@ -228,6 +290,57 @@ describe("the switch", () => {
     expect(keymapInForce(s()).all().some((b) => b.keys === "mod+y")).toBe(true);
     // Only the switch is stored: nothing of Ghostty's becomes a setting of Tervin's.
     expect(stored()).toEqual({ ghosttyConfig: true });
+  });
+
+  it("another_setting_made_before_there_was_a_config_does_not_answer_the_switch", async () => {
+    rows.firstRun = "false";
+    const later = answer;
+    answer = { files: [], lines: [], themes: [] };
+    await s().loadAppearance();
+    s().setAppearance({ lineHeight: 1.6 });
+    await vi.waitFor(() => expect(stored().lineHeight).toBe(1.6));
+    expect(stored()).not.toHaveProperty("ghosttyConfig");
+
+    answer = later;
+    useWorkspace.setState({ appearance: DEFAULT_APPEARANCE, ghostty: GHOSTTY_OFF });
+    await s().loadAppearance();
+    expect(s().notices.join()).toContain("can use your Ghostty config");
+  });
+
+  it("the_switch_and_a_size_written_together_in_settings_toml_keep_the_size", async () => {
+    rows.appearance = JSON.stringify({ ghosttyConfig: true, fontSize: DEFAULT_APPEARANCE.fontSize });
+    await s().loadAppearance();
+    expect(s().appearance.fontSize).toBe(DEFAULT_APPEARANCE.fontSize);
+    expect(s().appearance.themeId).toBe("ghostty:dark");
+  });
+
+  it("the_switch_written_into_a_file_tervin_filled_with_defaults_uses_ghosttys", async () => {
+    rows.appearance = JSON.stringify({ ...DEFAULT_APPEARANCE, ghosttyConfig: true, cursorStyle: "bar" });
+    await s().loadAppearance();
+    expect(s().appearance.fontSize).toBe(18);
+    // Left in the record only what is set in Tervin, so from here a line in the file is a choice.
+    expect(stored()).not.toHaveProperty("fontSize");
+    expect(stored().cursorStyle).toBe("bar");
+  });
+
+  it("a_config_that_never_answers_does_not_hold_the_launch_back", async () => {
+    vi.mocked(api.ghosttyConfig).mockReturnValue(new Promise(() => {}));
+    await s().loadAppearance();
+    expect(s().appearance).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  it("putting_a_change_back_puts_back_that_ghosttys_was_used", async () => {
+    rows.appearance = JSON.stringify({ ghosttyConfig: true });
+    await s().loadAppearance();
+    useWorkspace.setState({ settingsHistory: [] });
+    s().setAppearance({ fontSize: 16 });
+    expect(s().settingsHistory![0]).toMatchObject({ setting: "appearance.fontSize", before: undefined, after: 16 });
+    // As the row is after a restart, where an undefined value was not stored.
+    const again = historyFromStored(JSON.parse(JSON.stringify(s().settingsHistory)), s());
+    expect(again).toHaveLength(1);
+    s().takeFromGhostty("fontSize");
+    expect(s().appearance.fontSize).toBe(18);
+    expect(s().settingsHistory).toHaveLength(2);
   });
 
   it("somebody_who_already_used_tervin_is_told_once_and_nothing_changes", async () => {
@@ -274,7 +387,7 @@ describe("the switch", () => {
 
     s().takeFromGhostty("fontSize");
     expect(s().appearance.fontSize).toBe(18);
-    expect(JSON.parse(rows.ghosttyKept!)).toEqual([]);
+    await vi.waitFor(() => expect(stored()).not.toHaveProperty("fontSize"));
   });
 
   it("a_size_written_in_settings_toml_while_it_runs_wins_too", async () => {
@@ -292,12 +405,15 @@ describe("the switch", () => {
     await s().loadAppearance();
     s().setAppearance({ copyOnSelect: true });
     expect(s().appearance.fontSize).toBe(18);
-    expect(stored().fontSize).toBe(DEFAULT_APPEARANCE.fontSize);
-    expect(ordinarySettings(s()).get("appearance.fontSize")).toBe(DEFAULT_APPEARANCE.fontSize);
+    await vi.waitFor(() => expect(stored().copyOnSelect).toBe(true));
+    expect(stored()).not.toHaveProperty("fontSize");
+    expect(ordinarySettings(s()).get("appearance.fontSize")).toBeUndefined();
 
     s().setAppearance({ ghosttyConfig: false });
     await vi.waitFor(() => expect(s().ghostty.read).toBeNull());
     expect(s().appearance).toEqual({ ...DEFAULT_APPEARANCE, copyOnSelect: true });
+    // A terminal profile that names one of its palettes has nothing to find any more.
+    expect(resolvePalette("ghostty:dark").matched).toBe(false);
     expect(keymapInForce(s()).all().some((b) => b.keys === "mod+y")).toBe(false);
   });
 

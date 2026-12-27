@@ -31,7 +31,7 @@ const MAX_FILE: u64 = 256 * 1024;
 const MAX_FILES: usize = 32;
 /// Ghostty's own `MAX_LINE_SIZE`.
 const MAX_LINE: usize = 4096;
-/// Setting lines in all the files together. Ten times the options there are, so a long list of
+/// Setting lines in all the files together, a theme's too. Ten times the options there are, so a long list of
 /// key bindings fits and the answer to the window stays small.
 const MAX_LINES: usize = 2_000;
 
@@ -86,8 +86,8 @@ pub struct Theme {
     pub name: String,
     pub light: bool,
     pub dark: bool,
-    /// Option and `#rrggbb`, or `N=#rrggbb` for `palette`, in the order written.
-    pub colours: Vec<(String, String)>,
+    /// Its file's lines. A theme is a config file to Ghostty, so it can hold any option.
+    pub lines: Vec<Line>,
     pub problem: Option<String>,
 }
 
@@ -189,9 +189,7 @@ pub fn read(places: &Places) -> Config {
         });
         for (line, key, value) in settings(&text) {
             if out.lines.len() == MAX_LINES {
-                out.files[file].problem = Some(format!(
-                    "Tervin reads at most {MAX_LINES} settings, so nothing from line {line} on is read"
-                ));
+                out.files[file].problem = Some(past_the_bound(line));
                 resolve_theme(&mut out, places);
                 return out;
             }
@@ -203,7 +201,11 @@ pub fn read(places: &Places) -> Config {
                         named_by: Some((out.lines.len(), optional)),
                     }),
                     // An empty value clears what was named so far.
-                    None if value == Some("") => included.clear(),
+                    None if value == Some("") => {
+                        for (line, _) in included.drain(..).filter_map(|i| i.named_by) {
+                            out.lines[line].problem = Some("a later line clears it".into());
+                        }
+                    }
                     None => {}
                 }
             }
@@ -228,9 +230,12 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("it is larger than {} KB", MAX_FILE / 1024));
     }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| "it is not a text file".to_string())
+    let text = String::from_utf8(bytes).map_err(|_| "it is not a text file".to_string())?;
+    // An editor's byte order mark, which Ghostty skips too.
+    Ok(Some(match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_string(),
+        None => text,
+    }))
 }
 
 /// The lines that are neither blank nor a comment: the number, the key, and the value when there
@@ -365,7 +370,9 @@ fn keybind(mut line: Line, value: &str) -> Line {
     line.value = Some(trigger.to_string());
     line.action = Some(match parameter {
         Some(p) if WITH_PARAMETER.contains(&name) => format!("{name}:{p}"),
-        _ => name.to_string(),
+        // The `:` stays, because an action that takes no parameter is refused with one.
+        Some(_) => format!("{name}:"),
+        None => name.to_string(),
     });
     line
 }
@@ -406,7 +413,8 @@ fn resolve_theme(out: &mut Config, places: &Places) {
         return;
     }
     if !value.contains([',', ':', '=']) {
-        out.themes.push(theme(value, true, true, places));
+        let one = theme(out, value, true, true, places);
+        out.themes.push(one);
         return;
     }
     let half = |which: &str| {
@@ -417,35 +425,41 @@ fn resolve_theme(out: &mut Config, places: &Places) {
     };
     match (half("light"), half("dark")) {
         (Some(light), Some(dark)) => {
-            out.themes.push(theme(light, true, false, places));
-            out.themes.push(theme(dark, false, true, places));
+            let first = theme(out, light, true, false, places);
+            out.themes.push(first);
+            let second = theme(out, dark, false, true, places);
+            out.themes.push(second);
         }
         _ => out.themes.push(Theme {
             name: value.to_string(),
             light: true,
             dark: true,
-            colours: Vec::new(),
+            lines: Vec::new(),
             problem: Some("it does not name both a light and a dark theme".into()),
         }),
     }
 }
 
-fn theme(name: &str, light: bool, dark: bool, places: &Places) -> Theme {
-    let (colours, problem) = match theme_colours(name, places) {
-        Ok(colours) => (colours, None),
-        Err(why) => (Vec::new(), Some(why)),
-    };
+fn theme(out: &mut Config, name: &str, light: bool, dark: bool, places: &Places) -> Theme {
+    let mut lines = Vec::new();
+    let problem = theme_lines(out, name, places, &mut lines).err();
     Theme {
         // A theme named by its path is called by its file.
         name: name.rsplit('/').next().unwrap_or(name).to_string(),
         light,
         dark,
-        colours,
+        lines,
         problem,
     }
 }
 
-fn theme_colours(name: &str, places: &Places) -> Result<Vec<(String, String)>, String> {
+/// Read a theme's file into `lines`, out of what the config's own files left of the bounds.
+fn theme_lines(
+    out: &mut Config,
+    name: &str,
+    places: &Places,
+    lines: &mut Vec<Line>,
+) -> Result<(), String> {
     let named = resolve(name, Path::new(""), &places.home);
     let candidates: Vec<PathBuf> = if named.is_absolute() {
         vec![named]
@@ -454,24 +468,40 @@ fn theme_colours(name: &str, places: &Places) -> Result<Vec<(String, String)>, S
     } else {
         places.themes.iter().map(|dir| dir.join(name)).collect()
     };
+    if out.files.len() == MAX_FILES {
+        return Err(format!("Tervin reads at most {MAX_FILES} config files"));
+    }
     for path in candidates {
         let Some(text) = read_text(&path)? else {
             continue;
         };
-        let mut colours = Vec::new();
-        for (_, key, value) in settings(&text).take(MAX_LINES) {
-            let value = value.unwrap_or_default();
-            if key == "palette" {
-                let colour =
-                    palette(value).ok_or("one of its palette colours is not written as #rrggbb")?;
-                colours.push((key.to_string(), colour));
-            } else if ["background", "foreground", "cursor-color"].contains(&key) {
-                colours.extend(hex(value).map(|colour| (key.to_string(), colour)));
+        let file = out.files.len();
+        let used = out.lines.len() + out.themes.iter().map(|t| t.lines.len()).sum::<usize>();
+        out.files.push(ConfigFile {
+            path: tervin_core::paths::abbreviate(&path),
+            problem: None,
+        });
+        for (line, key, value) in settings(&text) {
+            if used + lines.len() == MAX_LINES {
+                out.files[file].problem = Some(past_the_bound(line));
+                break;
             }
+            let read = line_of(key, value);
+            lines.push(Line { file, line, ..read });
         }
-        return Ok(colours);
+        let colours = lines
+            .iter()
+            .any(|l| l.key.as_deref() == Some("palette") && l.problem.is_none());
+        return match colours {
+            true => Ok(()),
+            false => Err("it sets none of the terminal's sixteen colours".into()),
+        };
     }
     Err("no theme of that name was found".into())
+}
+
+fn past_the_bound(line: usize) -> String {
+    format!("Tervin reads at most {MAX_LINES} settings, so nothing from line {line} on is read")
 }
 
 #[cfg(test)]
@@ -643,7 +673,7 @@ mod tests {
         let m = machine();
         m.write(
             "support/config",
-            "config-file = ~/secrets\ntheme = /nowhere\n",
+            "config-file = ~/secrets\ntheme = ~/secrets\n",
         );
         m.write(
             "secrets",
@@ -661,7 +691,8 @@ mod tests {
         m.write(
             "support/config",
             "keybind = cmd+d=new_split:right\nkeybind = ctrl+==increase_font_size:1\n\
-             keybind = \"cmd+k=text:rm -rf\"\nkeybind = clear\n",
+             keybind = \"cmd+k=text:rm -rf\"\nkeybind = clear\n\
+             keybind = cmd+u=close_surface:typo\n",
         );
         let read: Vec<_> = read(&m.places)
             .lines
@@ -674,8 +705,10 @@ mod tests {
             [
                 pair("cmd+d", "new_split:right"),
                 pair("ctrl+=", "increase_font_size:1"),
-                pair("cmd+k", "text"),
+                pair("cmd+k", "text:"),
                 pair("clear", ""),
+                // Not `close_surface`: Ghostty refuses the line, and only the `:` says why.
+                pair("cmd+u", "close_surface:"),
             ]
         );
     }
@@ -686,25 +719,80 @@ mod tests {
         m.write("support/config", "theme = Other\ntheme = Mine\n");
         m.write(
             "xdg/ghostty/themes/Mine",
-            "palette = 0=1D1F21\npalette=0x1=#abc\nforeground = red\n",
+            "palette = 0=1D1F21\npalette=0x1=#abc\npalette = 2=red\nfont-size = 17\n",
         );
         m.write("app-themes/Mine", "palette = 0=#ffffff\n");
-        let themes = read(&m.places).themes;
-        assert_eq!(themes.len(), 1);
+        let read = read(&m.places);
+        assert_eq!(read.themes.len(), 1);
+        // Every line, so what of a theme is not used can be said, as for any other file.
+        let lines: Vec<_> = read.themes[0]
+            .lines
+            .iter()
+            .map(|l| (l.line, l.value.as_deref(), l.problem.is_some()))
+            .collect();
         assert_eq!(
-            themes[0].colours,
+            lines,
             [
-                ("palette".to_string(), "0=#1d1f21".to_string()),
-                ("palette".to_string(), "1=#aabbcc".to_string()),
+                (1, Some("0=#1d1f21"), false),
+                (2, Some("1=#aabbcc"), false),
+                (3, None, true),
+                (4, Some("17"), false),
             ]
         );
+        assert!(read.files[read.themes[0].lines[0].file]
+            .path
+            .ends_with("themes/Mine"));
+    }
+
+    #[test]
+    fn a_theme_is_read_out_of_the_same_bounds_as_the_config() {
+        let m = machine();
+        m.write(
+            "support/config",
+            &format!("theme = light:A,dark:B\n{}", "font-size = 1\n".repeat(997)),
+        );
+        let theme = "palette = 0=#000\n".repeat(700);
+        m.write("app-themes/A", &theme);
+        m.write("app-themes/B", &theme);
+        let out = read(&m.places);
+        assert_eq!(out.themes[0].lines.len(), 700);
+        assert_eq!(out.themes[1].lines.len(), 302);
+        assert!(out.files[2]
+            .problem
+            .as_deref()
+            .unwrap()
+            .contains("line 303"));
+
+        for n in 0..MAX_FILES {
+            m.write(&format!("support/f{n}"), "font-size = 1\n");
+            let more = format!("config-file = f{n}\n");
+            let path = m.dir.path().join("support/config");
+            let text = std::fs::read_to_string(&path).unwrap();
+            fs::write(&path, format!("{more}{text}")).unwrap();
+        }
+        let out = read(&m.places);
+        assert_eq!(out.files.len(), MAX_FILES);
+        assert!(out.themes[0].problem.as_deref().unwrap().contains("32"));
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_skipped_and_a_cleared_include_says_so() {
+        let m = machine();
+        m.write(
+            "support/config",
+            "\u{feff}font-size = 18\nconfig-file = extra\nconfig-file =\n",
+        );
+        m.write("support/extra", "font-size = 20\n");
+        assert_eq!(m.values("font-size"), ["18"]);
+        let read = read(&m.places);
+        assert!(read.lines[1].problem.as_deref().unwrap().contains("clears"));
     }
 
     #[test]
     fn a_light_and_a_dark_theme_are_read_apart_and_a_path_in_a_name_is_refused() {
         let m = machine();
         m.write("support/config", "theme = dark: Night , light:../Day\n");
-        m.write("app-themes/Night", "background = #000\n");
+        m.write("app-themes/Night", "palette = 0=#000\n");
         let themes = read(&m.places).themes;
         assert!(themes[0].light && !themes[0].dark);
         assert!(themes[0].problem.as_deref().unwrap().contains("slash"));
