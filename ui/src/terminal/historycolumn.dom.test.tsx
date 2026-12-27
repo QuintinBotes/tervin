@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { useLayoutEffect } from "react";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { Terminal } from "@xterm/xterm";
 import * as api from "../lib/api";
@@ -439,6 +440,31 @@ describe("spec 049: thousands of commands", () => {
     // Kept as drawn, and still opened by the pane as it is now.
     screen.getAllByRole("link")[0]!.click();
     expect(opened).toEqual(["second https://example.com/1"]);
+  });
+
+  it("the_smallest_contrast_is_measured_against_the_theme_that_is_on", async () => {
+    const before = useWorkspace.getState();
+    await column([{ cmd: "make", out: ["\u001b[38;2;34;34;34mfaint\u001b[0m"] }]);
+    const paneId = `col-${n - 1}`;
+    cleanup();
+    // As App does it: the colours reach the root after the column has rendered.
+    function Window() {
+      const theme = useWorkspace((s) => s.appearance.theme);
+      useLayoutEffect(() => {
+        document.documentElement.style.setProperty("--terminal-card", theme === "dark" ? "#090d16" : "#ffffff");
+      }, [theme]);
+      return <HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} />;
+    }
+    const look = (patch: Partial<typeof before.appearance>) =>
+      act(async () => useWorkspace.setState((s) => ({ appearance: { ...s.appearance, ...patch } })));
+    await look({ theme: "light", minimumContrast: 4.5 });
+    render(<Window />);
+    const colour = () => screen.getByText("faint").style.color;
+    expect(colour(), "it reads on white").toBe("rgb(34, 34, 34)");
+    await look({ theme: "dark" });
+    expect(colour(), "and does not on the dark card").not.toBe("rgb(34, 34, 34)");
+    document.documentElement.style.removeProperty("--terminal-card");
+    useWorkspace.setState({ appearance: before.appearance });
   });
 
   it(

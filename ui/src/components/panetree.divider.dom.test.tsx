@@ -243,4 +243,23 @@ describe("the divider between two panes", () => {
     // And the cursor it borrowed for the drag is back.
     expect(document.body.style.cursor).toBe("");
   });
+
+  it("evens_the_panes_on_a_double_click", () => {
+    twoPanes();
+    useWorkspace.getState().moveFocusedDivider(useWorkspace.getState().tabs[0]!.root!.id, 0, 0.8);
+    const root = () => useWorkspace.getState().tabs[0]!.root! as Extract<PaneNode, { type: "split" }>;
+    expect(root().sizes).not.toEqual([0.5, 0.5]);
+    const view = render(
+      <PaneTree
+        node={root()}
+        activePaneId={LEFT}
+        zoomedPaneId={null}
+        onFocus={() => {}}
+        onResize={() => {}}
+        onMoveDivider={() => {}}
+      />,
+    );
+    fireEvent.doubleClick(view.getByRole("separator"));
+    expect(root().sizes).toEqual([0.5, 0.5]);
+  });
 });

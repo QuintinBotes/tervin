@@ -39,9 +39,10 @@
  * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
 
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
 import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
+import { followPointer } from "../../lib/focusfollows";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
@@ -88,6 +89,8 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   const setActivePane = useWorkspace((s) => s.setActivePane);
   const resizeFocusedSplit = useWorkspace((s) => s.resizeFocusedSplit);
   const moveFocusedDivider = useWorkspace((s) => s.moveFocusedDivider);
+  const followsMouse = useWorkspace((s) => s.appearance.focusFollowsMouse);
+  useEffect(() => (followsMouse ? followPointer() : undefined), [followsMouse]);
   const layout = useTerminalSurface();
   const keymap = useKeymap();
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
@@ -240,7 +243,9 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
   // Slots rather than a wrapper for the reason given at `withTabs`: showing the explorer, or
   // moving it to the other side, must not cost anybody a running program.
   const middle = (
-    <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
+    // What both columns leave it in the narrowest window, 900 points. Interface size can make
+    // the window narrower in CSS pixels than that, and then the columns give way (#977).
+    <div className="tv flex min-h-0 min-w-49 flex-1 items-stretch">
       {explorerVisible && explorerSide === "left" && <ExplorerColumn where="terminal" />}
       {centre}
       {explorerVisible && explorerSide !== "left" && <ExplorerColumn where="terminal" />}
@@ -257,7 +262,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         {layout.threadsOpen && (
           <div
             data-testid="terminal-threads"
-            className="tv flex min-h-0 flex-none border-r"
+            className="tv flex min-h-0 min-w-0 border-r"
             style={{ width: layout.threadsWidth }}
           >
             <ThreadsColumn />
@@ -267,7 +272,7 @@ export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurf
         {layout.dockOpen && (
           <div
             data-testid="terminal-dock"
-            className="terminal-dock tv flex min-h-0 flex-none border-l bg-card"
+            className="terminal-dock tv flex min-h-0 min-w-0 border-l bg-card"
             style={{ width: layout.dockWidth }}
           >
             <Dock visible={front} />

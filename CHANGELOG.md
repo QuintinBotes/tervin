@@ -42,6 +42,27 @@ marked superseded. Each entry below says what a person who used one of them does
 - To write one: `tervin extension new`, `check` and `pack`, two examples in `examples/extensions/`, and
   `docs/EXTENSION-API.md`, whose contract is number 0 and may change.
 
+### More settings for how the terminal looks
+
+- Settings, Appearance has the weight of terminal text and of its bold text, letter spacing, and a smallest contrast
+  between text and what is behind it. They hold for the grid and for finished commands.
+- A full-screen program can have the whole pane, with no margin around it, and finished commands can be drawn closer.
+- Interface size draws the whole window from 80% to 150%. ⌘= and ⌘- change the terminal font alone, as before.
+  The quick terminal's window keeps its own size.
+- Each starts as Tervin looked before, and each is in `settings.toml`.
+
+### More the mouse can do in a pane
+
+- Settings, Appearance: the pane the pointer moves into can take the keyboard, and a middle-click or a right-click
+  can paste as the Paste command does, with the same question about several lines. Both are off until you choose them.
+- With right-click set to paste, Control-click opens the pane's menu. A program that uses the mouse keeps its clicks.
+- Hold Option and drag to select a rectangle in the live terminal. An Option-click still selects what it is on.
+- The pane's menu can keep the mouse from the programs in that pane, so a drag selects text in one that takes it.
+- Copy with lines joined, in the same menu, takes out the line breaks a program put at the edge of the
+  pane. It joins only a line that fills the width exactly, and Copy still copies what is on screen as before.
+- Double-click a divider to even out the tab's panes.
+- Paste in the pane's menu no longer adds what you paste at a password prompt to the paste history.
+
 ### ⌘N opens a terminal
 
 - ⌘N is New terminal: a new tab with a shell in the folder you are in. It opened another window before.

@@ -607,6 +607,10 @@ measures its cell when a pane opens, which can be before the bundled face has lo
 [`ui/src/lib/terminalfont.ts`](../ui/src/lib/terminalfont.ts) waits for the face and has the pane
 measured again.
 
+Weight, bold weight, letter spacing and the smallest contrast are settings as well (#977), off or at
+xterm.js's own values until somebody changes one. `lib/terminallook.ts` sets them on the grid and on
+the finished commands' cards together.
+
 ## What that does not cover
 
 `design-doc.test.ts` reads the numbers this page prints. It cannot read the prose, and most of

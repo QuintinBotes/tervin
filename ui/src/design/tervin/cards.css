@@ -172,6 +172,18 @@
     color: var(--terminal-foreground);
   }
 
+  /* The terminal's text in a card, and not the card's own labels (`lib/terminallook`, #977). */
+  .history-column :is([data-line], [data-command]) {
+    font-weight: var(--terminal-weight, 400);
+    letter-spacing: var(--terminal-spacing, 0);
+  }
+
+  /* Settings, Compact finished commands (#977); the cards read the attribute for their own. */
+  .history-column[data-compact] {
+    gap: 4px;
+    padding-bottom: 4px;
+  }
+
   /* Bottom-aligned while the cards are fewer than the column is tall. */
   /* `display: flex` above beats the attribute `anchorToBottom` writes, and the padding then
      showed a 10px strip of the last card over the first row of a full-screen program. */

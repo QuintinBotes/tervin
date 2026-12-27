@@ -67,6 +67,14 @@ const APPEARANCE: &[(&str, Kind)] = &[
     // To 32, the zoom chord's ceiling, so a zoomed size is written back.
     ("fontSize", Kind::Num(9.0, 32.0)),
     ("lineHeight", Kind::Num(1.0, 2.0)),
+    ("fontWeight", Kind::Int(100, 900)),
+    ("fontWeightBold", Kind::Int(100, 900)),
+    ("letterSpacing", Kind::Int(-2, 8)),
+    ("minimumContrast", Kind::Num(1.0, 21.0)),
+    ("fullScreenPadding", Kind::Bool),
+    ("compactCommands", Kind::Bool),
+    // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.
+    ("interfaceZoom", Kind::Num(0.8, 1.5)),
     ("ligatures", Kind::Bool),
     ("gridLigatures", Kind::Bool),
     ("inlineSuggestions", Kind::Bool),
@@ -82,6 +90,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ),
     ("cursorBlink", Kind::Bool),
     ("copyOnSelect", Kind::Bool),
+    ("focusFollowsMouse", Kind::Bool),
+    ("pasteOnClick", Kind::OneOf(&["off", "middle", "right"])),
     ("visualBell", Kind::Bool),
     ("audibleBell", Kind::Bool),
     ("blocksEnabled", Kind::Bool),

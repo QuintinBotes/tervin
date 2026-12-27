@@ -52,8 +52,9 @@ function chorded(): KeyBinding[] {
 
 /**
  * The actions with no default chord: the five places under More, which have no digit
- * (spec 048 left three, spec 010 added Graph, spec 011 built Usage), and New pane and Swap
- * pane with next, whose chords spec 051 gave to New tab and Next tab.
+ * (spec 048 left three, spec 010 added Graph, spec 011 built Usage), New pane and Swap pane
+ * with next, whose chords spec 051 gave to New tab and Next tab, and the two of #978 that a
+ * pane's menu already offers.
  */
 const NO_DEFAULT_CHORD = [
   "pane.new",
@@ -63,6 +64,8 @@ const NO_DEFAULT_CHORD = [
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "terminal.copyJoined",
+  "terminal.mouse",
 ];
 
 describe("parseChord", () => {
@@ -215,7 +218,7 @@ describe("Keymap", () => {
 
   // Was `mod_k_is_the_one_chord_bound_twice_and_every_other_one_is_bound_once`. The sweep
   // and the enumerated exceptions are the same; what changed is that the list is empty.
-  it("no_chord_is_bound_twice_and_seven_actions_have_no_default_chord", () => {
+  it("no_chord_is_bound_twice_and_nine_actions_have_no_default_chord", () => {
     // The fact the test above stopped depending on, asserted on its own so that it is
     // recorded rather than merely true. A chord that does one thing in a pane and
     // another everywhere else is a decision worth making deliberately, so the whole
@@ -238,8 +241,8 @@ describe("Keymap", () => {
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
-      // An empty `keys` is not a chord, so seven rows sharing it share nothing. They are
-      // enumerated rather than skipped, because an eighth is an action nobody can reach
+      // An empty `keys` is not a chord, so nine rows sharing it share nothing. They are
+      // enumerated rather than skipped, because a tenth is an action nobody can reach
       // from the keyboard and should be a decision too.
       if (binding.keys === "") {
         unbound.push(binding.id);

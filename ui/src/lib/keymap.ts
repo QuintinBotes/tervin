@@ -380,6 +380,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⇧⌘K since spec 048, when ⌘K became the palette everywhere. Unclaimed by the rest of
   // this table and by macOS. A stored override keeps whatever chord it names.
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
+  // No chord for either: each is a palette row and a row of the pane's own menu.
+  { id: "terminal.copyJoined", label: "Copy with lines joined", keys: "", when: "terminal" },
+  { id: "terminal.mouse", label: "Toggle mouse reporting", keys: "", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
   // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
@@ -611,6 +614,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
+  "terminal.copyJoined": { where: "window" },
+  "terminal.mouse": { where: "window" },
   "terminal.zoomIn": { where: "window" },
   "terminal.zoomOut": { where: "window" },
   "terminal.zoomReset": { where: "window" },

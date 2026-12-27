@@ -74,6 +74,7 @@ import {
   type TabColour,
 } from "./session";
 import type { SuggestionAcceptKey } from "./suggest";
+import { withinLook } from "./terminallook";
 import {
   closedPane,
   closedTab,
@@ -1184,6 +1185,19 @@ export interface Appearance {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
+  /** How heavy the terminal's ordinary text and its bold text are drawn, as CSS weights. */
+  fontWeight: number;
+  fontWeightBold: number;
+  /** Whole screen pixels added between terminal characters, xterm's own unit. */
+  letterSpacing: number;
+  /** The least contrast terminal text has with what is behind it, 1 to 21. 1 changes nothing. */
+  minimumContrast: number;
+  /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
+  fullScreenPadding: boolean;
+  /** Finished commands drawn closer together. */
+  compactCommands: boolean;
+  /** The whole window's size, 1 being its own. The terminal font's size is `fontSize`. */
+  interfaceZoom: number;
   ligatures: boolean;
   /** Ligatures drawn in the terminal grid itself (#564); see `lib/ligatures`. Off by default. */
   gridLigatures: boolean;
@@ -1200,6 +1214,13 @@ export interface Appearance {
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
+  /** The pane the pointer moves into takes the keyboard. See `lib/focusfollows`. */
+  focusFollowsMouse: boolean;
+  /**
+   * The button that pastes in a pane, asking about several lines as ⌘V does. Off by default,
+   * and never while the program in the pane has the mouse.
+   */
+  pasteOnClick: "off" | "middle" | "right";
   /**
    * Show a program's bell: a pulse on the pane border, and a marker on the tab when
    * the pane that rang was not the focused one.
@@ -1564,6 +1585,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
+  // xterm's own: `normal` and `bold`.
+  fontWeight: 400,
+  fontWeightBold: 700,
+  letterSpacing: 0,
+  minimumContrast: 1,
+  fullScreenPadding: true,
+  compactCommands: false,
+  interfaceZoom: 1,
   ligatures: false,
   gridLigatures: false,
   inlineSuggestions: false,
@@ -1572,6 +1601,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
+  focusFollowsMouse: false,
+  pasteOnClick: "off",
   visualBell: true,
   audibleBell: false,
   clipboardWrites: "ask",
@@ -1648,13 +1679,16 @@ export function appearanceFromStored(stored: unknown): Appearance {
   delete rest.themeSync;
   delete rest.quietChrome;
 
-  return {
-    ...DEFAULT_APPEARANCE,
-    ...(rest as Partial<Appearance>),
-    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
-    readouts,
-    theme,
-  };
+  return withinLook(
+    {
+      ...DEFAULT_APPEARANCE,
+      ...(rest as Partial<Appearance>),
+      terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+      readouts,
+      theme,
+    },
+    DEFAULT_APPEARANCE,
+  );
 }
 
 /**
@@ -7636,7 +7670,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   setAppearance: (patch) => {
     const before = get().appearance;
-    const appearance = { ...before, ...patch };
+    const appearance = withinLook({ ...before, ...patch }, before);
     set({ appearance });
     // Emptied here rather than in the control that switched it off, so every route to
     // that decision — Settings today, a restored record or a future control tomorrow —
