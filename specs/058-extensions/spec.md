@@ -124,7 +124,8 @@ review CLAUDE.md asks for.
   artifact is secure" (https://docs.github.com/en/actions/concepts/security/artifact-attestations).
 
 **WASM is not in the plan.** Inside Tervin it breaks the in-process rule; outside it needs a runner,
-an interface to version and an engine that moves monthly. Slice 9 decides whether it is wanted.
+an interface to version and an engine that moves monthly. Slice 9 found it is not wanted: macOS can
+confine an ordinary program today, unsupported by Apple, and `confinement.md` says how far.
 
 ## The owner's to decide
 

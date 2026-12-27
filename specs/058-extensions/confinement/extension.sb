@@ -1,0 +1,69 @@
+;; What an extension's program may touch when Tervin starts it through /usr/bin/sandbox-exec.
+;; Parameters, each a real path (/private/tmp, not /tmp): EXT its installed copy, TMP a folder of
+;; its own, SOCK Tervin's control socket. NET=1 leaves the network open.
+;; Not built into Tervin. ../confinement.md says what was measured with it, and measure.py measures it.
+(version 1)
+(deny default)
+
+;; It may start programs. They inherit this profile, and none may be set-user-id.
+(allow process-fork)
+(allow process-exec* file-map-executable
+  (subpath (param "EXT"))
+  (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
+  (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/System")
+  (subpath "/Library/Apple") (subpath "/Library/Developer/CommandLineTools")
+  (subpath "/Applications/Xcode.app")
+  (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/Cellar")
+  (subpath "/opt/homebrew/lib"))
+;; "deny default" leaves process-info open, so it is said. With the kern.proc rule below it keeps the
+;; arguments and environment of the person's other programs from being read; either alone does not.
+(deny process-info*)
+(allow signal process-info* (target same-sandbox))
+
+;; What it may read: its own copy, the system, and the tools a script is likely to be written in.
+;; Not /opt/homebrew whole: var there holds databases, and etc holds configuration.
+(allow file-read* file-test-existence
+  (literal "/")
+  (subpath (param "EXT"))
+  (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin")
+  (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/usr/share") (subpath "/System")
+  (subpath "/Library/Apple") (subpath "/Library/Developer/CommandLineTools")
+  (subpath "/Applications/Xcode.app")
+  (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/Cellar")
+  (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/share")
+  (subpath "/opt/homebrew/etc/openssl@3") (subpath "/Library/Ruby") (subpath "/private/etc/ssl")
+  (subpath "/private/var/db/timezone")
+  (literal "/private/etc/passwd") (literal "/private/etc/hosts") (literal "/private/etc/localtime")
+  (literal "/private/var/db/xcode_select_link") (literal "/private/var/select/developer_dir")
+  (literal "/private/var/select/sh") (literal "/Library/Preferences/com.apple.dt.Xcode.plist")
+  (literal "/dev/random") (literal "/dev/urandom"))
+;; The folders on the way to those, by name only: programs resolve their own path.
+(allow file-read-metadata file-test-existence
+  (literal "/etc") (literal "/tmp") (literal "/var") (literal "/dev")
+  (path-ancestors (param "EXT")) (path-ancestors (param "TMP")) (path-ancestors (param "SOCK"))
+  (path-ancestors "/opt/homebrew/bin") (path-ancestors "/Library/Developer/CommandLineTools")
+  (path-ancestors "/Applications/Xcode.app") (path-ancestors "/private/var/select/sh")
+  (path-ancestors "/private/var/db/xcode_select_link"))
+
+;; What it may write: one folder.
+(allow file-read* file-write* file-test-existence (subpath (param "TMP")))
+(allow file-read* file-write-data file-ioctl file-test-existence
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (subpath "/dev/fd"))
+
+;; The one thing outside it may speak to: Tervin, which checks every call against [asks].
+(allow system-socket (socket-domain AF_UNIX))
+(allow network-outbound (literal (param "SOCK")))
+
+;; Names of users, and nothing else by Mach: no launchd job, app, keychain, pasteboard or TCC.
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+
+(allow sysctl-read)
+(deny sysctl-read (sysctl-name-prefix "kern.proc"))
+
+(when (equal? (param "NET") "1")
+  (allow network-outbound (remote ip))
+  (allow network-bind network-inbound (local udp "*:*"))
+  (allow network-outbound (literal "/private/var/run/mDNSResponder"))
+  (allow system-socket (socket-domain AF_INET) (socket-domain AF_INET6) (socket-domain AF_ROUTE))
+  (allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.trustd.agent")
+    (global-name "com.apple.SystemConfiguration.configd")))
