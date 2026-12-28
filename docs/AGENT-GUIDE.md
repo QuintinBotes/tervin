@@ -10,7 +10,7 @@ Every pane is started with three variables:
 
 | Variable | What it holds |
 | --- | --- |
-| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it. A row there whose `kind` is `file` shows a file and takes no text |
+| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it. A row there whose `kind` is `file` or `thread` shows a file or an agent's conversation and takes no text |
 | `TERVIN_BIN` | The `tervin` binary that opened the pane; it may not be on `PATH` |
 | `TERVIN_CTL_SOCKET` | Where the control socket is served while external control is on |
 

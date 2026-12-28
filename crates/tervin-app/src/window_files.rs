@@ -1,9 +1,9 @@
-//! What each window says about files it has open (#1029): the panes that show one, and the files
-//! that hold text nobody has written.
+//! What each window says about its panes that are no terminal (#1029), which show a file or a
+//! Thread's conversation, and about the files that hold text nobody has written.
 //!
 //! The page keeps an edit in its own memory, so only the page knows of one. The host has to know
 //! too, because it is what quits and what closes a window, and either ends that memory. And a pane
-//! that shows a file has no session, so `tervin ctl` would otherwise not know it is there.
+//! that shows either has no session, so `tervin ctl` would otherwise not know it is there.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,18 +15,29 @@ use tauri::State;
 
 use crate::state::AppState;
 
-/// One pane that shows a file.
+/// One pane that is no terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct FilePane {
+pub struct ContentPane {
     pub id: String,
-    pub path: String,
     pub cwd: String,
+    #[serde(flatten)]
+    pub shows: Shows,
+}
+
+/// What it shows, under the name of the field it comes in.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shows {
+    /// A file, by its path.
+    Path(String),
+    /// A Thread's conversation, by the id `list-threads` prints. The agent is not in the pane.
+    Thread(String),
 }
 
 /// Everything one window said, last.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct WindowFiles {
-    pub panes: Vec<FilePane>,
+    pub panes: Vec<ContentPane>,
     pub unsaved: Vec<String>,
 }
 
@@ -72,29 +83,35 @@ impl AllFiles {
         paths
     }
 
-    /// Each file pane as `list-panes` prints it. `alive` is null, as wherever no
+    /// Each of these panes as `list-panes` prints it. `alive` is null, as wherever no
     /// process was observed, so a reader from before there were kinds finds every field it reads.
     pub fn rows(&self) -> Vec<Value> {
         let all = self.0.lock();
         all.iter()
             .flat_map(|(window, files)| {
                 files.panes.iter().map(move |pane| {
-                    json!({
-                        "id": pane.id, "kind": "file", "file": pane.path,
-                        "cwd": pane.cwd, "window": window, "alive": null,
-                    })
+                    let mut row = json!({
+                        "id": pane.id, "cwd": pane.cwd, "window": window, "alive": null,
+                    });
+                    let (kind, what) = match &pane.shows {
+                        Shows::Path(path) => ("file", path),
+                        Shows::Thread(id) => ("thread", id),
+                    };
+                    row["kind"] = json!(kind);
+                    row[kind] = json!(what);
+                    row
                 })
             })
             .collect()
     }
 }
 
-/// The calling window's file panes and unsaved files, whole each time, as `pane_places` is.
+/// The calling window's panes that are no terminal, and its unsaved files, whole each time, as `pane_places` is.
 #[tauri::command]
 pub fn window_files(
     state: State<'_, Arc<AppState>>,
     window: tauri::Window,
-    panes: Vec<FilePane>,
+    panes: Vec<ContentPane>,
     unsaved: Vec<String>,
 ) {
     state
@@ -105,6 +122,17 @@ pub fn window_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_says_what_each_pane_shows_as_a_path_or_a_thread_and_never_neither() {
+        let read = |said| serde_json::from_value::<ContentPane>(said);
+        let shows = |said| read(said).map(|pane| pane.shows);
+        let file = json!({ "id": "a", "cwd": "/p", "path": "/p/a.rs" });
+        assert_eq!(shows(file).unwrap(), Shows::Path("/p/a.rs".into()));
+        let talk = json!({ "id": "b", "cwd": "/p", "thread": "t1" });
+        assert_eq!(shows(talk).unwrap(), Shows::Thread("t1".into()));
+        assert!(read(json!({ "id": "c", "cwd": "/p" })).is_err());
+    }
 
     #[test]
     fn unsaved_text_is_known_until_its_window_goes_and_a_file_in_two_windows_is_named_once() {

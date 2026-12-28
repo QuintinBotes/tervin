@@ -302,6 +302,6 @@ Each has a default the tasks build if no answer comes (T046 to T053).
 - **Q3** The zoom badge's words and whether the tab says "· zoomed". Default as written in US4.
 - **Q4** Opening a layout: beside the open tabs (today) or replacing the current tab. Default: beside, with "Replace this tab" as a second row that asks first.
 - **Q5** Broadcast leaving agent and full-screen panes out. Default: left out, named, and addable.
-- **Q6** Non-terminal leaves (a Thread timeline, a diff) in the pane tree. Answered 2026-12-28: yes, files first (#1029).
+- **Q6** Non-terminal leaves (a Thread timeline, a diff) in the pane tree. Answered 2026-12-28: yes, files first (#1029), then conversations (`specs/thread-pane-1029`).
 - **Q7** `tervin ctl split`. Answered 2026-12-27: yes, beside the caller's own pane only (#924).
 - **Q8** Restoring a zoom after a relaunch. Default: restored; a zoom is part of an arrangement.

@@ -18,6 +18,8 @@ import { describeError, useWorkspace, type ClipboardRequest, type Pane, type Run
 import { t } from "./strings";
 import type { PackedPane, PackedScreen } from "../terminal/paneparcel";
 import { BASES, DRAFTS, unsavedFiles } from "../components/drafts";
+import { conversationOf, fileOf } from "./session";
+import { beginSend, draftSent, isSending } from "./threadsend";
 
 /** What `TerminalPane` does for a pane that is leaving. */
 export interface Leaving {
@@ -37,10 +39,12 @@ interface Sent {
   panes: {
     pane: Pane;
     backendId: string | null;
-    /** Null for a pane that shows a file, which has drawn nothing. */
+    /** Null for a pane that shows a file or a conversation, which has drawn nothing. */
     state: PackedPane | null;
     /** The unsaved text of the file it shows, and what that edit began on. */
     unsaved?: { text: string; base?: string };
+    /** What is typed and not sent to the Thread whose conversation it shows. */
+    draft?: string;
     running: RunningBlock[];
     /** Questions of its programs that nobody has answered. Closing the pane here drops them. */
     clipboard: ClipboardRequest[];
@@ -96,6 +100,11 @@ const tabOf = (tabs: Tab[], what: MoveWhat): Tab | undefined =>
     ? tabs.find((tab) => tab.id === what.tabId)
     : tabs.find((tab) => tab.root && listPanes(tab.root).includes(what.paneId));
 
+/** A message to this Thread is on its way or held, and it is this window that sends it. */
+const sendsFromHere = (threadId: string | undefined): boolean =>
+  threadId !== undefined &&
+  (isSending(threadId) || (useWorkspace.getState().queuedPrompts[threadId]?.length ?? 0) > 0);
+
 /** Why this cannot be moved now, in words, or null. `to` null is a new window. */
 function whyNotMoved(what: MoveWhat, to: string | null): string | null {
   const { tabs, panes } = useWorkspace.getState();
@@ -108,6 +117,7 @@ function whyNotMoved(what: MoveWhat, to: string | null): string | null {
   if (moved.some((pane) => pane.supervisorLost)) return t("windowMove.lost");
   if (moved.some((pane) => !pane.content && !pane.backendId && !pane.exited)) return t("windowMove.starting");
   if (!moved.some((pane) => pane.backendId || pane.content)) return t("windowMove.ended");
+  if (moved.some((pane) => sendsFromHere(conversationOf(pane.content)))) return t("windowMove.sending");
   if (to === null && tabs.length === 1 && ids.length === all.length) return t("windowMove.only");
   return null;
 }
@@ -129,8 +139,11 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
   const ids = whole ? listPanes(from.root!) : [(what as { paneId: string }).paneId];
   if (ids.some((id) => holding.has(id))) return null;
 
+  // The draft goes along, so nothing sends it from here meanwhile.
+  const sendable = beginSend(...ids.flatMap((id) => conversationOf(panes[id]?.content) ?? []))!;
   for (const id of ids) holding.set(id, () => {});
   const stay = () => {
+    sendable();
     for (const id of ids) {
       holding.delete(id);
       const queue = waiting.get(id);
@@ -175,6 +188,7 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
   }
   takeDown(ids);
   forgetSent(sent);
+  sendable();
   for (const id of ids) waiting.delete(id);
   // It closes with no question, which text that is kept here and was not sent has to be asked about.
   if (useWorkspace.getState().tabs.length === 0 && unsavedFiles().length === 0) void api.paneMoveEmptied().catch(() => {});
@@ -186,11 +200,16 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
  * shows the file, and where something was typed after it was read for the move.
  */
 function forgetSent(sent: Sent["panes"]): void {
-  const { panes, openFiles } = useWorkspace.getState();
-  for (const { pane, unsaved } of sent) {
-    const path = pane.content?.path;
+  const { panes, openFiles, activeThreadId } = useWorkspace.getState();
+  for (const { pane, unsaved, draft } of sent) {
+    const threadId = conversationOf(pane.content);
+    // Not where this window still has a box for it: the pane of another tab, or the composer.
+    if (threadId && draft && threadId !== activeThreadId && !Object.values(panes).some((one) => conversationOf(one.content) === threadId)) {
+      draftSent(threadId, draft);
+    }
+    const path = fileOf(pane.content);
     if (!path || !unsaved || openFiles.includes(path)) continue;
-    if (Object.values(panes).some((one) => one.content?.path === path)) continue;
+    if (Object.values(panes).some((one) => fileOf(one.content) === path)) continue;
     if (DRAFTS.get(path) === unsaved.text) DRAFTS.delete(path);
     else useWorkspace.getState().pushNotice(t("windowMove.typedSince", { path }));
   }
@@ -212,7 +231,7 @@ export async function windowUnderPointer(): Promise<string | null> {
 
 /** A parcel: the length of the description, the description, then each pane's two screens. */
 function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): { bytes: Uint8Array<ArrayBuffer>; sent: Sent["panes"] } | null {
-  const { panes, runningBlocks, clipboardRequests, tabs } = useWorkspace.getState();
+  const { panes, runningBlocks, clipboardRequests, tabs, composerDrafts } = useWorkspace.getState();
   const now = tabs.find((tab) => tab.id === from.id);
   if (!now?.root) return null;
   const screens: Uint8Array[] = [];
@@ -223,15 +242,17 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): { byt
     if (!pane || (!drawn && !pane.content)) return null;
     // What belongs to this window's own start of the pane, or is asked again where it arrives.
     const { attachId: _a, restoreKey: _r, reopened: _o, connecting: _c, backendId, ...record } = pane;
-    // Two for each pane, empty for a file: they are found again by their place.
+    // Two for each pane, empty for one that is no terminal: they are found again by their place.
     screens.push(drawn?.screen.normal ?? new Uint8Array(), drawn?.screen.rest ?? new Uint8Array());
-    const path = pane.content?.path;
+    const path = fileOf(pane.content);
     const text = path && DRAFTS.get(path);
+    const draft = composerDrafts[conversationOf(pane.content) ?? ""];
     sent.push({
       pane: { ...record, bell: false },
       backendId: backendId ?? null,
       state: drawn?.state ?? null,
       ...(path && text !== undefined ? { unsaved: { text, base: BASES.get(path) } } : {}),
+      ...(draft ? { draft } : {}),
       running: Object.values(runningBlocks).filter((block) => block.paneId === id),
       clipboard: clipboardRequests.filter((request) => request.paneId === id),
     });
@@ -322,11 +343,19 @@ async function arrive(move: number): Promise<void> {
   let ids: string[] = [];
   /** Unsaved text this window has only from the move, and gives up with it. */
   const drafts: [path: string, text: string][] = [];
+  const typed: [threadId: string, text: string][] = [];
   try {
     const { tab, panes, screens } = unpack(await api.paneMoveParcel(move));
     ids = panes.map(({ pane }) => pane.id);
-    for (const { pane, unsaved } of panes) {
-      const path = pane.content?.path;
+    for (const { pane, unsaved, draft } of panes) {
+      const threadId = conversationOf(pane.content);
+      const { composerDrafts, setComposerDraft } = useWorkspace.getState();
+      if (threadId && draft && composerDrafts[threadId] !== draft) {
+        if (composerDrafts[threadId]?.trim()) throw new Error(t("windowMove.typedThere"));
+        setComposerDraft(threadId, draft);
+        typed.push([threadId, draft]);
+      }
+      const path = fileOf(pane.content);
       if (!path || !unsaved || DRAFTS.get(path) === unsaved.text) continue;
       // One window holds one text of a file. Two different ones cannot be made into one here.
       if (DRAFTS.has(path)) throw new Error(t("windowMove.fileEditedThere", { path }));
@@ -343,7 +372,7 @@ async function arrive(move: number): Promise<void> {
       failed = reject;
     });
     const drawn = new Promise<void>((resolve, reject) => {
-      // A file has nothing to hand over: it is read again here.
+      // A file or a conversation has nothing to hand over: it is read again here.
       if (left === 0) resolve();
       panes.forEach(({ pane, backendId, state }, i) => {
         if (state === null) return;
@@ -393,6 +422,7 @@ async function arrive(move: number): Promise<void> {
     // After the panes have heard, so none of them still holds a session that is not its own.
     await new Promise((resolve) => setTimeout(resolve));
     if (tabId) takeDown(ids);
+    for (const [threadId, text] of typed) draftSent(threadId, text);
     for (const [path, text] of drafts) {
       // Typed in since: the other window has only what it sent.
       if (DRAFTS.get(path) === text) DRAFTS.delete(path);

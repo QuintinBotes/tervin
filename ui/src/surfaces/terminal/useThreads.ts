@@ -34,6 +34,7 @@ import { roleLabel } from "../../lib/rolelevel";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { abbreviatePath, describeOutcome } from "./useComposer";
+import { openThreadInSplit } from "../../lib/filepane";
 import { tokenLine, type TokenLine } from "./tokenline";
 import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { RowMenuItem } from "../../design/tervin/RowMenu";
@@ -591,6 +592,7 @@ export function useThreads() {
               .catch((e) => s.pushNotice(describeError(e)));
           },
         },
+        { label: t("threads.kebab.split"), onSelect: () => openThreadInSplit(thread.id) },
         {
           // Disabled with a reason rather than absent. The design draws this row and
           // Tervin has no command that opens a second window on a Thread, so the honest

@@ -67,6 +67,7 @@ import {
   type Tab,
   type ThreadView,
   heldIfAgent,
+  drawsThread,
   paneWantsYou,
   rereadSetting,
 } from "./lib/store";
@@ -229,7 +230,8 @@ import { HostText } from "./components/HostText";
 import { vimTakesEscape } from "./components/vimkeys";
 import { openFind } from "./components/CodeEditor";
 import { useWindowFiles } from "./components/windowfiles";
-import { filePane, showsFile } from "./lib/filepane";
+import { contentPane } from "./lib/filepane";
+import { conversationOf } from "./lib/session";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -1711,6 +1713,9 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
   const s = useWorkspace();
   const dismiss = () => s.setPendingClose(null);
   const closing = pending.tabIds ?? [pending.tabId];
+  const talks = pending.paneId
+    ? 0
+    : s.tabs.filter((tab) => closing.includes(tab.id)).flatMap(panesIn).filter((id) => conversationOf(s.panes[id]?.content)).length;
   const inTmux = pending.paneId
     ? followed(s, pending.paneId)
     : s.tabs.some((tab) => closing.includes(tab.id) && followed(s, tab.activePaneId));
@@ -1745,6 +1750,11 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
+          {talks > 0 && (
+            <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+              {t("app.tabClose.conversation", { n: talks })}
+            </p>
+          )}
           {/* A replacement ends every shell in the tab, so each is named before anything
               running in them is (spec 051, US7 AS4). */}
           {pending.replaceWith && (
@@ -2578,7 +2588,7 @@ export function TabStrip({
         // Thread, so a tab holding one says so; reading the bell alone left a tab the
         // chord would open with nothing drawn on it.
         const anyThreadWaiting = threadsNeedingUser(s).some(
-          (thread) => thread.windowPaneId != null && panes.includes(thread.windowPaneId),
+          (thread) => panes.some((id) => drawsThread(s, id, thread)),
         );
         // The third source in `paneWantsYou`: a program saying it is blocked on input
         // (OSC 7501). Computed here and not read from that function because the marker
@@ -3917,7 +3927,7 @@ function duplicateOf(source: Pane): Pane {
 /** A pane for one a saved session or a Reopen names, started the way that one was drawn. */
 function paneFromSaved(saved: SavedPane): Pane {
   // Its own folder, which is what the project follows to reach the file.
-  if (saved.content) return { ...filePane(saved.content.path), cwd: saved.cwd || "/", name: saved.name };
+  if (saved.content) return { ...contentPane(saved.content), title: saved.title, cwd: saved.cwd || "/", name: saved.name };
   return {
     ...makePane(saved.cwd || undefined),
     title: saved.title,
@@ -4137,7 +4147,7 @@ export function stepPaneLayout(forward: boolean): void {
   stepLayout(useWorkspace, forward, {
     closePane: requestClosePane,
     closeTab: (tabId, after) => requestCloseTabs([tabId], after),
-    freshPane: (cwd, content) => (content ? filePane(content.path) : makePane(cwd)),
+    freshPane: (cwd, content) => (content ? contentPane(content) : makePane(cwd)),
     reopen: paneFromSaved,
   });
 }
@@ -4224,7 +4234,7 @@ function reshapeOrNudge(act: "move" | "resize", dir: PaneDirection): void {
   if (root() === before) nudge(useWorkspace, act, dir);
 }
 
-/** The actions about a shell, its grid or its commands, which a pane showing a file has none of. */
+/** The actions about a shell, its grid or its commands, which a pane that is no terminal has none of. */
 const NEEDS_TERMINAL =
   /^(terminal\.(sendText|hints|clear|copyJoined|showCovered|mouse|selectAll)|completion\.open|scrollback\.vi|block\.|bookmark\.)/;
 
@@ -4255,16 +4265,18 @@ export function dispatchAction(
     return "done";
   }
 
-  if (showsFile(s.panes, pane)) {
+  const shows = s.panes[pane ?? ""]?.content?.kind;
+  if (shows) {
     if (action === "search.open" && s.surface !== "settings") {
       s.setSurface("terminal");
-      if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
+      if (shows === "thread") s.pushNotice(t("threadPane.noFind"));
+      else if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
       return "done";
     }
     // Consumed and said, as each of these says it of a pane that has no shell yet. Not for a
     // performable binding, whose key is then the editor's.
     if (NEEDS_TERMINAL.test(action)) {
-      if (!performable) s.pushNotice(t("filePane.notTerminal"));
+      if (!performable) s.pushNotice(t(shows === "thread" ? "threadPane.notTerminal" : "filePane.notTerminal"));
       return "held";
     }
   }
@@ -4770,15 +4782,20 @@ export function dispatchAction(
       s.toggleBroadcast();
       return "done";
 
-    case "agent.stop":
+    case "agent.stop": {
+      // The conversation in front of the person where one is, and never another agent (#1029). The
+      // composer under the panes is about the Thread selected there.
+      const shown = s.surface === "terminal" ? conversationOf(s.panes[pane ?? ""]?.content) : undefined;
+      const stops =
+        shown && !document.activeElement?.closest("[data-testid=composer]") ? shown : s.activeThreadId;
       // Both halves say something, and the failing half used to say nothing at all.
       // ⌘. is a chord: pressed, released, and believed. A refusal swallowed here left
       // the turn running with the person who stopped it certain that they had, and no
       // event anywhere corrects that — an interrupt that never reached the runtime
       // produces none.
-      if (s.activeThreadId)
+      if (stops)
         void api
-          .threadInterrupt(s.activeThreadId)
+          .threadInterrupt(stops)
           .catch((e) =>
             s.pushNotice(
               `The turn was not interrupted, so it is still running: ${describeError(e)}`,
@@ -4793,6 +4810,7 @@ export function dispatchAction(
       // rejects, and pressing one is deliberate in a way a stray chord is not.
       else s.pushNotice(t("app.notice.noThreadToInterrupt"));
       return "done";
+    }
     case "approval.deny": {
       // Read from where the keyboard is, not from `pane`: a custom chord pressed in a
       // composer, or a palette row, must not answer the active pane's request unseen.

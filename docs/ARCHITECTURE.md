@@ -5987,8 +5987,8 @@ prototype be deleted as a directory.
 
 ### What a pane holds is on its record, not in the tree
 
-A pane holds a terminal unless its record carries `content`, a union told apart by `kind` whose one
-member is `file`, with a path (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+A pane holds a terminal unless its record carries `content`, a union told apart by `kind`: `file`, with a
+path, or `thread`, with the id of the Thread whose conversation it shows (#1029). The tree orders ids and knows nothing of it, so a split, a move,
 a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
 from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
 it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
@@ -5999,8 +5999,13 @@ One viewer, `FileViewer` in `components/MarkdownView.tsx`, is drawn by the file 
 `components/openfile.ts` and `components/drafts.ts`, outside both, so one file in two panes is one text
 and closing a pane does not end an edit. The session keeps the path and never the text.
 
-`tervin-app/src/window_files.rs` is the host's half: each window says which panes show files and which
-files hold unsaved text. `list-panes` prints the first with `kind` `file`, and `quit.rs` asks about the
+**A conversation is not the agent.** `components/ThreadPane.tsx` draws the Agents surface's `ThreadPanel` for
+one Thread, and closing it stops nothing. `Pane.threadId` is another thing, the agent seen running in that
+pane's own terminal, and stays null. One Thread can have a box in a pane, on Agents and under the
+terminals: they share a draft and one lock per box, in `lib/threadsend.ts`, so it is sent once.
+
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file or a Thread
+and which files hold unsaved text. `list-panes` prints the first with `kind` `file` or `thread`, and `quit.rs` asks about the
 second before Tervin quits or a later window closes, since either ends the memory the text is in.
 
 ### Pane layouts are tree functions

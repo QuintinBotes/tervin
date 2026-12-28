@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use block_engine::BlockBuilder;
 use serde_json::{json, Value};
 use tervin_app::state::{AppState, PaneState, ACCESS_MODE_KEY, CTL_KEY};
+use tervin_app::window_files::{ContentPane, Shows};
 use tervin_app::{cli, ctl};
 use tervin_core::{PaneId, SessionId};
 
@@ -2095,22 +2096,27 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
 
 /// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
 /// that draws a tmux session, which is what a shell kept on a host is.
-/// A pane that shows a file (#1029) is listed with its kind, and no verb takes it for a terminal,
+/// A pane that shows a file or a conversation (#1029) is listed with its kind, and no verb takes it for a terminal,
 /// nor falls through to the terminal beside it.
 #[test]
-fn a_pane_that_shows_a_file_is_listed_and_takes_no_text_and_has_no_screen() {
+fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_has_no_screen() {
     let _guard = one_at_a_time();
     let ws = Workspace::open();
     let (shell, output) = ws.open_shell();
     let file = PaneId::new().to_string();
+    let talk = PaneId::new().to_string();
+    let pane = |id: &str, shows| ContentPane {
+        id: id.into(),
+        cwd: "/p".into(),
+        shows,
+    };
     ws.state.window_files.told(
         "main",
         tervin_app::window_files::WindowFiles {
-            panes: vec![tervin_app::window_files::FilePane {
-                id: file.clone(),
-                path: "/p/notes.md".into(),
-                cwd: "/p".into(),
-            }],
+            panes: vec![
+                pane(&file, Shows::Path("/p/notes.md".into())),
+                pane(&talk, Shows::Thread("thread-1".into())),
+            ],
             unsaved: vec![],
         },
     );
@@ -2122,25 +2128,30 @@ fn a_pane_that_shows_a_file_is_listed_and_takes_no_text_and_has_no_screen() {
     assert_eq!(row(&shell.to_string())["kind"], "terminal");
     assert_eq!(row(&file)["kind"], "file");
     assert_eq!(row(&file)["file"], "/p/notes.md");
+    assert_eq!(row(&talk)["kind"], "thread");
+    assert_eq!(row(&talk)["thread"], "thread-1");
+    assert_eq!(row(&talk).get("file"), None);
 
-    for request in [
-        json!({ "verb": "send-text", "pane_id": file, "text": "echo reached", "submit": false }),
-        json!({ "verb": "send-text", "pane_id": file, "text": "echo reached", "submit": true }),
-        json!({ "verb": "send-key", "pane_id": file, "keys": ["enter"] }),
-        json!({ "verb": "read-screen", "pane_id": file }),
-        json!({ "verb": "wait-text", "pane_id": file, "pattern": "reached" }),
-        json!({ "verb": "list-blocks", "pane_id": file }),
-        json!({ "verb": "close-pane", "pane_id": file }),
+    for (id, said) in [
+        (&file, "shows a file"),
+        (&talk, "shows an agent's conversation"),
     ] {
-        let answer = client.call(request.clone());
-        assert_eq!(answer["ok"], false, "{request}: {answer}");
-        assert!(
-            answer["error"]
-                .as_str()
-                .unwrap_or("")
-                .contains("shows a file"),
-            "{request}: {answer}"
-        );
+        for request in [
+            json!({ "verb": "send-text", "pane_id": id, "text": "echo reached", "submit": false }),
+            json!({ "verb": "send-text", "pane_id": id, "text": "echo reached", "submit": true }),
+            json!({ "verb": "send-key", "pane_id": id, "keys": ["enter"] }),
+            json!({ "verb": "read-screen", "pane_id": id }),
+            json!({ "verb": "wait-text", "pane_id": id, "pattern": "reached" }),
+            json!({ "verb": "list-blocks", "pane_id": id }),
+            json!({ "verb": "close-pane", "pane_id": id }),
+        ] {
+            let answer = client.call(request.clone());
+            assert_eq!(answer["ok"], false, "{request}: {answer}");
+            assert!(
+                answer["error"].as_str().unwrap_or("").contains(said),
+                "{request}: {answer}"
+            );
+        }
     }
     assert!(!snapshot(&output).contains("reached"));
 }
@@ -9411,11 +9422,16 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
     ws.state.window_files.told(
         "main",
         tervin_app::window_files::WindowFiles {
-            panes: vec![tervin_app::window_files::FilePane {
+            panes: [
+                Shows::Path("/p/notes.md".into()),
+                Shows::Thread("thread-1".into()),
+            ]
+            .map(|shows| ContentPane {
                 id: PaneId::new().to_string(),
-                path: "/p/notes.md".into(),
                 cwd: "/p".into(),
-            }],
+                shows,
+            })
+            .into(),
             unsaved: vec![],
         },
     );

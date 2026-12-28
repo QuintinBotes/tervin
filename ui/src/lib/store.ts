@@ -81,6 +81,8 @@ import {
 } from "./keymap";
 import {
   buildSnapshot,
+  conversationOf,
+  fileOf,
   parseSnapshot,
   planRestore,
   isWindowSessionId,
@@ -781,7 +783,7 @@ function tabPaneTitles(
     const pane = panes[id];
     // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
     const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
-    const full = pane?.content?.path ?? pane?.oscTitle ?? dir ?? tab.title;
+    const full = fileOf(pane?.content) ?? (pane?.content ? pane.title : pane?.oscTitle) ?? dir ?? tab.title;
     const short = pane?.content ? pane.title : shortTabTitle(full);
     if (seen.has(short)) continue;
     seen.add(short);
@@ -990,6 +992,7 @@ function leftOutSentence(
   agents: string[],
   fullScreen: string[],
   files: string[],
+  talks: string[],
   unseen: string[] = [],
 ): string | null {
   const named = (ids: string[]) =>
@@ -1014,6 +1017,7 @@ function leftOutSentence(
   }
   if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
   if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
+  if (talks.length > 0) parts.push(t("broadcast.leftOut.talks", { n: talks.length, names: named(talks) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -2217,11 +2221,15 @@ export function approvalsForThread(
   return threadId ? pending.filter((r) => r.thread_id === threadId) : [];
 }
 
-/** The pane whose Thread asked, or null when no open pane is running that Thread. */
+/** The Thread whose requests this pane draws: the one it runs, or the one whose conversation it shows. */
+export const paneThread = (pane: Pane | undefined): string | null =>
+  pane?.threadId ?? conversationOf(pane?.content) ?? null;
+
+/** The pane that draws the request, or null when no open pane runs or shows the Thread that asked. */
 function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
   if (!request.thread_id) return null;
   for (const [id, pane] of Object.entries(state.panes)) {
-    if (pane.threadId === request.thread_id) return id;
+    if (paneThread(pane) === request.thread_id) return id;
   }
   return null;
 }
@@ -2258,8 +2266,7 @@ export function keyedApproval(
   if (!grid && (field || !target.closest("[data-approval-card]"))) return null;
   const paneId = target.closest("[data-pane]")?.getAttribute("data-pane");
   if (!paneId) return null;
-  const threadId = state.panes[paneId]?.threadId ?? null;
-  const request = approvalsForThread(state.pendingApprovals, threadId)[0];
+  const request = approvalsForThread(state.pendingApprovals, paneThread(state.panes[paneId]))[0];
   if (!request?.interceptable) return null;
   // Strictly before the deadline, and an unreadable one counts as passed: a refusal that may
   // not arrive is not offered on a key (`answerStillReaches` leans the other way on purpose).
@@ -4851,13 +4858,14 @@ interface WorkspaceActions {
   setThreadState: (threadId: string, state: api.ThreadState) => void;
   setActiveThread: (threadId: string | null) => void;
   /**
-   * Load a Thread that is not in memory, from the event store.
+   * Load a Thread that is not in memory, from the event store, and select it unless told not to.
+   * Told not to, an id with nothing recorded makes no row, so its absence can be said.
    *
    * Needed because a Thread can be reached from prompt history long after its session
    * ended — the events are persisted, but the in-memory view only holds Threads this run
    * has seen.
    */
-  openStoredThread: (threadId: string) => Promise<void>;
+  openStoredThread: (threadId: string, select?: boolean) => Promise<void>;
   /**
    * Read a stored row's events into it without making it the active Thread (spec 010 T046):
    * what the Graph surface's track draws a relaunched window's Threads from. A row whose
@@ -7652,15 +7660,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Decided here, the one action the chord and the palette row both call with nothing
     // to pass, so neither entry point can let in what the other leaves out (spec 051
     // review round 1, run B).
-    const files = inTab.filter((id) => s.panes[id]?.content);
+    const files = inTab.filter((id) => fileOf(s.panes[id]?.content));
+    const talks = inTab.filter((id) => conversationOf(s.panes[id]?.content));
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
     // Typing reaches no pane the person did not see when they switched it on, unless they name it.
     const inSight = panesInSight(tab.root!, s.columnViews);
-    const unseen = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...inSight].includes(id));
-    const paneIds = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...unseen].includes(id));
+    const unseen = inTab.filter((id) => ![...files, ...talks, ...agents, ...fullScreen, ...inSight].includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...talks, ...agents, ...fullScreen, ...unseen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen, files, unseen);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files, talks, unseen);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
@@ -7675,14 +7684,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `broadcastTargets` fans out only from a member, so a focused pane left out is the
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
-    // Files last and apart: the palette has no way to add one.
-    const canJoin = leftOutSentence(named, agents, fullScreen, [], unseen);
+    // Files and conversations last and apart: the palette has no way to add one.
+    const canJoin = leftOutSentence(named, agents, fullScreen, [], [], unseen);
     const second =
       [
         canJoin,
         focusedOut && "What you type in this pane reaches only it.",
         canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
-        leftOutSentence(named, [], [], files),
+        leftOutSentence(named, [], [], files, talks),
       ]
         .filter(Boolean)
         .join(" ") || undefined;
@@ -9856,7 +9865,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     });
   },
 
-  openStoredThread: async (threadId) => {
+  openStoredThread: async (threadId, select = true) => {
     // A row with no answer from the registry asks for one: it may have been built before
     // the history read landed, by a link or a search, or that read may have failed, and a
     // session the host holds is ended only through the controls this answer turns on.
@@ -9865,7 +9874,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     };
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
-      set({ activeThreadId: threadId });
+      if (select) set({ activeThreadId: threadId });
       ask();
       // A failed read leaves the live events on screen and says so; the next open asks again.
       if (!historyRead(existing))
@@ -9875,6 +9884,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     const page = await api.threadEvents(threadId, STORED_THREAD_EVENTS, [...MAY_OMIT]);
     const recorded = page.events;
+    // Nothing of it anywhere: a row made here would be a Thread that does not exist (#1029).
+    if (!select && !get().threads[threadId] && !recorded.length && !page.unreadable) return;
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -9904,7 +9915,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const heard = withHeldFirst(s.heldThreadEvents[threadId] ?? null, now?.events ?? []);
       const held = fromPage(page, heard);
       return {
-        activeThreadId: threadId,
+        ...(select ? { activeThreadId: threadId } : {}),
         threads: {
           ...s.threads,
           [threadId]: {
@@ -10760,8 +10771,20 @@ export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
   if (passwordWaits(state, paneId)) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
-  return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+  return threadsNeedingUser(state).some((t) => drawsThread(state, paneId, t));
 }
+
+/** Whether this Thread runs in that pane, or that pane shows its conversation (#1029). */
+export const drawsThread = (state: WorkspaceState, paneId: string, thread: ThreadView): boolean =>
+  thread.windowPaneId === paneId || conversationOf(state.panes[paneId]?.content) === thread.id;
+
+/** Where a waiting Thread is answered in this window: its own pane, else one that shows its conversation. */
+const paneToAnswer = (state: WorkspaceState, thread: ThreadView): string | null =>
+  (thread.windowPaneId && state.panes[thread.windowPaneId]
+    ? undefined
+    : Object.values(state.panes).find((pane) => conversationOf(pane.content) === thread.id)?.id) ??
+  thread.windowPaneId ??
+  null;
 
 /**
  * What a zoom on this pane hides: how many other panes, and how many of those want you.
@@ -10922,7 +10945,7 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
   const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
   const items: WaitingItem[] = waiting.map((thread) => {
     const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
-    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: thread.windowPaneId ?? null };
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: paneToAnswer(state, thread) };
     // A request first: a Thread that proposed a plan an hour ago and now holds a command
     // is waiting on the command, and its row has to name it.
     if (request) return { ...base, kind: "approval", needs: request.action };
@@ -10952,7 +10975,7 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
       agent: asker?.title ?? null,
       kind: "approval",
       needs: request.action,
-      paneId: asker?.windowPaneId ?? null,
+      paneId: asker ? paneToAnswer(state, asker) : null,
     });
   }
   return items;

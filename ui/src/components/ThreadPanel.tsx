@@ -54,6 +54,7 @@ import { ThreadRecord } from "./ThreadRecord";
 import { Shortcut } from "./Shortcut";
 import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -220,16 +221,22 @@ function useEarlierEvents(thread: ThreadView | null | undefined): { events: api.
  * **Exactly one of these is mounted at a time on the surface**, which is what keeps the
  * poll below to one interval and the handoff effect to one landing place. `"all"` is the
  * default and is what every other caller and every test gets: the panel as it was.
+ *
+ * `paneThread` is the Thread of the pane this is drawn in (`ThreadPane.tsx`), where the panel is
+ * about that Thread whatever is selected elsewhere (#1029). Its box sends to it and does nothing
+ * else: no new Thread is started, no pane is typed at and no prepared handoff lands there.
  */
 export type ThreadZone = "all" | "timeline" | "composer";
 
-export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
+export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; paneThread?: string }) {
+  const inPane = paneThread !== undefined;
   // Read once and named, because both halves of the return consult them and a bare
   // `zone !== "composer"` inside the markup reads as a negation of a negation.
   const showTimeline = zone !== "composer";
   const showComposer = zone !== "timeline";
   const s = useWorkspace();
-  const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
+  const shownId = paneThread ?? s.activeThreadId;
+  const thread = shownId ? s.threads[shownId] : null;
   const threadId = thread?.id ?? null;
   /**
    * The composer's text, kept in the store rather than in this component.
@@ -252,7 +259,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     // nothing else — it does not churn on every store write.
     [setComposerDraft, threadId],
   );
-  const [busy, setBusy] = useState(false);
+  const busy = useIsSending(threadId);
   const [showReasoning, setShowReasoning] = useState(false);
   /**
    * Whether the next Thread edits the project's tree instead of a worktree of its own.
@@ -299,6 +306,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     pendingOp.current = "";
   }, [editMode]);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const atEnd = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // `@path` completion state.
@@ -425,7 +434,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // nothing installed selects nothing and this composer names nothing, while a profile
   // you pick yourself still starts and still reports the binary it could not run.
   const profiles = s.agents?.profiles ?? [];
-  const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
+  const profile = inPane
+    ? profiles.find((p) => p.id === thread?.profileId)
+    : (profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0]);
 
   // What was asked for and what is actually running. They differ whenever an alias
   // was used, which is most of the time, and the difference is what it costs.
@@ -433,7 +444,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // arrived, and reaching through a missing one takes the whole panel with it.
   const resolvedModel = thread?.info?.metadata?.model ?? null;
   const protocol = protocolLine(thread?.info?.metadata?.protocol);
-  const requestedModel = s.activeModel;
+  // What is picked for the next Thread says nothing about one a pane shows.
+  const requestedModel = inPane ? "" : s.activeModel;
   const modelLine =
     resolvedModel && requestedModel && resolvedModel !== requestedModel
       ? `${requestedModel} → ${resolvedModel}`
@@ -500,7 +512,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // running again, so coming back to the Agents surface does not take the caret from
   // wherever it now is, and does not put the original briefing over an edited one.
   useEffect(() => {
-    if (!s.pendingHandoff) return;
+    if (!s.pendingHandoff || inPane) return;
     // Only where there is a box for it to land in. A timeline-only mount has no composer
     // and would consume the briefing — clearing the slot the composer beside it is about
     // to read, which is the "prepared handoff lost with nothing said" failure this effect
@@ -515,7 +527,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       inputRef.current?.setSelectionRange(0, 0);
       inputRef.current?.scrollTo({ top: 0 });
     });
-  }, [s.pendingHandoff, s, setPrompt, showComposer]);
+  }, [s.pendingHandoff, s, setPrompt, showComposer, inPane]);
 
   /**
    * The subagents reporting work right now, one line each.
@@ -687,8 +699,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // and grows when earlier ones are asked for.
   const newestShown = shownEvents[shownEvents.length - 1]?.id;
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [newestShown]);
+    const box = timelineRef.current;
+    // In a pane only the timeline itself: `scrollIntoView` scrolls every box around it as well,
+    // and a row of columns is one. And not away from what is being read further up.
+    if (!inPane) endRef.current?.scrollIntoView({ block: "end" });
+    else if (box && atEnd.current) box.scrollTop = box.scrollHeight;
+  }, [newestShown, inPane]);
 
   /**
    * Collapse runs of identical consecutive events into one row with a count.
@@ -726,6 +742,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * work arrived in the Deck as a row of unrelated one-turn Threads.
    */
   const continuesThread = thread?.info?.accepts_input === true;
+  /** In a pane there is no other Thread to start, so one that takes no input is sent nothing. */
+  const deaf = inPane && !continuesThread;
 
   /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
   const takesImages = imageLevel(continuesThread ? thread : null, profile?.runtime_id);
@@ -846,9 +864,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     }
     // Still refused, for the runtimes that report a turn in flight without saying they
     // refuse a second one. ⌘⏎ reaches here without the button's disabled state.
-    if (turnActive) return;
+    if (turnActive || deaf) return;
 
-    setBusy(true);
+    const sent = beginSend(threadId);
+    if (!sent) return;
     try {
       const attachments = attachmentsFor(text);
 
@@ -906,11 +925,11 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
-      setPrompt("");
+      draftSent(threadId, prompt);
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
-      setBusy(false);
+      sent();
     }
   }
 
@@ -1056,7 +1075,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             so this is on screen only for the crossing that put them here. The rail draws
             the same offer on the terminal side and a jump lands on exactly one of the
             two, so the two are never both up. */}
-        {s.returnPlace && (
+        {s.returnPlace && !inPane && (
           <Button
             variant="outline"
             size="xs"
@@ -1181,6 +1200,11 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       <div
         className="min-h-0 min-w-0 flex-1 overflow-auto p-2"
         data-testid="thread-timeline"
+        ref={timelineRef}
+        onScroll={({ currentTarget: box }) => {
+          // Within a line or two of the end is at the end: the newest row may still be growing.
+          atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        }}
         // A named region so the rotor can reach the transcript, and deliberately **not**
         // a live region. A working agent emits events several times a second, and a
         // polite log here would queue an announcement for each of them — the same
@@ -1313,6 +1337,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         )}
 
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+          {!inPane && (
+          <>
           {/* Where the next send goes, always on screen and moved only by the user.
               A pressed pair rather than one cycling button, so both destinations are
               readable before either is chosen; the pressed one wears the selected
@@ -1386,6 +1412,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               could not reach the model picker was while watching a Thread use the
               wrong model. */}
           <LaunchPickers profile={profile} appliesToNext={!!thread?.info?.running} />
+          </>
+          )}
 
           {/* Modes as the running session reported them. Never a hard-coded list:
               Claude Code offers four, an ACP agent offers whatever it defines, and
@@ -1396,6 +1424,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               mode. Beside the pickers because it is a launch flag like they are, and
               always reachable for the reason they are: the moment you want it is
               usually the moment you are watching a Thread that needed it. */}
+          {!inPane && (
           <label className={cn(META, "flex cursor-pointer items-center gap-1")}>
             <input
               type="checkbox"
@@ -1408,6 +1437,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             />
             <span>{t("thread.share")}</span>
           </label>
+          )}
 
           {/* Only shown in vim mode, and only because the mode changes what every
               keystroke means — an unseen modal state is the one thing worse than
@@ -1498,7 +1528,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 // Scoped to the focused pane's directory, so `@src/…` in a split means
                 // that pane's `src` rather than the project root's. Falls back to the
                 // whole index when no pane is focused.
-                relativeTo={focusedCwd}
+                // In a pane it is the Thread's own directory, where the agent will look for it.
+                relativeTo={inPane ? threadCwd : focusedCwd}
                 selected={pathSelected - menus.sources}
                 onCount={setPathCount}
                 onAccept={acceptPath}
@@ -1588,6 +1619,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               // the editing modes below, so vim's bare `i` (no modifier) is untouched
               // and emacs never sees the chord.
               if (
+                !inPane &&
                 (stroke.key === "i" || stroke.key === "I") &&
                 (stroke.meta || stroke.ctrl) &&
                 !stroke.alt &&
@@ -1658,7 +1690,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             placeholder={
               route === "terminal"
                 ? t("thread.composer.terminal")
-                : continuesThread
+                : continuesThread || inPane
                   ? t("thread.composer.reply")
                   : t("thread.composer.start")
             }
@@ -1760,7 +1792,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             it. */}
         {route === "agent" && (
           <div className={cn(META, "mt-2 [overflow-wrap:anywhere] select-text")} data-testid="thread-destination">
-            {destination}
+            {deaf ? t("threadPane.deaf") : destination}
           </div>
         )}
 
@@ -1776,7 +1808,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             </span>
           ) : (
             <span className={cn(META, CLIP, "flex-1")} data-testid="thread-profile-line">
-              {profile ? `${profile.name} · ${profile.runtime_id}` : t("thread.profile.none")}
+              {profile ? `${profile.name} · ${profile.runtime_id}` : inPane ? thread?.runtimeId : t("thread.profile.none")}
               {/* An alias is not what runs. `opus` resolves to whichever model is
                   current, and which one that is decides what the Thread costs, so
                   once the session says what it actually got, that is shown too. */}
@@ -1795,7 +1827,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             disabled={
               route === "terminal"
                 ? !prompt.trim()
-                : busy || (turnActive && !holdsPrompt) || !prompt.trim()
+                : busy || deaf || (turnActive && !holdsPrompt) || !prompt.trim()
             }
           >
             {route === "terminal"
@@ -1818,7 +1850,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                     // is waiting; a button still reading "Send" would be the third
                     // account and the only wrong one.
                     t("thread.send.hold")
-                  : continuesThread
+                  : continuesThread || inPane
                     ? t("thread.send.send")
                     : t("thread.send.start")}
           </Button>

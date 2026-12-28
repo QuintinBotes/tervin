@@ -1,34 +1,31 @@
 /**
- * Panes that show a file instead of a terminal (#1029): how one is made, opened and pointed at
- * another file. What such a pane is, is `PaneContent` in `session.ts`; what it draws is
- * `components/FilePane.tsx`.
+ * Panes that show a file or an agent's conversation instead of a terminal (#1029): how one is made,
+ * opened and, for a file, pointed at another. What such a pane is, is `PaneContent` in `session.ts`;
+ * what it draws is `components/FilePane.tsx` or `components/ThreadPane.tsx`.
  *
  * Nothing here can reach a shell. A pane without a session has no entry among the terminals, which
- * is what refuses it every write; {@link showsFile} is for the features that would otherwise take it
- * for the terminal in front.
+ * is what refuses it every write.
  */
 
-import type { FileContent } from "./session";
+import type { FileContent, PaneContent } from "./session";
 import { useWorkspace, type Pane } from "./store";
+import { t } from "./strings";
 import { followed } from "./tmuxtabs";
 
 const nameOf = (path: string): string => path.split("/").pop() || path;
 
-/** The file a pane shows, or null for a terminal and for no pane. */
-export const showsFile = (panes: Record<string, Pane>, paneId: string | null | undefined): string | null =>
-  (paneId ? panes[paneId]?.content?.path : undefined) ?? null;
-
 /**
- * A pane on `path`. Its folder is the open project and never the file's own: the project follows
- * the pane in focus, and a link to a file of another one must not open that project to be read.
+ * A pane on `content`. Its folder is the open project and never the file's or the agent's own: the
+ * project follows the pane in focus, and what is in another one must not open that project to be read.
+ * A conversation is named by its Thread, once that is known (`ThreadPane`).
  */
-export function filePane(path: string, line?: number): Pane {
+export function contentPane(content: PaneContent): Pane {
+  const { environment, threads } = useWorkspace.getState();
   return {
     id: crypto.randomUUID(),
-    title: nameOf(path),
-    cwd: useWorkspace.getState().environment?.project_root ?? "/",
-    content: { kind: "file", path },
-    ...(line === undefined ? {} : { fileLine: { path, line } }),
+    title: content.kind === "file" ? nameOf(content.path) : (threads[content.threadId]?.title ?? t("threadPane.name")),
+    cwd: environment?.project_root ?? "/",
+    content,
     threadId: null,
     exited: false,
     exitCode: null,
@@ -36,20 +33,30 @@ export function filePane(path: string, line?: number): Pane {
   };
 }
 
-/** Open a file beside the pane in focus. In a tab of its own where tmux arranges the one in front. */
+/** Open a file beside the pane in focus. */
 export function openFileInSplit(path: string, line?: number): void {
+  openInSplit({ ...contentPane({ kind: "file", path }), ...(line === undefined ? {} : { fileLine: { path, line } }) });
+}
+
+/** Open a Thread's conversation beside the pane in focus. It starts nothing and selects nothing. */
+export function openThreadInSplit(threadId: string): void {
+  openInSplit(contentPane({ kind: "thread", threadId }));
+}
+
+/** In a tab of its own where tmux arranges the one in front. */
+function openInSplit(pane: Pane): void {
   const s = useWorkspace.getState();
   s.setSurface("terminal");
   const tab = s.tabs.find((one) => one.id === s.activeTabId);
   if (!tab || tab.tmuxCc || followed(s, tab.activePaneId)) s.addTab();
-  useWorkspace.getState().splitFocusedPane("row", filePane(path, line));
+  useWorkspace.getState().splitFocusedPane("row", pane);
 }
 
 /** Show another file in this pane: a link followed in it, or its file under a new name. */
 export function setPaneFile(paneId: string, path: string, line?: number): void {
   useWorkspace.setState((s) => {
     const pane = s.panes[paneId];
-    if (!pane?.content) return {};
+    if (pane?.content?.kind !== "file") return {};
     const content: FileContent = { kind: "file", path };
     return {
       panes: {

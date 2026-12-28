@@ -75,7 +75,7 @@ export function FileChangeBar({
       // After the edits, so the pane opens the new name with its text.
       if (kind === "rename") {
         for (const { id, content } of Object.values(now.panes)) {
-          if (content && isUnder(content.path, at)) setPaneFile(id, to + content.path.slice(at.length));
+          if (content?.kind === "file" && isUnder(content.path, at)) setPaneFile(id, to + content.path.slice(at.length));
         }
       }
     }

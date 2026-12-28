@@ -283,11 +283,13 @@ export function QuestionCard({ question, run }: { question: QuestionRow; run?: R
           )}
         </span>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" size="lg" onClick={question.answer}>
-          {t(question.asked.length > 0 ? "agents.open" : "agents.answerTerminal")}
-        </Button>
-      </div>
+      {question.answer && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" size="lg" onClick={question.answer}>
+            {t(question.asked.length > 0 ? "agents.open" : "agents.answerTerminal")}
+          </Button>
+        </div>
+      )}
     </WaitingFrame>
   );
 }

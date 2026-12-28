@@ -47,6 +47,7 @@ import { dropImages, imageLevel, imageRefusal, pasteImage } from "../../lib/imag
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import { usePromptMenus } from "../../components/PromptMenus";
+import { beginSend, draftSent, useIsSending } from "../../lib/threadsend";
 
 /**
  * Where the composer's next send goes.
@@ -352,7 +353,6 @@ export function useComposer() {
     [setComposerDraft, threadId],
   );
 
-  const [busy, setBusy] = useState(false);
   /**
    * Where the next send goes: the user's own setting, and nothing else's.
    *
@@ -678,6 +678,8 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  // From any box in the window: two of them show one draft.
+  const busy = useIsSending(threadId, elsewhere?.id ?? threadId);
   /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
   const takesImages = imageLevel(elsewhere ?? (continuesThread ? thread : null), profile?.runtime_id);
   const noImages = imageRefusal(takesImages);
@@ -796,18 +798,19 @@ export function useComposer() {
      * sentence, and the text stays in the box because `setPrompt("")` is inside the `try`.
      */
     if (elsewhere) {
-      setBusy(true);
+      const sent = beginSend(threadId, elsewhere.id);
+      if (!sent) return;
       try {
         const notices = await api.threadSend(elsewhere.id, text, attachmentsFor(text));
         for (const notice of notices) s.pushNotice(notice);
         s.clearAttachments();
-        setPrompt("");
+        draftSent(threadId, prompt);
         s.setActiveThread(elsewhere.id);
         void s.refreshThreadInfo(elsewhere.id);
       } catch (e) {
         s.pushNotice(describeError(e));
       } finally {
-        setBusy(false);
+        sent();
       }
       return;
     }
@@ -825,7 +828,8 @@ export function useComposer() {
     // button's disabled state.
     if (turnActive && !steers) return;
 
-    setBusy(true);
+    const sent = beginSend(threadId);
+    if (!sent) return;
     try {
       const attachments = attachmentsFor(text);
       if (thread && continuesThread) {
@@ -868,11 +872,11 @@ export function useComposer() {
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
-      setPrompt("");
+      draftSent(threadId, prompt);
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
-      setBusy(false);
+      sent();
     }
   }
 

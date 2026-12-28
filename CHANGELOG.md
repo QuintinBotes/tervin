@@ -40,6 +40,15 @@ marked superseded. Each entry below says what a person who used one of them does
 - Switching broadcast on leaves out panes you cannot see, and names them.
 - Closing a pane that has tabs beside it goes to the next of those.
 
+### An agent's conversation beside a terminal
+
+- A Thread can sit in a pane of its own: "Open in a split" in its menu, in the Threads column or on Agents, or in the command
+  palette. Read it as it streams, write to it, answer its approvals and stop it there. The pane moves, floats, docks and comes
+  back after a restart as any other does.
+- Closing the pane does not stop the agent, and a question about closing its tab says so.
+- A message typed while another one was being sent is no longer emptied with it.
+- `tervin ctl list-panes` calls such a pane a `thread`. A layout in `.tervin/` opens one as a terminal.
+
 ### A file beside a terminal
 
 - A file can sit in a pane of its own: "Open in a split" in the file panel, the file list's menu, the menu of a file link in
