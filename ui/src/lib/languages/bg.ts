@@ -3982,6 +3982,485 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin пита `cb` само когато е отворена сесия на circuit-breaker, и тогава отказът му важи, каквото и да разрешават правилата ви. Плъгинът не поставя `cb` в никакъв PATH: свържете собствения bin/cb на circuit-breaker в директория от него, или всяко действие в отворена сесия се отказва.",
   "settings.breaker.evals":
     "Собствените му оценки са оценили варианта с плъгина по-зле в три от пет случая и по-добре в никой (средна разлика -0.147), без ново оценяване оттогава.",
+  "settings.foundAgents.hint":
+    "Прочетено от псевдонимите на shell-а и директориите с настройки; нищо не се приема автоматично.",
+  "settings.agentProfiles.hint":
+    "По един профил на инсталация или акаунт и той напълно определя кой акаунт работи: псевдонимите на shell не важат, а наследена CLAUDE_CONFIG_DIR се изчиства и никога не се наследява.",
+  "settings.keepRunning.hint":
+    "Изключено, докато не го включите. Тогава нов Codex Thread, който стартирате в собствен worktree, продължава, след като затворите Tervin, докато не го отворите отново или не мине ден. Всеки друг Thread приключва с Tervin, както сега.",
+  "settings.keepRunning.asks":
+    "Докато Tervin е затворен, той не отговаря на нищо: това, което агентът пита, чака и ви се поставя, когато отворите Tervin. Това, което Codex прави без да пита, продължава, без никой да гледа: команди, които неговият sandbox разрешава, и инструменти от вашите собствени MCP сървъри, които работят извън този sandbox.",
+  "settings.keepRunning.risk":
+    "Рискът: всяка програма, работеща от ваше име, може да успее да достигне агента, докато Tervin е затворен, и да одобри това, което пита. Проверките на Tervin правят това по-трудно и не го предотвратяват.",
+  "settings.keepRunning.limits":
+    "Tervin не е наблюдаван да прави това с истински ход на Codex или през обновяване на инсталирано приложение. По-нов Tervin, поставен там, където е този, продължава с агента. Такъв в друга папка не може нито да продължи с него, нито да го спре. Не отваряйте по-стар, докато агент се пази: той може само да успее да го спре или да не знае, че е там.",
+  "settings.keepRunning.switch": "{name} да продължи да работи, когато Tervin се затвори",
+  "settings.keepRunning.secret":
+    "Този профил използва тайна чрез локален адрес, а този адрес се затваря с Tervin.",
+  "settings.keepRunning.none":
+    "Никой от профилите ви на агенти не може да се пази: може само Codex, през своя app-server.",
+  "settings.secretAddress.hint":
+    "Позволява на агент да чете от сайт с тайна, без Tervin да му предава тайната. Всяка тайна е за един сайт. Изключено, докато не настроите някоя тук.",
+  "settings.secretAddress.route":
+    "На {profile} се дава заместител като {name} и адрес на този Mac като {address_env}. Заявките към този адрес отиват до {host}.",
+  "settings.secretAddress.profile": "Профил на агент",
+  "settings.secretAddress.name": "Променлива на тайната",
+  "settings.secretAddress.host": "Сайт, до който отива",
+  "settings.secretAddress.address": "Променлива за адреса",
+  "settings.secretAddress.value": "Самата тайна",
+  "settings.secretAddress.valueFor": "Самата тайна, за {host}",
+  "settings.secretAddress.add": "Добавяне на тайна",
+  "settings.secretAddress.row": "{host}, за {profile}",
+  "settings.secretAddress.last": "Последно използване: {method} в {time} от {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Още няма отговор",
+  "settings.secretAddress.unused": "Не е използвана, откакто Tervin е отворен.",
+  "settings.secretAddress.allows":
+    "Tervin ще изпраща тайната само до {host}, през HTTPS, като Authorization: Bearer, и само за четене (GET и HEAD). Някои сайтове променят неща при четене и Tervin не може да разбере.",
+  "settings.secretAddress.hold": "Задържане, докато Tervin се затвори",
+  "settings.secretAddress.held":
+    "Tervin държи тайната в паметта. {n, plural, one {Един Thread} other {# Threads}} може да я използва сега.",
+  "settings.secretAddress.forget": "Забравяне на тайната",
+  "settings.secretAddress.remove": "Премахване",
+  "settings.secretAddress.partial":
+    "Tervin подава заместител под всяко име. Копие на стойността другаде все още може да бъде намерено и агент може да злоупотреби с това, което тайната разрешава. Само Thread, който стартирате от полето за съобщения или продължавате, може да я използва. Промяната на профила забравя тайните му; добавянето на друг не.",
+  "settings.mcp.hint":
+    "Tervin ги предава на агенти, говорещи ACP, когато сесия стартира. Claude Code и Codex четат собствената си конфигурация и сами се вписват. Тук нищо не се пита и не се отваря, докато не натиснете за това.",
+  "settings.mcp.none": "Няма сървъри в {path}.",
+  "settings.mcp.kind": "Вид",
+  "settings.mcp.kind.stdio": "програма",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, по-старият вид",
+  "settings.mcp.off": "изключен в mcp.json",
+  "settings.mcp.tokenFrom": "Неговият token се чете от {name}.",
+  "settings.mcp.check": "Проверка",
+  "settings.mcp.checkFor": "Проверка на {name}",
+  "settings.mcp.checking": "Пита се {name}…",
+  "settings.mcp.answers": "{name} отговаря и не иска вписване.",
+  "settings.mcp.answersSignedIn": "{name} отговаря с вашето вписване.",
+  "settings.mcp.isOlder": "{name} говори по-стария вид SSE, а mcp.json казва HTTP.",
+  "settings.mcp.setOlder": "Записване като SSE",
+  "settings.mcp.olderSet": "{name} е записан като SSE.",
+  "settings.mcp.signedInAt": "Вписани сте чрез {issuer}, {time}.",
+  "settings.mcp.again": "Вписването беше отказано. Натиснете „Проверка“, за да се впишете отново.",
+  "settings.mcp.unsaved":
+    "Keychain не прие обновения token. Той работи, докато Tervin не се затвори, а после се вписвате отново.",
+  "settings.mcp.signOut": "Отписване",
+  "settings.mcp.signOutOf": "Отписване от {name}",
+  "settings.mcp.signingOut": "Отписване…",
+  "settings.mcp.signedOut.yes": "Tokens са изтрити тук и са прекратени в услугата.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokens са изтрити тук. Услугата не предлага начин да се прекратят, затова изтичат сами.",
+  "settings.mcp.signedOut.failed": "Tokens са изтрити тук. Услугата не потвърди, че ги е прекратила.",
+  "settings.mcp.signedOut.nothing": "Не се държаха tokens.",
+  "settings.mcp.left": "Вписани сте, а вече не е в mcp.json:",
+  "settings.mcp.remove": "Премахване",
+  "settings.mcp.removeNamed": "Премахване на {name}",
+  "settings.mcp.removing": "Премахва се {name}…",
+  "settings.mcp.removed": "{name} вече не е в mcp.json. Работещ сега агент го запазва, докато не приключи.",
+  "settings.mcp.saving": "Записва се mcp.json…",
+  "settings.mcp.waiting": "Чака вас в браузъра. Това приключва след пет минути.",
+  "settings.mcp.cancel": "Отказ от вписването",
+  "settings.mcp.signedIn": "Вписани сте в {name}. Агент го получава от следващата си сесия.",
+  "settings.mcp.sheet.title": "Вписване в {name}",
+  "settings.mcp.sheet.server": "Token отива при",
+  "settings.mcp.sheet.issuer": "Вписването е чрез",
+  "settings.mcp.sheet.opens": "Браузърът ви отваря",
+  "settings.mcp.sheet.exchanges": "Обменя се на",
+  "settings.mcp.sheet.registers": "Tervin се регистрира на",
+  "settings.mcp.sheet.scopes": "Иска",
+  "settings.mcp.sheet.noScopes": "нищо по име, затова услугата решава",
+  "settings.mcp.sheet.kept":
+    "Сървърът назова тези адреси и никой тук не е проверил кой стои зад тях. Token се пази в Keychain. На агент се дава адрес на този Mac вместо token и той може да използва това, което вписването разрешава.",
+  "settings.mcp.sheet.needsId":
+    "Client id, от който тази услуга се нуждае. Регистрирайте там http://127.0.0.1/callback с който и да е порт",
+  "settings.mcp.sheet.ownId": "Client id, ако имате свой",
+  "settings.mcp.sheet.idFirst": "Първо дайте client id.",
+  "settings.mcp.sheet.signIn": "Отваряне на браузъра и вписване",
+  "settings.mcp.close": "Затваряне",
+  "settings.mcp.addOne": "Добавяне на сървър…",
+  "settings.mcp.form": "Добавяне на MCP сървър",
+  "settings.mcp.add": "Добавяне в mcp.json",
+  "settings.mcp.added": "{name} е в mcp.json. Агент го получава от следващата си сесия.",
+  "settings.mcp.name": "Име",
+  "settings.mcp.command": "Програма",
+  "settings.mcp.args": "Аргументи, по един на ред",
+  "settings.mcp.envFrom": "Променливи, които му се дават, по име",
+  "settings.mcp.url": "Адрес",
+  "settings.mcp.tokenEnv": "Променлива, която съдържа неговия token, ако му трябва",
+  "settings.mcp.willRun": "Агент, говорещ ACP, стартира тази програма с вашия достъп от следващата си сесия.",
+  "settings.mcp.willReach":
+    "Агент, говорещ ACP, може да използва този сървър от следващата си сесия, ако приема сървъри през HTTP. На такъв, който не може, се казва, че е пропуснат.",
+  "settings.mcp.hidden":
+    "Този запис съдържа нещо, което тези полета не могат да покажат, например скрит знак или празен аргумент, затова не беше попълнен.",
+  "settings.mcp.choose": "Избиране от списък…",
+  "settings.mcp.unreviewed":
+    "Никой в Tervin не е преглеждал нито един от тези сървъри. „Използване“ попълва формуляра и нищо не се добавя, докато не натиснете „Добавяне“ там.",
+  "settings.mcp.from.app": "Записани в Tervin, всеки от собствената страница на своя издател:",
+  "settings.mcp.from.files":
+    "Посочени във файловете на другите ви инструменти. „Използване“ показва този един запис, без стойностите на променливите и заглавките му:",
+  "settings.mcp.from.noFiles": "Файловете на другите ви инструменти не назовават сървъри.",
+  "settings.mcp.from.registry":
+    "От регистър, чийто адрес въвеждате. Tervin не предлага никакъв. Прочитането изпраща заявката и търсените от вас думи и нищо друго.",
+  "settings.mcp.publisher": "От {name}:",
+  "settings.mcp.use": "Използване",
+  "settings.mcp.useNamed": "Използване на {name}",
+  "settings.mcp.registry.address": "Адрес на регистъра",
+  "settings.mcp.registry.words": "Търсене на, ако искате",
+  "settings.mcp.registry.read": "Прочитане на този регистър",
+  "settings.mcp.registry.reading": "Чете се регистърът…",
+  "settings.mcp.registry.head": "{n, plural, one {Един сървър} other {# сървъра}}, както са изброени на",
+  "settings.mcp.registry.more": "Регистърът има повече от тази страница. Търсете, за да стесните.",
+  "settings.mcp.registry.noWay":
+    "Тук няма нищо, което Tervin да може да запише като една програма или адрес.",
+  "settings.routing.rules": "{n, plural, one {# правило} other {# правила}}",
+  "settings.routing.off": "{n} изключени",
+  "settings.routing.default": "по подразбиране {runtime}",
+  "settings.routing.refused":
+    "Това е каквото Tervin е заредил, а не каквото файлът казва сега, което не може да се използва: {problem}",
+  "settings.routing.open": "Отваряне на файла",
+  "settings.routing.outside":
+    "{reason} Той е {path}. Натиснете „Отваряне на файла“ отново, за да го отворите.",
+  "settings.projectInstructions.hint":
+    "Файлове с инструкции, които това хранилище вече носи, и дали избраният от вас runtime ще спазва всеки.",
+  "settings.terminalProfileForm.hint":
+    "Оставете програмата празна, за да използвате shell-а си при вписване; аргументите изискват програма, на която да се подадат.",
+  "settings.terminalProfiles.hint":
+    "По един профил на именуван терминал: програма, аргументи, директория, среда, вид. Зададена тук тема оцветява само този панел и не пипа рамката на прозореца.",
+  "settings.helpCompletion.hint":
+    "Разчитане на --help за команди, за които вашият shell няма довършвания. Изключено по подразбиране, защото изпълнява програмата, за да прочете флаговете ѝ.",
+  "settings.aliases.hint":
+    "Четат се от вашия shell, така че псевдоним да се разгъне, преди рискът му да бъде класифициран, и виждате какво всъщност ще се изпълни.",
+  "settings.supervisor.hint":
+    "Кой процес притежава псевдотерминалите на панелите ви: отделен процес на заден план, наричан демон, или този прозорец, където това не можа да се използва. Демонът поддържа панелите работещи след срив на прозорец, всеки панел казва по собствено свидетелство дали сесията му се е върнала, а панел, чийто демон е изчезнал, никога не се съобщава като приключил: нищо не го е видяло да приключва.",
+  "settings.pauseAgents": "Паузиране на неактивни агенти",
+  "settings.pauseAgents.hint":
+    "За агент в панел, който казва кога ходът му приключва, както прави Claude Code. Никога, докато работи или чака вас. Тогава той и MCP сървърите му не правят нищо, докато не отидете там или не напишете нещо.",
+  "settings.pauseAgents.never": "Никога",
+  "settings.pauseAgents.after": "{n} мин",
+  "settings.keepTerminals": "Терминали, които продължават да работят",
+  "settings.label.keepTerminals": "Терминалите да продължават да работят, когато Tervin се затвори",
+  "settings.keepTerminals.hint":
+    "Собствен процес на Tervin ги държи, затова продължават, когато затворите, обновите или той се срине. Стартира с Tervin и никога при вписване. Ако нищо не се свърже с него седем дни, той приключва с терминалите в него.",
+  "settings.keepTerminals.next":
+    "Важи при следващото стартиране. Когато е изключено, новите терминали приключват с Tervin, а вече поддържаните остават, докато не ги спрете.",
+  "settings.keepTerminals.needsRestore":
+    "„Повторно отваряне на последната сесия“ е изключено, затова никой панел не би се върнал към тях.",
+  "settings.keepTerminals.none": "Не се поддържа никакъв терминал.",
+  "settings.keepTerminals.attach": "Всеки друг терминал може да ги покаже: tervin attach.",
+  "settings.label.attachPrefix": "Префиксен клавиш на tervin attach",
+  "settings.attachPrefix.hint":
+    "Например ctrl+a. Празно, това е този във вашия tmux.conf, а иначе Ctrl-b. Клавиш, даден с --prefix, е преди и двата.",
+  "settings.keepTerminals.unnamed": "Терминал",
+  "settings.keepTerminals.tab": "раздел {n}",
+  "settings.keepTerminals.notShown": "не е в този прозорец",
+  "settings.keepTerminals.otherVersion":
+    "Този го държи друга версия на Tervin, затова тази версия не може да го покаже.",
+  "settings.keepTerminals.readAgain": "Прочитане отново",
+  "settings.keepTerminals.stop": "Спиране",
+  "settings.keepTerminals.stopOne": "Спиране на {name}",
+  "settings.keepTerminals.stopping": "Спира се…",
+  "settings.keepTerminals.sure": "Спиране на него и на изпълняваното в него",
+  "settings.keepTerminals.keep": "Запазване",
+  "settings.shellIntegration.hint":
+    "По избор: с нея всяка команда става Block, носещ точния ѝ текст, изходен статус, продължителност и работна директория. Tervin добавя един ограден ред и първо прави резервно копие на файла.",
+  "settings.orphanBindings.hint":
+    "Действия, които тази версия на Tervin няма: нито едно от тях не обвързва нищо сега и премахването променя само запазеното.",
+  "settings.customBindings.hint":
+    "Действие на комбинация или последователност от две комбинации; пропускането надолу се предлага само за действия, които могат да отговорят дали нещо се е случило.",
+  "settings.hotkey.hint":
+    "Една комбинация, държана от операционната система, която изважда Tervin напред и го прибира отново.",
+  "settings.quickHotkey.hint":
+    "Втора комбинация, която отваря един shell в ръба на екрана, над всяко приложение, и го прибира отново. Прозорецът на работното пространство не се пипа.",
+  "settings.renderer.hint":
+    "WebGL е това, което поддържа поточен дневник на компилация с кадровата честота; DOM изобразителят е по-бавен и също толкова правилен.",
+  "settings.promptEditing.hint":
+    "Само полето за съобщения; терминален панел винаги получава всяко натискане непроменено. ⌘⏎ изпраща във всеки режим, обикновено ⏎ е нов ред.",
+  "settings.layout.hint": "Къде стоят лентата с раздели и файловият изследовател.",
+  "settings.screenReader.hint":
+    "Редовете, които терминалът изчертава, се отразяват в жива област, която екранен четец може да чете; тя обхваща само мрежата.",
+  "settings.accessibility.hint":
+    "Рамката на работното пространство носи роли и имена, а броят на чакащите е жива област; мрежата на терминала се чете по друг начин, който е превключвателят по-долу.",
+  "settings.graphemes.hint":
+    "Достига до панелите, отворени след промяната. zsh и bash измерват съединено емоджи знак по знак, затова при включено курсорът може да стои с клетка или повече встрани, докато редактирате команда, която го съдържа.",
+  "settings.ligatures.toggle": "Изобразява => и != като единични глифове, където шрифтът ги предоставя.",
+  "settings.ligatures.hint":
+    "Собственият моноширинен текст на Tervin, а мрежата на терминала – със собствен превключвател. Мрежата свързва фиксиран списък от последователности (=> != === -> и подобни), затова лигатура, която шрифтът ви има за нещо друго, не се изчертава.",
+  "settings.keyHints.hint":
+    "Ред над лентата за състояние, назоваващ обвързванията в сила, който изброява каквото се побира и казва колко е пропуснал.",
+  "settings.audibleBell.hint": "Пуска кратък тон при силата на звука на системата.",
+  "settings.visualBell.hint":
+    "Маркира за момент рамката на панела и раздела, когато е позвънил в панел, в който не сте.",
+  "settings.editorVim.hint":
+    "В панела, който се отваря от дървото с файлове. Escape напуска режим, а в нормален режим затваря панела и запазва редакцията ви. :w е запазване.",
+  "settings.guessTyping": "Показване веднага на написаното при бавна връзка",
+  "settings.guessTyping.hint":
+    "В панел, чийто shell е на друга машина. Буквите са подчертани, докато тя не ги покаже. Изчертават се само след като е видяно, че показва написаното, затова не при въпрос за парола и не при бърза връзка.",
+  "settings.commandField": "Редактиране на команди в текстово поле",
+  "settings.commandField.hint":
+    "За zsh и bash на този Mac. Клавишите, vi режимът и предложенията на самия ви shell не работят в него.",
+  "commandField.label": "Команда за",
+  "commandField.placeholder": "Напишете команда. Return я изпълнява, Shift-Return добавя ред.",
+  "commandField.here": "Текстово поле за команда",
+  "commandField.gone": "Текстовото поле е прибрано",
+  "commandField.shell": "Редактиране в shell-а",
+  "commandField.sending": "Чака се вашият shell",
+  "commandField.history": "Изпратено както е написано: {what} не повтаря по-ранна команда тук.",
+  "commandField.unknown":
+    "Tervin не може да разбере дали това се е изпълнило. Погледнете по-горе, преди да го изпратите отново.",
+  "commandField.refused.held":
+    "Този текст съдържа управляващ знак ({held}), който shell чете като клавиш. Нищо не беше поставено.",
+  "commandField.refused.control":
+    "Това съдържа управляващ знак, който shell чете като клавиш. Нищо не беше изпълнено.",
+  "commandField.refused.lines":
+    "bash изпълнява всеки ред като отделна команда, затова там не се изпраща повече от един ред. Нищо не беше изпълнено.",
+  "commandField.refused.lineBreaks":
+    "Този терминал не би предал новите редове, както сте ги написали. Нищо не беше изпълнено.",
+  "commandField.refused.tooLong":
+    "zsh може да се срине при толкова дълга команда. Съкратете я или я сложете в скрипт. Нищо не беше изпълнено.",
+  "commandField.refused.notNow": "Вашият shell вече не е в празна подкана. Нищо не беше изпълнено.",
+  "commandField.refused.notEmptied":
+    "Вашият shell не отговори, че редът му е празен. Може да е отворено търсене или друг режим на реда му. Нищо не беше изпълнено.",
+  "commandField.refused.changed":
+    "Вашият shell не прие точно този ред: нещо ваше го е променило или не е пристигнал цял. Погледнете по-горе, преди да го изпратите отново.",
+  "commandField.refused.shellLines":
+    "Редът на вашия shell приема един ред без табулации, защото нов ред там е Return. Нищо не беше преместено.",
+  "commandField.refused.shell":
+    "Вашият shell не е в подкана, която може да приеме това. Нищо не беше преместено.",
+  "commandField.never.tmux":
+    "Няма текстово поле в този панел: Tervin не може да разбере на коя машина е tmux панел.",
+  "commandField.never.elsewhere": "Няма текстово поле в този панел: то е за shell на този Mac.",
+  "commandField.never.otherShell":
+    "Няма текстово поле в този панел: нужен му е zsh или bash на този Mac с интеграцията на Tervin с shell.",
+  "commandField.never.keyTaken":
+    "Няма текстово поле в този панел: друго клавишно обвързване е на мястото на това, с което Tervin предава ред, или редактирането на ред е изключено.",
+  "settings.fileAutosave.hint":
+    "Във файловия панел, секунда след като спрете да пишете и само докато файлът е на екрана. Файл, който се е променил на диска или в който не може да се запише, никога не се запазва сам.",
+  "settings.formatOnSave.hint":
+    "Във файловия панел, от езиковия сървър, който сте включили за проекта, преди всяко запазване. Има шест секунди. Без отговор файлът се запазва както е и панелът го казва.",
+  "settings.scrollOnInput.hint":
+    "Натискане на клавиш връща изгледа към живия край; изходът никога не влачи изгледа след себе си.",
+  "settings.translucency.refused":
+    "Отказано, а не липсващо: нужен му е превключвател при компилиране, който тази версия няма.",
+  "settings.translucency.why":
+    "И двете изискват прозрачен прозорец, който на macOS е частен API, компилиран от Tauri за цялата версия зад macOSPrivateApi. Заместителят, избледняване на терминала вътре в непрозрачен прозорец, би показал фона на Tervin, а не работния плот.",
+  "settings.terminalFont.hint":
+    "Глифовете на powerlevel10k и starship изискват Nerd Font; без такъв подканите показват квадратчета.",
+  "settings.disclosure.hint":
+    "Никое ниво не премахва потвърждение за безопасност и не променя какво е позволено на агент.",
+  "settings.chrome.hint":
+    "Същото оформление и типография с различен набор от цветови променливи. Терминалът остава тъмен и в двете, затова цветовете на програма не се местят.",
+  "settings.chrome.systemDeciding": "системата избира",
+  "triggers.project.hint":
+    "Подадени в commit в хранилището в .tervin/triggers.toml и четени оттам. Tervin не записва .tervin/, затова са изброени тук и се променят там. Те вече съвпадат с изхода на този проект, защото съвпадането не изпълнява нищо; това, което чака отговора за тази директория, е командата, която trigger изпълнява, и Thread, който стартира.",
+  "triggers.editing.hint": "Нищо тук не е в сила, докато наборът не бъде запазен.",
+  "triggers.own.hint":
+    "Регулярен израз върху изхода на всеки отворен панел, сравняван ред по ред. Самото съвпадане не изпълнява и не изпраща нищо: какво прави едно съвпадение се избира за всеки trigger по-долу.",
+  "connections.layouts.hint":
+    "Именувани подредби на панели, които можете да отворите отново. Запазена команда се предлага и Return е ваш, освен ако подредбата не ви пита нещо: тогава виждате всяка команда и „Отваряне“ ги изпълнява.",
+  "connections.wsl.hint": "Дистрибуции на Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Съществуващи сесии. Прикачването използва отново сесията, вместо да стартира нова.",
+  "connections.shells.hint":
+    "Инсталираните ви shell-ове. Tervin ги изпълнява като shell-ове при вписване, затова подканата, псевдонимите и плъгините ви не се пипат.",
+  "connections.saved.hint":
+    "Ваши собствени имена за връзките, които използвате. Името е на Tervin: то не променя ~/.ssh/config и нищо тайно не се пази.",
+  "palette.text.hint": "През какво се чете терминалът, когато програма изобщо не посочва цвят.",
+  "palette.ansi.hint":
+    "Програмите избират слот, а не цвят, затова тези шестнадесет решават как изглеждат ls, git и рамка за подкана.",
+  "plan.revision": "предложен в {at}",
+  "plan.proposedBy.fallback": "Агентът",
+  "plan.save": "Запазване във файла",
+  "plan.save.busy": "Запазва се…",
+  "plan.save.why": "Записване на това в {path}, като заменя написаното от агента",
+  "plan.save.unchanged": "Още нищо не е променено",
+  "plan.save.done": "Планът е запазен в {path}.",
+  "plan.save.matches": "Файлът съвпада с този план.",
+  "plan.save.notYet": "Този план още не е във файла.",
+  "plan.rendered": "Прочитане изобразено",
+  "plan.rendered.why": "Прочетете го оформен, в markdown изгледа на Tervin",
+  "plan.pane": "Панелът, в който работи",
+  "plan.pane.why":
+    "Показване на панела, в който този Thread работи, и предлагане на пътя обратно тук. Tervin записва панела по Thread, а не по стъпка, затова това е панелът на целия план, а не на една стъпка.",
+  "plan.takeSteps": "{n, plural, one {Извеждане на # стъпка} other {Извеждане на # стъпки}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Превръщане на # номерирана точка в стъпка, която можете да пренареждате и пропускате.} other {Превръщане на # номерирани точки в стъпки, които можете да пренареждате и пропускате.}} Те стават ваша редакция, а не план на агента.",
+  "plan.backToDocument": "Редактиране на документа",
+  "plan.backToDocument.why": "Връщане към плана като документ, с всяко пренареждане вече в него",
+  "plan.onDisk": "На диска в",
+  "plan.document.note":
+    "Документ, а не списък със стъпки: тук няма какво да се пренарежда или пропуска и markdown-ът по-долу е както агентът го е написал.",
+  "plan.document.asWritten": "Както агентът го написа",
+  "plan.document.asStands": "Планът, както е сега",
+  "plan.steps.label": "Стъпки",
+  "plan.state.observedSuffix": " · наблюдавано",
+  "plan.step.skipped": "пропусната",
+  "plan.step.included": "включена",
+  "plan.step.skip": "Пропускане",
+  "plan.step.include": "Включване",
+  "plan.dragHint": "Плъзнете стъпка, за да пренаредите.",
+  "plan.refused.staysOnRecord": "и остава в записа",
+  "plan.guidance.ended":
+    "Този Thread приключи, затова нищо не може да му бъде изпратено обратно. Планът все пак може да се изпълни: редактирайте го тук и стартирайте нов Thread.",
+  "plan.guidance.waiting.document":
+    "Агентът чака. Одобрете го или редактирайте плана по-горе и изпратете редакцията обратно.",
+  "plan.guidance.waiting.steps":
+    "Агентът чака. Одобрете, редактирайте стъпките или предайте от заглавието на Thread.",
+  "plan.guidance.working": "Агентът е продължил след този план и работи. Няма какво да се одобрява.",
+  "plan.guidance.idle.document":
+    "Агентът е спрял и нищо тук не е под gate. Редактирайте плана по-горе и изпратете редакцията обратно като prompt.",
+  "plan.guidance.idle.steps":
+    "Агентът е спрял и нищо тук не е под gate. Редактирането на стъпките ги изпраща обратно като prompt.",
+  "plan.sending": "Изпраща се…",
+  "plan.approve": "Одобряване и продължаване",
+  "plan.approve.why": "Кажете на агента да продължи с този план",
+  "plan.approve.notWaiting": "Агентът не чака решение в момента",
+  "plan.sendRevision": "Изпращане на редактирания план",
+  "plan.sendRevision.why": "Изпращане на пренаредения план обратно към агента",
+  "plan.sendRevision.nothingEdited": "Първо пренаредете, редактирайте или пропуснете стъпка",
+  "plan.newThread": "Изпълнение в нов Thread",
+  "plan.newThread.why":
+    "Поставяне на този план в полето за съобщения като prompt на нов Thread. Нищо не се изпраща, докато не натиснете „Изпращане“.",
+  "plan.newThread.done":
+    "Планът е в полето за съобщения, което сега стартира нов Thread. Още нищо не е изпратено.",
+  "tasks.title": "Подадени в commit в това хранилище",
+  "tasks.couldNotRead": "Не можа да бъде прочетено",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Чете се .tervin/…",
+  "tasks.notice.noPane": "Няма панел, в който да се изпълни последователност.",
+  "tasks.state.runsNothing": "изброено, не изпълнява нищо",
+  "tasks.state.consented": "дадено съгласие",
+  "tasks.state.stale": "остаряло, байтовете са променени",
+  "tasks.state.notEnabled": "изброено, неразрешено",
+  "tasks.notEnabled.stale":
+    ".tervin/ на този проект е променена, откакто беше разрешена, затова нищо в нея не може да се стартира, докато не бъде прочетена отново.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ на този проект не е разрешена, затова нищо в нея не може да се стартира, докато командните редове не бъдат прочетени.",
+  "tasks.openDirectory": "Отваряне на директорията на проекта",
+  "tasks.openInWorkflows": "Отваряне в Workflows",
+  "tasks.fillInWorkflows": "Попълване в Workflows",
+  "tasks.run": "Изпълнение",
+  "tasks.cancel": "Отказ",
+  "tasks.unused.keys": "{keys} {n, plural, one {е ключ} other {са ключове}}, по които тази версия не действа",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {е деклариран} other {са декларирани}} и не се използват от никоя команда",
+  "tasks.unused.adoptedByNothing": ". Прочетено и изброено, и неприето от нищо.",
+  "tasks.detail.reading": "Четат се командите, които тази последователност би изпратила…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {няма} other {нямат}} стойност и декларирана стойност по подразбиране, затова тази последователност не може да се стартира оттук.",
+  "tasks.step.notClassified": "некласифицирана",
+  "tasks.run.inFlight": "„{name}“ не е приключило.",
+  "tasks.run.unfilled": "Тази последователност има стойности без подразбираща се.",
+  "tasks.run.unread": "Командите, които тази последователност би изпратила, не са прочетени.",
+  "tasks.run.unobserved": "Този панел не може да съобщи какво е направила една стъпка.",
+  "tasks.consent.noCommandLine":
+    "Този файл не носи команден ред: няма какво да се изпълни и за какво да се даде съгласие.",
+  "tasks.consent.stale":
+    ".tervin/ на този проект се промени, след като дадохте съгласие. Прочетете новите редове и дайте съгласие отново: „Отваряне на директорията на проекта“ по-горе.",
+  "tasks.consent.unasked":
+    ".tervin/ на този проект не е разрешена, затова тук нищо не може да се стартира. „Отваряне на директорията на проекта“ по-горе.",
+  "tasks.consent.notRead":
+    "Редовете по-горе са на самия файл. Какво би изпратила тази последователност не е прочетено, затова „Изпълнение“ не се предлага.",
+  "tasks.consent.inFlight": "Нищо няма да бъде изпратено, докато „{name}“ все още върви.",
+  "tasks.consent.hole":
+    "Стойност без подразбираща се остава в командата като дупка, затова тази последователност не може да се стартира оттук.",
+  "tasks.consent.unreadable":
+    "Редовете, които тази последователност би изпратила, не можаха да бъдат прочетени, затова нищо не може да се стартира от нея. Редовете по-горе са на самия файл.",
+  "tasks.consent.reading": "Командите се четат. Нищо не може да се стартира, преди да са на екрана.",
+  "tasks.consent.unobserved":
+    "Последователност спира при първата неуспешна стъпка, а панелът на фокус не може да съобщи какво е направила една стъпка, затова нищо не се изпраща към него.",
+  "tasks.consent.ready":
+    "Това са редовете на самия файл, с дупките и всичко. Всеки се поставя пред Tervin Rules, написва се в подканата на панела на фокус и се изпраща, а изпълнението спира при първата неуспешна стъпка.",
+  "tasks.triggers.reading": "Четат се вашите triggers…",
+  "tasks.triggers.inForce": "{n} в сила",
+  "tasks.trigger.fromProject": "от .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Подаден в commit в .tervin/triggers.toml на този проект. Tervin чете тази директория и никога не я записва, затова този не може да се редактира тук или в „Настройки“.",
+  "tasks.trigger.neverMatched": "Не е съвпадал, откакто този прозорец се отвори",
+  "tasks.trigger.lastMatched": "Последно съвпадение в {at}",
+  "tasks.background.count": "{n} в тази сесия",
+  "tasks.background.running": "{n} изпълнявани",
+  "tasks.reindex.why": "Заменя индекса, който довършването на @път и търсенето на файлове четат.",
+  "tasks.reindex.failed": "Индексът на файловете не можа да бъде построен отново: {error}",
+  "impact.dependents":
+    "{n, plural, one {# място зависи} other {# места зависят}} от {what}, в рамките на три стъпки.",
+  "impact.dependents.atLeast": "Поне {n, plural, one {# място зависи} other {# места зависят}} от {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# място може} other {# места може}} да зависи от {what}, някои намерени по съвпадение на име.",
+  "impact.dependents.none": "Не беше намерено нищо, което зависи от {what}.",
+  "impact.tests": "{n, plural, one {# тест го изпълнява} other {# теста го изпълняват}}.",
+  "impact.tests.atLeast": "Поне {n, plural, one {# тест го изпълнява} other {# теста го изпълняват}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# тест може} other {# теста може}} да го изпълняват, някои намерени по съвпадение на име.",
+  "impact.tests.none": "Не беше намерен тест, който го изпълнява.",
+  "impact.what.file": "този файл",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} и още {n}",
+  "impact.read.none_seen": "Proofmesh, четейки commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, четейки commit {commit}, е прочел друга версия на този файл, а не редактираната:",
+  "impact.read.not_compared":
+    "Proofmesh, четейки commit {commit}; Tervin не можа да разбере дали е прочел този файл, както се редактира:",
+  "impact.list.dependents": "Зависи от него",
+  "thread.event.claim": "проверка на агента с Proofmesh: {verdict}",
+  "recipe.read": "Прочитане на рецептата",
+  "recipe.reading": "Чете се рецептата от вашия Proofmesh…",
+  "recipe.lead":
+    "Агентът подготви това, за да го изпълни Proofmesh веднъж, в копие на файловете от snapshot. Одобряването обвързва всичко от него:",
+  "recipe.expires": "Proofmesh го държи до {at}.",
+  "recipe.state": "Proofmesh казва, че тази рецепта е {state}, затова тук не може да бъде одобрена.",
+  "recipe.run": "Одобряване и изпълнение",
+  "recipe.running": "Одобрява се и се изпълнява…",
+  "recipe.asYou": "И двете команди са ваши: Tervin Rules се пита за всяка и всяка е ваш ред в Ledger.",
+  "recipe.unsandboxed":
+    "Tervin я изпълнява без контейнер: тогава Proofmesh ограничава само времето и изхода ѝ. Командата работи като обикновен процес на този Mac, с вашите файлове и мрежа, каквото и да казва обвързването.",
+  "review.deletion.used":
+    "Proofmesh, четейки commit {commit}: {n, plural, one {# място използва} other {# места използват}} {name}, което това изтрива:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, четейки commit {commit}: нещо използва {name}, което това изтрива, макар да не назовава място: {why}",
+  "review.deletion.unused":
+    "Proofmesh, четейки commit {commit}: нищо, което може да види, не използва {name}, което това изтрива.",
+  "review.deletion.unknown":
+    "Proofmesh, четейки commit {commit}, не можа да разбере дали нещо използва {name}, което това изтрива.",
+  "impact.list.tests": "Тестове, които го изпълняват",
+  "impact.list.more": "и още {n}",
+  "impact.list.inferred": "(по съвпадение на име)",
+  "impact.list.limits": "Какво казва, че не може да види",
+  "impact.mainCheckout":
+    "Proofmesh чете основния checkout на проекта, никога собствения worktree на агент, и може да е прочел промени, които никой не е подал в commit; сравнен е само този файл. Той не променя нищо в решенията на Tervin Rules.",
+  "unknot.map": "според unknot {version} при {commit}",
+  "unknot.noCommit": "неизвестен commit",
+  "unknot.stale": "остаряла: картата е при {mapped}, HEAD е при {head}; `unknot map` я опреснява",
+  "unknot.reaches": "Достига, според картата на Unknot",
+  "unknot.reading": "чете се картата на Unknot",
+  "unknot.outside": "Картата на Unknot няма възел на този път.",
+  "unknot.importer": "импортиран от {id}",
+  "unknot.importers": "импортиран от {n} модула",
+  "unknot.hub": "ранг на хъб {rank} от първите {listed} по fan-in на {edge_type}",
+  "unknot.cut": "показани {n}, отрязани от тавана на Unknot",
+  "unknot.confidence": "увереност {value}",
+  "unknot.mcp":
+    "в изпълнение на Unknot MCP сървърите извън mcp.allowed_servers на Unknot се забраняват от hook-овете на Unknot",
+  "unknot.verdict":
+    "Одобрението на промените на Unknot е отделно: `unknot approve {slice} --role <role> --as <you>` в панел, в който пишете; този slice е {state} според unknot",
+  "unknot.override": "Одобряване въпреки Unknot",
+  "unknot.bundle.ledger": "Първото прочитане записва отчета на Unknot в Ledger.",
+  "unknot.bundle.read": "Прочитане на пакета с доказателства на Unknot",
+  "unknot.bundle.title": "Пакет с доказателства на Unknot",
+  "unknot.bundle.broker": "проверено от брокера на Unknot",
+  "unknot.bundle.human": "човек",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Архитектура според Unknot",
+  "unknot.hubs": "Хъбове по fan-in на {type}",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Цикли",
+  "unknot.cycleCut": "Unknot съкрати този списък с цикли.",
+  "unknot.none": "Няма съобщени",
+  "unknot.diagnose": "Изпълнение на unknot diagnose (записва изпълнение в .unknot/)",
+  "unknot.ran": "Последна диагностика в {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · приоритет {priority}, {source}",
+  "unknot.unknown": "неизвестно",
 };
 
 export const READ: LanguageFile["READ"] = {};
