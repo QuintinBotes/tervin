@@ -1386,6 +1386,10 @@ export interface Appearance {
   composerMode: "native" | "emacs" | "vim";
   /** Vim keys in the file panel's editor. Off, so that a box of text types. */
   editorVim: boolean;
+  /** Save the file panel's edit after a pause. Off: a save is a press. */
+  fileAutosave: boolean;
+  /** Have a running language server format the file panel's text before a save. */
+  formatOnSave: boolean;
   /**
    * Where the tab strip lives.
    *
@@ -1729,6 +1733,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   optionAsMeta: "both",
   composerMode: "native",
   editorVim: false,
+  fileAutosave: false,
+  formatOnSave: false,
   tabBarPosition: "top",
   tabCycle: "recent",
   sideTabFolder: true,

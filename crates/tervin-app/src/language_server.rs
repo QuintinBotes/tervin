@@ -1,4 +1,4 @@
-//! Language servers for the file panel: errors, hover and go to definition (#989).
+//! Language servers for the file panel: errors, hover, go to definition (#989) and formatting (#1014).
 //!
 //! A server is a program from outside that can run the project's own code, so this module's first
 //! job is to not start one. It starts only while the person's yes for this project names the very
@@ -79,7 +79,7 @@ const TABLE: &[Spec] = &[
         program: "rust-analyzer",
         args: &[],
         reads: &[(".rs", "rust")],
-        does: "rust-analyzer runs cargo, this project's build scripts and its procedural macros.",
+        does: "rust-analyzer runs cargo, this project's build scripts and its procedural macros. With Format on save it runs rustfmt, or the program this project names for that.",
     },
     Spec {
         program: "typescript-language-server",
@@ -218,6 +218,7 @@ pub struct Row {
     pub refused: Option<String>,
     pub hover: bool,
     pub definition: bool,
+    pub formatting: bool,
 }
 
 /// A piece of hover text.
@@ -249,6 +250,23 @@ pub enum Ask {
     Definition,
 }
 
+/// One replacement in the text a format was asked about. All of them are about that text, none about
+/// what another leaves.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Edit {
+    pub from: Position,
+    pub to: Position,
+    pub text: String,
+}
+
+/// What a request to the server is for. One of a kind is out for each window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Question {
+    Hover,
+    Definition,
+    Format,
+}
+
 struct Doc {
     /// The path the window used, which is what it closes the file by.
     asked: String,
@@ -267,7 +285,7 @@ enum Waiting {
     Initialize,
     Ask {
         owner: String,
-        what: Ask,
+        what: Question,
         answer: SyncSender<Result<Value, String>>,
     },
     Pull {
@@ -284,6 +302,7 @@ struct Inner {
     waiting: HashMap<i64, Waiting>,
     hover: bool,
     definition: bool,
+    formatting: bool,
     /// The provider's `identifier`, where the server answers `textDocument/diagnostic`.
     pull: Option<Option<String>>,
     pull_again: Option<Instant>,
@@ -676,15 +695,14 @@ pub fn ask(
     what: Ask,
     at: Position,
 ) -> Result<Answer, String> {
-    let (spec, _) =
-        spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
-    let (target, root) = place(state, path)?;
-    let server = state
-        .language_servers
-        .get(spec, &root)
-        .filter(|s| !s.stop.load(Ordering::SeqCst))
-        .ok_or_else(|| format!("{} is not running.", spec.program))?;
-    let said = server.ask(owner, &uri(&target)?, version, what, at)?;
+    let (server, target, root) = running(state, path)?;
+    let question = match what {
+        Ask::Hover => Question::Hover,
+        Ask::Definition => Question::Definition,
+    };
+    let uri = uri(&target)?;
+    let params = json!({"textDocument": {"uri": uri}, "position": at});
+    let said = server.ask(owner, &uri, version, question, params)?;
     Ok(match what {
         Ask::Hover => Answer {
             parts: hover_parts(&said["contents"]),
@@ -695,6 +713,67 @@ pub fn ask(
             ..Answer::default()
         },
     })
+}
+
+/// The server that reads `path` and runs now, the file, and the project. Starts nothing.
+fn running(state: &AppState, path: &str) -> Result<(Arc<Server>, PathBuf, PathBuf), String> {
+    let (spec, _) =
+        spec_for(path).ok_or("No language server in Tervin's table reads this file.")?;
+    let (target, root) = place(state, path)?;
+    let server = state
+        .language_servers
+        .get(spec, &root)
+        .filter(|s| !s.stop.load(Ordering::SeqCst))
+        .ok_or_else(|| format!("{} is not running.", spec.program))?;
+    Ok((server, target, root))
+}
+
+/// What the server would change to format the text numbered `version`, in the order of the text.
+/// Changes nothing and starts nothing. Blocks for [`ASK_FOR`] at most.
+pub fn format(
+    state: &AppState,
+    owner: &str,
+    path: &str,
+    version: i64,
+    tab_size: u32,
+    insert_spaces: bool,
+) -> Result<Vec<Edit>, String> {
+    let (server, target, _) = running(state, path)?;
+    let uri = uri(&target)?;
+    let params = json!({"textDocument": {"uri": uri},
+        "options": {"tabSize": tab_size, "insertSpaces": insert_spaces}});
+    let said = server.ask(owner, &uri, version, Question::Format, params)?;
+    edits(&said).ok_or_else(|| {
+        format!(
+            "{} answered with changes Tervin cannot apply.",
+            server.spec.program
+        )
+    })
+}
+
+/// Every edit or none: half of a format is not one. Two that overlap have no one meaning.
+fn edits(said: &Value) -> Option<Vec<Edit>> {
+    if said.is_null() {
+        return Some(Vec::new());
+    }
+    let place = |v: &Value| serde_json::from_value::<Position>(v.clone()).ok();
+    let mut all = said
+        .as_array()?
+        .iter()
+        .map(|v| {
+            Some(Edit {
+                from: place(&v["range"]["start"])?,
+                to: place(&v["range"]["end"])?,
+                text: v["newText"].as_str()?.to_string(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let at = |p: &Position| (p.line, p.character);
+    // Stable, so several insertions at one place stay in the order the server gave.
+    all.sort_by_key(|e| (at(&e.from), at(&e.to)));
+    let sound = all.iter().all(|e| at(&e.from) <= at(&e.to))
+        && all.windows(2).all(|w| at(&w[0].to) <= at(&w[1].from));
+    sound.then_some(all)
 }
 
 fn uri(path: &Path) -> Result<String, String> {
@@ -1013,6 +1092,7 @@ impl Server {
             refused: inner.refused.clone(),
             hover: inner.hover,
             definition: inner.definition,
+            formatting: inner.formatting,
         }
     }
 
@@ -1075,6 +1155,7 @@ impl Server {
                     "diagnostic": {},
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
                     "definition": {"linkSupport": true},
+                    "formatting": {},
                 },
                 // rust-analyzer's own way to say it has finished loading.
                 "experimental": {"serverStatusNotification": true},
@@ -1245,16 +1326,17 @@ impl Server {
         owner: &str,
         uri: &str,
         version: i64,
-        what: Ask,
-        at: Position,
+        what: Question,
+        params: Value,
     ) -> Result<Value, String> {
         let name = self.spec.program;
         let (answer, answered) = sync_channel(1);
         let id = {
             let mut inner = self.inner.lock();
             let (able, method) = match what {
-                Ask::Hover => (inner.hover, "textDocument/hover"),
-                Ask::Definition => (inner.definition, "textDocument/definition"),
+                Question::Hover => (inner.hover, "textDocument/hover"),
+                Question::Definition => (inner.definition, "textDocument/definition"),
+                Question::Format => (inner.formatting, "textDocument/formatting"),
             };
             if !inner.ready {
                 return Err(format!("{name} is still starting."));
@@ -1276,7 +1358,7 @@ impl Server {
             self.request(
                 &mut inner,
                 method,
-                json!({"textDocument": {"uri": uri}, "position": at}),
+                params,
                 Waiting::Ask {
                     owner: owner.to_string(),
                     what,
@@ -1609,6 +1691,7 @@ impl Server {
                 let has = |v: &Value| v.is_object() || v == &Value::Bool(true);
                 inner.hover = has(&can["hoverProvider"]);
                 inner.definition = has(&can["definitionProvider"]);
+                inner.formatting = has(&can["documentFormattingProvider"]);
                 inner.pull = has(&can["diagnosticProvider"]).then(|| {
                     can["diagnosticProvider"]["identifier"]
                         .as_str()

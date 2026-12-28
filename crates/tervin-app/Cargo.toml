@@ -162,7 +162,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # play the notice sound a person chose (#1011). Nothing else here draws anything: Tervin's
 # window is Tauri's, and this crate is linked into the process already — tao and muda
 # both depend on it — so this makes an existing edge direct rather than adding a crate.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSGraphics", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSSound", "NSWindow"] }
+# `src/file_picture.rs` draws a PDF's page to a picture with the image classes, in a process of its own.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSBitmapImageRep", "NSColor", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSPDFImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSPasteboard", "NSSound", "NSWindow"] }
 # `src/variable_sets.rs`: the login Keychain. In the lock file already, as wry's own.
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }

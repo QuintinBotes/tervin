@@ -36,6 +36,8 @@
 //!   two containments for one tree would be two answers to the same question. A
 //!   symlink resolving outside the project is refused with the destination named,
 //!   which is the case worth stating — `docs/notes.md` can point anywhere.
+//! - [`fs_read_picture`] and [`fs_pdf_page`] — the same panel, for a file that is not text. The same
+//!   helper, and what goes back is a picture (`crate::file_picture`).
 //! - [`fs_write_text`] — the same panel, saving. The same helper again and for a
 //!   sharper version of the same reason: the explorer, the viewer and the writer
 //!   answering to three boundaries would mean a file could be listed, read, and then
@@ -54,7 +56,7 @@
 //!   plain name and never followed (`crate::file_ops`).
 //! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
 //!   dropped on that window.
-//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`] and [`lsp_ask`] — the file panel's language server.
+//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`], [`lsp_ask`] and [`lsp_format`] — the file panel's language server.
 //!   The same helper, and then under the project's own folder, so a Thread's checkout is refused.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
@@ -13478,6 +13480,54 @@ pub fn read_project_text(
     })
 }
 
+/// A picture in the project, or one page of a PDF there, as a picture. `own` is this program, which
+/// draws the page.
+pub fn project_picture(
+    path: String,
+    page: Option<u32>,
+    root: &std::path::Path,
+    worktrees: &[std::path::PathBuf],
+    own: &std::path::Path,
+) -> Result<Vec<u8>> {
+    let target = confined_to_project(Some(path), root, worktrees)?;
+    match page {
+        Some(page) => crate::file_picture::pdf_page(own, &target, page),
+        None => crate::file_picture::picture(&target),
+    }
+    .map_err(|why| CommandError::new("not_shown", format!("{} {why}", target.display())))
+}
+
+async fn show_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: Option<u32>,
+) -> Result<tauri::ipc::Response> {
+    let root = state.project_root();
+    let worktrees = state.worktree_roots();
+    blocking(move || project_picture(path, page, &root, &worktrees, &std::env::current_exe()?))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// The bytes of one picture in the project, for the file panel to draw (#1014).
+#[tauri::command]
+pub async fn fs_read_picture(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, None).await
+}
+
+/// One page of a PDF in the project, counted from one, drawn as a picture (#1014).
+#[tauri::command]
+pub async fn fs_pdf_page(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: u32,
+) -> Result<tauri::ipc::Response> {
+    show_picture(state, path, Some(page)).await
+}
+
 /// Whether this process can write to a file, found out by trying it.
 ///
 /// `None` is "a write handle opened", which is an observation. `Some` is the operating
@@ -13676,6 +13726,25 @@ pub async fn lsp_ask(
     let owner = window.label().to_string();
     blocking(move || {
         crate::language_server::ask(&app, &owner, &path, version, what, at).map_err(lsp_refused)
+    })
+    .await
+}
+
+/// What a running language server would change to format the text numbered `version` (#1014).
+#[tauri::command]
+pub async fn lsp_format(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    tab_size: u32,
+    insert_spaces: bool,
+) -> Result<Vec<crate::language_server::Edit>> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::format(&app, &owner, &path, version, tab_size, insert_spaces)
+            .map_err(lsp_refused)
     })
     .await
 }

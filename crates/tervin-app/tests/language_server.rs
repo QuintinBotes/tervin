@@ -263,6 +263,7 @@ fn the_server_the_tests_start() {
                 "positionEncoding": if is("utf8") { "utf-8" } else { "utf-16" },
                 "textDocumentSync": {"openClose": true, "change": if is("deaf") { 0 } else { 1 }},
                 "hoverProvider": true, "definitionProvider": true,
+                "documentFormattingProvider": !is("plain"),
                 "diagnosticProvider": if is("pulls") { json!({"identifier": "x"}) } else { Value::Null },
             }}})),
             Some("initialized") if is("stuck") => loop {
@@ -333,6 +334,23 @@ fn the_server_the_tests_start() {
             Some("textDocument/hover") if is("empty") => say(json!({ "id": id })),
             Some("textDocument/hover") => say(json!({"id": id, "result": {"contents":
                 {"kind": "markdown", "value": format!("**é** {}", params["position"])}}})),
+            Some("textDocument/formatting") if is("slow") => {}
+            Some("textDocument/formatting") => {
+                let edit = |from: u32, to: u32, text: &str| {
+                    json!({"range": {"start": {"line": 0, "character": from},
+                    "end": {"line": 0, "character": to}}, "newText": text})
+                };
+                say(json!({"id": id, "result": if is("nothing") {
+                    Value::Null
+                } else if is("overlaps") {
+                    json!([edit(0, 3, "a"), edit(2, 4, "b")])
+                } else if is("backwards") {
+                    json!([edit(3, 1, "a")])
+                } else {
+                    // Out of order, as a server may send them.
+                    json!([edit(3, 4, "x"), edit(0, 0, &params["options"].to_string())])
+                }}));
+            }
             Some("textDocument/definition") => say(json!({"id": id, "result": [
                 {"uri": first_uri, "range": {"start": {"line": 3, "character": 4}, "end": {}}},
                 {"targetUri": "file:///usr/include/a.h",
@@ -727,6 +745,95 @@ fn a_question_nobody_answers_ends_and_a_newer_one_ends_it_sooner() {
     project.until("a.rs", "both cancelled", |_| {
         project.was_sent("$/cancelRequest") == 2
     });
+}
+
+#[test]
+fn a_format_is_for_the_text_on_screen_and_is_whole_or_nothing() {
+    let format = |project: &Project, version| {
+        lsp::format(
+            &project.state,
+            "main",
+            &project.at("a.rs"),
+            version,
+            4,
+            true,
+        )
+    };
+    {
+        // Off, and then agreed to and not started: a format starts nothing either way.
+        let project = Project::new("");
+        assert!(format(&project, 1).unwrap_err().contains("not running"));
+        project.agree("a.rs");
+        assert!(format(&project, 1).unwrap_err().contains("not running"));
+        assert!(project.pids().is_empty(), "something was started");
+    }
+    {
+        let (project, row) = Project::running("", "good");
+        assert!(row.formatting);
+        let version = row.version.unwrap();
+        let edits = format(&project, version).unwrap();
+        let said: Vec<_> = edits
+            .iter()
+            .map(|e| (e.from.character, e.to.character, e.text.as_str()))
+            .collect();
+        let options = "{\"insertSpaces\":true,\"tabSize\":4}";
+        assert_eq!(said, [(0, 0, options), (3, 4, "x")]);
+        let old = format(&project, version - 1).unwrap_err();
+        assert!(old.contains("not read this text"), "{old}");
+    }
+    for (mode, says) in [
+        ("overlaps", "changes Tervin cannot apply"),
+        ("backwards", "changes Tervin cannot apply"),
+        ("slow", "did not answer in 5 seconds"),
+    ] {
+        let (project, row) = Project::running(mode, "good");
+        let why = format(&project, row.version.unwrap()).unwrap_err();
+        assert!(why.contains(says), "{mode}: {why}");
+    }
+    let (project, row) = Project::running("nothing", "good");
+    assert_eq!(format(&project, row.version.unwrap()).unwrap(), []);
+    drop(project);
+    let (project, row) = Project::running("plain", "good");
+    assert!(!row.formatting);
+    assert!(format(&project, row.version.unwrap()).is_err());
+    assert_eq!(project.was_sent("textDocument/formatting"), 0);
+}
+
+/// clangd comes with Apple's command line tools. Without it this says so and claims nothing.
+#[test]
+fn a_real_clangd_formats_a_file() {
+    let project = Project::new("");
+    let text = "int   twice( int a ){return a+a;}\n";
+    std::fs::write(project.root.join("m.c"), text).unwrap();
+    if project.state("m.c").offer.is_none() {
+        eprintln!("clangd: not run");
+        return;
+    }
+    project.agree("m.c");
+    project.sync("m.c", text);
+    let row = project.until("m.c", "clangd", |r| {
+        assert_ne!(r.state, "stopped", "{:?}", r.why);
+        r.report.is_some()
+    });
+    assert!(row.formatting);
+    let edits = lsp::format(
+        &project.state,
+        "main",
+        &project.at("m.c"),
+        row.version.unwrap(),
+        2,
+        true,
+    )
+    .unwrap();
+    let mut line = text.to_string();
+    for edit in edits.iter().rev() {
+        assert_eq!((edit.from.line, edit.to.line), (0, 0));
+        line.replace_range(
+            edit.from.character as usize..edit.to.character as usize,
+            &edit.text,
+        );
+    }
+    assert_eq!(line, "int twice(int a) { return a + a; }\n");
 }
 
 #[test]

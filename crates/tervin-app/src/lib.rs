@@ -55,6 +55,7 @@ pub mod extension_update;
 pub mod extensions;
 pub mod far_shell;
 pub mod file_ops;
+pub mod file_picture;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
@@ -1904,6 +1905,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::shell_complete,
             commands::fs_list_dir,
             commands::fs_read_text,
+            commands::fs_read_picture,
+            commands::fs_pdf_page,
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
@@ -1914,6 +1917,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::lsp_switch,
             commands::lsp_sync,
             commands::lsp_ask,
+            commands::lsp_format,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,

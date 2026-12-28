@@ -812,6 +812,18 @@ export function AppearanceSection() {
           label={t("settings.label.editorVim")}
           hint={t("settings.editorVim.hint")}
         />
+        <SwitchRow
+          on={a.fileAutosave}
+          onChange={(fileAutosave) => s.setAppearance({ fileAutosave })}
+          label={t("settings.label.fileAutosave")}
+          hint={t("settings.fileAutosave.hint")}
+        />
+        <SwitchRow
+          on={a.formatOnSave}
+          onChange={(formatOnSave) => s.setAppearance({ formatOnSave })}
+          label={t("settings.label.formatOnSave")}
+          hint={t("settings.formatOnSave.hint")}
+        />
       </Group>
     </div>
   );

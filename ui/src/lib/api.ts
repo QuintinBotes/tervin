@@ -2836,6 +2836,12 @@ export interface TextFile {
  */
 export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
 
+/** The bytes of a PNG, JPEG, GIF or WebP in the project, or the host's sentence for why not (#1014). */
+export const fsReadPicture = (path: string) => invoke<ArrayBuffer>("fs_read_picture", { path });
+
+/** Page `page` of a PDF, counted from one: the number of pages in four bytes, and then a PNG. */
+export const fsPdfPage = (path: string, page: number) => invoke<ArrayBuffer>("fs_pdf_page", { path, page });
+
 /** What a save did: the file the bytes went into, and how many of them. */
 export interface WrittenFile {
   path: string;
@@ -3451,6 +3457,13 @@ export interface LanguageRow {
   refused: string | null;
   hover: boolean;
   definition: boolean;
+  formatting: boolean;
+}
+/** Mirrors `language_server::Edit`: one replacement in the text that was asked about. */
+export interface LanguageEdit {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  text: string;
 }
 export interface LanguagePart {
   markdown: boolean;
@@ -3472,6 +3485,9 @@ export const lspSync = (path: string, text: string | null, saved: boolean) =>
   invoke<LanguageRow>("lsp_sync", { path, text, saved });
 export const lspAsk = (path: string, version: number, what: "hover" | "definition", at: LanguagePosition) =>
   invoke<{ parts: LanguagePart[]; places: LanguagePlace[] }>("lsp_ask", { path, version, what, at });
+/** What a running server would change to format the numbered text. It changes nothing itself. */
+export const lspFormat = (path: string, version: number, tabSize: number, insertSpaces: boolean) =>
+  invoke<LanguageEdit[]>("lsp_format", { path, version, tabSize, insertSpaces });
 export const onLanguageServerChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("lsp://changed", () => handler());
 

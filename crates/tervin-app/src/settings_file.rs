@@ -115,6 +115,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
     ("editorVim", Kind::Bool),
+    ("fileAutosave", Kind::Bool),
+    ("formatOnSave", Kind::Bool),
     (
         "tabBarPosition",
         Kind::OneOf(&["top", "bottom", "left", "right"]),

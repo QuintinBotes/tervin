@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { StateEffect, StateField, type Extension } from "@codemirror/state";
+import { getIndentUnit, indentUnit } from "@codemirror/language";
 import { Decoration, EditorView, hoverTooltip, keymap, type DecorationSet } from "@codemirror/view";
 import * as api from "../lib/api";
 import { parseMarkdown, type MdBlock } from "../lib/markdown";
@@ -30,6 +31,9 @@ export const DEFINITION_KEY = "F12";
 
 /** Long enough that a word being typed is one text to read, short enough to feel like an answer. */
 const PAUSE = 300;
+
+/** How long a save waits to be formatted: the host's bound on one answer, and a second for the way. */
+const FORMAT_FOR = 6000;
 
 const setProblems = StateEffect.define<{ view: EditorView; problems: api.LanguageProblem[] }>();
 
@@ -119,8 +123,8 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
   const [asking, setAsking] = useState(false);
   const [listed, setListed] = useState(false);
   const sent = useRef<Asked | null>(null);
-  const now = useRef({ path, text, open, draw });
-  now.current = { path, text, open, draw };
+  const now = useRef({ path, text, open, draw, view });
+  now.current = { path, text, open, draw, view };
   const row = held !== null && held.path === path ? held.row : null;
 
   /** This stay on this file: a new object at each arrival, null after the panel left. An answer
@@ -324,6 +328,45 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
     ),
   ]);
 
+  /**
+   * Format `text`, which is what the editor holds, or say why it was not. The changes go in through the
+   * editor, so the cursor moves with them and one undo takes them back. Starts no server.
+   */
+  const format = async (text: string): Promise<string | null> => {
+    if (path === null || row === null || row.server === null) return t("lsp.format.none");
+    const { server } = row;
+    if (row.state !== "running" || view === null) return t("lsp.format.notRunning", { server });
+    if (!row.formatting) return t("lsp.format.cannot", { server });
+    let late = false;
+    const work = async () => {
+      hand();
+      await turn;
+      const about = sent.current;
+      if (about === null || about.path !== path || about.text !== text) throw new Error(t("lsp.notRead"));
+      const spaces = !view.state.facet(indentUnit).includes("\t");
+      const edits = await api.lspFormat(path, about.version, getIndentUnit(view.state), spaces);
+      if (late) return;
+      // Only on the very text it is about, and never into the middle of a composed character.
+      const same = now.current.path === path && now.current.view === view && !view.composing;
+      if (!same || view.state.doc.toString() !== text) throw new Error(t("lsp.moved"));
+      const changes = edits.map((e) => ({ from: offset(view, e.from), to: offset(view, e.to), insert: e.text }));
+      if (changes.length > 0) view.dispatch({ changes, userEvent: "format" });
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLong = new Promise<never>((_, fail) => {
+      timer = setTimeout(() => fail(new Error(t("lsp.format.slow", { server }))), FORMAT_FOR);
+    });
+    try {
+      await Promise.race([work(), tooLong]);
+      return null;
+    } catch (e) {
+      return describeError(e);
+    } finally {
+      late = true;
+      clearTimeout(timer);
+    }
+  };
+
   const press = (work: () => Promise<void>) => {
     const here = stay.current;
     setNote(null);
@@ -498,6 +541,7 @@ export function useLanguageServer({ path, text, open, draw }: Options) {
     extension,
     onView: setView,
     bar,
+    format,
     /** The file on disk now holds `written`: some servers check again only then. */
     saved: (written: string) => {
       if (serving) hand(written);
