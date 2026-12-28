@@ -9996,7 +9996,7 @@ export const STRINGS = {
   "runrecord.undecided": "Undecided{where} · {took}",
   "layouts.isAbsolute": "is absolute, so this pane opens at {place},",
   "store.keptIn":
-    "{n, plural, one {a Thread already running in {where} keeps} other {Threads already running in {where} keep}} that directory",
+    "{n, plural, one {a Thread} other {Threads}} already running in {where} {n, plural, one {keeps} other {keep}} that directory",
   "store.keptStartedIn":
     "{n, plural, one {a Thread already running keeps the directory it} other {Threads already running keep the directories they}} started in",
   "tmuxtabs.notReportedYet":

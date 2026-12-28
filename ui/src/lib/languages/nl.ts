@@ -9260,7 +9260,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runrecord.undecided": "Niet besloten{where} · {took}",
   "layouts.isAbsolute": "is een absoluut pad, dus dit paneel opent in {place},",
   "store.keptIn":
-    "{n, plural, one {een Thread die al draait in {where} houdt} other {Threads die al draaien in {where} houden}} die map",
+    "{n, plural, one {een Thread die al draait} other {Threads die al draaien}} in {where} {n, plural, one {houdt} other {houden}} die map",
   "store.keptStartedIn":
     "{n, plural, one {een Thread die al draait houdt de map waarin hij begon} other {Threads die al draaien houden de mappen waarin ze begonnen}}",
   "tmuxtabs.notReportedYet":

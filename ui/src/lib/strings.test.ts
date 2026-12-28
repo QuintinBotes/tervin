@@ -102,6 +102,13 @@ describe("the formatter", () => {
     expect(t("deck.heading.waiting", { waiting: 2, total: 4 })).toBe("2 of 4 agents need you");
   });
 
+  it("holds_no_plural_with_a_placeholder_inside_an_arm_because_it_would_be_drawn_raw", () => {
+    const raw = Object.entries(STRINGS).filter(
+      ([, text]) => text.includes("plural,") && /plural,/.test(text.replace(/\{\w+,\s*plural,(?:\s*\w+\s*\{[^{}]*\})+\s*\}/g, "")),
+    );
+    expect(raw.map(([key]) => key)).toEqual([]);
+  });
+
   it("counts the plural off the same value it prints", () => {
     // A string rather than a number, because a count arriving from a length or a reduce
     // is one and a count arriving from the wire may not be.
