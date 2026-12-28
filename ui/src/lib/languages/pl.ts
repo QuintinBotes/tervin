@@ -7258,6 +7258,271 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.itFailed": "nie powiodło się.",
   "steprunner.itExited": "zakończyło się kodem {exitCode}.",
   "steprunner.itWasInterrupted": "zostało przerwane.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin nie mógł stwierdzić, czy się powiodło, więc sekwencja się tam zatrzymała.",
+  "steprunner.thisPaneHasNoShell": "W tym panelu nie działa shell, więc nie ma do czego wysłać sekwencji.",
+  "steprunner.aSequenceStopsOnThe":
+    "Sekwencja zatrzymuje się na pierwszym kroku, który się nie powiedzie, a ten panel nie może zgłosić, co zrobił krok. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} zawiera znak sterujący {control}, na który terminal reaguje jak na klawisz, zamiast wpisać go jako tekst, więc nie dotarłby jako jedno wymienione polecenie.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} zawiera {unseen}, co na liście kroków nie jest rysowane jako ono samo, więc to, co się uruchomi, nie byłoby pokazanym wierszem.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} to {n, plural, one {# wiersz poleceń} few {# wiersze poleceń} many {# wierszy poleceń} other {# wiersza poleceń}}, a Tervin wysyła krok jako jeden wiersz: każdy znak nowej linii byłby Returnem albo zostałby odczytany jako klawisze przez edytor, którego Tervin nie widzi. Uruchom to ręcznie albo podziel na kroki.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} jest puste, więc jego Return uruchomiłby to, co wpisano przy znaku zachęty.",
+  "steprunner.thisSequenceHasNoSteps": "Ta sekwencja nie ma kroków.",
+  "steprunner.stepOf2": "Krok {what} z {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin nie ma już jak pisać do tego panelu.",
+  "steprunner.theSequenceEndedBeforeThis": "Sekwencja „{name}” skończyła się, zanim na to odpowiedziano.",
+  "steprunner.tervinRulesCouldNotBe": "Nie udało się zapytać Tervin Rules o ten krok: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Prośbie o uprawnienie odmówiono.",
+  "steprunner.thisStepWasEditedTimes": "Ten krok edytowano {mAXEDITSPERSTEP} razy bez zatwierdzenia.",
+  "steprunner.theEditedCommand": "Edytowane polecenie",
+  "steprunner.thePermissionRequestCameBack":
+    "Prośba o uprawnienie wróciła jako „{result}”, a to nie jest odpowiedź, na której ta kompilacja może działać.",
+  "store.terminalFirst": "Najpierw terminal",
+  "store.terminalInspectorClosed": "Terminal, inspektor zamknięty",
+  "store.missionControl": "Centrum dowodzenia",
+  "store.agentsNoInspectorBesideIt": "Agents, bez inspektora obok",
+  "store.reviewDesk": "Biurko review",
+  "store.reviewInspectorOpen": "Review, inspektor otwarty",
+  "store.debugBench": "Stół diagnostyczny",
+  "store.diagnosticsInspectorOpen": "Diagnostyka, inspektor otwarty",
+  "store.panesInTabs": "panele w kartach: {tabs}",
+  "store.broadcast": "Nadawanie · {total} {panes}",
+  "store.oneShellHasExited": "jeden shell się zakończył",
+  "store.shellsHaveExited": "zakończone shelle: {exited}",
+  "store.oneHasNoSessionYet": "jeden jeszcze nie ma sesji",
+  "store.haveNoSessionYet": "bez sesji: {starting}",
+  "store.oneHasLostItsSupervisor": "jeden utracił nadzorcę",
+  "store.haveLostTheirSupervisor": "utraciły nadzorcę: {lost}",
+  "store.broadcastOf": "Nadawanie · {reachable} z {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Nadawanie jest włączone: to, co wpisujesz w objętym nim panelu, trafia naraz do każdego objętego panelu. Nic tego nie bramkuje, a wklejenie potwierdzone raz jest wysyłane do wszystkich. Nowe panele nie dołączają; wyłącz i włącz ponownie, aby je objąć.",
+  "store.broadcastIsHoldingAPane":
+    "Nadawanie wstrzymuje: objęty nim panel czyta wejście bez echa (pytanie o hasło), więc nic z tego, co wpisujesz, nie dociera do pozostałych. Wznawia się po odpowiedzi na to pytanie.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "Pominięto 1 panel, w którym działa agent: {agents}.",
+  "store.panesRunningAnAgentWere": "Pominięte panele, w których działa agent ({n}): {agents}.",
+  "store.n1PaneOnTheAlternate": "Pominięto 1 panel na ekranie alternatywnym: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Pominięte panele na ekranie alternatywnym ({n}): {fullScreen}.",
+  "store.thisMachine": "ta maszyna",
+  "store.theWindowIsTooNarrow":
+    "Okno jest za wąskie, aby postawić inspektor obok terminala bez zwężenia terminala poniżej 80 kolumn. Poszerz okno, a inspektor wróci, jeśli był otwarty.",
+  "store.theAgentsSurfaceIsThe":
+    "Powierzchnia Agents to sam Thread, więc inspektor nie ma nic do dodania obok. Otwiera się na każdej innej powierzchni.",
+  "store.sWorktreeIsNotOn":
+    "Worktree {title}, {worktree}, nie ma już na dysku, więc nie otwarto tam terminala. {reason}",
+  "store.nothingToDetachThisPane": "Nie ma czego odłączać: ten panel jest jedyny w swojej karcie.",
+  "store.broadcastNeedsASecondPane":
+    "Nadawanie wymaga drugiego panelu w tej karcie: obejmuje panele otwarte w chwili włączenia, a panele otwarte później nie dołączają.",
+  "store.broadcastWasNotSwitchedOn":
+    "Nie włączono nadawania: potrzeba co najmniej dwóch paneli, których ono nie pomija, a ta karta ma {n}. {leftOut}",
+  "store.whatYouTypeInThis": "To, co wpisujesz w tym panelu, trafia tylko do niego.",
+  "store.focusOneAndChooseIn": "Przenieś fokus na któryś i wybierz „{add}” w palecie, aby go dodać.",
+  "store.moreWereAlsoRefused": "Odmówiono jeszcze: {n}.",
+  "store.customPalettesLoadedRefused":
+    "Wczytano {n, plural, one {# własną paletę} few {# własne palety} many {# własnych palet} other {# własnej palety}}. Odmówiono: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Wysunięto na wierzch jeszcze: {n}.",
+  "store.theStoredWindowThemeIs":
+    "Zapisany motyw okna {jSON} nie jest motywem tej kompilacji, więc okno jest ciemne. Wybierz motyw w Ustawienia → Wygląd.",
+  "store.theStoredTerminalPaletteIs":
+    "Zapisana paleta terminala {jSON} nie jest tu zainstalowana, więc panele są rysowane w {findPalette}. Wybierz paletę w Ustawienia → Wygląd, aby ją zastąpić.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nie mógł odczytać, jaką pracę w tle wykonał w tej sesji, więc Deck nie wymienia żadnej. {reason}",
+  "store.aProgramOnAskedTo":
+    "Program na {where} poprosił o zapisanie do schowka bajtów: {bytes}. Zapisy do schowka są ustawione na Odmów, więc nic nie zapisano.",
+  "store.aProgramOnWroteTo":
+    "Program na {where} zapisał do schowka. Temu hostowi zawsze zezwalasz; Ustawienia → Tervin Rules to cofa.",
+  "store.aProgramOnAskedTo2":
+    "Program na {where} poprosił o zapisanie do schowka bajtów: {bytes}. Temu hostowi zezwalasz, ale system odmówił zapisu, więc schowek się nie zmienił. Aby zapis doszedł, okno musi mieć fokus.",
+  "store.theClipboardWriteFromWas":
+    "Na zapis do schowka z {host} zezwolono, ale system odmówił, więc schowek się nie zmienił. Webview nie może do niego pisać, gdy jego okno nie ma fokusu.",
+  "store.thereIsNoTerminalProfile": "Nie ma profilu terminala o nazwie {id}.",
+  "store.couldNotBeRead": "Nie udało się odczytać {name}: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} zapisano jako konfigurację uruchomienia i już nią nie jest. Zapomnij ją i zapisz zestaw kart ponownie.",
+  "store.aLaunchConfigurationNeedsA": "Konfiguracja uruchomienia wymaga nazwy.",
+  "store.thereIsNothingHereThat":
+    "Nie ma tu nic, co dałoby się otworzyć ponownie, więc nie ma czego zapisać. Panelu, w którym działa agent, nie da się uruchomić ponownie; jego Thread jest w Historii.",
+  "store.describesNoPaneThatCan":
+    "„{name}” nie opisuje żadnego panelu, który da się otworzyć, więc nic nie otwarto.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nie mógł odczytać oczekujących próśb o uprawnienia, więc czekająca może nie być na ekranie, a odpowiedziana gdzie indziej może nadal być. {reason}",
+  "store.backTo": "Wróć do {title}",
+  "store.thePane": "panel",
+  "store.backTo2": "Wróć do {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sesja skończyła się, zanim dało się wysłać wstrzymany prompt. Jest trzymany nad polem wiadomości: „{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Sesja skończyła się, zanim dało się wysłać wstrzymane prompty ({n}). Są trzymane nad polem wiadomości.",
+  "store.sendingAHeldPromptFailed":
+    "Wysłanie wstrzymanego promptu się nie powiodło: {unsent} („{summarise}”)",
+  "store.hasNoWindowsToAttach": "„{session}” nie ma okien do podłączenia, więc nic nie otwarto.",
+  "store.aTmuxSession": "sesja tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux dodał okno do {session}, którego tu nie pokazano. Odłącz i podłącz ponownie, aby zobaczyć je jako kartę.",
+  "store.tmuxControlModeEnded": "tryb sterowania tmux się zakończył",
+  "store.controlModeToEnded": "Tryb sterowania {session} się zakończył. {ended}",
+  "store.files": "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+  "store.commands": "{n, plural, one {# polecenie} few {# polecenia} many {# poleceń} other {# polecenia}}",
+  "store.openProjectDirectoryInThe": "Otwórz „Katalog projektu” w palecie poleceń, aby go przeczytać.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Jego # trigger już dopasowuje} few {Jego # triggery już dopasowują} many {Jego # triggerów już dopasowuje} other {Jego # triggera już dopasowuje}} wyjście tego projektu, co niczego nie uruchamia; włączenie obejmuje tam polecenia, które uruchamiają, i Thready, które rozpoczynają.",
+  "store.itsPolicyYamlHas1":
+    "Jego policy.yaml ma 1 regułę, która odmawia lub pyta i nie czeka na włączenie tego katalogu. Ustawienia, Zatwierdzenia mówi, czy obowiązuje.",
+  "store.itsPolicyYamlHasRules":
+    "Jego policy.yaml ma reguły, które odmawiają lub pytają ({restricting}) i nie czekają na włączenie tego katalogu. Ustawienia, Zatwierdzenia mówi, które obowiązują.",
+  "store.theRestOfTheDirectory":
+    "{rules} Reszta katalogu nie jest włączona, dopóki nie zostanie przeczytana ponownie.",
+  "store.nothingFromItIsEnabled": "Nic z niego nie jest włączone, dopóki nie zostanie przeczytany ponownie.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} ma commitowany katalog .tervin/, który zmienił się od włączenia: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Reszta katalogu nie jest włączona i nic się nie uruchomiło.",
+  "store.nothingInItIsEnabled": "Nic w nim nie jest włączone i nic się nie uruchomiło.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} ma commitowany katalog .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Korzeń projektu to teraz {root}; {kept}, a przeniesienie dotyczy następnego rozpoczętego Threadu.",
+  "store.aFew": "kilka",
+  "tasklist.inProgress": "w toku",
+  "tasklist.toDo": "do zrobienia",
+  "tasklist.withNoStateGiven": "bez podanego stanu",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` to ani `folder`, ani `worktree`",
+  "templates.questionsIsNotAList": "`questions` nie jest listą najwyżej {mAXQUESTIONS}",
+  "templates.question": "pytanie {index} {why}",
+  "templates.isNotAQuestion": "nie jest pytaniem",
+  "templates.hasNoUsableName": "nie ma użytecznego `name`",
+  "templates.hasTheNameOfAn": "ma nazwę wcześniejszego",
+  "templates.hasAKindTervinDoes": "ma `kind`, którego Tervin nie zna",
+  "templates.hasAChoicesCommandWhich": "ma `choices_command`, którego pytanie układu mieć nie może",
+  "templates.hasAThatIsNot": "ma `{key}`, który nie jest zwykłym tekstem",
+  "templates.hasChoicesThatAreNot": "ma `choices`, które nie są listą zwykłego tekstu",
+  "templates.didNotSayWhatIt": "{silent} nie powiedziało, co zawiera.",
+  "templates.aLayoutHoldsAtMost": "Układ mieści najwyżej {mAXLAYOUTWINDOWS} okien, więc go nie zapisano.",
+  "templates.thisLayoutsSoItWas": "W tym układzie {problem}, więc go nie zapisano.",
+  "terminalimage.thePictureIsDamagedAnd": "Obraz jest uszkodzony i nie da się go narysować.",
+  "terminalimage.thisWindowCouldNotDraw": "To okno nie mogło narysować obrazu.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin widzi, co robi ten Thread, ale nie może go zatrzymać, więc to zapis, a nie bramka.",
+  "threadstate.scfsGatesDecideThisRun":
+    "O tym runie decydują bramki SCF. Odpowiadaj na nie w SCF albo z Boardu, SCF, Zatwierdzenia; steruj nim w SCF.",
+  "threadstate.structured": "Strukturalny",
+  "threadstate.enhancedCli": "Rozszerzone CLI",
+  "threadstate.genericTerminal": "Zwykły terminal",
+  "threadstate.answers": "odpowiada",
+  "threadstate.cannotAct": "nie może działać",
+  "toastverbs.view": "Zobacz",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Dziennik audytu",
+  "toastverbs.refusedRecordedInTheAudit": "Odmówiono. Zapisano w audycie.",
+  "toastverbs.verdictRequestedOn": "Poproszono o werdykt w sprawie {title}",
+  "triggers.notEnabled": "niewłączony",
+  "triggers.projectDirectoryShowsWhatIs": "Katalog projektu pokazuje, co w nim jest i co obejmuje włączenie.",
+  "triggers.enabledForFilesThatHave": "włączony dla plików, które się od tego czasu zmieniły",
+  "triggers.enabledButForOtherFiles":
+    "włączony, ale dla innych plików niż te, z których odczytano ten trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin sam wczytuje włączone w ciągu kilku sekund.",
+  "triggers.runACommand2": "uruchomić polecenie",
+  "triggers.runCommands": "uruchomić polecenia: {run}",
+  "triggers.startAThread": "rozpocząć Thread",
+  "triggers.startThreads": "rozpocząć Thready: {startThread}",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger „{triggerName}” pasował, a pochodzi z katalogu .tervin/ tego projektu, który jest {because}. Prosił, by {asked}. Tervin tego nie zrobił.",
+  "triggers.noOtherTriggerRunsA":
+    "Żaden inny trigger nie uruchamia zamiast niego polecenia w tym panelu, dopóki polecenie, w którym pasował, się nie skończy.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger „{triggerName}” pasował ponownie, gdy jeszcze czekał na koniec polecenia, w którym pasował, więc `{first}` nie wysłano dwa razy. Uruchamia się jedno polecenie dla dopasowanego polecenia, a nie po jednym dla każdego jego wiersza.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger „{triggerName}” pasował ponownie, gdy polecenie, które uruchomił ostatnio, jeszcze działało, więc `{first}` nie uruchomiono drugi raz.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger „{triggerName}” pasował ponownie w ciągu {round} sekund od własnego uruchomienia, więc `{first}` nie uruchomiono ponownie. To powstrzymuje trigger przed odpalaniem na wyjściu polecenia, które uruchomił.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger „{triggerName}” pasował w panelu, który już nie jest otwarty, więc `{first}` nie uruchomiono.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger „{triggerName}” pasował, a ten panel jest trzymany dla triggera z .tervin/ tego projektu, którego polecenie wstrzymano, dopóki polecenie, w którym pasował, się nie skończy, więc `{first}` nie wysłano w jego miejsce.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger „{triggerName}” pasował, a Tervin już coś uruchamia przy znaku zachęty tego panelu, więc `{first}` nie wysłano.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger „{triggerName}” pasował, a panel, w którym pasował, nie zgłosił granicy polecenia: panel wewnątrz `ssh` albo z shellem bez integracji z Tervinem. Tervin nie może stwierdzić, czy ten panel jest przy znaku zachęty, więc `{first}` w nim nie wpisano.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger „{triggerName}” czekał {round} minut i nie zobaczył, by polecenie, w którym pasował, doszło do znaku zachęty, więc `{first}` nie wysłano. Tervin wpisuje polecenie triggera przy znaku zachęty i nigdzie indziej.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger „{triggerName}” nie mógł obserwować końca polecenia, w którym pasował, więc `{first}` nie wysłano: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger „{triggerName}” pasował w panelu zamkniętym, zanim polecenie, w którym pasował, się skończyło, więc `{first}` nie uruchomiono.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger „{triggerName}” czekał na koniec polecenia, w którym pasował, a w tym czasie Tervin uruchamiał coś innego przy znaku zachęty tego panelu, więc `{first}` nie wysłano.",
+  "triggers.triggerCouldNotBeRun":
+    "Nie udało się uruchomić triggera „{triggerName}”: {reason} Nie wiadomo, czy `{first}` dotarło do panelu.",
+  "triggers.triggerAsksToStartA":
+    "Trigger „{triggerName}” prosi o rozpoczęcie Threadu i nie prosi o dołączenie dopasowanego wyjścia, więc nic nie rozpoczęto i nic nie opuściło tej maszyny. To działanie dołącza wyjście polecenia, w którym pasował, i robi to tylko dla triggera, który tak mówi.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger „{triggerName}” prosi o rozpoczęcie Threadu z dołączonym wyjściem dopasowanego polecenia, a panel, w którym pasował, nie zgłosił granicy polecenia: panel wewnątrz `ssh` albo z shellem bez integracji z Tervinem. Nie ma zapisanego wyjścia do dołączenia, więc nie rozpoczęto Threadu.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger „{triggerName}” pasował ponownie, gdy już czekał na koniec polecenia, w którym pasował. Dla tego polecenia rozpoczyna się jeden Thread, a nie po jednym dla każdego dopasowanego wiersza.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger „{triggerName}” rozpoczął Thread mniej niż {round} sekund temu, więc dla tego polecenia nie rozpoczął kolejnego. To powstrzymuje pętlę nieudanych poleceń przed zamienieniem się w agenta dla każdego.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger „{triggerName}” czekał {round} minut i nie zobaczył końca polecenia, w którym pasował, więc nie rozpoczęto Threadu i nic nie wysłano.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger „{triggerName}” nie mógł obserwować końca polecenia, w którym pasował, więc nie rozpoczęto Threadu: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger „{triggerName}” nie mógł odczytać wyjścia `{command}`, więc nie rozpoczęto Threadu: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigger „{triggerName}” rozpoczął Thread z dołączonym wyjściem `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Trigger „{triggerName}” nie mógł rozpocząć Threadu dla `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigger „{name}” dopasował wierszy: {n}. Najnowszy: {line}",
+  "triggers.markTheMatchedLine": "oznaczyć dopasowany wiersz",
+  "triggers.saySoInTheNotice2": "powiedzieć o tym na szynie powiadomień",
+  "triggers.noteTheMatchOnThe2": "zanotować trafienie na Blocku",
+  "triggers.runACommand3": "uruchomić polecenie",
+  "triggers.startAThread2": "rozpocząć Thread",
+  "triggers.notPerformed": "{highlight} (nie wykonano)",
+  "triggers.withTheOutputAttached": "{startThread} z dołączonym wyjściem",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nie rozpoczęto: nie dołączono wyjścia)",
+  "triggers.nothingThisTriggerMatchesIn": "nic: ten trigger dopasowuje po cichu",
+  "triggers.whenOutputMatches": "gdy wyjście pasuje do /{pattern}/ · {trigger}",
+  "triggers.waiting": "czeka",
+  "triggers.aCommandThisTriggerAsked":
+    "Polecenie, o którego uruchomienie prosił ten trigger, czeka na decyzję. Nic nie jest wysyłane, dopóki nie padnie odpowiedź, a trigger nie może jej udzielić sam sobie.",
+  "triggers.off": "wyłączony",
+  "triggers.theCommittedFileSwitchedThis": "Commitowany plik wyłączył ten trigger.",
+  "triggers.notRunning": "nie działa",
+  "triggers.inForce": "obowiązuje",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# polecenie, które uruchamia} few {# polecenia, które uruchamia} many {# poleceń, które uruchamia} other {# polecenia, które uruchamia}}",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread, który rozpoczyna} few {# Thready, które rozpoczyna} many {# Threadów, które rozpoczyna} other {# Threadu, który rozpoczyna}}",
+  "triggers.withheldThisProjectsTervinIs":
+    "Wstrzymane: {held}. .tervin/ tego projektu jest zatwierdzony, a ten trigger odczytano z innych plików niż zatwierdzone, które Tervin sam wczytuje w ciągu kilku sekund. Wzorzec teraz dopasowuje, co niczego nie uruchamia.",
+  "triggers.offUntilThisProjectsTervin":
+    "Wyłączone, dopóki .tervin/ tego projektu nie zostanie zatwierdzony{again}: {held}. Wzorzec teraz dopasowuje, co niczego nie uruchamia.",
+  "viewport.linesBelow":
+    "{n, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}} niżej",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Powiadomienia",
+  "toastHost.dismiss": "Odrzuć",
+  "agents.answerTo": "Odpowiedź na: {question}",
+  "agents.howThisWasSettled": "Jak to rozstrzygnięto",
+  "agents.resolve": "Rozstrzygnij",
+  "agents.nothingIsWaitingOnYou": "Nic na ciebie nie czeka.",
+  "agents.readingTheThreadsThisProject": "Odczyt Threadów uruchomionych w tym projekcie.",
+  "agents.theThreadsThisProjectHas":
+    "Nie udało się odczytać Threadów uruchomionych w tym projekcie, więc ta pusta lista nie jest ich liczbą.",
+  "agents.noAgentThreadsYet": "Nie ma jeszcze Threadów agentów.",
+  "previews.previews": "Podglądy",
+  "previews.isDrivingThisPage": "{name} prowadzi tę stronę",
+  "previews.noAgentIsDrivingThis": "Żaden agent nie prowadzi tej strony",
+  "previews.lastAction": "Ostatnie działanie: {last}",
+  "previews.stopDrivingAndCloseThis": "Przestań prowadzić i zamknij ten podgląd",
+  "previews.stop": "Zatrzymaj",
+  "previews.letAnAgentDrive": "Pozwól agentowi prowadzić",
+  "agents.you": "Ty",
 };
 
 export const READ: LanguageFile["READ"] = {};
