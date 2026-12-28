@@ -1,7 +1,8 @@
 /**
  * The app around the terminal (#985): which editor a file opens in, which app a web address opens in
- * (#1003), starting at login, and the Dock icon. Each row draws what the host answered and never what was asked for: macOS can
- * refuse the second, and Tervin refuses the third while there is no other way back.
+ * (#1003), starting at login, and the Dock icon, with the picture it has (#1020). Each row draws what
+ * the host answered and never what was asked for: macOS can refuse the login item, and Tervin refuses
+ * to hide the Dock icon while there is no other way back.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -13,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { OnOff, SettingsNote } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
@@ -47,7 +49,12 @@ function useHostAnswer<T>(read: () => Promise<T>) {
       if (answered.current === asked.current) ask(read());
     };
     window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
+    // A saved `settings.toml` moves these rows under this page.
+    const heard = api.on("config://reloaded", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      void heard.then((stop) => stop(), () => {});
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return { value, problem, take };
@@ -240,6 +247,35 @@ function DockRow() {
   );
 }
 
+function IconRow() {
+  const { value, problem, take } = useHostAnswer(api.appIcon);
+  return (
+    <>
+      <SettingRow label={t("settings.app.icon")} why={t("settings.app.icon.line")} testId="settings-icon">
+        {value && (
+          <ToggleGroup
+            aria-label={t("settings.app.icon")}
+            value={[value.choice]}
+            onValueChange={(next) => {
+              // A press on the chosen one would empty the group; a choice of one stays chosen.
+              const picked = next[0] as api.AppIconName | undefined;
+              if (picked !== undefined && picked !== value.choice) take(api.appIcon(picked));
+            }}
+          >
+            {value.pictures.map(([name, picture]) => (
+              <ToggleGroupItem key={name} value={name} data-testid={`settings-icon-${name}`} className="h-auto flex-col gap-1 px-2 py-1.5 text-xs">
+                <img src={picture} alt="" width={48} height={48} />
+                {t(`settings.app.icon.${name}`)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
+      </SettingRow>
+      {problem && <Problem>{problem}</Problem>}
+    </>
+  );
+}
+
 export function AppRows() {
   return (
     <>
@@ -247,6 +283,7 @@ export function AppRows() {
       <WebLinkRows />
       <LoginRow />
       <DockRow />
+      <IconRow />
     </>
   );
 }

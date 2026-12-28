@@ -2844,7 +2844,9 @@ file does not reset its setting; the row keeps what it last held.
 - `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
   setting, read again after every change, so a refusal is never drawn as on.
 - `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
-  two together are the window's way back. Opening Tervin again brings the window back as well.
+  two together are the window's way back. Opening Tervin again brings the window back as well. It also
+  gives the running app's Dock icon the picture chosen in Settings (#1020), one of four compiled in
+  from `icons/`. The bundle is signed and is not written, so Finder keeps the built icon.
 - `tervin-app/src/command_file.rs` shows a `.command` file opened from Finder and starts nothing. On
   Run, `ui/src/components/CommandFileSheet.tsx` opens a tab, waits for an empty prompt and hands
   `lib/steprunner.ts` the one line, the file's quoted path. The step gate sees only that path, so
@@ -2858,7 +2860,7 @@ The search in Settings has no list of rows. `useSettingsSearch.ts` mounts every 
 reads the elements the shared row pieces mark, so a new row is found by being drawn.
 
 **The settings history covers three of those rows, the appearance, the keybindings and the notices, and not
-the quick terminal, the editor or the Dock icon** (#926). `ui/src/lib/settingshistory.ts`
+the quick terminal, the editor, the Dock icon or its picture** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
 written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
@@ -5002,7 +5004,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
@@ -5070,6 +5072,15 @@ back in `SpawnRequest::split_token` once the shell has started; a pane it made c
 that asked first, or four could each make four. The place is taken when the act is carried out, so a
 request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
 `splitFocusedPane`, which splits the pane you are in and takes the keyboard.
+
+`tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
+The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and
+is put to the rules in `acting.rs` as they are; the host carries it out and not the webview, because
+it moves windows. Two things are its own: it waits up to four seconds for the person
+to have pressed no key for three, on an approval as well, which macOS answers and Tervin never stores,
+and it does not activate the application. The settings verbs read the two lists in `settings_file.rs`, so what may be
+read from outside is what a file may set, and a setting kept out of the file is refused by name.
+Nothing in the module writes: `no_ctl_verb_changes_a_setting` holds it over the real socket.
 
 `tervin-app/src/ctl/keys.rs` is a caller's own key on an acting request (#925). It sits in `serve_connection`,
 after the caller is admitted and before the line is read as a request, so a repeat never reaches a handler,

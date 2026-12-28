@@ -10,8 +10,8 @@
 
 use crate::cli::{
     PANE_FLAG, SUBMIT_FLAG, VERB_CLOSE_PANE, VERB_CLOSE_TAB, VERB_FOCUS_PANE, VERB_FOCUS_TAB,
-    VERB_LIST_PANES, VERB_NOTIFY, VERB_OPEN_TAB, VERB_READ_SCREEN, VERB_RENAME_PANE,
-    VERB_RENAME_TAB, VERB_SEND_KEY, VERB_SEND_TEXT, VERB_SPLIT_PANE,
+    VERB_LIST_PANES, VERB_LIST_WINDOWS, VERB_NOTIFY, VERB_OPEN_TAB, VERB_READ_SCREEN,
+    VERB_RENAME_PANE, VERB_RENAME_TAB, VERB_SEND_KEY, VERB_SEND_TEXT, VERB_SPLIT_PANE,
 };
 
 /// tmux's keys that `send-key` has, under each name. `C-c` and its like are matched as written.
@@ -127,7 +127,7 @@ const REFUSED: &[(&str, &[&str])] = &[
     ),
     (
         "list-panes names every pane with the tab it is in",
-        &["list-windows", "lsw", "find-window", "findw"],
+        &["lsw", "find-window", "findw"],
     ),
     (
         "Tervin has no channels to wait on; wait-block waits for a command, wait-thread for an \
@@ -310,6 +310,11 @@ pub(super) fn translated(words: &[String]) -> Result<Option<Vec<String>>, String
         "list-panes" | "lsp" if word == "lsp" || rest.iter().any(|w| !w.starts_with("--")) => {
             nothing_after(&read(word, rest, "", "")?)?;
             vec![VERB_LIST_PANES.to_string()]
+        }
+        // Tervin's own as well, and of its windows: tmux's are tabs here.
+        "list-windows" if rest.iter().any(|w| !w.starts_with("--")) => {
+            nothing_after(&read(word, rest, "", "")?)?;
+            vec![VERB_LIST_WINDOWS.to_string()]
         }
         "split-window" | "splitw" => {
             let mut read = read(word, rest, "dhv", "c")?;
@@ -530,6 +535,7 @@ mod tests {
             (&["select-pane", "-t", "p1", "-Ta", "-Tb"], "-T twice"),
             (&["list-panes", "-F", "#{pane_id}"], "-F"),
             (&["lsp", "-a"], "-a"),
+            (&["list-windows", "-F", "x"], "-F"),
             (&["kill-pane", "-a", "-t", "p1"], "-a"),
             (&["select-pane", "-L"], "-L"),
             (&["capture-pane", "-t", "p1"], "-p"),
@@ -562,7 +568,7 @@ mod tests {
             return;
         };
         for word in String::from_utf8_lossy(&listed.stdout).split_whitespace() {
-            if word != VERB_LIST_PANES {
+            if ![VERB_LIST_PANES, VERB_LIST_WINDOWS].contains(&word) {
                 assert_ne!(asked(&[word]), Ok(None), "{word} is not known to be tmux's");
             }
         }

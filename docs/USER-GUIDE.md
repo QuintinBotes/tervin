@@ -113,6 +113,11 @@ pane or type in it. Paused, it and the MCP servers it started do nothing at all,
 server that does work of its own between turns stops too, because Tervin cannot tell it from one that waits. Only an agent that tells Tervin when its turn
 ends is paused, as Claude Code does. In `settings.toml` it is `pauseAgentsAfter` under `[appearance]`, in minutes; `0` is never.
 
+**Another app icon.** Settings › Advanced › App icon has four: the standard one, a light one, a grey
+one and a black and white one. It changes the Dock icon while Tervin runs. Finder, and the Dock while
+Tervin is closed, keep the standard one. In `settings.toml` it is `app_icon = "light"`, or `"grey"`,
+`"mono"` or `"standard"`.
+
 **Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
 palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
 buttons under the field.

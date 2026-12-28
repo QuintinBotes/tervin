@@ -1984,6 +1984,7 @@ pub fn run() -> anyhow::Result<()> {
             opened_links::link_next,
             login_item::login_item,
             dock_icon::dock_icon,
+            dock_icon::app_icon,
             command_file::command_file_next,
             command_file::command_file_ask,
             command_file::command_file_check,
@@ -2043,6 +2044,9 @@ pub fn run() -> anyhow::Result<()> {
                 continue;
             }
             open_link(app, &link_state, url);
+        }
+        if matches!(event, tauri::RunEvent::Ready) {
+            dock_icon::draw(app, &link_state.store);
         }
         // The Dock icon, which is the route back that macOS provides itself and the only
         // one a person finds without being told. `RunEvent::Reopen` is

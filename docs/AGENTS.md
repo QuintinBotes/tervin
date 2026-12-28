@@ -1914,7 +1914,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: thirty-nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-three verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1939,6 +1939,7 @@ by whichever used it last.
 
 ```sh
 tervin ctl list-panes
+tervin ctl list-windows
 tervin ctl read-block <block-id>
 tervin ctl wait-block <block-id> [--timeout <seconds>]
 tervin ctl list-blocks --pane <pane-id>
@@ -1953,6 +1954,7 @@ tervin ctl split-pane <right|down> [<directory>]
 tervin ctl send-key --pane <pane-id> <key>...
 tervin ctl focus-pane --pane <pane-id>
 tervin ctl focus-tab --pane <pane-id>
+tervin ctl focus-window --pane <pane-id>
 tervin ctl close-pane --pane <pane-id>
 tervin ctl close-tab --pane <pane-id>
 tervin ctl rename-pane --pane <pane-id> <name>
@@ -1976,6 +1978,9 @@ tervin ctl disclosure
 tervin ctl list-approvals
 tervin ctl answer <request-id> deny
 tervin ctl request-status <request-id>
+
+tervin ctl list-settings
+tervin ctl get-setting <name>
 
 tervin ctl capabilities
 tervin ctl watch
@@ -2309,6 +2314,42 @@ holding the pane in the named group, beside the group's other tabs, and an empty
 tab in no group. Each runs nothing (Low), and a group name is cleaned as a tab name is. A collapsed
 group still shows the tab on screen and any tab that wants you.
 
+### Windows
+
+`list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
+it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
+that pane. It runs nothing (Low), goes through Tervin Rules as itself and leaves the two audit rows.
+
+```sh
+$ tervin ctl list-windows
+{"ok":true,"windows":[{"window":"main","panes":["…","…"]},{"window":"main-2","panes":["…"]}]}
+$ tervin ctl focus-window --pane <pane-id>
+{"ok":true,"done":true,"detail":"Handed focus-window for pane … to the window."}
+```
+
+It never brings Tervin in front of another application: there it changes only which of Tervin's
+windows is first when you come back. While you are typing it waits up to four seconds for you
+to stop and is then refused, so your keys do not land in another window. Typing is any key pressed in
+the last three seconds, in any application. So when you type the command yourself, or answer its
+approval with Return, the window comes forward three seconds after your last key. Tervin asks macOS
+how long ago a key went down, never which. The reply says the window was handed the request: a key in
+the instant after it still stops the move.
+
+### Reading a setting
+
+`list-settings` lists every setting `settings.toml` may hold, by its name there, and `get-setting`
+answers one:
+
+```sh
+$ tervin ctl get-setting appearance.fontSize
+{"name":"appearance.fontSize","ok":true,"set":true,"value":14}
+```
+
+`"set": false` says nothing is stored for it. What is in force then, Tervin's default or a value from
+your Ghostty configuration, is not given. The patterns that cover secrets are withheld, because a
+pattern can hold the value it covers. A setting the file does not take, such as the rules, Touch ID or the Bridge, is refused by
+name with the reason. No verb changes a setting, and a request that carries a value is refused.
+
 ### Reading a pane's screen
 
 `read-screen` gives an agent the screen of one pane, as you saw it, only when you attach that pane:
@@ -2358,8 +2399,8 @@ line and mean the verb beside them, with its rules and its limits:
 | `capture-pane -p -t` | `read-screen` |
 | `display-message -t` | `notify` |
 
-`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` is
-Tervin's own and prints JSON. Any other tmux word or flag is refused by name, with why, rather than
+`-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` and
+`list-windows` are Tervin's own and print JSON, the second of Tervin's windows, where tmux's are tabs. Any other tmux word or flag is refused by name, with why, rather than
 passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
 
 ### Notices

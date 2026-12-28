@@ -9539,6 +9539,12 @@ mod tests {
             "send-key",
             "focus-pane",
             "focus-tab",
+            // Two reads of settings and one of windows (#1020), which no review has placed
+            // among the reads.
+            "list-windows",
+            "focus-window",
+            "list-settings",
+            "get-setting",
             "close-pane",
             "close-tab",
             "split-pane",

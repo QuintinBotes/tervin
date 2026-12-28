@@ -14597,6 +14597,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
         "notice_project_mute",
     ),
     (crate::notice_sound::KEY, "notice_sound_save"),
+    (crate::dock_icon::PICTURE_KEY, "app_icon"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.

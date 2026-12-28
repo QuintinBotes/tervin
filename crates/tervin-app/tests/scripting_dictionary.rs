@@ -562,6 +562,7 @@ mod scripting_dictionary {
                 pane_write: Arc::new(|_, _| {
                     panic!("a scripting verb wrote to a pane; this dictionary may ask and read")
                 }),
+                typing: Arc::new(|| false),
                 secure_input: Arc::new(|_| {
                     panic!(
                         "a scripting verb asked a pane about its echo, which only a writer needs"
