@@ -16,7 +16,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { Button } from "@/components/ui/button";
+import { NEW_THREAD_DRAFT, describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 
 /** Human labels for the file kinds. */
 const KIND_LABEL: Record<api.InstructionKind, string> = {
@@ -76,6 +78,26 @@ const RUNTIMES: { id: string; label: string }[] = [
   { id: "cursor-agent", label: "Cursor" },
   { id: "local-11434", label: "A local model" },
 ];
+
+const hasAgentsMd = (found: api.ProjectInstructions) =>
+  found.discovered.files.some((file) => file.kind === "agents" && file.scope.scope === "project_root");
+
+/**
+ * Put a request for a first AGENTS.md in the composer, after whatever is there, and send nothing
+ * (#1017). The project is read again here: one may have been written since it was last looked at.
+ */
+export async function askForAgentsMd(): Promise<void> {
+  try {
+    const found = await api.projectInstructions();
+    const now = useWorkspace.getState();
+    if (hasAgentsMd(found)) return now.pushNotice(t("agentsmd.exists"));
+    const draft = now.composerDrafts[now.activeThreadId ?? NEW_THREAD_DRAFT] ?? "";
+    now.setHandoff(draft ? `${draft}\n\n${t("agentsmd.prompt")}` : t("agentsmd.prompt"));
+    now.setSurface("agents");
+  } catch (e) {
+    useWorkspace.getState().pushNotice(describeError(e));
+  }
+}
 
 const HEADER = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
 const HEADER_NOTE =
@@ -156,6 +178,15 @@ export function ProjectInstructions() {
           {!known && <option value={runtime}>{runtime}</option>}
         </select>
       </div>
+
+      {!hasAgentsMd(data) && (
+        <div className="flex min-w-0 items-center gap-2 px-4">
+          <Button variant="outline" size="sm" data-testid="agentsmd-ask" onClick={() => void askForAgentsMd()}>
+            {t("agentsmd.ask")}
+          </Button>
+          <span className="min-w-0 text-xs text-muted-foreground">{t("agentsmd.note")}</span>
+        </div>
+      )}
 
       {discovered.files.length === 0 ? (
         <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="instructions-empty">

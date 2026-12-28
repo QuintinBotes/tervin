@@ -119,6 +119,7 @@ import { actingOn } from "../surfaces/terminal/pickedtabs";
 import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
+import { askForAgentsMd } from "./ProjectInstructions";
 import { paneWriteRefusal, sendToWindow, writeToPane } from "./TerminalPane";
 import { useOtherWindows, windowName } from "./otherwindows";
 
@@ -849,6 +850,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       label: t("palette.savedPrompts"),
       category: "Agents",
       run: () => s.setSavedPrompts(true),
+    });
+    out.push({
+      id: "webpage.attach",
+      group: "show",
+      label: t("webpage.label"),
+      category: "Agents",
+      run: () => s.setWebPage(true),
+    });
+    out.push({
+      id: "agentsmd.ask",
+      group: "show",
+      label: t("agentsmd.ask"),
+      category: "Agents",
+      run: () => void askForAgentsMd(),
     });
     // The route to the committed `.tervin/`. It is here and not on a chord or a button
     // because opening a project deliberately does not put this in front of anyone: the

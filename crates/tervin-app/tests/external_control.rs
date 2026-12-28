@@ -8369,6 +8369,8 @@ fn every_event() -> Vec<Value> {
         json!({ "type": "user.prompted", "text": "a\n\nx", "attached": 3 }),
         json!({ "type": "user.prompted", "text": "a\n\nx" }),
         json!({ "type": "context.attached", "description": "1 block", "kinds": ["block"] }),
+        json!({ "type": "context.compacted", "automatic": false, "tokens_before": 9,
+            "tokens_after": 1 }),
         json!({ "type": "agent.message", "text": "x", "is_reasoning": true }),
         json!({ "type": "reasoning.progress", "estimated_tokens": 5, "delta": 1 }),
         json!({ "type": "plan.proposed", "raw_text": "# Plan",

@@ -953,15 +953,19 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 }
 
 #[test]
-fn fork_is_offered_only_where_one_was_observed_and_every_other_says_what_to_do_instead() {
-    // #915. The menu's Fork follows `is_usable`, so this decides where it is offered. Codex's
-    // app-server is the one runtime a fork was seen working on, and its note says how far.
+fn fork_is_offered_with_what_was_not_observed_and_every_other_says_what_to_do_instead() {
+    // #915, #1017. The menu's Fork follows `is_usable`, so this decides where it is offered.
+    // Codex's note says how far one was seen working. Claude Code's says none was, until this
+    // Tervin has watched one leave its original as it was (`agent-runtime/tests/claude_fork.rs`).
     for (runtime, caps) in declared_capability_sets() {
         match (runtime.as_str(), &caps.fork) {
             ("codex", CapabilityLevel::Partial { note }) => {
                 assert!(note.contains("has not been observed"), "{note}")
             }
-            ("codex", other) => panic!("codex declares fork {other:?}"),
+            ("claude-code", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("has not seen"), "{note}")
+            }
+            ("codex" | "claude-code", other) => panic!("{runtime} declares fork {other:?}"),
             (_, CapabilityLevel::Unsupported { reason }) => assert!(
                 [
                     "new Thread",
@@ -974,6 +978,21 @@ fn fork_is_offered_only_where_one_was_observed_and_every_other_says_what_to_do_i
                 "{runtime} does not say what to do instead: {reason}"
             ),
             (_, other) => panic!("{runtime} declares fork {other:?} with none observed"),
+        }
+    }
+}
+
+#[test]
+fn no_runtime_claims_to_shorten_a_conversation_outright_and_each_without_a_way_says_so() {
+    // #1017. No real agent has been seen doing it for Tervin.
+    for (runtime, caps) in declared_capability_sets() {
+        match (runtime.as_str(), &caps.compact) {
+            ("claude-code" | "codex", CapabilityLevel::Partial { note }) => {
+                assert!(note.contains("yet"), "{runtime}: {note}")
+            }
+            ("claude-code" | "codex", other) => panic!("{runtime} declares {other:?}"),
+            (_, CapabilityLevel::Unsupported { reason }) => assert!(!reason.is_empty()),
+            (_, other) => panic!("{runtime} declares {other:?}"),
         }
     }
 }

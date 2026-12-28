@@ -37,13 +37,15 @@ function show(...threads: ThreadView[]) {
   render(<ThreadsColumn />);
 }
 
-async function forkItem(): Promise<HTMLElement> {
+const forkItem = () => menuItem("Fork into a new worktree");
+
+async function menuItem(label: string): Promise<HTMLElement> {
   fireEvent.click(document.querySelector<HTMLElement>('[aria-label="More actions"]')!);
   return waitFor(() => {
     const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent === "Fork into a new worktree",
+      (item) => item.textContent === label,
     );
-    if (!found) throw new Error("no Fork in the menu");
+    if (!found) throw new Error(`no ${label} in the menu`);
     return found;
   });
 }
@@ -155,5 +157,39 @@ describe("forking a Thread from its menu", () => {
     useWorkspace.setState({ threads: left });
     render(<ThreadsColumn />);
     expect(from()).toBe("Forked from a Thread this window does not list");
+  });
+});
+
+describe("shortening a conversation from its menu", () => {
+  const LABEL = "Shorten the conversation";
+  const can = { compact: { level: "partial", note: "Its own command." } } as unknown as api.Capabilities;
+
+  it("is_asked_first_and_the_agent_is_asked_only_on_the_answer", async () => {
+    const compact = vi.spyOn(api, "threadCompact").mockResolvedValue(undefined);
+    show(thread({ capabilities: can }));
+    const item = await menuItem(LABEL);
+    expect(document.body.textContent).toContain("Its own command.");
+    fireEvent.click(item);
+    const confirm = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="threads-shorten-confirm"]')!);
+    expect(document.body.textContent).toContain("it cannot be undone here");
+    expect(compact).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(compact).toHaveBeenCalledWith("thr_parent"));
+  });
+
+  it("is_off_with_the_reason_where_the_agent_has_no_way_or_is_at_work", async () => {
+    const none = { compact: { level: "unsupported", reason: "It has no way to." } } as unknown as api.Capabilities;
+    const cases: [Partial<ThreadView>, string][] = [
+      [{ capabilities: none }, "It has no way to."],
+      [{ capabilities: null }, "Tervin knows of no way"],
+      [{ capabilities: can, info: null }, "holds no session of this Thread to ask"],
+      [{ capabilities: can, info: { ...idle, turn_active: true } }, "Shorten the conversation when it ends"],
+    ];
+    for (const [over, why] of cases) {
+      cleanup();
+      show(thread(over));
+      expect(off(await menuItem(LABEL)), why).toBe(true);
+      expect(document.body.textContent).toContain(why);
+    }
   });
 });

@@ -673,6 +673,17 @@ const OUTBOUND: &[Site] = &[
                   any project: the person's Git configuration and environment do not reach it.",
     },
     Site {
+        path: "crates/tervin-app/src/web_page.rs",
+        constructs: &["reqwest"],
+        reaches: "the public https page whose address the person typed under Attach a web page, on \
+                  port 443, on the press of Fetch, and the public https addresses it redirects to, \
+                  at most five. Each name is looked up once and refused if any answer is not \
+                  public, and the connection is held to those answers. No proxy, no retry.",
+        carries: "the address's path and query, `Accept`, `Accept-Encoding: identity` and \
+                  `User-Agent: page-reader`. No cookie, no sign-in, no referrer and nothing of a \
+                  project.",
+    },
+    Site {
         path: "crates/tervin-app/src/preview_guard.rs",
         constructs: &[
             "TcpListener",
@@ -1197,6 +1208,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty",
         "Thirty-one",
         "Thirty-two",
+        "Thirty-three",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

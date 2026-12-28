@@ -758,6 +758,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
   ["SavedPrompts", "saved prompts", () => useWorkspace.setState({ savedPromptsOpen: true })],
+  ["WebPage", "a web page", () => useWorkspace.setState({ webPageOpen: true })],
   ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
   ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
   ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],

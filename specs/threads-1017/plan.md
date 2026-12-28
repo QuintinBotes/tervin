@@ -8,7 +8,7 @@ schema column. One new event kind, `context.compacted`. One new capability, `com
 1. `claude --resume <id> --fork-session`, in the worktree `thread_fork` (#915) already cuts. Profile,
    mode, rules, Task and Role checks are that command's and are not written again.
 2. The capability is `Partial`. Its note says that Tervin has not seen a real one yet, and changes only
-   when this Tervin watched one: `ForkWatch` in `claude/fork.rs`. The question on the card carries the note.
+   when this Tervin watched one: `ForkWatch` in `claude/fork.rs`. The menu shows the note.
 3. What is watched, on every fork: Claude Code's first answer names another session than the original,
    and at the end of the copy's first turn the original's transcript still begins with the bytes it had
    and has no line written from the copy's directory. The same id, or such a line, ends the agent at
@@ -31,8 +31,9 @@ schema column. One new event kind, `context.compacted`. One new capability, `com
 1. `web_page.rs`: https, a public name, port 443, no user name. Each hop is looked up through the
    preview's `public_addresses` and the client is held to those addresses. Five redirects, each checked
    again. No proxy, cookie, credential or retry; 15 s and 2 MiB for all of it.
-2. Text only comes back: `html5ever`'s tokenizer (already locked) with scripts, styles and hidden parts
-   left out, control and bidirectional characters removed, cut at 24 KiB with the cut said.
+2. Text only comes back: `html5ever`'s tokenizer (already locked) with scripts and styles left out and
+   what CSS hides kept, so that the person sees it. Control and bidirectional characters are removed, `@` is written `＠` (Claude Code attaches the
+   file a path after it names), and it is cut at 24 KiB with the cut said.
 3. The host packs it as a quotation between two lines holding a random mark, so a page cannot end it.
    The window shows that text and attaches it as `Attachment::Text` on a second press.
 4. No `ctl` verb and no address in any event or link reaches it.

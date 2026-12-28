@@ -507,6 +507,14 @@ export function ThreadsColumn() {
                       onCancel={card.onForkCancel}
                     />
                   )}
+                  {card.shortening && (
+                    <CardQuestion
+                      {...card.shortening}
+                      testId="threads-shorten-confirm"
+                      onConfirm={card.onShortenConfirm}
+                      onCancel={card.onShortenCancel}
+                    />
+                  )}
                 </Card>
               </div>
             ))}
@@ -517,7 +525,7 @@ export function ThreadsColumn() {
   );
 }
 
-/** A question a menu row opened on its card, answered there: ending a Thread, or forking it. */
+/** A question a menu row opened on its card, answered there: ending a Thread, forking it, or shortening it. */
 function CardQuestion(props: {
   ask: string;
   confirm: string;

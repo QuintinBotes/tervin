@@ -72,7 +72,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 38 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 39 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -1210,6 +1210,17 @@ again.
   rules are read. It never shares a tree. The link is `Thread.lineage.parent` and nowhere else: a runtime
   may count a fork's tokens on from its parent's, so a sum over Threads has to read it
   (`crates/tervin-app/tests/thread_fork.rs`).
+- **A Claude Code fork is watched, because nothing answers before its first prompt.** Codex names the
+  copy in reply to `thread/fork`; Claude Code names it in `init`, with the first prompt already read
+  (#1017). So `agent-runtime/src/claude/fork.rs` hashes the original's transcript before the launch,
+  compares the session `init` names, and reads the file again at the first `result`. A copy that is the
+  original ends at once and says the prompt may be there. Its capability is `Partial` always, and its
+  note says "seen" only in a process whose own `ForkWatch` saw the whole sequence.
+- **Shortening is asked for, and reported by the agent or not at all.** `AgentSession::compact` (#1017)
+  refuses by default with the `compact` capability's own words. `context.compacted` is made only from an
+  agent's report (Claude Code's `compact_boundary`, Codex's `contextCompaction` item), and its counts
+  are that report's or absent. `mid_turn` is apart from `turn_active` because Claude Code takes a prompt
+  during a turn: the second says a prompt would be refused, and Claude's is always false.
 - **Blocks resume after the reattach, and the window says so.** Replayed bytes are never fed to a
   fresh `BlockBuilder`, so the command someone reattached in order to watch is the one that will not be
   captured. The notice states that.
@@ -1879,6 +1890,16 @@ redirect or retry, ten seconds and 4 MiB, sent on the press of the button that n
 written nowhere. Choosing an entry fills the Add form at most, and only where the form can hold the
 whole command. `npx` and `uvx` answer `--version` for themselves, so a profile started by one shows
 the runner's version as the runner's and no gate until something has seen the agent.
+
+### A web page is a quotation the person has read
+
+`tervin-app/src/web_page.rs` (#1017) fetches one page on a press and returns text. It reuses the
+preview's `on_the_internet` and `public_addresses`, once per hop, and hands the checked addresses to
+the client, so a name is not looked up again between the check and the connection. The HTML goes through
+a tokenizer and no tree: nothing in it runs, and what a page hides with CSS is kept, so that the person
+sees it. The quotation's two marker lines hold a value made after the page was read, so a page cannot
+close its own quotation. The command returns the packed text itself, and the window shows and attaches
+that one string.
 
 ### A newer release is a notice, and off until somebody asks for it
 

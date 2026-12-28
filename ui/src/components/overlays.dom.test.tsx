@@ -40,6 +40,7 @@ import { KeyReference } from "./KeyReference";
 import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
 import { SavedPrompts } from "./SavedPrompts";
+import { WebPage } from "./WebPage";
 import { SearchOverlay } from "./SearchOverlay";
 import { UniversalSearch } from "./UniversalSearch";
 import { PAGE_CSS } from "../design/pagesheets.testkit";
@@ -211,6 +212,7 @@ const REDRAWN_OVERLAYS: typeof OVERLAYS = [
   ["approval sheet", <ApprovalSheet key="a" />],
   ["saved commands", <SavedCommands key="v" />],
   ["saved prompts", <SavedPrompts key="sp" />],
+  ["a web page", <WebPage key="wp" />],
   ["command history", <CommandHistory key="h" />],
   ["directory jump", <DirectoryJump key="d" />],
   ["paste history", <PasteHistory key="t" />],

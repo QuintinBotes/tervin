@@ -131,6 +131,7 @@ pub mod usage_by_work;
 pub mod variable_sets;
 pub mod verification;
 pub mod warden;
+mod web_page;
 pub mod window;
 pub mod work;
 
@@ -1720,6 +1721,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_resume,
             commands::threads_take_back,
             commands::thread_fork,
+            commands::thread_compact,
+            web_page::web_page_fetch,
             commands::thread_worktrees,
             commands::threads_recent,
             commands::plan_read,

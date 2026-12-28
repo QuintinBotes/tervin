@@ -2226,6 +2226,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.connectionsOpen ||
     state.savedCommandsOpen ||
     state.savedPromptsOpen ||
+    state.webPageOpen ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2554,6 +2555,7 @@ interface WorkspaceState {
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
   savedPromptsOpen: boolean;
+  webPageOpen: boolean;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -3729,6 +3731,7 @@ interface WorkspaceActions {
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
   setSavedPrompts: (open: boolean) => void;
+  setWebPage: (open: boolean) => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
    * Open or close the workflows panel, optionally on one named workflow.
@@ -5999,6 +6002,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   tmuxConnections: {},
   savedCommandsOpen: false,
   savedPromptsOpen: false,
+  webPageOpen: false,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,
@@ -6315,6 +6319,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setSavedPrompts: (savedPromptsOpen) => set({ savedPromptsOpen }),
+  setWebPage: (webPageOpen) => set({ webPageOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
   // The focus travels with the panel and is dropped when it closes, so a workflow named

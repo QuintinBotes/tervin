@@ -666,6 +666,8 @@ export interface Capabilities {
   resume: CapabilityLevel;
   /** Whether a conversation can be copied into another worktree, leaving the original as it was. */
   fork: CapabilityLevel;
+  /** Whether the agent has its own way to shorten a conversation, and Tervin knows it. */
+  compact: CapabilityLevel;
   tool_events: CapabilityLevel;
   file_edits: CapabilityLevel;
   native_permission_bridge: CapabilityLevel;
@@ -4843,6 +4845,24 @@ export const threadsTakeBack = () => invoke<HeldThread[]>("threads_take_back");
  */
 export const threadFork = (threadId: string) =>
   invoke<ThreadStartResponse>("thread_fork", { threadId });
+
+/**
+ * Ask a Thread's agent to shorten its own conversation. Only a confirmed press calls this. That it
+ * happened is the agent's to report, and is a `context.compacted` event then.
+ */
+export const threadCompact = (threadId: string) => invoke<void>("thread_compact", { threadId });
+
+/** One page as text. `text` is the whole of what an attachment of it is, marked as a quotation. */
+export interface WebPageText {
+  title: string | null;
+  address: string;
+  bytes: number;
+  cut: boolean;
+  text: string;
+}
+
+/** Fetch a public https page. Only the press of Fetch in the web page sheet calls this. */
+export const webPageFetch = (address: string) => invoke<WebPageText>("web_page_fetch", { address });
 
 /** A worktree Tervin cut for a Thread and has not removed. */
 export interface KeptWorktree {
