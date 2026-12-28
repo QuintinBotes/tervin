@@ -28,6 +28,7 @@ export const LANGUAGES = {
   cs: { name: "Čeština", load: () => import("./languages/cs") },
   de: { name: "Deutsch", load: () => import("./languages/de") },
   es: { name: "Español", load: () => import("./languages/es") },
+  fi: { name: "Suomi", load: () => import("./languages/fi") },
   fr: { name: "Français", load: () => import("./languages/fr") },
   hu: { name: "Magyar", load: () => import("./languages/hu") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
