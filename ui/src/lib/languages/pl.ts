@@ -4823,6 +4823,353 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.requests.ended.notStarted": "nie ruszyło",
   "diagnostics.requests.ended.timedOut": "brak odpowiedzi na czas",
   "diagnostics.requests.ended.failed": "skończyło się bez odpowiedzi",
+  "diagnostics.requests.ended.cutOff": "odpowiedź urwała się w połowie",
+  "diagnostics.requests.ended.stopped": "zatrzymane",
+  "diagnostics.requests.ended.asked": "Tervin tego nie widział",
+  "diagnostics.requests.more":
+    "Najnowsze {shown} z {n}. Wybierz jeden rodzaj, aby zobaczyć wszystkie jego żądania.",
+  "diagnostics.requests.gone":
+    "{label}: {n, plural, one {# starsze żądanie nie jest już wymienione} few {# starsze żądania nie są już wymienione} many {# starszych żądań nie jest już wymienionych} other {# starszego żądania nie jest już wymienione}}. Tervin zachowuje najnowsze {kept} każdego rodzaju.",
+  "diagnostics.knowledge": "Notatki o projekcie",
+  "diagnostics.knowledge.line":
+    "Co agenci powinni wiedzieć o tym projekcie. Zatwierdzone notatki są zapisywane w {path}, a Task, którego uruchomisz, zaczyna z tym plikiem. Żadnemu agentowi nie pokazuje się niezatwierdzonej przez ciebie notatki, chyba że zatwierdzi ją tam agent mogący zapisywać własne pliki Tervina: działający jako ty poza kontenerem albo w takim, któremu dano montowanie folderu danych Tervina.",
+  "diagnostics.knowledge.reading": "Odczytywanie notatek o tym projekcie…",
+  "diagnostics.knowledge.unread": "Nie udało się odczytać notatek: {detail}",
+  "diagnostics.knowledge.written": "Zapisano {path}.",
+  "diagnostics.knowledge.proposed": "Zaproponowane",
+  "diagnostics.knowledge.approved": "Zatwierdzone",
+  "diagnostics.knowledge.refused":
+    "{n, plural, one {# odrzucona} few {# odrzucone} many {# odrzuconych} other {# odrzuconej}}",
+  "diagnostics.knowledge.reason": "Odrzucona: {reason}",
+  "diagnostics.knowledge.byYou": "Napisana przez ciebie",
+  "diagnostics.knowledge.byProgram":
+    "Zaproponowana przez program przedstawiający się jako {name}, której to nazwy Tervin nie może sprawdzić",
+  "diagnostics.knowledge.approve": "Zatwierdź",
+  "diagnostics.knowledge.refuse": "Odrzuć",
+  "diagnostics.knowledge.takeBack": "Cofnij",
+  "diagnostics.knowledge.why": "Dlaczego",
+  "diagnostics.knowledge.keep": "Anuluj",
+  "diagnostics.knowledge.draft": "Notatka dla agentów w tym projekcie",
+  "diagnostics.knowledge.add": "Dodaj notatkę",
+  "diagnostics.knowledge.promote": "Awansuj do umiejętności",
+  "diagnostics.knowledge.skillName": "Nazwa folderu umiejętności, a-z, 0-9 i łączniki",
+  "graph.preview.open": "Otwórz graf",
+  "graph.views.label": "Co pokazuje Graph",
+  "graph.views.agents": "Agenci",
+  "graph.views.code": "Kod",
+  "graph.code.sources": "Skąd można odczytać mapę",
+  "graph.code.cargo.read": "Odczytaj workspace Cargo",
+  "graph.code.cargo.show": "Pokaż workspace Cargo",
+  "graph.code.cargo.name": "Workspace Cargo",
+  "graph.code.cargo.does":
+    "Uruchamia cargo metadata --no-deps --offline z cargo wybranym przez twoje środowisko, z twojego katalogu domowego. Nic w tym repozytorium nie wybiera programu.",
+  "graph.code.node.read": "Odczytaj workspace package.json",
+  "graph.code.node.show": "Pokaż workspace package.json",
+  "graph.code.node.name": "Workspace package.json",
+  "graph.code.node.does":
+    "Czyta package.json, pnpm-workspace.yaml i tsconfig.json jako dane. Niczego nie uruchamia.",
+  "graph.code.graph_file.read": "Odczytaj graphify-out/graph.json",
+  "graph.code.graph_file.show": "Pokaż graphify-out/graph.json",
+  "graph.code.graph_file.name": "graphify-out/graph.json",
+  "graph.code.graph_file.does":
+    "Czyta graf zapisany przez graphify jako dane. graphify nie jest uruchamiany.",
+  "graph.code.proofmesh.read": "Odczytaj snapshot Proofmesh",
+  "graph.code.proofmesh.show": "Pokaż snapshot Proofmesh",
+  "graph.code.proofmesh.name": "Snapshot Proofmesh",
+  "graph.code.proofmesh.does":
+    "Uruchamia proofmesh export z proofmesh na tym Macu do katalogu tymczasowego, czyta rozwiązane importy między plikami i usuwa katalog. Wymaga projektu zindeksowanego przez proofmesh index.",
+  "graph.code.reading": "Odczytywanie. Nic nie jest rysowane, dopóki nie odpowie.",
+  "graph.code.drawn": "Narysowane poniżej.",
+  "graph.code.listing": "Przeglądanie katalogu głównego tego projektu.",
+  "graph.code.unlisted": "Nie udało się wypisać katalogu głównego tego projektu: {detail}",
+  "graph.code.readBy": "{name}, odczytane o {time} przez {program}",
+  "graph.code.readFrom": "{name}, odczytane o {time} z {file}",
+  "graph.code.notDrawn": "{n} {what}, nienarysowane",
+  "graph.code.outside": "Wskazane poza tym projektem i nieotwarte: {paths}",
+  "graph.code.external":
+    "{n, plural, one {# zależność} few {# zależności} many {# zależności} other {# zależności}} nienarysowane",
+  "graph.code.trail": "Gdzie jesteś na mapie",
+  "graph.code.up": "W górę do {name}",
+  "graph.code.ignored": "ignorowane przez git",
+  "graph.code.listingLevel": "Wypisywanie {name}.",
+  "graph.code.unlistedLevel": "Nie udało się wypisać {name}: {detail}",
+  "graph.code.emptyLevel": "Nic w tym katalogu.",
+  "graph.code.imports":
+    "{n, plural, one {# powiązanie importu} few {# powiązania importu} many {# powiązań importu} other {# powiązania importu}}",
+  "graph.code.others": "Między tymi, nienarysowane: {list}.",
+  "graph.code.graphify": "graphify {version}",
+  "graph.code.graphifyUnversioned": "graphify, wersji nie zapisano",
+  "graph.code.builtAt": "zbudowany przy {commit}",
+  "graph.code.builtAtHead": "zbudowany przy HEAD",
+  "graph.code.builtUnrecorded": "zbudowany przy commicie, którego nie zapisał",
+  "graph.code.written": "zapisany {when}",
+  "graph.code.head": "HEAD to {sha}",
+  "graph.code.headUnobserved": "HEAD nie zaobserwowano w tym oknie",
+  "graph.code.noModuleEdges":
+    "Ani Cargo, ani package.json nie wie, który moduł używa którego. Krawędzie modułów pochodzą z pliku grafu zapisanego przez inne narzędzie.",
+  "graph.code.overlay.label": "Thready na tej mapie",
+  "graph.code.overlay.node":
+    "{name}, {n, plural, one {# Thread} few {# Thready} many {# Threadów} other {# Threadu}}. Każdy plik umieszczono według ścieżki użytej przez agenta.",
+  "graph.code.overlay.thread": "{title} ({runtime}): {did}",
+  "graph.code.overlay.count":
+    "{verb} {n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
+  "graph.code.overlay.file": "{verb} {path} o {time}",
+  "graph.code.verb.read": "odczytał",
+  "graph.code.verb.asked": "poprosił o odczyt",
+  "graph.code.verb.proposed": "zaproponował zmianę w",
+  "graph.code.verb.changed": "zmienił",
+  "graph.code.overlay.outside":
+    "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}} poza tą mapą, umieszczone według ścieżki użytej przez agenta.",
+  "graph.code.overlay.offLevel":
+    "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}} w tym projekcie na żadnym węźle tego poziomu.",
+  "graph.code.overlay.unplaced":
+    "{title} nie ma zapisanego umiejscowienia, więc pliku we własnym checkoucie nie umieszcza się na tej mapie.",
+  "graph.code.overlay.notIncluded": "{title} nie jest ujęty: to okno nie trzyma jego zdarzeń.",
+  "graph.code.overlay.cut":
+    "{title}: wczytano tylko najnowsze odczyty, więc tego, co przeczytał najwcześniej, nie ma na mapie.",
+  "graph.view.label": "Widok grafu",
+  "graph.view.trace": "Ślad",
+  "graph.view.trace.tip": "Jedna kolumna na Thread, w kolejności zdarzeń w nim",
+  "graph.view.threads": "Thready",
+  "graph.view.threads.tip": "Jedno kółko na Thread, w ramce Taska, z którego go uruchomiono",
+  "graph.view.roles": "Role",
+  "graph.view.roles.tip": "Jedno kółko na zapisaną rolę, trzymające Thready uruchomione jako ona",
+  "graph.reset": "Zresetuj widok",
+  "graph.reset.from": "Zresetuj widok, z {zoom}%",
+  "graph.inspector.label": "Inspektor",
+  "graph.inspector.close": "Zamknij inspektora",
+  "graph.inspector.open": "Otwórz",
+  "graph.inspector.terminal": "Otwórz w Terminalu",
+  "graph.inspector.trail": "Pełny ślad",
+  "graph.follow": "Śledzenie {name} we wszystkich panelach",
+  "graph.follow.back": "Graph",
+  "graph.replay.toast":
+    "Odtwarzanie z zapisanego śladu. Żaden model nie jest wywoływany i żaden plik nie jest zapisywany.",
+  "graph.inspector.runtime": "Runtime",
+  "graph.inspector.state": "Stan",
+  "graph.inspector.role": "Role",
+  "graph.inspector.role.none": "Nie zapisano roli",
+  "graph.inspector.task": "Task",
+  "graph.inspector.task.none": "Żaden zapieczętowany Run nie nazywa Taska",
+  "graph.inspector.unreported": "niezgłoszone przez ten runtime",
+  "graph.inspector.finish": "Powód zakończenia",
+  "graph.inspector.finish.running": "nadal działa",
+  "graph.inspector.ledger": "Ledger",
+  "graph.inspector.ledger.pending": "oczekuje",
+  "graph.inspector.command": "Polecenie",
+  "graph.inspector.result": "Wynik",
+  "graph.inspector.exit": "Kod wyjścia",
+  "graph.inspector.subagent": "Subagent",
+  "graph.inspector.tokens": "Tokeny",
+  "graph.inspector.tokens.in": "{n} wej.",
+  "graph.inspector.tokens.out": "{n} wyj.",
+  "graph.inspector.tokens.totals": "{totals}, ostatnia tura {ago} temu",
+  "graph.inspector.elapsed": "Upłynęło",
+  "graph.inspector.cost": "Koszt",
+  "graph.inspector.cost.usd": "${usd}",
+  "graph.caption.progress": "w toku",
+  "graph.track.cut":
+    "{title}: wczytano tylko najnowsze wywołania narzędzi; najstarszych nie ma na tym grafie",
+  "graph.meter": "{tokens} tok. w ostatniej turze, {ago} temu",
+  "graph.meter.undated": "{tokens} tok. w ostatniej turze",
+  "graph.meter.none": "nie zgłoszono tokenów",
+  "graph.inspector.handoffs": "Przekazania",
+  "graph.inspector.handoffs.none": "nie zapisano",
+  "graph.inspector.handoffs.packet": "zaczął od pakietu zbudowanego przez Tervina",
+  "graph.gate.refused": "odrzucone",
+  "graph.gate.allowed": "dozwolone",
+  "graph.gate.observed": "zaobserwowane",
+  "graph.gate.open": "decyzja otwarta",
+  "graph.gate.unanswered": "nie zapisano werdyktu",
+  "graph.tool.held": "czeka na ciebie",
+  "graph.inspector.action": "Działanie",
+  "graph.inspector.verdict": "Werdykt",
+  "graph.inspector.authority": "Rozstrzygnął",
+  "graph.inspector.answered": "Odpowiedź w",
+  "graph.inspector.deadline": "Termin",
+  "graph.inspector.flag": "Flaga",
+  "graph.inspector.agents": "Agenci",
+  "graph.inspector.mode": "Tryb domyślny",
+  "graph.inspector.filter": "Filtruj Agents po roli",
+  "graph.flag.stalled": "{name} nie dał wyjścia od {for}. Nic nie zawiodło.",
+  "graph.flag.stalled.tool":
+    "{name} nie dał wyjścia od {for}. Nic nie zawiodło; czeka na narzędzie, które na nic nie czeka.",
+  "graph.flag.bottleneck":
+    "{tag} jest otwarte od {for}, {n} razy dłużej niż najdłuższe zakończone wywołanie.",
+  "graph.flag.bottleneck.only":
+    "{tag} jest otwarte od {for} i żadne wywołanie w tym Threadzie się nie zakończyło, z którym można by porównać.",
+  "graph.flag.waiting": "{role} ma otwartą decyzję. Praca za tą rolą nie ruszy, dopóki nie odpowiesz.",
+  "graph.role.agents": "{n, plural, one {# agent} few {# agenty} many {# agentów} other {# agenta}}",
+  "graph.role.waiting": "czeka: {n}",
+  "graph.role.handoffs":
+    "{n, plural, one {# przekazanie} few {# przekazania} many {# przekazań} other {# przekazania}}",
+  "graph.meter.roles": "{tokens} tok. w ostatniej turze, zgłaszają: {k} z {m}",
+  "graph.alerts.label": "Flagi",
+  "graph.alerts.trace":
+    "{n, plural, one {# węzeł wymaga uwagi} few {# węzły wymagają uwagi} many {# węzłów wymaga uwagi} other {# węzła wymaga uwagi}}",
+  "graph.alerts.threads":
+    "{n, plural, one {# Thread wymaga uwagi} few {# Thready wymagają uwagi} many {# Threadów wymaga uwagi} other {# Threadu wymaga uwagi}}",
+  "graph.alerts.roles":
+    "{n, plural, one {# rola wymaga uwagi} few {# role wymagają uwagi} many {# ról wymaga uwagi} other {# roli wymaga uwagi}}",
+  "graph.filter.trace": "Tylko oflagowane",
+  "graph.filter.trace.on": "Oflagowane pokazane: {n}",
+  "graph.filter.trace.tip": "Przyciemnij każdy węzeł, którego Tervin nie oflagował",
+  "graph.filter.waiting": "Tylko czekające",
+  "graph.filter.waiting.on": "Pokazane czekające",
+  "graph.filter.threads.tip": "Przyciemnij każdy Thread, który nie czeka na ciebie",
+  "graph.filter.roles.tip": "Przyciemnij każdą rolę, w której nic nie czeka na ciebie",
+  "graph.legend.label": "Role",
+  "graph.note.trace": "Kolumna na Thread, w kolejności zdarzeń w nim.",
+  "graph.note.threads": "Ramka to Spec, a linia to przekazanie zapisane przez Tervina.",
+  "graph.note.roles": "Linia liczy przekazania zapisane między Threadami dwóch ról.",
+  "graph.inspector.request": "Żądanie, {verdict}",
+  "graph.readout.live": "na żywo, dotąd {span}",
+  "graph.readout.at": "{at} z {span}",
+  "graph.track.gap": "Zapisane od {time}; wcześniejszych zdarzeń to okno nie zachowało",
+  "agents.role.on": "Pokazane Thready uruchomione jako {name}",
+  "agents.role.clear": "Pokaż wszystkie Thready",
+  "usage.note": "Szacunki używają stawek krótkiego kontekstu. Dłuższe żądania mogą kosztować więcej.",
+  "usage.agents": "Agenci w tym oknie",
+  "usage.agents.about":
+    "Każdy Thread pokazuje najnowsze liczby tokenów i kosztu, jakie ma, z czasem każdego raportu. Pełną sumę bieżącą dla jednego wymienionego modelu można oszacować, gdy runtime nie zgłasza pieniędzy. Thread z wcześniejszego uruchomienia jest liczony po otwarciu jego osi czasu.",
+  "usage.column.agent": "Agent",
+  "usage.column.reports": "Raporty",
+  "usage.column.tokens": "Tokeny",
+  "usage.column.cost": "Koszt",
+  "usage.cell.noTokens": "nie zgłoszono tokenów",
+  "usage.cell.noCost": "nie zgłoszono kosztu",
+  "usage.cell.estimated": "{usd} szacowane po cenach z dnia {date}",
+  "usage.reports": "{n, plural, one {# raport} few {# raporty} many {# raportów} other {# raportu}}",
+  "usage.reports.newest": "najnowszy {at}",
+  "usage.at": "o {time}",
+  "usage.at.untimed": "w czasie, którego nie udało się odczytać",
+  "usage.cost.none": "Żaden agent w tym oknie nie zgłosił kosztu.",
+  "usage.cost.some":
+    "{usd} zgłoszone przez {priced} z {agents, plural, one {# agenta} few {# agentów} many {# agentów} other {# agenta}} w tym oknie.",
+  "usage.cost.all":
+    "{usd} zgłoszone przez {agents, plural, one {jedynego agenta} few {wszystkie # agenty} many {wszystkich # agentów} other {wszystkie # agenta}} w tym oknie.",
+  "usage.work": "Według Taska, brancha i pull requesta",
+  "usage.work.about":
+    "Co agenci zgłosili w tym projekcie, z historii agentów przechowywanej na tym Macu. Rozmowę liczy się raz, bez względu na to, jak często ją wznawiano: sumę bieżącą po największym raporcie, a dodaje się tylko raporty pojedynczej tury. Pull request to ten, który GitHub ostatnio zgłosił dla brancha Taska, i jest pomijany, gdy Task działał na więcej niż jednym.",
+  "usage.work.reading": "Odczytywanie tego, co zgłosili agenci…",
+  "usage.work.unread": "Nie udało się odczytać tego, co zgłosili agenci: {problem}",
+  "usage.work.none":
+    "Żadnej rozmowy z historii przechowywanej na tym Macu nie dało się policzyć dla tego projektu.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Branch",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Rozmowy",
+  "usage.work.notLinked": "Niepowiązane",
+  "usage.work.more": "{titles} i jeszcze {n}",
+  "usage.work.all":
+    "zgłoszone przez {n, plural, one {agenta} few {wszystkie # rozmowy} many {wszystkie # rozmów} other {wszystkie # rozmowy}}",
+  "usage.work.some": "niepełne: zgłosiło {reported} z {n} rozmów",
+  "usage.work.partial":
+    "niepełne: {partial, plural, one {# rozmowa mogła zużyć więcej, niż zgłoszono} few {# rozmowy mogły zużyć więcej, niż zgłoszono} many {# rozmów mogło zużyć więcej, niż zgłoszono} other {# rozmowy mogło zużyć więcej, niż zgłoszono}}",
+  "usage.work.somePartial":
+    "niepełne: zgłosiło {reported} z {n} rozmów, a {partial} z nich mogło zużyć więcej",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread nie jest tu liczony, bo jego projektu nie zapisano} few {# Thready nie są tu liczone, bo ich projektu nie zapisano} many {# Threadów nie jest tu liczonych, bo ich projektu nie zapisano} other {# Threadu nie jest tu liczone, bo jego projektu nie zapisano}}.",
+  "usage.work.shared":
+    "{n, plural, one {# rozmowa toczyła się też poza tym projektem lub tam, gdzie projektu nie zapisano, i nie jest tu liczona} few {# rozmowy toczyły się też poza tym projektem lub tam, gdzie projektu nie zapisano, i nie są tu liczone} many {# rozmów toczyło się też poza tym projektem lub tam, gdzie projektu nie zapisano, i nie jest tu liczonych} other {# rozmowy toczyło się też poza tym projektem lub tam, gdzie projektu nie zapisano, i nie jest tu liczone}}: tego, co zgłoszono, nie da się podzielić.",
+  "usage.work.forked":
+    "{n, plural, one {# rozmowę policzoną tutaj rozgałęziono, przeniesiono do nowej sesji lub kontynuowano z Threadu, którego nie ma już w historii} few {# rozmowy policzone tutaj rozgałęziono, przeniesiono do nowej sesji lub kontynuowano z Threadu, którego nie ma już w historii} many {# rozmów policzonych tutaj rozgałęziono, przeniesiono do nowej sesji lub kontynuowano z Threadu, którego nie ma już w historii} other {# rozmowy policzonej tutaj rozgałęziono, przeniesiono do nowej sesji lub kontynuowano z Threadu, którego nie ma już w historii}}. Nie wiadomo, czy późniejsza suma bieżąca zawiera wcześniejszą, więc ich się nie dodaje: liczy się tylko największą, a liczbę oznacza jako niepełną.",
+  "usage.work.unreadable":
+    "{n, plural, one {# zapisanego Threadu} few {# zapisanych Threadów} many {# zapisanych Threadów} other {# zapisanego Threadu}} nie udało się odczytać.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# zapisu Taska lub pull requesta nie udało się odczytać, więc nic nie jest tu do niego powiązane} few {# zapisów Taska lub pull requesta nie udało się odczytać, więc nic nie jest tu do nich powiązane} many {# zapisów Taska lub pull requesta nie udało się odczytać, więc nic nie jest tu do nich powiązane} other {# zapisu Taska lub pull requesta nie udało się odczytać, więc nic nie jest tu do niego powiązane}}.",
+  "usage.gates": "Wyniki bramek",
+  "usage.gates.all":
+    "{n, plural, one {Jedyny run} few {Wszystkie # runy} many {Wszystkie # runów} other {Wszystkie # runu}} w Ledgerze tej maszyny, według tego, co stało między każdym a uruchomieniem.",
+  "usage.gates.newest":
+    "Najnowsze {n} runów w Ledgerze tej maszyny, według tego, co stało między każdym a uruchomieniem. Starsze runy są w Historii.",
+  "usage.gates.count": "{count} z {n}",
+  "usage.gates.unknown":
+    "Słowo bramki, którego ta kompilacja nie zna, liczy się jako nieczytelne, nigdy jako jedną z bramek powyżej.",
+  "usage.gates.reading": "Odczytywanie Ledgera…",
+  "usage.board": "Na boardzie tego projektu",
+  "usage.board.about":
+    "Ostatnie 30 dni lokalnych, dzisiaj dotąd wliczone. Wiersz bez zapisanego projektu liczy się osobno, kiedykolwiek go zapisano, bo nie da się go przypisać do żadnego.",
+  "usage.board.reading": "Odczytywanie boardu…",
+  "usage.board.unread": "Nie udało się odczytać boardu: {problem}",
+  "usage.verdicts": "Wyniki werdyktów",
+  "usage.verdicts.total":
+    "{n, plural, one {# werdykt zapisany} few {# werdykty zapisane} many {# werdyktów zapisanych} other {# werdyktu zapisanego}} w tym okresie. To decyzje nadal przechowywane: Task odesłany, a potem zatwierdzony, to po jednym z każdego, a werdykty usuniętego Taska znikają razem z nim.",
+  "usage.verdicts.none": "Nie zapisano werdyktów w tym okresie.",
+  "usage.verdicts.approve": "Zatwierdź",
+  "usage.verdicts.sendBack": "Odeślij",
+  "usage.verdicts.reject": "Odrzuć",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# werdyktu na tym boardzie nie udało się odczytać i nie należy} few {# werdyktów na tym boardzie nie udało się odczytać i nie należą} many {# werdyktów na tym boardzie nie udało się odczytać i nie należy} other {# werdyktu na tym boardzie nie udało się odczytać i nie należy}} do żadnego wyniku.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# werdyktu o Tasku bez zapisanego projektu nie liczy się, kiedykolwiek go wydano: nie da się go} few {# werdyktów o Taskach bez zapisanego projektu nie liczy się, kiedykolwiek je wydano: nie da się ich} many {# werdyktów o Taskach bez zapisanego projektu nie liczy się, kiedykolwiek je wydano: nie da się ich} other {# werdyktu o Taskach bez zapisanego projektu nie liczy się, kiedykolwiek go wydano: nie da się go}} przypisać do projektu.",
+  "usage.waits": "Jak długo czekały bramki",
+  "usage.waits.about":
+    "Bramki review boardu, każda w okresie według czasu poproszenia. Prośba agenta o uprawnienie nie jest jedną z nich.",
+  "usage.waits.median":
+    "Mediana czekania {wait}, z {answered} odpowiedzianych z {requests, plural, one {# prośby bramki} few {# próśb bramki} many {# próśb bramki} other {# prośby bramki}} w tym okresie.",
+  "usage.waits.noMedian":
+    "W tym okresie {requests, plural, one {# prośba bramki} few {# prośby bramki} many {# próśb bramki} other {# prośby bramki}}, żadna z odpowiedzianym czekaniem, więc nie ma mediany.",
+  "usage.waits.none": "W tym okresie nie poproszono o żadną bramkę.",
+  "usage.waits.open":
+    "{n, plural, one {# nadal jest otwarta} few {# nadal są otwarte} many {# nadal jest otwartych} other {# nadal jest otwartej}}.",
+  "usage.waits.negative":
+    "{n, plural, one {# odpowiedziano, zanim o nią poproszono, i nie jest} few {# odpowiedziano, zanim o nie poproszono, i nie są} many {# odpowiedziano, zanim o nie poproszono, i nie są} other {# odpowiedziano, zanim o nią poproszono, i nie jest}} w żadnej medianie.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# bramki na tym boardzie} few {# bramek na tym boardzie} many {# bramek na tym boardzie} other {# bramki na tym boardzie}} nie udało się odczytać.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# bramka nie zapisuje projektu i nie jest liczona, kiedykolwiek o nią poproszono: nie da się jej} few {# bramki nie zapisują projektu i nie są liczone, kiedykolwiek o nie poproszono: nie da się ich} many {# bramek nie zapisuje projektu i nie jest liczonych, kiedykolwiek o nie poproszono: nie da się ich} other {# bramki nie zapisuje projektu i nie jest liczone, kiedykolwiek o nią poproszono: nie da się jej}} przypisać do projektu.",
+  "verdicts.title": "Werdykty",
+  "verdicts.reading": "Odczytywanie werdyktów boardu…",
+  "verdicts.none":
+    "Dla boardu tego projektu nie zapisano werdyktów. Werdykt wydaje się w Review, na Tasku tam czekającym.",
+  "verdicts.noneListed": "Nie dało się wypisać żadnego werdyktu na boardzie tego projektu.",
+  "verdicts.total":
+    "{n, plural, one {# werdykt} few {# werdykty} many {# werdyktów} other {# werdyktu}} na boardzie tego projektu, od najnowszego.",
+  "verdicts.capped": "Najnowsze {shown} z {n} werdyktów na boardzie tego projektu.",
+  "verdicts.unreadable":
+    "{n, plural, one {# werdyktu nie udało się odczytać i nie jest wymieniony} few {# werdyktów nie udało się odczytać i nie są wymienione} many {# werdyktów nie udało się odczytać i nie są wymienione} other {# werdyktu nie udało się odczytać i nie jest wymieniony}}.",
+  "verdicts.unscoped":
+    "{n, plural, one {# werdykt dotyczy Taska bez zapisanego projektu i nie jest wymieniony} few {# werdykty dotyczą Tasków bez zapisanego projektu i nie są wymienione} many {# werdyktów dotyczy Tasków bez zapisanego projektu i nie jest wymienionych} other {# werdyktu dotyczy Tasków bez zapisanego projektu i nie jest wymienione}}.",
+  "verdicts.search": "Szukaj werdyktów",
+  "verdicts.search.placeholder": "Szukaj po Tasku, wyniku, notatce lub tym, kto",
+  "verdicts.matching": "pasuje: {k} z {n}",
+  "verdicts.noMatch": "Żaden werdykt nie pasuje do tego wyszukiwania.",
+  "verdicts.noMatch.capped": "Żaden z najnowszych {shown} werdyktów nie pasuje do tego wyszukiwania.",
+  "verdicts.outcome.approve": "Zatwierdzony",
+  "verdicts.outcome.sendBack": "Odesłany",
+  "verdicts.outcome.reject": "Odrzucony",
+  "verdicts.who.person": "Ty",
+  "verdicts.note.none": "brak notatki",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Werdykt",
+  "verdicts.column.note": "Notatka",
+  "verdicts.column.who": "Kto",
+  "verdicts.column.when": "Kiedy",
+  "usage.cycles": "Jak długo trwały Taski",
+  "usage.cycles.about":
+    "Każdy Task od pierwszego przejścia do „w toku” do pierwszego przejścia do „gotowe”, w okresie według czasu pierwszego ukończenia.",
+  "usage.cycles.median":
+    "Mediana {time} od pierwszego startu do pierwszego ukończenia, z {n, plural, one {# Taska} few {# Tasków} many {# Tasków} other {# Taska}} po raz pierwszy ukończonych w tym okresie. Odesłanie nie zeruje zegara.",
+  "usage.cycles.none": "W tym okresie po raz pierwszy nie ukończono żadnego Taska.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task ukończono po raz pierwszy} few {# Taski ukończono po raz pierwszy} many {# Tasków ukończono po raz pierwszy} other {# Taska ukończono po raz pierwszy}} w tym okresie, żadnego po rozpoczęciu, więc nie ma mediany.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# ukończono bez wcześniejszego rozpoczęcia i nie ma} few {# ukończono bez wcześniejszego rozpoczęcia i nie mają} many {# ukończono bez wcześniejszego rozpoczęcia i nie ma} other {# ukończono bez wcześniejszego rozpoczęcia i nie ma}} czasu.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task na tym boardzie ma} few {# Taski na tym boardzie mają} many {# Tasków na tym boardzie ma} other {# Taska na tym boardzie ma}} przejście, którego nie udało się odczytać.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task nie zapisuje projektu i nie jest liczony: nie da się go} few {# Taski nie zapisują projektu i nie są liczone: nie da się ich} many {# Tasków nie zapisuje projektu i nie jest liczonych: nie da się ich} other {# Taska nie zapisuje projektu i nie jest liczone: nie da się go}} przypisać do projektu.",
+  "usage.routines": "Co robiły rutyny",
+  "usage.routines.about":
+    "Według daty, kiedy rutyna odpaliła lub ją pominięto. To, ile z tego, co uruchomiła, jest wstrzymane na ciebie lub nieudane, odczytywane jest teraz, a prośba nie przetrwa ponownego uruchomienia.",
+  "usage.routines.none": "W tym okresie nie odpaliła żadna rutyna.",
+  "usage.routines.some":
+    "{n, plural, one {# rutyna odpaliła lub pominęła datę} few {# rutyny odpaliły lub pominęły datę} many {# rutyn odpaliło lub pominęło datę} other {# rutyny odpaliło lub pominęło datę}} w tym okresie.",
+  "usage.routines.count":
+    "odpalone: {fired}, pominięte: {missed}; uruchomione: {launched}, z nich wstrzymane na ciebie: {held}, nieudane: {failed}; odrzucone: {refused}, nie ruszyły: {notStarted}",
+  "usage.routines.unfinished":
+    "{n, plural, one {# odpalenie nie ma zapisanego końca i nie jest liczone} few {# odpalenia nie mają zapisanego końca i nie są liczone} many {# odpaleń nie ma zapisanego końca i nie jest liczonych} other {# odpalenia nie ma zapisanego końca i nie jest liczone}} jako odpalone.",
 };
 
 export const READ: LanguageFile["READ"] = {};
