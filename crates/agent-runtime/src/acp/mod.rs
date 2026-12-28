@@ -677,6 +677,14 @@ impl AcpRuntime {
 
             // --- session -----------------------------------------------------------
 
+            // Before the MCP servers are made ready: an agent that takes no session is handed none.
+            if load.is_some() && !init.agent_capabilities.load_session {
+                return Err(RuntimeError::Unsupported {
+                    runtime: self.spec.runtime_id.clone(),
+                    feature: "resuming a session (the agent does not declare `loadSession`)".into(),
+                });
+            }
+
             // Under ACP the client supplies MCP servers — the agent has no config of its
             // own to read — so without this an ACP agent would have no MCP at all.
             let (mcp, mcp_error) = crate::mcp::McpConfig::load();
@@ -741,14 +749,6 @@ impl AcpRuntime {
 
             let result = match load {
                 Some(session_id) => {
-                    if !init.agent_capabilities.load_session {
-                        return Err(RuntimeError::Unsupported {
-                            runtime: self.spec.runtime_id.clone(),
-                            feature:
-                                "resuming a session (the agent does not declare `loadSession`)"
-                                    .into(),
-                        });
-                    }
                     let mut params = session_params.clone();
                     params["sessionId"] = json!(session_id);
                     // Known before it is asked, so a request for another session that comes ahead

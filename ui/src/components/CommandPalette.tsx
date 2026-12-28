@@ -1200,6 +1200,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     // The four surfaces spec 048 folded into Board and History, each under the name it
     // had, opening the view it became. A search for "ledger" or "runs" still finds it.
+    out.push({ id: "view.requests", label: "Requests Tervin made", category: "Surface", hint: "in Diagnostics", typedOnly: true, run: () => s.showRequests() });
     out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", typedOnly: true, run: () => s.showBoard("specs") });
     out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", typedOnly: true, run: () => s.showHistory("runs") });
     out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });

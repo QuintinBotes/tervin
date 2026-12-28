@@ -1974,6 +1974,14 @@ arrives after the switch went off is dropped. What is stored is the release's nu
 comparison, so a build updated since is not told to update to itself. A redirect, a tag that is not
 `v` and three numbers and a check that never finished are each "could not check", with the reason.
 
+### Every request Tervin sends is in a list, and the list is held by the test that finds the code
+
+`tervin-core/src/requests.rs` (#1019) keeps, in memory, one row for each request that leaves this Mac: a fixed feature word, the
+scheme, host and port, how it ended and body bytes where they were counted. `agent-runtime/src/listed.rs` is the one function
+that sends HTTP, so the address comes off the request that goes out and not off what a caller says of it. A program Tervin
+asked is a row that says it was asked. `every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` fails when a new
+outbound file has neither a feature nor a reason, and when an HTTP request goes round `listed`.
+
 ### The typed command is coloured by the window, and "does not exist" has to be proven
 
 `ui/src/terminal/promptcolours.ts` (#971) reads the typed line off the screen and draws xterm

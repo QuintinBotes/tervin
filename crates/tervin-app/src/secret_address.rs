@@ -19,6 +19,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
+use agent_runtime::listed;
 use agent_runtime::profile::{AgentProfile, ProfileConfig, SecretAddress};
 use agent_runtime::runtime::{AgentSession, LaunchConfig};
 use parking_lot::Mutex;
@@ -28,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
 use tervin_core::binaries::LoginVar;
+use tervin_core::requests::Feature;
 use tervin_core::ThreadId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -991,13 +993,12 @@ async fn send(client: &reqwest::Client, url: Url, ask: Ask, auth: HeaderValue) -
     let no = |why| Err((StatusCode::BAD_GATEWAY, why));
     let value = auth.as_bytes()["Bearer ".len()..].to_vec();
     let is_head = ask.method == Method::HEAD;
-    let sent = client
+    let request = client
         .request(ask.method, url.clone())
         .headers(ask.headers)
         .header(header::ACCEPT_ENCODING, "identity")
-        .header(header::AUTHORIZATION, auth)
-        .send()
-        .await;
+        .header(header::AUTHORIZATION, auth);
+    let sent = listed::send(Feature::SecretAddress, request).await;
     // Tervin's own words: the client's error names the address, path and query included.
     let mut answer =
         match sent {
@@ -1057,7 +1058,7 @@ async fn send(client: &reqwest::Client, url: Url, ask: Ask, auth: HeaderValue) -
         }
     }
     loop {
-        match answer.chunk().await {
+        match listed::chunk(&mut answer).await {
             Ok(Some(chunk)) if reply.body.len() + chunk.len() > LONGEST_ANSWER => {
                 return no("the answer is longer than 4 MiB, so none of it was passed on.")
             }

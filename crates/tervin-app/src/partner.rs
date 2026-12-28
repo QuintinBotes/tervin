@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::{binaries::run_briefly_for_status, now, RunId, TaskId, Timestamp};
 use tervin_work::findings::{read_findings, FindingsRead};
 use tervin_work::{FindingState, KeptFinding, Task};
@@ -1487,6 +1488,7 @@ fn start(host: Arc<Host>, task: TaskId, shown: Shown, key: &str) -> CommandResul
             let mut entry = Entry::new(&task, &shown.draft, &sheet, gate);
             match command.spawn() {
                 Ok(child) => {
+                    asked(Feature::Partner, "stack-partner", To::Unknown);
                     entry.pgid = Some(child.id() as i32);
                     RUNS.lock().insert(run_key(&host, &task), entry);
                     let _ = started.send(Ok(()));

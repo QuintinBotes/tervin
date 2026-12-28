@@ -69,6 +69,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tervin_core::binaries::{self, RunFailure};
+use tervin_core::requests::{asked, Ended, Feature, To};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -1518,9 +1519,13 @@ impl GitService {
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(args)
             .stdin(Stdio::null());
+        let listed = asked(Feature::GitFetch, "git", To::Url(&url));
         let (status, _, stderr) =
             binaries::run_bounded_whole(&mut command, limit).map_err(|e| match e {
-                RunFailure::NotStarted(why) => spawn_failed(root, std::io::Error::other(why)),
+                RunFailure::NotStarted(why) => {
+                    listed.ended(Ended::NoConnection);
+                    spawn_failed(root, std::io::Error::other(why))
+                }
                 RunFailure::TimedOut | RunFailure::Overflow { .. } => GitError::TimedOut {
                     args: args.iter().map(|s| s.to_string()).collect(),
                     limit,
@@ -1554,14 +1559,57 @@ impl GitService {
     /// but a transport or credential helper can still hang; callers must keep it
     /// off the UI thread, as with the rest of this service.
     pub fn fetch_if_remote(&self, root: &Path) -> Result<Fetched> {
-        if self.run(root, &["remote"])?.trim().is_empty() {
+        let remotes = self.run(root, &["remote"])?;
+        if remotes.trim().is_empty() {
             return Ok(Fetched::Skipped {
                 reason: "This repository has no remote to fetch.".to_string(),
             });
         }
+        self.list_fetch(root);
         let args = ["fetch", "--all"];
         check_write(&args, self.run_write(root, &args)?)?;
         Ok(Fetched::Fetched)
+    }
+
+    /// One row for each address `fetch --all` is about to reach. Whatever cannot be read here is
+    /// left to the fetch, which goes ahead the same.
+    fn list_fetch(&self, root: &Path) {
+        let Ok(remotes) = self.run(root, &["remote", "-v"]) else {
+            asked(Feature::GitFetch, "git", To::Unknown);
+            return;
+        };
+        // Exits 1 where nothing is set, which is most repositories.
+        let skips = self
+            .run(
+                root,
+                &[
+                    "config",
+                    "--type=bool",
+                    "--get-regexp",
+                    r"^remote\..*\.(skipfetchall|skipdefaultupdate)$",
+                ],
+            )
+            .unwrap_or_default();
+        let skipped = |name: &str| {
+            let of = |key: &str| {
+                let line = format!("remote.{name}.{key} true");
+                skips.lines().any(|set| set == line)
+            };
+            of("skipfetchall") || of("skipdefaultupdate")
+        };
+        let mut listed = Vec::new();
+        for line in remotes.lines() {
+            let Some((name, at)) = line.split_once('\t') else {
+                continue;
+            };
+            let Some((url, _)) = at.rsplit_once(" (fetch)") else {
+                continue;
+            };
+            if !skipped(name) && !listed.contains(&url) {
+                asked(Feature::GitFetch, "git", To::Url(url));
+                listed.push(url);
+            }
+        }
     }
 
     /// Squash `branch` into the current checkout, then commit the staged result.
@@ -4291,6 +4339,65 @@ mod tests {
         let err = svc().fetch_if_remote(repo.path()).unwrap_err();
 
         assert_write_failure(&err, &args, &expected);
+    }
+
+    #[test]
+    fn a_push_address_that_is_not_text_does_not_stop_a_fetch() {
+        use std::os::unix::ffi::OsStrExt;
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let upstream = TempRepo::new();
+        upstream.commit_file("a.txt", "a\n", "tip");
+        repo.git(&["remote", "add", "up", upstream.path().to_str().unwrap()]);
+        let set = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["config", "remote.up.pushurl"])
+            .arg(std::ffi::OsStr::from_bytes(b"../p\xff"))
+            .status()
+            .unwrap();
+        assert!(set.success());
+        assert_eq!(
+            svc().fetch_if_remote(repo.path()).unwrap(),
+            Fetched::Fetched
+        );
+    }
+
+    #[test]
+    fn a_fetch_lists_the_host_git_was_asked_for_and_no_credential_or_path() {
+        if !have_git() {
+            return;
+        }
+        tervin_core::requests::list_loopback_too();
+        // Taken and closed again, so git reaches nothing.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        let repo = TempRepo::new();
+        let who = "someone:s3cret";
+        let url = format!("http://{who}@127.0.0.1:{port}/team/private.git");
+        repo.git(&["remote", "add", "origin", &url]);
+        repo.git(&["remote", "add", "same", &url]);
+        let skipped = format!("http://127.0.0.2:{port}/x.git");
+        repo.git(&["remote", "add", "archive", &skipped]);
+        repo.git(&["config", "remote.archive.skipFetchAll", "yes"]);
+
+        svc().fetch_if_remote(repo.path()).unwrap_err();
+
+        let to = format!("http://127.0.0.1:{port}");
+        let mut rows = tervin_core::requests::read().requests;
+        let all = format!("{rows:?}");
+        assert!(!all.contains("s3cret") && !all.contains("private"), "{all}");
+        assert!(
+            !all.contains("127.0.0.2"),
+            "git was not asked for it: {all}"
+        );
+        rows.retain(|row| row.to.as_ref() == Some(&to));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].feature, Feature::GitFetch);
+        assert_eq!((rows[0].sent, rows[0].received), (None, None));
     }
 
     // Two commits, so the squash cannot happen to be byte-identical to the branch

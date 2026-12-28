@@ -43,6 +43,7 @@ use std::time::{Duration, Instant, SystemTime};
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tervin_core::binaries::{self, Located};
+use tervin_core::requests::{asked, Feature, To};
 
 /// The version every test here ran against.
 ///
@@ -1060,7 +1061,12 @@ pub fn queue_with(
         }
     }
     let argv = QUEUE_ARGV.map(String::from);
+    let github = To::Url("https://api.github.com");
+    let listed = asked(Feature::ReviewQueue, "review-voice", github);
     let out = spawn_in(&bundle, &argv, root, env, QUEUE_BOUND);
+    if out.ended == Ended::NotStarted {
+        listed.ended(tervin_core::requests::Ended::NoConnection);
+    }
     if out.exit != Some(0) || out.stopped_after_secs.is_some() || out.problem.is_some() {
         return Err(format!(
             "review-voice did not list a queue{}: {}",

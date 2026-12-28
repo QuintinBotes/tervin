@@ -582,6 +582,7 @@ pub async fn pty_spawn(
         state.forget_pane(&pane_id);
         CommandError::new("pty_spawn", e)
     })?;
+    session_manager::list_pane(&launch_argv[0], &launch_argv[1..]);
     if let Some(why) = not_kept {
         state.notice(why.clone());
         let _ = app.emit(
@@ -12623,6 +12624,12 @@ pub async fn ssh_key_status() -> Result<Vec<(String, session_manager::KeyStatus)
             .collect())
     })
     .await
+}
+
+/// The requests Tervin made since it was opened (#1019), as `tervin_core::requests` keeps them.
+#[tauri::command]
+pub fn requests_read() -> tervin_core::requests::Requests {
+    tervin_core::requests::read()
 }
 
 /// Everything Tervin can attach a pane to.

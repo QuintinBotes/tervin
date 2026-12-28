@@ -179,13 +179,14 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Thirty-six, as of this writing, and the test above fails when a thirty-seventh appears. Thirty reach
-something, three of them only ever on this machine. One passes a checked URL to an agent and
-one starts a local program that opens no connection. The last four rows hold git network
+Thirty-seven, as of this writing, and the test above fails when a thirty-eighth appears. Thirty reach
+something, three of them only ever on this machine. One is the function the others send through. One passes
+a checked URL to an agent and one starts a local program that opens no connection. The last four rows hold git network
 verbs as words to recognise. The scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
+| `agent-runtime/src/listed.rs` | Wherever its caller's row below says. It is the one function that sends an HTTP request for those rows, `tervin-connect`'s aside, and it chooses no address. | The request exactly as its caller built it. For the list of requests below it takes the scheme, host, port and body sizes off it. |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint. Every built-in address in `known_local_endpoints` is on `127.0.0.1`. You can add a remote address. The client follows a redirect only within the address you configured, and refuses one to another host (#611). | On `POST /v1/chat/completions`, your prompt and the text of your attachments. From Describe a command (⇧⌘L), the words you typed in that box and a fixed instruction asking for one line, to the endpoint you chose there, and nothing about the machine. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. Both requests carry the endpoint's bearer token if you configured one. |
 | `agent-runtime/src/local/embeddings.rs` | The embedder you chose for one project in Diagnostics, Project search, on `POST /v1/embeddings`. A model on this machine (a loopback address) is asked once you choose it. A remote one is sent nothing until you have seen the project's folders listed and said yes, and nothing again once a folder you did not see appears, until you say yes to it. It is asked on a reindex (the one the startup walk begins for a project whose search is on among them) and on a search from the window, never on a timer, and a request that fails is not retried. Same client as `local/mod.rs`. | The model id and the text of that project's passages that have no vector yet, never a Thread's transcript; or the words of one search. The key from the variable you named, where you named one. No path, no project name and no environment. |
 | `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
@@ -222,6 +223,16 @@ verbs as words to recognise. The scan reads text and cannot tell a word matched 
 | `rules-engine/src/git.rs` | Nowhere. The reader of git commands reads a command somebody else is about to run against git's own option tables, which name `clone`, `fetch`, `ls-remote`, `pull` and `push` as subcommands, to rate the risk. It spawns nothing. | Nothing. |
 | `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 | `agent-runtime/src/acp/mod.rs` | Nowhere. `fetch` here is a tool kind an ACP agent named in a permission request, matched to a Role's Web kind to decide whether the Role allows it. | Nothing. |
+
+**You can read what was sent.** Diagnostics, Requests lists each request the rows above made since Tervin was opened
+(#1019): when, for what, the scheme, host and port, how it ended, and body bytes each way where Tervin counted them. It never holds a path, a
+query, a user name, a header, a token, a body or an error's words. Where another program was asked (`git`, `ssh`, `gh`, an
+agent handed an MCP server, your browser) the row says so and names the host where Tervin knows it, which for `ssh` is the
+name in your config: Tervin did not see that request. An internet window's page is one row for each connection. Loopback is
+left out, unless a proxy is set in Tervin's environment and the request is one that would use it. It is kept in memory, 200 rows for each
+feature, and is gone when Tervin quits; no agent, `tervin ctl` verb or MCP tool reads it. It does not list name lookups, what
+agents, shells and those programs send by themselves, a link you open in your browser, or a `tervin` command you type in a terminal.
+`every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing` holds it to the table.
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own

@@ -26,6 +26,7 @@ use std::time::Duration;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::{binaries, RunId, Timestamp, Verdict};
 use tervin_work::{PullRequestState, Store as Board, Task, TaskId, TaskPullRequest, TaskStatus};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -148,6 +149,7 @@ impl Gh {
         let mut child = command
             .spawn()
             .map_err(|e| Unrun::NotStarted(e.to_string()))?;
+        asked(Feature::GitHub, "gh", To::Url("https://github.com"));
         let (Some(mut into), Some(out), Some(err)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {

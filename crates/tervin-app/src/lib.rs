@@ -2041,6 +2041,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::forget_directory,
             // connections
             commands::connections,
+            commands::requests_read,
             commands::connection_launch_spec,
             commands::connection_profiles,
             commands::connection_profile_save,

@@ -9492,6 +9492,33 @@ export interface KnowledgeSettings {
   embedder?: KnowledgeEmbedder | null;
 }
 
+/** One request Tervin made (#1019). Never a path, a query, a header, a body or an error's words. */
+export interface RequestRow {
+  id: number;
+  /** RFC 3339. */
+  at: string;
+  feature: string;
+  /** Scheme, host and port, or a name from the ssh config; null where Tervin does not know. */
+  to: string | null;
+  by: { kind: "tervin" | "tervin_maybe_proxied" | "page" } | { kind: "program"; name: string };
+  ended: "open" | "answered" | "no_connection" | "timed_out" | "failed" | "cut_off" | "stopped" | "asked";
+  /** Body bytes; null is not counted. */
+  sent: number | null;
+  received: number | null;
+}
+
+export interface Requests {
+  /** Newest first. */
+  requests: RequestRow[];
+  /** Those that listed anything, with how many of their older rows are gone. */
+  features: { feature: string; label: string; gone: number }[];
+  /** How many of each feature are kept. */
+  kept: number;
+}
+
+/** What Tervin sent since it was opened. Sends nothing. */
+export const requestsRead = () => invoke<Requests>("requests_read");
+
 export const knowledgeStatus = () => invoke<KnowledgeStatus>("knowledge_status");
 /** Starts a run as a `knowledge_index` task; refused for a project not switched on. */
 export const knowledgeReindex = () => invoke<void>("knowledge_reindex");

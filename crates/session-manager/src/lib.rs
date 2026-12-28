@@ -53,6 +53,7 @@ pub use terminal_profile::{TerminalLaunch, TerminalProfile, TerminalProfileConfi
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::CapabilityLevel;
 
 /// What a pane is attached to.
@@ -534,6 +535,25 @@ pub fn list_wsl_distributions() -> Vec<WslDistribution> {
         .collect()
 }
 
+/// A pane was opened to run `program`. Listed where that is `ssh`, with the host only where the
+/// words are the ones [`resolve`] writes: the last word of any other could be a command. An `ssh`
+/// typed at a prompt is the shell's, and is not listed.
+pub fn list_pane(program: &str, args: &[String]) {
+    // A terminal profile may write the whole path.
+    if std::path::Path::new(program).file_name() != Some("ssh".as_ref()) {
+        return;
+    }
+    let alias = args.last().filter(|alias| {
+        let alias = alias.to_string();
+        resolve(&SessionKind::Ssh { alias }, &[], None).args == args
+    });
+    asked(
+        Feature::SshPane,
+        "ssh",
+        alias.map_or(To::Unknown, |alias| To::Alias(alias)),
+    );
+}
+
 /// Resolve a session into something runnable.
 pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>) -> LaunchSpec {
     match kind {
@@ -785,6 +805,22 @@ fn which(binary: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ssh_pane_is_listed_by_its_host_and_never_by_another_word_of_its_line() {
+        let ssh = |alias: &str| {
+            let alias = alias.to_string();
+            resolve(&SessionKind::Ssh { alias }, &[], None).args
+        };
+        list_pane("ssh", &ssh("someone@listed-box"));
+        let typed = ["listed-box", "cat", "/a/secret"].map(String::from);
+        list_pane("/usr/bin/ssh", &typed);
+        list_pane("zsh", &ssh("not-ssh"));
+        let rows = tervin_core::requests::read().requests;
+        let mine = rows.iter().filter(|row| row.feature == Feature::SshPane);
+        let to: Vec<_> = mine.map(|row| row.to.as_deref()).collect();
+        assert_eq!(to, [None, Some("listed-box")]);
+    }
 
     #[test]
     fn discovers_at_least_the_current_shell() {

@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tervin_core::binaries;
+use tervin_core::requests::{asked, Feature, To};
 
 use crate::conflict::HeldIndex;
 use crate::{
@@ -636,6 +637,9 @@ impl GitService {
         let urls = self.push_urls(root, &shown.remote)?;
         if address(&urls) != shown.address {
             return Err(refused(format!("Where this push would go {MOVED}")));
+        }
+        for url in &urls {
+            asked(Feature::GitPush, "git", To::Url(url));
         }
         let mut ran = press(root, &args, b"", None, limit)?;
         ran.output = without_addresses(ran.output, &urls);

@@ -12,10 +12,12 @@ import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/strings";
 import type { useKnowledge } from "@/surfaces/diagnostics/useKnowledge";
+import type { useRequests } from "@/surfaces/diagnostics/useRequests";
 import type { useTextSearch } from "@/surfaces/diagnostics/useTextSearch";
 import type { useStatus } from "@/surfaces/diagnostics/useStatus";
 import { KnowledgeCard, TextSearchCard } from "./Knowledge";
 import { PageHeader } from "./PageHeader";
+import { RequestsCard } from "./Requests";
 import { StateGlyph, type GlyphState } from "./StateGlyph";
 
 type Status = ReturnType<typeof useStatus>;
@@ -46,10 +48,11 @@ function StatusCard({ title, action, children, testId }: {
 
 const SENTENCE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 
-export function DiagnosticsFrame({ status, knowledge, search, children }: {
+export function DiagnosticsFrame({ status, knowledge, search, requests, children }: {
   status: Status;
   knowledge: ReturnType<typeof useKnowledge>;
   search: ReturnType<typeof useTextSearch>;
+  requests: ReturnType<typeof useRequests>;
   children: ReactNode;
 }) {
   return (
@@ -132,6 +135,7 @@ export function DiagnosticsFrame({ status, knowledge, search, children }: {
         {/* Keyed by project, so a draft typed for one is never submitted to the next. */}
         <TextSearchCard key={`search:${search.project ?? ""}`} search={search} />
         <KnowledgeCard key={`notes:${knowledge.project ?? ""}`} knowledge={knowledge} />
+        <RequestsCard requests={requests} />
         <div className="flex min-h-112 flex-1 flex-col">{children}</div>
       </div>
     </div>

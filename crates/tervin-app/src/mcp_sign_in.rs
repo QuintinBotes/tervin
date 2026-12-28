@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent_runtime::McpServer;
+use agent_runtime::{listed, McpServer};
 use base64::Engine;
 use parking_lot::Mutex;
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -25,6 +25,7 @@ use reqwest::{Client, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tervin_core::requests::{asked, Feature, To};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
@@ -665,10 +666,10 @@ impl SignIns {
         if client.method == Method::ClientSecretPost {
             form.push(("client_secret", secret));
         }
-        request
+        let request = request
             .header(header::ACCEPT, "application/json")
-            .form(&form)
-            .send()
+            .form(&form);
+        listed::send(Feature::McpSignIn, request)
             .await
             .map_err(|e| no_answer(&e, url))
     }
@@ -1024,6 +1025,11 @@ impl SignIns {
         }
         self.reach.client(&address, &looked.server).await?;
         open(&address)?;
+        asked(
+            Feature::McpSignIn,
+            "your browser",
+            To::Url(address.as_str()),
+        );
 
         let answer = tokio::time::timeout(BROWSER_WAIT, wait(listener, port, &state))
             .await
@@ -1128,14 +1134,14 @@ impl SignIns {
         if !looked.scopes.is_empty() {
             asked["scope"] = looked.scopes.join(" ").into();
         }
-        let answer = self
+        let request = self
             .reach
             .client(at, &looked.server)
             .await?
             .post(at.clone())
             .header(header::ACCEPT, "application/json")
-            .json(&asked)
-            .send()
+            .json(&asked);
+        let answer = listed::send(Feature::McpSignIn, request)
             .await
             .map_err(|e| no_answer(&e, at))?;
         let status = answer.status();
@@ -1270,7 +1276,7 @@ fn wants_a_sign_in(answer: &Response) -> bool {
 /// then, where that is refused as the specification lists, as the older one does.
 async fn probe(client: &Client, url: &Url, older: bool, headers: HeaderMap) -> Said<Probe> {
     if !older {
-        let answer = client
+        let request = client
             .post(url.clone())
             .headers(headers.clone())
             .header(header::ACCEPT, "application/json, text/event-stream")
@@ -1279,8 +1285,8 @@ async fn probe(client: &Client, url: &Url, older: bool, headers: HeaderMap) -> S
                 "params": { "protocolVersion": PROTOCOL, "capabilities": {},
                             "clientInfo": { "name": "Tervin", "version": "0" } },
             }))
-            .timeout(SERVER_WAIT)
-            .send()
+            .timeout(SERVER_WAIT);
+        let answer = listed::send(Feature::McpSignIn, request)
             .await
             .map_err(|e| no_answer(&e, url))?;
         if wants_a_sign_in(&answer) {
@@ -1300,9 +1306,12 @@ async fn probe(client: &Client, url: &Url, older: bool, headers: HeaderMap) -> S
             status => return Err(answered(status, url)),
         }
     }
-    let opened = tokio::time::timeout(SERVER_WAIT, open_older(client, url, headers))
-        .await
-        .map_err(|_| format!("{} did not answer in time.", shown(url)))?;
+    let opened = tokio::time::timeout(
+        SERVER_WAIT,
+        open_older(Feature::McpSignIn, client, url, headers),
+    )
+    .await
+    .map_err(|_| format!("{} did not answer in time.", shown(url)))?;
     match opened {
         Ok(_) => Ok(Probe::Answers { older: true }),
         Err(Refusal::Answered(answer)) if wants_a_sign_in(&answer) => {
@@ -1327,7 +1336,10 @@ async fn speaks_mcp(mut answer: Response, url: &Url) -> Said<bool> {
     }
     let mut reader = SseReader::default();
     let mut read = 0;
-    while let Some(chunk) = answer.chunk().await.map_err(|e| no_answer(&e, url))? {
+    while let Some(chunk) = listed::chunk(&mut answer)
+        .await
+        .map_err(|e| no_answer(&e, url))?
+    {
         read += chunk.len();
         let messages = reader.feed(&chunk).unwrap_or_default();
         let one = |data: &str| {

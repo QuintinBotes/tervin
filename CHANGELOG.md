@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A list of what Tervin sent
+
+- Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac
+  since it was opened: when, for what, to which host, how it ended, and how many bytes where Tervin counted them. Filter by
+  kind, and copy what is shown.
+- It never holds a path, a header, a token or any contents. It is kept in memory only, the newest 200 of each kind.
+- Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
+  send by themselves is not in it, and the group says that too.
+
 ### Hide the tab strip, and type in several tabs at once
 
 - Settings, Appearance, or "Hide or show tab strip" in the command palette, hides the strip. The sidebar then says how many tabs

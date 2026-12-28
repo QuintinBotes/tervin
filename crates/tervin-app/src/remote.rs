@@ -25,6 +25,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use session_manager::tmux_control::{host_command, sh_quote, ssh_env};
 use tervin_core::binaries::{self, RunFailure};
+use tervin_core::requests::{asked, Ended, Feature, To};
 use tervin_core::ThreadId;
 use tervin_work::{RemoteRun, Store as Board, Task};
 
@@ -1209,13 +1210,17 @@ impl Ssh {
         let mut command = self.command(alias, words)?;
         command.stdin(stdin);
         let limit = self.wait.unwrap_or(HOST_LIMIT);
+        let listed = asked(Feature::HostWork, "ssh", To::Alias(alias));
         match binaries::run_bounded_whole(&mut command, limit) {
             Ok((status, stdout, stderr)) => Ok(Output {
                 status,
                 stdout,
                 stderr,
             }),
-            Err(RunFailure::NotStarted(why)) => Err(CommandError::new("host_unreached", why)),
+            Err(RunFailure::NotStarted(why)) => {
+                listed.ended(Ended::NoConnection);
+                Err(CommandError::new("host_unreached", why))
+            }
             Err(RunFailure::TimedOut | RunFailure::Overflow { .. }) => Err(CommandError::new(
                 "host_unreached",
                 stopped_waiting(alias, limit),
@@ -2255,6 +2260,7 @@ fn talk(alias: &str, script: &str, ssh: &Ssh, limit: Duration) -> Result<Said> {
     let mut child = binaries::spawn_whole(&mut command, limit)
         .ok_or_else(|| unreached(stopped_waiting(alias, limit)))?
         .map_err(|e| unreached(format!("ssh did not start: {e}")))?;
+    asked(Feature::HostWork, "ssh", To::Alias(alias));
     let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (Some(mut stdin), Some(stdout), Some(mut stderr)) = pipes else {
         // All three were asked for above. Nothing was sent, so nothing started there.
