@@ -30,6 +30,7 @@ export const LANGUAGES = {
   fr: { name: "Français", load: () => import("./languages/fr") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
   "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
+  uk: { name: "Українська", load: () => import("./languages/uk") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
 
 type Tag = keyof typeof LANGUAGES;
