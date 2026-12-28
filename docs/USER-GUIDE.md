@@ -50,7 +50,7 @@ Every command you run becomes a **Block**: its output, exit code, duration and a
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
 
-**Language.** Settings › Appearance › Language puts the interface in English, Afrikaans, Dutch, French, German, Simplified Chinese or Spanish, or in the language of this Mac where Tervin
+**Language.** Settings › Appearance › Language puts the interface in English, Afrikaans, Dutch, French, German, Simplified Chinese, Spanish or Swedish, or in the language of this Mac where Tervin
 has it. It changes at once and closes nothing. What programs and agents say, what you send them, the terminal, `tervin`'s
 command line, the menu bar, macOS notifications and most errors stay as they are; the last three are English. Every translation was made by a machine: a sheet with
 such a sentence about approvals, rules, secrets or what leaves your Mac says so and can show the English. In
