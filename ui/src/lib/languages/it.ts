@@ -2179,6 +2179,294 @@ export const LINES: LanguageFile["LINES"] = {
   "search.kind.files": "File",
   "search.kind.files.hint": "Percorsi nell'indice del progetto aperto",
   "search.kind.text": "Testo nei file",
+  "search.kind.text.hint": "Le righe dei file nel progetto aperto, come sono ora",
+  "search.kind.commits": "Commit",
+  "search.kind.commits.hint": "La cronologia recente di questo repository",
+  "search.filter.failed": "Falliti",
+  "search.filter.failed.hint": "Solo i Block usciti con codice diverso da zero",
+  "search.filter.errors": "Errori",
+  "search.filter.errors.hint":
+    "Solo i Block il cui output conteneva almeno un errore, compresi quelli usciti comunque con zero",
+  "search.filter.thisProject": "Questo progetto",
+  "search.filter.thisProject.hint":
+    "Solo i risultati registrati in {project}, il progetto attualmente aperto",
+  "search.filter.branch": "Branch",
+  "search.filter.branch.all": "Qualsiasi branch",
+  "search.filter.branch.hint":
+    "Il branch attivo quando il comando è stato eseguito. I branch vengono da ciò che è stato registrato, quindi uno poi eliminato è ancora qui.",
+  "search.filter.agent": "Agente",
+  "search.filter.agent.all": "Qualsiasi agente",
+  "search.filter.agent.hint":
+    "Solo ciò che hanno prodotto i Thread di un agente. Un comando digitato in un riquadro semplice non ha Thread e non è qui.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Qualsiasi host",
+  "search.filter.host.hint":
+    "Solo i comandi registrati su una macchina. L'host di un Block è quello che OSC 7 ha dichiarato per ultimo nel suo riquadro.",
+  "search.filter.tag": "Tag",
+  "search.filter.tag.all": "Qualsiasi tag",
+  "search.filter.tag.hint": "Solo i Block con un certo tag",
+  "search.filter.within": "Entro",
+  "search.filter.within.hint":
+    "Quanto indietro guardare. Block e prompt sono filtrati per quando sono stati registrati; un commit per quando è stato fatto.",
+  "search.row.search": "Cerca",
+  "search.row.narrow": "Restringi",
+  "search.kind.suffix": "{hint}. Senza nulla di scelto, si cerca in ogni tipo.",
+  "search.mode.case": "Maiuscole e minuscole",
+  "search.mode.case.hint": "Distingui maiuscole e minuscole, nel testo di file e terminali",
+  "search.mode.regex": "Espressione regolare",
+  "search.mode.regex.hint": "Cerca nel testo dei file con un'espressione regolare",
+  "search.mode.stores":
+    "Block, prompt, nomi di file e commit non vengono cercati mentre Maiuscole e minuscole o Espressione regolare è attivo.",
+  "search.stop": "Ferma",
+  "search.stop.hint": "Termina questa ricerca e conserva ciò che ha trovato",
+  "search.stopped": "Hai fermato questa ricerca, quindi il resto non è stato letto.",
+  "search.text.heading": "Testo nei file",
+  "search.text.none": "Nessuna riga dei file letti corrisponde a “{query}”.",
+  "search.text.none.yet": "Ancora nessuna corrispondenza.",
+  "search.text.reading": "{n, plural, one {# file} other {# file}} letti finora.",
+  "search.text.read": "{n, plural, one {# file} other {# file}} letti.",
+  "search.text.scope": "I file ignorati da git e i file nascosti, come .env, non vengono cercati.",
+  "search.text.matches":
+    "Si è fermata a {n} corrispondenze. Scegli solo Testo nei file per arrivare fino a {most}.",
+  "search.text.matches.all": "Si è fermata a {n} corrispondenze, quindi potrebbero essercene altre.",
+  "search.text.time": "Il tempo è scaduto dopo 20 secondi, quindi il resto non è stato letto.",
+  "search.text.cut":
+    "{n, plural, one {# file ha} other {# file hanno}} più righe corrispondenti di quelle mostrate.",
+  "search.text.left": "Escluso: {left}.",
+  "search.text.left.large": "{n, plural, one {# file} other {# file}} oltre 4 MB",
+  "search.text.left.binary": "{n, plural, one {# file che non è} other {# file che non sono}} testo UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# file o cartella} other {# file o cartelle}} che non è stato possibile leggere",
+  "search.text.left.deep": "ciò che è dentro {n, plural, one {# cartella} other {# cartelle}} al livello 24",
+  "search.text.left.lines": "{n, plural, one {# riga} other {# righe}} oltre 64 KB",
+  "search.text.filtered":
+    "Non cercato: il testo di un file non dice nulla su chi l'ha scritto, dove o quando. {named} {n, plural, one {è impostato} other {sono impostati}}. Cancellalo per cercare di nuovo nei file.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# riquadro cercato} other {# riquadri cercati}}, dalla riga più recente, con al massimo {rows} righe corrispondenti per riquadro. Una scheda che non hai aperto non ha un terminale in cui cercare. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# riquadro sta leggendo un input che non mostra, come una password, e non è stato} other {# riquadri stanno leggendo un input che non mostrano, come una password, e non sono stati}} cercati.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# comando lungo è stato cercato} other {# comandi lunghi sono stati cercati}} solo in parte. Block cerca ciò che hanno stampato.",
+  "search.scrollback.regex":
+    "Non cercato: nei terminali aperti si cerca solo testo semplice, perché un'espressione regolare potrebbe bloccare la finestra. {find}",
+  "search.scrollback.filtered":
+    "Non cercato: un riquadro contiene testo e nulla sulla sua provenienza (né branch, né macchina, né codice di uscita, né agente). {named} {n, plural, one {è impostato} other {sono impostati}}. Cancellalo per cercare di nuovo nei riquadri aperti.",
+  "search.scrollback.heading": "Scrollback tra i riquadri",
+  "search.scrollback.none":
+    "Nessun riquadro ha ancora un terminale, quindi non c'è scrollback in cui cercare. Una scheda mai apparsa sullo schermo non ha avviato una shell.",
+  "search.scrollback.empty":
+    "Nessuna riga letta nei terminali aperti corrisponde a “{query}”. Ciò che un comando ha stampato in un riquadro chiuso è sotto Block.",
+  "search.scrollback.covered":
+    "Quella riga è nella scheda di un comando finito, che è fuori vista mentre ciò che è in esecuzione occupa tutto il riquadro.",
+  "search.scrollback.closed": "Quel riquadro è stato chiuso, quindi il suo scrollback non c'è più.",
+  "search.scrollback.gone":
+    "La riga non è più nel riquadro: è stata cancellata, o è uscita da ciò che il riquadro conserva.",
+  "search.scrollback.find": "{chord} cerca nel riquadro davanti a te, e in tutto.",
+  "search.scrollback.findUnbound": "Trova nel terminale cerca nel riquadro davanti a te, e in tutto.",
+  "search.prompt.noThread": "Questo è stato registrato senza un Thread, quindi non ce n'è uno da aprire.",
+  "keys.label": "Riferimento della tastiera",
+  "keys.title": "Tasti",
+  "keys.filter": "Filtra per azione o tasti",
+  "keys.filter.label": "Filtra le scorciatoie da tastiera",
+  "keys.line": "Dove nulla risponde a una pressione, la riga dice perché.",
+  "keys.notBound": "Non associato",
+  "keys.unbound":
+    "Rimosso nelle Impostazioni, in Tastiera. Ripristina lì la riga per riavere il valore predefinito.",
+  "keys.unreadable":
+    "Salvato con tasti che questa build non sa leggere. Impostazioni, in Tastiera, lo elenca.",
+  "keys.footer":
+    "Le combinazioni in vigore per te, predefinite comprese. Una combinazione a cui Tervin non risponde raggiunge intatta il programma nel riquadro.",
+  "keys.settings": "Apri Impostazioni",
+  "keys.close": "Chiudi",
+  "explorer.label": "File",
+  "explorer.root.none": "Nessuna directory",
+  "explorer.dotfiles.show": "File nascosti",
+  "explorer.dotfiles.hide": "Nascondi i file nascosti",
+  "explorer.dotfiles.show.why": "Mostra i file che iniziano con un punto",
+  "explorer.dotfiles.hide.why": "Nascondi i file che iniziano con un punto",
+  "explorer.ignored.show": "Ignorati",
+  "explorer.ignored.hide": "Nascondi ignorati",
+  "explorer.ignored.show.why": "Mostra le voci ignorate da git",
+  "explorer.ignored.hide.why": "Nascondi le voci ignorate da git",
+  "explorer.ignored.mark": "ignorato",
+  "explorer.reveal": "Mostra",
+  "explorer.reveal.why": "Mostra {name} nel Finder",
+  "explorer.reveal.outside": "{reason} Premi di nuovo per mostrarlo comunque.",
+  "explorer.refresh": "Aggiorna",
+  "explorer.refresh.why": "Rileggi ogni directory aperta",
+  "explorer.refresh.notice":
+    "Rilette tutte le directory aperte. Non c'è un watcher, quindi rilegge anche quando riceve il focus.",
+  "explorer.reading": "Lettura…",
+  "explorer.symlink": "{path} (collegamento simbolico)",
+  "explorer.search.placeholder": "Cerca file",
+  "explorer.search.label": "Cerca file per nome, e file aperti per contenuto",
+  "explorer.search.clear": "Cancella",
+  "explorer.search.clear.why": "Cancella la ricerca e mostra di nuovo l'albero",
+  "explorer.search.searching": "Ricerca…",
+  "explorer.search.paths": "Percorsi",
+  "explorer.search.content": "Nei file aperti",
+  "explorer.search.paths.none":
+    "Nessun percorso corrisponde, su {count} {n, plural, one {file} other {file}} indicizzati.",
+  "explorer.search.paths.unindexed":
+    "Nessun percorso corrisponde. L'indice dei file non è stato creato per questa directory.",
+  "explorer.search.truncated":
+    "L'indice è stato limitato a {count} voci e non ha raggiunto tutti i file. Ricostruiscilo da Task.",
+  "explorer.search.content.none":
+    "Nessun testo corrisponde, in {n, plural, one {# file aperto} other {# file aperti}}.",
+  "explorer.search.content.empty":
+    "Nessun file aperto, quindi non c'è testo in cui cercare. Aprire un file lo aggiunge qui.",
+  "explorer.search.content.refused": "{name} non è stato cercato. {reason}",
+  "explorer.search.content.line": "riga {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# altra corrispondenza in questo file} other {# altre corrispondenze in questo file}}",
+  "pane.copy.refused":
+    "Gli appunti hanno rifiutato la scrittura, quindi non è stato copiato nulla. La selezione è ancora lì, e Command-C la copia.",
+  "pane.paste.elsewhere":
+    "Non è stato incollato nulla: il riquadro era in un altro punto quando gli appunti sono stati letti.",
+  "pane.paste.refused":
+    "Non è stato possibile leggere gli appunti, quindi non è stato incollato nulla. Command-V li incolla.",
+  "pane.copy.joined": "Copia unendo le righe",
+  "pane.copy.joined.done":
+    "{n, plural, one {Copiato, con # interruzione di riga rimossa.} other {Copiato, con # interruzioni di riga rimosse.}}",
+  "pane.copy.joined.none":
+    "Non è stato copiato nulla: nessuna riga selezionata era spezzata al bordo del riquadro. Command-C copia la selezione così com'è.",
+  "cover.word": "[coperto]",
+  "cover.spoken": "coperto",
+  "cover.press": "Valore coperto. Premi per mostrarlo per 10 secondi.",
+  "cover.none": "Nella schermata di questo riquadro non c'è alcun valore coperto.",
+  "cover.copy.title": "Copiare un valore coperto?",
+  "cover.copy.body":
+    "Ciò che stai copiando o salvando contiene un valore coperto sullo schermo, o una riga che i tuoi modelli non hanno letto. Viene scritto come il programma lo ha stampato, dove altri programmi possono leggerlo.",
+  "cover.copy.yes": "Copialo",
+  "cover.copy.no": "Non copiare",
+  "cover.pattern.invalid":
+    "Il modello {pattern} non è un'espressione regolare che Tervin sappia leggere, quindi non copre nulla.",
+  "cover.pattern.stopped":
+    "Il modello {pattern} ha impiegato più di 2 secondi ed è stato fermato. Non copre nulla finché non lo modifichi o riavvii Tervin.",
+  "cover.pattern.unavailable":
+    "Il modello {pattern} non è potuto essere eseguito, quindi non copre nulla finché non lo modifichi o riavvii Tervin.",
+  "cover.settings.switch": "Copri chiavi, token e password",
+  "cover.settings.switch.hint":
+    "Nel terminale, nei programmi a schermo intero, nelle schede di comando, nella Cronologia, nella ricerca e nel testo copiato. Una pressione ne mostra uno per 10 secondi, e copiarne uno chiede prima conferma.",
+  "cover.settings.hint":
+    "Questo cambia ciò che viene disegnato e nient'altro. Il programma ha stampato il valore, è ancora registrato nella Cronologia, e agenti e script lo leggono come prima. Un valore si trova per la sua forma, quindi un modello può non vederlo. Approvazioni, Thread degli agenti, Review e l'editor di file non sono coperti.",
+  "cover.settings.patterns":
+    "I tuoi modelli · un'espressione regolare per riga, conservata come testo semplice, quindi scrivi la forma di un valore e non il valore",
+  "dictation.off":
+    "La dettatura è disattivata, quindi il microfono non è stato aperto. Attivala in Impostazioni, Aspetto, Dettatura.",
+  "dictation.nowhere":
+    "Detta dalla superficie Terminale, nella casella del messaggio o al prompt di un riquadro.",
+  "dictation.noPrompt":
+    "Questo riquadro non è a un prompt che Tervin possa vedere, e un programma legge le parole come tasti, quindi non è stato digitato nulla. Detta nella casella, leggi, poi premi Digita.",
+  "dictation.password":
+    "Questo riquadro sta leggendo qualcosa che non mostra, come una password. Il microfono è spento e non è stato digitato nulla.",
+  "dictation.gone": "Non c'è nulla in cui dettare, quindi non è stato digitato nulla.",
+  "dictation.paneGone":
+    "Il riquadro in cui hai dettato è terminato. Il microfono è spento e le parole non sono state conservate.",
+  "dictation.limit": "Il microfono si chiude dopo due minuti. Premi di nuovo per continuare.",
+  "dictation.microphone": "Il microfono si è fermato da solo, come quando si toglie una cuffia.",
+  "dictation.failed": "macOS ha smesso di ascoltare: {reason}",
+  "dictation.nothing": "Non è stata sentita alcuna parola.",
+  "dictation.unheard":
+    "Questa finestra non ha potuto sentire le risposte del riconoscitore, quindi il microfono non è stato aperto.",
+  "dictation.stillOn":
+    "Tervin non ha potuto chiudere il microfono: {reason}. Si chiude da solo due minuti dopo l'apertura.",
+  "dictation.mark.asking": "Apertura del microfono",
+  "dictation.mark.on": "Microfono acceso",
+  "dictation.mark.closing": "Microfono spento, ultime parole",
+  "dictation.mark.composer": "per la casella del messaggio",
+  "dictation.mark.pane": "per il prompt di questo riquadro",
+  "dictation.mark.stop": "Ferma",
+  "dictation.mark.discard": "Scarta",
+  "dictation.mark.cancel": "Annulla",
+  "dictation.button": "Detta",
+  "dictation.button.stop": "Ferma dettatura",
+  "dictation.settings": "Dettatura",
+  "dictation.settings.hint":
+    "macOS trasforma la tua voce in testo su questo Mac. Una lingua che può riconoscere solo inviando l'audio ad Apple viene rifiutata. Tervin non conserva alcun audio e non scarica nulla.",
+  "dictation.settings.programs":
+    "La prima volta macOS te lo chiede due volte. Una volta che permette a Tervin di usare il microfono, anche un programma in un riquadro, agente compreso, può usarlo, e macOS non chiede di nuovo.",
+  "dictation.settings.switch": "Offri la dettatura",
+  "dictation.settings.switch.hint":
+    "Una pressione apre il microfono, e una seconda, Escape o due minuti lo chiudono. Le parole restano nella casella o al prompt e non vengono inviate.",
+  "dictation.settings.language": "Lingua di dettatura",
+  "dictation.settings.language.why":
+    "Solo le lingue che macOS riconosce su questo Mac. Aggiungine una in Impostazioni di Sistema, Tastiera, Dettatura.",
+  "dictation.settings.own": "La lingua di questo Mac",
+  "dictation.settings.absent": "{language} (non su questo Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Un'altra lingua è} other {Altre # lingue sono}} escluse, perché macOS invierebbe l'audio ad Apple.",
+  "pane.mouse.keep": "Tieni il mouse lontano dai programmi qui",
+  "pane.mouse.give": "Lascia che i programmi qui usino il mouse",
+  "pane.mouse.kept":
+    "I programmi in questo riquadro non ricevono più il mouse: trascinando si seleziona il testo.",
+  "pane.mouse.given": "I programmi in questo riquadro ricevono di nuovo il mouse quando lo chiedono.",
+  "pane.mouse.none": "Qui non c'è un terminale il cui mouse si possa cambiare.",
+  "pane.duplicate.noCommand":
+    "Non è stato duplicato nulla. Tervin non ha più un comando che raggiunga l'host di questo riquadro, e una shell qui sarebbe su questa macchina.",
+  "pane.link.remoteFile":
+    "Quel file è sull'host del riquadro. Tervin non ha aperto nulla, perché lo stesso percorso su questa macchina è un altro file.",
+  "pane.attachScreen": "Permetti a un agente di leggere o osservare questa schermata una volta",
+  "pane.attachScreen.noTerminal": "Questo riquadro non ha un terminale attivo da leggere.",
+  "pane.attachScreen.done":
+    "Entro cinque minuti, un agente può ottenere questa schermata una volta con tervin ctl read-screen, o osservare il riquadro una volta alla ricerca di un testo con wait-text, a cui si risponde solo sì o no.",
+  "pane.watchScreen.began":
+    "Un agente sta osservando un riquadro che hai allegato alla ricerca di un testo. Il suo menu ha Ritira questa schermata.",
+  "pane.takeScreenBack": "Ritira questa schermata",
+  "pane.takeScreenBack.done": "Ora nessun agente può leggere o osservare quella schermata.",
+  "pane.takeScreenBack.late":
+    "Non c'era nulla da ritirare: un agente l'aveva già usata, o erano passati cinque minuti.",
+  "explorer.copyPath": "Copia percorso",
+  "explorer.menu.label": "Azioni per {name}",
+  "explorer.menu.open": "Apri",
+  "explorer.menu.insert": "Inserisci il percorso nel terminale",
+  "explorer.menu.agent": "Allega a un prompt per l'agente",
+  "explorer.menu.file": "Nuovo file",
+  "explorer.menu.folder": "Nuova cartella",
+  "explorer.menu.rename": "Rinomina",
+  "explorer.menu.trash": "Sposta nel Cestino",
+  "explorer.new": "Nuovo",
+  "explorer.new.why": "Crea un file o una cartella in {name}.",
+  "explorer.change.name": "Nome",
+  "explorer.change.cancel": "Annulla",
+  "explorer.change.keep": "Conserva",
+  "explorer.change.file.title": "Nuovo file in",
+  "explorer.change.file.go": "Crea il file",
+  "explorer.change.folder.title": "Nuova cartella in",
+  "explorer.change.folder.go": "Crea la cartella",
+  "explorer.change.rename.title": "Rinomina",
+  "explorer.change.rename.go": "Rinomina",
+  "explorer.change.trash.title": "Sposta nel Cestino:",
+  "explorer.change.trash.go": "Sposta nel Cestino",
+  "explorer.change.trash.folder": "e tutto ciò che contiene.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Qui c'è una modifica non salvata, e va via anch'essa. Non è in alcun file, quindi Tervin non può recuperarla.} other {Qui ci sono # modifiche non salvate, e vanno via anch'esse. Non sono in alcun file, quindi Tervin non può recuperarle.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Qui c'è una modifica non salvata. Va al nuovo nome con il file ed è ancora non salvata.} other {Qui ci sono # modifiche non salvate. Vanno al nuovo nome con i loro file e sono ancora non salvate.}}",
+  "explorer.change.busy": "Richiesto, in attesa della risposta.",
+  "explorer.change.needsName": "Digita prima un nuovo nome.",
+  "explorer.change.reads": "Il nome contiene un carattere nascosto:",
+  "explorer.change.editLeft":
+    "Tervin conserva ancora una modifica non salvata sotto {path}, dove ora non c'è alcun file. Crea un file con quel nome e aprilo per riavere la modifica.",
+  "explorer.change.editThere":
+    "Non è stato rinominato nulla. Tervin conserva ancora una modifica non salvata sotto quel nome, e questa la sostituirebbe.",
+  "explorer.menu.insert.nopane": "Nessun riquadro è aperto, quindi non c'è dove scrivere il percorso.",
+  "explorer.copyPath.why": "Copia il percorso di {name}.",
+  "explorer.copyPath.done": "Copiato {path}.",
+  "explorer.copyPath.refused":
+    "Gli appunti hanno rifiutato la scrittura, quindi non è stato copiato nulla. Il percorso è nel suggerimento di questa riga.",
+  "explorer.footer.click":
+    "Un clic apre il file in un pannello: markdown renderizzato, un'immagine o un PDF mostrati, tutto il resto come testo proprio, modificabile dove Tervin può scriverlo.",
+  "explorer.footer.menu":
+    "Fai clic destro su una riga, o premi Shift-F10, per aprire, copiare, inserire, mostrare, creare, rinominare o cestinare. Inserisci digita il percorso al prompt senza Return.",
+  "viewer.document": "Documento",
+  "viewer.file": "File",
+  "viewer.picture": "Immagine",
+  "viewer.bytes": " · {n} byte",
+  "viewer.back": "Indietro",
+  "viewer.split": "Apri in una divisione",
+  "viewer.split.why":
+    "Mostra questo file in un riquadro accanto a quello con il focus. Una modifica non salvata va con esso.",
 };
 
 export const READ: LanguageFile["READ"] = {};
