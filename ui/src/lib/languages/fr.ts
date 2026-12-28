@@ -507,7 +507,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Le serveur MCP de SCF parle HTTP, et Tervin fournit un serveur HTTP à un agent ACP qui déclare en prendre un en charge. Enregistrer ici n’en ajoute aucun : écrivez-le dans {file} avec le type http, avec son url et un bearerTokenEnv nommant cette variable.",
   "integrations.scf.sends":
     "N’envoie que sur un appui : une lecture par scf-cli ou forge-cli, la lecture d’une approbation ou votre réponse à celle-ci, le texte d’une Task quand vous la démarrez dans SCF, ou le flux d’événements d’un run tant que vous le suivez. Si vous prenez un run SCF sur ce Mac, il envoie aussi les renouvellements de bail et les noms d’outils, décisions et décomptes de l’agent jusqu’à la fin du bail, et les commits quand vous appuyez sur Envoyer à SCF. Un jeton ne part que sous forme de cette variable ou d’un en-tête bearer.",
-  "grill.row": "Cuisiner cette Task",
+  "grill.row": "Passer cette Task au Grill",
   "grill.noSpec": "Grill a besoin d’une Spec à laquelle rattacher ses questions",
   "grill.assumed": "supposé",
   "grill.assumed.line": "Le Grill de {task} a répondu à ceci lui-même : {option}. {reason}",
@@ -777,6 +777,319 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.member.workflow": "Workflow",
   "workspace.member.notebook": "Notebook",
   "workspace.member.savedCommands": "Commandes enregistrées",
+  "workspace.member.layout": "Configuration de lancement",
+  "workspace.member.triggers": "Déclencheurs",
+  "workspace.member.sidecars": "Sidecars",
+  "workspace.member.routing": "Règles de routage",
+  "workspace.member.policy": "Règles pour Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# règle} other {# règles}}",
+  "settings.section.sidecars":
+    "Programmes que le .tervin/sidecars.toml de ce projet demande à Tervin de garder en cours d’exécution.",
+  "settings.section.extensions":
+    "Palettes, workflows, commandes enregistrées et programmes que vous avez installés depuis un dossier ou une adresse Git.",
+  "extensions.about":
+    "Une extension est un dossier de fichiers que Tervin copie et garde pour vous, quel que soit le projet ouvert. Elle peut aussi exécuter un programme, qui ne démarre que lorsque vous appuyez sur Démarrer. Un workflow qui en provient est démarré par vous, et chaque étape passe par Tervin Rules.",
+  "extensions.heading.installed": "Installées",
+  "extensions.heading.notUsed": "Tervin n’utilise pas celles-ci",
+  "extensions.heading.add": "Ajouter une extension",
+  "extensions.loading": "Lecture des extensions installées.",
+  "extensions.none": "Aucune extension n’est installée.",
+  "extensions.unread":
+    "Tervin n’a pas pu lire quelles extensions sont installées, une liste ici peut donc être ancienne.",
+  "extensions.unread.again": "Relire la liste",
+  "extensions.switch": "Utiliser {id}",
+  "extensions.switchedOff": "{id} est désactivée. Rien d’elle n’est proposé ni démarré.",
+  "extensions.stillNotUsed": "{id} n’est pas utilisée. {why}",
+  "extensions.busy":
+    "Tervin fait encore ce sur quoi vous avez appuyé avant ceci. Appuyez de nouveau quand ce sera fini.",
+  "extensions.switchedOn": "{id} est activée. Rien n’a été démarré.",
+  "extensions.pick": "Installer depuis un dossier",
+  "extensions.git.address": "Adresse Git",
+  "extensions.git.revision": "Commit, branche ou tag",
+  "extensions.git.pick": "Installer depuis une adresse Git",
+  "extensions.git.about":
+    "Tervin ne contacte cette adresse que lorsque vous appuyez sur le bouton. Il n’envoie aucune connexion. Pour une adresse github.com, il demande aussi à api.github.com le numéro du dépôt, par son propriétaire et son nom, afin qu’un contrôle ultérieur puisse dire quand le nom appartient à un autre dépôt. Il ne cherche pas de commit plus récent tant que vous n’appuyez pas sur Chercher une mise à jour.",
+  "extensions.git.reading": "Lecture de {address}",
+  "extensions.fromUnknown": "Tervin n’a aucune trace de la provenance de ces fichiers.",
+  "extensions.fromSource": "Installée depuis {source}, {when}.",
+  "extensions.update.check": "Chercher une mise à jour",
+  "extensions.update.check.label": "Chercher une mise à jour de {id}",
+  "extensions.update.revision": "Commit, branche ou tag de {id}",
+  "extensions.update.none":
+    "{id} : aucun fichier ne diffère. Les fichiers à {source} sont ceux que vous avez.",
+  "extensions.update.title": "Mettre à jour {id} de {was} à {now} ?",
+  "extensions.update.take": "Mettre à jour",
+  "extensions.update.leave": "La laisser telle quelle",
+  "extensions.update.until":
+    "La version {version} reste installée tant que vous n’appuyez pas sur Mettre à jour. Tervin la conserve alors, pour que vous puissiez y revenir.",
+  "extensions.update.untilSame":
+    "La version {version} reste installée tant que vous n’appuyez pas sur Mettre à jour. Les fichiers sont les mêmes, cela change donc l’origine que Tervin indique et ne conserve rien à quoi revenir.",
+  "extensions.update.untilProgram":
+    "Son programme est laissé tel quel jusque-là. Mettre à jour l’arrête d’abord, et ne démarre rien.",
+  "extensions.update.anotherRepository":
+    "C’est un autre dépôt que celui depuis lequel vous avez installé. Le numéro GitHub était {was} et est maintenant {now}, traitez-le donc comme un nouvel éditeur : lisez tout ce qu’il contient comme vous le feriez la première fois.",
+  "extensions.update.elsewhere":
+    "Ces fichiers ne viennent pas de là d’où viennent ceux installés. Ceux-là venaient de {source}. Traitez ceci comme un nouvel éditeur : lisez tout ce qu’il contient comme vous le feriez la première fois.",
+  "extensions.update.sameRepository": "Le numéro GitHub du dépôt est toujours {now}.",
+  "extensions.update.notKnown": "On ne sait pas s’il s’agit toujours du même éditeur.",
+  "extensions.update.wider": "Elle atteindrait plus que la version que vous avez :",
+  "extensions.update.asks": "Elle demande désormais à Tervin :",
+  "extensions.update.off": "Vous l’avez désactivée auparavant, et elle reste désactivée.",
+  "extensions.update.dropped": "Elle ne demande plus :",
+  "extensions.update.program.new":
+    "La version {version} n’avait aucun programme. Celle-ci exécute un programme :",
+  "extensions.update.program.gone": "Elle n’exécute plus de programme. Voici quelle était sa commande :",
+  "extensions.update.program.was": "Sa commande a changé. Elle était :",
+  "extensions.update.program.now": "Elle serait :",
+  "extensions.update.nothingNew": "Elle ne demande rien de nouveau à Tervin, et sa commande est la même.",
+  "extensions.update.noFile": "Aucun fichier ne diffère de la version {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# fichier diffère} other {# fichiers diffèrent}} de la version {version}.",
+  "extensions.update.everything": "Tout ce que contient la version {version}",
+  "extensions.update.differs": "Ce qui diffère de la version {version}",
+  "extensions.update.added": "Nouveau fichier.",
+  "extensions.update.gone": "Supprimé.",
+  "extensions.update.madeExecutable": "Il peut désormais être exécuté comme un programme.",
+  "extensions.update.notExecutable": "Il ne peut plus être exécuté comme un programme.",
+  "extensions.update.sameBytes": "Son contenu est le même.",
+  "extensions.update.notText": "Pas du texte, Tervin ne peut donc pas montrer ce qui y a changé.",
+  "extensions.update.tooLong": "Non affiché : cette différence dépasse ce que Tervin dessine sur une page.",
+  "extensions.update.notCompared": "Non affiché : Tervin n’a pas pu comparer son texte.",
+  "extensions.update.failed": "Tervin n’a pas pu comparer le texte des fichiers. {why}",
+  "extensions.update.hash.was": "SHA-256 avant : {hash}",
+  "extensions.update.hash.now": "SHA-256 maintenant : {hash}",
+  "extensions.previous":
+    "Tervin conserve la version précédant celle-ci, {version}, venant de {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Revenir à {version}",
+  "extensions.previous.back.label": "Revenir à la version {version} de {id}",
+  "extensions.previous.done": "{id} est de nouveau à {version}. Rien n’a été démarré.",
+  "extensions.source.git": "{address} au commit {commit}",
+  "extensions.source.folder": "le dossier {folder}",
+  "extensions.source.unknown": "un endroit dont Tervin n’a aucune trace",
+  "extensions.dataOnly": "Données seulement",
+  "extensions.runsProgram": "Exécute un programme",
+  "extensions.kindUnknown": "On ne sait pas si elle exécute un programme",
+  "extensions.program.warning":
+    "Exécute un programme en votre nom. Tervin n’arrête pas ce que ce programme fait de lui-même.",
+  "extensions.program.confined":
+    "macOS tient ce programme à l’écart de vos fichiers et du réseau. Tervin l’a vérifié sur ce Mac à son démarrage. Le programme peut lire son propre dossier et ceux de macOS, Xcode et Homebrew, et écrire dans un dossier à lui.",
+  "extensions.program.confined.network":
+    "Il peut utiliser le réseau, y compris des serveurs sur ce Mac. macOS le tient à l’écart de vos fichiers.",
+  "extensions.program.confined.unchecked":
+    "Exécute un programme qui doit être tenu à l’écart de vos fichiers et du réseau par macOS. Tervin le vérifie sur ce Mac avant de démarrer le programme, et ne le démarre pas si la vérification échoue.",
+  "extensions.program.confined.network.unchecked":
+    "Exécute un programme qui peut utiliser le réseau, y compris des serveurs sur ce Mac, et qui doit être tenu à l’écart de vos fichiers par macOS. Tervin le vérifie sur ce Mac avant de démarrer le programme, et ne le démarre pas si la vérification échoue.",
+  "extensions.program.network.asked": "Il demande à utiliser le réseau, y compris des serveurs sur ce Mac.",
+  "extensions.program.starts":
+    "L’installation ne le démarre pas. Vous le démarrez ici dans les Réglages, et Tervin Rules décide de cette commande à chaque fois. Supprimer l’extension l’arrête, mais Tervin ne sait pas ce qu’il a écrit ailleurs.",
+  "extensions.program.asks": "Ce qu’il peut demander à Tervin :",
+  "extensions.program.asksNothing": "Il ne demande rien à Tervin.",
+  "extensions.program.switches":
+    "Ce qu’il peut demander à Tervin. Une demande que vous désactivez est refusée dès son prochain appel. Un interrupteur ne change pas ce que le programme fait de lui-même.",
+  "extensions.program.switch": "{ask}, pour {id}",
+  "extensions.program.reason": "La raison de l’auteur :",
+  "extensions.program.start.label": "Démarrer le programme de {id}",
+  "extensions.program.stop.label": "Arrêter le programme de {id}",
+  "extensions.program.log.label": "Journal de {id}",
+  "extensions.program.loading": "Lecture de l’état de son programme.",
+  "extensions.program.unread": "Tervin n’a pas pu lire l’état de son programme : {why}",
+  "extensions.executable": "Peut être exécuté comme un programme",
+  "extensions.summary":
+    "{palettes, plural, one {# palette} other {# palettes}}, {workflows, plural, one {# workflow} other {# workflows}}, {commands, plural, one {# commande enregistrée} other {# commandes enregistrées}}.",
+  "extensions.notUsed": "Non utilisée.",
+  "extensions.again": "Lire ses fichiers",
+  "extensions.again.label": "Relire les fichiers de {id}",
+  "extensions.remove": "Supprimer",
+  "extensions.remove.label": "Supprimer {id}",
+  "extensions.installed": "{id} installée.",
+  "extensions.removed":
+    "{id} supprimée. Tervin a effacé sa copie, l’ancienne version s’il en gardait une, et tout dossier privé qu’il avait créé pour elle, et rien d’autre.",
+  "extensions.bytes": "{n, plural, one {# octet} other {# octets}}",
+  "extensions.adds.manifest": "Nomme l’extension.",
+  "extensions.adds.program": "Le programme qu’elle exécute.",
+  "extensions.adds.palette": "Palette de terminal :",
+  "extensions.adds.workflow": "{n, plural, one {Workflow de # commande :} other {Workflow de # commandes :}}",
+  "extensions.adds.commands": "{n, plural, one {# commande enregistrée.} other {# commandes enregistrées.}}",
+  "extensions.adds.nothing": "N’ajoute rien. Il est copié avec le reste.",
+  "extensions.sheet.title": "Installer {id} {version} ?",
+  "extensions.sheet.adds": "Ce qu’elle ajoute",
+  "extensions.sheet.program": "Son programme",
+  "extensions.sheet.noProgram": "Son manifeste ne nomme aucun programme.",
+  "extensions.sheet.files": "Ses fichiers",
+  "extensions.sheet.off":
+    "Vous avez désactivé {id}. Elle reste désactivée tant que vous ne la réactivez pas.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Voici le # fichier} other {Voici les # fichiers}} du dossier. Tervin les copie, et personne ne les a relus pour vous. Si l’une des copies change ensuite, Tervin cesse d’utiliser l’extension et vous interroge de nouveau.",
+  "extensions.sheet.from": "Depuis {address} au commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Voici le # fichier} other {Voici les # fichiers}} à ce commit. Tervin les copie, et personne ne les a relus pour vous. Si l’une des copies change ensuite, Tervin cesse d’utiliser l’extension et vous interroge de nouveau.",
+  "extensions.sheet.replaces":
+    "Vous avez déjà {id}, et cette copie n’est pas utilisée, Tervin ne compare donc pas ces fichiers avec elle. Installer ceci la remplace.",
+  "extensions.sheet.digest":
+    "SHA-256 sur chaque nom, chaque octet et les fichiers qui peuvent être exécutés : {digest}",
+  "extensions.sheet.install": "Installer",
+  "extensions.sheet.cancel": "Annuler",
+  "extensions.sheet.listed":
+    "Listée par le catalogue à {address}. Les fichiers correspondent aux hachages du catalogue. Personne n’a relu le code pour vous.",
+  "extensions.revoked":
+    "Le catalogue à {by} a révoqué ces fichiers, tel que Tervin l’a lu le {when}. La raison qu’il donne :",
+  "extensions.revoked.on": "Vous l’avez réactivée.",
+  "extensions.turnOn": "Réactiver",
+  "extensions.turnOn.label": "Réactiver {id}",
+  "extensions.turnedOn":
+    "{id} réactivée. Une nouvelle raison d’un catalogue la désactive de nouveau. Son programme, si elle en a un, n’a pas été démarré.",
+  "catalogues.title": "Catalogues",
+  "catalogues.about":
+    "Un catalogue est une liste signée d’extensions que quelqu’un tient dans un dépôt Git public. Tervin n’en fournit aucun. Il ne contacte une adresse que lorsque vous appuyez sur un bouton ici, ce qu’un catalogue révoque ne vous parvient donc que lorsque vous le relisez.",
+  "catalogues.loading": "Lecture des catalogues que vous avez ajoutés.",
+  "catalogues.none": "Aucun catalogue n’est listé.",
+  "catalogues.unread": "Tervin n’a pas pu lire quels catalogues vous avez ajoutés.",
+  "catalogues.address": "Adresse du catalogue",
+  "catalogues.look": "Lire un catalogue pour l’ajouter",
+  "catalogues.read": "Relire",
+  "catalogues.read.label": "Relire {address}",
+  "catalogues.read.when":
+    "Dernière lecture le {when}. Sa liste porte le numéro {number}, avec {n, plural, one {# extension} other {# extensions}}.",
+  "catalogues.stopped": "La lecture du {when} a été arrêtée, et ce qui avait été lu auparavant est conservé.",
+  "catalogues.key": "Signé avec {key}",
+  "catalogues.search": "Rechercher dans les noms et descriptions",
+  "catalogues.listed":
+    "Listée ne veut pas dire relue : un catalogue dit où sont les fichiers d’une extension, et personne n’a relu le code pour vous. La liste ne dit pas ce qui exécute un programme ; la page que vous voyez avant une installation le dit.",
+  "catalogues.found": "{n, plural, one {# extension.} other {# extensions.}}",
+  "catalogues.found.first": "Les {n} premières sont affichées.",
+  "catalogues.more": "En afficher {n} de plus",
+  "catalogues.entry.from": "Depuis {repository}, listée par {address}",
+  "catalogues.install": "Installer",
+  "catalogues.install.label": "Installer {id} {version} depuis {address}",
+  "catalogues.sheet.title": "Ajouter ce catalogue ?",
+  "catalogues.sheet.key": "La liste est signée avec la clé qui a cette empreinte :",
+  "catalogues.sheet.means":
+    "Comparez-la avec celle que son mainteneur publie ailleurs. Tervin ne sait pas à qui est la clé. Désormais, il arrête toute lecture qui trouve une autre clé.",
+  "catalogues.sheet.lists":
+    "La liste porte le numéro {number}, avec {n, plural, one {# extension} other {# extensions}}.",
+  "catalogues.sheet.add": "Ajouter",
+  "extensions.from": "de {id}",
+  "extensions.planChanged":
+    "Les fichiers de {id} ont changé après que ces lignes ont été listées. Rien n’a été exécuté. Voici ses lignes maintenant.",
+  "extensions.notice": "L’extension {id} n’est pas utilisée. {why} Réglages, Avancé, Extensions l’indique.",
+  "sidecars.unread": "Tervin n’a pas pu lire les sidecars de ce projet : {why}",
+  "sidecars.none": "{project} ne déclare aucun sidecar.",
+  "sidecars.held":
+    "Tervin Rules a posé une question sur le démarrage de {name}. Répondez sur la feuille d’approbation.",
+  "sidecars.cwd": "S’exécute dans {cwd}",
+  "sidecars.file": "{path}, un fichier de ce dépôt, SHA-256 {sha}…",
+  "sidecars.start": "Démarrer",
+  "sidecars.stop": "Arrêter",
+  "sidecars.log": "Journal",
+  "sidecars.log.whose": "Les propres mots de {name}, tels qu’il les a affichés :",
+  "sidecars.log.none": "Tervin ne l’a pas démarré.",
+  "contributions.title": "Des sidecars",
+  "contributions.none": "Aucun sidecar n’a rien apporté.",
+  "contributions.from": "Du sidecar {name}",
+  "contributions.badge": "Du sidecar {name}, à propos de {target}",
+  "contributions.extension.title": "Ce qu’elle affiche",
+  "contributions.extension.from": "De l’extension {name}",
+  "contributions.extension.badge": "De l’extension {name}, à propos de {target}",
+  "contributions.said": "{from} : {text}",
+  "contributions.said.warn": "{from}, à titre d’avertissement : {text}",
+  "contributions.more": "{n} de plus dans Réglages, Sidecars",
+  "contributions.answer": "Répondre à la question de {name} : {title}",
+  "form.asks": "{name} demande",
+  "form.no_password": "Ne tapez pas de mot de passe ici. Ceci va à {name}.",
+  "form.send": "Envoyer à {name}",
+  "form.decline": "Décliner",
+  "form.choose": "Non choisi",
+  "form.required": "{label} a besoin d’une réponse avant de pouvoir envoyer ceci.",
+  "form.requiredMark": "(réponse requise)",
+  "form.whole": "{label} accepte un nombre entier.",
+  "form.number": "{label} accepte un nombre.",
+  "workspace.entry.panes": " · {n, plural, one {# volet} other {# volets}}",
+  "workspace.tag.notRunning": "non actif",
+  "workspace.tag.notRunning.why": "Ce déclencheur n’est pas actif, il ne trouve donc rien.",
+  "workspace.tag.offInFile": "désactivé dans le fichier",
+  "workspace.tag.offInFile.why": "Le fichier commité a désactivé ce déclencheur. Il ne trouve rien.",
+  "workspace.tag.outputAttached": "sortie jointe",
+  "workspace.tag.outputAttached.why":
+    "Ce déclencheur demande que la sortie de la commande où il a trouvé sa correspondance soit envoyée avec ce prompt.",
+  "workspace.tag.noOutputAttached": "aucune sortie jointe",
+  "workspace.tag.noOutputAttached.why":
+    "Il n’a pas demandé à joindre la sortie de la commande, et cette action ne fait rien sans elle.",
+  "workspace.tag.enabled": "activé",
+  "workspace.tag.enabled.why": "Couvert par la réponse enregistrée ci-dessous.",
+  "workspace.tag.notEnabled": "non activé",
+  "workspace.tag.notEnabled.why":
+    "Tervin a trouvé ceci et n’a pas été informé qu’il peut l’utiliser. Le déclencheur trouve toujours des correspondances ; cette action n’a pas lieu.",
+  "workspace.tag.found": "trouvé · non activé",
+  "workspace.tag.found.why": "Tervin a trouvé ce fichier et n’a pas été informé qu’il peut l’utiliser.",
+  "workspace.tag.matchingNow": "actif maintenant",
+  "workspace.tag.matchingNow.why":
+    "Compilé à l’ouverture du projet et appliqué à la sortie de ce projet. Ce que décide la réponse ci-dessous vaut action par action.",
+  "workspace.tag.unreadable": "n’a pas pu être lu",
+  "workspace.tag.unreadable.why": "Tervin n’a pas pu lire ce fichier, il n’y a donc rien à activer ici.",
+  "workspace.action.runs": "Exécute",
+  "workspace.action.startsThread": "Démarre un Thread",
+  "workspace.action.highlight": "Marque la ligne",
+  "workspace.action.notify": "Le signale",
+  "workspace.action.capture": "Le note sur le Block",
+  "workspace.active.highlight":
+    "Non effectué : rien dans cette version ne marque une ligne dans un volet. La marque que laisse une correspondance est la note sur son Block.",
+  "workspace.active.notify":
+    "Déjà actif : une ligne dans votre bandeau de notifications portant le nom de ce déclencheur tiré de ce fichier. Il n’exécute rien et n’envoie rien.",
+  "workspace.active.capture": "Déjà actif : ceci n’exécute rien et n’envoie rien.",
+  "workspace.reach.notebook.prose": "Prose seulement : ce notebook ne contient aucune cellule de commande.",
+  "workspace.reach.notebook.cells":
+    "Des cellules de commande, exécutées une à une depuis le panneau Notebooks.",
+  "workspace.reach.savedCommands":
+    "Listées ici, et non adoptées : Commandes enregistrées propose celles que vous avez enregistrées sur cette machine. Activer n’y ajoute pas celles-ci.",
+  "workspace.reach.layout":
+    "Ouverte d’ici seulement, par Examiner : il liste le répertoire et la commande de chaque volet, et retire tout ce que le fichier désigne à exécuter, avant que quoi que ce soit s’ouvre, et rien ne s’ouvre tant que vous n’appuyez pas sur Ouvrir là-bas. La lire exige que ce répertoire soit activé. Connexions → Configurations de lancement ne propose que celles stockées sur cette machine.",
+  "workspace.layout.review": "Examiner",
+  "workspace.reach.sidecars":
+    "Programmes que ce projet demande à Tervin de garder en cours d’exécution. Activer n’en démarre aucun : chacun ne démarre que lorsque vous appuyez sur Démarrer dans Réglages, Avancé, Sidecars, avec le contrôle externe activé, et sa ligne de commande passe quand même par Tervin Rules. Ce qu’un sidecar envoie sur le réseau lui est propre, et Tervin ne le surveille pas.",
+  "workspace.reach.routing":
+    "Règles proposant à quel agent va une Task. Activer laisse les règles actives choisir l’agent avant les vôtres, parmi vos propres profils ; une règle nomme un runtime et rien d’autre, et n’exécute rien.",
+  "workspace.reach.policy":
+    "Non couvert par l’activation de ce répertoire. Réglages, Approbations indique lesquelles de ces règles sont en vigueur, et c’est là qu’une règle qui autorise est approuvée.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# d’entre elles autorise, et n’est} other {# d’entre elles autorisent, et ne sont}} en vigueur que tant que vous y avez approuvé les octets exacts de ce fichier.",
+  "workspace.routing.keywords": "quand la Task dit",
+  "workspace.routing.categories": "ou pour la catégorie",
+  "workspace.routing.off.why": "Le fichier commité a désactivé cette règle. Elle ne choisit rien.",
+  "workspace.routing.always": "jamais d’elle-même : ni mot-clé ni catégorie",
+  "workspace.decision.rules": "{lines} et {n, plural, one {# règle de routage} other {# règles de routage}}",
+  "workspace.reach.triggers":
+    "Ceux-ci s’appliquent à la sortie de ce projet maintenant. Activer ne couvre que les deux actions qui quittent le volet : exécuter une commande, et démarrer un Thread avec la sortie de la commande trouvée jointe. Une commande qu’un déclencheur exécute passe quand même par Tervin Rules, comme une que vous auriez tapée.",
+  "workspace.stale":
+    "Ces fichiers ont changé depuis que vous les avez activés le {when}, cette réponse ne couvre donc plus ce qui est ci-dessus. Rien d’ici ne s’exécute ni ne démarre tant qu’il n’a pas été relu.",
+  "workspace.stale.matching":
+    " Son {n, plural, one {# déclencheur s’applique} other {# déclencheurs s’appliquent}} toujours à la sortie de ce projet, ce qui n’exécute rien.",
+  "workspace.unattended.lead": "Ce que l’activation démarre sans vous : ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# commande} other {# commandes}} qu’un déclencheur d’ici exécute",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} other {# Threads}} qu’un déclencheur d’ici démarre",
+  "workspace.unattended.and": ", et ",
+  "workspace.unattended.rules":
+    ". Un déclencheur se déclenche quand un motif correspond à la sortie de ce projet, sans personne présent. Une commande qu’il exécute est soumise à Tervin Rules comme toute autre : elles arrêtent ce qu’une règle nomme et ce que le classificateur juge risqué, et autorisent le reste sans demander.",
+  "workspace.unattended.output":
+    " Un Thread qui demande aussi à joindre la sortie de la commande trouvée envoie cette sortie à l’agent qui l’exécute ; c’est la seule chose de ce répertoire qui quitte cette machine.",
+  "workspace.decision.lines": "{n, plural, one {cette # ligne de commande} other {ces # lignes de commande}}",
+  "workspace.decision.above": "ce qui est ci-dessus",
+  "workspace.decision.notPolicy": "{lines}, pas policy.yaml",
+  "workspace.decision.given":
+    "Activé le {when}, pour exactement {lines}. Toute modification de l’un d’eux redemande.",
+  "workspace.decision.pending":
+    "Activer enregistre que vous avez lu {lines}. Un workflow, une cellule de notebook et une configuration de lancement sont toujours démarrés à la main, et chaque étape de l’un d’eux passe par Tervin Rules ; une modification de l’un de ces fichiers redemande au lieu d’hériter de cette réponse.",
+  "workspace.decision.withdraw": "Retirer",
+  "workspace.decision.enable": "Activer pour ce projet",
+  "keymap.scope.global": "Partout",
+  "keymap.scope.global.hint":
+    "En vigueur partout où se trouve le clavier, y compris dans un volet. Un raccourci ici n’atteint jamais le terminal.",
+  "keymap.scope.terminal": "Dans un volet de terminal",
+  "keymap.scope.terminal.hint":
+    "Comparé avant les raccourcis globaux tant qu’un volet a le focus, un raccourci ici en masque donc un global de même forme au lieu d’entrer en collision.",
+  "keymap.scope.overlay": "Quand une surcouche est ouverte",
 };
 
 export const READ: LanguageFile["READ"] = {};
