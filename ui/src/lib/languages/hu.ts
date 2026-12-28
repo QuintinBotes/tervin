@@ -489,7 +489,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.command": "A parancs ott",
   "move.message": "Az első üzenet, amit ott kap",
   "move.left":
-    "Itt maradt egy be nem fejezett áthelyezésből: {host}. Az Áthelyezés először törli, ha azóta semmi nem változott benne",
+    "Ezen a gépen maradt: {host}. Egy be nem fejezett áthelyezés hagyta ott. Az Áthelyezés először törli, ahol benne azóta semmi nem változott",
   "move.byHand":
     "Az itteni példány megmarad, Moved jelölést kap, és a Tervin nem indítja el újra. A claude --resume kézi futtatása nincs megakadályozva: akkor mindkét helyen futna.",
   "move.press": "Áthelyezés ide: {host}",

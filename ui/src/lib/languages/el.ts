@@ -467,7 +467,7 @@ export const LINES: LanguageFile["LINES"] = {
   "move.row": "Μετακίνηση σε άλλο μηχάνημα…",
   "move.off.agent":
     "Μόνο ένας agent του Claude Code μπορεί να μετακινηθεί, επειδή το Tervin δεν γνωρίζει τη συνομιλία κανενός άλλου agent",
-  "move.off.working": "Ο agent του εργάζεται. Μετακινήστε το όταν ηρεμήσει",
+  "move.off.working": "Ο agent του εργάζεται. Μετακινήστε το όταν μείνει αδρανής",
   "move.off.waiting": "Ο agent του περιμένει την απάντησή σας. Απαντήστε του πριν το μετακινήσετε",
   "move.title": "Μετακίνηση του agent του {key} σε άλλο μηχάνημα",
   "move.what":
