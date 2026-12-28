@@ -9284,6 +9284,10 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.state.closed": "gesloten",
   "pullRequest.state.merged": "gemerged",
   "specs.filed1": "1 Task aangemaakt.",
+  "settings.tabBar.top": "boven",
+  "settings.tabBar.bottom": "onder",
+  "settings.tabBar.left": "links",
+  "settings.tabBar.right": "rechts",
 };
 
 export const READ: LanguageFile["READ"] = {};

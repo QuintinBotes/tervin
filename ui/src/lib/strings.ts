@@ -10020,6 +10020,10 @@ export const STRINGS = {
   "pullRequest.state.closed": "closed",
   "pullRequest.state.merged": "merged",
   "specs.filed1": "Filed 1 Task.",
+  "settings.tabBar.top": "top",
+  "settings.tabBar.bottom": "bottom",
+  "settings.tabBar.left": "left",
+  "settings.tabBar.right": "right",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

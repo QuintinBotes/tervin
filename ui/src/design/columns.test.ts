@@ -1075,7 +1075,7 @@ describe("Settings' leading columns", () => {
   it("holds the row labels, the shell names and a policy rule's name", () => {
     const source = settings();
 
-    const labels = [...source.matchAll(/width: ROW_LABEL_COLUMN[^>]*>\s*([^<{]+?)\s*</g)].map(
+    const labels = [...source.matchAll(/minWidth: ROW_LABEL_COLUMN[^>]*>\s*([^<{]+?)\s*</g)].map(
       ([, text]) => text!,
     );
     // Seven: four written at the row and three that were already behind a key. The count is an equality rather than a floor

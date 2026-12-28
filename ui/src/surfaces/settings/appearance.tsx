@@ -658,11 +658,11 @@ export function AppearanceSection() {
         hint={t("settings.layout.hint")}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>{t("appearance.tabs")}</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.tabs")}</span>
           <ChoiceRow
             options={(["top", "bottom", "left", "right"] as const).map((pos) => ({
               id: pos,
-              label: pos,
+              label: t(`settings.tabBar.${pos}`),
             }))}
             value={a.tabBarPosition}
             onChange={(tabBarPosition) => s.setAppearance({ tabBarPosition })}
@@ -671,7 +671,7 @@ export function AppearanceSection() {
         <TabStripRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
             {t("settings.label.sideTabs")}
           </span>
           {(
@@ -701,7 +701,7 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
             {t("settings.label.tabCycle")}
           </span>
           <ChoiceRow
@@ -716,7 +716,7 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>{t("appearance.newTerminal")}</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.newTerminal")}</span>
           {/* The two sentences that were per-option tooltips are the one under the row
               now, for the option in force: a `title` is unreadable by touch, by keyboard,
               and by anyone who does not hover. */}
@@ -735,7 +735,7 @@ export function AppearanceSection() {
         <NewTabRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>{t("appearance.fileExplorer")}</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.fileExplorer")}</span>
           <SwitchRow
             on={a.explorerVisible}
             onChange={(explorerVisible) => s.setAppearance({ explorerVisible })}
@@ -895,7 +895,7 @@ function RendererField() {
       )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>{t("appearance.use")}</span>
+        <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.use")}</span>
         {/* `auto` rather than `null` as the id: a segment is addressed by a string, and
             "no pin" is a choice a reader makes exactly like the other two. It is turned
             back into `null` in one place, on the way out, so nothing downstream has to
