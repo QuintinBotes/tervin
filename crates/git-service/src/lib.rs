@@ -394,12 +394,13 @@ const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.comm
 
 /// The commands here that read or write a file's content, where a filter runs, or write
 /// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
-const RUNS_PROGRAMS: [&str; 11] = [
+const RUNS_PROGRAMS: [&str; 12] = [
     "status",
     "diff",
     "add",
     "apply",
     "restore",
+    "reset",
     "worktree",
     "branch",
     "checkout-index",
@@ -2081,7 +2082,11 @@ impl GitService {
     }
 
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
-        let mut args = vec!["restore", "--staged", "--"];
+        // `restore` reads HEAD, which is not there before the first commit; `reset` does without.
+        let mut args = match self.head_commit(root) {
+            Some(_) => vec!["restore", "--staged", "--"],
+            None => vec!["reset", "-q", "--"],
+        };
         args.extend(paths.iter().map(|s| s.as_str()));
         self.run_literal(root, &args)
     }
@@ -2787,6 +2792,25 @@ mod tests {
             "{stages:?}"
         );
         svc().stage(repo.path(), &drawn[..1]).unwrap();
+    }
+
+    #[test]
+    fn everything_is_unstaged_before_the_first_commit_and_stays_on_disk() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.write("a[1].txt", "one\n");
+        repo.write("sub/b.txt", "one\n");
+        repo.git(&["add", "."]);
+        repo.write("sub/b.txt", "two\n");
+        let staged = ["a[1].txt".to_string(), "sub/b.txt".to_string()];
+        svc().unstage(repo.path(), &staged[..1]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "sub/b.txt");
+        svc().unstage(repo.path(), &staged).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "");
+        let kept = std::fs::read_to_string(repo.path().join("sub/b.txt")).unwrap();
+        assert_eq!(kept, "two\n");
     }
 
     #[test]
