@@ -130,8 +130,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     (
         "language",
         Kind::OneOf(&[
-            "system", "en", "af", "bg", "cs", "de", "el", "es", "et", "fi", "fr", "ga", "hr", "hu",
-            "it", "lt", "lv", "mt", "nb", "nl", "pl", "pt", "ro", "sk", "sl", "sv", "uk",
+            "system", "en", "af", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "hr",
+            "hu", "it", "lt", "lv", "mt", "nb", "nl", "pl", "pt", "ro", "sk", "sl", "sv", "uk",
             "zh-Hans",
         ]),
     ),
