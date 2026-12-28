@@ -39,6 +39,7 @@ import {
 import * as api from "../../lib/api";
 import { useWorkspace, type Pane } from "../../lib/store";
 import { DEFAULT_BINDINGS, PARAMETERIZED_ACTIONS, formatChord } from "../../lib/keymap";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 /** Settings written, by key, most recent last. */
 let saved: [string, string][];
@@ -57,10 +58,12 @@ beforeEach(() => {
   // Only the settings key-value store. Everything else behind the IPC boundary stays
   // absent, which is the harness's own arrangement and is a real state rather than a
   // fake of one.
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });
-  vi.spyOn(api, "settingsGet").mockImplementation(async (key) => stored[key] ?? null);
+  // What was written is what is read back, as the host's settings table answers.
+  vi.spyOn(api, "settingsGet").mockImplementation(async (key) => written(key) ?? stored[key] ?? null);
   resetWorkspace();
 });
 
@@ -207,7 +210,8 @@ describe("recording a chord in Settings", () => {
       formatChord("mod+k"),
     );
 
-    const writesBefore = saved.length;
+    const writes = () => saved.filter(([key]) => key === "keybindings").length;
+    const writesBefore = writes();
     fireEvent.click(view.getByTestId("keybinding-conflict-take"));
 
     expect(overrides()["palette.open"]).toBe("mod+j");
@@ -225,7 +229,8 @@ describe("recording a chord in Settings", () => {
     // Landing last, it stores both actions on one chord in one scope, which nothing
     // surfaces at load: after a relaunch the collision resolves by table order and one
     // of the two is silently dead.
-    expect(saved.length - writesBefore).toBe(1);
+    await act(async () => {});
+    expect(writes() - writesBefore).toBe(1);
     expect(written("keybindings")).toBe(
       '{"palette.open":"mod+j","directory.jump":null}',
     );
@@ -311,6 +316,7 @@ describe("resetting a binding", () => {
     pressKey(document.body, "k", { meta: true, shift: true });
     record(view, "pane.new");
     pressKey(document.body, "y", { meta: true, shift: true });
+    await act(async () => {});
     expect(written("keybindings")).toBe(
       '{"palette.open":"mod+shift+k","pane.new":"mod+shift+y"}',
     );
@@ -322,7 +328,7 @@ describe("resetting a binding", () => {
     // merge cannot tell a stored default from a chosen one, so the action would stop
     // following a default that changes later. The entry has to be gone.
     expect("palette.open" in overrides()).toBe(false);
-    expect(written("keybindings")).toBe('{"pane.new":"mod+shift+y"}');
+    await waitFor(() => expect(written("keybindings")).toBe('{"pane.new":"mod+shift+y"}'));
     // The neighbour is untouched, which is what makes the assertion above about this
     // row rather than about the write happening at all.
     expect(overrides()["pane.new"]).toBe("mod+shift+y");
@@ -336,7 +342,7 @@ describe("resetting a binding", () => {
 
     fireEvent.click(view.getByTestId("keybinding-reset-pane.new"));
     expect(overrides()).toEqual({});
-    expect(written("keybindings")).toBe("{}");
+    await waitFor(() => expect(written("keybindings")).toBe("{}"));
 
     // And the default is in force, not merely printed. A reset that updated the list
     // and left the keymap holding the old chord would pass every assertion above.
@@ -367,7 +373,7 @@ describe("resetting a binding", () => {
     fireEvent.click(view.getByTestId("keybindings-reset-all-confirm"));
 
     expect(overrides()).toEqual({});
-    expect(written("keybindings")).toBe("{}");
+    await waitFor(() => expect(written("keybindings")).toBe("{}"));
 
     // Every shape went, including the one no row in the four groups could show.
     expect(view.getByTestId("keybinding-chord-palette.open").textContent).toBe(
@@ -404,7 +410,7 @@ describe("resetting a binding", () => {
     fireEvent.click(view.getByTestId("keybinding-orphan-remove-pane.teleport"));
 
     expect(overrides()).toEqual({});
-    expect(written("keybindings")).toBe("{}");
+    await waitFor(() => expect(written("keybindings")).toBe("{}"));
     expect(view.queryByTestId("keybinding-orphan-pane.teleport")).toBeNull();
   });
 
@@ -501,6 +507,7 @@ describe("bindings the user authors whole", () => {
 
     // Stored as one row carrying the sequence, under its own key: the stock overrides
     // are untouched.
+    await act(async () => {});
     const rows = JSON.parse(written("keybindings.custom") ?? "[]") as {
       action: string;
       keys: string;
@@ -537,6 +544,7 @@ describe("bindings the user authors whole", () => {
 
     fireEvent.click(view.getByTestId("keybinding-custom-add"));
 
+    await act(async () => {});
     const rows = JSON.parse(written("keybindings.custom") ?? "[]") as {
       id: string;
       action: string;
@@ -677,7 +685,7 @@ describe("bindings the user authors whole", () => {
     );
     fireEvent.click(view.getByTestId("keybinding-custom-remove-c-gone"));
 
-    expect(written("keybindings.custom")).toBe("[]");
+    await waitFor(() => expect(written("keybindings.custom")).toBe("[]"));
     expect(view.queryByTestId("keybinding-custom-c-gone")).toBeNull();
 
     // The keys are dead, not merely unlisted: the first chord is no longer a prefix,
@@ -697,7 +705,7 @@ describe("Option as Meta (#562)", () => {
     fireEvent.click(view.getByRole("button", { name: "Left" }));
 
     expect(useWorkspace.getState().appearance.optionAsMeta).toBe("left");
-    expect(JSON.parse(written("appearance") ?? "{}").optionAsMeta).toBe("left");
+    await waitFor(() => expect(JSON.parse(written("appearance") ?? "{}").optionAsMeta).toBe("left"));
     view.getByText(/right Option types the character/);
   });
 });

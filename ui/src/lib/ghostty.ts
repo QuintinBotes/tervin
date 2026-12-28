@@ -833,18 +833,6 @@ export function drawnWith(
   return { appearance: { ...own, ...over }, ghostty: { ...ghostty, beneath, dark } };
 }
 
-/** A record without the fields nobody set in Tervin. */
-function withoutUnset(record: Record<string, unknown>, kept: GhosttyField[] | null): Record<string, unknown> {
-  const left = { ...record };
-  if (kept) for (const field of GHOSTTY_FIELDS) if (!kept.includes(field)) delete left[field];
-  return left;
-}
-
-/** The person's own record as it is stored. The switch is left out until it is answered. */
-export function storedRecord({ ghosttyConfig, ...own }: Appearance, { kept, decided }: GhosttyState) {
-  return withoutUnset(decided ? { ghosttyConfig, ...own } : own, kept);
-}
-
 /** The state for a record just read. */
 export function ghosttyFromStored(ghostty: GhosttyState, stored: Record<string, unknown>): GhosttyState {
   return {
@@ -881,8 +869,12 @@ export interface GhosttyHost {
   defaults: Appearance;
   /** The appearance record as it is stored now, or an empty one. */
   stored: () => Promise<Record<string, unknown>>;
-  store: (record: object) => Promise<unknown>;
+  /** Change these fields of it, and take those out that still hold the value given. */
+  change: (set: Record<string, unknown>, dropIf: Record<string, unknown>) => Promise<unknown>;
 }
+
+export const pick = (from: object, fields: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(from).filter(([field]) => fields.includes(field)));
 
 const messageOf = (e: unknown) =>
   typeof e === "object" && e !== null && "message" in e ? String(e.message) : String(e);
@@ -913,11 +905,15 @@ export async function refreshGhostty({ get, set, defaults }: GhosttyHost): Promi
  * used Tervin before it stays off and they are told once that it is there.
  */
 export async function loadGhostty(host: GhosttyHost): Promise<void> {
-  const { get, set, stored, store, defaults } = host;
+  const { get, set, stored, change, defaults } = host;
   /** Answer the switch, and when it goes on hold what the person's own file says as set in Tervin. */
   const answer = async (on: boolean) => {
-    const record = { ...(await stored()), ghosttyConfig: on };
+    const record = await stored();
     const own = ownAppearance(get());
+    // Answered the other way while the record was being read.
+    if (get().ghostty.decided && own.ghosttyConfig !== on) return;
+    // Only where nobody has, so an answer another window has given since is not undone.
+    const answered = get().ghostty.decided ? {} : { ghosttyConfig: on };
     const present = GHOSTTY_FIELDS.filter((field) => field in record);
     const kept = !on
       ? get().ghostty.kept
@@ -926,7 +922,7 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
         ? present
         : present.filter((field) => own[field] !== defaults[field]);
     set({ ...own, ghosttyConfig: on }, { ...get().ghostty, decided: true, kept });
-    await store(withoutUnset(record, kept));
+    await change(answered, kept ? pick(record, present.filter((field) => !kept.includes(field))) : {});
     if (on) await storeUsed();
   };
   try {
@@ -934,10 +930,11 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
     if (used) {
       const record = await stored();
       const older = used !== USED;
-      if (older) for (const field of LATER_FIELDS) if (record[field] === defaults[field]) delete record[field];
+      const unset = pick(record, older ? LATER_FIELDS.filter((field) => record[field] === defaults[field]) : []);
+      for (const field in unset) delete record[field];
       set(ownAppearance(get()), ghosttyFromStored({ ...get().ghostty, kept: [] }, record));
       if (older) {
-        await store(record);
+        await change({}, unset);
         await storeUsed();
       }
     }

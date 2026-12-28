@@ -28,6 +28,14 @@ marked superseded. Each entry below says what a person who used one of them does
   Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
 - "What this pane runs in" in the command palette says all three once.
 
+### A setting changed in one window holds in all of them
+
+- A setting, a key or a palette you change in one window is in force in the others straight away, the quick terminal included.
+  Before, an older window could turn a setting back on that you had switched off, paste history and covered secrets among them.
+- Switching paste history off empties the list in every window.
+- A window with an old list no longer allows clipboard writes again from a host you had taken out in another one.
+- Change history has one row for one change, however many windows are open.
+
 ### Settings from another terminal, and sets of settings
 
 - Settings, Appearance, Settings from another terminal reads the font, colours, cursor, keys and profiles of iTerm2, Terminal

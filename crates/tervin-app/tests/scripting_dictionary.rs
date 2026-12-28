@@ -381,6 +381,7 @@ mod scripting_dictionary {
         ("thread_send", "put a prompt to an agent that is running"),
         ("resolve_request", "answer a permission that is waiting"),
         ("settings_set", "change a setting"),
+        ("settings_merge", "change part of a setting"),
     ];
 
     #[test]

@@ -31,6 +31,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import { useWorkspace } from "./lib/store";
+import { mergeLikeTheHost } from "./settingsrows.harness";
 
 /** Every handler currently subscribed, by event name. */
 let listeners: Map<string, Set<(payload: unknown) => void>>;
@@ -80,6 +81,7 @@ function backend(): void {
 
   vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });

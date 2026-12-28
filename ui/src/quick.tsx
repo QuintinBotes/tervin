@@ -22,7 +22,7 @@ import "./design/tailwind.css";
 import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
 import { CopyCovered } from "./design/tervin/CopyCovered";
-import { applyTheme, useWorkspace, type Pane } from "./lib/store";
+import { applyTheme, rereadSetting, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
 /** Best-effort: without the host's answer the window hides, and the question is there on its return. */
@@ -52,6 +52,18 @@ export function QuickTerminal() {
     root.style.setProperty("--font-mono-size", `${appearance.fontSize}px`);
     root.style.setProperty("--font-mono-line-height", String(appearance.lineHeight));
   }, [appearance, systemAppearance]);
+
+  // What Settings, in another window, or a saved `settings.toml` changed.
+  useEffect(() => {
+    const heard = [
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, (p) => void rereadSetting(p.key, p.emptiesPasteHistory)),
+      api.on<api.ConfigReloaded>("config://reloaded", (p) => {
+        if (p.file !== "settings" || !p.applied) return;
+        void useWorkspace.getState().loadAppearance({ records: p.recorder === api.windowLabel() });
+      }),
+    ];
+    return () => heard.forEach((listening) => void listening.then((stop) => stop(), () => {}));
+  }, []);
 
   useEffect(() => {
     let live = true;

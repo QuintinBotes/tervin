@@ -974,6 +974,8 @@ export interface ConfigReloaded {
   applied: boolean;
   /** A sentence for the notice rail, when there is something a person needs to know. */
   notice: string | null;
+  /** The one window that records in the settings history what a saved `settings.toml` changed. */
+  recorder: string | null;
 }
 
 /** What Tervin found installed. Arrives later than {@link AgentsOverview}, or not at all. */
@@ -5432,6 +5434,25 @@ export const settingsGet = (key: string) =>
 
 export const settingsSet = (key: string, value: string) =>
   invoke<void>("settings_set", { key, value });
+
+type Fields = Record<string, unknown>;
+
+/** `settings_file::RowChange`: what one window changed of a row that every window has a copy of. */
+export type RowChange =
+  | { fields: { set?: Fields; drop?: string[]; drop_if?: Fields; absent?: Fields } }
+  | { list: { by: string | null; put?: unknown[]; drop?: unknown[]; front?: boolean } };
+
+/** Change part of a row; the host merges it into what is stored. See `settingsrows.ts`. */
+export const settingsMerge = (key: string, change: RowChange) =>
+  invoke<void>("settings_merge", { key, change });
+
+/** Said to every window but the one that wrote the row. */
+export const SETTING_CHANGED_EVENT = "settings://changed";
+/** `settings_file::Changed`. */
+export interface SettingChanged {
+  key: string;
+  emptiesPasteHistory: boolean;
+}
 
 /** One hole in a saved command. */
 export interface SavedParameter {
