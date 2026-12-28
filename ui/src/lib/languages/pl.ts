@@ -2054,7 +2054,7 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "ucięte: strona jest dłuższa, niż Tervin dołącza",
   "webpage.text": "Tekst strony",
   "webpage.close": "Zamknij",
-  "keptSignIns.palette": "Otwórz stronę internetową i pozostań zalogowanym",
+  "keptSignIns.palette": "Otwórz stronę internetową z zachowaniem logowania",
   "keptSignIns.palette.ask":
     "Wpisz adres https witryny. Return otwiera ją w oknie, które zachowuje logowania: Tervin nie pozwala żadnemu agentowi go otworzyć, czytać ani nim sterować.",
   "keptSignIns.label": "Zachować twoje logowania?",
@@ -2075,7 +2075,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptSignIns.forget.sure": "Tak, zapomnij wszystko",
   "keptSignIns.settings": "Okno zachowujące logowania",
   "keptSignIns.settings.hint":
-    "Otwiera je polecenie „Otwórz stronę internetową i pozostań zalogowanym” w palecie poleceń. Pliki cookie i to, co zapisują witryny, są w jednym zaszyfrowanym pliku, którego klucz jest w twoim Pęku kluczy. Agenci nie mogą używać tego okna.",
+    "Otwiera je polecenie „Otwórz stronę internetową z zachowaniem logowania” w palecie poleceń. Pliki cookie i to, co zapisują witryny, są w jednym zaszyfrowanym pliku, którego klucz jest w twoim Pęku kluczy. Agenci nie mogą używać tego okna.",
   "keptSignIns.settings.kept": "Zachowane na tym Macu",
   "keptSignIns.settings.none": "Nic nie jest zachowane.",
   "keptSignIns.settings.broken":
