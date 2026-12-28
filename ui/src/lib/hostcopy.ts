@@ -8,13 +8,18 @@ import { shellQuote } from "./filedrop";
  * named below are known to read `&&` as this needs.
  *
  * `make` is a folder that has to be new: `mkdir` by its path, so that no alias adds a `-p`, and
- * `scp` only where it made one.
+ * `scp` only where it made one. `then` comes after a copy that worked.
  */
-export function copyLine(argv: string[], shell: string | null | undefined, make: string | null = null): string | null {
+export function copyLine(
+  argv: string[],
+  shell: string | null | undefined,
+  make: string | null = null,
+  then: string[] = [],
+): string | null {
   if (make !== null) {
     if (!shell || !["zsh", "bash", "sh", "fish"].includes(shell)) return null;
-    const [first, then] = [copyLine(["/bin/mkdir", make], shell), copyLine(argv, shell)];
-    return first === null || then === null ? null : `${first} && ${then}`;
+    const parts = [["/bin/mkdir", make], argv, then].filter((words) => words.length > 0).map((words) => copyLine(words, shell));
+    return parts.includes(null) ? null : parts.join(" && ");
   }
   if (shell && ["zsh", "bash", "sh"].includes(shell)) return argv.map(shellQuote).join(" ");
   if (argv.some((word) => /['\\]/.test(word))) return null;

@@ -115,6 +115,21 @@ describe("Guesses at a typed line", () => {
     expect(line.shown()).toBeNull();
   });
 
+  it("draws_no_more_of_a_password_whose_first_letters_were_echoed", () => {
+    // Echoed before the program turned that off, and once typed twice.
+    for (const [y, answer] of [[0, "Password: hun"], [1, "Password: hun"], [1, "hunter2hun"]] as const) {
+      const line = known();
+      line.key("\r", ..."hunter2hunter2");
+      line.y = y;
+      line.answer(answer);
+      expect(line.shown()).toBeNull();
+      for (const ch of "hunter2") {
+        line.key(ch);
+        expect(line.shown()).toBeNull();
+      }
+    }
+  });
+
   it("takes_a_wrong_guess_back_and_waits_for_a_right_one", () => {
     const line = known();
     line.key("d", "e");
@@ -189,7 +204,14 @@ describe("Guesses at a typed line", () => {
     expect(line.shown()).toBeNull();
     line.y = 3;
     line.answer("$ gi");
-    expect(line.shown()).toEqual({ x: 4, text: "t s", cursor: 7 });
+    // Typed ahead, so none of it shows that this line echoes. The next letter does.
+    expect(line.shown()).toBeNull();
+    line.answer("$ git s");
+    line.key("t");
+    expect(line.shown()).toBeNull();
+    line.answer("$ git st");
+    line.key("a");
+    expect(line.shown()).toEqual({ x: 8, text: "a", cursor: 9 });
   });
 
   it("finds_the_line_again_at_its_first_answered_letter", () => {

@@ -560,6 +560,7 @@ mod scripting_dictionary {
                 rules: Arc::new(rules_engine::RulesEngine::new()),
                 aliases: Arc::new(shell_integration::ShellAliases::default),
                 panes: Arc::new(Vec::new),
+                files: Arc::new(Vec::new),
                 pane_write: Arc::new(|_, _| {
                     panic!("a scripting verb wrote to a pane; this dictionary may ask and read")
                 }),
@@ -611,6 +612,7 @@ mod scripting_dictionary {
                 )),
                 origin: None,
                 caller_pane: None,
+                team: false,
                 splits: Arc::default(),
                 stopped: Arc::default(),
             };

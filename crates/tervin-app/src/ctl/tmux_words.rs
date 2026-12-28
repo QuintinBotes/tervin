@@ -223,13 +223,13 @@ const REFUSED: &[(&str, &[&str])] = &[
 ];
 
 /// tmux's flags off the front of its words, as `getopt` reads them: `-dh`, `-tID` and `-t ID`.
-struct Read {
+pub(super) struct Read {
     flags: Vec<(char, String)>,
-    rest: Vec<String>,
+    pub(super) rest: Vec<String>,
 }
 
 impl Read {
-    fn take(&mut self, flag: char) -> Option<String> {
+    pub(super) fn take(&mut self, flag: char) -> Option<String> {
         let at = self.flags.iter().position(|(each, _)| *each == flag)?;
         Some(self.flags.remove(at).1)
     }
@@ -243,7 +243,12 @@ impl Read {
     }
 }
 
-fn read(word: &str, words: &[String], alone: &str, valued: &str) -> Result<Read, String> {
+pub(super) fn read(
+    word: &str,
+    words: &[String],
+    alone: &str,
+    valued: &str,
+) -> Result<Read, String> {
     let mut read = Read {
         flags: Vec::new(),
         rest: Vec::new(),

@@ -1,3 +1,39 @@
+const heard = new Set<() => void>();
+let changes = 0;
+
+/** Say that what is kept about an open file has changed, to every view that draws one. */
+export function filesChanged(): void {
+  changes += 1;
+  for (const hear of [...heard]) hear();
+}
+
+export function onFilesChanged(hear: () => void): () => void {
+  heard.add(hear);
+  return () => void heard.delete(hear);
+}
+
+/** A number that is another one after each change: what `useSyncExternalStore` compares. */
+export const filesVersion = (): number => changes;
+
+/** Tells whoever draws a file, because one file can be on screen twice (#1029). */
+class Drafts extends Map<string, string> {
+  override set(path: string, text: string): this {
+    if (this.get(path) === text) return this;
+    super.set(path, text);
+    filesChanged();
+    return this;
+  }
+  override delete(path: string): boolean {
+    const had = super.delete(path);
+    if (had) filesChanged();
+    return had;
+  }
+  override clear(): void {
+    super.clear();
+    filesChanged();
+  }
+}
+
 /**
  * Edits that have been made and not yet written, by path.
  *
@@ -21,8 +57,24 @@
  *
  * In a module of its own because the explorer reads it too: a file it renames or moves to
  * the Trash can have an edit here with the panel closed.
+ *
+ * The host is told which files these are, because it is what asks before Tervin quits (#1025).
  */
-export const DRAFTS = new Map<string, string>();
+export const DRAFTS: Map<string, string> = new Drafts();
+
+/** Files edited somewhere that keeps its own text: a notebook, a spec. */
+const HELD = new Map<object, string>();
+
+/** `path` has an unsaved edit, until what this returns is called. */
+export function holdUnsaved(path: string): () => void {
+  const hold = {};
+  HELD.set(hold, path);
+  filesChanged();
+  return () => {
+    HELD.delete(hold);
+    filesChanged();
+  };
+}
 
 /**
  * What the file held when each edit began, or when Tervin last wrote it. An edit whose base is not what
@@ -58,6 +110,11 @@ export function unsavedUnder(at: string): string[] {
 /** Every file with an unsaved edit, as the host last named it. */
 export function unsavedFiles(): string[] {
   return [...DRAFTS.keys()].map((path) => REAL.get(path) ?? path);
+}
+
+/** The same, with what a notebook or a spec holds: everything that closing this window would lose. */
+export function unsavedHere(): string[] {
+  return [...new Set([...unsavedFiles(), ...HELD.values()])];
 }
 
 /**

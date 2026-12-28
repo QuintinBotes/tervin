@@ -19,6 +19,12 @@ export function focusedHost(s: Pick<State, "tabs" | "activeTabId" | "panes">): s
   return pane?.tmuxCc && pane.remote ? (pane.sshProfile ?? null) : null;
 }
 
+/** The tmux session of the focused pane, where it is a shell kept on a host: what a read there names. */
+export function focusedKept(s: Pick<State, "tabs" | "activeTabId" | "panes">): string | null {
+  const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId;
+  return (paneId && s.panes[paneId]?.tmuxCc?.kept) || null;
+}
+
 /** A time as a person says it, with its day, because a pane can stand for days. */
 export function heardAt(at: string): string {
   return new Date(at).toLocaleString([], {

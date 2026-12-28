@@ -21,10 +21,31 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::isolation::{read_process, KernelRead};
+use crate::isolation::{read_start, KernelRead};
 
 /// The holder's own protocol, apart from the pane daemon's so neither refuses the other's.
-pub const PROTOCOL: u32 = 1;
+///
+/// A holder is as old as the Tervin that started it, so a newer build has to speak to it as it is
+/// (`specs/held-update-911/plan.md`). What any build may rely on, whatever this number says:
+/// `Hello`, `Stop`, and the fields of `Welcome`, `Exited` and `Refused` as they are here.
+/// They gain fields and never lose or change one, and a field a reader does not know is ignored.
+/// Every other message is spoken only at the number both sides know: adding or changing one raises
+/// it, and this side goes on speaking each older one from [`OLDEST`].
+///
+/// 1 gave an agent back to its own build alone. 2 gives it to any build that speaks 2, which reads
+/// what was left with the agent before it takes it, so one that cannot has changed nothing.
+pub const PROTOCOL: u32 = 2;
+
+/// The oldest holder this build can go on with. An older one can still be looked at and stopped.
+const OLDEST: u32 = 2;
+
+/// The form of what an agent is handed over with: `[the adapter's state, the host's]`.
+///
+/// A new field needs no new number: give it a default, so what an older build left is read, and
+/// [`read_whole`] has that older build refuse one it does not know. Raise it where a field changes its meaning
+/// or goes, and go on reading the ones before: `tests/fixtures/held_state_1.json` in `tervin-app`
+/// is what a build of today leaves, and stays readable.
+pub const STATE: u32 = 1;
 
 /// Whether an agent can be held here. Who is on the other end of a socket is read the way
 /// macOS answers it, and a holder that cannot tell refuses everyone.
@@ -50,7 +71,8 @@ const ANSWER: Duration = Duration::from_secs(5);
 const CONTROL: u8 = 0;
 const OUTPUT: u8 = 1;
 
-/// A process, told from a later one with the same id by when it started.
+/// A process, told from a later one with the same id by when it started. In every record and every
+/// `Welcome`, so its fields are these for good.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Process {
     pub pid: u32,
@@ -69,31 +91,28 @@ pub enum Now {
 
 impl Process {
     pub fn read(pid: u32) -> Result<Self, String> {
-        match read_process(pid) {
-            KernelRead::Running(at) => Ok(Self {
+        match read_start(pid) {
+            Ok((start_sec, start_usec)) => Ok(Self {
                 pid,
-                start_sec: at.start_sec,
-                start_usec: at.start_usec,
+                start_sec,
+                start_usec,
             }),
-            KernelRead::Zombie | KernelRead::NoSuchProcess => {
-                Err(format!("process {pid} is not running"))
-            }
-            KernelRead::Refused(why) => Err(why),
+            Err(KernelRead::Refused(why)) => Err(why),
+            Err(_) => Err(format!("process {pid} is not running")),
         }
     }
 
     pub fn now(&self) -> Now {
-        match read_process(self.pid) {
-            KernelRead::Running(at)
-                if (at.start_sec, at.start_usec) == (self.start_sec, self.start_usec) =>
-            {
-                Now::Running
-            }
-            KernelRead::Refused(why) => Now::Unknown(why),
+        match read_start(self.pid) {
+            Ok(at) if at == (self.start_sec, self.start_usec) => Now::Running,
+            Err(KernelRead::Refused(why)) => Now::Unknown(why),
             _ => Now::Gone,
         }
     }
 }
+
+/// Whether a state can be read whole, or what in it cannot.
+pub type Reads = fn(&Value) -> Result<(), String>;
 
 /// Where one agent's holder is, and what starting one needs.
 #[derive(Debug, Clone)]
@@ -102,7 +121,7 @@ pub struct Hold {
     pub tervin: PathBuf,
     /// The program allowed to attach: the one asking for the agent to be held.
     pub client: PathBuf,
-    /// Which build of Tervin this is. Only the same one may take an agent back.
+    /// Which build of Tervin started it, which its holder says to anyone who looks.
     pub build: String,
     pub socket: PathBuf,
     /// How long the agent may run with nobody attached. See [`UNATTENDED`].
@@ -110,6 +129,9 @@ pub struct Hold {
     /// The holder and the agent as they were recorded, which a [`take`] and a [`stop_unowned`]
     /// refuse any other for. `None` where nothing was recorded yet.
     pub recorded: Option<(Process, Process)>,
+    /// Whether the host can read its own part of what was left with the agent, asked before
+    /// anything goes on: an agent is not taken from a build whose state this one would lose.
+    pub reads: Option<Reads>,
 }
 
 /// Beside the socket at `socket`: locked by its holder for its whole life, so that nobody has it
@@ -123,9 +145,17 @@ pub fn lock_of(socket: &Path) -> PathBuf {
 pub(crate) enum ToHolder {
     /// Look, and own nothing.
     Hello,
+    /// Say what was left with the agent, and change nothing.
+    Left,
     /// Become the owner.
     Take {
-        build: String,
+        /// The protocol it will be spoken to in. Absent in 1.
+        #[serde(default)]
+        protocol: u32,
+        /// How often it had been taken when it was looked at. More by now is another Tervin that
+        /// came and went, and what was read is no longer what is there.
+        #[serde(default)]
+        owners: u32,
     },
     Write {
         id: u64,
@@ -137,6 +167,8 @@ pub(crate) enum ToHolder {
     },
     Detach {
         through: u64,
+        /// Which [`STATE`] `state` is in.
+        format: u32,
         state: Value,
     },
     /// The one message whose meaning no version may change: any build can end an agent.
@@ -147,9 +179,11 @@ pub(crate) enum ToHolder {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FromHolder {
     Welcome(Welcome),
+    Left {
+        state: Value,
+    },
     Taken {
         through: u64,
-        state: Value,
     },
     Wrote {
         id: u64,
@@ -178,6 +212,61 @@ pub struct Welcome {
     /// The process that has it now.
     pub owned_by: Option<u32>,
     pub ended: Option<Ended>,
+    /// Which [`STATE`] the agent was left in, once it was handed over.
+    #[serde(default)]
+    pub format: Option<u32>,
+}
+
+impl Welcome {
+    /// Why this build cannot go on with the agent. It can still end it.
+    pub fn out_of_reach(&self) -> Option<&'static str> {
+        if self.protocol < OLDEST {
+            Some(
+                "Held by another build of Tervin, an older one, which gives an agent back to \
+                 itself alone. That build can go on with it; this one can only stop it.",
+            )
+        } else if self.protocol > PROTOCOL || self.format.is_some_and(|f| !(1..=STATE).contains(&f))
+        {
+            Some(
+                "Held by another build of Tervin, in a form this one does not know. That build can \
+                 go on with it; this one can only stop it.",
+            )
+        } else {
+            None
+        }
+    }
+}
+
+/// `value` as a `T`, refused if a `T` would leave any of it out: what another build wrote and
+/// this one does not know is said, and not dropped.
+pub fn read_whole<T: Serialize + serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
+    let read: T = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    let again = serde_json::to_value(&read).map_err(|e| e.to_string())?;
+    match left_out(value, &again) {
+        Some(at) => Err(format!("this build does not know `{at}`")),
+        None => Ok(read),
+    }
+}
+
+/// Where `again` is without something `was` has. More in `again` is a default, which loses nothing.
+fn left_out(was: &Value, again: &Value) -> Option<String> {
+    let under = |name: String, (was, again): (&Value, Option<&Value>)| match again {
+        Some(again) => left_out(was, again).map(|at| match at.is_empty() {
+            true => name,
+            false => format!("{name}.{at}"),
+        }),
+        None => Some(name),
+    };
+    match (was, again) {
+        (Value::Object(was), Value::Object(again)) => was
+            .iter()
+            .find_map(|(key, value)| under(key.clone(), (value, again.get(key)))),
+        (Value::Array(was), Value::Array(again)) if was.len() == again.len() => was
+            .iter()
+            .enumerate()
+            .find_map(|(n, value)| under(n.to_string(), (value, again.get(n)))),
+        _ => (was != again).then(String::new),
+    }
 }
 
 /// How the agent ended, as its parent read it.
@@ -319,8 +408,8 @@ pub(crate) fn check_peer(
     program: &Path,
     agent: Option<u32>,
 ) -> Result<u32, String> {
-    let (pid, path) = peer(fd)?;
-    if path != program {
+    let (pid, token) = peer(fd)?;
+    if program_of(token)? != program {
         return Err(format!("process {pid} is not Tervin"));
     }
     let mut at = pid;
@@ -346,18 +435,11 @@ pub(crate) fn check_peer(
     Err("this platform does not say which program is on the other end".into())
 }
 
-/// The peer by its audit token, which a reused process id does not share.
+/// The peer's process id and its audit token, which a reused id does not share.
 #[cfg(target_os = "macos")]
-fn peer(fd: std::os::fd::RawFd) -> Result<(u32, PathBuf), String> {
+fn peer(fd: std::os::fd::RawFd) -> Result<(u32, [u32; 8]), String> {
     /// `LOCAL_PEERTOKEN` in XNU's `sys/un.h`, which `libc` does not carry.
     const LOCAL_PEERTOKEN: libc::c_int = 0x006;
-    extern "C" {
-        fn proc_pidpath_audittoken(
-            token: *mut [u32; 8],
-            buffer: *mut libc::c_void,
-            size: u32,
-        ) -> libc::c_int;
-    }
     let mut token = [0u32; 8];
     let mut len = std::mem::size_of_val(&token) as libc::socklen_t;
     // SAFETY: `token` is the 32-byte `audit_token_t` the option writes and `len` its size.
@@ -376,8 +458,26 @@ fn peer(fd: std::os::fd::RawFd) -> Result<(u32, PathBuf), String> {
             io::Error::last_os_error()
         ));
     }
+    Ok((token[5], token))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn peer(_fd: std::os::fd::RawFd) -> Result<(u32, [u32; 8]), String> {
+    Err("this platform does not say which process is on the other end".into())
+}
+
+/// Where the program of the process with `token` is now, which is nowhere once its file is gone.
+#[cfg(target_os = "macos")]
+fn program_of(mut token: [u32; 8]) -> Result<PathBuf, String> {
+    extern "C" {
+        fn proc_pidpath_audittoken(
+            token: *mut [u32; 8],
+            buffer: *mut libc::c_void,
+            size: u32,
+        ) -> libc::c_int;
+    }
     let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: `token` is as above and `path` a buffer of the size passed.
+    // SAFETY: `token` is an `audit_token_t` and `path` a buffer of the size passed.
     let wrote =
         unsafe { proc_pidpath_audittoken(&mut token, path.as_mut_ptr().cast(), path.len() as u32) };
     let len = usize::try_from(wrote).unwrap_or(0);
@@ -385,8 +485,7 @@ fn peer(fd: std::os::fd::RawFd) -> Result<(u32, PathBuf), String> {
         return Err("the program on the other end could not be read".into());
     }
     use std::os::unix::ffi::OsStrExt;
-    let path = PathBuf::from(std::ffi::OsStr::from_bytes(&path[..len]));
-    Ok((token[5], path))
+    Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&path[..len])))
 }
 
 /// A process's parent. The short form, which the kernel answers for another user's process
@@ -487,23 +586,39 @@ pub async fn start(
     }
 }
 
-async fn connect(socket: &Path, tervin: &Path) -> Result<(UnixStream, u32), String> {
-    let stream = UnixStream::connect(socket)
+const ANOTHER: &str = "another process answers for this agent than the one Tervin started";
+
+/// Connect to the holder of `hold`. Which process it is, is told by its program until it is
+/// written down, and by the process that was written down after that: an update moves or deletes
+/// the file a running program came from, and the kernel then names another path for it, or none.
+async fn connect(hold: &Hold) -> Result<(UnixStream, u32), String> {
+    let stream = UnixStream::connect(&hold.socket)
         .await
         .map_err(|e| format!("the process holding the agent does not answer: {e}"))?;
-    let tervin = tervin.canonicalize().unwrap_or_else(|_| tervin.into());
     use std::os::fd::AsRawFd;
-    let pid = check_peer(stream.as_raw_fd(), &tervin, None)?;
+    let fd = stream.as_raw_fd();
+    let pid = match &hold.recorded {
+        Some((holder, _)) => {
+            let (pid, _) = peer(fd)?;
+            // Read after the connection was made, so the process that answered is the one that
+            // runs.
+            if pid != holder.pid || holder.now() != Now::Running {
+                return Err(ANOTHER.into());
+            }
+            pid
+        }
+        None => {
+            let tervin = (hold.tervin.canonicalize()).unwrap_or_else(|_| hold.tervin.clone());
+            check_peer(fd, &tervin, None)?
+        }
+    };
     Ok((stream, pid))
 }
 
-/// Whether the connection to process `holder`, holding `agent`, is the one that was recorded.
-fn the_recorded_one(hold: &Hold, holder: u32, agent: &Process) -> Result<(), String> {
+/// Whether `agent` is the one that was recorded.
+fn the_recorded_one(hold: &Hold, agent: &Process) -> Result<(), String> {
     match &hold.recorded {
-        // Read after the connection was made, so the process that answered is the one that runs.
-        Some((is, holds)) if holder != is.pid || is.now() != Now::Running || agent != holds => {
-            Err("another process answers for this agent than the one Tervin started".into())
-        }
+        Some((_, holds)) if agent != holds => Err(ANOTHER.into()),
         _ => Ok(()),
     }
 }
@@ -512,7 +627,7 @@ fn the_recorded_one(hold: &Hold, holder: u32, agent: &Process) -> Result<(), Str
 /// Which process answered is part of the answer, for a caller that recorded one.
 pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
     let asked = async {
-        let (stream, pid) = connect(&hold.socket, &hold.tervin).await?;
+        let (stream, pid) = connect(hold).await?;
         let (mut from, mut to) = stream.into_split();
         match ask(&mut from, &mut to, &ToHolder::Hello).await? {
             FromHolder::Welcome(welcome) => Ok((pid, welcome)),
@@ -527,11 +642,11 @@ pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
 
 /// End an agent this Tervin does not own, whichever build holds it, and wait for the ending.
 pub async fn stop_unowned(hold: &Hold) -> Result<Ended, String> {
-    let (stream, holder) = connect(&hold.socket, &hold.tervin).await?;
+    let (stream, _) = connect(hold).await?;
     let (mut from, mut to) = stream.into_split();
     let answer = tokio::time::timeout(ENDS, async {
         match ask(&mut from, &mut to, &ToHolder::Hello).await? {
-            FromHolder::Welcome(welcome) => the_recorded_one(hold, holder, &welcome.agent)?,
+            FromHolder::Welcome(welcome) => the_recorded_one(hold, &welcome.agent)?,
             FromHolder::Refused { reason } => return Err(reason),
             _ => return Err("the process holding the agent answered something else".into()),
         }
@@ -585,25 +700,48 @@ pub struct Taken {
     pub state: Value,
 }
 
-/// Become the owner of a held agent.
+/// Become the owner of a held agent, whatever was left with it.
 pub async fn take(hold: &Hold) -> Result<Taken, String> {
+    take_if(hold, |_| Ok(())).await.map(|(taken, ())| taken)
+}
+
+/// Become the owner of a held agent if `reads` can read what was left with it, which is asked
+/// first: an owner cannot let go without a trace, so one that would have to is never made.
+pub async fn take_if<T>(
+    hold: &Hold,
+    reads: impl FnOnce(&Value) -> Result<T, String>,
+) -> Result<(Taken, T), String> {
     let taking = async {
-        let (stream, holder) = connect(&hold.socket, &hold.tervin).await?;
+        let (stream, _) = connect(hold).await?;
         let (mut from, mut to) = stream.into_split();
-        let agent = match ask(&mut from, &mut to, &ToHolder::Hello).await? {
-            FromHolder::Welcome(welcome) => welcome.agent,
+        let welcome = match ask(&mut from, &mut to, &ToHolder::Hello).await? {
+            FromHolder::Welcome(welcome) => welcome,
             FromHolder::Refused { reason } => return Err(reason),
             _ => return Err("the process holding the agent answered something else".into()),
         };
-        the_recorded_one(hold, holder, &agent)?;
-        let build = hold.build.clone();
-        match ask(&mut from, &mut to, &ToHolder::Take { build }).await? {
-            FromHolder::Taken { through, state } => Ok((from, to, agent, through, state)),
+        the_recorded_one(hold, &welcome.agent)?;
+        if let Some(why) = welcome.out_of_reach() {
+            return Err(why.into());
+        }
+        let state = match ask(&mut from, &mut to, &ToHolder::Left).await? {
+            FromHolder::Left { state } => state,
+            FromHolder::Refused { reason } => return Err(reason),
+            _ => return Err("the process holding the agent answered something else".into()),
+        };
+        let read = reads(&state)
+            .map_err(|e| format!("what was kept of this Thread could not be read: {e}"))?;
+        let take = ToHolder::Take {
+            // As it speaks, which is one this build knows.
+            protocol: welcome.protocol,
+            owners: welcome.owners,
+        };
+        match ask(&mut from, &mut to, &take).await? {
+            FromHolder::Taken { through } => Ok((from, to, welcome.agent, through, state, read)),
             FromHolder::Refused { reason } => Err(reason),
             _ => Err("the process holding the agent answered something else".into()),
         }
     };
-    let (mut from, mut socket, agent, through, state) = tokio::time::timeout(ANSWER, taking)
+    let (mut from, mut socket, agent, through, state, read) = tokio::time::timeout(ANSWER, taking)
         .await
         .unwrap_or_else(|_| Err("the process holding the agent did not answer".into()))?;
     let (pieces_tx, pieces) = mpsc::unbounded_channel();
@@ -659,7 +797,7 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
         let _ = end_tx.send(Some(ended));
         answers.lock().clear();
     });
-    Ok(Taken {
+    let taken = Taken {
         link: Arc::new(Link {
             to,
             next: AtomicU64::new(1),
@@ -671,7 +809,8 @@ pub async fn take(hold: &Hold) -> Result<Taken, String> {
         pieces,
         through,
         state,
-    })
+    };
+    Ok((taken, read))
 }
 
 impl Link {
@@ -706,7 +845,11 @@ impl Link {
     /// is a hand-over that was refused or never sent. `false` is one whose answer was lost: still
     /// a hand-over if the holder read the message, and the next Tervin asks it.
     pub async fn detach(&self, through: u64, state: Value) -> Result<bool, String> {
-        self.send(&ToHolder::Detach { through, state })?;
+        self.send(&ToHolder::Detach {
+            through,
+            format: STATE,
+            state,
+        })?;
         let mut detached = self.detached.clone();
         let done = detached.wait_for(Option::is_some).await;
         match done.ok().and_then(|done| done.clone()) {

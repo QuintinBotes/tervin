@@ -3,7 +3,8 @@
 **Feature Branch**: `design-spaces-remote` (cut from `origin/v3-p4-models` at `3f571fb8`)
 **Created**: 2026-12-26
 **Status**: Approved by the owner on 2026-12-26 with the recommended answers to Q1 to Q9. Slice 1 is built, see
-[plan.md](plan.md) and [tasks.md](tasks.md); slices 2 to 5 are not.
+[plan.md](plan.md) and [tasks.md](tasks.md); slice 2 is built for a kept shell, less what
+[its plan](../remote-read-931/plan.md) leaves out; slices 3 to 5 are not.
 **Input**: issue #931: "Open a whole project on a remote machine." What cmux does is read from its shipped
 guide, not tried, and no code was copied.
 

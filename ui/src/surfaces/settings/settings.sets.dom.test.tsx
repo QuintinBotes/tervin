@@ -107,7 +107,7 @@ it("nothing_that_guards_anything_is_in_a_set_or_comes_out_of_an_edited_one", asy
 });
 
 it("a_switch_of_more_settings_than_the_history_holds_is_kept_whole_and_put_back_with_one_press", () => {
-  const ids = DEFAULT_BINDINGS.map((b) => b.id).filter((id) => !["agent.approve", "agent.mode"].includes(id));
+  const ids = DEFAULT_BINDINGS.map((b) => b.id).filter((id) => !["agent.approve", "agent.mode", "dictation.toggle"].includes(id));
   const many = [...new Set(ids)].slice(0, SETTINGS_HISTORY_CAP + 20);
   switchToSet({ name: "Keys", settings: Object.fromEntries(many.map((id) => [`keybindings.${id}`, null])) });
   expect(s().settingsHistory).toHaveLength(many.length);

@@ -147,7 +147,7 @@ tokens and nothing else, so a light window can hold a dark terminal.
 way a program's output is read. `ui/src/design/tervin/DiffView.tsx` draws its container in
 `bg-terminal`.
 
-There is one terminal surface, and the alternate screen does not change it. The old system had a
+There is one terminal surface in a pane, and the alternate screen does not change it. The old system had a
 second, darker ground for a program that took the alternate screen. Spec 048 has one `--terminal`
 per theme.
 
@@ -226,8 +226,13 @@ command runs.
 
 **A theme is the furniture, and a terminal palette is what a program draws in.** What a user
 chooses is the **terminal palette**: the sixteen ANSI colours, the foreground and the cursor. Fifteen
-ship, and a user can author more. A palette carries no background of any kind, so no palette,
-shipped or authored, can move the terminal's ground. `ui/src/design/themes.ts` holds the palettes,
+ship, and a user can author more. None of the fifteen carries a background, so Tervin's own look stays on
+the theme's ground. **A Ghostty theme a person picks brings its own** (#1025, the owner's decision of
+2026-12-28): the terminal takes its background, text and cursor, in panes only. `design/ground.ts`
+works out what the theme does not give (the card, the hairlines, the quiet text, the diff's tints) and moves
+text, and Tervin's own marks for done, failed and waiting, toward black or white until they reach 4.5:1 on it.
+The sixteen colours stay as the theme has them; Settings, Smallest contrast moves those.
+`everything_a_pane_writes_can_be_read_on_it_under_either_theme` holds it. `ui/src/design/themes.ts` holds the palettes,
 `TERMINAL_SURFACES` (the two grounds a palette is measured on, the two themes' `--terminal`) and
 `SEARCH_MATCH`.
 
@@ -406,8 +411,8 @@ screen, so a pane hidden by a zoom is still somewhere and moving to it ends the 
 ⌃⌘↓ move the nearest divider that way by `RESIZE_STEP`, 2% of its split, the step a focused
 divider's own arrow keys take, and ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ move the focused pane that way, trading
 places with its neighbour so the layout keeps its shape. At the edge of the tab each is consumed and
-moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid
-or as a main pane and a stack, and every shell in them keeps running. Move tab
+moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid,
+in columns that scroll or as a main pane and a stack, and every shell in them keeps running. Move tab
 earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
 In a pane ⌘Z undoes the last split, move, resize or close and ⇧⌘Z does it again (#986); in a text
 field both stay the field's own. The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and

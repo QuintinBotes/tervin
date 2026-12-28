@@ -70,7 +70,8 @@ struct Open {
     by_call: HashMap<(ThreadId, String), InFlight>,
 }
 
-/// Serialised for a held Thread's hand-over and read back by the same build (#911).
+/// Serialised for a held Thread's hand-over and read back by another run, or build, of Tervin
+/// (#911): see `agent_runtime::hold::STATE` before changing it.
 #[derive(Serialize, Deserialize)]
 struct InFlight {
     block: Block,

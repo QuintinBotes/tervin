@@ -982,6 +982,15 @@ const SITES: Site[] = [
   },
   {
     file: "surfaces/settings/rules.tsx",
+    says: "No other host may ask.",
+    kind: "list",
+    routes: [{ path: "Let that host ask" }],
+    because:
+      "The host is a name the far shell reports, so it is let ask from the row of a request that " +
+      "was refused, where the name is on screen (#1025). There is nothing to press here.",
+  },
+  {
+    file: "surfaces/settings/rules.tsx",
     says: "Tervin could not read the audit log",
     kind: "unavailable",
   },
@@ -1318,6 +1327,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/terminal/SpaceNames.tsx": {
     sites: false, because: "The names of the spaces, and nothing at all while there are fewer than two.",
   },
+  "surfaces/terminal/DictateButton.tsx": { sites: false, because: "One button, absent while dictation is switched off." },
   "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
@@ -1376,9 +1386,17 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
   },
+  "components/HostProject.tsx": {
+    sites: false,
+    because: "What a host answered, under a line that says so; a folder, a status or a search with nothing in it has a sentence of its own.",
+  },
+  "components/HostText.tsx": {
+    sites: false,
+    because: "One file or one diff a host answered with; an empty one has a sentence of its own.",
+  },
   "components/HostCopy.tsx": {
     sites: false,
-    because: "a form for one copy to or from one host, and it lists nothing",
+    because: "a form for one copy to or from one host. A folder's names are drawn only where there are some, and a folder with none is a refusal in words",
   },
   "components/KeptShells.tsx": {
     sites: false,
@@ -1542,6 +1560,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With no config found it says so in one sentence of its own; a list with no rows is not drawn.",
   },
+  "surfaces/settings/dictation.tsx": {
+    sites: false,
+    because: "A switch and a choice that always holds this Mac's own language; languages left out are counted in a sentence.",
+  },
   "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,
@@ -1645,6 +1667,15 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { sites: true },
   "components/Notebook.tsx": { sites: true },
+  "components/FilePane.tsx": {
+    sites: false,
+    because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
+  },
+  "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
+  "components/InnerTabs.tsx": {
+    sites: false,
+    because: "The tabs over one split and the row that scrolls. A split always has two children, so neither is ever empty.",
+  },
   "components/PaneTree.tsx": {
     sites: false,
     because:
@@ -2079,6 +2110,7 @@ describe("an empty state names one action and the route to it", () => {
       "components/ProjectInstructions.tsx: No instruction files here.",
       // Spec 038: the same arrangement for skill folders, which Tervin lists and never writes.
       "surfaces/settings/skills.tsx: No skill found.",
+      "surfaces/settings/rules.tsx: No other host may ask.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
       // row in it, and the sentence names the writer instead.

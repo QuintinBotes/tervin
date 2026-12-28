@@ -15,6 +15,9 @@
 ///
 /// The space in front is what `ignorespace` and `HIST_IGNORE_SPACE` leave out of the history.
 /// bash is told to drop the line where it kept it; zsh has no way to.
+///
+/// In a shell that was set up before, as one in a tmux attached again is, the functions are made
+/// again with the new token and are not hooked in twice.
 const LINE: &str = concat!(
     r#" [ -n "${BASH_VERSION-}${ZSH_VERSION-}" ] && [ -n "${-##*a*}" ] && eval '"#,
     r#"__tervin_far() { printf "\033]%s;far=TOKEN\007" "$1"; }; "#,
@@ -24,7 +27,8 @@ const LINE: &str = concat!(
     r#"__tervin_far "133;D;$s"; __tervin_far "133;A"; "#,
     r#"[[ "$PS1" == *far=TOKEN* ]] || PS1="$PS1$__tervin_far_open$(__tervin_far "133;B")$__tervin_far_close"; "#,
     r#"return $s; }; "#,
-    r#"if [ -n "${ZSH_VERSION-}" ]; then __tervin_far_open="%{" __tervin_far_close="%}"; "#,
+    r#"if [ -n "${__tervin_far_open-}" ]; then :; "#,
+    r#"elif [ -n "${ZSH_VERSION-}" ]; then __tervin_far_open="%{" __tervin_far_close="%}"; "#,
     r#"__tervin_far_ran() { __tervin_far "7373;cmd=$(__tervin_far_text "$1")"; __tervin_far "133;C"; }; "#,
     r#"precmd_functions+=(__tervin_far_prompt); preexec_functions+=(__tervin_far_ran); "#,
     r#"elif [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 51 ] && shopt -q promptvars; then __tervin_far_open="\[" __tervin_far_close="\]"; "#,
@@ -32,8 +36,8 @@ const LINE: &str = concat!(
     r#"[[ "$e" == "$__tervin_far_last" ]] && k=again; "#,
     r#"__tervin_far "7373;$k=$(__tervin_far_text "$e")"; __tervin_far "133;C"; }; "#,
     r#"PROMPT_COMMAND="__tervin_far_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; "#,
-    r#"PS0="${PS0-}\$(__tervin_far_ran)"; export -n PROMPT_COMMAND PS0; "#,
-    r#"case "$(history 1)" in *far=TOKEN*) history -d -1;; esac; fi'"#,
+    r#"PS0="${PS0-}\$(__tervin_far_ran)"; export -n PROMPT_COMMAND PS0; fi; "#,
+    r#"[ -z "${BASH_VERSION-}" ] || case "$(history 1)" in *far=TOKEN*) history -d -1;; esac'"#,
 );
 
 /// The line for one offer. `token` is hexadecimal, so it needs no quoting.

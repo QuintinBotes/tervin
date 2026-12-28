@@ -27,8 +27,9 @@ if [ -n "${TERVIN_MARK_KEY:-}" ]; then
   unset TERVIN_MARK_KEY
 fi
 
-# Only participate inside Tervin, and only once per shell.
-[[ "${TERM_PROGRAM:-}" == "Tervin" ]] || return 0
+# Only participate inside Tervin, and only once per shell. tmux gives its own name in
+# TERM_PROGRAM, so there the secret is what says Tervin opened this shell.
+[[ "${TERM_PROGRAM:-}" == "Tervin" || -n "${__tervin_k0:-}" ]] || return 0
 [[ "${TERVIN_SHELL_INTEGRATION:-}" == "0" ]] && return 0
 [[ -n "${__tervin_loaded:-}" ]] && return 0
 typeset -g __tervin_loaded=1
@@ -433,6 +434,14 @@ fi
 # `__tervin_precmd` puts the signature into it.
 if [[ "$PS1" != *"133;B"* ]]; then
   PS1="${PS1}"$'%{\033]133;B\007%}'
+fi
+
+# With "agent teams" on, Tervin names one directory here, holding a `claude` that runs yours with
+# Tervin's stand-in for tmux (#1027). In front of your own PATH, so after your startup files, and
+# unset, so a shell on another machine or in a container is handed neither.
+if [ -n "${TERVIN_AGENT_TEAMS:-}" ]; then
+  PATH="$TERVIN_AGENT_TEAMS:$PATH"
+  unset TERVIN_AGENT_TEAMS
 fi
 
 # Emit an initial cwd and prompt mark so the first Block is complete even if the

@@ -30,6 +30,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -80,6 +81,7 @@ import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
+import { holdingKeyboard } from "./lib/panemove";
 import { giveBack } from "./terminal/heldkeys";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
@@ -96,6 +98,7 @@ import {
   toggleFloat,
 } from "./lib/asides";
 import { frontTab, panesWith, spaceHere, stripTabs, type DockSide } from "./lib/spaces";
+import { joinNeighbour, leaveInnerTabs, newInnerTab } from "./lib/innertabs";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
 import {
@@ -157,6 +160,7 @@ import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { broadcastIn } from "./lib/broadcasttabs";
 import { rangeTo, toggled } from "./lib/taborder";
+import { dictationKey, dictationTarget, toggleDictation } from "./lib/dictation";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
 import { sideTabRow, tabMatches, useSideTabFacts, useSideTabReads } from "./surfaces/terminal/sidetabs";
 import { SideTabFacts, SideTabSearch } from "./design/tervin/SideTabFacts";
@@ -221,7 +225,12 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+import { HostProject } from "./components/HostProject";
+import { HostText } from "./components/HostText";
 import { vimTakesEscape } from "./components/vimkeys";
+import { openFind } from "./components/CodeEditor";
+import { useWindowFiles } from "./components/windowfiles";
+import { filePane, showsFile } from "./lib/filepane";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -973,13 +982,18 @@ export default function App() {
           return;
         }
         if (p.verb === "split-pane") {
-          const opened = p.split && splitBeside(useWorkspace, paneId, p.split, makePane);
-          s.pushNotice(
-            t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
-              actor: p.actor,
-              verb: p.verb,
-            }),
-          );
+          const { split } = p;
+          if (!split) return;
+          // Nobody pressed for this pane, so a default profile that starts an agent waits in it.
+          void heldIfAgent(makePane(split.cwd)).then((pane) => {
+            const opened = splitBeside(useWorkspace, paneId, split, pane);
+            s.pushNotice(
+              t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
+                actor: p.actor,
+                verb: p.verb,
+              }),
+            );
+          });
           return;
         }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {
@@ -1002,7 +1016,8 @@ export default function App() {
             return;
           }
         }
-        if (p.verb === "close-pane") s.removePane(paneId);
+        // A split that collapses draws the pane left in a new place, as splitting does.
+        if (p.verb === "close-pane") holdingKeyboard(() => flushSync(() => s.removePane(paneId)));
         if (p.verb === "close-tab") s.closeTab(tab.id);
         if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
         if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");
@@ -1168,12 +1183,17 @@ export default function App() {
         void store().refreshBlocks();
         void store().refreshGit();
       }),
+      api.on<{ id: number }>("clipboard://read-ended", ({ id }) =>
+        useWorkspace.setState((s) => ({
+          clipboardReads: s.clipboardReads.filter((r) => r.question !== id),
+        })),
+      ),
       // `pane://cwd` is deliberately not here. It names a pane by the id the *backend*
       // generated in `pty_spawn`, which is not the id the store keys panes by, so a
       // lookup from here finds nothing and quietly does nothing — the pane's directory
       // never moved. `TerminalPane` holds both ids and subscribes there instead.
-      // `clipboard://requested` and `clipboard://read-refused` are deliberately not here
-      // either, and for the same reason as `pane://cwd`: both name a pane by the
+      // `clipboard://requested`, `read-asked` and `read-refused` are deliberately not here
+      // either, and for the same reason as `pane://cwd`: each names a pane by the
       // backend's id. They used to land here as a notice saying Tervin "did not allow it
       // automatically", with nothing anywhere that could allow it — a question with no
       // answer. `TerminalPane` subscribes to them now and the rail asks properly.
@@ -1207,10 +1227,11 @@ export default function App() {
         t.aside,
         t.muted,
       ]),
-      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
+      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content]),
     ]),
   );
   const restoreEnabled = useWorkspace((st) => st.appearance.restoreSession);
+  useWindowFiles();
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -1336,6 +1357,13 @@ export default function App() {
       // consuming it as well would stop the recorder from ever seeing it.
       if (store.recordingBinding !== null) return;
 
+      // Before everything Escape closes: what it means while the microphone is on is the microphone.
+      if (dictationKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
       // Tab stays inside the dialog that claims to be modal.
       //
       // Here rather than in each dialog, and here rather than in the keymap. `aria-modal`
@@ -1455,7 +1483,8 @@ export default function App() {
       if (hit) {
         // A denial takes a fresh press: a key held since before the request arrived, or
         // since the one before it was denied, refuses nothing.
-        if ((hit.action ?? hit.id) === "approval.deny" && e.repeat) {
+        // And a held Dictate would open and close the microphone for as long as it is held.
+        if (["approval.deny", "dictation.toggle"].includes(hit.action ?? hit.id) && e.repeat) {
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -1628,6 +1657,7 @@ export default function App() {
       {s.savedCommandsOpen && <SavedCommands />}
       {s.savedPromptsOpen && <SavedPrompts />}
       {s.webPageOpen && <WebPage />}
+      {s.hostText && <HostText shown={s.hostText} />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
@@ -1882,7 +1912,9 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
           borderLeft: onLeft ? undefined : "1px solid var(--border)",
         }}
       >
-        <FileExplorer where={where} />
+        <HostProject view="files">
+          <FileExplorer where={where} />
+        </HostProject>
       </div>
       {onLeft && handle}
     </>
@@ -1918,7 +1950,9 @@ function ReviewWithRepository() {
             <span className="text-xs font-medium text-muted-foreground">Repository</span>
           </div>
           <div className="min-h-0 min-w-0 flex-1" style={{ overflow: "auto", minHeight: 0 }}>
-            <GitPanel />
+            <HostProject view="changes">
+              <GitPanel />
+            </HostProject>
           </div>
         </div>
       }
@@ -3890,11 +3924,14 @@ function duplicateOf(source: Pane): Pane {
     fontSize: source.fontSize,
     remote: source.remote,
     sshProfile: source.sshProfile,
+    ...(source.content ? { content: source.content } : {}),
   };
 }
 
 /** A pane for one a saved session or a Reopen names, started the way that one was drawn. */
 function paneFromSaved(saved: SavedPane): Pane {
+  // Its own folder, which is what the project follows to reach the file.
+  if (saved.content) return { ...filePane(saved.content.path), cwd: saved.cwd || "/", name: saved.name };
   return {
     ...makePane(saved.cwd || undefined),
     title: saved.title,
@@ -4058,9 +4095,9 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
     replaceWith: {
       config,
       // Named as `requestClosePane` names a pane, so the two questions agree.
-      shells: listPanes(tab.root).map((id) => {
+      shells: listPanes(tab.root).flatMap((id) => {
         const pane = s.panes[id];
-        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+        return pane?.content ? [] : [pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell"];
       }),
     },
   });
@@ -4114,7 +4151,7 @@ export function stepPaneLayout(forward: boolean): void {
   stepLayout(useWorkspace, forward, {
     closePane: requestClosePane,
     closeTab: (tabId, after) => requestCloseTabs([tabId], after),
-    freshPane: makePane,
+    freshPane: (cwd, content) => (content ? filePane(content.path) : makePane(cwd)),
     reopen: paneFromSaved,
   });
 }
@@ -4201,6 +4238,10 @@ function reshapeOrNudge(act: "move" | "resize", dir: PaneDirection): void {
   if (root() === before) nudge(useWorkspace, act, dir);
 }
 
+/** The actions about a shell, its grid or its commands, which a pane showing a file has none of. */
+const NEEDS_TERMINAL =
+  /^(terminal\.(sendText|hints|clear|copyJoined|showCovered|mouse|selectAll)|completion\.open|scrollback\.vi|block\.|bookmark\.)/;
+
 /**
  * The one dispatcher, distinguishing `held` where a performable binding can ask.
  *
@@ -4226,6 +4267,20 @@ export function dispatchAction(
   if (moveTo) {
     s.setSurface(moveTo.id);
     return "done";
+  }
+
+  if (showsFile(s.panes, pane)) {
+    if (action === "search.open" && s.surface !== "settings") {
+      s.setSurface("terminal");
+      if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
+      return "done";
+    }
+    // Consumed and said, as each of these says it of a pane that has no shell yet. Not for a
+    // performable binding, whose key is then the editor's.
+    if (NEEDS_TERMINAL.test(action)) {
+      if (!performable) s.pushNotice(t("filePane.notTerminal"));
+      return "held";
+    }
   }
 
   switch (action) {
@@ -4441,6 +4496,15 @@ export function dispatchAction(
     case "pane.dock.bottom":
       if (pane) toggleDock(useWorkspace, pane, action.slice("pane.dock.".length) as DockSide);
       return "done";
+    case "pane.tab.new":
+      if (pane) newInnerTab(useWorkspace, pane, makePane());
+      return "done";
+    case "pane.tab.join":
+      if (pane) joinNeighbour(useWorkspace, pane);
+      return "done";
+    case "pane.tab.leave":
+      if (pane) leaveInnerTabs(useWorkspace, pane);
+      return "done";
     case "space.new":
       newSpace(useWorkspace, makePane());
       return "done";
@@ -4616,6 +4680,7 @@ export function dispatchAction(
       s.setSavedCommands(false);
       s.setSavedPrompts(false);
       s.setWebPage(false);
+      useWorkspace.setState({ hostText: null });
       s.setConnections(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
@@ -4649,6 +4714,9 @@ export function dispatchAction(
     // nothing is being kept — is exactly the one where nothing appears.
     case "paste.history":
       s.setPasteHistory(true);
+      return "done";
+    case "dictation.toggle":
+      toggleDictation(dictationTarget(document.activeElement, pane));
       return "done";
     case "directory.jump":
       s.setDirectoryJump(true);

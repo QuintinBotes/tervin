@@ -59,6 +59,7 @@ import { RoleTile } from "../../design/tervin/roles";
 import { PathComplete } from "../../components/PathComplete";
 import { StagedAttachment, StagedNotes } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
+import { DictateButton } from "./DictateButton";
 import { useComposer, type PickerGroup } from "./useComposer";
 
 /**
@@ -442,6 +443,7 @@ export function Composer() {
             is about. */}
         {composer.primary.stops && <LivePill label="turn in flight" active />}
         {expanded && interruptHint}
+        <DictateButton />
         <Button
           // `stops` and not the label: the label is localised, so a string comparison
           // would have left the button primary-coloured while it stopped a turn in any

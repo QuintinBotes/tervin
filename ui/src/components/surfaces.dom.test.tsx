@@ -16,7 +16,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import {
   DEFAULT_APPEARANCE,
@@ -1656,6 +1656,24 @@ describe("GitPanel", () => {
     // A rebase in progress changes what committing means, so it has to be stated.
     expect(container.textContent).toContain("rebase");
     expect(container.textContent).toContain("src/auth.rs");
+  });
+
+  it("names_the_repository_its_rows_came_from_with_every_stage", () => {
+    const stage = vi.spyOn(api, "gitStage").mockResolvedValue();
+    const unstage = vi.spyOn(api, "gitUnstage").mockResolvedValue();
+    const file = { path: "src/main.rs", original_path: null, stage: "both", index_change: "modified", worktree_change: "modified" } as const;
+    const renamed = { path: "new.txt", original_path: "old.txt", stage: "staged", index_change: "renamed", worktree_change: null } as const;
+    useWorkspace.setState({
+      gitStatus: {
+        root: "/Users/dev/proj", branch: "main", head_sha: "abc1234", detached: false, upstream: null,
+        ahead: 0, behind: 0, dirty: true, operation_in_progress: null, files: [file, renamed],
+      },
+    });
+    render(<GitPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Stage all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unstage all" }));
+    expect(stage).toHaveBeenCalledWith("/Users/dev/proj", ["src/main.rs"]);
+    expect(unstage).toHaveBeenCalledWith("/Users/dev/proj", ["src/main.rs", "old.txt", "new.txt"]);
   });
 
   it("renders a clean repo that has diverged from its upstream", () => {

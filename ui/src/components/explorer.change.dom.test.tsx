@@ -128,6 +128,27 @@ describe("changing files from the tree", () => {
     expect(notices()).not.toContain("is not there");
   });
 
+  it("a_pane_on_a_renamed_file_follows_it_with_its_unsaved_edit", async () => {
+    vi.spyOn(api, "fsRename").mockResolvedValue("/repo/new.rs");
+    render(<FileExplorer />);
+    act(() => useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null }));
+    await choose("main.rs", "split");
+    const [pane] = Object.values(useWorkspace.getState().panes);
+    expect(pane!.content).toEqual({ kind: "file", path: "/repo/main.rs" });
+    act(() => void DRAFTS.set("/repo/main.rs", "edited"));
+    await choose("main.rs", "rename");
+    type("new.rs");
+    fireEvent.click(go());
+    await waitFor(() =>
+      expect(useWorkspace.getState().panes[pane!.id]).toMatchObject({
+        content: { path: "/repo/new.rs" },
+        title: "new.rs",
+      }),
+    );
+    expect(DRAFTS.get("/repo/new.rs")).toBe("edited");
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null });
+  });
+
   it("does not let one unsaved edit replace another", async () => {
     const rename = vi.spyOn(api, "fsRename");
     DRAFTS.set("/repo/main.rs", "this one");

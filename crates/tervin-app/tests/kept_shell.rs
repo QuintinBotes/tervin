@@ -708,16 +708,16 @@ fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refuse
 
     for (rows, says) in [
         (
-            "yes '%0,@0,1,80,24,0,0,/' | head -n 2000000",
+            "yes '%0,@0,1,80,24,0,0,1,/' | head -n 2000000",
             "more than 10000 windows or panes",
         ),
         (
-            "yes '%0,@0,1,80,24,0,0,/' | head -n 101",
+            "yes '%0,@0,1,80,24,0,0,1,/' | head -n 101",
             "more than 100 windows or panes",
         ),
         // The second listing asks for six fields, and one is not an answer to it.
         (
-            "case $c in *pane_dead*) echo 0;; *) echo '%0,@0,1,80,24,0,0,/';; esac",
+            "case $c in *pane_dead*) echo 0;; *) echo '%0,@0,1,80,24,0,0,1,/';; esac",
             "answered the listing with",
         ),
     ] {

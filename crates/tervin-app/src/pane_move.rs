@@ -356,9 +356,7 @@ pub fn begin(
     panes: Vec<PaneId>,
     limit: Duration,
 ) -> Result<(u64, Outcome)> {
-    if panes.is_empty() {
-        return Err(refused("pane_move_empty", "There is no pane to move."));
-    }
+    // None at all for a pane that shows a file: it has no session to hold (#1029).
     if (1..panes.len()).any(|i| panes[..i].contains(&panes[i])) {
         return Err(refused("pane_move_twice", "This pane is already moving."));
     }

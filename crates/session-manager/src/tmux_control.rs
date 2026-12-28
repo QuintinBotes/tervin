@@ -383,6 +383,8 @@ pub struct PaneRef {
     pub height: u16,
     pub left: u16,
     pub top: u16,
+    /// The process tmux started in it, which is another one once the pane was respawned.
+    pub pid: String,
     /// The pane's working directory as tmux reports it — an observation of the
     /// server's, not a guess of ours, and current only as of the listing.
     pub path: String,
@@ -425,13 +427,13 @@ pub fn arranged(reply: &Reply) -> Result<Vec<Arranged>, ControlError> {
 /// last for the reason the window name is: it is the one field that can hold
 /// commas, and `splitn` leaves the final field whole.
 pub const PANES_COMMAND: &str = "list-panes -s -F \
-    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'";
+    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_pid},#{pane_current_path}'";
 
 pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
     Ok(listed(reply)?
         .lines()
         .filter_map(|line| {
-            let mut fields = line.splitn(8, ',');
+            let mut fields = line.splitn(9, ',');
             Some(PaneRef {
                 id: tmux_id('%', fields.next()?)?,
                 window: tmux_id('@', fields.next()?)?,
@@ -440,6 +442,7 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
                 height: fields.next()?.parse().ok()?,
                 left: fields.next()?.parse().ok()?,
                 top: fields.next()?.parse().ok()?,
+                pid: fields.next()?.to_string(),
                 path: fields.next().unwrap_or("").to_string(),
             })
         })
@@ -448,7 +451,8 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
 
 /// Asks tmux to say when the session's windows change order: a swap or a renumbering says nothing
 /// of its own. tmux 3.2 and later, at most once a second.
-pub const ORDER_SUBSCRIPTION: &str = "refresh-client -B 'tervin::#{W:#{window_id} }'";
+pub const ORDER_SUBSCRIPTION: &str =
+    "refresh-client -B 'tervin::#{W:#{window_id}#{P:.#{pane_pid}} }'";
 
 /// A client of the server, and the windows of the session it is attached to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -535,6 +539,8 @@ pub struct Attach {
     /// Start the session, in this directory, rather than attach to one that exists. `session` is
     /// then the name it is given, or empty for one tmux picks. This machine only.
     pub create_in: Option<String>,
+    /// What the first pane of a session started here runs. Empty for tmux's own shell.
+    pub create_with: Vec<String>,
 }
 
 /// `ssh` options for a connection that is Tervin's alone and forwards nothing, whatever the
@@ -817,20 +823,42 @@ impl ControlMode {
         other: &str,
     ) -> Result<Reply, ControlError> {
         let (send, recv) = mpsc::sync_channel(1);
+        let on_reply = move |reply| {
+            let _ = send.send(reply);
+        };
+        let id = self.dispatch_if(target, condition, then, other, on_reply)?;
+        self.answer(id, &recv)
+    }
+
+    /// [`Self::command_if`], queued and not waited for.
+    pub fn command_if_with(
+        &self,
+        target: &str,
+        condition: &str,
+        then: &str,
+        other: &str,
+        on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+    ) -> Result<(), ControlError> {
+        self.dispatch_if(target, condition, then, other, on_reply)
+            .map(drop)
+    }
+
+    fn dispatch_if(
+        &self,
+        target: &str,
+        condition: &str,
+        then: &str,
+        other: &str,
+        on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+    ) -> Result<u64, ControlError> {
         let line = format!("if-shell -F -t {target} '{condition}' '{then}' '{other}'");
-        let id = self.dispatch_all(
+        self.dispatch_all(
             vec![
                 (line, Box::new(|_| {})),
-                (
-                    String::new(),
-                    Box::new(move |reply| {
-                        let _ = send.send(reply);
-                    }),
-                ),
+                (String::new(), Box::new(on_reply)),
             ],
             false,
-        )?;
-        self.answer(id, &recv)
+        )
     }
 
     fn answer(
@@ -1214,8 +1242,10 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
              Each pane opens with the last 9,900 lines of its history. Closing Tervin and \
              detaching leave everything running for the next attach. Not yet: floating \
              panes, moving a divider while another tmux client holds the window at its own size, \
-             Block capture in control-mode panes, and \
-             flow control beyond pipe backpressure.",
+             and flow control beyond pipe backpressure. \
+             Command cards: for a zsh or bash that New tab, split or New session here starts on \
+             this machine. One that tmux already had is offered a line that sets it up, and a \
+             tmux on a host has none.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
         // is the one that changes the answer.
@@ -1293,6 +1323,7 @@ fn control_argv(
             let name = spec.session.replace('#', "##");
             words.extend(["-s", &name].map(OsString::from));
         }
+        words.extend(spec.create_with.iter().map(OsString::from));
         return Ok((tmux.to_path_buf(), words));
     }
     let Some(alias) = &spec.via else {
@@ -1832,7 +1863,7 @@ exec cat > read"#,
         // a bare level.
         match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
             CapabilityLevel::Partial { note } => {
-                for named in ["tmux 3.7c", "tmux 3.8a", "9,900", "Block capture", "detach"] {
+                for named in ["tmux 3.7c", "tmux 3.8a", "9,900", "Command cards", "detach"] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
             }

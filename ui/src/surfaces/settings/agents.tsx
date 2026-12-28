@@ -892,6 +892,14 @@ function ExternalControl() {
     }
   }
 
+  async function setTeams(enabled: boolean) {
+    try {
+      setStatus(await api.agentTeamsSet(enabled));
+    } catch (e) {
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
   // Drawn from what the host reads back, not from the press: the host reads the row on every
   // request, and a row that did not take is the mode it still enforces. A row that did take
   // is drawn even if the read back fails, since the host enforces it from then on.
@@ -966,6 +974,20 @@ function ExternalControl() {
                 : t("settings.ctlMode.spawned.why")
             }
           />
+          <SwitchRow
+            on={status.agent_teams.enabled}
+            onChange={(v) => void setTeams(v)}
+            label={t("settings.label.agentTeams")}
+            testId="agent-teams-toggle"
+          />
+          <div className={NOTE} data-testid="agent-teams-note">
+            {t("settings.agentTeams.why")} {capabilityNote(status.agent_teams.level)}
+          </div>
+          {status.agent_teams.enabled && !status.listening && (
+            <div className="text-xs text-foreground" data-testid="agent-teams-needs">
+              {t("settings.agentTeams.needs")}
+            </div>
+          )}
         </div>
       )}
     </Group>

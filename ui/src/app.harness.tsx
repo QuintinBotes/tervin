@@ -88,6 +88,9 @@ export function installBrowserGaps(): void {
     disconnect(): void {}
   };
 
+  // CodeMirror measures text in a frame callback, so without this the throw lands in whichever test is running.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
   // xterm's CoreBrowserService watches the device pixel ratio through a media
   // query and registers with the deprecated `addListener`. jsdom has no
   // `matchMedia` whatsoever, so this is the whole of it rather than a patch.
@@ -172,6 +175,8 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
+    clipboardReads: [],
+    clipboardReadHosts: [],
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},
@@ -247,6 +252,7 @@ export function resetWorkspace(): void {
     savedCommandsOpen: false,
     savedPromptsOpen: false,
     webPageOpen: false,
+    hostText: null,
     // A listing left behind by one test would describe the next test's project, and
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,

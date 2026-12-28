@@ -21,17 +21,20 @@ import {
   resolvePalette,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
+import { groundIsDark } from "../design/ground";
 import {
   arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
   evenSizes,
+  heir,
   leaf,
   listPanes,
   movePane,
   neighbour,
   nextPane as nextPaneOf,
   paneRects,
+  panesInSight,
   prevPane as prevPaneOf,
   resizeSplit,
   resizeToward,
@@ -39,6 +42,7 @@ import {
   splitPane,
   swapPanes,
   type ArrangePreset,
+  type ColumnView,
   type DropEdge,
   type PaneDirection,
   type PaneNode,
@@ -86,6 +90,7 @@ import {
   startsAgent,
   type AgentSession,
   type HeldCommand,
+  type PaneContent,
   type SavedPane,
   type TabColour,
 } from "./session";
@@ -128,6 +133,7 @@ import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
 import {
   placedAgain,
+  paneWords,
   placeWords,
   settled,
   shownTabs,
@@ -304,9 +310,19 @@ export const LAYOUT_MODES: LayoutMode[] = [
  */
 export type PaneProgressShown = Exclude<api.PaneProgress, { state: "clear" }>;
 
+/** A line of a file to go to. A new object each time, so asking for the same one goes there again. */
+export interface OpenLine {
+  path: string;
+  line: number;
+}
+
 /** A pane in the terminal canvas. */
 export interface Pane {
   id: string;
+  /** What it shows where that is not a terminal (#1029). A pane without it has a shell or had one. */
+  content?: PaneContent;
+  /** The line its file was opened at. Never saved. */
+  fileLine?: OpenLine;
   /**
    * What this pane was opened as — "Shell", or the host of an SSH session.
    *
@@ -767,8 +783,8 @@ function tabPaneTitles(
     const pane = panes[id];
     // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
     const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
-    const full = pane?.oscTitle ?? dir ?? tab.title;
-    const short = shortTabTitle(full);
+    const full = pane?.content?.path ?? pane?.oscTitle ?? dir ?? tab.title;
+    const short = pane?.content ? pane.title : shortTabTitle(full);
     if (seen.has(short)) continue;
     seen.add(short);
     out.push({ full, short });
@@ -971,7 +987,13 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
  * which it is. A pane that is both is counted once, as an agent's. A literal at its call
  * site, as {@link BROADCAST_NOTICE} is.
  */
-function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+function leftOutSentence(
+  panes: Pane[],
+  agents: string[],
+  fullScreen: string[],
+  files: string[],
+  unseen: string[] = [],
+): string | null {
   const named = (ids: string[]) =>
     ids
       .map((id) => panes.find((p) => p.id === id))
@@ -992,6 +1014,8 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
         : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
     );
   }
+  if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
+  if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -1134,6 +1158,18 @@ export interface ClipboardRequest {
   bytes: number;
 }
 
+/** A program that asks to read the clipboard, or one whose host is not allowed to ask (#1025). */
+export interface ClipboardRead {
+  id: string;
+  /** The *store's* pane id. */
+  paneId: string;
+  host: string;
+  /** The host's number for the question. */
+  question: number;
+  /** The size, or null where the row offers to let its host ask. */
+  bytes: number | null;
+}
+
 /**
  * Pending clipboard questions kept at once.
  *
@@ -1147,6 +1183,9 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
+
+/** Settings key holding the hosts whose programs may ask to read it. `clipboard_read.rs` reads it. */
+const CLIPBOARD_READ_HOSTS_KEY = "clipboardReadHosts";
 
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
@@ -1299,6 +1338,13 @@ export interface Appearance {
    * default: it changes nothing a program printed and nothing that is recorded.
    */
   hideSecrets: boolean;
+  /**
+   * Offer dictation (#1037); see `lib/dictation`. Off by default, and `settings.toml` cannot turn it
+   * on: it is what lets a press open the microphone.
+   */
+  dictation: boolean;
+  /** The language it listens for, as `nl-NL`; empty is the Mac's own. */
+  dictationLanguage: string;
   /** The person's own patterns, each a regular expression, beside the shapes Tervin knows. */
   hideSecretPatterns: string[];
   /**
@@ -1764,6 +1810,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   commandColours: false,
   hideSecrets: false,
   hideSecretPatterns: [],
+  dictation: false,
+  dictationLanguage: "",
   shellSuggestions: false,
   completions: "key",
   suggestionAcceptKey: "right",
@@ -1871,6 +1919,8 @@ export function appearanceFromStored(stored: unknown): Appearance {
       ...(rest as Partial<Appearance>),
       terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
       tabCycle: rest.tabCycle === "position" ? "position" : "recent",
+      dictation: rest.dictation === true,
+      dictationLanguage: typeof rest.dictationLanguage === "string" ? rest.dictationLanguage : "",
       hideSecretPatterns: Array.isArray(rest.hideSecretPatterns)
         ? rest.hideSecretPatterns.filter((p): p is string => typeof p === "string")
         : [],
@@ -1947,10 +1997,11 @@ function visiblePanes(state: WorkspaceState): string[] {
   // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
   // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
   // front of the user with no way to reach it except unzooming.
-  // One that a floating pane covers has not been looked at.
+  // One that a floating pane covers has not been looked at, nor one behind another in its split
+  // or in a column scrolled away: their waiting stays marked until they are.
   const { under } = stacked(state);
   return shownTabs(state)
-    .flatMap((tab) => (tab.root ? listPanes(tab.root) : []))
+    .flatMap((tab) => (tab.root ? panesInSight(tab.root, state.columnViews) : []))
     .filter((id) => !under.has(id));
 }
 
@@ -2308,6 +2359,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.savedPromptsOpen ||
     state.webPageOpen ||
+    state.hostText !== null ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2639,6 +2691,8 @@ interface WorkspaceState {
   savedCommandsOpen: boolean;
   savedPromptsOpen: boolean;
   webPageOpen: boolean;
+  /** A file or a diff read on a host (spec 057), over the window as a local file is. In memory only. */
+  hostText: { session: string; host: string; title: string; answer: api.HostReadAnswer; line: number | null } | null;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -2698,7 +2752,7 @@ interface WorkspaceState {
    */
   markdownFile: string | null;
   /** The line of that file it was opened at, from a search result, or null. */
-  markdownLine: { path: string; line: number } | null;
+  markdownLine: OpenLine | null;
   /**
    * Every file the panel has open, in the order they were opened.
    *
@@ -2785,6 +2839,8 @@ interface WorkspaceState {
   spaces: Space[];
   /** The tab last in front in each space; `spaces.ts` keeps it. */
   fronts: Record<string, string>;
+  /** Where each split of columns was last scrolled to, written once a scroll has come to rest (#1030). */
+  columnViews: Record<string, ColumnView>;
   /**
    * A tab whose close is waiting on an answer, or null.
    *
@@ -2983,6 +3039,9 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
+  clipboardReads: ClipboardRead[];
+  /** Hosts whose programs may ask to read the clipboard. Each request is still asked about. */
+  clipboardReadHosts: string[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -4574,14 +4633,11 @@ interface WorkspaceActions {
   answerClipboardRequest: (id: string, allow: boolean, remember: boolean) => void;
   /** Drop a host's standing permission. The undo for "always allow", without which it is a grant with no exit. */
   forgetClipboardHost: (host: string) => void;
-  /**
-   * Say that a clipboard *read* was refused.
-   *
-   * Not a request, and never rendered as one: there is no answer to offer. Tervin does
-   * not reply to OSC 52 reads at all, and this exists so the program's silence has a
-   * stated reason instead of looking like a terminal that did not understand.
-   */
-  noteClipboardReadRefused: (host: string) => void;
+  noteClipboardReadAsked: (paneId: string, asked: api.ClipboardReadAsked) => void;
+  noteClipboardReadRefused: (paneId: string, refused: api.ClipboardReadRefusal) => void;
+  /** Hand the clipboard over or do not, or let the row's host ask from now on. */
+  answerClipboardRead: (id: string, yes: boolean) => void;
+  forgetClipboardReadHost: (host: string) => void;
 
   refreshAgents: () => Promise<void>;
   /**
@@ -5264,8 +5320,37 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
-  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
+function reportColorScheme(): void {
+  const s = useWorkspace.getState();
+  reported = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  void api.colorSchemeSet(reported.dark, reported.own).catch(() => {});
+}
+
+/** What the host was last told. Compared with this and not with the store a moment ago: the palette
+ *  registry can have changed before the store does. */
+let reported: { dark: boolean; own: Record<string, boolean> } | null = null;
+
+function reportSchemeIfMoved(): void {
+  const s = useWorkspace.getState();
+  const now = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  if (JSON.stringify(now) !== JSON.stringify(reported)) reportColorScheme();
+}
+
+/** The panes whose terminal profile names a palette, which can bring a background the other way round. */
+function panesSeeDark(s: WorkspaceState): Record<string, boolean> {
+  const own: Record<string, boolean> = {};
+  for (const pane of Object.values(s.panes)) {
+    if (!pane.themeId || !pane.backendId) continue;
+    const { background } = findPalette(paneAppearance(s.appearance, s.systemAppearance, pane).paletteId);
+    own[pane.backendId] = background ? groundIsDark(background) : terminalIsDark(s.appearance, s.systemAppearance);
+  }
+  return own;
+}
+
+/** The workspace palette's own background where it brings one, else the theme's terminal. */
+function programsSeeDark({ appearance, systemAppearance }: WorkspaceState): boolean {
+  const { background } = findPalette(appearance.themeId);
+  return background ? groundIsDark(background) : terminalIsDark(appearance, systemAppearance);
 }
 
 /**
@@ -5336,6 +5421,7 @@ function paneFromSaved(
     ...profileAppearance(profiles, saved.profileId),
     ...(saved.remote ? { remote: true } : {}),
     ...(saved.command ? { pendingCommand: saved.command } : {}),
+    ...(saved.content ? { content: saved.content } : {}),
   };
 }
 
@@ -6104,6 +6190,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   savedCommandsOpen: false,
   savedPromptsOpen: false,
   webPageOpen: false,
+  hostText: null,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,
@@ -6130,6 +6217,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   activeTabId: null,
   spaces: [],
   fronts: {},
+  columnViews: {},
   pendingClose: null,
   pendingCopy: null,
   recentlyClosed: [],
@@ -6160,6 +6248,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
+  clipboardReads: [],
+  clipboardReadHosts: [],
   keybindings: {},
   settingsHistory: null,
   customKeybindings: [],
@@ -6981,17 +7071,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // look at to decide, so the question has stopped being answerable. Leaving it
       // would offer an Allow button for a program that has already gone.
       const clipboardRequests = s.clipboardRequests.filter((r) => r.paneId !== paneId);
+      const clipboardReads = s.clipboardReads.filter((r) => r.paneId !== paneId);
 
       const tabs = s.tabs
         .map((tab) => {
           if (!tab.root || !listPanes(tab.root).includes(paneId)) return tab;
           const root = closePaneNode(tab.root, paneId);
-          const remaining = root ? listPanes(root) : [];
           return {
             ...tab,
             root,
             activePaneId:
-              tab.activePaneId === paneId ? (remaining[0] ?? null) : tab.activePaneId,
+              tab.activePaneId === paneId ? heir(tab.root, paneId) : tab.activePaneId,
             // A zoom on a closed pane has nothing left to show.
             zoomedPaneId: tab.zoomedPaneId === paneId ? null : tab.zoomedPaneId,
           };
@@ -7005,6 +7095,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         runningBlocks,
         finishedBlocks,
         clipboardRequests,
+        clipboardReads,
         // A question about a tab that has just gone cannot be answered, and leaving it
         // set would keep `overlayOpen` true with nothing on screen — the terminal would
         // give up the keyboard to a dialog nobody can see.
@@ -7095,6 +7186,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         runningBlocks,
         // As `removePane` does, and for its reason.
         clipboardRequests: s.clipboardRequests.filter((r) => !ids.includes(r.paneId)),
+        clipboardReads: s.clipboardReads.filter((r) => !ids.includes(r.paneId)),
         // Whatever raised the question, it has been answered by the tab going away.
         pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.
@@ -7407,7 +7499,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // lands beside becomes one half of a split.
     markReshape(from.root);
     markReshape(to.root);
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = s.tabs.flatMap((t): Tab[] => {
       if (t.id === from.id) {
         // `closeTab` is not reused: it deletes the records of the panes it held.
@@ -7416,7 +7507,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           {
             ...t,
             root: moved.remaining,
-            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            activePaneId: t.activePaneId === paneId ? heir(from.root!, paneId) : t.activePaneId,
             zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
           },
         ];
@@ -7541,12 +7632,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const moved = detachPaneNode(from.root, paneId);
     // `from` was found by searching for this pane, so the tree does hold it.
     if (!moved) return false;
-    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
     const tabs = [...s.tabs];
     tabs[index] = {
       ...from,
       root: moved.remaining,
-      activePaneId: from.activePaneId === paneId ? (remaining[0] ?? null) : from.activePaneId,
+      activePaneId: from.activePaneId === paneId ? heir(from.root, paneId) : from.activePaneId,
       // A zoom on a pane that has left has nothing to show.
       zoomedPaneId: from.zoomedPaneId === paneId ? null : from.zoomedPaneId,
     };
@@ -7624,11 +7714,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Decided here, the one action the chord and the palette row both call with nothing
     // to pass, so neither entry point can let in what the other leaves out (spec 051
     // review round 1, run B).
+    const files = inTab.filter((id) => s.panes[id]?.content);
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
-    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    // Typing reaches no pane the person did not see when they switched it on, unless they name it.
+    const inSight = panesInSight(tab.root!, s.columnViews);
+    const unseen = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...inSight].includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...agents, ...fullScreen, ...unseen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files, unseen);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
@@ -7643,11 +7737,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `broadcastTargets` fans out only from a member, so a focused pane left out is the
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    // Files last and apart: the palette has no way to add one.
+    const canJoin = leftOutSentence(named, agents, fullScreen, [], unseen);
     const second =
-      leftOut === null
-        ? undefined
-        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
-          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+      [
+        canJoin,
+        focusedOut && "What you type in this pane reaches only it.",
+        canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
+        leftOutSentence(named, [], [], files),
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
     set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
     if (second) s.pushNotice(second);
@@ -8041,7 +8141,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       });
     // The theme in force, which under "system" is the observed one rather than a stored
     // choice: a program's DEC 2031 query is answered with what the person can see.
-    reportColorScheme(appearance, get().systemAppearance);
+    reportColorScheme();
   },
 
   readGhostty: () => refreshGhostty(ghosttyHost),
@@ -8050,17 +8150,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = themeIsDark(appearance.theme, systemAppearance);
+    const before = [themeIsDark(appearance.theme, systemAppearance), programsSeeDark(get())];
     set({ systemAppearance: system });
     // A Ghostty config can name one theme for light and another for dark.
     set(withGhostty(ownAppearance(get()), get().ghostty));
 
-    const after = themeIsDark(appearance.theme, system);
-    // Nothing is persisted and nothing is reported when the theme did not move. The OS
+    const after = [themeIsDark(appearance.theme, system), programsSeeDark(get())];
+    // Nothing is persisted and nothing is reported when neither the theme nor the terminal moved. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
-    if (after !== before) reportColorScheme(appearance, system);
+    if (after.some((dark, i) => dark !== before[i])) reportColorScheme();
   },
 
   setExtensions: (rows) => {
@@ -8101,11 +8201,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // UI, and the palette is already in force in the registry either way.
     void changeRow(CUSTOM_THEMES_KEY, listChange("id", before, registered)).catch(() => {});
 
-    // Nothing is reported to a program here, and the absence is the split's doing. A
-    // saved edit used to be able to flip the light/dark answer a DEC 2031 subscriber had
-    // been given, because a theme carried its own background. A palette cannot: the well
-    // is the chrome's under both themes, so no edit to these sixteen colours changes
-    // what a program should assume about the background it is drawing on.
+    // A palette that brings a background can go from dark to light in one edit, and a DEC 2031
+    // subscriber has been told which it is.
+    reportSchemeIfMoved();
     return null;
   },
 
@@ -8295,7 +8393,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        if (!only) reportColorScheme(appearance, get().systemAppearance);
+        if (!only) reportColorScheme();
         const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
         if (unknownChrome !== null && !only) {
           get().pushNotice(
@@ -8371,17 +8469,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ railExpanded: rail === "true" });
       }
 
+      // Checked element by element rather than cast. These lists decide what a program may do
+      // with the clipboard, so a row edited by hand, or written by an older build, must not put
+      // something unrecognisable into one and have it compared against a hostname.
+      const hostsIn = (json: string): string[] => {
+        const parsed: unknown = JSON.parse(json);
+        return Array.isArray(parsed) ? parsed.filter((h) => typeof h === "string" && h !== "") : [];
+      };
       const hosts = await rowOf(CLIPBOARD_HOSTS_KEY);
-      if (hosts) {
-        const parsedHosts: unknown = JSON.parse(hosts);
-        // Checked element by element rather than cast. This list decides whether a
-        // program's clipboard write happens without asking, so a settings file that has
-        // been edited by hand — or written by an older build — must not be able to put
-        // something unrecognisable into it and have it compared against a hostname.
-        if (Array.isArray(parsedHosts)) {
-          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string" && h !== "") });
-        }
-      }
+      if (hosts) set({ clipboardAllowedHosts: hostsIn(hosts) });
+      const readHosts = await rowOf(CLIPBOARD_READ_HOSTS_KEY);
+      if (readHosts) set({ clipboardReadHosts: hostsIn(readHosts) });
 
       // Row by row inside `runRecordsFromStored`, for the reason the host list above is
       // checked that way. A record that cannot be read is dropped rather than repaired,
@@ -8938,10 +9036,35 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { clipboardAllowedHosts };
     }),
 
-  noteClipboardReadRefused: (host) =>
-    get().pushNotice(
-      `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
-    ),
+  noteClipboardReadAsked: (paneId, { id, host, bytes }) =>
+    set((s) => ({
+      clipboardReads: [...s.clipboardReads, { id: `read-${id}`, paneId, host, question: id, bytes }],
+    })),
+
+  noteClipboardReadRefused: (paneId, { reason }) => {
+    const at = paneWords(get(), paneId);
+    if (at) get().pushNotice(t("clipboardRead.refused", { at, why: t(`clipboardRead.why.${reason}`) }));
+  },
+
+  answerClipboardRead: (id, yes) => {
+    const read = get().clipboardReads.find((r) => r.id === id);
+    if (!read) return;
+    set((s) => ({ clipboardReads: s.clipboardReads.filter((r) => r.id !== id) }));
+    void api.clipboardReadAnswer(read.question, yes).catch((e) => get().pushNotice(describeError(e)));
+    if (!yes || read.bytes !== null) return;
+    // Shown once it is stored: the host asks the stored row, so a list ahead of it would be untrue.
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, put: [read.host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: [...new Set([...s.clipboardReadHosts, read.host])] })),
+      (e) => get().pushNotice(describeError(e)),
+    );
+  },
+
+  forgetClipboardReadHost: (host) => {
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, drop: [host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: s.clipboardReadHosts.filter((h) => h !== host) })),
+      (e) => get().pushNotice(describeError(e)),
+    );
+  },
 
   refreshTerminalProfiles: async () => {
     try {
@@ -10389,6 +10512,12 @@ function followFocusChanges(
 
 useWorkspace.subscribe(followFocusChanges);
 
+// A pane with a palette of its own started, moved here or went.
+useWorkspace.subscribe((s, before) => {
+  if (s.panes === before.panes) return;
+  if (JSON.stringify(panesSeeDark(s)) !== JSON.stringify(reported?.own ?? {})) reportColorScheme();
+});
+
 /** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
 export function paneLookedAt(s: WorkspaceState): string | null {
   return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
@@ -10402,7 +10531,11 @@ function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceStat
 
 const ghosttyHost: GhosttyHost = {
   get: () => useWorkspace.getState(),
-  set: (own, ghostty) => useWorkspace.setState(withGhostty(own, ghostty)),
+  set: (own, ghostty) => {
+    useWorkspace.setState(withGhostty(own, ghostty));
+    // A Ghostty theme brings a background, which can be light where the one before was dark.
+    reportSchemeIfMoved();
+  },
   defaults: DEFAULT_APPEARANCE,
   stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,
   change: (set, drop_if) => changeRow(APPEARANCE_KEY, { fields: { set, drop_if } }),
@@ -10416,6 +10549,7 @@ const FOLLOWED = [
   CUSTOM_KEYBINDINGS_KEY,
   CUSTOM_THEMES_KEY,
   CLIPBOARD_HOSTS_KEY,
+  CLIPBOARD_READ_HOSTS_KEY,
   SETTINGS_HISTORY_KEY,
 ];
 

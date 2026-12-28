@@ -31,7 +31,7 @@ while [ "$n" -lt 3 ]; do
   printf '%%begin 0 %s 1\n' "$n"
   case "$line" in
     list-windows*) printf '%s\n' '@0,1,shell' ;;
-    list-panes*) printf '%s\n' '%0,@0,1,80,24,0,0,/tmp' ;;
+    list-panes*) printf '%s\n' '%0,@0,1,80,24,0,0,1,/tmp' ;;
   esac
   printf '%%end 0 %s 1\n' "$n"
 done
@@ -57,7 +57,7 @@ while [ "$n" -lt 7 ]; do
   printf '%%begin 0 %s 1\n' "$n"
   case "$line" in
     list-windows*) printf '%s\n' '@0 1 0 b25d,80x24,0,0,0 shell' ;;
-    list-panes*) printf '%s\n' '%0,@0,1,80,24,0,0,/tmp' ;;
+    list-panes*) printf '%s\n' '%0,@0,1,80,24,0,0,1,/tmp' ;;
   esac
   printf '%%end 0 %s 1\n' "$n"
 done

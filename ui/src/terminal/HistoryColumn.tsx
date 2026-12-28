@@ -124,6 +124,7 @@ export function selectedText(column: HTMLElement, selection: Selection | null): 
 export function HistoryColumn({
   paneId,
   columnRef,
+  ground,
   onEscape,
   onSelectStart,
   onLink,
@@ -132,6 +133,8 @@ export function HistoryColumn({
   canSave = false,
 }: {
   paneId: string;
+  /** The pane's own colours, where its palette brings a background: measured again when they change. */
+  ground?: object;
   columnRef: Ref<HTMLDivElement>;
   /** Escape in a card: the keyboard goes back to the grid. */
   onEscape: () => void;
@@ -240,10 +243,10 @@ export function HistoryColumn({
   const compact = useWorkspace((s) => s.appearance.compactCommands);
   const contrast = useWorkspace((s) => s.appearance.minimumContrast);
   const dark = useWorkspace((s) => terminalIsDark(s.appearance, s.systemAppearance));
-  // An effect and not a memo: the colours are measured off the root, and App puts a new
-  // theme there in a layout effect, after this has rendered.
+  // An effect and not a memo: the colours are measured off the pane and the root, and App puts
+  // a new theme there in a layout effect, after this has rendered.
   const [ink, setInk] = useState<ReturnType<typeof cardInk>>();
-  useEffect(() => setInk(() => cardInk(contrast)), [contrast, dark]);
+  useEffect(() => setInk(() => cardInk(contrast, own.current)), [contrast, dark, ground]);
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
   const last = cards[cards.length - 1]?.block;
   const outside = outsideAny([...records, ...pending], agents, bound);

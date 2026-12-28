@@ -28,7 +28,7 @@ come first. The keys Tervin has no action for are listed there; after Ctrl-b the
 `settings.toml` the switch is `tmuxKeys` under `[appearance]`.
 
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
-theme's sixteen colours, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
+theme's colours with its background and text, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
 Option as Alt, dimming of the other panes and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
 A key can be a sequence of any length, and can do several things in turn. The pane's header shows the keys held so
@@ -79,9 +79,15 @@ your terminals. The sidebar then says how many tabs there are and which want you
 strip back. Close button puts a tab's ✕ on the left. In `settings.toml` these are `tabStripHidden` and `tabCloseSide`
 (`"left"` or `"right"`) under `[appearance]`.
 
+**Several panes in one split.** "New tab in this split" in a pane's menu or the palette opens a terminal in front of the one you
+are in, with small tabs over both. ⌘] and ⌘[ go through them. "Join another split's tabs" and "Leave this split's tabs" move
+a pane in and out, a file as well. "Arrange panes: columns that scroll" gives every pane of a row one width
+and lets the row scroll sideways; ⌘D adds a column, a divider or ⌃⌘→ changes the width, and any other arrangement ends it. A
+pane out of sight that waits on you is marked in the row of tabs above.
+
 **Typing in several panes.** ⌥⌘B sends what you type to every pane of the tab. For panes in other tabs, search the palette for
 "Broadcast also to": each row names the panes it adds. While it is on, every pane it reaches says so, and so does its tab.
-A pane that runs an agent or a full-screen program joins only if you go to it and choose "Add this pane to the broadcast".
+A pane out of sight, or one that runs an agent or a full-screen program, joins only if you go to it and choose "Add this pane to the broadcast".
 
 **Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
 and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
@@ -135,6 +141,15 @@ one and a black and white one. It changes the Dock icon while Tervin runs. Finde
 Tervin is closed, keep the standard one. In `settings.toml` it is `app_icon = "light"`, or `"grey"`,
 `"mono"` or `"standard"`.
 
+**Dictation.** Settings › Appearance › Dictation, off until you turn it on. Then ⇧⌘M, or Dictate in the composer, opens the
+microphone, and "Microphone on" stands at the top of the window. Press again and the words are put in the composer, or at the prompt of the pane you
+were in, and wait there: nothing is sent and no Return is typed. Escape throws them away, and two minutes is the longest.
+At a pane it works only at a shell prompt Tervin can see. For an agent or another program in a pane, dictate in the composer with Terminal chosen, read the words, and
+press Type. macOS asks twice the first time, for speech recognition and for the microphone, and may ask again after you build Tervin again.
+A language macOS cannot recognise on this Mac is refused; add it in System Settings › Keyboard › Dictation, or choose another. It needs the built app, not
+`pnpm app`. In `settings.toml` the language is `dictationLanguage = "nl-NL"` under `[appearance]`; the switch is not in the file, because a program can
+write it.
+
 **Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
 palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also
 buttons under the field.
@@ -174,6 +189,7 @@ one before it.
 - `tervin mcp`, and project files over MCP, each by a switch of its own (Settings › Bridge)
 - Touch ID in front of High and Critical approvals
 - Banners raised by a program in a pane (Settings › Notifications)
+- Dictation, which also lets programs in panes use the microphone once macOS lets Tervin (Settings › Appearance)
 - Saving files by themselves, and formatting on save (Settings › Appearance)
 - Token use, cost, machine load and tool versions (Settings › Readouts)
 - What each pane runs in, beside its folder and branch: Python environment, Node version and
@@ -199,7 +215,8 @@ them again as they are, and says which sessions are live. A process of Tervin's 
 them. It starts with Tervin and never at login, it ends five minutes after nothing uses it, and if
 nothing connects to it for seven days it ends with the terminals in it. Agents Tervin started still end when it quits.
 
-- **Quitting** names the terminals that go on. "Quit and End Terminals" ends them all.
+- **Quitting** asks only when a command or an agent runs, when Tervin cannot tell, or when a file has unsaved
+  changes. The question names the terminals that go on, and "Quit and End Terminals" ends them all.
 - **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
   running when Tervin quits" is there too, and applies from the next launch:
   off, new terminals end with Tervin and ones already kept stay until you stop them.

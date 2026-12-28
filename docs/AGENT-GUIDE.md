@@ -10,7 +10,7 @@ Every pane is started with three variables:
 
 | Variable | What it holds |
 | --- | --- |
-| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it |
+| `TERVIN_PANE` | This pane's id, exactly as `list-panes` prints it. A row there whose `kind` is `file` shows a file and takes no text |
 | `TERVIN_BIN` | The `tervin` binary that opened the pane; it may not be on `PATH` |
 | `TERVIN_CTL_SOCKET` | Where the control socket is served while external control is on |
 
@@ -242,7 +242,7 @@ The number goes up when:
 It does not go up for a new verb, tool, field, optional argument, timeline event or word, so ignore
 what you do not know. The wording of a sentence is not part of the contract: `error`, `detail`,
 `does`, `usage`, `limits`, `note` and the text before the rows of an MCP answer are for reading.
-`contribute` and `read-form` are outside it, because they are unstable.
+`contribute`, `read-form` and `agent-team` are outside it, because they are unstable.
 
 Tests hold the fields and types of samples of every verb's and every tool's answers to a record of
 each version (`crates/tervin-app/tests/fixtures/`). The rest of the list is kept by review.

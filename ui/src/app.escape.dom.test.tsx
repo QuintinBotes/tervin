@@ -69,6 +69,17 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "savedCommandsOpen", open: () => useWorkspace.getState().setSavedCommands(true) },
   { field: "savedPromptsOpen", open: () => useWorkspace.getState().setSavedPrompts(true) },
   { field: "webPageOpen", open: () => useWorkspace.getState().setWebPage(true) },
+  {
+    field: "hostText",
+    open: () =>
+      useWorkspace.setState({
+        hostText: {
+          session: "tervin-0123456789ab",
+          host: "build-1", title: "a.txt", line: null,
+          answer: { found: { kind: "file", text: "a\n" }, notes: [], at: "2026-12-28T10:00:00Z" },
+        },
+      }),
+  },
   { field: "workspaceDirOpen", open: () => useWorkspace.getState().setWorkspaceDirOpen(true) },
   { field: "workflowsOpen", open: () => useWorkspace.getState().setWorkflowsOpen(true) },
   { field: "notebooksOpen", open: () => useWorkspace.getState().setNotebooksOpen(true) },

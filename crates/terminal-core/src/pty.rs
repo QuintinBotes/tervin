@@ -531,6 +531,34 @@ impl ChunkAssembler {
         Self::with_marks(Marks::believing_every_mark())
     }
 
+    /// For a shell somebody else's terminal runs, a tmux's: its secret is left in a new private
+    /// file in `dir`, whose path is for [`MARK_KEY_VAR`] in that shell's environment.
+    pub fn signing(dir: &std::path::Path) -> std::io::Result<(Self, std::path::PathBuf)> {
+        let (marks, path) = Marks::issue(dir)?;
+        Ok((Self::with_marks(marks), path))
+    }
+
+    /// Output was missed from here on. A half-read sequence is dropped, and the secret and the
+    /// count are kept, so no mark that was read counts again.
+    pub fn resume(&mut self) {
+        *self = Self::with_marks(std::mem::take(&mut self.marks));
+    }
+
+    /// Look for the secret in text that is not read for marks.
+    pub fn watch(&mut self, text: &[u8]) {
+        self.marks.watch(text);
+    }
+
+    /// Whether the shell given the secret ever signed a mark that came through here.
+    pub fn heard(&self) -> bool {
+        self.marks.heard()
+    }
+
+    /// Whether the shell signed marks that never came through here, since this was last asked.
+    pub fn take_skipped(&mut self) -> bool {
+        self.marks.take_skipped()
+    }
+
     fn with_marks(marks: Marks) -> Self {
         Self {
             scanner: OscScanner::new(),

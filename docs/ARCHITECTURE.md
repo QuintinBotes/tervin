@@ -517,6 +517,11 @@ asked. A Grill that ended while Tervin was quitting is read at the next start (`
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 
+`tervin-app/src/clipboard_read.rs` (#1025) decides an OSC 52 read. The text stays in the host: the page gets a
+size and a number, and answers the number. A slot is taken before a thread, so a program in a loop costs
+one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count,
+under the lock the pane's other writes take. The command is the innermost one open where the sequence stood in the output.
+
 `tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
 its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
 because it asks about a whole feature and a claimed Task would look started. A feature has no row on the
@@ -602,9 +607,11 @@ variable would hand it to every agent in a pane, and an agent could then approve
 Task's link to its SCF run is a `scf.run.` key in the block store's `kv` and not a board column, since
 nothing on the board reads it.
 
-`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. The route, three
-names, is on the `AgentProfile`; the value is in `Desk`, in memory, with the whole profile it was
-pasted for, so any change to it asks for a new paste. Whoever replaces the profiles does it through
+`tervin-app/src/secret_address.rs` (#916) lets an agent use a secret it is never given. A route, three
+names, is on the `AgentProfile`, which may have several (#1028), one to a host; the value is in `Desk`, in memory, with the
+whole profile it was pasted for and that route alone, so any change to it asks for a new paste and a second
+secret beside it does not. Each route of a launch is a `Grant` of its own, with a listener and a stand-in, and `spend`
+reads the value pasted for the very route the address was built from. Whoever replaces the profiles does it through
 `put_in_force` under `Desk::changing`, so a paste, a Forget and a reload are each whole. `start_thread_agent` and
 `resume_thread_agent` call `Desk::issue` as the last thing before the adapter starts, and it either adds a
 stand-in and a loopback address to `LaunchConfig::env` or refuses the launch. `ThreadStartRequest::by_hand` is
@@ -948,7 +955,8 @@ the prompt, and two readers that disagree is the defect again. So the host sends
 accepted on the pane's output channel, before the bytes that hold them, and `TerminalPane`'s handler
 acts on a mark only if it is on that list
 (`a_prompt_mark_the_shell_did_not_write_offers_nothing_and_opens_no_prompt`). The window is never given
-the secret. A tmux control-mode pane has no list and so has no marks.
+the secret. A pane of a followed tmux on this machine has the list too; any other control-mode pane has none
+and so has no marks.
 
 The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
 `ssh` with a hook placed there by hand. The pane says so, and can offer to set up a bash or zsh there; what that
@@ -1880,7 +1888,16 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
   answered is recorded as `left_waiting`, which is no refusal. The launch record then leaves the Thread's
   row, so a Tervin that knows nothing of this cannot resume it. If any step fails the agent is ended, as
   every agent was before, and the next window says why.
-- **It is taken back by the same build, once** (`threads_take_back`). The worktree is checked as a Resume
+- **A newer build goes on with an older one's agent.** The holder is as old as the Tervin that started it. `Hello`,
+  `Stop` and what they answer are frozen, so every build can look at an agent and stop it. The rest is spoken in the
+  holder's own `hold::PROTOCOL`, and what was left with the agent is in the form `hold::STATE` numbers. `Welcome`
+  says both and `Left` says the state, so a build that cannot read it refuses before it takes anything. `hold::read_whole`
+  writes what it read out again and refuses a state with anything missing:
+  `Block`, `TervinEvent` and the adapter's state are in it, and `tests/fixtures/held_state_1.json` has to stay readable.
+- **Which process holds an agent is told by its id and start time once that is in the record**, not by its program's path: an
+  update moves or deletes the file a running holder came from, and macOS then names another path for it, or
+  none. The process, its socket and its agent go on. The holder's own check of who attaches is still the path.
+- **It is taken back once** (`threads_take_back`). The worktree is checked as a Resume
   checks it, and the rules are read again strictly, from the store and from each project's file. One that
   cannot be read leaves the agent where it is, unanswered. What was asked is then asked again under those
   rules; no approval or grant from before the quit is carried. An approval of a held Thread's request
@@ -2983,7 +3000,7 @@ The gap it closes is real. `fs_write_text` compares the whole file against the b
 and refuses a write over somebody else's edit, but that check runs only at a save, so ten
 minutes of typing against a file an agent rewrote in the first thirty seconds ended in a refusal
 with all of that work behind it. Registration is explicit at both ends, `fs_watch_open` and
-`fs_watch_close`, so the watch set is exactly what is on screen, and a caller that stops closing
+`fs_watch_close`, so the watch set is exactly what is on screen, one set for each window, and a caller that stops closing
 files is refused with a sentence rather than silently unwatched. **A watch that could not be
 established is reported as not established:** `WatchedFile` carries `watching: false` and the
 operating system's own sentence, so the panel knows the only protection left is the check at Save.
@@ -3162,7 +3179,7 @@ session tmux does not list is "no longer on the host; no exit was observed". Wha
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
 `history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
-Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+Those bytes go to the pane's `ByteSink` only; a pane of a tmux on a host has no `BlockBuilder`. When the
 stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
 the Task's `last_seen_at` if the run was heard live.
 
@@ -3210,6 +3227,17 @@ resized one row short and back on its first resize, because a program draws agai
 changes and the prompt would otherwise stay above the replay's marker. A typed `exit` looks like a lost
 connection until Reconnect asks, because tmux ends the stream without saying why.
 
+`tervin-app/src/remote/read.rs` reads that shell's folder on its host (spec 057, slice 2): a folder, a file, Git
+status, one file's diff, text, file names. Six scripts in that one file are all there is. What is not constant is an
+assignment above the script of one quoted word, so a name with a quote or a line break in it is only ever a name.
+The window names a session and never a host, and `read` refuses unless the sheet composed now is the one agreed to
+since Tervin started, by the name of that yes, which each read sends: another window that agrees to another machine
+does not move the rows this one shows. The answer lies between two lines with a random mark made for that read: without the second,
+and short of the limit, the connection was lost and none of it is shown. The limits are Tervin's, because a host may
+say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS` says, hence
+`diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
+programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
+
 A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
 `Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
 stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what
@@ -3228,6 +3256,20 @@ they hold in the strip; tmux tells nobody of a swap, so a subscription to the li
 zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, the one for a tab ends the panes it was asked about and not one that came since, and
 only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
 connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
+
+**A followed pane on this machine records its commands** (`tmux_cc/cards.rs`, #991). A tab or split pressed for in Tervin is
+started with the shell hook and a secret of its own: tmux is told the path of the secret's file with `-e`, for that one shell,
+because its message log keeps every command it is sent and every other shell inherits the session's environment. A shell
+tmux already had is offered the line of `far_shell.rs` and nothing else. The recordings are in `AppState::tmux_panes`, **beside
+`panes` and not in it**: what writes into a pane, runs a step or a trigger, or answers `ctl` looks in `panes`, and a tmux
+pane that another client can type into must go on not being found there. What a pane is painted with is never read for marks.
+What reads a shell's marks outlives the connection, in memory, so attaching again records on, an old mark cannot count twice,
+and a gap in the count puts a note on the next Block. A Block open when its pane goes closes with no status and no duration.
+A respawned pane keeps tmux's name for it and holds another shell, so a pane is its name and its process. `new-session` cannot
+be given the secret without giving it to every later shell, so the first pane of a session started here waits, as a small
+script, for a private file that says which shell to become; nothing is ended to make room for it. The line for a shell tmux
+already had goes through `ControlMode::command_if_with`: tmux types it only if the pane, its cursor and who is attached are as
+they were when the line was let through.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps
@@ -3270,6 +3312,14 @@ SFTP protocol by name, because under the old one a remote path is a line for the
 a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
 that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
 way: names that differ only in capitals would become one file here.
+
+`session-manager/src/copy_folder.rs` brings a whole folder (#1026). It reads the names on a press, with one fixed `find` line
+whose folder comes in on standard input, and makes each of them, empty, in a hidden folder on the disk they will go to: that disk
+knows which names it calls one, and a table of its rules here would be a second answer. The line is then `sftp -b` with a `get`
+for each name and not `scp -r`, which reads the folder again: a name added in between could replace another, and what
+arrived would still be the very names that were read. It arrives under a name of its own and `mv -n` gives it the one asked for, because
+`get` writes over a file that is there. The list is bytes, not text, because `sftp` splits words at bytes that are
+inside a letter.
 
 `session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
@@ -3508,7 +3558,8 @@ past 32 pane definitions, 128 tree nodes or 16 levels, walked with a stack befor
 recurses, and for one id defined twice; it drops `program`, `args`, `env`, `profileId`, `remote`
 and `backendId` whatever their values and names each, by a table typed over `SavedPane`'s keys so
 a new field does not compile unclassified; it refuses a command holding a control character, a
-bidirectional formatting character, a line or paragraph separator or a lone surrogate; and it
+bidirectional formatting character, a line or paragraph separator or a lone surrogate; it drops a
+pane's `content` too, so a pane that showed a file opens as a terminal and the review says so; and it
 opens a directory only where the host resolved it, else at the root, said. Its configuration
 carries no project root and only absolute directories, so the window's project at Open cannot
 move one. The review draws every text from the file or the host through `visibleRuns`, with every
@@ -4748,7 +4799,11 @@ hours is given to macOS with a calendar trigger at their end; nothing in the win
 The banner for a password question is decided here too, from the terminal's `secure_input` edge and one
 second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
-A log out, restart or shut down is never asked about, and neither is an `e2e` build.
+A log out, restart or shut down is asked about only while a file holds unsaved text (`window_files.rs`), and an
+`e2e` build never asks.
+It asks only when something runs or cannot be judged (#1025). Idle is what a shell on this machine said of
+itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. The
+unsaved files are each window's own list, with notebooks and specs in it (`components/drafts.ts`): paths, never text.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
@@ -4763,6 +4818,19 @@ which needs Apple's entitlement, so macOS's default sound stays on the notificat
 other is played after macOS took the notice, when its settings let Tervin make a sound; a Focus does not
 silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
 played, the Mac's alert sound is, and the window says why.
+
+**`dictation.rs` holds the one microphone, and the window decides only where the words go** (#1037). A session
+is a press: a window, a name the window made, and the pane it is for. A thread looks at it ten times a second and ends it at two
+minutes, at a password question in that pane, or when the pane ends, and `left` ends it with its window or its page; at the last
+three the words stay in the host. A password question ends it from `set_secure_input` too, because a short one fits between two looks.
+`dictation_start` asks macOS and opens nothing; the window puts its mark up and then calls `dictation_open`. The recogniser is a trait with one implementation, `dictation_mac.rs`, which declares the few classes of
+Speech and AVFAudio by hand and loads both frameworks at the first use. It refuses a process macOS would not ask about by Tervin's name,
+which is `pnpm app` and every test, and a language that `supportsOnDeviceRecognition` is false for. What may throw is Objective-C, `dictation_ears.m`, because the shipped build aborts on a panic and
+`objc2` cannot catch there. macOS's own Dictation was the
+smaller way and was not taken: an application cannot read whether its microphone is on, close it, or learn where the sound goes.
+In the window `lib/dictation.ts` puts the words down once, at the end: in the draft, or through `writeAtPrompt`,
+whose command `dictation_type` looks with `pane_order` held whether the shell is reading a line. That is what the shell last reported and not what it is doing:
+a program started in the instant before is not seen.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
@@ -4994,7 +5062,7 @@ workspace window in front (`window::front_workspace`, `main` when none is). An a
 one window is sent to the others as `rules://resolved`, as a banner's answer is.
 
 **Closing and quitting.** Closing `main` hides it, as before. Closing a later window is
-`window::closed`: its panes end, its pane places and kept output are dropped, its session row is
+`window::closed`, after a question where it holds a file's unsaved text: its panes end, its pane places and kept output are dropped, its session row is
 deleted, and the webview's last `pagehide` save is dropped by `workspace_save`. Only a close request
 does this; quitting destroys windows without one, so every window's session survives a quit.
 
@@ -5098,7 +5166,7 @@ It opens in the home directory rather than the workspace's project.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
-start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
+start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|agent-team|list-threads|wait-thread|read-thread|
 read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
@@ -5167,6 +5235,19 @@ back in `SpawnRequest::split_token` once the shell has started; a pane it made c
 that asked first, or four could each make four. The place is taken when the act is carried out, so a
 request held for the person holds none. `ui/src/lib/ctlsplit.ts` draws it and is not
 `splitFocusedPane`, which splits the pane you are in and takes the keyboard.
+
+`tervin-app/src/ctl/stand_in.rs` is the `tmux` Claude Code finds when it opens an agent team from a pane
+(#1027), and `tervin-app/src/ctl/teams.rs` is what the host does for it. `TMUX` changes what editors,
+prompts and tmux do, so no shell is given it: with the setting on, the hook puts one folder in front of
+PATH holding one program, `claude`, which runs the person's own with `TMUX` set. Only a shell with the
+hook is handed that folder, in a variable the hook unsets, so ssh and a container get none. The panes
+are numbered from 9,100,000, which no real server reaches: a call that names one and is not understood
+is refused, as is a pane word naming none, which a real server would take for the pane last used,
+and every other call becomes the real `tmux` by `exec`, so its streams and status are its
+own. The host half has no power of its own. It runs `split-pane`, `close-pane` and `rename-pane`'s
+functions, and starts a member through `send-text --submit`'s, evaluated `HumanOnce`: a deny rule still
+denies, and nothing but the person approves. Which calls a team makes, and how that is known, is in
+`specs/agent-teams-1027/plan.md`.
 
 `tervin-app/src/ctl/windows.rs` is `list-windows`, `focus-window`, `list-settings` and `get-setting` (#1020).
 The first is made from `list-panes`' own rows. `focus-window` names a pane, as the tab verbs do, and
@@ -5293,6 +5374,14 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
+**Tabs in one split, and columns that scroll, are two fields on a split** (#1030): `front`, the pane its children
+stand behind, and `columns`, how many pixels wide each child is. On the node and not on the tab, so whatever carries a
+tree carries them, and a Tervin that knows neither draws the same panes in a row and loses none. A pane behind another
+is hidden as one behind a zoom is and never unmounted. `fronted` in `spaces.ts` runs inside every write to the store
+and puts the pane with the keyboard in front, so no action has to. Where a row was scrolled to is in `columnViews`,
+written when a scroll comes to rest and not per frame; `panesInSight` reads it, so a bell in a column scrolled away
+stays marked. `ui/src/lib/innertabs.ts` has the acts.
+
 **A docked or floating pane is a tab record with a place of its own** (#930). `ui/src/lib/spaces.ts` keeps it in
 `tabs` with an `aside`, after the strip's tabs, and the strip does not draw it. So it holds a tree, and every rule
 that finds a pane by walking `tabs` finds it: closing, saving, the bell, undo, `ctl`. The other place it could
@@ -5397,12 +5486,14 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+**The theme and the palette are two things, and the terminal's ground belongs to the theme unless a palette brings one.**
 The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
 `dark` class with its second block of tokens, and a component never asks which one is on. A
-`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
-palette carries **no background at all**, because the terminal's ground is the theme's
-`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. **None
+that ships carries a background**, because the terminal's ground is the theme's
+`--terminal`, one per theme. One read from a Ghostty theme does (#1025), and a pane under it is drawn on that
+background with the theme's text and cursor: `design/ground.ts` works out the card, the hairlines, the quiet text and
+the marks, and `usePaneGround` writes them on the pane's own element, so nothing outside a pane changes. In the dark theme it is the darkest colour the theme writes, which
 `the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
 compositing a translucent token over the page first. Settings' Terminal colours row can hold the
 terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's
@@ -5932,9 +6023,27 @@ the card registry is a second reader of the same markers, keyed by Block id, kep
 change to how a Block is drawn does not take the chord's index with it, which is what let the losing
 prototype be deleted as a directory.
 
+### What a pane holds is on its record, not in the tree
+
+A pane holds a terminal unless its record carries `content`, a union told apart by `kind` whose one
+member is `file`, with a path (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
+from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
+it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
+pane shows a file and never picks the terminal beside it.
+
+One viewer, `FileViewer` in `components/MarkdownView.tsx`, is drawn by the file panel and by
+`components/FilePane.tsx`. What was read, what is unsaved and a save that is out are kept by path in
+`components/openfile.ts` and `components/drafts.ts`, outside both, so one file in two panes is one text
+and closing a pane does not end an edit. The session keeps the path and never the text.
+
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show files and which
+files hold unsaved text. `list-panes` prints the first with `kind` `file`, and `quit.rs` asks about the
+second before Tervin quits or a later window closes, since either ends the memory the text is in.
+
 ### Pane layouts are tree functions
 
-Spec 051 added directional focus, resize and move, four arrangement presets, a pane carried by
+Spec 051 added directional focus, resize and move, four arrangement presets (columns are a fifth, #1030), a pane carried by
 its header onto another pane or tab, and a zoom that says what it hides. Every one of them is a
 pure function over the pane tree in `ui/src/lib/panes.ts`, and the store applies its answer.
 

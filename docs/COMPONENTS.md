@@ -178,6 +178,8 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 |---|---|---|
 | `PaneHeader.tsx` | every pane's first line: directory, branch where git answered, the agent's state, split and close; the focused pane in a split carries a 2px line and says "focused". A zoomed pane carries a worded badge in the broadcast badge's pill, "Zoomed · 2 hidden", and "· 1 waiting" in the attention text colour when a hidden pane wants you (`zoom`). A press on an empty stretch of the header, held past the 4px threshold, carries the pane (`onDragStart`); a press on a button, an input, the name or the directory does not (spec 051) | `terminal/historycolumn.dom.test.tsx`, the terminal surface tests, `app.zoom.dom.test.tsx`, `app.panedrag.dom.test.tsx` |
 | `components/Contributed.tsx`, outside this folder | what a sidecar or an extension put on a pane, in its header, and on a Task, on its card (#956): the program's name first and always, a puzzle piece, or a triangle and weight for `warn`, never the attention colour. A header draws two by name and then "+2"; the tooltip and the screen reader's text have them all. A card draws three rows of each program and counts the rest. Nothing in it is pressed or announced | `components/contributed.dom.test.tsx` |
+| `components/FilePane.tsx`, outside this folder | a file in a pane: the pane header every pane has, with the file's name and "Unsaved" in words, over the file panel's own viewer (#1029) | `app.filepane.dom.test.tsx` |
+| `PaneTabs.tsx` | the 28px row over a split whose panes stand behind one another, and over columns that scroll: a tab per pane with a pause glyph where it waits on you and a radio glyph where it is typed into, and at the end how many wait, in words (#1030); `components/InnerTabs.tsx` reads the store and holds the box that scrolls | `app.innertabs.dom.test.tsx` |
 | `AsideBar.tsx` | the 28px bar over a docked or floating pane: which of the two it is in words, Dock right or Float, and Put back in the tab; an empty stretch of it carries the whole box (#930) | `app.spaces.dom.test.tsx` |
 | `SpaceTabs.tsx` | the names of the spaces before the tab strip, drawn only with two or more; one that holds panes waiting on you says how many beside the pause glyph, and one your typing reaches says broadcast; a double-click renames | `app.spaces.dom.test.tsx` |
 | `PageHeader.tsx` | the 56px header a surface opens with, its name at 16px in 600 and its actions | the surface tests |
@@ -229,6 +231,8 @@ decorations. `app.css` is the page's element rules.
 - **`Announcements.tsx`** is what the window says aloud and does not draw: a command that ended in
   a pane the person is not looking at. The other live region, an agent waiting, is the waiting
   slot's.
+- **`DictationMark.tsx`** says the microphone is on (#1037), at the top of the window over every surface and sheet, with the
+  words heard so far, Stop and Discard. No switch hides it.
 - **`ToastHost.tsx`** is everything Tervin says without being asked, as a stack at the foot of the
   window that floats over the surface rather than taking its height.
 

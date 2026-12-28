@@ -11,7 +11,7 @@
  */
 
 import type { StateCreator, StoreApi } from "zustand";
-import { listPanes, paneRects } from "./panes";
+import { brought, listPanes, paneRects, type ColumnView } from "./panes";
 import type { SavedAside, SavedSpace, SavedTab } from "./session";
 import type { Tab } from "./store";
 import { t } from "./strings";
@@ -144,7 +144,9 @@ function showing(box: Box, over: Box[]): number {
  * keyboard: nobody types into a terminal they cannot see. `under` are the panes that are covered or
  * not drawn, which nobody has looked at. Covered is less than a tenth showing.
  */
-export function stacked(s: Pick<Placed, "tabs" | "activeTabId" | "fronts">): {
+export function stacked(
+  s: Pick<Placed, "tabs" | "activeTabId" | "fronts"> & { columnViews?: Record<string, ColumnView> },
+): {
   floats: string[];
   away: string[];
   under: Set<string>;
@@ -157,7 +159,7 @@ export function stacked(s: Pick<Placed, "tabs" | "activeTabId" | "fronts">): {
   if (all.length === 0) return { floats: [], away: [], under };
   const boxes = (tab: Tab): { paneId: string; box: Box }[] => {
     const at = region(tab, shown);
-    const rects = tab.root ? paneRects(tab.root) : [];
+    const rects = tab.root ? paneRects(tab.root, s.columnViews) : [];
     const zoomed = rects.find((one) => one.paneId === tab.zoomedPaneId);
     if (zoomed) return [{ paneId: zoomed.paneId, box: at }];
     return rects.map(({ paneId, x, y, w, h }) => ({
@@ -226,6 +228,15 @@ export function placeWords(s: Pick<Placed, "tabs" | "spaces">, tab: Tab, pane: n
       ? t("place.float", { tab: n, pane: floating })
       : t(`place.dock.${aside.side}`, { pane });
   return inSpace(s, tab, place);
+}
+
+/** Where a pane of this window is, in words, or null for one that is in no tab. */
+export function paneWords(s: Pick<Placed, "tabs" | "spaces">, paneId: string): string | null {
+  for (const tab of s.tabs) {
+    const pane = tab.root ? listPanes(tab.root).indexOf(paneId) : -1;
+    if (pane !== -1) return placeWords(s, tab, pane + 1);
+  }
+  return null;
 }
 
 /** Where a whole tab is, in words: "tab 2", or what floats or is docked, and its space. */
@@ -338,6 +349,22 @@ export function settle<S extends Placed>(prev: S, next: S): S {
     : { ...next, tabs, activeTabId, fronts };
 }
 
+/**
+ * The pane with the keyboard stands in front of the ones behind it in its split (#1030). Here and not
+ * in each action, because a dozen of them decide which pane that is.
+ */
+function fronted<S extends Placed>(prev: S, next: S): S {
+  if (next.tabs === prev.tabs || !next.tabs) return next;
+  let changed = false;
+  const tabs = next.tabs.map((tab) => {
+    const root = tab.root && tab.activePaneId ? brought(tab.root, tab.activePaneId) : tab.root;
+    if (root === tab.root) return tab;
+    changed = true;
+    return { ...tab, root };
+  });
+  return changed ? { ...next, tabs } : next;
+}
+
 /** Put `settle` inside every write, the store's own and those from outside it, so none is ever seen unsettled. */
 export function settled<S extends Placed>(create: StateCreator<S>): StateCreator<S> {
   return (raw, get, api) => {
@@ -345,7 +372,7 @@ export function settled<S extends Placed>(create: StateCreator<S>): StateCreator
       raw((s) => {
         const patch = typeof partial === "function" ? partial(s) : partial;
         if (Object.is(patch, s)) return s;
-        return settle(s, replace ? (patch as S) : { ...s, ...patch });
+        return settle(s, fronted(s, replace ? (patch as S) : { ...s, ...patch }));
       }, true)) as StoreApi<S>["setState"];
     api.setState = set;
     return create(set, get, api);

@@ -203,6 +203,26 @@ fn a_theme_that_followed_the_system_reaches_a_program_that_asked_for_it() {
 }
 
 #[test]
+fn a_pane_with_a_palette_of_its_own_is_told_about_that_one_and_not_the_window_s() {
+    let _guard = one_at_a_time();
+    let pane = Pane::open(SUBSCRIBE_AND_ECHO);
+    pane.wait_for_subscription();
+    let own = |scheme| {
+        let panes = std::collections::HashMap::from([(pane.pane_id.clone(), scheme)]);
+        tervin_app::commands::change_color_schemes(&pane.state, |schemes| {
+            schemes.own.insert("main".into(), panes);
+        })
+    };
+    // The window stays dark, and this pane is drawn on a light background.
+    assert_eq!(own(terminal_core::ColorScheme::Light), 1);
+    pane.wait_for(LIGHT_REPORT, "the light-scheme report");
+    assert_eq!(own(terminal_core::ColorScheme::Light), 0);
+    // The window follows, and nothing moved for this pane.
+    let told = tervin_app::commands::set_color_scheme(&pane.state, false);
+    assert_eq!(told, 0);
+}
+
+#[test]
 fn a_program_that_never_subscribed_is_not_written_to_when_the_system_changes() {
     let _guard = one_at_a_time();
     let pane = Pane::open(ECHO_ONLY);

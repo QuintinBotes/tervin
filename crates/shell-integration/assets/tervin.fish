@@ -158,5 +158,13 @@ if not functions -q __tervin_original_fish_prompt
     end
 end
 
+# With "agent teams" on, Tervin names one directory here, holding a `claude` that runs yours with
+# Tervin's stand-in for tmux (#1027). In front of your own PATH, so after your startup files, and
+# erased, so a shell on another machine or in a container is handed neither.
+if test -n "$TERVIN_AGENT_TEAMS"
+    set -gx PATH $TERVIN_AGENT_TEAMS $PATH
+    set -e TERVIN_AGENT_TEAMS
+end
+
 __tervin_report_cwd
 __tervin_mark "133;A" 65

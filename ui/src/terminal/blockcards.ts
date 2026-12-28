@@ -88,6 +88,7 @@ import type {
   Terminal,
 } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
+import { terminalToken } from "../design/ground";
 import type { Role } from "../design/tervin/roles";
 import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
 import type { DiffKind, DiffScan } from "./difflines";
@@ -573,13 +574,10 @@ function pixels(value: string | undefined): number | null {
  * itself from the stylesheet, where a missing property drops the declaration rather than
  * painting the wrong thing.
  *
- * The inline read first, because a property written inline on the root costs nothing to
- * read back; `theme.css` is where these come from, through `getComputedStyle`.
+ * `term` is the pane it is for, whose palette can bring a background of its own.
  */
-function chromeColour(name: string): string | null {
-  const root = document.documentElement;
-  const inline = root.style.getPropertyValue(name).trim();
-  const value = inline || getComputedStyle(root).getPropertyValue(name).trim();
+function chromeColour(name: string, term: Terminal): string | null {
+  const value = terminalToken(name, term.element);
   // The built stylesheet is minified and says `#fff` for the light card's `#ffffff`.
   const long = value.replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
   return /^#[0-9A-Fa-f]{6}$/.test(long) ? long : null;
@@ -624,9 +622,9 @@ function over(top: string, alpha: number, bottom: string): string {
  * to a literal: a diff row drawn in a colour nothing declared is a row claiming a fact in
  * a colour the reader cannot map back to anything.
  */
-function groundFor(kind: DiffKind, card: string): string {
+function groundFor(kind: DiffKind, card: string, term: Terminal): string {
   if (!kind) return card;
-  const state = chromeColour(kind === "add" ? "--success" : "--destructive");
+  const state = chromeColour(kind === "add" ? "--success" : "--destructive", term);
   return state ? over(state, DIFF_GROUND_ALPHA, card) : card;
 }
 
@@ -1533,7 +1531,7 @@ function paintStatus(card: Card): void {
 function refreshTints(card: Card, at: number | null): void {
   if (card.tintsDropped) return;
   // The card token `design/theme.css` writes per theme.
-  const colour = chromeColour("--terminal-card");
+  const colour = chromeColour("--terminal-card", card.term);
   if (!colour) return;
   // Before anything is appended, because the row this reads is the one the next row's
   // scan state comes out of.
@@ -1553,7 +1551,7 @@ function refreshTints(card: Card, at: number | null): void {
     if (!marker) break;
     const enter = card.diffScan;
     const read = readRow(card.term, start + row, enter);
-    const ground = groundFor(read.exit.last, colour);
+    const ground = groundFor(read.exit.last, colour, card.term);
     const tint = register(card.term, {
       marker,
       x: 0,
@@ -1642,7 +1640,7 @@ function settleLastRow(card: Card, colour: string): void {
   // ground did not move is still a row that has stopped being the cursor's.
   tint.used = read.used;
   tint.settled = true;
-  const ground = groundFor(exit.last, colour);
+  const ground = groundFor(exit.last, colour, card.term);
   if (ground === tint.ground) return;
   tint.decoration.dispose();
   const again = register(card.term, {

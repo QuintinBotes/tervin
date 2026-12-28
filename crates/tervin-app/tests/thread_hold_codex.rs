@@ -93,6 +93,7 @@ impl Peer {
             build: "this build".into(),
             socket: path("a.sock"),
             unattended: hold::UNATTENDED,
+            reads: None,
             recorded: None,
         });
         Some(Self {
@@ -402,6 +403,49 @@ async fn a_codex_is_taken_back_as_it_is_and_not_as_it_was_left() {
     assert!(!second.session.turn_active());
     let mode = second.session.session_metadata().permission_mode;
     assert_eq!(mode.as_deref(), Some("read-only"));
+}
+
+#[tokio::test]
+async fn a_take_back_that_is_given_up_on_ends_the_agent() {
+    let Some(mut peer) = Peer::new() else { return };
+    // This test is the holder, one that gives the agent and never says it is caught up.
+    let hold = peer.config.hold.as_mut().unwrap();
+    hold.tervin = hold.client.clone();
+    let listener = tokio::net::UnixListener::bind(&hold.socket).unwrap();
+    let me = hold::Process::read(std::process::id()).unwrap();
+    let left: Value = serde_json::from_str(include_str!("fixtures/held_state_1.json")).unwrap();
+    let (asked_tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut stream, _) = listener.accept().await.unwrap();
+        drop(listener);
+        let mut len = [0; 4];
+        while stream.read_exact(&mut len).await.is_ok() {
+            let mut frame = vec![0; u32::from_be_bytes(len) as usize];
+            stream.read_exact(&mut frame).await.unwrap();
+            let said: Value = serde_json::from_slice(&frame[1..]).unwrap();
+            let answer = match said.as_str() {
+                Some("hello") => json!({ "welcome": { "protocol": hold::PROTOCOL, "build": "x",
+                    "agent": me, "owners": 1, "owned_by": null, "ended": null,
+                    "format": hold::STATE } }),
+                Some("left") => json!({ "left": { "state": left } }),
+                _ if said["take"].is_object() => json!({ "taken": { "through": 0 } }),
+                _ => {
+                    asked_tx.send(said).unwrap();
+                    continue;
+                }
+            };
+            let text = answer.to_string();
+            let len = (text.len() as u32 + 1).to_be_bytes();
+            let frame = [&len[..], &[0], text.as_bytes()].concat();
+            stream.write_all(&frame).await.unwrap();
+        }
+    });
+    let person = Arc::new(Person::default());
+    let taking = peer.take_back(&person);
+    assert!(timeout(Duration::from_secs(1), taking).await.is_err());
+    let said = timeout(SOON, asked.recv()).await.unwrap().unwrap();
+    assert_eq!(said, json!("stop"));
 }
 
 #[tokio::test]

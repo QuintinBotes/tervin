@@ -67,6 +67,7 @@ import {
   type StepRunHandle,
 } from "../lib/steprunner";
 import { MarkdownBlocks, followTarget } from "./MarkdownView";
+import { holdUnsaved } from "./drafts";
 import { paneObservability, stepPaneAccess } from "./TerminalPane";
 
 /** A notebook as this panel holds it: the file, plus anything not in it yet. */
@@ -157,6 +158,8 @@ export function Notebook() {
    * and every sentence about either would be about whichever reported last. This is the
    * same guard `Workflows` keeps and for the same reason.
    */
+  const unsaved = open?.dirty ? open.path : null;
+  useEffect(() => (unsaved === null ? undefined : holdUnsaved(unsaved)), [unsaved]);
   const inFlight = s.stepRun && s.stepRun.outcome === null ? s.stepRun : null;
 
   const show = useCallback(async (path: string) => {

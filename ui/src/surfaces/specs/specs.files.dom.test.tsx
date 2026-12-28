@@ -22,6 +22,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { map, status } from "@/design/unknot.testkit";
+import { unsavedHere } from "../../components/drafts";
 import { installBrowserGaps, resetWorkspace } from "../../app.harness";
 import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
@@ -572,6 +573,21 @@ describe("the spec files a project holds", () => {
       "## Requirements\n\nRevised.\n",
       "## Requirements\n\nA Spec is a file with state in SQLite.\n",
     );
+  });
+
+  it("a_spec_put_back_to_its_old_text_while_it_saves_is_still_named_as_unsaved", async () => {
+    // Quitting asks about what the host was told (#1025), and here the file gets the other text.
+    vi.spyOn(api, "specSave").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "specRead").mockResolvedValue(detail());
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-document"]')).not.toBeNull());
+    const box = container.querySelector('[data-testid="spec-document"]') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Revised.\n" } });
+    fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
+    fireEvent.change(box, { target: { value: detail().text } });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    expect(unsavedHere()).toEqual(["/proj/.tervin/specs/work-model.md"]);
   });
 
   it("offers_no_save_while_the_box_still_holds_what_the_file_holds", async () => {

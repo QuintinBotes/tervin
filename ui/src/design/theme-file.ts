@@ -41,6 +41,7 @@
 
 import {
   ANSI_REQUIRED,
+  GHOSTTY_IMPORT_NOTE,
   PALETTE_REQUIRED,
   bringForwardStoredTheme,
   describePaletteProblem,
@@ -62,6 +63,8 @@ export interface PaletteDraft {
   drawnFor: "dark" | "light";
   /** `foreground` and `cursor`, keyed by `PALETTE_REQUIRED`. */
   text: Record<string, string>;
+  /** Only a palette that brings a background has one; emptied, it is on the theme's again. */
+  background?: string;
   ansi: Record<string, string>;
 }
 
@@ -133,7 +136,7 @@ export function draftFrom(
   for (const key of PALETTE_REQUIRED) text[key] = base[key];
   const ansi: Record<string, string> = {};
   for (const key of ANSI_REQUIRED) ansi[key] = base.ansi[key];
-  return { id, name, note: base.note, drawnFor: base.drawnFor, text, ansi };
+  return { id, name, note: base.note, drawnFor: base.drawnFor, text, ...(base.background && { background: base.background }), ansi };
 }
 
 /**
@@ -150,6 +153,7 @@ export function paletteFromDraft(draft: PaletteDraft): PaletteOrProblem {
   for (const key of PALETTE_REQUIRED) text[key] = draft.text[key]?.trim() ?? "";
   const ansi: Record<string, string> = {};
   for (const key of ANSI_REQUIRED) ansi[key] = draft.ansi[key]?.trim() ?? "";
+  const background = draft.background?.trim();
 
   const candidate = {
     id: draft.id.trim(),
@@ -157,6 +161,7 @@ export function paletteFromDraft(draft: PaletteDraft): PaletteOrProblem {
     note: draft.note.trim(),
     drawnFor: draft.drawnFor,
     ...text,
+    ...(background && { background }),
     ansi,
   };
 
@@ -199,6 +204,7 @@ function ordered(p: TerminalPalette): TerminalPalette {
     drawnFor: p.drawnFor,
     foreground: p.foreground,
     cursor: p.cursor,
+    ...(p.background && { background: p.background }),
     ansi: ansi as unknown as AnsiPalette,
   };
 }
@@ -290,10 +296,9 @@ const LIGHT_BACKGROUND = 0.5;
  * code a typed one is, and the editor measures and reports it exactly as it does any
  * other draft.
  *
- * `background` is read, decides `drawnFor` and is named in the note, but it is not kept:
- * a palette carries no background, because the well is the theme's. `cursor-text` and the
- * two `selection-*` keys are checked as colours and then dropped for the same reason. Any
- * other key refuses the whole file, and so does a key set twice, a slot missing, or a
+ * `background` decides `drawnFor` and is kept, so the terminal is drawn on it with the
+ * theme's own text and cursor (#1025). `cursor-text` and the two `selection-*` keys are
+ * checked as colours and then dropped, because a pane works those out. Any other key refuses the whole file, and so does a key set twice, a slot missing, or a
  * colour that is not `#rrggbb`. Each refusal names the key.
  */
 export function readGhosttyTheme(text: string, name: string): ForeignRead {
@@ -360,8 +365,9 @@ export function readGhosttyTheme(text: string, name: string): ForeignRead {
   const result = paletteFromDraft({
     id: themeIdFromName(name) || "ghostty-theme",
     name: name.trim() || "Ghostty theme",
-    note: `Imported from a Ghostty theme drawn for ${background}.`,
+    note: GHOSTTY_IMPORT_NOTE,
     drawnFor: relativeLuminance(background) > LIGHT_BACKGROUND ? "light" : "dark",
+    background,
     text: { foreground: seen.get("foreground")!, cursor: seen.get("cursor-color")! },
     ansi,
   });

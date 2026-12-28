@@ -2,8 +2,9 @@
 //! `specs/secrets-by-placeholder-916/design.md`, first version).
 //!
 //! The person names a secret, one host and two variables on an agent profile, and pastes the value.
-//! A Thread they start by hand is then given a stand-in under the secret's name, and the address of
-//! a listener on `127.0.0.1`. A `GET` or `HEAD` that holds the stand-in is made again from checked
+//! A profile may have several (#1028), one to a host, and nothing of one serves another. A Thread
+//! they start by hand is then given, for each, a stand-in under the secret's name, and the address
+//! of a listener on `127.0.0.1`. A `GET` or `HEAD` that holds the stand-in is made again from checked
 //! parts, over HTTPS, to that host alone, with the value in `Authorization`.
 //!
 //! What it does not do is as much the design as what it does: a program running as the person can
@@ -13,7 +14,7 @@
 //! The value lives in [`Desk`] and nowhere else. No type that holds it can be printed or
 //! serialised, and no answer, error, audit row or trace line here is made from it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, OnceLock, Weak};
@@ -57,7 +58,14 @@ const HEAD_WAIT: Duration = Duration::from_secs(10);
 /// How long the host has for the whole answer: 4 MiB in this is a line of 0.6 Mbit/s.
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
-/// Requests one Thread may have open at once. Each can hold [`LONGEST_ANSWER`].
+/// Secrets on one profile. Each asks the login shell about two names before every launch, and
+/// opens a listener for as long as it lasts.
+const MOST_ROUTES: usize = 8;
+
+/// Login shells asked at once. Each runs all of the person's own start-up files.
+const SHELLS_AT_ONCE: usize = 4;
+
+/// Requests one address may have open at once. Each can hold [`LONGEST_ANSWER`].
 const MOST_AT_ONCE: usize = 8;
 
 /// How long a request made while the agent is still being started waits for that to finish. Nothing
@@ -142,7 +150,7 @@ impl Pasted {
 /// How a question is put to the login shell: [`tervin_core::binaries::login_env_var`].
 pub type Login = fn(&str) -> std::result::Result<LoginVar, String>;
 
-/// The value held now, what it may be used for, and who may use it.
+/// The values held now, what each may be used for, and who may use it.
 pub struct Desk {
     held: Mutex<OnDesk>,
     /// One change to the profiles or to what is held at a time, each whole. Taken before any
@@ -155,22 +163,45 @@ pub struct Desk {
 
 #[derive(Default)]
 struct OnDesk {
-    secret: Option<Held>,
-    grants: HashMap<ThreadId, Grant>,
+    /// At most one for a profile and a host.
+    secrets: Vec<Held>,
+    grants: HashMap<ThreadId, Vec<Grant>>,
+    /// By profile and host. Kept after a Forget, and until the route itself is gone.
+    used: BTreeMap<(String, String), (SecretAddress, LastUse)>,
     /// Launches that may still be given a right. A Stop takes one out, so a launch it overtook is
     /// given none.
     expected: HashSet<ThreadId>,
 }
 
 impl OnDesk {
-    fn forget(&mut self) {
-        self.secret = None;
-        self.grants.clear();
+    /// Drop the value of one profile for one host, and every right to it.
+    fn forget(&mut self, profile: &str, host: &str) {
+        self.secrets.retain(|held| !held.is_for(profile, host));
+        for grants in self.grants.values_mut() {
+            grants.retain(|grant| !(grant.profile == profile && grant.route.host == host));
+        }
+    }
+
+    fn grant(&self, thread: &ThreadId, stand_in: &[u8; 32]) -> Option<&Grant> {
+        let grant = |g: &&Grant| g.stand_in == *stand_in && g.stands();
+        self.grants.get(thread)?.iter().find(grant)
+    }
+
+    /// Whether `what` has any value held now written in it.
+    fn written_in(&self, what: &impl Serialize) -> Result<bool> {
+        for held in &self.secrets {
+            if written_out_holds(what, &held.value)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
 struct Held {
-    /// What was approved with the paste: this profile, whole, its route included.
+    route: SecretAddress,
+    /// What was approved with the paste: this profile, whole, with this route and no other, so that
+    /// a second secret on it is no change to the first.
     profile: AgentProfile,
     /// And as it ran then, which the variables it takes from Tervin's environment are part of.
     identity: String,
@@ -178,13 +209,38 @@ struct Held {
 }
 
 impl Held {
+    fn is_for(&self, profile: &str, host: &str) -> bool {
+        self.profile.id == profile && self.route.host == host
+    }
+
     fn approves(&self, now: &AgentProfile) -> bool {
-        self.profile == *now && self.identity == execution_identity(now)
+        let now_alone = with_this_alone(now, &self.route);
+        now.secret_addresses.contains(&self.route)
+            && self.profile == now_alone
+            && self.identity == execution_identity(&now_alone)
     }
 }
 
-/// One launch's right to use the secret.
+fn with_this_alone(profile: &AgentProfile, route: &SecretAddress) -> AgentProfile {
+    AgentProfile {
+        secret_addresses: vec![route.clone()],
+        ..profile.clone()
+    }
+}
+
+/// What a secret was last asked for, since Tervin opened: never the path or the query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LastUse {
+    pub at: tervin_core::Timestamp,
+    pub thread: ThreadId,
+    pub method: String,
+    /// `None` until the site has answered.
+    pub outcome: Option<String>,
+}
+
+/// One launch's right to use one secret.
 struct Grant {
+    profile: String,
     /// The digest of the stand-in, which itself is kept nowhere.
     stand_in: [u8; 32],
     route: SecretAddress,
@@ -212,13 +268,16 @@ impl Drop for Grant {
     }
 }
 
-/// What the window draws: never the value.
+/// What the window draws of one secret, that of `profile` for `host`: never the value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SecretAddressState {
-    /// The profile a value is held for now.
-    pub held_for: Option<String>,
+    pub profile: String,
+    pub host: String,
+    /// Whether a value is held now.
+    pub held: bool,
     /// How many Threads can use it now.
     pub threads: usize,
+    pub last: Option<LastUse>,
 }
 
 /// The one client: this host alone, so no redirect and no proxy; sent once, so no retry and no
@@ -272,32 +331,45 @@ impl Desk {
         self.through.get().ok_or_else(no)
     }
 
-    pub fn state(&self) -> SecretAddressState {
+    /// Each secret that is held or was used.
+    pub fn state(&self) -> Vec<SecretAddressState> {
         let desk = self.held.lock();
-        SecretAddressState {
-            held_for: desk.secret.as_ref().map(|held| held.profile.id.clone()),
-            threads: desk
-                .grants
-                .values()
-                .filter(|g| g.session.is_some() && g.stands())
-                .count(),
-        }
+        let held = |held: &Held| (held.profile.id.clone(), held.route.host.clone());
+        let all: BTreeSet<_> = (desk.secrets.iter().map(held))
+            .chain(desk.used.keys().cloned())
+            .collect();
+        let usable = |g: &Grant| g.session.is_some() && g.stands();
+        all.into_iter()
+            .map(|(profile, host)| SecretAddressState {
+                held: desk.secrets.iter().any(|h| h.is_for(&profile, &host)),
+                threads: (desk.grants.values().flatten())
+                    .filter(|g| g.profile == profile && g.route.host == host && usable(g))
+                    .count(),
+                last: (desk.used.get(&(profile.clone(), host.clone())))
+                    .map(|(_, last)| last.clone()),
+                profile,
+                host,
+            })
+            .collect()
     }
 
-    /// Hold `value` for `profile` as it is now. What was held before goes, and every right to it.
-    pub fn hold(&self, profile: &AgentProfile, value: Usable) {
+    /// Hold `value` for `route` of `profile` as it is now. What was held for that host before goes,
+    /// and every right to it.
+    pub fn hold(&self, profile: &AgentProfile, route: &SecretAddress, value: Usable) {
         let mut desk = self.held.lock();
-        desk.forget();
-        desk.secret = Some(Held {
-            profile: profile.clone(),
-            identity: execution_identity(profile),
+        desk.forget(&profile.id, &route.host);
+        let profile = with_this_alone(profile, route);
+        desk.secrets.push(Held {
+            identity: execution_identity(&profile),
+            route: route.clone(),
+            profile,
             value: value.0,
         });
     }
 
-    /// Drop the value and every right to it. A request already sent cannot be called back.
-    pub fn forget(&self) {
-        self.held.lock().forget();
+    /// Drop a value and every right to it. A request already sent cannot be called back.
+    pub fn forget(&self, profile: &str, host: &str) {
+        self.held.lock().forget(profile, host);
     }
 
     /// Held by whoever replaces the profiles or what is held, from what it read to what it wrote.
@@ -305,18 +377,26 @@ impl Desk {
         self.changing.lock()
     }
 
-    /// Forget the value unless its profile is still exactly the one it was pasted for. Called
+    /// Forget each value whose profile is no longer exactly the one it was pasted for. Called
     /// before `profiles` are in force, so no launch sees them with the value still held.
     pub fn keep_if_unchanged(&self, profiles: &ProfileConfig) {
         let mut desk = self.held.lock();
-        let same = |held: &Held| {
+        let same = |held: &&Held| {
             profiles
                 .get(&held.profile.id)
                 .is_some_and(|now| held.approves(now))
         };
-        if desk.secret.as_ref().is_some_and(|held| !same(held)) {
-            desk.forget();
+        let gone: Vec<_> = (desk.secrets.iter().filter(|held| !same(held)))
+            .map(|held| (held.profile.id.clone(), held.route.host.clone()))
+            .collect();
+        for (profile, host) in gone {
+            desk.forget(&profile, &host);
         }
+        // One use is not said of another secret that took its place.
+        desk.used.retain(|(profile, _), (route, _)| {
+            let now = profiles.get(profile);
+            now.is_some_and(|now| now.secret_addresses.contains(route))
+        });
     }
 
     /// A launch the person has just asked for, which [`Desk::issue`] may give a right unless a
@@ -325,7 +405,7 @@ impl Desk {
         self.held.lock().expected.insert(thread.clone());
     }
 
-    /// End a Thread's right to the secret, on connections already open too, and that of a launch
+    /// End a Thread's right to every secret, on connections already open too, and that of a launch
     /// of it still on its way.
     pub fn end(&self, thread: &ThreadId) {
         let mut desk = self.held.lock();
@@ -333,25 +413,33 @@ impl Desk {
         desk.expected.remove(thread);
     }
 
-    /// Refuse what the person asked for if it holds the value, before any of it is written down.
+    /// Refuse what the person asked for if it holds a value, before any of it is written down.
     pub fn refuse_copy_in(&self, profile: &AgentProfile, asked: &impl Serialize) -> Result<()> {
         let desk = self.held.lock();
-        match &desk.secret {
-            Some(held) if held.profile.id == profile.id => not_in_text(&held.value, asked),
-            _ => Ok(()),
+        // Any value, not only this profile's: a Thread with one secret is not to be handed another.
+        match !profile.secret_addresses.is_empty() && desk.written_in(asked)? {
+            true => Err(in_text()),
+            false => Ok(()),
         }
     }
 
     /// From here the right can be used, and lasts as long as `session` does.
     pub fn attach(&self, thread: &ThreadId, session: &Arc<dyn AgentSession>) {
-        if let Some(grant) = self.held.lock().grants.get_mut(thread) {
+        for grant in self
+            .held
+            .lock()
+            .grants
+            .get_mut(thread)
+            .into_iter()
+            .flatten()
+        {
             grant.session = Some(Arc::downgrade(session));
         }
     }
 
-    /// Give this launch a stand-in and an address, or refuse it. Nothing for a profile with no
-    /// route. Called just before the adapter starts, with the config it is started with, so what
-    /// was approved is compared with what will run.
+    /// Give this launch a stand-in and an address for each of its profile's secrets, or refuse it.
+    /// Nothing for a profile with none. Called just before the adapter starts, with the config it is
+    /// started with, so what was approved is compared with what will run.
     pub async fn issue(
         self: &Arc<Self>,
         profile: &AgentProfile,
@@ -359,90 +447,114 @@ impl Desk {
     ) -> Result<()> {
         let thread = config.thread_id.clone();
         self.held.lock().grants.remove(&thread);
-        let Some(route) = profile.secret_address.clone() else {
+        let routes = &profile.secret_addresses;
+        if routes.is_empty() {
             return Ok(());
-        };
-        checked(profile, &route)?;
+        }
+        checked(profile)?;
         if config.isolation != tervin_core::Isolation::Worktree || config.container.is_some() {
             return Err(elsewhere(profile));
         }
-        let (name, address_env) = (route.name.clone(), route.address_env.clone());
+        let names: Vec<String> = routes
+            .iter()
+            .flat_map(|route| [route.name.clone(), route.address_env.clone()])
+            .collect();
         let login = self.login()?;
-        // A login shell, asked twice: seconds, and it blocks.
+        // Login shells, two for each secret: seconds, and they block.
         blocking(move || {
-            for name in [&name, &address_env] {
-                no_copy_of_its_own(name, login)?;
+            for some in names.chunks(SHELLS_AT_ONCE) {
+                std::thread::scope(|scope| {
+                    let asked: Vec<_> = some
+                        .iter()
+                        .map(|name| scope.spawn(move || no_copy_of_its_own(name, login)))
+                        .collect();
+                    asked.into_iter().try_for_each(|answer| {
+                        let died = |_| Err(refused("Tervin could not ask your login shell."));
+                        answer.join().unwrap_or_else(died)
+                    })
+                })?;
             }
             Ok(())
         })
         .await?;
 
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .map_err(|e| refused(format!("Tervin could not open a local address: {e}.")))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| refused(format!("Tervin could not open a local address: {e}.")))?
-            .port();
-        let mut random = [0u8; 32];
-        getrandom::fill(&mut random)
-            .map_err(|_| refused("The system gave no randomness for a stand-in."))?;
-        let digits: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let stand_in = format!("{STAND_IN}{digits}");
-        let digest: [u8; 32] = Sha256::digest(stand_in.as_bytes()).into();
+        let mut opened = Vec::new();
+        for route in routes {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .map_err(|e| refused(format!("Tervin could not open a local address: {e}.")))?;
+            let port = listener
+                .local_addr()
+                .map_err(|e| refused(format!("Tervin could not open a local address: {e}.")))?
+                .port();
+            let mut random = [0u8; 32];
+            getrandom::fill(&mut random)
+                .map_err(|_| refused("The system gave no randomness for a stand-in."))?;
+            let digits: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            opened.push((route, listener, port, format!("{STAND_IN}{digits}")));
+        }
 
         let mut desk = self.held.lock();
-        let held = desk
-            .secret
-            .as_ref()
-            .filter(|held| held.profile.id == profile.id)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "secret_address_empty",
-                    format!(
-                        "Profile `{}` uses {} by a local address, and Tervin holds no value for \
-                         it. Paste it in Settings, Agents, then start the Thread again.",
-                        profile.name, route.name
-                    ),
-                )
-            })?;
-        if !held.approves(profile) {
-            return Err(refused(format!(
-                "Profile `{}` changed after the value for {} was pasted, so the Thread was not \
-                 started. Read the profile in Settings, Agents, then paste the value again.",
-                profile.name, route.name
-            )));
+        for route in routes {
+            let held = desk
+                .secrets
+                .iter()
+                .find(|held| held.is_for(&profile.id, &route.host))
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "secret_address_empty",
+                        format!(
+                            "Profile `{}` uses {} for {} by a local address, and Tervin holds no \
+                             value for it. Paste it in Settings, Agents, or remove it there, then \
+                             start the Thread again.",
+                            profile.name, route.name, route.host
+                        ),
+                    )
+                })?;
+            if !held.approves(profile) || held.route != *route {
+                return Err(refused(format!(
+                    "Profile `{}` changed after the value for {} was pasted, so the Thread was not \
+                     started. Read the profile in Settings, Agents, then paste the value again.",
+                    profile.name, route.name
+                )));
+            }
         }
-        no_copy_of_the_value(&held.value, config)?;
+        // Every value held, another profile's too: a Thread with one secret is not handed another.
+        for held in &desk.secrets {
+            no_copy_of_the_value(&held.value, config)?;
+        }
         if !desk.expected.remove(&thread) {
             return Err(refused(
                 "The Thread was stopped while it was being started, so it was not started.",
             ));
         }
-        let serving = tokio::spawn(serve(
-            Arc::clone(self),
-            thread.clone(),
-            digest,
-            listener,
-            port,
-        ))
-        .abort_handle();
-        config.env.extend([
-            (route.name.clone(), stand_in),
-            (
-                route.address_env.clone(),
-                format!("http://{}:{port}", Ipv4Addr::LOCALHOST),
-            ),
-        ]);
-        desk.grants.insert(
-            thread,
-            Grant {
+        let mut grants = Vec::new();
+        for (route, listener, port, stand_in) in opened {
+            let digest: [u8; 32] = Sha256::digest(stand_in.as_bytes()).into();
+            let serving = tokio::spawn(serve(
+                Arc::clone(self),
+                thread.clone(),
+                digest,
+                listener,
+                port,
+            ))
+            .abort_handle();
+            config.env.extend([
+                (route.name.clone(), stand_in),
+                (
+                    route.address_env.clone(),
+                    format!("http://{}:{port}", Ipv4Addr::LOCALHOST),
+                ),
+            ]);
+            grants.push(Grant {
+                profile: profile.id.clone(),
                 stand_in: digest,
-                route,
+                route: route.clone(),
                 session: None,
                 serving,
-            },
-        );
+            });
+        }
+        desk.grants.insert(thread, grants);
         Ok(())
     }
 
@@ -450,9 +562,8 @@ impl Desk {
     /// launch has finished.
     fn standing(&self, thread: &ThreadId, stand_in: &[u8; 32]) -> Option<(SecretAddress, bool)> {
         let desk = self.held.lock();
-        let grant = desk.grants.get(thread)?;
-        (grant.stand_in == *stand_in && grant.stands())
-            .then(|| (grant.route.clone(), grant.session.is_some()))
+        let grant = desk.grant(thread, stand_in)?;
+        Some((grant.route.clone(), grant.session.is_some()))
     }
 
     /// The route, once the launch has finished.
@@ -476,17 +587,44 @@ impl Desk {
         }
     }
 
-    /// The header that carries the value, for one request, if the right to it still stands.
-    fn spend(&self, thread: &ThreadId, stand_in: &[u8; 32]) -> Option<HeaderValue> {
-        let desk = self.held.lock();
-        let grant = desk.grants.get(thread)?;
-        if grant.stand_in != *stand_in || grant.session.is_none() || !grant.stands() {
-            return None;
-        }
-        let value = &desk.secret.as_ref()?.value;
+    /// The header that carries the value, for one request, if the right to it still stands. Puts
+    /// `used` down as the last use of that secret, whose profile and host it answers with.
+    fn spend(
+        &self,
+        thread: &ThreadId,
+        stand_in: &[u8; 32],
+        used: &LastUse,
+    ) -> Option<(HeaderValue, (String, String))> {
+        let mut desk = self.held.lock();
+        let grant = (desk.grant(thread, stand_in)).filter(|grant| grant.session.is_some())?;
+        // The one pasted for this very route: no other secret can go where this request goes.
+        let ours = |held: &&Held| held.profile.id == grant.profile && held.route == grant.route;
+        let value = &desk.secrets.iter().find(ours)?.value;
         let mut header = HeaderValue::from_str(&format!("Bearer {value}")).ok()?;
         header.set_sensitive(true);
-        Some(header)
+        let key = (grant.profile.clone(), grant.route.host.clone());
+        let route = grant.route.clone();
+        desk.used.insert(key.clone(), (route, used.clone()));
+        Some((header, key))
+    }
+
+    /// Whether an answer has any value held now in it, another site's and another profile's too.
+    fn gives_away(&self, reply: &Reply) -> bool {
+        let desk = self.held.lock();
+        desk.secrets.iter().any(|held| {
+            let value = held.value.as_bytes();
+            holds(&reply.body, value)
+                || (reply.headers.values()).any(|header| holds(header.as_bytes(), value))
+        })
+    }
+
+    /// How the use `began` ended, unless the secret was removed or used again since.
+    fn ended(&self, key: &(String, String), began: &LastUse, outcome: &str) {
+        if let Some((_, last)) = self.held.lock().used.get_mut(key) {
+            if last == began {
+                last.outcome = Some(outcome.to_string());
+            }
+        }
     }
 
     /// One audit row about one request: the name, the host and the method, never the path or the
@@ -538,25 +676,55 @@ fn elsewhere(profile: &AgentProfile) -> CommandError {
 
 /// Refuse a profile with a route wherever a launch is not one the person starts by hand.
 pub fn refuse_elsewhere(profile: &AgentProfile) -> Result<()> {
-    match profile.secret_address {
-        Some(_) => Err(elsewhere(profile)),
-        None => Ok(()),
+    match profile.secret_addresses.is_empty() {
+        false => Err(elsewhere(profile)),
+        true => Ok(()),
     }
 }
 
 // ------------------------------------------------------------------ what may be set up
 
-fn checked(profile: &AgentProfile, route: &SecretAddress) -> Result<()> {
-    crate::holds::refuse_secret(&AgentProfile {
-        secret_address: Some(route.clone()),
-        ..profile.clone()
-    })?;
+/// Refuse a profile whose secrets Tervin cannot keep apart, or send where they are meant to go.
+fn checked(profile: &AgentProfile) -> Result<()> {
+    crate::holds::refuse_secret(profile)?;
     if profile.endpoint.is_some() || profile.binary.trim().is_empty() {
         return Err(refused(format!(
             "`{}` starts no program, so there is nothing to give an address to.",
             profile.name
         )));
     }
+    let routes = &profile.secret_addresses;
+    if routes.len() > MOST_ROUTES {
+        return Err(refused(format!(
+            "A profile can have at most {MOST_ROUTES} secrets by a local address."
+        )));
+    }
+    for (at, route) in routes.iter().enumerate() {
+        one_checked(profile, route)?;
+        for other in &routes[..at] {
+            if other.host == route.host {
+                return Err(refused(format!(
+                    "Profile `{}` already has a secret for {}. One profile has one secret for a \
+                     site: remove that one first, or give another profile this one.",
+                    profile.name, route.host
+                )));
+            }
+            let taken = [&other.name, &other.address_env];
+            if [&route.name, &route.address_env]
+                .iter()
+                .any(|n| taken.contains(n))
+            {
+                return Err(refused(format!(
+                    "Two secrets of profile `{}` use the same variable name. Give each its own.",
+                    profile.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn one_checked(profile: &AgentProfile, route: &SecretAddress) -> Result<()> {
     // Capitals only, which most tokens are not. What failed is never repeated: it may be the value.
     let is_name = |name: &str| {
         name.len() <= 64
@@ -650,17 +818,17 @@ fn no_copy_of_the_value(value: &str, config: &LaunchConfig) -> Result<()> {
         )));
     }
     // Everything the adapter is handed, as text: arguments, the prompt and what is attached.
-    not_in_text(value, config)
+    match written_out_holds(config, value)? {
+        true => Err(in_text()),
+        false => Ok(()),
+    }
 }
 
-fn not_in_text(value: &str, handed: &impl Serialize) -> Result<()> {
-    if written_out_holds(handed, value)? {
-        return Err(refused(
-            "The profile's arguments, the prompt or an attachment holds the value you pasted, so \
-             the Thread was not started. Take it out, then start the Thread again.",
-        ));
-    }
-    Ok(())
+fn in_text() -> CommandError {
+    refused(
+        "The profile's arguments, the prompt or an attachment holds the value you pasted, so \
+         the Thread was not started. Take it out, then start the Thread again.",
+    )
 }
 
 fn written_out_holds(what: &impl Serialize, value: &str) -> Result<bool> {
@@ -966,11 +1134,22 @@ async fn recorded(
             "this could not be written to the audit log, so nothing was sent.",
         ));
     }
+    let used = LastUse {
+        at: tervin_core::now(),
+        thread: thread.clone(),
+        method: ask.method.to_string(),
+        outcome: None,
+    };
     // The last thing before it goes: nothing waits between this and the send.
-    let said = match desk.spend(thread, stand_in) {
+    let mut key = None;
+    let said = match desk.spend(thread, stand_in, &used) {
         None => Err(NOT_YOURS),
-        Some(auth) => {
-            let said = send(client, url, ask, auth).await;
+        Some((auth, spent)) => {
+            key = Some(spent);
+            let said = match send(client, url, ask, auth).await {
+                Ok(reply) if desk.gives_away(&reply) => Err(WITHHELD),
+                said => said,
+            };
             // Stopped or forgotten while the site was answering.
             match desk.standing(thread, stand_in) {
                 Some(_) => said,
@@ -982,6 +1161,9 @@ async fn recorded(
         Ok(reply) => format!("HTTP {}", reply.status.as_u16()),
         Err((_, why)) => format!("Not passed on: {why}"),
     };
+    if let Some(key) = key {
+        desk.ended(&key, &used, &outcome);
+    }
     desk.record(thread, &action, "completed", Some(outcome))
         .await;
     desk.standing(thread, stand_in).ok_or(ENDED)?;
@@ -1075,34 +1257,36 @@ async fn send(client: &reqwest::Client, url: Url, ask: Ask, auth: HeaderValue) -
 
 // ------------------------------------------------------------------ the window's commands
 
-/// `profiles` with `route` on the profile named, which is the one profile that may have one.
-pub fn with_route(
+/// `profiles` with `change` made to the secrets of the profile named.
+fn with_routes(
     profiles: &ProfileConfig,
     profile_id: &str,
-    route: Option<SecretAddress>,
+    change: impl FnOnce(&mut Vec<SecretAddress>),
 ) -> Result<(ProfileConfig, AgentProfile)> {
     let mut next = profiles.clone();
-    let other = next
-        .profiles
-        .iter()
-        .find(|p| p.secret_address.is_some() && p.id != profile_id);
-    if let (Some(other), true) = (other, route.is_some()) {
-        return Err(refused(format!(
-            "Profile `{}` has a secret by address already, and this version keeps one. Remove it \
-             there first.",
-            other.name
-        )));
-    }
     let profile = next
         .profiles
         .iter_mut()
         .find(|p| p.id == profile_id)
         .ok_or_else(|| refused("That profile is no longer in Settings."))?;
-    if let Some(route) = &route {
-        checked(profile, route)?;
-    }
-    profile.secret_address = route;
+    change(&mut profile.secret_addresses);
     let profile = profile.clone();
+    Ok((next, profile))
+}
+
+/// `profiles` with `route` among the secrets of the profile named, where it may be.
+pub fn with_route(
+    profiles: &ProfileConfig,
+    profile_id: &str,
+    route: &SecretAddress,
+) -> Result<(ProfileConfig, AgentProfile)> {
+    let (next, profile) = with_routes(profiles, profile_id, |routes| {
+        // The same one again is a value pasted anew.
+        if !routes.contains(route) {
+            routes.push(route.clone());
+        }
+    })?;
+    checked(&profile)?;
     Ok((next, profile))
 }
 
@@ -1117,36 +1301,62 @@ pub fn put_in_force(state: &AppState, next: ProfileConfig) -> Result<std::path::
     Ok(path)
 }
 
-/// Put a route on a profile and hold the value for it.
-pub fn set(state: &AppState, profile_id: &str, route: SecretAddress, value: Pasted) -> Result<()> {
+/// Put a route on a profile and hold the value for it. `seen` is the profile as it was on screen
+/// when the value was pasted: what was not read is not approved.
+pub fn set(
+    state: &AppState,
+    seen: &AgentProfile,
+    route: SecretAddress,
+    value: Pasted,
+) -> Result<()> {
     let desk = &state.secret_address;
     let _changing = desk.changing();
-    let (next, profile) = with_route(&state.profiles.read(), profile_id, Some(route))?;
-    // Looked at before the file is written: a value pasted into the wrong field would be in it.
-    let value = value.usable()?;
-    if written_out_holds(&profile, &value.0)? {
+    let profiles = state.profiles.read().clone();
+    if profiles.get(&seen.id) != Some(seen) {
         return Err(refused(
-            "What was pasted is also written in the profile, in a name, an argument or a \
-             variable, where the agent would be given it. Nothing was saved or kept.",
+            "That profile changed after it was drawn here, so nothing was saved or kept. Read it \
+             again, then paste the value.",
         ));
     }
-    desk.forget();
+    let (next, profile) = with_route(&profiles, &seen.id, &route)?;
+    // Looked at before the file is written: a value pasted into the wrong field would be in it.
+    let value = value.usable()?;
+    {
+        let held = desk.held.lock();
+        if written_out_holds(&profile, &value.0)? || held.written_in(&route)? {
+            return Err(refused(
+                "What was pasted is also written in the profile, in a name, an argument or a \
+                 variable, where the agent would be given it. Nothing was saved or kept.",
+            ));
+        }
+        let elsewhere = |h: &&Held| h.value == value.0 && h.route.host != route.host;
+        if let Some(other) = held.secrets.iter().find(elsewhere) {
+            return Err(refused(format!(
+                "Tervin holds that same value for {}, and one site's secret does not go to \
+                 another. Nothing was saved or kept.",
+                other.route.host
+            )));
+        }
+    }
+    desk.forget(&seen.id, &route.host);
     put_in_force(state, next)?;
-    desk.hold(&profile, value);
+    desk.hold(&profile, &route, value);
     Ok(())
 }
 
-/// Forget the value and take the route off the profile.
-pub fn remove(state: &AppState, profile_id: &str) -> Result<()> {
+/// Forget the value for `host` and take its route off the profile.
+pub fn remove(state: &AppState, profile_id: &str, host: &str) -> Result<()> {
     let _changing = state.secret_address.changing();
-    state.secret_address.forget();
-    let (next, _) = with_route(&state.profiles.read(), profile_id, None)?;
+    state.secret_address.forget(profile_id, host);
+    let (next, _) = with_routes(&state.profiles.read(), profile_id, |routes| {
+        routes.retain(|route| route.host != host)
+    })?;
     put_in_force(state, next)?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn secret_address_state(state: State<'_, Arc<AppState>>) -> SecretAddressState {
+pub fn secret_address_state(state: State<'_, Arc<AppState>>) -> Vec<SecretAddressState> {
     state.secret_address.state()
 }
 
@@ -1155,26 +1365,30 @@ pub fn secret_address_state(state: State<'_, Arc<AppState>>) -> SecretAddressSta
 #[tauri::command]
 pub async fn secret_address_set(
     state: State<'_, Arc<AppState>>,
-    profile_id: String,
+    seen: AgentProfile,
     route: SecretAddress,
     value: Pasted,
-) -> Result<SecretAddressState> {
+) -> Result<Vec<SecretAddressState>> {
     let state = state.inner().clone();
     blocking(move || {
-        set(&state, &profile_id, route, value)?;
+        set(&state, &seen, route, value)?;
         Ok(state.secret_address.state())
     })
     .await
 }
 
 #[tauri::command]
-pub async fn secret_address_forget(state: State<'_, Arc<AppState>>) -> Result<SecretAddressState> {
+pub async fn secret_address_forget(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    host: String,
+) -> Result<Vec<SecretAddressState>> {
     let state = state.inner().clone();
     // At once, and again after any paste that was on its way in, which would put it back.
-    state.secret_address.forget();
+    state.secret_address.forget(&profile_id, &host);
     blocking(move || {
         let _changing = state.secret_address.changing();
-        state.secret_address.forget();
+        state.secret_address.forget(&profile_id, &host);
         Ok(state.secret_address.state())
     })
     .await
@@ -1185,11 +1399,12 @@ pub async fn secret_address_forget(state: State<'_, Arc<AppState>>) -> Result<Se
 pub async fn secret_address_remove(
     state: State<'_, Arc<AppState>>,
     profile_id: String,
-) -> Result<SecretAddressState> {
+    host: String,
+) -> Result<Vec<SecretAddressState>> {
     let state = state.inner().clone();
-    state.secret_address.forget();
+    state.secret_address.forget(&profile_id, &host);
     blocking(move || {
-        remove(&state, &profile_id)?;
+        remove(&state, &profile_id, &host)?;
         Ok(state.secret_address.state())
     })
     .await

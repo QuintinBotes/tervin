@@ -23,7 +23,8 @@ use tervin_app::commands::{
     start_thread_agent, CommandError, StartedThread, ThreadStartRequest,
 };
 use tervin_app::secret_address::{
-    client, put_in_force, remove, set, with_route, Pasted, LONGEST_ANSWER, STAND_IN,
+    client, put_in_force, remove, set, with_route, Pasted, SecretAddressState, LONGEST_ANSWER,
+    STAND_IN,
 };
 use tervin_app::state::AppState;
 use tervin_core::binaries::LoginVar;
@@ -39,9 +40,13 @@ static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const PYTHON: &str = "/usr/bin/python3";
 const HOST: &str = "api.example.test";
+/// The profile every launch here uses.
+const ID: &str = "fixture-acp";
 const ELSEWHERE: &str = "other.example.test";
 /// Made up, and shaped like nothing a scanner or a service knows.
 const VALUE: &str = "made-up-value-number-one";
+
+const SECOND_VALUE: &str = "made-up-value-number-two";
 
 /// Writes the environment a shell of its own sees, as a tool the agent runs would see it.
 const AGENT: &str = r#"
@@ -201,6 +206,7 @@ fn said(path: &str) -> Vec<Vec<u8>> {
         "/cookie" => whole("200 OK\r\nset-cookie: session=made-up", b"fine"),
         "/full" => whole("200 OK", &vec![b'a'; LONGEST_ANSWER]),
         "/over" => whole("200 OK", &vec![b'a'; LONGEST_ANSWER + 1]),
+        "/echo-second" => whole("200 OK", format!("x{SECOND_VALUE}x").as_bytes()),
         "/hangs-up" => vec![],
         "/denied" => whole("401 Unauthorized", b"no"),
         _ => whole("200 OK\r\ncontent-type: application/json", b"{\"items\":3}"),
@@ -288,6 +294,7 @@ impl World {
             client()
                 .add_root_certificate(reqwest::Certificate::from_pem(&certificate().0).unwrap())
                 .resolve(HOST, host.at)
+                .resolve(ELSEWHERE, host.at)
                 .build()
                 .unwrap(),
             login,
@@ -299,13 +306,15 @@ impl World {
             state,
             host,
         };
-        world.set(Some(route()));
+        world.set(&[route()]);
         world.paste();
         Some(world)
     }
 
-    fn set(&self, route: Option<SecretAddress>) {
-        let (next, _) = with_route(&self.state.profiles.read(), "fixture-acp", route).unwrap();
+    /// As an edit of the file does: whatever was held for before stays held.
+    fn set(&self, routes: &[SecretAddress]) {
+        let mut next = self.state.profiles.read().clone();
+        next.profiles[0].secret_addresses = routes.to_vec();
         next.save().unwrap();
         *self.state.profiles.write() = next;
     }
@@ -318,7 +327,7 @@ impl World {
         let value = Pasted::new(VALUE)
             .usable()
             .unwrap_or_else(|e| panic!("{e:?}"));
-        self.state.secret_address.hold(&self.profile(), value);
+        (self.state.secret_address).hold(&self.profile(), &route(), value);
     }
 
     fn request(&self, prompt: &str) -> ThreadStartRequest {
@@ -383,8 +392,15 @@ impl World {
         }
     }
 
+    fn is_held(&self) -> bool {
+        let state = self.state.secret_address.state();
+        state.iter().any(|s| s.host == HOST && s.held)
+    }
+
     fn usable_by(&self) -> usize {
-        self.state.secret_address.state().threads
+        let of = |s: &SecretAddressState| s.host == HOST;
+        let state = self.state.secret_address.state();
+        state.into_iter().find(of).map_or(0, |s| s.threads)
     }
 }
 
@@ -697,7 +713,7 @@ async fn forget_stop_and_the_agents_own_exit_each_end_the_right_at_once() {
     };
     let agent = world.launched().await;
     let open = half_asked(&agent).await;
-    world.state.secret_address.forget();
+    world.state.secret_address.forget(ID, HOST);
     is_over(&world, &agent, open).await;
 
     // What Stop does before it waits for anything.
@@ -741,7 +757,7 @@ async fn an_answer_that_arrives_after_forget_is_not_passed_on() {
     while world.host.heads().is_empty() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    world.state.secret_address.forget();
+    world.state.secret_address.forget(ID, HOST);
     let said = read_all(&mut socket).await;
     assert!(!said.contains("items"), "{said}");
 
@@ -842,14 +858,14 @@ async fn every_change_to_the_profile_forgets_the_value() {
     let Some(world) = World::start().await else {
         return;
     };
-    let held = || world.state.secret_address.state().held_for;
-    let paste = || set(&world.state, "fixture-acp", route(), Pasted::new(VALUE)).unwrap();
+    let held = || world.is_held();
+    let paste = || set(&world.state, &world.profile(), route(), Pasted::new(VALUE)).unwrap();
     let kept = world.state.profiles.read().clone();
 
     // Saved again as it was, it is the profile that was approved.
     paste();
     put_in_force(&world.state, kept.clone()).unwrap();
-    assert_eq!(held().as_deref(), Some("fixture-acp"));
+    assert!(held());
 
     let mut moded = kept.clone();
     moded.profiles[0].permission_mode = Some("plan".into());
@@ -867,15 +883,15 @@ async fn every_change_to_the_profile_forgets_the_value() {
         paste();
         let agent = world.launched().await;
         put_in_force(&world.state, changed).unwrap();
-        assert_eq!((held(), world.usable_by()), (None, 0));
+        assert_eq!((held(), world.usable_by()), (false, 0));
         drop(agent);
     }
 
     put_in_force(&world.state, kept).unwrap();
     paste();
-    remove(&world.state, "fixture-acp").unwrap();
-    assert_eq!(held(), None);
-    assert_eq!(world.profile().secret_address, None);
+    remove(&world.state, ID, HOST).unwrap();
+    assert!(!held());
+    assert_eq!(world.profile().secret_addresses, []);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -890,7 +906,7 @@ async fn a_value_pasted_in_the_wrong_field_too_is_not_saved_as_a_name() {
     };
     let refused = set(
         &world.state,
-        "fixture-acp",
+        &world.profile(),
         route,
         Pasted::new(NAME_AND_VALUE),
     );
@@ -1014,13 +1030,19 @@ async fn a_profile_that_is_not_the_one_approved_is_refused_until_it_is_pasted_ag
         return;
     };
     // Between the look at the profile and the start of its agent.
-    world.set(Some(SecretAddress {
+    world.set(&[SecretAddress {
         host: ELSEWHERE.into(),
         ..route()
-    }));
+    }]);
+    let said = why(world.launch_with(world.request("")).await);
+    assert!(said.contains("holds no value for it"), "{said}");
+    world.set(&[SecretAddress {
+        address_env: "ANOTHER_URL".into(),
+        ..route()
+    }]);
     let said = why(world.launch_with(world.request("")).await);
     assert!(said.contains("changed after"), "{said}");
-    world.set(Some(route()));
+    world.set(&[route()]);
     {
         let mut live = world.state.profiles.write();
         live.profiles[0].env.insert("EXTRA".into(), "1".into());
@@ -1032,7 +1054,7 @@ async fn a_profile_that_is_not_the_one_approved_is_refused_until_it_is_pasted_ag
         .state
         .secret_address
         .keep_if_unchanged(&world.state.profiles.read());
-    assert_eq!(world.state.secret_address.state().held_for, None);
+    assert!(!world.is_held());
     let said = why(world.launch_with(world.request("")).await);
     assert!(said.contains("holds no value"), "{said}");
     assert!(
@@ -1142,7 +1164,7 @@ fn a_route_is_one_named_host_and_two_plain_names_on_one_profile() {
         ],
         ..Default::default()
     };
-    let refused = |route: SecretAddress| match with_route(&profiles, "claude", Some(route)) {
+    let refused = |route: SecretAddress| match with_route(&profiles, "claude", &route) {
         Ok(_) => panic!("it was taken"),
         Err(e) => e.message,
     };
@@ -1173,12 +1195,51 @@ fn a_route_is_one_named_host_and_two_plain_names_on_one_profile() {
         });
         assert!(!said.contains(VALUE), "{said}");
     }
-    let (next, _) = with_route(&profiles, "claude", Some(route())).unwrap();
+    let (next, _) = with_route(&profiles, "claude", &route()).unwrap();
     profiles = next;
-    let said = with_route(&profiles, "second", Some(route()))
-        .err()
-        .unwrap();
-    assert!(said.message.contains("keeps one"), "{}", said.message);
+    // One for a site in a profile. Another profile's is another row, under that profile's name.
+    for (route, about) in [
+        (
+            SecretAddress {
+                name: "SECOND_TOKEN".into(),
+                address_env: "SECOND_URL".into(),
+                ..route()
+            },
+            "already has a secret for api.example.test",
+        ),
+        (
+            SecretAddress {
+                host: ELSEWHERE.into(),
+                address_env: "SECOND_URL".into(),
+                ..route()
+            },
+            "same variable name",
+        ),
+        (
+            SecretAddress {
+                host: ELSEWHERE.into(),
+                name: "MADE_UP_URL".into(),
+                address_env: "SECOND_URL".into(),
+            },
+            "same variable name",
+        ),
+    ] {
+        let said = with_route(&profiles, "claude", &route).err().unwrap();
+        assert!(said.message.contains(about), "{}", said.message);
+    }
+    with_route(&profiles, "second", &route()).unwrap();
+    for n in 0..8 {
+        let route = SecretAddress {
+            name: format!("T{n}"),
+            host: format!("h{n}.example.test"),
+            address_env: format!("U{n}"),
+        };
+        match with_route(&profiles, "claude", &route) {
+            Ok((next, _)) => profiles = next,
+            Err(e) => assert!(n == 7 && e.message.contains("at most 8"), "{}", e.message),
+        }
+    }
+    assert_eq!(profiles.profiles[0].secret_addresses.len(), 8);
 
     for pasted in [
         "ab12cd",
@@ -1263,8 +1324,16 @@ async fn the_value_is_in_no_file_audit_row_log_or_answer_to_the_window() {
         assert!(!audit.contains(never), "{never} is in the audit: {audit}");
     }
 
-    let window = serde_json::to_string(&world.state.secret_address.state()).unwrap();
-    assert_eq!(window, r#"{"held_for":"fixture-acp","threads":1}"#);
+    let state = world.state.secret_address.state();
+    let window = serde_json::to_string(&state).unwrap();
+    assert!(window.contains(HOST) && window.contains("\"threads\":1"));
+    for never in [VALUE, "private-query", "/v1/items", "/away", STAND_IN] {
+        assert!(!window.contains(never), "{never}: {window}");
+    }
+    let last = state[0].last.as_ref().unwrap();
+    assert_eq!((&last.thread, last.method.as_str()), (&agent.thread, "GET"));
+    let outcome = last.outcome.as_deref().unwrap();
+    assert!(outcome.contains("sent the request on"), "{outcome}");
     let profiles = serde_json::to_string(&*world.state.profiles.read()).unwrap();
     assert!(profiles.contains(HOST) && !profiles.contains(VALUE));
 
@@ -1283,4 +1352,160 @@ async fn the_value_is_in_no_file_audit_row_log_or_answer_to_the_window() {
         "nothing was logged, so this proves nothing"
     );
     assert!(!log.contains(VALUE), "the value was logged");
+}
+
+fn second_route() -> SecretAddress {
+    SecretAddress {
+        name: "SECOND_TOKEN".into(),
+        host: ELSEWHERE.into(),
+        address_env: "SECOND_URL".into(),
+    }
+}
+
+/// The same agent, seen through its second secret.
+fn second(agent: &Agent) -> Agent {
+    let var = |name: &str| {
+        let named = format!("{name}=");
+        let line = agent.env.lines().find_map(|l| l.strip_prefix(&named));
+        line.unwrap().to_string()
+    };
+    Agent {
+        thread: agent.thread.clone(),
+        session: agent.session.clone(),
+        stand_in: var("SECOND_TOKEN"),
+        url: var("SECOND_URL"),
+        env: agent.env.clone(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_of_two_secrets_goes_to_its_own_site_and_never_to_the_others() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    // The second leaves the first held.
+    set(
+        &world.state,
+        &world.profile(),
+        second_route(),
+        Pasted::new(SECOND_VALUE),
+    )
+    .unwrap();
+    assert!(world.is_held());
+    let one = world.launched().await;
+    let two = second(&one);
+    assert!(!one.env.contains(VALUE) && !one.env.contains(SECOND_VALUE));
+    assert_ne!(one.stand_in, two.stand_in);
+
+    for (agent, host, value, not) in [
+        (&one, HOST, VALUE, SECOND_VALUE),
+        (&two, ELSEWHERE, SECOND_VALUE, VALUE),
+    ] {
+        let (said, err) = agent.curl("/v1/items", &[]).await;
+        assert_eq!(status(&said), "200", "{said}{err}");
+        let head = world.host.heads().pop().unwrap().to_ascii_lowercase();
+        assert!(head.contains(&format!("host: {host}\r\n")), "{head}");
+        assert!(head.contains(&format!("bearer {value}\r\n")), "{head}");
+        assert!(!head.contains(not), "{head}");
+    }
+
+    // One stand-in at the other's address, and one address told to be the other.
+    let before = world.host.dialled();
+    let crossed = one.get("/v1/items").replace(&one.stand_in, &two.stand_in);
+    assert_eq!(status(&one.raw(&crossed).await), "401");
+    let named = one.get(&format!("https://{ELSEWHERE}/v1/items"));
+    assert_eq!(status(&one.raw(&named).await), "400");
+    assert_eq!(world.host.dialled(), before);
+    // Sent on from the first site to the second, which has a secret here too.
+    let (said, _) = one.curl("/away", &["-L"]).await;
+    assert_eq!(status(&said), "502", "{said}");
+    assert_eq!(world.host.dialled(), before + 1);
+    // The first site's answer holds the second's value.
+    let (said, _) = one.curl("/echo-second", &[]).await;
+    assert_eq!(status(&said), "502", "{said}");
+    assert!(!said.contains(SECOND_VALUE));
+
+    // Forgetting one ends that one, in the Thread that has both.
+    let open = half_asked(&one).await;
+    world.state.secret_address.forget(ID, HOST);
+    is_over(&world, &one, open).await;
+    assert_eq!(status(&two.curl("/v1/items", &[]).await.0), "200");
+    let said = why(world.launch_with(world.request("")).await);
+    assert!(said.contains(HOST) && !said.contains(ELSEWHERE), "{said}");
+    // Another secret for that site has not been used, whatever the one before it was.
+    let used = || {
+        let state = world.state.secret_address.state();
+        let last = |host: &str| state.iter().any(|s| s.host == host && s.last.is_some());
+        (last(HOST), last(ELSEWHERE))
+    };
+    assert_eq!(used(), (true, true));
+    remove(&world.state, ID, HOST).unwrap();
+    assert_eq!(used(), (false, true));
+    assert_eq!(world.profile().secret_addresses, [second_route()]);
+    assert_eq!(status(&two.curl("/v1/items", &[]).await.0), "200");
+    // Stop ends all of them.
+    let open = half_asked(&two).await;
+    world.state.secret_address.end(&two.thread);
+    is_over(&world, &two, open).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_sites_value_is_not_taken_for_another_nor_handed_to_a_thread_with_a_third() {
+    let Some(world) = World::start().await else {
+        return;
+    };
+    let refused = set(
+        &world.state,
+        &world.profile(),
+        second_route(),
+        Pasted::new(VALUE),
+    )
+    .unwrap_err();
+    assert!(refused.message.contains(HOST), "{}", refused.message);
+    assert!(!refused.message.contains(VALUE), "{}", refused.message);
+    assert_eq!(world.profile().secret_addresses, [route()]);
+
+    // Another profile's secret, written in this one's prompt.
+    let other = AgentProfile {
+        id: "other".into(),
+        secret_addresses: Vec::new(),
+        ..world.profile()
+    };
+    world.state.profiles.write().profiles.push(other.clone());
+    let pasted = Pasted::new(SECOND_VALUE);
+    set(&world.state, &other, second_route(), pasted).unwrap();
+    let asked = world.request(&format!("use {SECOND_VALUE}"));
+    let said = why(world.launch_with(asked).await);
+    assert!(said.contains("the prompt"), "{said}");
+    let third = || Pasted::new("made-up-value-number-three");
+    // As it was before the secret above, which is not what is there now.
+    let stale = set(&world.state, &other, route(), third()).unwrap_err();
+    assert!(stale.message.contains("changed after"), "{}", stale.message);
+    // Two profiles, one site: each its own row, and forgetting one leaves the other.
+    let other = world.state.profile(Some("other")).unwrap();
+    set(&world.state, &other, route(), third()).unwrap();
+    world.state.secret_address.forget("other", HOST);
+    let state = world.state.secret_address.state();
+    let held: Vec<_> = (state.iter().filter(|s| s.held))
+        .map(|s| (s.profile.as_str(), s.host.as_str()))
+        .collect();
+    assert_eq!(held, [(ID, HOST), ("other", ELSEWHERE)]);
+}
+
+#[test]
+fn a_thread_recorded_with_one_secret_before_there_could_be_several_is_still_the_same_run() {
+    use sha2::{Digest, Sha256};
+    let mut profile = AgentProfile::default_claude();
+    profile.secret_addresses = vec![route()];
+    // As #916 wrote it into the record.
+    let facts = serde_json::json!([[
+        "claude-code", "claude", null, [], {}, []
+    ], {
+        "name": "MADE_UP_TOKEN", "host": HOST, "address_env": "MADE_UP_URL"
+    }]);
+    let recorded: String = Sha256::digest(facts.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(tervin_app::commands::execution_identity(&profile), recorded);
 }

@@ -171,7 +171,7 @@ plan and a reviewed spec of its own. T008 was built without it.
 - [x] T048 **Decided 2026-12-10 by the coordinator, as the owner asked: as written.** [was BLOCKED: owner] Q3: the zoom badge's words and the tab's "· zoomed". Default as in US4.
 - [x] T049 Q4: opening a layout beside the tabs or into the current one. **Decided by the owner on 2026-11-15**: beside, with "Replace this tab" asking first (T031).
 - [x] T050 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
-- [x] T051 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
+- [x] T051 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec. **Replaced by the owner on 2026-12-28: yes, files first** (#1029, `specs/file-pane-1029/plan.md`).
 - [x] T052 **Built 2026-12-27 as `split-pane` (#924): the owner answered yes that day, with limits.** Decided 2026-12-10: no. [was BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
 - [x] T053 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q8: a zoom restored after a relaunch. Default: restored (T019).
 
@@ -217,7 +217,7 @@ Built and held by a test is not the same as seen working, and this list is the d
   a waiting agent hidden (US4), a project layout reopened from a second clone (US7), a Task's tab
   (US8, T034) and a broadcast with an agent pane in the tab (US9). spec.md's parity matrix is not
   updated with the test behind each cell (SC-006).
-- **Owner decisions.** Q2, Q3, Q5, Q6 and Q8 (T047, T048, T050, T051 and T053) are unanswered; each
+- **Owner decisions.** Q6 (T051) was answered on 2026-12-28: files first (#1029). Q2, Q3, Q5 and Q8 (T047, T048, T050 and T053) are unanswered; each
   default is what is built.
 
 ---
