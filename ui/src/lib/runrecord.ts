@@ -36,6 +36,7 @@
 
 import type { StepRun, StepRunOutcome } from "./steprunner";
 import { formatDuration } from "./time";
+import { t } from "./strings";
 
 /**
  * The committed file a sequence came from, when it came from one.
@@ -117,36 +118,36 @@ export function lastRunOf(run: StepRun): LastRun | null {
  * result — see this file's header on what an absent record does and does not mean.
  */
 export function describeLastRun(record: LastRun | null): string {
-  if (!record) return "Never run from Tervin";
+  if (!record) return t("runrecord.neverRunFromTervin");
   const took = formatRunDuration(record.durationMs);
   const outcome = record.outcome;
   const at = "at" in outcome ? outcome.at : -1;
   // `step 2 of 4` rather than `step 2`, because the second number is what says how much
   // of the sequence did not happen.
-  const where = at >= 0 ? ` at step ${at + 1} of ${record.steps}` : "";
+  const where = at >= 0 ? ` ${t("runrecord.atStepOf", { what: at + 1, steps: record.steps })}` : "";
   switch (outcome.kind) {
     case "completed":
       return `Succeeded · ${took}`;
     case "refused":
       // No duration: nothing was submitted, so the elapsed time is how long it took to
       // decide not to start, which is not a fact about the sequence.
-      return "Refused before anything was submitted";
+      return t("runrecord.refusedBeforeAnythingWasSubmitted");
     case "denied":
       return `Denied${where} · ${took}`;
     case "failed":
       return outcome.exitCode === null
         ? `Failed${where} · ${took}`
-        : `Failed${where}, exit ${outcome.exitCode} · ${took}`;
+        : t("runrecord.failedExit", { where, exitCode: outcome.exitCode, took });
     case "timed_out":
       // Not "failed". Nothing was killed and the step may well have finished after
       // Tervin stopped watching, which is a different thing to have to go and check.
-      return `Stopped waiting${where} · ${took}`;
+      return t("runrecord.stoppedWaiting", { where, took });
     case "interrupted":
       return `Interrupted${where} · ${took}`;
     case "not_one_line":
-      return `Refused${where}: several command lines`;
+      return t("runrecord.refusedSeveralCommandLines", { where });
     case "pane_lost":
-      return `Pane stopped reporting${where} · ${took}`;
+      return t("runrecord.paneStoppedReporting", { where, took });
     case "cancelled":
       return `Cancelled${where} · ${took}`;
     case "not_decided":

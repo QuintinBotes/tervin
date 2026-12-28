@@ -99,11 +99,11 @@ describe("the disclosure control", () => {
     // old wording untrue.
     const settings = policy();
     expect(settings.getByTestId("disclosure-reads-today").textContent).toBe(
-      DISCLOSURE_READS_TODAY,
+      DISCLOSURE_READS_TODAY(),
     );
-    expect(DISCLOSURE_READS_TODAY).toContain("One surface reads the level");
+    expect(DISCLOSURE_READS_TODAY()).toContain("One surface reads the level");
     // Both halves: what Guided adds, and what no level takes away.
-    expect(DISCLOSURE_READS_TODAY).toContain("Guided");
-    expect(DISCLOSURE_READS_TODAY).toContain("no level removes a safety confirmation");
+    expect(DISCLOSURE_READS_TODAY()).toContain("Guided");
+    expect(DISCLOSURE_READS_TODAY()).toContain("no level removes a safety confirmation");
   });
 });

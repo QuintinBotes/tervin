@@ -80,6 +80,7 @@ import { beginReorderDrag } from "./lib/reorder";
 import "./lib/passwordnotice";
 import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
+import { followLanguage } from "./lib/language";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
 import { holdingKeyboard } from "./lib/panemove";
@@ -411,21 +412,21 @@ const triggerFirePorts: TriggerFirePorts = {
  */
 export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
   // What a launch opens on, which is `store.ts`'s default.
-  { id: "terminal", label: "Terminal", primary: true },
-  { id: "board", label: "Board", primary: true },
+  { id: "terminal", get label() { return t("app.terminal"); }, primary: true },
+  { id: "board", get label() { return t("app.board"); }, primary: true },
   // The question this surface answers, *what is waiting on you*, is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
-  { id: "agents", label: "Agents", primary: true },
-  { id: "review", label: "Review", primary: true },
+  { id: "agents", get label() { return t("app.agents"); }, primary: true },
+  { id: "review", get label() { return t("app.review"); }, primary: true },
   // Commands, runs and decisions: what ran, what was launched, and what was answered.
-  { id: "history", label: "History", primary: false },
+  { id: "history", get label() { return t("app.history"); }, primary: false },
   // The agent graph at full width, which the Terminal's right-hand column previews.
-  { id: "graph", label: "Graph", primary: false },
+  { id: "graph", get label() { return t("app.graph"); }, primary: false },
   // What was recorded about tokens, money and gates, and what is not drawn yet.
-  { id: "usage", label: "Usage", primary: false },
-  { id: "diagnostics", label: "Diagnostics", primary: false },
-  { id: "settings", label: "Settings", primary: false },
+  { id: "usage", get label() { return t("app.usage"); }, primary: false },
+  { id: "diagnostics", get label() { return t("app.diagnostics"); }, primary: false },
+  { id: "settings", get label() { return t("app.settings"); }, primary: false },
 ];
 
 /**
@@ -649,6 +650,8 @@ export default function App() {
       s.appearance.ligatures ? "common-ligatures" : "none",
     );
   }, [s.appearance, s.systemAppearance]);
+
+  useEffect(followLanguage, []);
 
   const interfaceZoom = s.appearance.interfaceZoom;
   useEffect(() => {
@@ -1787,7 +1790,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               running in them is (spec 051, US7 AS4). */}
           {pending.replaceWith && (
             <p className="text-[12px] text-muted-foreground" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
-              {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
+              {pending.replaceWith.shells.length === 1 ? `${t("app.thisShellEnds")} ` : `${t("app.theseShellsEnd")} `}
               {masked(pending.replaceWith.shells.join(", "))}.
             </p>
           )}
@@ -1856,9 +1859,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
-          <Button variant="outline" onClick={dismiss} autoFocus>
-            Cancel
-          </Button>
+          <Button variant="outline" onClick={dismiss} autoFocus>{t("app.cancel")}</Button>
           <Button
             variant="destructive"
             data-testid="close-confirm"
@@ -1885,7 +1886,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               pending.after?.();
             }}
           >
-            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
+            {pending.scope === "pane" ? t("app.closePane") : pending.replaceWith ? t("app.replaceTab") : t("app.tabClose.confirm", { n: pending.tabIds?.length ?? 1 })}
           </Button>
         </div>
       </div>
@@ -1971,7 +1972,7 @@ function ReviewWithRepository() {
       left={
         <div className="flex min-w-0 flex-col" style={{ minHeight: 0, width: "100%" }}>
           <div className="flex h-[38px] min-w-0 flex-none items-center gap-2.5 border-b border-border px-[13px]">
-            <span className="text-xs font-medium text-muted-foreground">Repository</span>
+            <span className="text-xs font-medium text-muted-foreground">{t("app.repository")}</span>
           </div>
           <div className="min-h-0 min-w-0 flex-1" style={{ overflow: "auto", minHeight: 0 }}>
             <HostProject view="changes">
@@ -2006,7 +2007,7 @@ function ConnectionsOverlay() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Connections"
+      aria-label={t("app.connections")}
       tabIndex={-1}
       onClick={() => s.setConnections(false)}
       style={{ display: "grid", placeItems: "center", padding: "13px", zIndex: 150 }}
@@ -2029,9 +2030,7 @@ function ConnectionsOverlay() {
           }}
         >
           <div className="min-h-0 min-w-0 flex-1" />
-          <Button variant="outline" onClick={() => s.setConnections(false)}>
-            Close
-          </Button>
+          <Button variant="outline" onClick={() => s.setConnections(false)}>{t("app.close")}</Button>
         </div>
       </div>
     </div>
@@ -2266,8 +2265,8 @@ export function finishedElsewhere(
   if (!newest) return "";
   const others = all.length - 1;
   return (
-    `${masked(newest.command)} finished (${newest.status}) in a pane you are not looking at` +
-    (others > 0 ? `, and ${others} more` : "")
+    t("app.finishedInAPaneYou", { command: masked(newest.command), status: newest.status }) +
+    (others > 0 ? t("app.andMore", { others }) : "")
   );
 }
 
@@ -2292,7 +2291,7 @@ export function badgeFor(
 ): { count: number; reads: string } | null {
   if (surface === "review" && counts.changeSets > 0) {
     const n = counts.changeSets;
-    return { count: n, reads: `${n} change set${n === 1 ? "" : "s"} to review` };
+    return { count: n, reads: t("app.changeSetsToReview", { n }) };
   }
   return null;
 }
@@ -2648,13 +2647,13 @@ export function TabStrip({
               : anyBell
             ? t("app.tabBell")
             : running.length > 1
-              ? `${running.length} commands still running, oldest: ${masked(running[0]!.command)}`
+              ? t("app.commandsStillRunningOldest", { n: running.length, masked: masked(running[0]!.command) })
               : running.length === 1
-                ? `Still running: ${masked(running[0]!.command)}`
+                ? t("app.stillRunning", { masked: masked(running[0]!.command) })
                 : finished
                   ? `Finished (${finished.status}): ${masked(finished.command)}`
                   : anyExited
-                    ? "A pane in this tab has exited"
+                    ? t("app.aPaneInThisTab")
                     : undefined;
         // The program's sentence stands alone or after the bell's and the Thread's, never
         // in place of them and never worded as theirs.
@@ -2734,7 +2733,7 @@ export function TabStrip({
             className="tv-tab"
             data-tab-group={tab.group}
             aria-expanded={!collapsed}
-            title={collapsed ? "Expand group" : "Collapse group"}
+            title={collapsed ? t("app.expandGroup") : t("app.collapseGroup")}
             onClick={() => s.setGroupCollapsed(tab.group!, !collapsed)}
             style={{ flex: "none", gap: 4, ...(vertical ? { margin: "0 6px" } : {}) }}
           >
@@ -2746,7 +2745,7 @@ export function TabStrip({
             <span className="min-w-0 truncate" style={{ maxWidth: 120 }}>
               {tab.group}
             </span>
-            {collapsed && <span className="text-muted-foreground">· {members} tabs</span>}
+            {collapsed && <span className="text-muted-foreground">{t("app.tabs", { members })}</span>}
           </button>
         );
         const hidden = query ? !found.includes(tab) :
@@ -2798,7 +2797,7 @@ export function TabStrip({
                     el.select();
                   }
                 }}
-                aria-label={renaming.group ? "Group name" : "Tab name"}
+                aria-label={renaming.group ? t("app.groupName") : t("app.tabName")}
                 // The only place the two rules can be stated: a tab strip has no room
                 // for a hint, and a rename that pinned with no way back would be a
                 // control that cannot be undone.
@@ -3055,8 +3054,8 @@ export function TabStrip({
               <span
                 data-tab-colour={tab.colour}
                 role="img"
-                aria-label={`Colour: ${tab.colour}`}
-                title={`Colour: ${tab.colour}`}
+                aria-label={t("app.colour", { colour: tab.colour })}
+                title={t("app.colour", { colour: tab.colour })}
                 style={{
                   flex: "none",
                   width: 8,
@@ -3074,7 +3073,7 @@ export function TabStrip({
               // shortening: the tab reads `tervin` and the hover still says which
               // `~/Projects/tervin` that is, which is the only thing lost by cutting the
               // path — and the only reason cutting it is safe.
-              title={tab.titlePinned ? `${shown} · renamed` : full}
+              title={tab.titlePinned ? t("app.renamed", { shown }) : full}
             >
               {shown}
               {/* Said in words beside the glyph, because the glyph's colour is not allowed to
@@ -3097,9 +3096,7 @@ export function TabStrip({
                 className="text-muted-foreground"
                 title={t("app.tabTitle.typed")}
                 style={{ flex: "none", fontSize: "12px" }}
-              >
-                named
-              </span>
+              >{t("app.named")}</span>
             )}
             {typedInto && (
               <span
@@ -3147,11 +3144,11 @@ export function TabStrip({
             <span
               role="button"
               tabIndex={-1}
-              aria-label={`Close ${shown}`}
+              aria-label={t("app.close2", { shown })}
               // The chord is named only on the selected tab, because that is the tab it
               // closes. Offering it beside a background tab's ✕ would read as a second
               // way to do what the pointer is about to do, and it is not one.
-              title={selected ? withChord(keymap, "Close tab", "tab.close") : "Close tab"}
+              title={selected ? withChord(keymap, t("app.closeTab"), "tab.close") : t("app.closeTab")}
               data-tab-close
               onClick={(e) => {
                 e.stopPropagation();
@@ -3395,18 +3392,17 @@ export function RecordingNote() {
       ? (
           <>
             {/* In its own case: a command in capitals is a different command. */}
-            <span className="tracking-normal normal-case">{running}</span> owns the grid: not recording
-          </>
+            <span className="tracking-normal normal-case">{running}</span>{" "}{t("app.ownsTheGridNotRecording")}</>
         )
       : "a program owns the grid: not recording"
     : noBlocks
-      ? "not forming runs"
+      ? t("app.notFormingRuns")
       : unplaced
         ? // Both halves, because either alone is the misreading: "recording" without
           // "not drawing" is the claim that was already being made, and "not drawing"
           // without "recording" reads as the row above it.
-          "recording runs, not drawing them"
-        : "recording every line";
+          t("app.recordingRunsNotDrawingThem")
+        : t("app.recordingEveryLine");
 
   return (
     <span
@@ -3609,8 +3605,8 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
       {dropped > 0 && (
         <span className="text-muted-foreground" style={{ flex: "none" }}>
           {referenceChord
-            ? `${dropped} more · ${referenceChord} for all of them`
-            : `${dropped} more in Settings, under Keyboard`}
+            ? t("app.moreForAllOfThem", { dropped, referenceChord })
+            : t("app.moreInSettingsUnderKeyboard", { dropped })}
         </span>
       )}
 
@@ -3620,9 +3616,7 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
         data-testid="key-hints-hide"
         title={t("app.keyHints.hide")}
         onClick={() => useWorkspace.getState().setAppearance({ keyHints: false })}
-      >
-        Hide
-      </Button>
+      >{t("app.hide")}</Button>
     </div>
   );
 }
@@ -3688,8 +3682,8 @@ export function railCost(thread: ThreadView | null): RailCost | null {
   const fields: [string, string][] = [
     ["input_tokens", "input"],
     ["output_tokens", "output"],
-    ["cache_read_tokens", "cache read"],
-    ["cache_write_tokens", "cache write"],
+    ["cache_read_tokens", t("app.cacheRead")],
+    ["cache_write_tokens", t("app.cacheWrite")],
   ];
   let tokens: number | null = null;
   const breakdown: string[] = [];
@@ -3772,7 +3766,7 @@ function clipboardPreview(text: string): string {
  */
 function clipboardTargetNote(selection: string): string | null {
   if (selection === "" || selection.includes("c")) return null;
-  return `The program named selection “${selection}”, not the clipboard; macOS has only one clipboard, so allowing this writes there instead.`;
+  return t("app.theProgramNamedSelectionNot", { selection });
 }
 
 /**
@@ -3825,9 +3819,7 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         style={{ textWrap: "pretty", minWidth: 240, gap: "4px" }}
       >
-        <span>
-          A program on {where} asked to write {request.bytes} bytes to the clipboard.
-          {targetNote ? ` ${targetNote}` : ""}{" "}
+        <span>{t("app.aProgramOnAskedTo", { where, bytes: request.bytes })}{targetNote ? ` ${targetNote}` : ""}{" "}
           <code className="font-mono cursor-text select-text" data-testid="clipboard-preview">
             {clipboardPreview(request.text)}
           </code>
@@ -3842,7 +3834,7 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
           />
-          <span>Always allow from {where}</span>
+          <span>{t("app.alwaysAllowFrom", { where })}</span>
         </label>
       )}
       {/* Neither button is styled as the expected one: this is a question about giving a
@@ -3858,17 +3850,13 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         size="sm"
         data-testid="clipboard-deny"
         onClick={() => answer(request.id, false, false)}
-      >
-        Deny
-      </Button>
+      >{t("app.deny")}</Button>
       <Button
         variant="outline"
         size="sm"
         data-testid="clipboard-allow"
         onClick={() => answer(request.id, true, remember)}
-      >
-        Allow
-      </Button>
+      >{t("app.allow")}</Button>
     </div>
   );
 }
@@ -4121,7 +4109,7 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
       // Named as `requestClosePane` names a pane, so the two questions agree.
       shells: listPanes(tab.root).flatMap((id) => {
         const pane = s.panes[id];
-        return pane?.content ? [] : [pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell"];
+        return pane?.content ? [] : [pane?.name ?? pane?.oscTitle ?? pane?.title ?? t("app.aShell")];
       }),
     },
   });
@@ -4162,7 +4150,7 @@ function requestClosePane(paneId: string, after?: () => void): void {
     paneId,
     // The pane's own name if it has one, then whatever its program last called itself,
     // and a plain word if neither. A dialog headed "Close ''?" names nothing.
-    title: pane.name ?? pane.oscTitle ?? pane.title ?? "this pane",
+    title: pane.name ?? pane.oscTitle ?? pane.title ?? t("app.thisPane"),
     running,
     unobserved,
     ...(after ? { after } : {}),
@@ -4191,9 +4179,9 @@ function openTerminalTab(): void {
 
 /** What a new terminal opens in, by the setting that `+` and `terminal.new` share (#951). */
 const NEW_TERMINAL = {
-  tab: { action: "tab.new", label: "New tab" },
-  pane: { action: "pane.new", label: "New pane" },
-  window: { action: "window.new", label: "New window" },
+  tab: { action: "tab.new", get label() { return t("app.newTab"); } },
+  pane: { action: "pane.new", get label() { return t("app.newPane"); } },
+  window: { action: "window.new", get label() { return t("app.newWindow"); } },
 } as const;
 
 /**
@@ -4444,7 +4432,7 @@ export function dispatchAction(
       if (!tab) {
         if (!performable) {
           s.pushNotice(
-            `No tab ${arg ?? ""} to go to; the strip has ${strip.length}.`,
+            t("app.noTabToGoTo", { arg: arg ?? "", n: strip.length }),
           );
         }
         return "held";
@@ -4834,7 +4822,7 @@ export function dispatchAction(
           .threadInterrupt(stops)
           .catch((e) =>
             s.pushNotice(
-              `The turn was not interrupted, so it is still running: ${describeError(e)}`,
+              t("app.theTurnWasNotInterrupted", { reason: describeError(e) }),
             ),
           );
       // Said rather than left as nothing happening, the way `block.prev` below says it.
@@ -4993,7 +4981,7 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
     const picked = await open({
       directory: true,
       multiple: false,
-      title: "Open a project",
+      title: t("app.openAProject"),
       defaultPath: s.environment?.project_root ?? undefined,
     });
     if (typeof picked !== "string") return;
@@ -5024,7 +5012,7 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
  * pixels.
  */
 export function projectName(root: string | null | undefined): string {
-  if (!root) return "no project";
+  if (!root) return t("app.noProject");
   const parts = root.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? root;
 }

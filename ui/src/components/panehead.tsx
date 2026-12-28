@@ -13,6 +13,7 @@ import { listPanes, paneNameId } from "../lib/panes";
 import { shownTabs } from "../lib/spaces";
 import { useWorkspace, zoomHides } from "../lib/store";
 import { PaneChromeContext } from "./panechrome";
+import { t } from "../lib/strings";
 
 type Shared =
   | "nameId"
@@ -83,7 +84,7 @@ export function usePaneHead(
     refocus();
   }
 
-  const nameText = name ?? (ordinal === null ? "pane" : `pane ${ordinal}`);
+  const nameText = name ?? (ordinal === null ? "pane" : t("panehead.pane", { ordinal }));
 
   return {
     nameId: paneNameId(paneId),
@@ -95,7 +96,7 @@ export function usePaneHead(
           className="font-mono"
           id={paneNameId(paneId)}
           data-testid="pane-head-rename"
-          aria-label="Pane name"
+          aria-label={t("panehead.paneName")}
           value={renaming}
           // Guarded, because this runs on every render of an open field and re-selecting
           // under the caret would make it unusable.

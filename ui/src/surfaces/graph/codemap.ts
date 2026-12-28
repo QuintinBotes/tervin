@@ -34,6 +34,7 @@
  */
 
 import type { ThreadView } from "../../lib/store";
+import { t } from "../../lib/strings";
 
 /** `asked` is a `file.read` with no evidence the read completed: drawn as "asked to read". */
 export type Verb = "read" | "asked" | "proposed" | "changed";
@@ -71,7 +72,7 @@ export const OVERLAY_FIELDS = [
  * shortcut: keyed by id because `Capabilities` has no field for whether a runtime reports
  * reads; when one is added to `tervin-core`, read it from `ThreadView.capabilities` instead.
  */
-const NO_READS = new Map([["codex", "Codex reports changes, not reads"]]);
+const NO_READS = () => new Map([["codex", t("codemap.codexReportsChangesNotReads")]]);
 
 /** One file one Thread read, proposed to change or changed, as its event recorded it. */
 export interface Touch {
@@ -164,7 +165,7 @@ export function touchesFrom(
       notIncluded.push(thread.id);
       continue;
     }
-    const sentence = NO_READS.get(thread.runtimeId);
+    const sentence = NO_READS().get(thread.runtimeId);
     if (sentence) noReads.set(thread.id, sentence);
     thread.events.forEach((event, i) => {
       const at = Date.parse(event.ts);
@@ -270,7 +271,7 @@ export function overlayFor(
   const overlay = new Map<string, NodeOverlay>();
   for (const [id, list] of placed) {
     const count = new Set(list.map((touch) => touch.threadId)).size;
-    overlay.set(id, { count, word: count === 1 ? "Thread" : "Threads", touches: list });
+    overlay.set(id, { count, word: count === 1 ? t("codemap.thread") : t("codemap.threads"), touches: list });
   }
   return { nodes: overlay, outside, onNoNode };
 }

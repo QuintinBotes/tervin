@@ -38,7 +38,7 @@ export function GraphSurface() {
       data-testid="graph-surface"
       className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground"
     >
-      <PageHeader title="Graph">
+      <PageHeader title={t("graph.graph")}>
         <ToggleGroup
           aria-label={t("graph.views.label")}
           value={[view]}

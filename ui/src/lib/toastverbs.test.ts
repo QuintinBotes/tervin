@@ -23,8 +23,8 @@ describe("toast verbs", () => {
   });
 
   it("a_refusal_reads_recorded_in_the_audit_and_never_names_the_ledger", () => {
-    expect(REFUSED_TEXT).toBe("Refused. Recorded in the audit.");
-    expect(`${REFUSED_TEXT} ${TOAST_VERBS.refused.verb}`).not.toMatch(/ledger/i);
+    expect(REFUSED_TEXT()).toBe("Refused. Recorded in the audit.");
+    expect(`${REFUSED_TEXT()} ${TOAST_VERBS.refused.verb}`).not.toMatch(/ledger/i);
   });
 
   it("a_deletion_has_no_undo_verb", () => {

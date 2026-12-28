@@ -97,9 +97,7 @@ export function KeptShellSheet({
         <Button variant="outline" disabled={busy} onClick={() => void show()}>
           {t("keptShell.show")}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={onClose}>
-          Cancel
-        </Button>
+        <Button variant="outline" disabled={busy} onClick={onClose}>{t("keptShells.cancel")}</Button>
       </div>
       {problem && (
         <p role="alert" className="text-pretty text-destructive [overflow-wrap:anywhere]">

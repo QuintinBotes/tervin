@@ -155,92 +155,92 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // New pane has no default chord since spec 051: ⌘T is New tab below, as it is in iTerm2,
   // Ghostty and Warp, and New pane is the same tree change as ⌘D. It stays a row so the
   // palette and Settings still offer it and a chord a person gave it is kept.
-  { id: "pane.new", label: "New pane", keys: "", when: "global" },
-  { id: "pane.split.right", label: "Split right", keys: "mod+d", when: "global" },
-  { id: "pane.split.down", label: "Split down", keys: "mod+shift+d", when: "global" },
-  { id: "pane.close", label: "Close pane", keys: "mod+w", when: "global" },
+  { id: "pane.new", get label() { return t("keymap.newPane"); }, keys: "", when: "global" },
+  { id: "pane.split.right", get label() { return t("keymap.splitRight"); }, keys: "mod+d", when: "global" },
+  { id: "pane.split.down", get label() { return t("keymap.splitDown"); }, keys: "mod+shift+d", when: "global" },
+  { id: "pane.close", get label() { return t("keymap.closePane"); }, keys: "mod+w", when: "global" },
   { id: "pane.zoom", label: "Zoom pane", keys: "mod+shift+enter", when: "global" },
-  { id: "pane.focus.next", label: "Focus next pane", keys: "mod+]", when: "global" },
-  { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
+  { id: "pane.focus.next", get label() { return t("keymap.focusNextPane"); }, keys: "mod+]", when: "global" },
+  { id: "pane.focus.prev", get label() { return t("keymap.focusPreviousPane"); }, keys: "mod+[", when: "global" },
   // By direction, on the chords iTerm2, Ghostty, Warp and cmux ship (spec 051's
   // research.md). The neighbour is read from the tree's fractions, `neighbour` in
   // `panes.ts`, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom.
-  { id: "pane.focus.left", label: "Focus pane left", keys: "mod+alt+left", when: "global" },
-  { id: "pane.focus.right", label: "Focus pane right", keys: "mod+alt+right", when: "global" },
-  { id: "pane.focus.up", label: "Focus pane up", keys: "mod+alt+up", when: "global" },
-  { id: "pane.focus.down", label: "Focus pane down", keys: "mod+alt+down", when: "global" },
+  { id: "pane.focus.left", get label() { return t("keymap.focusPaneLeft"); }, keys: "mod+alt+left", when: "global" },
+  { id: "pane.focus.right", get label() { return t("keymap.focusPaneRight"); }, keys: "mod+alt+right", when: "global" },
+  { id: "pane.focus.up", get label() { return t("keymap.focusPaneUp"); }, keys: "mod+alt+up", when: "global" },
+  { id: "pane.focus.down", get label() { return t("keymap.focusPaneDown"); }, keys: "mod+alt+down", when: "global" },
   // ⌃⌘ and an arrow moves the divider that way, iTerm2's, Ghostty's and Warp's default.
   // ⌘ is never sent to the tty, so ⌃⌘← takes nothing from the shell even though ⌃← would.
-  { id: "pane.resize.left", label: "Move divider left", keys: "mod+ctrl+left", when: "global" },
-  { id: "pane.resize.right", label: "Move divider right", keys: "mod+ctrl+right", when: "global" },
-  { id: "pane.resize.up", label: "Move divider up", keys: "mod+ctrl+up", when: "global" },
-  { id: "pane.resize.down", label: "Move divider down", keys: "mod+ctrl+down", when: "global" },
+  { id: "pane.resize.left", get label() { return t("keymap.moveDividerLeft"); }, keys: "mod+ctrl+left", when: "global" },
+  { id: "pane.resize.right", get label() { return t("keymap.moveDividerRight"); }, keys: "mod+ctrl+right", when: "global" },
+  { id: "pane.resize.up", get label() { return t("keymap.moveDividerUp"); }, keys: "mod+ctrl+up", when: "global" },
+  { id: "pane.resize.down", get label() { return t("keymap.moveDividerDown"); }, keys: "mod+ctrl+down", when: "global" },
   // ⌘Z in a pane only: a field keeps its own undo, and Terminal.app and iTerm2 send no program ⌘Z either.
-  { id: "pane.undo", label: "Undo layout change", keys: "mod+z", when: "terminal" },
-  { id: "pane.redo", label: "Redo layout change", keys: "mod+shift+z", when: "terminal" },
+  { id: "pane.undo", get label() { return t("keymap.undoLayoutChange"); }, keys: "mod+z", when: "terminal" },
+  { id: "pane.redo", get label() { return t("keymap.redoLayoutChange"); }, keys: "mod+shift+z", when: "terminal" },
   // Ghostty's `equalize_splits` chord. ⌘= alone is Increase font size below.
-  { id: "pane.equalize", label: "Even out panes", keys: "mod+ctrl+=", when: "global" },
+  { id: "pane.equalize", get label() { return t("keymap.evenOutPanes"); }, keys: "mod+ctrl+=", when: "global" },
   // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
   // handler would take it first and the editor's binding would never fire.
-  { id: "pane.focus.waiting", label: "Focus waiting pane", keys: "mod+alt+u", when: "global" },
+  { id: "pane.focus.waiting", get label() { return t("keymap.focusWaitingPane"); }, keys: "mod+alt+u", when: "global" },
   // No default chord since spec 051 gave ⇧⌘] to Next tab; moving a pane by direction
   // is the keyboard's swap now.
-  { id: "pane.swap", label: "Swap pane with next", keys: "", when: "global" },
+  { id: "pane.swap", get label() { return t("keymap.swapPaneWithNext"); }, keys: "", when: "global" },
   // The focus chord with Shift: the pane goes the way focus would, trading places with its
   // neighbour, which is tmux's `swap-pane` and cmux's move on the same chord. `option`, which
   // `parseChord` reads as `alt`, because the pre-commit secret scanner reads
   // "mod+alt+shift+up" as a generic API key by its entropy. The chord is the same.
-  { id: "pane.move.left", label: "Move pane left", keys: "mod+option+shift+left", when: "global" },
-  { id: "pane.move.right", label: "Move pane right", keys: "mod+option+shift+right", when: "global" },
-  { id: "pane.move.up", label: "Move pane up", keys: "mod+option+shift+up", when: "global" },
-  { id: "pane.move.down", label: "Move pane down", keys: "mod+option+shift+down", when: "global" },
+  { id: "pane.move.left", get label() { return t("keymap.movePaneLeft"); }, keys: "mod+option+shift+left", when: "global" },
+  { id: "pane.move.right", get label() { return t("keymap.movePaneRight"); }, keys: "mod+option+shift+right", when: "global" },
+  { id: "pane.move.up", get label() { return t("keymap.movePaneUp"); }, keys: "mod+option+shift+up", when: "global" },
+  { id: "pane.move.down", get label() { return t("keymap.movePaneDown"); }, keys: "mod+option+shift+down", when: "global" },
   // ⌥⇧⌘T since #563 gave ⇧⌘T to Reopen, which is the chord every browser and Warp use for it.
   // `option` for `alt`, for the secret scanner's reason given above.
-  { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+option+shift+t", when: "global" },
-  { id: "tab.reopen", label: "Reopen closed tab or pane", keys: "mod+shift+t", when: "global" },
+  { id: "pane.duplicate", get label() { return t("keymap.duplicatePane"); }, keys: "mod+option+shift+t", when: "global" },
+  { id: "tab.reopen", get label() { return t("keymap.reopenClosedTabOrPane"); }, keys: "mod+shift+t", when: "global" },
   // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
-  { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
+  { id: "pane.detach", get label() { return t("keymap.detachPaneToNewTab"); }, keys: "mod+alt+t", when: "global" },
   // Docked and floating panes, and spaces (#930). ⌥⌘ and ⌃⌘ chords are never sent to a program.
   // Not ⌥⌘F, which is find and replace in the editor.
-  { id: "pane.float", label: "Float pane, or put back", keys: "mod+option+shift+f", when: "global" },
-  { id: "pane.dock.left", label: "Dock pane left", keys: "", when: "global" },
-  { id: "pane.dock.right", label: "Dock pane right", keys: "", when: "global" },
-  { id: "pane.dock.bottom", label: "Dock pane bottom", keys: "", when: "global" },
-  { id: "pane.focus.beside", label: "Focus floating or docked", keys: "mod+alt+o", when: "global" },
-  { id: "space.new", label: "New space", keys: "mod+ctrl+n", when: "global" },
-  { id: "space.next", label: "Next space", keys: "mod+ctrl+]", when: "global" },
-  { id: "space.prev", label: "Previous space", keys: "mod+ctrl+[", when: "global" },
+  { id: "pane.float", get label() { return t("keymap.floatPaneOrPutBack"); }, keys: "mod+option+shift+f", when: "global" },
+  { id: "pane.dock.left", get label() { return t("keymap.dockPaneLeft"); }, keys: "", when: "global" },
+  { id: "pane.dock.right", get label() { return t("keymap.dockPaneRight"); }, keys: "", when: "global" },
+  { id: "pane.dock.bottom", get label() { return t("keymap.dockPaneBottom"); }, keys: "", when: "global" },
+  { id: "pane.focus.beside", get label() { return t("keymap.focusFloatingOrDocked"); }, keys: "mod+alt+o", when: "global" },
+  { id: "space.new", get label() { return t("keymap.newSpace"); }, keys: "mod+ctrl+n", when: "global" },
+  { id: "space.next", get label() { return t("keymap.nextSpace"); }, keys: "mod+ctrl+]", when: "global" },
+  { id: "space.prev", get label() { return t("keymap.previousSpace"); }, keys: "mod+ctrl+[", when: "global" },
   // Tabs in one split (#1030). No default chords: ⌘] and ⌘[ step through them as through any panes.
-  { id: "pane.tab.new", label: "New tab in this split", keys: "", when: "global" },
-  { id: "pane.tab.join", label: "Join another split's tabs", keys: "", when: "global" },
-  { id: "pane.tab.leave", label: "Leave this split's tabs", keys: "", when: "global" },
+  { id: "pane.tab.new", get label() { return t("keymap.newTabInThisSplit"); }, keys: "", when: "global" },
+  { id: "pane.tab.join", get label() { return t("keymap.joinAnotherSplitsTabs"); }, keys: "", when: "global" },
+  { id: "pane.tab.leave", get label() { return t("keymap.leaveThisSplitsTabs"); }, keys: "", when: "global" },
   // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
-  { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
-  { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },
-  { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  { id: "pane.window", get label() { return t("keymap.movePaneToNewWindow"); }, keys: "", when: "global" },
+  { id: "tab.window", get label() { return t("keymap.moveTabToNewWindow"); }, keys: "", when: "global" },
+  { id: "tab.new", get label() { return t("keymap.newTab"); }, keys: "mod+t", when: "global" },
   // No default chord: `tab.new` can be set to open the same thing, and it asks before it opens.
-  { id: "tab.worktree", label: "New tab in a Git worktree", keys: "", when: "global" },
+  { id: "tab.worktree", get label() { return t("keymap.newTabInAGit"); }, keys: "", when: "global" },
   // A terminal where Settings, Layout says: a tab unless it was changed. ⌘N opened a window
   // until the owner asked that new mean a terminal (#951).
-  { id: "terminal.new", label: "New terminal", keys: "mod+n", when: "global" },
-  { id: "window.new", label: "New window", keys: "mod+shift+n", when: "global" },
+  { id: "terminal.new", get label() { return t("keymap.newTerminal"); }, keys: "mod+n", when: "global" },
+  { id: "window.new", get label() { return t("keymap.newWindow"); }, keys: "mod+shift+n", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather
   // than a fallback — and the thing that had no chord at all is the tab holding several
   // panes. ⇧⌘W is close-window in iTerm2 and Ghostty, which is the nearest existing
   // convention for "the whole container, not the part of it you are standing in".
-  { id: "tab.close", label: "Close tab", keys: "mod+shift+w", when: "global" },
+  { id: "tab.close", get label() { return t("keymap.closeTab"); }, keys: "mod+shift+w", when: "global" },
   // ⇧⌘] and ⇧⌘[, which select the next and previous tab in iTerm2, Ghostty, kitty, WezTerm
   // and Warp on macOS. They wrap, as theirs do; Move tab below stops at the ends instead,
   // because moving a tab the length of the strip is not what one press asks for.
-  { id: "tab.next", label: "Next tab", keys: "mod+shift+]", when: "global" },
-  { id: "tab.prev", label: "Previous tab", keys: "mod+shift+[", when: "global" },
+  { id: "tab.next", get label() { return t("keymap.nextTab"); }, keys: "mod+shift+]", when: "global" },
+  { id: "tab.prev", get label() { return t("keymap.previousTab"); }, keys: "mod+shift+[", when: "global" },
   // Every browser's chord for the next tab, and Warp's. In the order they were last used unless
   // Settings, Layout says position (#975). The program in the pane loses ⌃Tab by it, which reaches
   // a shell as a plain Tab and vim and emacs bind to nothing in a terminal.
-  { id: "tab.cycle.next", label: "Cycle tabs", keys: "ctrl+tab", when: "global" },
-  { id: "tab.cycle.prev", label: "Cycle tabs backwards", keys: "ctrl+shift+tab", when: "global" },
+  { id: "tab.cycle.next", get label() { return t("keymap.cycleTabs"); }, keys: "ctrl+tab", when: "global" },
+  { id: "tab.cycle.prev", get label() { return t("keymap.cycleTabsBackwards"); }, keys: "ctrl+shift+tab", when: "global" },
   // The arrows point along the strip, whichever side it is on, so the labels say
   // "earlier" and "later" rather than left and right: a vertical strip runs top to
   // bottom and a label naming a direction would be wrong on half the arrangements.
@@ -252,8 +252,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   //
   // `control`, which `parseChord` reads as `ctrl`, because the pre-commit secret scanner
   // reads "mod+ctrl+shift+left" as a generic API key by its entropy. The chord is the same.
-  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+control+shift+left", when: "global" },
-  { id: "tab.move.next", label: "Move tab later", keys: "mod+control+shift+right", when: "global" },
+  { id: "tab.move.prev", get label() { return t("keymap.moveTabEarlier"); }, keys: "mod+control+shift+left", when: "global" },
+  { id: "tab.move.next", get label() { return t("keymap.moveTabLater"); }, keys: "mod+control+shift+right", when: "global" },
 
   // Overlays.
   //
@@ -268,55 +268,55 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // one row holding two chords would be a rebind that moved both and put back one, a
   // duplicate row in Settings' editor and two key caps for one action on the reference
   // sheet. `palette.open.previous` is a row of its own that says what it is.
-  { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
+  { id: "palette.open", get label() { return t("keymap.commandPalette"); }, keys: "mod+k", when: "global" },
   {
     id: "palette.open.previous",
-    label: "Palette, previous chord",
+    get label() { return t("keymap.palettePreviousChord"); },
     keys: "mod+p",
     when: "global",
   },
-  { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
+  { id: "search.open", get label() { return t("keymap.findInTerminal"); }, keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was
   // stored. Unclaimed by the other bindings — ⌘K is the palette, and the surfaces take
   // the unshifted digits below — and by macOS, which puts nothing on the shifted pair.
   {
     id: "search.everywhere",
-    label: "Search everywhere",
+    get label() { return t("keymap.searchEverywhere"); },
     keys: "mod+shift+f",
     when: "global",
   },
   // `mod+shift+s` — "saved". Not a Tab override, for the same reason as the directory
   // picker: the shell's own completion is better than anything Tervin would write.
-  { id: "commands.saved", label: "Saved commands", keys: "mod+shift+s", when: "global" },
+  { id: "commands.saved", get label() { return t("keymap.savedCommands"); }, keys: "mod+shift+s", when: "global" },
   // `mod+j` for jump. Deliberately not a Tab override: zsh and fish completion is better
   // than anything Tervin would write for arbitrary commands, and taking Tab would replace
   // something good with something worse. `mod+d` is Split right, by iTerm convention.
-  { id: "directory.jump", label: "Jump to a directory", keys: "mod+j", when: "global" },
+  { id: "directory.jump", get label() { return t("keymap.jumpToADirectory"); }, keys: "mod+j", when: "global" },
   // `mod+r` for "run again", matching the muscle memory of a shell's reverse search while
   // being a different key, because Ctrl-R still belongs to the shell.
-  { id: "commands.history", label: "Command history", keys: "mod+r", when: "global" },
+  { id: "commands.history", get label() { return t("keymap.commandHistory"); }, keys: "mod+r", when: "global" },
   // ⇧⌘L for "line": describe a command in words and get one line to read (#566). Unclaimed
   // by the rest of this table and by macOS.
-  { id: "commands.describe", label: "Describe a command", keys: "mod+shift+l", when: "global" },
+  { id: "commands.describe", get label() { return t("keymap.describeACommand"); }, keys: "mod+shift+l", when: "global" },
   // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
   // Beside the microphone's M, and no Command chord reaches a shell, vim or emacs (#1037).
-  { id: "dictation.toggle", label: "Dictate, or stop", keys: "mod+shift+m", when: "global" },
-  { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
-  { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
-  { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
+  { id: "dictation.toggle", get label() { return t("keymap.dictateOrStop"); }, keys: "mod+shift+m", when: "global" },
+  { id: "paste.history", get label() { return t("keymap.pasteHistory"); }, keys: "mod+shift+h", when: "global" },
+  { id: "search.next", get label() { return t("keymap.findNext"); }, keys: "mod+g", when: "global" },
+  { id: "search.prev", get label() { return t("keymap.findPrevious"); }, keys: "mod+shift+g", when: "global" },
   // ⌘/ because a shortcut list is what ⌘/ opens in almost everything that has one, and
   // because it is the only unclaimed chord that anybody would guess. `matchesChord` has
   // a `/`-by-code case so it still resolves on a layout where the printed slash moves.
   {
     id: "keybindings.reference",
-    label: "Keyboard reference",
+    get label() { return t("keymap.keyboardReference"); },
     keys: "mod+/",
     when: "global",
   },
-  { id: "overlay.close", label: "Close overlay", keys: "escape", when: "overlay" },
+  { id: "overlay.close", get label() { return t("keymap.closeOverlay"); }, keys: "escape", when: "overlay" },
 
   // Workspace.
   //
@@ -330,19 +330,19 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // rather than having it silently dropped, and Settings offers to remove it.
   // The id is older than its job: since spec 048 T066 ⌘B pins the Agents panel, and the
   // context inspector opens from its palette row. Kept so a stored override still applies.
-  { id: "inspector.toggle", label: "Pin the Agents panel", keys: "mod+b", when: "global" },
+  { id: "inspector.toggle", get label() { return t("keymap.pinTheAgentsPanel"); }, keys: "mod+b", when: "global" },
   // ⇧⌘E, which is where VS Code puts its file tree, so it is the chord a hand tries
   // before opening the reference sheet. Unclaimed by the other fifty-one bindings and
   // by macOS; ⌘E is completion, whose `terminal` scope means the shifted pair takes
   // nothing from it. The column predates this row — it was reachable only through
   // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
-  { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
+  { id: "explorer.toggle", get label() { return t("keymap.toggleFileExplorer"); }, keys: "mod+shift+e", when: "global" },
   // No default chord: hiding the strip is done once, and the sidebar has the way back (#1007).
-  { id: "tabstrip.toggle", label: "Hide or show tab strip", keys: "", when: "global" },
+  { id: "tabstrip.toggle", get label() { return t("keymap.hideOrShowTabStrip"); }, keys: "", when: "global" },
   // ⌘, is the platform's own chord for a preferences window and it is the one default
   // chord Settings has. `surface.settings` below is the same destination under the id
   // every surface has, with no default chord, so a rebind of either moves one row.
-  { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
+  { id: "settings.open", get label() { return t("keymap.settings"); }, keys: "mod+,", when: "global" },
 
   // Surfaces. Every one the sidebar offers has an action, and four have a default chord.
   //
@@ -363,35 +363,35 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // the action id, so a default sliding underneath one is exactly the case `mergeBindings`
   // exists for. `RENAMED_ACTIONS` carries an override across the one id that was renamed;
   // an override for a surface that is gone stays in `orphans`, where Settings lists it.
-  { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
-  { id: "surface.board", label: "Board surface", keys: "mod+2", when: "global" },
-  { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
-  { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "", when: "global" },
-  { id: "surface.graph", label: "Graph surface", keys: "", when: "global" },
-  { id: "surface.usage", label: "Usage surface", keys: "", when: "global" },
-  { id: "surface.diagnostics", label: "Diagnostics surface", keys: "", when: "global" },
-  { id: "surface.settings", label: "Settings surface", keys: "", when: "global" },
-  { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
+  { id: "surface.terminal", get label() { return t("keymap.terminalSurface"); }, keys: "mod+1", when: "global" },
+  { id: "surface.board", get label() { return t("keymap.boardSurface"); }, keys: "mod+2", when: "global" },
+  { id: "surface.agents", get label() { return t("keymap.agentsSurface"); }, keys: "mod+3", when: "global" },
+  { id: "surface.review", get label() { return t("keymap.reviewSurface"); }, keys: "mod+4", when: "global" },
+  { id: "surface.history", get label() { return t("keymap.historySurface"); }, keys: "", when: "global" },
+  { id: "surface.graph", get label() { return t("keymap.graphSurface"); }, keys: "", when: "global" },
+  { id: "surface.usage", get label() { return t("keymap.usageSurface"); }, keys: "", when: "global" },
+  { id: "surface.diagnostics", get label() { return t("keymap.diagnosticsSurface"); }, keys: "", when: "global" },
+  { id: "surface.settings", get label() { return t("keymap.settingsSurface"); }, keys: "", when: "global" },
+  { id: "connections.open", get label() { return t("keymap.connections"); }, keys: "mod+shift+o", when: "global" },
 
   // Agents.
   // `mod+shift+i` is free and sits next to the Agents surface in muscle memory, and was
   // chosen when ⇧⌘N was New tab; ⌘T is New tab since spec 051.
-  { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
-  { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
+  { id: "thread.new", get label() { return t("keymap.newThread"); }, keys: "mod+shift+i", when: "global" },
+  { id: "agent.profile", get label() { return t("keymap.switchAgentProfile"); }, keys: "mod+shift+p", when: "global" },
   // "Interrupt", not "Stop Thread", because that is what it does: the turn in flight is
   // cancelled and the session stays open for the next prompt. Ending a Thread also
   // decides what happens to the worktree it was editing, which is not a decision a
   // chord should take on a keystroke — it is a button, and it confirms.
-  { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
+  { id: "agent.stop", get label() { return t("keymap.interruptTheCurrentTurn"); }, keys: "mod+.", when: "global" },
   // The keyboard refuses and never allows (the owner, 2026-12-10): allowing takes a press
   // on the card, so no chord in any scope is bound to an approval.
-  { id: "approval.deny", label: "Deny this pane's request", keys: "mod+.", when: "approval" },
+  { id: "approval.deny", get label() { return t("keymap.denyThisPanesRequest"); }, keys: "mod+.", when: "approval" },
   // Escape in the composer, native mode only (spec 048 T052): in a terminal pane it is the
   // program's, and in the composer's vim and emacs modes it is the editor's.
-  { id: "agent.interrupt", label: "Interrupt from composer", keys: "escape", when: "composer" },
-  { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
-  { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
+  { id: "agent.interrupt", get label() { return t("keymap.interruptFromComposer"); }, keys: "escape", when: "composer" },
+  { id: "agent.mode", get label() { return t("keymap.cycleAgentMode"); }, keys: "shift+tab", when: "composer" },
+  { id: "composer.send", get label() { return t("keymap.sendToAgent"); }, keys: "mod+enter", when: "composer" },
   // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
   // there already knows, and it is unclaimed by the other bindings and by macOS here.
   // Scoped to the composer on purpose: the route is the composer's own state and the
@@ -400,7 +400,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // row is one clause of.
   {
     id: "composer.route",
-    label: "Route to agent or terminal",
+    get label() { return t("keymap.routeToAgentOrTerminal"); },
     keys: "mod+i",
     when: "composer",
   },
@@ -415,23 +415,23 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // selection, and ⌘V is where the platform produces the clipboard contents; the safety
   // check runs on the `paste` event those contents arrive in, inside `TerminalPane`,
   // which is the only point where there is anything to check.
-  { id: "terminal.selectAll", label: "Select all", keys: "mod+a", when: "terminal" },
+  { id: "terminal.selectAll", get label() { return t("keymap.selectAll"); }, keys: "mod+a", when: "terminal" },
   // ⇧⌘K since spec 048, when ⌘K became the palette everywhere. Unclaimed by the rest of
   // this table and by macOS. A stored override keeps whatever chord it names.
-  { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
+  { id: "terminal.clear", get label() { return t("keymap.clearTerminal"); }, keys: "mod+shift+k", when: "terminal" },
   // No chord for either: each is a palette row and a row of the pane's own menu.
-  { id: "terminal.copyJoined", label: "Copy with lines joined", keys: "", when: "terminal" },
-  { id: "terminal.showCovered", label: "Show a covered value", keys: "", when: "terminal" },
-  { id: "terminal.mouse", label: "Toggle mouse reporting", keys: "", when: "terminal" },
-  { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
-  { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
+  { id: "terminal.copyJoined", get label() { return t("keymap.copyWithLinesJoined"); }, keys: "", when: "terminal" },
+  { id: "terminal.showCovered", get label() { return t("keymap.showACoveredValue"); }, keys: "", when: "terminal" },
+  { id: "terminal.mouse", get label() { return t("keymap.toggleMouseReporting"); }, keys: "", when: "terminal" },
+  { id: "terminal.zoomIn", get label() { return t("keymap.increaseFontSize"); }, keys: "mod+=", when: "global" },
+  { id: "terminal.zoomOut", get label() { return t("keymap.decreaseFontSize"); }, keys: "mod+-", when: "global" },
   // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
   // shell gives the ten unshifted digits to the ten surfaces the specification numbers,
   // and the Ledger takes ⌘0, so the pair a hand actually reaches for, ⌘= and ⌘-, is
   // unmoved and only the reset is shifted. ⇧⌘0 is unclaimed by the rest of this table
   // and by macOS. A user who had already rebound this keeps their chord, for the reason
   // the surface block above gives.
-  { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+shift+0", when: "global" },
+  { id: "terminal.zoomReset", get label() { return t("keymap.resetFontSize"); }, keys: "mod+shift+0", when: "global" },
   // `mod+e` for "expand", after zsh's own `expand-or-complete` — which is literally the
   // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
   // time and the same reason as Saved commands and the directory picker: zsh and fish
@@ -440,7 +440,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // opens the menu too (#993, `terminal/heldtab`), and it is off. ⌘E is unclaimed by the
   // other fifty-one bindings, and `terminal` scope keeps it from shadowing anything
   // outside a pane — there is nothing to complete anywhere else.
-  { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },
+  { id: "completion.open", get label() { return t("keymap.completeThisCommand"); }, keys: "mod+e", when: "terminal" },
   // ⌥⌘B beside ⌘B and ⇧⌘B, which are the two other things `b` does here — and unclaimed
   // by the other fifty-one bindings, which ⇧⌘B is not. `global` rather than `terminal`
   // for the reason ⌘⇧↵ is: switching the mode off is the thing a user wants most while
@@ -448,7 +448,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // an overlay or another surface had taken focus with the mode still running.
   {
     id: "input.broadcast",
-    label: "Broadcast input to this tab",
+    get label() { return t("keymap.broadcastInputToThisTab"); },
     keys: "mod+alt+b",
     when: "global",
   },
@@ -464,30 +464,30 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // there is nothing for it to do anywhere else.
   {
     id: "scrollback.vi",
-    label: "Vi-mode scrollback",
+    get label() { return t("keymap.viModeScrollback"); },
     keys: "mod+shift+space",
     when: "terminal",
   },
   // ⇧⌘U, unclaimed, for URLs: a letter copies what it labels and Shift with it opens (#565).
-  { id: "terminal.hints", label: "Hint links, paths and hashes", keys: "mod+shift+u", when: "terminal" },
+  { id: "terminal.hints", get label() { return t("keymap.hintLinksPathsAndHashes"); }, keys: "mod+shift+u", when: "terminal" },
 
   // An inline suggestion's other two answers (#972). Command chords, which never reach the tty,
   // so nothing of the shell's, vim's or emacs's is taken; each is answered only while a
   // suggestion is drawn and is the program's otherwise.
-  { id: "suggestion.word", label: "Take suggested word", keys: "mod+right", when: "terminal" },
+  { id: "suggestion.word", get label() { return t("keymap.takeSuggestedWord"); }, keys: "mod+right", when: "terminal" },
   {
     id: "suggestion.ignore",
-    label: "Ignore this suggestion",
+    get label() { return t("keymap.ignoreThisSuggestion"); },
     keys: "mod+shift+backspace",
     when: "terminal",
   },
 
   // Blocks.
-  { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
-  { id: "block.next", label: "Next block", keys: "mod+down", when: "terminal" },
+  { id: "block.prev", get label() { return t("keymap.previousBlock"); }, keys: "mod+up", when: "terminal" },
+  { id: "block.next", get label() { return t("keymap.nextBlock"); }, keys: "mod+down", when: "terminal" },
   // The same walk with Shift, over bookmarked commands only (#969). ⌘ is never sent to the tty.
-  { id: "bookmark.prev", label: "Previous bookmark", keys: "mod+shift+up", when: "terminal" },
-  { id: "bookmark.next", label: "Next bookmark", keys: "mod+shift+down", when: "terminal" },
+  { id: "bookmark.prev", get label() { return t("keymap.previousBookmark"); }, keys: "mod+shift+up", when: "terminal" },
+  { id: "bookmark.next", get label() { return t("keymap.nextBookmark"); }, keys: "mod+shift+down", when: "terminal" },
 ];
 
 /**
@@ -503,7 +503,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
  * available at all: the same keystroke can be two actions, and a row that did not say
  * where it applies would be describing half a binding.
  */
-export const KEY_CONTEXTS: [KeyContext, string, string][] = [
+export const KEY_CONTEXTS = (): [KeyContext, string, string][] => [
   // Global's hint keeps the consequence and drops the mechanism it used to explain
   // first. *Why* a global chord wins inside a pane — `resolve` falls back to the global
   // table when no terminal binding matches — is a fact about this file and is written
@@ -637,8 +637,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // chord does nothing whether that overlay is open or not" says again what "Nothing
   // dispatches it" already said, and the row is read in a list where every other entry
   // says it once.
-  "search.next": { where: "none", reason: t("keymap.none.searchNext") },
-  "search.prev": { where: "none", reason: t("keymap.none.searchPrev") },
+  "search.next": { where: "none", get reason() { return t("keymap.none.searchNext"); } },
+  "search.prev": { where: "none", get reason() { return t("keymap.none.searchPrev"); } },
   "keybindings.reference": { where: "window" },
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
@@ -679,14 +679,14 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // would be wrong on whichever surface it did not name.
   "agent.stop": { where: "window" },
   "approval.deny": { where: "window" },
-  "agent.mode": { where: "none", reason: t("keymap.none.agentMode") },
+  "agent.mode": { where: "none", get reason() { return t("keymap.none.agentMode"); } },
   // Both notes used to say the composer "reads the keystroke directly", which is how it
   // is not rebindable rather than that it is not — mechanism, and it belongs here. The
   // composer's own `onKeyDown` compares the event before `runAction` is ever reached, so
   // an override stored against either id is merged, listed and never consulted.
-  "composer.send": { where: "component", note: t("keymap.component.composerSend") },
-  "composer.route": { where: "component", note: t("keymap.component.composerRoute") },
-  "agent.interrupt": { where: "component", note: t("keymap.component.agentInterrupt") },
+  "composer.send": { where: "component", get note() { return t("keymap.component.composerSend"); } },
+  "composer.route": { where: "component", get note() { return t("keymap.component.composerRoute"); } },
+  "agent.interrupt": { where: "component", get note() { return t("keymap.component.agentInterrupt"); } },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },
   "terminal.copyJoined": { where: "window" },
@@ -771,8 +771,7 @@ export function parseSendText(arg: string): SendTextReading {
   if (arg !== arg.trim()) {
     return {
       refusal:
-        "A space at either end would be invisible in the binding's label. Write \\x20 " +
-        "where an edge space is meant, so the row shows what it sends.",
+        t("keymap.aSpaceAtEitherEnd"),
     };
   }
   let text = "";
@@ -807,14 +806,13 @@ export function parseSendText(arg: string): SendTextReading {
       case "x": {
         const hex = arg.slice(i + 2, i + 4);
         if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
-          return { refusal: "\\x needs two hex digits, as in \\x1b." };
+          return { refusal: t("keymap.xNeedsTwoHexDigits") };
         }
         const value = parseInt(hex, 16);
         if (value > 0x7f) {
           return {
             refusal:
-              `\\x${hex} is past the one-byte range this escape covers (00–7F). ` +
-              "For a code point above it write \\uXXXX, or the character itself.",
+              t("keymap.xIsPastTheOne", { hex }),
           };
         }
         text += String.fromCharCode(value);
@@ -824,7 +822,7 @@ export function parseSendText(arg: string): SendTextReading {
       case "u": {
         const hex = arg.slice(i + 2, i + 6);
         if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-          return { refusal: "\\u needs four hex digits, as in \\u00e9." };
+          return { refusal: t("keymap.uNeedsFourHexDigits") };
         }
         const value = parseInt(hex, 16);
         // A lone surrogate has no UTF-8 encoding, so `TextEncoder` would substitute
@@ -832,8 +830,7 @@ export function parseSendText(arg: string): SendTextReading {
         if (value >= 0xd800 && value <= 0xdfff) {
           return {
             refusal:
-              `\\u${hex} is half of a surrogate pair, which no UTF-8 byte sequence ` +
-              "can carry alone. Write the character itself.",
+              t("keymap.uIsHalfOfA", { hex }),
           };
         }
         text += String.fromCharCode(value);
@@ -844,9 +841,8 @@ export function parseSendText(arg: string): SendTextReading {
         return {
           refusal:
             next === undefined
-              ? "The text ends in a lone backslash. Write \\\\ for a literal one."
-              : `\\${next} is not an escape this field reads. The whole list: \\\\, ` +
-                "\\r, \\n, \\t, \\xHH and \\uXXXX.",
+              ? t("keymap.theTextEndsInA")
+              : t("keymap.isNotAnEscapeThis", { next }),
         };
     }
   }
@@ -859,9 +855,9 @@ export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
     // the surfaces, so without this no tab has a numbered chord at all, and ⇧⌘[ and ⇧⌘]
     // walk the strip one tab at a time.
     id: "tab.goto",
-    name: "Go to a tab by its position",
-    label: (arg) => `Go to tab ${arg}`,
-    argHint: t("keymap.tabGoto.hint"),
+    get name() { return t("keymap.goToATabBy"); },
+    label: (arg) => t("keymap.goToTab", { arg }),
+    get argHint() { return t("keymap.tabGoto.hint"); },
     refuseArg: (arg) => {
       // A position rather than a title, because titles move — a rename or a restart
       // would leave the binding matching nothing, a chord that quietly died. No upper
@@ -883,12 +879,9 @@ export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
     // consent given by the author in the binding itself, and `steprunner.ts` stays
     // the only thing in ui/src that appends one.
     id: "terminal.sendText",
-    name: "Send text to the pane",
+    get name() { return t("keymap.sendTextToThePane"); },
     label: (arg) => `Send “${arg}”`,
-    argHint:
-      "The text as it will be sent, every byte visible: literal characters plus \\\\, " +
-      "\\r, \\n, \\t, \\xHH (00-7F) and \\uXXXX. Nothing is appended, so a binding meant " +
-      "to press Return ends in \\r.",
+    get argHint() { return t("keymap.theTextAsItWill"); },
     refuseArg: (arg) => {
       const reading = parseSendText(arg);
       return "refusal" in reading ? reading.refusal : null;
@@ -931,7 +924,7 @@ export const isLaidUnder = (id: string): boolean => id.startsWith(GHOSTTY_ROW) |
 export function customBindingLabel(binding: ChainedAction & { also?: ChainedAction[] }): string {
   if (binding.also) {
     const [first, ...rest] = [binding, ...binding.also].map(({ action, arg }) => customBindingLabel({ action, arg }));
-    return [first, ...rest.map((label) => `then ${label}`)].join(", ");
+    return [first, ...rest.map((label) => t("keymap.then", { label }))].join(", ");
   }
   const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === binding.action);
   if (parameterized) return parameterized.label(binding.arg ?? "");
@@ -1446,10 +1439,10 @@ function modifierAdvice(): string {
  * rather than only that the chord is too bare to take.
  */
 const BARE_TERMINAL_KEYS: Record<string, string> = {
-  tab: t("keymap.terminal.tab"),
-  escape: t("keymap.terminal.escape"),
-  enter: t("keymap.terminal.enter"),
-  backspace: t("keymap.terminal.backspace"),
+  get tab() { return t("keymap.terminal.tab"); },
+  get escape() { return t("keymap.terminal.escape"); },
+  get enter() { return t("keymap.terminal.enter"); },
+  get backspace() { return t("keymap.terminal.backspace"); },
 };
 
 /**
@@ -1459,15 +1452,15 @@ const BARE_TERMINAL_KEYS: Record<string, string> = {
  * handles them and not whether binding one takes it away.
  */
 const SHELL_CTRL_KEYS: Record<string, string> = {
-  a: "moves to the start of the line",
-  c: "interrupts the running command",
-  d: "signals end of file",
-  e: "moves to the end of the line",
-  k: "kills to the end of the line",
-  r: "searches history backwards",
-  u: "kills the line",
-  w: "deletes the word before the cursor",
-  z: "suspends the running command",
+  get a() { return t("keymap.movesToTheStartOf"); },
+  get c() { return t("keymap.interruptsTheRunningCommand"); },
+  get d() { return t("keymap.signalsEndOfFile"); },
+  get e() { return t("keymap.movesToTheEndOf"); },
+  get k() { return t("keymap.killsToTheEndOf"); },
+  get r() { return t("keymap.searchesHistoryBackwards"); },
+  get u() { return t("keymap.killsTheLine"); },
+  get w() { return t("keymap.deletesTheWordBeforeThe"); },
+  get z() { return t("keymap.suspendsTheRunningCommand"); },
 };
 
 /**
@@ -1516,12 +1509,11 @@ export function reservedByTerminal(
     if (!bare || chord.key.length !== 1) return null;
     const field =
       when === "overlay"
-        ? "an overlay is a field with a list under it"
-        : "the composer is a box you type a prompt into";
+        ? t("keymap.anOverlayIsAField")
+        : t("keymap.theComposerIsABox");
     return {
       refused:
-        `A chord with no modifier is ordinary typing, and ${field}: the key would ` +
-        `answer this action instead of reaching the field. ${advice}`,
+        t("keymap.aChordWithNoModifier", { field, advice }),
     };
   }
 
@@ -1529,9 +1521,8 @@ export function reservedByTerminal(
     const named = BARE_TERMINAL_KEYS[chord.key];
     return {
       refused: named
-        ? `${named} A binding here would take it from the terminal. ${advice}`
-        : `A chord with no modifier is ordinary typing, and the terminal would ` +
-          `never receive the key. ${advice}`,
+        ? t("keymap.aBindingHereWouldTake", { named, advice })
+        : t("keymap.aChordWithNoModifier2", { advice }),
     };
   }
 
@@ -1542,8 +1533,7 @@ export function reservedByTerminal(
     if (taken) {
       return {
         warning:
-          `Ctrl-${chord.key.toUpperCase()} ${taken} at a shell prompt. ` +
-          `Binding it here takes that from the terminal.`,
+          t("keymap.ctrlAtAShellPrompt", { chord: chord.key.toUpperCase(), taken }),
       };
     }
   }
@@ -1616,7 +1606,7 @@ export class Keymap {
       if (!chords) {
         this.invalid.push({
           binding,
-          reason: `“${binding.keys}” is not a valid chord or sequence of chords.`,
+          reason: t("keymap.isNotAValidChord", { keys: binding.keys }),
         });
         continue;
       }

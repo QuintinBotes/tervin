@@ -31,11 +31,7 @@ function Preview() {
     <div data-testid="dock" className="tv flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1">
         {fleet.nodes.length === 0 ? (
-          <div data-slot="empty" className="p-4 text-sm text-muted-foreground">
-            No agents running.{" "}
-            <Shortcut action="thread.new" otherwise="New Thread in the command palette" /> starts
-            one.
-          </div>
+          <div data-slot="empty" className="p-4 text-sm text-muted-foreground">{t("dock.noAgentsRunning")}{" "}<Shortcut action="thread.new" otherwise={t("dock.newThreadInTheCommand")} />{" "}{t("dock.startsOne")}</div>
         ) : (
           <Graph
             preview

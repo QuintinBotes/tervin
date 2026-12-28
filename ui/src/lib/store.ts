@@ -130,6 +130,7 @@ import { deckGroup, threadStatus } from "./threadstate";
 // these two are in the catalogue because they are the reports the honesty rule requires
 // about events the window could not keep, and `UNSHORTENABLE` is where that is recorded.
 import { hostLost } from "./hostpane";
+import type { LanguageChoice } from "./language";
 import { t } from "./strings";
 import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
@@ -271,36 +272,36 @@ export interface LayoutMode {
 export const LAYOUT_MODES: LayoutMode[] = [
   {
     id: "terminal-first",
-    label: "Terminal First",
+    get label() { return t("store.terminalFirst"); },
     surface: "terminal",
     inspector: false,
     // Also what a fresh profile starts in, which is not a reason to leave the row out:
     // it is the way back from the other two.
-    hint: "Terminal, inspector closed",
+    get hint() { return t("store.terminalInspectorClosed"); },
   },
   {
     id: "mission-control",
-    label: "Mission Control",
+    get label() { return t("store.missionControl"); },
     surface: "agents",
     inspector: null,
-    hint: "Agents, no inspector beside it",
+    get hint() { return t("store.agentsNoInspectorBesideIt"); },
   },
   {
     id: "review-desk",
-    label: "Review Desk",
+    get label() { return t("store.reviewDesk"); },
     surface: "review",
     inspector: true,
-    hint: "Review, inspector open",
+    get hint() { return t("store.reviewInspectorOpen"); },
   },
   {
     id: "debug-bench",
-    label: "Debug Bench",
+    get label() { return t("store.debugBench"); },
     surface: "diagnostics",
     inspector: true,
     // The inspector is not decoration here: selecting a diagnostic moves zone 4's
     // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
     // "selected Thread context" requirement without a sixth zone.
-    hint: "Diagnostics, inspector open",
+    get hint() { return t("store.diagnosticsInspectorOpen"); },
   },
 ];
 
@@ -859,20 +860,20 @@ export function describeBroadcast(
   tabs = 1,
 ): string {
   const reachable = total - exited - starting - lost;
-  const panes = tabs > 1 ? `panes in ${tabs} tabs` : "panes";
-  if (reachable === total) return `Broadcast · ${total} ${panes}`;
+  const panes = tabs > 1 ? t("store.panesInTabs", { tabs }) : "panes";
+  if (reachable === total) return t("store.broadcast", { total, panes });
 
   const why: string[] = [];
   if (exited > 0) {
-    why.push(exited === 1 ? "one shell has exited" : `${exited} shells have exited`);
+    why.push(exited === 1 ? t("store.oneShellHasExited") : t("store.shellsHaveExited", { exited }));
   }
   if (starting > 0) {
-    why.push(starting === 1 ? "one has no session yet" : `${starting} have no session yet`);
+    why.push(starting === 1 ? t("store.oneHasNoSessionYet") : t("store.haveNoSessionYet", { starting }));
   }
   if (lost > 0) {
-    why.push(lost === 1 ? "one has lost its supervisor" : `${lost} have lost their supervisor`);
+    why.push(lost === 1 ? t("store.oneHasLostItsSupervisor") : t("store.haveLostTheirSupervisor", { lost }));
   }
-  return `Broadcast · ${reachable} of ${total} ${panes}; ${why.join(", ")}`;
+  return t("store.broadcastOf", { reachable, total, panes, why: why.join(", ") });
 }
 
 /** False while a change made in another window is taken over, which that window has recorded. */
@@ -959,9 +960,7 @@ async function deleteSavedSession(): Promise<void> {
  * the focused pane's own confirmation is then sent to every member.
  */
 export const BROADCAST_NOTICE =
-  "Broadcast is on: what you type in a pane it covers goes to every pane it covers at once. " +
-  "Nothing gates it, and a paste you confirm once is sent to all of them. New panes do " +
-  "not join; switch it off and on again to include them.";
+  () => t("store.broadcastIsOnWhatYou");
 
 /**
  * What the rail says while a broadcast is holding for a password prompt.
@@ -977,9 +976,7 @@ export const BROADCAST_NOTICE =
  * mark, where it stays true as panes come and go.
  */
 export const BROADCAST_SECURE_INPUT_NOTICE =
-  "Broadcast is holding: a pane it covers is reading input it does not echo (a " +
-  "password prompt), so nothing you type reaches the others. It resumes when that " +
-  "prompt is answered.";
+  () => t("store.broadcastIsHoldingAPane");
 
 /**
  * What switching broadcast on says about the panes it left out, or null when it left none.
@@ -1001,21 +998,21 @@ function leftOutSentence(
   const named = (ids: string[]) =>
     ids
       .map((id) => panes.find((p) => p.id === id))
-      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? t("store.aShell")}”`)
       .join(", ");
   const parts: string[] = [];
   if (agents.length > 0) {
     parts.push(
       agents.length === 1
-        ? `1 pane running an agent was left out: ${named(agents)}.`
-        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+        ? t("store.n1PaneRunningAnAgent", { agents: named(agents) })
+        : t("store.panesRunningAnAgentWere", { n: agents.length, agents: named(agents) }),
     );
   }
   if (fullScreen.length > 0) {
     parts.push(
       fullScreen.length === 1
-        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
-        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+        ? t("store.n1PaneOnTheAlternate", { fullScreen: named(fullScreen) })
+        : t("store.panesOnTheAlternateScreen", { n: fullScreen.length, fullScreen: named(fullScreen) }),
     );
   }
   if (unseen.length > 0) parts.push(t("broadcast.leftOut.unseen", { n: unseen.length, names: named(unseen) }));
@@ -1034,7 +1031,7 @@ export function withdrawBroadcastNotices(
   before: Broadcast | null,
 ): void {
   if (state.broadcast) return;
-  state.clearNotice(BROADCAST_NOTICE);
+  state.clearNotice(BROADCAST_NOTICE());
   if (before?.leftOut) state.clearNotice(before.leftOut);
 }
 
@@ -1215,7 +1212,7 @@ export const CUSTOM_THEMES_KEY = "customThemes";
  */
 export function describeHost(host: string): string {
   if (host === "") return t("host.unknown");
-  return host === "local" ? "this machine" : host;
+  return host === "local" ? t("store.thisMachine") : host;
 }
 
 /**
@@ -1489,6 +1486,8 @@ export interface Appearance {
   tabBarPosition: "top" | "bottom" | "left" | "right";
   /** Do not draw the strip (#1007). `shell/HiddenTabs.tsx` says what it said. */
   tabStripHidden: boolean;
+  /** The interface's language: the Mac's, English, or one `lib/language` has a file for (#1039). */
+  language: LanguageChoice;
   /** Which end of a tab its close button is at (#1007). */
   tabCloseSide: "left" | "right";
   /** What ⌃Tab goes through: the tabs in the order they were last used, or as they stand (#975). */
@@ -1853,6 +1852,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   tabBarPosition: "top",
   tabStripHidden: false,
   tabCloseSide: "right",
+  language: "system",
   tabCycle: "recent",
   sideTabFolder: true,
   sideTabBranch: true,
@@ -2944,6 +2944,8 @@ interface WorkspaceState {
    * answered "dark".
    */
   systemAppearance: SystemAppearance | null;
+  /** The language in force, which a choice comes to once its file is here. `lib/language` sets it. */
+  spokenLanguage: string;
   environment: api.ShellEnvironment | null;
   /**
    * How many times a project switch has *begun* in this window.
@@ -5176,7 +5178,7 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
     typeof r.id !== "string" ||
     typeof r.action !== "string" ||
     typeof r.keys !== "string" ||
-    !KEY_CONTEXTS.some(([context]) => context === r.when)
+    !KEY_CONTEXTS().some(([context]) => context === r.when)
   ) {
     return [];
   }
@@ -5248,9 +5250,7 @@ const MAX_WORKFLOW_RUN_RECORDS = 64;
  * toggle the user pressed off — and the only way of telling the two apart from outside.
  */
 export const TOO_NARROW_FOR_INSPECTOR =
-  "The window is too narrow to put the inspector beside the terminal without taking " +
-  "the terminal under 80 columns. Widen the window and the inspector comes back if it " +
-  "was open.";
+  () => t("store.theWindowIsTooNarrow");
 
 /**
  * The other refusal, for the same reason the one above is a constant.
@@ -5268,8 +5268,7 @@ export const TOO_NARROW_FOR_INSPECTOR =
  * now says what the derivation says.
  */
 export const NO_INSPECTOR_ON_AGENTS =
-  "The Agents surface is the Thread, so the inspector has nothing to add beside it. " +
-  "It opens on every other surface.";
+  () => t("store.theAgentsSurfaceIsThe");
 
 /**
  * Note text that crossed the clipboard here, if the user is keeping a list.
@@ -6254,6 +6253,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
+  spokenLanguage: "en",
   ghostty: GHOSTTY_OFF,
   disclosure: DEFAULT_DISCLOSURE,
   customPalettes: [],
@@ -6495,11 +6495,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // widening the window will not put an inspector beside the Agents surface, and the
     // reader is better served by the reason that survives the resize.
     if (state.surface === "agents") {
-      state.pushNotice(NO_INSPECTOR_ON_AGENTS);
+      state.pushNotice(NO_INSPECTOR_ON_AGENTS());
       return;
     }
     if (state.inspectorForceClosed) {
-      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR());
       return;
     }
     state.setInspectorOpen(!state.inspectorOpen);
@@ -6518,7 +6518,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // the column still arrives when the window grows — but half a mode arriving in
     // silence is the failure this spec exists to remove, so it says which half.
     if (mode.inspector === true && state.inspectorForceClosed) {
-      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR());
     }
     // `inspectorPin` is deliberately untouched. A mode is an arrangement of zones, not a
     // choice of subject, and clearing the pin would silently drop the Thread somebody
@@ -7582,8 +7582,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     } catch (e) {
       if (errorCode(e) === "no_such_path") {
         get().pushNotice(
-          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
-            `opened there. ${describeError(e)}`,
+          t("store.sWorktreeIsNotOn", { title, worktree, reason: describeError(e) }),
         );
         return;
       }
@@ -7653,7 +7652,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Moving the only pane in a tab produces the same tab under a different id, having
       // thrown away its name and its position in the strip. Said rather than ignored: a
       // bound chord that does nothing at all reads as a broken feature.
-      get().pushNotice("Nothing to detach: this pane is the only one in its tab.");
+      get().pushNotice(t("store.nothingToDetachThisPane"));
       return false;
     }
 
@@ -7737,8 +7736,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const inTab = tab?.root ? listPanes(tab.root) : [];
     if (!tab || inTab.length < 2) {
       s.pushNotice(
-        "Broadcast needs a second pane in this tab: it covers the panes that are open " +
-          "when you switch it on, and panes opened afterwards do not join. " +
+        `${t("store.broadcastNeedsASecondPane")} ` +
           t("broadcast.otherTabs"),
       );
       return;
@@ -7763,8 +7761,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // mark over nothing. Whether the members it would have can be reached is a separate
       // fact, which each member's mark discloses (`describeBroadcast`).
       s.pushNotice(
-        "Broadcast was not switched on: it needs at least two panes it does not leave " +
-          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+        t("store.broadcastWasNotSwitchedOn", { n: paneIds.length, leftOut: leftOut ?? "" }),
       );
       return;
     }
@@ -7777,14 +7774,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const second =
       [
         canJoin,
-        focusedOut && "What you type in this pane reaches only it.",
-        canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
+        focusedOut && t("store.whatYouTypeInThis"),
+        canJoin && t("store.focusOneAndChooseIn", { add: t("palette.broadcast.add") }),
         leftOutSentence(named, [], [], files, talks, pages),
       ]
         .filter(Boolean)
         .join(" ") || undefined;
     set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
-    s.pushNotice(BROADCAST_NOTICE);
+    s.pushNotice(BROADCAST_NOTICE());
     if (second) s.pushNotice(second);
   },
 
@@ -8372,9 +8369,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // than one per entry: a corrupt file can hold hundreds, and the rail is a
             // few rows before it stops being a rail.
             const more =
-              rejected.length > 1 ? ` ${rejected.length - 1} more were also refused.` : "";
+              rejected.length > 1 ? t("store.moreWereAlsoRefused", { n: rejected.length - 1 }) : "";
             get().pushNotice(
-              `${registered.length} custom palette${registered.length === 1 ? "" : "s"} loaded. Refused: ${rejected[0]}.${more}`,
+              t("store.customPalettesLoadedRefused", { n: registered.length, first: rejected[0]!, more }),
             );
           }
           if (migrated.length > 0) {
@@ -8383,7 +8380,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // would be a user opening Settings to find the terminal background they set
             // is not there and nothing anywhere saying where it went.
             const more =
-              migrated.length > 1 ? ` ${migrated.length - 1} more were also brought forward.` : "";
+              migrated.length > 1 ? t("store.moreWereAlsoBroughtForward", { n: migrated.length - 1 }) : "";
             get().pushNotice(`${migrated[0]}${more}`);
 
             // And the migration is written back, which is what makes the sentence above
@@ -8432,8 +8429,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
         if (unknownChrome !== null && !only) {
           get().pushNotice(
-            `The stored window theme ${JSON.stringify(unknownChrome)} is not one this build ` +
-              `has, so the window is dark. Choose a theme in Settings → Appearance.`,
+            t("store.theStoredWindowThemeIs", { jSON: JSON.stringify(unknownChrome) }),
           );
         }
 
@@ -8450,9 +8446,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // Nor after another window chose it: the palette can be on its way here as well.
         if (!only && !unused && !resolvePalette(appearance.themeId).matched) {
           get().pushNotice(
-            `The stored terminal palette ${JSON.stringify(appearance.themeId)} is not ` +
-              `installed here, so panes are drawn in ${findPalette(DEFAULT_PALETTE_ID).name}. ` +
-              `Choose one in Settings → Appearance to replace it.`,
+            t("store.theStoredTerminalPaletteIs", { jSON: JSON.stringify(appearance.themeId), findPalette: findPalette(DEFAULT_PALETTE_ID).name }),
           );
         }
       }
@@ -8952,8 +8946,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // indistinguishable from a session that has done none — and the index walk this
       // hides is the one that decides whether `@path` completion finds anything.
       get().pushNotice(
-        `Tervin could not read what background work it has done this session, so the ` +
-          `Deck lists none of it. ${describeError(e)}`,
+        t("store.tervinCouldNotReadWhat", { reason: describeError(e) }),
       );
     }
   },
@@ -8977,7 +8970,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (state.appearance.clipboardWrites === "deny") {
       state.pushNotice(
-        `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. Clipboard writes are set to Deny, so nothing was written.`,
+        t("store.aProgramOnAskedTo", { where, bytes: request.bytes }),
       );
       return;
     }
@@ -9015,8 +9008,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       void writeSystemClipboard(request.text).then((written) => {
         get().pushNotice(
           written
-            ? `A program on ${where} wrote to the clipboard. You always allow this host; Settings → Tervin Rules undoes that.`
-            : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. You allow this host, but the system refused the write, so the clipboard is unchanged. The window must be focused for a write to land.`,
+            ? t("store.aProgramOnWroteTo", { where })
+            : t("store.aProgramOnAskedTo2", { where, bytes: request.bytes }),
         );
       });
     }
@@ -9048,7 +9041,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void writeSystemClipboard(request.text).then((written) => {
       if (written) return;
       get().pushNotice(
-        `The clipboard write from ${describeHost(request.host)} was allowed, but the system refused it, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
+        t("store.theClipboardWriteFromWas", { host: describeHost(request.host) }),
       );
     });
     // No standing answer for a host nobody could name: it would cover every such pane.
@@ -9139,7 +9132,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   launchTerminalProfile: async (id, cwd) => {
     const profile = get().terminalProfiles?.profiles.find((p) => p.id === id);
     if (!profile) {
-      get().pushNotice(`There is no terminal profile called ${id}.`);
+      get().pushNotice(t("store.thereIsNoTerminalProfile", { id }));
       return;
     }
     let launch: api.TerminalLaunch;
@@ -9187,7 +9180,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       try {
         config = parseLayout(id, name, await api.workspaceLoad(id));
       } catch (e) {
-        unreadable.push(`${name || id} could not be read: ${describeError(e)}`);
+        unreadable.push(t("store.couldNotBeRead", { name: name || id, reason: describeError(e) }));
         continue;
       }
       if (config) configurations.push(config);
@@ -9195,8 +9188,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // will save again, and then wonder why there are two.
       else
         unreadable.push(
-          `${name || id} is stored as a launch configuration and is not one any more. ` +
-            `Forget it and save the arrangement again.`,
+          t("store.isStoredAsALaunch", { name: name || id }),
         );
     }
     set({ layouts: { configurations, unreadable } });
@@ -9205,7 +9197,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   saveLayout: async (name, commands, tabId, extras = {}) => {
     const trimmed = name.trim();
     if (!trimmed) {
-      get().pushNotice("A launch configuration needs a name.");
+      get().pushNotice(t("store.aLaunchConfigurationNeedsA"));
       return false;
     }
 
@@ -9229,8 +9221,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // put a row in the list that opens nothing.
     if (config.panes.length === 0) {
       get().pushNotice(
-        "There is nothing here that can be reopened, so there is nothing to save. A " +
-          "pane running an agent is not restartable; its Thread is in History.",
+        t("store.thereIsNothingHereThat"),
       );
       return false;
     }
@@ -9299,7 +9290,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (plan.tabs.length === 0) {
       get().pushNotice(
-        `“${config.name}” describes no pane that can be opened, so nothing was opened.`,
+        t("store.describesNoPaneThatCan", { name: config.name }),
       );
       return;
     }
@@ -9455,8 +9446,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not turn the rail into a log.
       get().pushNotice(
         // Nothing here about what was decided: this read also follows an answer.
-        `Tervin could not read its pending permission requests, so one that is waiting may ` +
-          `not be on screen, and one answered elsewhere may still be. ${describeError(e)}`,
+        t("store.tervinCouldNotReadIts", { reason: describeError(e) }),
       );
     }
   },
@@ -9874,7 +9864,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // The Thread by name, because that is what the reader is going back to and the
           // titles in this product are the first prompt: "Back to the Thread" would be
           // true of every one of them.
-          label: `Back to ${thread.title}`,
+          label: t("store.backTo", { title: thread.title }),
         },
       };
     });
@@ -9899,7 +9889,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // The pane by what it is called rather than by its id, which is a UUID nobody
         // has ever seen. `oscTitle` first: it is what the program in the pane calls
         // itself, and it is the name on the tab the user is going back to.
-        label: `Back to ${state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || "the pane"}`,
+        label: t("store.backTo2", { panes: state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || t("store.thePane") }),
       },
     }));
     return true;
@@ -10146,8 +10136,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }));
       get().pushNotice(
         held.length === 1
-          ? `The session ended before a held prompt could be sent. It is kept above the message box: “${summarise(held[0]!.text, 60)}”`
-          : `The session ended before ${held.length} held prompts could be sent. They are kept above the message box.`,
+          ? t("store.theSessionEndedBeforeA", { summarise: summarise(held[0]!.text, 60) })
+          : t("store.theSessionEndedBeforeHeld", { n: held.length }),
       );
       return;
     }
@@ -10190,7 +10180,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             }
           : {},
       );
-      get().pushNotice(`Sending a held prompt failed: ${unsent} (“${summarise(next.text, 60)}”)`);
+      get().pushNotice(t("store.sendingAHeldPromptFailed", { unsent, summarise: summarise(next.text, 60) }));
     } finally {
       releasing.delete(threadId);
     }
@@ -10386,7 +10376,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     if (tabs.length === 0) {
       get().pushNotice(
-        `“${attached.session}” has no windows to attach, so nothing was opened.`,
+        t("store.hasNoWindowsToAttach", { session: attached.session }),
       );
       return;
     }
@@ -10408,7 +10398,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   handleTmuxCcEvent: (event) => {
-    const session = get().tmuxConnections[event.connectionId]?.session ?? "a tmux session";
+    const session = get().tmuxConnections[event.connectionId]?.session ?? t("store.aTmuxSession");
     switch (event.kind) {
       case "arranged":
         // `routeToTmux`'s, below: it never reaches here.
@@ -10436,8 +10426,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       case "windowAdd":
         // A stated limit rather than a silent one: these tabs are built at attach.
         get().pushNotice(
-          `tmux added a window to ${session}, not shown here. Detach and attach again ` +
-            "to see it as a tab.",
+          t("store.tmuxAddedAWindowTo", { session }),
         );
         break;
       case "notTyped":
@@ -10457,7 +10446,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // gets the supervisor-lost claim — the one that gates writes without
         // claiming an exit — and the strip on it says where to attach again.
         const reason =
-          "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+          t("store.tmuxControlModeEnded") + (event.reason ? ` (${event.reason})` : "") + ".";
         const host = event.paneIds
           .map((id) => get().panes[id])
           .find((pane) => pane?.remote)?.sshProfile;
@@ -10475,7 +10464,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           break;
         }
         get().pushNotice(
-          `Control mode to ${session} ended. ${t("tmux.ended")}`,
+          t("store.controlModeToEnded", { session, ended: t("tmux.ended") }),
         );
         break;
       }
@@ -10707,9 +10696,9 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   if (!dir.present || found === 0 || dir.consent.state === "given") return null;
   // Counted rather than described: "6 commands" is something a person can make a
   // decision about, and "some workflows" is not.
-  const files = `${found} file${found === 1 ? "" : "s"}`;
-  const commands = `${dir.command_count} command${dir.command_count === 1 ? "" : "s"}`;
-  const read = "Open “Project directory” in the command palette to read it.";
+  const files = t("store.files", { n: found });
+  const commands = t("store.commands", { n: dir.command_count });
+  const read = t("store.openProjectDirectoryInThe");
   // A `triggers.toml` is the one member that is already doing something. It is compiled
   // at project open and matches from then on, because marking a line, saying so and
   // noting a match on a Block run nothing and send nothing — so "nothing in it is
@@ -10718,9 +10707,7 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   const matching =
     patterns === 0
       ? ""
-      : ` Its ${patterns} trigger${patterns === 1 ? " is" : "s are"} already matching ` +
-        `this project's output, which runs nothing; what enabling covers there is the ` +
-        `commands they run and the Threads they start.`;
+      : t("store.itsTriggersAreAlreadyMatching", { n: patterns });
   // `policy.yaml` is outside the answer too: a rule that denies or asks only holds more
   // back, so it waits for nobody. The listing reads the file and not what was put in force,
   // which can fail, so Settings is named for that. A rule that allows waits for its own
@@ -10728,20 +10715,20 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   const restricting = dir.policy ? dir.policy.rules - dir.policy.allows : 0;
   const rules =
     restricting === 1
-      ? "Its policy.yaml has 1 rule that denies or asks, which does not wait for this directory to be enabled. Settings, Approvals says whether it is in force."
-      : `Its policy.yaml has ${restricting} rules that deny or ask, which do not wait for this directory to be enabled. Settings, Approvals says which are in force.`;
+      ? t("store.itsPolicyYamlHas1")
+      : t("store.itsPolicyYamlHasRules", { restricting });
   if (dir.consent.state === "stale") {
     const off =
       restricting > 0
-        ? `${rules} The rest of the directory is not enabled until it has been read again.`
-        : "Nothing from it is enabled until it has been read again.";
-    return `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. ${off}${matching} ${read}`;
+        ? t("store.theRestOfTheDirectory", { rules })
+        : t("store.nothingFromItIsEnabled");
+    return t("store.hasACommittedTervinDirectory", { projectRoot: dir.project_root, files, commands, off, matching, read });
   }
   const off =
     restricting > 0
-      ? `${rules} The rest of the directory is not enabled, and nothing has run.`
-      : "Nothing in it is enabled, and nothing has run.";
-  return `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. ${off}${matching} ${read}`;
+      ? t("store.theRestOfTheDirectory2", { rules })
+      : t("store.nothingInItIsEnabled");
+  return t("store.hasACommittedTervinDirectory2", { projectRoot: dir.project_root, files, commands, off, matching, read });
 }
 
 /**
@@ -10814,7 +10801,7 @@ function rootMovedNotice(root: string, running: ThreadView[]): string | null {
   const kept = where
     ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
     : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
-  return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
+  return t("store.theProjectRootIsNow", { root, kept });
 }
 
 /**
@@ -11073,7 +11060,7 @@ export function holdEndsIn(request: api.ApprovalRequest, now: number): number {
 export function holdSeconds(request: api.ApprovalRequest): string {
   const held =
     (Date.parse(request.holds_until ?? "") - Date.parse(request.created_at)) / 1000;
-  if (!Number.isFinite(held) || held <= 0) return "a few";
+  if (!Number.isFinite(held) || held <= 0) return t("store.aFew");
   return held < 10 ? String(Math.round(held * 2) / 2) : String(Math.round(held));
 }
 

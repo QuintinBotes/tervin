@@ -18,6 +18,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../lib/strings";
@@ -35,7 +36,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const SOURCES = walk(SRC).map((path) => ({
   name: path.slice(SRC.length + 1),
-  text: readFileSync(path, "utf8"),
+  text: readAsWritten(path),
 }));
 
 /**

@@ -29,6 +29,7 @@
 
 import { cn } from "@/lib/utils";
 import { area, path } from "./sparkline-path";
+import { t } from "@/lib/strings";
 
 /** The tones a bar row can take. Five, and each is a token rather than a colour. */
 export type ChartTone = "cyan" | "green" | "amber" | "red" | "violet";
@@ -72,7 +73,7 @@ const LINE_HEIGHT = 100;
 const GRID = [0.25, 0.5, 0.75];
 
 /** The design's own sentence for a series that has not started. */
-const NO_DATA = "No data yet. This series starts once a runtime reports it.";
+const NO_DATA = () => t("chart.noDataYetThisSeries");
 
 export function Chart({ kind, unit, range, series, bars }: ChartProps) {
   // Two points is the least a line can be drawn through, and `sparkline-path.ts` divides by
@@ -95,7 +96,7 @@ export function Chart({ kind, unit, range, series, bars }: ChartProps) {
           data-slot="chart-absent"
           className="grid h-[120px] place-items-center rounded-lg border p-7 text-center text-sm text-muted-foreground"
         >
-          {NO_DATA}
+          {NO_DATA()}
         </div>
       ) : kind === "line" ? (
         <svg

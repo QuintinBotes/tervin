@@ -16,12 +16,12 @@ import type { StateWord as PillState } from "../../design/tervin/shapes";
 // The parser's vocabulary, worst first; a filter matches one member exactly.
 const SEVERITIES: readonly api.Severity[] = ["error", "warning", "info", "hint"];
 const SOURCE_LABEL: Record<LogSource, string> = {
-  thread: t("debug.source.thread"), adapter: t("debug.source.adapter"), pty: t("debug.source.pty"),
+  get thread() { return t("debug.source.thread"); }, get adapter() { return t("debug.source.adapter"); }, get pty() { return t("debug.source.pty"); },
 };
 const SOURCE_HINT: Record<LogSource, string> = {
-  thread: t("debug.source.thread.hint"),
-  adapter: t("debug.source.adapter.hint"),
-  pty: t("debug.source.pty.hint"),
+  get thread() { return t("debug.source.thread.hint"); },
+  get adapter() { return t("debug.source.adapter.hint"); },
+  get pty() { return t("debug.source.pty.hint"); },
 };
 
 /**
@@ -51,7 +51,7 @@ export const SEVERITY_COUNT_WORD: Record<api.Severity, { one: string; many: stri
 
 // No path is a different observation from a path the parser has not seen on disk.
 export const ROUTE_WORD = {
-  opens: "opens in Review", dead: "no route", nowhere: "no path reported",
+  get opens() { return t("debug.opensInReview"); }, get dead() { return t("debug.noRoute"); }, get nowhere() { return t("debug.noPathReported"); },
 } as const;
 
 /** Only Thread lines carry a kind; the other sources retain their subject in the message. */
@@ -217,7 +217,7 @@ export function useDebug() {
       selected: selected === row.key, onDisk: row.onDisk,
       title: t("debug.diagnostic.from", { message: masked(d.message), command: masked(row.block.command) }),
       pathTitle: row.onDisk
-        ? t("debug.diagnostic.open", { path: d.path!, line: d.line ?? "numbers" }) : noRoute,
+        ? t("debug.diagnostic.open", { path: d.path!, line: d.line ?? t("debug.numbers") }) : noRoute,
       noRoute, routeWord: ROUTE_WORD[route],
       routeTitle: t(route === "opens" ? "debug.diagnostic.route.opens"
         : route === "dead" ? "debug.diagnostic.route.dead" : "debug.diagnostic.route.none"),
@@ -244,35 +244,35 @@ export function useDebug() {
 
   const empty: Record<"feed" | "noMatch" | "dock" | "query" | "unread", EmptyProps> = {
     feed: {
-      absent: "No log lines yet.",
-      route: { kind: "chord", action: "thread.new", otherwise: "New Thread in the command palette",
-        does: "starts a Thread whose events are recorded here." },
+      absent: t("debug.noLogLinesYet"),
+      route: { kind: "chord", action: "thread.new", otherwise: t("debug.newThreadInTheCommand"),
+        does: t("debug.startsAThreadWhoseEvents") },
     },
     noMatch: {
-      absent: "No line matches this filter.",
-      children: "Severity and source match exactly; the text matches anywhere in the line.",
-      route: { kind: "control", label: "All", onPress: resetFilters },
+      absent: t("debug.noLineMatchesThisFilter"),
+      children: t("debug.severityAndSourceMatchExactly"),
+      route: { kind: "control", label: t("debug.all"), onPress: resetFilters },
     },
     dock: {
-      absent: "No command in this list reported an error or a warning.",
-      route: { kind: "chord", action: "surface.terminal", otherwise: "Terminal in the command palette",
-        does: "is where a command runs; what its output names appears here." },
+      absent: t("debug.noCommandInThisList"),
+      route: { kind: "chord", action: "surface.terminal", otherwise: t("debug.terminalInTheCommandPalette"),
+        does: t("debug.isWhereACommandRuns") },
     },
     query: {
-      absent: "Tervin could not read the recent commands, so it cannot say what any of them reported.",
+      absent: t("debug.tervinCouldNotReadThe"),
       children: queryProblem,
-      route: { kind: "control", label: "Terminal", onPress: returnToTerminal },
+      route: { kind: "control", label: t("debug.terminal"), onPress: returnToTerminal },
     },
     unread: {
-      absent: `${reporting.length} ${reporting.length === 1 ? "command" : "commands"} in this list reported an error or a warning and Tervin could not read ${reporting.length === 1 ? "it" : "them"} back.`,
-      children: "Leaving this surface and returning asks again.",
-      route: { kind: "control", label: "Terminal", onPress: returnToTerminal },
+      absent: t("debug.commandsInThisListReported", { n: reporting.length }),
+      children: t("debug.leavingThisSurfaceAndReturning"),
+      route: { kind: "control", label: t("debug.terminal"), onPress: returnToTerminal },
     },
   };
 
   return {
     title: t("debug.title"),
-    subtitle: `The last ${MAX_LOG_LINES.toLocaleString()} lines this window has seen, held in memory; the events are on disk.`,
+    subtitle: t("debug.theLastLinesThisWindow", { mAXLOGLINES: MAX_LOG_LINES.toLocaleString() }),
     showFilters: lines.length > 0, showEmptyFeed: lines.length === 0,
     showNoMatch: lines.length > 0 && kept.length === 0,
     typed, onType: setTyped, matchLabel: t("debug.match.label"),
@@ -299,18 +299,18 @@ export function useDebug() {
       // logfeed already reads structured fields using lib/severity.ts's rule. Never infer
       // severity from nameAndMessage's prose, including a sentence containing "error".
       severity: line.severity, pill: SEVERITY_PILL[line.severity] ?? "draft",
-      rawKept: line.raw !== null ? "raw kept" : null, rawTitle: t("debug.line.rawKept.why"),
+      rawKept: line.raw !== null ? t("debug.rawKept") : null, rawTitle: t("debug.line.rawKept.why"),
     })),
-    logColumns: ["Time", "Event", "Severity", "Message", "Payload"],
+    logColumns: [t("debug.time"), t("debug.event"), t("debug.severity"), t("debug.message"), t("debug.payload")],
     stated: Object.values(s.panes).sort((a, b) => a.id.localeCompare(b.id)).flatMap((pane) =>
       pane.progress === undefined ? [] : [{
         id: pane.id, name: masked(pane.oscTitle ?? pane.title), event: "osc.progress",
         label: progressLabel(pane.progress), title: progressTitle(pane.progress),
-        attribution: "the program's own number; Tervin draws no bar from it",
+        attribution: t("debug.theProgramsOwnNumberTervin"),
       }]),
     scroller, onScroll, showBehind: behind > 0, behindWord, jumpToBottom,
     jumpLabel: t("debug.jump.label", { behind: behindWord }), jumpWord: t("debug.jump"),
-    dockTitle: "Diagnostics", dockColumns: ["Path", "Message", "Source", "Route"],
+    dockTitle: t("debug.diagnostics"), dockColumns: [t("debug.path"), t("debug.message"), t("debug.source"), t("debug.route")],
     groupedWord: rows.length > 0 ? t("debug.dock.groupedBySeverity") : null,
     scope: reporting.length > 0 ? describeScope(read, reporting.length) : null,
     portsWord: ports.length === 0 ? null : ports.length > LISTED_PORTS
@@ -329,7 +329,7 @@ export function useDebug() {
         rows: group.rows.map(diagnosticView),
       };
     }),
-    readingWord: showReading ? `Reading ${reporting.length} ${reporting.length === 1 ? "command" : "commands"}…` : null,
+    readingWord: showReading ? t("debug.readingCommands", { n: reporting.length }) : null,
     showQueryProblem, showUnread,
     showEmptyDock: rows.length === 0 && !showReading && !showQueryProblem && !showUnread,
     empty,

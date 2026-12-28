@@ -31,6 +31,7 @@
  * enumerates every rule that reaches for teal, and nothing here does.
  */
 import type { TervinEvent } from "./api";
+import { t } from "./strings";
 
 /**
  * How loud a timeline row should be. `null` is by far the most common answer and is not
@@ -62,7 +63,7 @@ export const SEVERITY_TONE: Record<EventSeverity, string> = {
  * informational one" a question a test can ask without sampling pixels.
  */
 export function severityLabel(level: EventSeverity): string {
-  return level === "refusal" ? "Refused" : level === "error" ? "Error" : "Warning";
+  return level === "refusal" ? t("severity.refused") : level === "error" ? t("severity.error") : t("severity.warning");
 }
 
 /**

@@ -37,7 +37,7 @@ export function markOf(payload: string): string {
   return `${payload.length.toString(16)}.${hash.toString(16)}`;
 }
 
-const CHANGED = "The diff has changed since this review.";
+const CHANGED = () => t("findings.theDiffHasChangedSince");
 
 const elapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -62,7 +62,7 @@ interface Held { tree: string; kept: boolean; f: api.KeptFinding }
 
 /** "09:41", with its day where that is not today: a finding is kept past the visit. */
 const moment = (date: Date) =>
-  (date.toDateString() === new Date().toDateString() ? clock(date) : `${clock(date)} on ${date.toLocaleDateString()}`);
+  (date.toDateString() === new Date().toDateString() ? clock(date) : t("findings.on", { at: clock(date), date: date.toLocaleDateString() }));
 
 /** What a run found, in the shape a Task would keep it in, for a change set no Task holds. */
 function visitOnly(run: Run, answer: api.ReviewerRun): api.KeptFinding[] {
@@ -119,7 +119,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
     const at = generation.current;
     api.reviewerList().then(
       (found) => { if (at === generation.current) { setList(found); setListProblem(null); } },
-      (e: unknown) => { if (at === generation.current) setListProblem(`The reviewers could not be read: ${describeError(e)}`); },
+      (e: unknown) => { if (at === generation.current) setListProblem(t("findings.theReviewersCouldNotBe", { reason: describeError(e) })); },
     );
   };
   useEffect(read, [here]);
@@ -138,7 +138,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
           ...(held?.findings ?? []).map((f) => ({ tree: key, kept: true, f }))]);
       },
       (e: unknown) => {
-        if (at === generation.current) setFoundProblem(`The findings kept on this Task could not be read: ${describeError(e)}`);
+        if (at === generation.current) setFoundProblem(t("findings.theFindingsKeptOnThis", { reason: describeError(e) }));
       },
     );
   };
@@ -199,7 +199,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
       }
       update({ answer });
     } catch (e) {
-      update({ problem: `It did not run: ${describeError(e)}` });
+      update({ problem: t("findings.itDidNotRun", { reason: describeError(e) }) });
     } finally {
       started.delete(id);
     }
@@ -214,9 +214,9 @@ export function useFindings({ here, tree, filesOf, propose }: {
 
   /** What became of the process, as far as the answer observed it. */
   function ending(a: api.ReviewerRun): string {
-    if (a.exit.signal !== null) return `The process ended on signal ${a.exit.signal}.`;
-    if (a.exit.code !== null) return `The process had already exited with ${a.exit.code}; something it started may still be running.`;
-    return "The process was not seen to end; it may still be running.";
+    if (a.exit.signal !== null) return t("findings.theProcessEndedOnSignal", { signal: a.exit.signal });
+    if (a.exit.code !== null) return t("findings.theProcessHadAlreadyExited", { code: a.exit.code });
+    return t("findings.theProcessWasNotSeen");
   }
 
   function outcomeLines(run: Run): string[] {
@@ -224,21 +224,21 @@ export function useFindings({ here, tree, filesOf, propose }: {
     if (run.problem) return [run.problem];
     if (!a) return [];
     const lines: string[] = [];
-    if (a.outcome === "stopped") lines.push(`Stopped. Nothing it printed was read. ${ending(a)}`);
-    else if (a.outcome === "overflow") lines.push(`Its output passed 1 MiB, so Tervin stopped it and read nothing. ${ending(a)}`);
-    else if (a.outcome === "failed") lines.push(`Its output could not be read, so Tervin stopped it and read nothing. ${ending(a)}`);
+    if (a.outcome === "stopped") lines.push(t("findings.stoppedNothingItPrintedWas", { a: ending(a) }));
+    else if (a.outcome === "overflow") lines.push(t("findings.itsOutputPassed1Mib", { a: ending(a) }));
+    else if (a.outcome === "failed") lines.push(t("findings.itsOutputCouldNotBe", { a: ending(a) }));
     else if (a.exit.code !== 0) {
-      lines.push(a.exit.code === null ? `Ended by signal ${a.exit.signal ?? "unknown"}. No finding is drawn from it.`
-        : `exit ${a.exit.code}. No finding is drawn from partial output.`);
+      lines.push(a.exit.code === null ? t("findings.endedBySignalNoFinding", { signal: a.exit.signal ?? "unknown" })
+        : t("findings.exitNoFindingIsDrawn", { code: a.exit.code }));
     } else if (!a.input_written.complete) {
-      lines.push(`It closed its input after ${a.input_written.bytes} of ${new TextEncoder().encode(run.payload).length} bytes had been written to it, so no finding is drawn from it.`);
+      lines.push(t("findings.itClosedItsInputAfter", { bytes: a.input_written.bytes, textEncoder: new TextEncoder().encode(run.payload).length }));
     }
-    if (a.stderr_tail) lines.push(`Its last error output: ${a.stderr_tail.trimEnd()}`);
+    if (a.stderr_tail) lines.push(t("findings.itsLastErrorOutput", { stderrTail: a.stderr_tail.trimEnd() }));
     if (a.not_kept) lines.push(a.not_kept);
     if (a.kept[0] && elsewhere(run.tree, a.kept[0].task_id)) {
-      lines.push("Its findings are kept on the Task that held this change set when it ran, which no longer does.");
+      lines.push(t("findings.itsFindingsAreKeptOn"));
     }
-    if (a.read?.kind === "raw") lines.push(`Not the findings shape: ${a.read.reason}`, a.read.text);
+    if (a.read?.kind === "raw") lines.push(t("findings.notTheFindingsShape", { reason: a.read.reason }), a.read.text);
     return lines;
   }
 
@@ -255,7 +255,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
     const at = generation.current;
     api.findingJudge(held.tree, held.f.id, judgement).then(
       (f) => { if (at === generation.current) put(f); },
-      (e: unknown) => { if (at === generation.current) setJudgeProblem(`That was not recorded: ${describeError(e)}`); },
+      (e: unknown) => { if (at === generation.current) setJudgeProblem(t("findings.thatWasNotRecorded", { reason: describeError(e) })); },
     );
   }
 
@@ -282,15 +282,15 @@ export function useFindings({ here, tree, filesOf, propose }: {
       text: f.text,
       failingCase: f.failing_case,
       evidence: f.evidence,
-      cut: f.cut.length > 0 ? `Shortened by Tervin: ${f.cut.join(", ")}.` : null,
-      placement: reviewer.startsWith("sidecar “") && patch === null ? "Listed under its file: Tervin could not place it on this Task's changes when the sidecar named it."
-        : held.kept && held.f.diff_mark === "" && !reviewer.startsWith("sidecar “") ? `${reviewer} read its own diff, so this is not placed on the one drawn here.` : patch === null
-        ? `Listed under its file: that line is not in the diff it reviewed${held.kept ? ", or its hunk is over 64 KiB" : ""}.`
+      cut: f.cut.length > 0 ? t("findings.shortenedByTervin", { cut: f.cut.join(", ") }) : null,
+      placement: reviewer.startsWith("sidecar “") && patch === null ? t("findings.listedUnderItsFileTervin")
+        : held.kept && held.f.diff_mark === "" && !reviewer.startsWith("sidecar “") ? t("findings.readItsOwnDiffSo", { reviewer }) : patch === null
+        ? t("findings.listedUnderItsFileThat", { held: held.kept ? t("findings.orItsHunkIsOver") : "" })
         // A change set not read yet has not been seen to change.
-        : files && !hunk ? "The hunk it is on has changed since the review." : null,
-      state: state === "candidate" ? "Candidate: the reviewer's claim, not verified"
-        : `${judged_by?.startsWith("block ") ? `Verified: observed in Block ${judged_by.slice("block ".length)},`
-          : `Verified by ${judged_by === "person" ? "you" : judged_by}`} at ${judged_at ? moment(new Date(judged_at)) : "an unrecorded time"}`,
+        : files && !hunk ? t("findings.theHunkItIsOn") : null,
+      state: state === "candidate" ? t("findings.candidateTheReviewersClaimNot")
+        : t("findings.at", { judgedBy: judged_by?.startsWith("block ") ? t("findings.verifiedObservedInBlock", { judgedBy: judged_by.slice("block ".length) })
+          : `Verified by ${judged_by === "person" ? "you" : judged_by}`, judgedAt: judged_at ? moment(new Date(judged_at)) : t("findings.anUnrecordedTime") }),
       verify: state === "candidate" ? () => judge(held, "verified") : null,
       drop: () => judge(held, "dropped"),
       // Typed at the prompt and never run. stack-partner's failing case is prose by its schema.
@@ -317,8 +317,8 @@ export function useFindings({ here, tree, filesOf, propose }: {
   // A change set not read yet has not been seen to change.
   const filesNow = tree === null ? null : filesOf(tree);
   const markNow = useMemo(() => (filesNow && earlier.length > 0 ? markOf(payloadOf(filesNow)) : null), [filesNow, earlier.length]);
-  const readBy = (reviewer: string, head: string | null) => (head ? `Per ${reviewer}, it read ${head.slice(0, 8)}.` : null);
-  const more = (n: number) => (n > 0 ? `${n} more findings were not drawn.` : null);
+  const readBy = (reviewer: string, head: string | null) => (head ? t("findings.perItRead", { reviewer, head: head.slice(0, 8) }) : null);
+  const more = (n: number) => (n > 0 ? t("findings.moreFindingsWereNotDrawn", { n }) : null);
 
   const reviewers = list?.reviewers ?? [];
   const tools = list?.tools ?? [];
@@ -330,26 +330,24 @@ export function useFindings({ here, tree, filesOf, propose }: {
     checked: drawn.some((h) => h.kept && (h.f.reviewer === "ponytail" || h.f.reviewer.startsWith("stack-partner:")
       || tools.some((tool) => tool.name === h.f.reviewer))),
     offers: tree === null ? [] : reviewers.map((reviewer) => ({
-      label: `Review with ${reviewer.name}`,
+      label: t("findings.reviewWith", { name: reviewer.name }),
       onPress: () => {
         read();
         const files = filesOf(tree) ?? [];
         setSheet({ reviewer, tree, payload: payloadOf(files), files, task: holder[tree] });
       },
     })),
-    problem: judgeProblem ?? foundProblem ?? listProblem ?? (list?.problem ? `${list.file} was not read: ${list.problem}` : null),
+    problem: judgeProblem ?? foundProblem ?? listProblem ?? (list?.problem ? t("findings.wasNotRead", { file: list.file, problem: list.problem }) : null),
     sheet: sheet && {
-      title: `Review with ${sheet.reviewer.name}`,
-      sentence: `Sends this diff (${sheet.files.length} ${sheet.files.length === 1 ? "file" : "files"}) to ${sheet.reviewer.command[0]}. That program may send it elsewhere.`,
+      title: t("findings.reviewWith", { name: sheet.reviewer.name }),
+      sentence: t("findings.sendsThisDiffFilesTo", { n: sheet.files.length, program: sheet.reviewer.command[0]! }),
       command: sheet.reviewer.command,
-      cwd: sheet.tree || "the project directory",
+      cwd: sheet.tree || t("findings.theProjectDirectory"),
       files: sheet.files.map((f) => (f.old_path && f.old_path !== f.path ? `${f.old_path} → ${f.path}` : f.path)),
       // Exactly the text Run sends, which can hold staged hunks Review does not draw.
-      scope: "The change against HEAD, staged and unstaged together, exactly as it will be sent:",
+      scope: t("findings.theChangeAgainstHeadStaged"),
       payload: sheet.payload,
-      handed: "It is handed these arguments, this diff on its standard input, the directory above, your HOME and "
-        + "PATH=/usr/bin:/bin:/usr/sbin:/sbin. It runs as you, can read your files and reach the network on its own, "
-        + "and has no time limit. Stop ends the process Tervin started, not one it starts in the background.",
+      handed: t("findings.itIsHandedTheseArguments"),
       onRun: () => void start(),
       onCancel: () => setSheet(null),
     },
@@ -357,20 +355,20 @@ export function useFindings({ here, tree, filesOf, propose }: {
       const read = run.answer?.read;
       return {
         key: run.id,
-        title: `per ${run.reviewer.name}, run ${run.id}`,
-        status: run.answer || run.problem ? null : run.stopping ? "Stopping" : `Running for ${elapsed(now - run.started)}`,
+        title: t("findings.perRun", { name: run.reviewer.name, id: run.id }),
+        status: run.answer || run.problem ? null : run.stopping ? t("findings.stopping") : t("findings.runningFor", { elapsed: elapsed(now - run.started) }),
         stop: run.answer || run.problem || run.stopping ? null : () => void stop(run),
         lines: outcomeLines(run),
         head: readBy(run.reviewer.name, read?.kind === "findings" ? read.head : null),
-        changed: run.answer && payloadOf(filesOf(run.tree) ?? []) !== run.payload ? CHANGED : null,
+        changed: run.answer && payloadOf(filesOf(run.tree) ?? []) !== run.payload ? CHANGED() : null,
         findings: drawn.filter((h) => h.f.run_id === run.id).map(findingRow),
         notDrawn: more(read?.kind === "findings" ? read.not_drawn : 0),
       };
     }), ...earlier.map((id) => {
       const of = drawn.filter((h) => h.f.run_id === id);
       const { reviewer, head, not_drawn, diff_mark } = of[0]!.f;
-      return { key: id, title: `per ${reviewer}, run ${id}`, status: null, stop: null, lines: [], head: readBy(reviewer, head),
-        changed: markNow !== null && diff_mark !== "" && markNow !== diff_mark ? CHANGED : null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
+      return { key: id, title: t("findings.perRun2", { reviewer, id }), status: null, stop: null, lines: [], head: readBy(reviewer, head),
+        changed: markNow !== null && diff_mark !== "" && markNow !== diff_mark ? CHANGED() : null, findings: of.map(findingRow), notDrawn: more(not_drawn) };
     })],
   };
 }

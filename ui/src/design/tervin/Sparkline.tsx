@@ -22,6 +22,7 @@
  */
 
 import { path, area } from "./sparkline-path";
+import { t } from "../../lib/strings";
 
 export interface SparklineProps {
   /** Normalised to 0..1, or `null` where the runtime reported nothing. */
@@ -37,9 +38,7 @@ export interface SparklineProps {
 export function Sparkline({ series, width, height, colour = "var(--primary)", filled }: SparklineProps) {
   if (!series || series.length < 2) {
     return (
-      <span data-slot="sparkline-absent" className="text-xs text-muted-foreground">
-        no tokens reported
-      </span>
+      <span data-slot="sparkline-absent" className="text-xs text-muted-foreground">{t("sparkline.noTokensReported")}</span>
     );
   }
 

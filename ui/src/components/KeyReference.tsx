@@ -228,12 +228,9 @@ export function KeyReference() {
 
       <div className="min-h-0 flex-1 overflow-auto px-6 pt-4 pb-6">
         {hits.length === 0 ? (
-          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
-            No action and no chord matches “{query.trim()}”. This lists Tervin's own
-            bindings; a key the shell answers is not one of them.
-          </div>
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">{t("keyReference.noActionAndNoChord", { query: query.trim() })}</div>
         ) : (
-          KEY_CONTEXTS.map(([context, heading, hint]) => {
+          KEY_CONTEXTS().map(([context, heading, hint]) => {
             const group = hits.filter((row) => row.binding.when === context);
             // A scope with nothing left after filtering is dropped whole, heading and
             // all: an empty group under a search is a heading with no information in

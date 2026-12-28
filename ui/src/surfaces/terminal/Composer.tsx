@@ -446,7 +446,7 @@ export function Composer() {
         {/* The one live element on an idle composer is absent: this pill is drawn only
             while the runtime says a turn is in flight, which is what the Stop beside it
             is about. */}
-        {composer.primary.stops && <LivePill label="turn in flight" active />}
+        {composer.primary.stops && <LivePill label={t("composer.turnInFlight")} active />}
         {expanded && interruptHint}
         <DictateButton />
         <Button

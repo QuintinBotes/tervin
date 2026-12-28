@@ -16,6 +16,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import * as api from "../../lib/api";
 import { voiceEnding } from "../../lib/reviewvoice";
 import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 
 interface Finding { findingId: string; severity: string; path: string; line: number; text: string }
 interface Held { path: string; line: number; verdict: string; reason: string; severity?: string; text?: string }
@@ -78,7 +79,7 @@ export function useReviewVoice(root: string | null) {
     try {
       change(key, { sheet: await api.reviewVoicePrepare(root || null, base), building: false });
     } catch (e) {
-      change(key, { problem: `No sheet, and nothing was sent: ${describeError(e)}`, building: false });
+      change(key, { problem: t("reviewVoice.noSheetAndNothingWas", { reason: describeError(e) }), building: false });
     }
   }
 
@@ -91,8 +92,8 @@ export function useReviewVoice(root: string | null) {
     } catch (e) {
       // The host's own refusal comes before anything starts; any other error says nothing about it.
       const refused = (e as { code?: string } | null)?.code === "review_voice";
-      change(key, { running: null, problem: refused ? `It did not run: ${describeError(e)}`
-        : `Tervin has no answer about this review, and it may have run: ${describeError(e)}` });
+      change(key, { running: null, problem: refused ? t("reviewVoice.itDidNotRun", { reason: describeError(e) })
+        : t("reviewVoice.tervinHasNoAnswerAbout", { reason: describeError(e) }) });
     }
   }
 
@@ -101,7 +102,7 @@ export function useReviewVoice(root: string | null) {
     change(key, { running: { ...running, stopping: true } });
     const reached = await api.reviewVoiceStop(running.sheet.id).catch(() => false);
     const still = held.get(key)?.running;
-    if (!reached && still?.sheet.id === running.sheet.id) change(key, { running: { ...still, stopping: false }, problem: "Stop did not reach the review." });
+    if (!reached && still?.sheet.id === running.sheet.id) change(key, { running: { ...still, stopping: false }, problem: t("reviewVoice.stopDidNotReachThe") });
   }
 
   const report = done?.report ?? null;
@@ -122,7 +123,7 @@ export function useReviewVoice(root: string | null) {
         runId, findingId, action, reason: rewrite ? null : text, replacement: rewrite ? text : null,
       });
       line = out.stdout.startsWith(`Recorded ${action} for ${findingId}.`) && out.exit === 0 && !out.problem
-        ? `${out.stdout.trim()} In review-voice's store.` : voiceEnding(out);
+        ? t("reviewVoice.inReviewVoicesStore", { stdout: out.stdout.trim() }) : voiceEnding(out);
     } catch (e) {
       line = describeError(e);
     }
@@ -134,7 +135,7 @@ export function useReviewVoice(root: string | null) {
     change(key, { asking: runId });
     // For a run it does not have, review-voice says that no review was ever recorded.
     const why = await api.reviewVoiceExplain(runId).then(
-      (out) => (out.stdout.startsWith(`Review ${runId}`) ? voiceEnding(out) : `review-voice gave no account of run ${runId}. ${voiceEnding(out)}`),
+      (out) => (out.stdout.startsWith(`Review ${runId}`) ? voiceEnding(out) : t("reviewVoice.reviewVoiceGaveNoAccount", { runId, out: voiceEnding(out) })),
       describeError,
     );
     if (current()) change(key, { asking: null, why });
@@ -145,37 +146,36 @@ export function useReviewVoice(root: string | null) {
     offered: root !== null,
     base,
     onBase: setBase,
-    open: { label: state.building ? "Reading the commits…" : "Review commits with Review Voice", busy: state.building || running !== null, onPress: () => void open() },
+    open: { label: state.building ? t("reviewVoice.readingTheCommits") : t("reviewVoice.reviewCommitsWithReviewVoice"), busy: state.building || running !== null, onPress: () => void open() },
     problem: state.problem,
     sheet: sheet && {
-      title: `Review ${short(sheet.head)} against ${sheet.base} with review-voice ${sheet.version}`,
-      sentence: `Sends the diff of the commits from ${short(sheet.mergeBase)} to ${short(sheet.head)} (${files(sheet.reviewed.length)}) to Claude, `
-        + `through Claude Code at ${sheet.claude}${sheet.claudeConfigDir ? ` with the configuration in ${sheet.claudeConfigDir}` : ""}. It is billed to whichever account that is signed in to, which Tervin has not checked.`,
+      title: t("reviewVoice.reviewAgainstWithReviewVoice", { head: short(sheet.head), base: sheet.base, version: sheet.version }),
+      sentence: t("reviewVoice.sendsTheDiffOfThe", { mergeBase: short(sheet.mergeBase), head: short(sheet.head), length: files(sheet.reviewed.length), claude: sheet.claude, sheet: sheet.claudeConfigDir ? ` ${t("reviewVoice.withTheConfigurationIn", { claudeConfigDir: sheet.claudeConfigDir })}` : "" }),
       more: [
-        "Its agents may read any file of that commit and everything review-voice puts in the review's folder: the changed files as they were before it, the last ten commits on each, who wrote the commits, its reports on the change, and its configuration at the base commit, reviewer names and commands included. What they read goes to Claude too.",
-        `Excerpts of past reviews from ${sheet.store} may go with it: yours, and any by other people or in other repositories that review-voice has synced there. The review is recorded there, under ${sheet.repository}.`,
-        "Uncommitted changes are not reviewed. Nothing is posted to GitHub, and the repository's own commands are not run. Its agents run under review-voice's limits, not Tervin Rules.",
+        t("reviewVoice.itsAgentsMayReadAny"),
+        t("reviewVoice.excerptsOfPastReviewsFrom", { store: sheet.store, repository: sheet.repository }),
+        t("reviewVoice.uncommittedChangesAreNotReviewed"),
       ],
       command: sheet.command,
       reviewed: sheet.reviewed,
       leftOut: sheet.leftOut,
       conventions: sheet.conventions,
-      unread: sheet.unread.map((line) => `review-voice left out a convention document: ${line}`),
+      unread: sheet.unread.map((line) => t("reviewVoice.reviewVoiceLeftOutA", { line })),
       diff: sheet.diff,
       onRun: () => void run(sheet),
       onCancel: () => { change(key, { sheet: null }); void api.reviewVoiceDiscard(sheet.id).catch(() => {}); },
     },
     running: running && {
-      line: `Reviewing ${short(running.sheet.head)} against ${running.sheet.base}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+      line: t("reviewVoice.reviewingAgainst", { head: short(running.sheet.head), base: running.sheet.base, floor: Math.floor(seconds / 60), seconds: String(seconds % 60).padStart(2, "0") }),
       stop: running.stopping ? null : () => void stop(),
     },
     done: done && {
-      title: `review-voice ${done.sheet.version} on ${short(report?.head ?? done.sheet.head)} against ${done.sheet.base}`,
+      title: t("reviewVoice.reviewVoiceOnAgainst", { version: done.sheet.version, short: short(report?.head ?? done.sheet.head), base: done.sheet.base }),
       lines: [
         ending(done.answer.output, report),
         report?.error ?? null,
-        done.answer.asShown === null ? "review-voice left no diff to compare with the sheet's." : null,
-        done.answer.asShown === false ? "The diff review-voice took is not the one the sheet showed." : null,
+        done.answer.asShown === null ? t("reviewVoice.reviewVoiceLeftNoDiff") : null,
+        done.answer.asShown === false ? t("reviewVoice.theDiffReviewVoiceTook") : null,
         done.answer.ledger,
         done.answer.kept,
       ].filter((line): line is string => Boolean(line)),
@@ -188,10 +188,10 @@ export function useReviewVoice(root: string | null) {
       })),
       why: runId ? { text: state.why, busy: state.asking !== null, onPress: () => void explain() } : null,
       held: (report?.held ?? []).map((h, i) => ({
-        key: `${i}`, where: `${h.path}:${h.line}`, text: h.text ?? "", why: `Held back, ${h.verdict}: ${h.reason}`,
+        key: `${i}`, where: `${h.path}:${h.line}`, text: h.text ?? "", why: t("reviewVoice.heldBack", { verdict: h.verdict, reason: h.reason }),
       })),
       notes: report?.notes ?? [],
-      run: report?.runId ? `Run ${report.runId} in review-voice's store.` : null,
+      run: report?.runId ? t("reviewVoice.runInReviewVoicesStore", { runId: report.runId }) : null,
     },
   };
 }
@@ -199,14 +199,14 @@ export function useReviewVoice(root: string | null) {
 /** What is known of the ending, kept apart from whether there is a report to read. */
 function ending(out: api.VoiceOutput, report: Report | null): string {
   if (!report) {
-    return `There is no report to draw. ${voiceEnding(out)}`;
+    return t("reviewVoice.thereIsNoReportTo", { out: voiceEnding(out) });
   }
   if (out.stoppedAfterSecs !== null) {
-    return `Stopped after ${out.stoppedAfterSecs} s, so these are not a whole review.`;
+    return t("reviewVoice.stoppedAfterSSoThese", { stoppedAfterSecs: out.stoppedAfterSecs });
   }
   if (out.exit !== 0) {
-    return `review-voice exited ${out.exit ?? "on a signal"}, so this is not a completed review. ${out.stderr.trim()}`.trim();
+    return t("reviewVoice.reviewVoiceExitedSoThis", { exit: out.exit ?? t("reviewVoice.onASignal"), stderr: out.stderr.trim() }).trim();
   }
-  const raised = report.findings.length === 0 ? "review-voice raised no finding" : `${report.findings.length} raised`;
-  return `${raised}${report.held.length > 0 ? `, ${report.held.length} held back` : ""}.`;
+  const raised = report.findings.length === 0 ? t("reviewVoice.reviewVoiceRaisedNoFinding") : t("reviewVoice.raised", { n: report.findings.length });
+  return `${raised}${report.held.length > 0 ? t("reviewVoice.heldBack2", { n: report.held.length }) : ""}.`;
 }

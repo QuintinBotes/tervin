@@ -6,6 +6,7 @@ import { useHostRead } from "./useHostRead";
 import { usePresses } from "./usePresses";
 import { keep, letGo, useTyped } from "./typed";
 import { short } from "./usePullRequest";
+import { t } from "../../lib/strings";
 
 const commits = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
 
@@ -50,22 +51,22 @@ export function useBranchPull() {
     onFrom: setBranch,
     onInto: setBase,
     problem: read.problem ?? view?.problem ?? null,
-    sentence: !view ? (read.problem ? null : "Reading this branch, and GitHub through gh.") : view.cannot,
+    sentence: !view ? (read.problem ? null : t("branchPull.readingThisBranchAndGithub")) : view.cannot,
     existing: existing && {
       title: `#${existing.number} ${existing.title}`,
-      line: `This branch has a pull request: ${existing.state}${existing.draft ? ", draft" : ""}, into ${existing.base}.`,
+      line: t("branchPull.thisBranchHasAPull", { state: existing.state, existing: existing.draft ? t("branchPull.draft") : "", base: existing.base }),
       url: existing.url,
     },
     facts: bringing && view ? [
-      { name: "Repository", value: `github.com/${view.repo}` },
-      { name: "From", value: `${from} at ${short(bringing.head)}, as this clone last saw it on origin` },
-      { name: "Into", value: into ?? "" },
-      { name: "Holds", value: bringing.count === null ? `This clone has not seen ${into} on origin, so it cannot say which commits.`
-        : `${commits(bringing.count)} that ${into} does not have` },
+      { name: t("branchPull.repository"), value: `github.com/${view.repo}` },
+      { name: t("branchPull.from"), value: t("branchPull.atAsThisCloneLast", { from: from ?? "", head: short(bringing.head) }) },
+      { name: t("branchPull.into"), value: into ?? "" },
+      { name: t("branchPull.holds"), value: bringing.count === null ? t("branchPull.thisCloneHasNotSeen", { into: into ?? "" })
+        : t("branchPull.thatDoesNotHave", { count: commits(bringing.count), into: into ?? "" }) },
     ] : [],
     commits: bringing?.commits ?? [],
-    more: bringing?.count && bringing.count > bringing.commits.length ? `${bringing.count - bringing.commits.length} older ones too.` : null,
-    unpushed: behind ? `${commits(bringing.unpushed)} on ${from} here ${bringing.unpushed === 1 ? "is" : "are"} not on origin, so ${bringing.unpushed === 1 ? "it is" : "they are"} not in this.${here ? "" : " Push from the copy of the repo that is on it."}` : null,
+    more: bringing?.count && bringing.count > bringing.commits.length ? t("branchPull.olderOnesToo", { n: bringing.count - bringing.commits.length }) : null,
+    unpushed: behind ? t("branchPull.onHereAreNotOn", { commits: commits(bringing.unpushed), from: from ?? "", n: bringing.unpushed, push: here ? "" : ` ${t("branchPull.pushThere")}` }) : null,
     /** The way to push, for the one branch Commit and push here is about. */
     onPush: here && (unseen || behind) ? () => showReview("commit", { root, path: null }) : null,
     create: !view?.create || !bringing ? null : {
@@ -75,14 +76,14 @@ export function useBranchPull() {
       onBody: (body: string) => keep("pulls", place, { ...typed, body }),
       command: view.create.command,
       ready: drawn.title.trim() !== "",
-      label: busy ? "Opening the pull request" : "Create pull request",
+      label: busy ? t("branchPull.openingThePullRequest") : t("branchPull.createPullRequest"),
       onPress: () => void act(async () => {
         const made = await api.gitPullCreate(root, view.at, {
           title: drawn.title, body: drawn.body, repo: view.repo!, branch: from!, base: view.create!.base, head: bringing.head,
         });
-        if (!made.url) throw new Error(made.problem ?? "gh did not say which pull request it opened.");
+        if (!made.url) throw new Error(made.problem ?? t("branchPull.ghDidNotSayWhich"));
         letGo("pulls", place);
-        return `Opened ${made.url}.${made.problem ? ` ${made.problem}` : ""}`;
+        return t("branchPull.opened", { url: made.url, made: made.problem ? ` ${made.problem}` : "" });
       }),
     },
   };

@@ -99,7 +99,7 @@ export function DirectoryJump() {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
     if (!paneId) {
-      s.pushNotice("There is no pane to change the directory of.");
+      s.pushNotice(t("directoryJump.thereIsNoPaneTo"));
       return;
     }
     // Typed with no Return. The newline is the user's to send. Open over a refusal, so the
@@ -132,7 +132,7 @@ export function DirectoryJump() {
   }
 
   return (
-    <CommandDialog label="Jump to a directory" onClose={close}>
+    <CommandDialog label={t("directoryJump.jumpToADirectory")} onClose={close}>
       {/*
         The overlay header, with `cd` where the palette draws its magnifier. It is the
         glyph the sheet's whole argument rests on: what a row here writes is a `cd`
@@ -149,8 +149,8 @@ export function DirectoryJump() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Every directory a pane has sat in"
-          aria-label="Directory query"
+          placeholder={t("directoryJump.everyDirectoryAPaneHas")}
+          aria-label={t("directoryJump.directoryQuery")}
           spellCheck={false}
           className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
         />
@@ -161,21 +161,17 @@ export function DirectoryJump() {
         {hits.length === 0 ? (
           <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
             {query ? (
-              `No directory you have visited matches “${query}”.`
+              t("directoryJump.noDirectoryYouHaveVisited", { query })
             ) : (
               // The honest empty state: this fills up by using the terminal, and
               // saying so beats an empty box that looks broken on a fresh install.
               // The offer is the way back to the pane rather than ⌘T, which resolves
               // from inside an overlay and would open a shell behind this picker.
-              <>
-                Directories appear here as you cd into them.{" "}
-                <Shortcut action="overlay.close" otherwise="Close below" /> returns to
-                the pane.
-              </>
+              <>{t("directoryJump.directoriesAppearHereAsYou")}{" "}<Shortcut action="overlay.close" otherwise={t("directoryJump.closeBelow")} />{" "}{t("directoryJump.returnsToThePane")}</>
             )}
           </div>
         ) : (
-          <div role="listbox" aria-label="Directories">
+          <div role="listbox" aria-label={t("directoryJump.directories")}>
             {hits.map((hit, i) => (
               <CommandItem
                 key={hit.path}
@@ -200,15 +196,12 @@ export function DirectoryJump() {
                 {hit.missing ? (
                   // Stated, not hidden. A directory that has been deleted is exactly
                   // what someone needs to know before wondering why `cd` failed.
-                  <Badge variant="outline" title="This directory no longer exists">
-                    gone: click to forget
-                  </Badge>
+                  <Badge variant="outline" title={t("directoryJump.thisDirectoryNoLongerExists")}>{t("directoryJump.goneClickToForget")}</Badge>
                 ) : (
                   // The two numbers are read together — "often, and recently" is the
                   // ranking. Plural written out because "1 visits" is the kind of thing
                   // a reader stops on.
-                  <span className="flex-none text-xs text-muted-foreground tabular-nums">
-                    {hit.visits} visit{hit.visits === 1 ? "" : "s"} · {formatAge(hit.age_hours)}
+                  <span className="flex-none text-xs text-muted-foreground tabular-nums">{t("directoryJump.visits", { n: hit.visits })}{hit.visits === 1 ? "" : "s"} · {formatAge(hit.age_hours)}
                   </span>
                 )}
               </CommandItem>
@@ -228,14 +221,8 @@ export function DirectoryJump() {
             and it is the limited one on purpose: the text is typed as if by hand, so a
             person's own binding of a printable key still acts on it (pane-and-file-writes
             review round 4). */}
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
-          Ranked by how often you go there and how recently, then by what you typed.
-          Fills in <code className="font-mono">cd</code> and leaves the Return to you. No
-          Return is sent with it; your shell&rsquo;s key bindings apply.
-        </span>
-        <Button variant="outline" size="sm" data-testid="directory-jump-close" onClick={close}>
-          Close
-        </Button>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">{t("directoryJump.rankedByHowOftenYou")}{" "}<code className="font-mono">cd</code>{" "}{t("directoryJump.andLeavesTheReturnTo")}</span>
+        <Button variant="outline" size="sm" data-testid="directory-jump-close" onClick={close}>{t("directoryJump.close")}</Button>
       </div>
     </CommandDialog>
   );

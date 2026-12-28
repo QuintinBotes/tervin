@@ -4,15 +4,16 @@ import { laneRows } from "../../lib/graphLanes";
 import { laneLabel } from "../../lib/overlap";
 import { useWorkspace } from "../../lib/store";
 import { useHostRead } from "./useHostRead";
+import { t } from "../../lib/strings";
 
 /** Who a commit says made it, and the Run to open. Words for text anyone can type. */
 function recorded(record: api.CommitRecord | null, showRun: (id: string) => void) {
-  if (!record) return { words: "no Tervin record for this commit", run: null };
-  const role = record.role_name ? `, whose Role is now ${record.role_name}` : "";
+  if (!record) return { words: t("gitHistory.noTervinRecordForThis"), run: null };
+  const role = record.role_name ? t("gitHistory.whoseRoleIsNow", { roleName: record.role_name }) : "";
   const id = record.run_id;
   return {
-    words: `${record.task_key}${role}, by ${record.runtime_id}, per the commit message`,
-    run: id === null ? null : { label: `Latest Run of ${record.task_key}`, onPress: () => showRun(id) },
+    words: t("gitHistory.byPerTheCommitMessage", { taskKey: record.task_key, role, runtimeId: record.runtime_id }),
+    run: id === null ? null : { label: t("gitHistory.latestRunOf", { taskKey: record.task_key }), onPress: () => showRun(id) },
   };
 }
 
@@ -28,10 +29,10 @@ export function useGraph() {
   const found = report.value;
   return {
     again: report.again,
-    problem: report.problem ? `The history could not be read: ${report.problem}` : null,
-    sentence: !found ? (report.problem ? null : "Reading the history.")
-      : found.rows.length === 0 ? "There is no commit here yet."
-      : found.capped ? `The newest ${found.rows.length} commits. git log has the rest.`
+    problem: report.problem ? t("gitHistory.theHistoryCouldNotBe", { problem: report.problem }) : null,
+    sentence: !found ? (report.problem ? null : t("gitHistory.readingTheHistory"))
+      : found.rows.length === 0 ? t("gitHistory.thereIsNoCommitHere")
+      : found.capped ? t("gitHistory.theNewestCommitsGitLog", { n: found.rows.length })
       : null,
     rows: useMemo(() => {
       const placed = laneRows(found?.rows ?? []);
@@ -49,7 +50,7 @@ export function useGraph() {
     // A branch whose tip is older than the newest commits drawn.
     beyond: (found?.tips ?? [])
       .filter((tip) => !found!.rows.some((row) => row.sha === tip.sha))
-      .map((tip) => `${laneLabel(tip.checkout)} is at ${tip.sha.slice(0, 8)}, older than these.`),
+      .map((tip) => t("gitHistory.isAtOlderThanThese", { checkout: laneLabel(tip.checkout), sha: tip.sha.slice(0, 8) })),
   };
 }
 
@@ -83,11 +84,11 @@ export function useBlame() {
     onTyped: setTyped,
     onRead: () => showReview("blame", { root, path: typed.trim() || null }),
     problem: report.problem,
-    sentence: !path ? "Name a file by its path in the repository."
-      : !found ? (report.problem ? null : `Reading ${path}.`)
-      : found.binary ? `${path} is not text.`
-      : found.rows.length === 0 ? `${path} is empty.`
-      : `${path} as last committed here; a line changed since is not marked.${found.capped ? " Only its first 5,000 lines are read." : ""}`,
+    sentence: !path ? t("gitHistory.nameAFileByIts")
+      : !found ? (report.problem ? null : t("gitHistory.reading", { path }))
+      : found.binary ? t("gitHistory.isNotText", { path })
+      : found.rows.length === 0 ? t("gitHistory.isEmpty", { path })
+      : t("gitHistory.asLastCommittedHereA", { path, found: found.capped ? ` ${t("gitHistory.onlyItsFirst5000")}` : "" }),
     rows: (found?.rows ?? []).map((row) => ({
       start: row.start,
       lines: row.lines,

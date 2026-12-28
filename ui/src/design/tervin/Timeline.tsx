@@ -54,6 +54,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { beginAxisDrag } from "../../lib/drag";
 import { LivePill } from "./LivePill";
+import { t } from "@/lib/strings";
 
 /** What happened, which decides the dot's colour. */
 export type TimelineEventKind = "start" | "handoff" | "approval" | "completion" | "failure";
@@ -122,7 +123,7 @@ const KEY_STEP = 0.02;
 const KIND_WORDS: Record<TimelineEventKind, string> = {
   start: "started",
   handoff: "handoff",
-  approval: "approval requested",
+  get approval() { return t("timeline.approvalRequested"); },
   completion: "completed",
   failure: "failed",
 };
@@ -200,8 +201,8 @@ export function Timeline({
               DOT_INK[event.kind],
             )}
             role="img"
-            aria-label={`${KIND_WORDS[event.kind]} at ${event.at}`}
-            title={`${KIND_WORDS[event.kind]} at ${event.at}`}
+            aria-label={t("timeline.at", { kind: KIND_WORDS[event.kind], at: event.at })}
+            title={t("timeline.at", { kind: KIND_WORDS[event.kind], at: event.at })}
             style={{
               left: `${(event.t * 100).toFixed(2)}%`,
               transform: `translateX(-${(event.t * 100).toFixed(2)}%)`,
@@ -247,7 +248,7 @@ export function Timeline({
             // in the middle, all of it at the end. See the law above the component.
             style={{ transform: `translateX(-${percent})` }}
             role="slider"
-            aria-label="Playhead"
+            aria-label={t("timeline.playhead")}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(position * 100)}
@@ -301,8 +302,8 @@ export function Timeline({
           variant="ghost"
           size="icon-xs"
           onClick={onPlayPause}
-          aria-label={playing ? "Pause" : "Play"}
-          title={playing ? "Pause" : "Play"}
+          aria-label={playing ? t("timeline.pause") : t("timeline.play")}
+          title={playing ? t("timeline.pause") : t("timeline.play")}
         >
           {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </Button>
@@ -310,8 +311,8 @@ export function Timeline({
           variant="ghost"
           size="xs"
           onClick={() => onSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}
-          aria-label={`Playback speed, ${speed} times. Press to cycle.`}
-          title="Playback speed"
+          aria-label={t("timeline.playbackSpeedTimesPressTo", { speed })}
+          title={t("timeline.playbackSpeed")}
         >
           {`${speed}x`}
         </Button>
@@ -333,7 +334,7 @@ export function Timeline({
           className="flex-none"
           onClick={onLive}
         >
-          <LivePill label={live ? "Live" : "Scrubbed"} active={live && activity} muted={!live} />
+          <LivePill label={live ? t("timeline.live") : t("timeline.scrubbed")} active={live && activity} muted={!live} />
         </Button>
       </div>
     </div>

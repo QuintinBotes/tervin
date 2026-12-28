@@ -16,6 +16,7 @@ import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
 import { MARKER_COLUMN, PathLabel } from "../lib/pathlabel";
 import { Literal } from "@/design/tervin/Literal";
+import { t } from "@/lib/strings";
 
 export function GitPanel() {
   const s = useWorkspace();
@@ -30,7 +31,7 @@ export function GitPanel() {
     return (
       <>
         <HostNote of="git" />
-        <div data-slot="empty" className="tv max-w-[62ch] p-6 text-sm text-muted-foreground">This project is not a git repository.</div>
+        <div data-slot="empty" className="tv max-w-[62ch] p-6 text-sm text-muted-foreground">{t("gitPanel.thisProjectIsNotA")}</div>
       </>
     );
   }
@@ -53,9 +54,7 @@ export function GitPanel() {
                     .catch((e) => s.pushNotice(describeError(e)))
                     .finally(() => s.refreshGit())
                 }
-              >
-                Stage all
-              </Button>
+              >{t("gitPanel.stageAll")}</Button>
             )}
             {label === "Staged" && (
               <Button
@@ -71,17 +70,12 @@ export function GitPanel() {
                     .then(() => s.refreshGit())
                     .catch((e) => s.pushNotice(describeError(e)))
                 }
-              >
-                Unstage all
-              </Button>
+              >{t("gitPanel.unstageAll")}</Button>
             )}
           </>
         )}
       />
-      <div className="px-4 py-3 text-xs text-muted-foreground">
-        Tervin never commits on your behalf. Review shows exactly what changed, and
-        commits and pushes it when you press.
-      </div>
+      <div className="px-4 py-3 text-xs text-muted-foreground">{t("gitPanel.tervinNeverCommitsOnYour")}</div>
     </div>
   );
 }
@@ -96,10 +90,10 @@ export function RepositoryState({ git, actions, onOpen }: {
   onOpen?: (file: api.FileStatus, group: string) => void;
 }) {
   const groups: [string, api.FileStatus[]][] = [
-    ["Conflicted", git.files.filter((f) => f.stage === "conflicted")],
-    ["Staged", git.files.filter((f) => f.stage === "staged" || f.stage === "both")],
-    ["Unstaged", git.files.filter((f) => f.stage === "unstaged" || f.stage === "both")],
-    ["Untracked", git.files.filter((f) => f.stage === "untracked")],
+    [t("gitPanel.conflicted"), git.files.filter((f) => f.stage === "conflicted")],
+    [t("gitPanel.staged"), git.files.filter((f) => f.stage === "staged" || f.stage === "both")],
+    [t("gitPanel.unstaged"), git.files.filter((f) => f.stage === "unstaged" || f.stage === "both")],
+    [t("gitPanel.untracked"), git.files.filter((f) => f.stage === "untracked")],
   ];
 
   return (
@@ -110,7 +104,7 @@ export function RepositoryState({ git, actions, onOpen }: {
         <div className="flex min-w-0 items-center gap-2">
           {/* A branch is a name the user chose, drawn in the face names are drawn in. */}
           <span className="min-w-0 overflow-hidden font-mono font-semibold text-ellipsis whitespace-nowrap">
-            {git.detached ? "detached HEAD" : (git.branch ?? "no branch")}
+            {git.detached ? t("gitPanel.detachedHead") : (git.branch ?? t("gitPanel.noBranch"))}
           </span>
           {git.upstream && <span className="text-xs text-muted-foreground">→ {git.upstream}</span>}
           <div className="min-h-0 min-w-0 flex-1" />
@@ -121,10 +115,7 @@ export function RepositoryState({ git, actions, onOpen }: {
         {git.operation_in_progress && (
           <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg border p-2">
             <TriangleAlert className="size-4 flex-none" aria-hidden="true" />
-            <span className="text-xs text-muted-foreground">
-              {git.operation_in_progress}. Committing now means something different
-              from a normal commit.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("gitPanel.committingNowMeansSomethingDifferent", { operationInProgress: git.operation_in_progress })}</span>
           </div>
         )}
 

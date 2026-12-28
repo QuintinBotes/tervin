@@ -64,25 +64,21 @@ export function BoardRulesSection() {
     <div className="tv flex min-w-0 flex-col">
       <Group label={t("settings.label.boardRules")} hint={t("settings.boardRules.hint")}>
         {unread && (
-          <div className="text-xs text-foreground" data-testid="board-rules-unread">
-            Tervin could not read this project's board rules, so none are listed. {unread}
-          </div>
+          <div className="text-xs text-foreground" data-testid="board-rules-unread">{t("boardrules.tervinCouldNotReadThis", { unread })}</div>
         )}
         {rules !== null && rules.length === 0 && !unread && (
           <div data-testid="board-rules-empty">
             <Empty
-              absent="No board rules in this project"
-              route={{ kind: "control", label: "Add rule", onPress: add }}
-            >
-              Choose the two statuses below; Add rule saves that pair, turned on.
-            </Empty>
+              absent={t("boardrules.noBoardRulesInThis")}
+              route={{ kind: "control", label: t("boardrules.addRule"), onPress: add }}
+            >{t("boardrules.chooseTheTwoStatusesBelow")}</Empty>
           </div>
         )}
         {rules !== null && rules.length > 0 && (
           <div className="overflow-hidden rounded-lg border divide-y">
             {rules.map((rule) => (
               <div key={rule.id} data-testid={`board-rule-${rule.id}`} className="flex items-start gap-2 p-2">
-                <Badge variant="outline">board</Badge>
+                <Badge variant="outline">{t("boardrules.board")}</Badge>
                 <SwitchRow
                   on={rule.enabled}
                   label={boardRuleLine(rule)}
@@ -102,18 +98,16 @@ export function BoardRulesSection() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="board-rule-new">
-          <span>When a Task moves into</span>
-          <ChoiceRow label="When a Task moves into" options={ruleStatusChoices(RULE_WHEN)} value={when} onChange={setWhen} />
-          <span>move it to</span>
-          <ChoiceRow label="Move it to" options={ruleStatusChoices(RULE_MOVE_TO)} value={moveTo} onChange={setMoveTo} />
+          <span>{t("boardrules.whenATaskMovesInto")}</span>
+          <ChoiceRow label={t("boardrules.whenATaskMovesInto")} options={ruleStatusChoices(RULE_WHEN)} value={when} onChange={setWhen} />
+          <span>{t("boardrules.moveItTo")}</span>
+          <ChoiceRow label={t("boardrules.moveItTo2")} options={ruleStatusChoices(RULE_MOVE_TO)} value={moveTo} onChange={setMoveTo} />
           <SettingsButton
             variant="ghost"
             size="band"
             testId="board-rule-add"
             onClick={add}
-          >
-            Add rule
-          </SettingsButton>
+          >{t("boardrules.addRule")}</SettingsButton>
         </div>
         {problem && (
           <div className="text-xs text-foreground" data-testid="board-rules-problem">

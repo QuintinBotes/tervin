@@ -49,7 +49,7 @@ export function ToastHost() {
       data-testid="toast-host"
       role="log"
       aria-live="polite"
-      aria-label="Notices"
+      aria-label={t("toastHost.notices")}
     >
       {/* Above the sentences, because these are the only rows that ask something. */}
       {s.clipboardRequests.map((request) => (
@@ -168,7 +168,7 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
         wrap
         action={
           blockId === undefined
-            ? { label: "Dismiss", testId: "notice-dismiss", onSelect: dismiss }
+            ? { label: t("toastHost.dismiss"), testId: "notice-dismiss", onSelect: dismiss }
             : { label: t("maketask.notice"), onSelect: () => void makeTaskFromBlock(blockId) }
         }
         onDismiss={blockId === undefined ? undefined : dismiss}

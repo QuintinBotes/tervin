@@ -98,15 +98,13 @@ function OrbitAnswer({ runId, id, question, digest }: { runId: string; id: strin
       <span className="text-xs text-muted-foreground">{t("orbit.question.answer", { id: runId })}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Input
-          aria-label={`Answer to: ${question}`}
+          aria-label={t("agents.answerTo", { question })}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder="How this was settled"
+          placeholder={t("agents.howThisWasSettled")}
           className="min-w-0 flex-1 basis-60"
         />
-        <Button variant="outline" size="sm" disabled={blank || busy} onClick={send}>
-          Resolve
-        </Button>
+        <Button variant="outline" size="sm" disabled={blank || busy} onClick={send}>{t("agents.resolve")}</Button>
       </div>
     </div>
   );
@@ -184,7 +182,7 @@ export function AgentsSurface() {
         )}
         {agents.inboxEmpty && agents.questions.length === 0 && orbitQuestions.length === 0 ? (
           <div data-testid="agents-inbox-empty">
-            <Empty absent="Nothing is waiting on you." route={agents.inboxRoute}>
+            <Empty absent={t("agents.nothingIsWaitingOnYou")} route={agents.inboxRoute}>
               <p className="m-0 text-xs text-muted-foreground">{agents.inboxWay}</p>
             </Empty>
           </div>
@@ -231,7 +229,7 @@ export function AgentsSurface() {
           {agents.emptyKind === "pending" && (
             <div data-testid="agents-empty">
               <Empty
-                absent="Reading the Threads this project has run."
+                absent={t("agents.readingTheThreadsThisProject")}
                 route={agents.emptyRoute}
               />
             </div>
@@ -239,14 +237,14 @@ export function AgentsSurface() {
           {agents.emptyKind === "failed" && (
             <div data-testid="agents-empty">
               <Empty
-                absent="The Threads this project has run could not be read, so this empty list is no count of them."
+                absent={t("agents.theThreadsThisProjectHas")}
                 route={agents.emptyRoute}
               />
             </div>
           )}
           {agents.emptyKind === "loaded" && (
             <div data-testid="agents-empty">
-              <Empty absent="No agent Threads yet." route={agents.emptyRoute} />
+              <Empty absent={t("agents.noAgentThreadsYet")} route={agents.emptyRoute} />
             </div>
           )}
 

@@ -39,9 +39,7 @@ export function CodeBlock({ block }: { block: Extract<MdBlock, { kind: "code" }>
       {!block.closed && (
         // The file, not the viewer: a fence that never closed means everything
         // after it was read as code, and the reader should know which it is.
-        <span className="text-xs text-foreground">
-          This fence is not closed in the file, so everything after it is shown as code.
-        </span>
+        <span className="text-xs text-foreground">{t("codeBlock.thisFenceIsNotClosed")}</span>
       )}
       {leave !== null && block.closed && block.text.trim() !== "" && (
         <Button

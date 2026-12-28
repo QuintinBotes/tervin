@@ -17,7 +17,7 @@
  */
 const WORKSPACE_PALETTE = "workspace";
 
-const WRITING_THE_HOOK = "the hook is being written";
+const WRITING_THE_HOOK = () => t("terminal.theHookIsBeingWritten");
 
 /**
  * The shell integration hook and the terminal profiles: what happens in a pane before
@@ -135,7 +135,7 @@ export function ShellSection() {
                     reaching the end of a row to learn what its first column meant is
                     the arrangement this is against, and the path beside the dot is a
                     file either way. */}
-                <Mark on={status.installed} yes="installed" no="not installed" />
+                <Mark on={status.installed} yes="installed" no={t("terminal.notInstalled")} />
                 <span style={{ width: SHELL_COLUMN }} className="flex-none">
                   {status.shell}
                 </span>
@@ -146,7 +146,7 @@ export function ShellSection() {
                   // reads as a line the user is about to have added to a file.
                   title={
                     status.mechanism === "vendor_autoload"
-                      ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
+                      ? t("terminal.tervinWritesThisFileNothing", { proposedLine: status.proposed_line })
                       : status.proposed_line
                   }
                 >
@@ -163,7 +163,7 @@ export function ShellSection() {
                     size="band"
                     testId={`shell-remove-${status.shell}`}
                     busy={busy === status.shell}
-                    busyReason={WRITING_THE_HOOK}
+                    busyReason={WRITING_THE_HOOK()}
                     onClick={() => {
                       setBusy(status.shell);
                       void api
@@ -173,7 +173,7 @@ export function ShellSection() {
                         .finally(() => setBusy(null));
                     }}
                   >
-                    {busy === status.shell ? "Removing…" : "Remove"}
+                    {busy === status.shell ? t("terminal.removing") : t("terminal.remove")}
                   </BusyButton>
                 ) : (
                   <BusyButton
@@ -181,10 +181,10 @@ export function ShellSection() {
                     size="band"
                     testId={`shell-install-${status.shell}`}
                     busy={busy === status.shell}
-                    busyReason={WRITING_THE_HOOK}
+                    busyReason={WRITING_THE_HOOK()}
                     onClick={() => void install(status.shell)}
                   >
-                    {busy === status.shell ? "Installing…" : "Install"}
+                    {busy === status.shell ? t("terminal.installing") : t("terminal.install")}
                   </BusyButton>
                 )}
               </div>
@@ -260,17 +260,17 @@ export function ShellSection() {
                   the colour on those rather than the only place they are said. */}
               <Mark
                 on={env.supervisor.kind === "daemon" && !env.supervisor.lost}
-                yes="a daemon holds these panes"
-                no={env.supervisor.lost ? "the daemon is unreachable" : "this window holds the panes"}
+                yes={t("terminal.aDaemonHoldsThesePanes")}
+                no={env.supervisor.lost ? t("terminal.theDaemonIsUnreachable") : t("terminal.thisWindowHoldsThePanes")}
               />
               <span style={{ width: SHELL_COLUMN }} className="flex-none">
-                {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
+                {env.supervisor.kind === "daemon" ? t("terminal.daemon") : t("terminal.thisWindow")}
               </span>
               <span className={`${NOTE} min-w-0 flex-1 select-text`}>
                 {env.supervisor.kind !== "daemon"
                   ? env.supervisor.reason
                   : env.supervisor.lost
-                    ? `${env.supervisor.socket}, unreachable: ${env.supervisor.lost}`
+                    ? t("terminal.unreachable", { socket: env.supervisor.socket ?? "", lost: env.supervisor.lost })
                     : env.supervisor.socket}
               </span>
             </div>
@@ -287,10 +287,7 @@ export function ShellSection() {
         hint={t("settings.aliases.hint")}
       >
         <div className="mb-2 flex min-w-0 items-center gap-2">
-          <span className={`${NOTE} tabular-nums`}>
-            {Object.keys(env?.aliases.aliases ?? {}).length} aliases ·{" "}
-            {(env?.aliases.functions ?? []).length} functions
-          </span>
+          <span className={`${NOTE} tabular-nums`}>{t("terminal.aliasesFunctions", { object: Object.keys(env?.aliases.aliases ?? {}).length, env: (env?.aliases.functions ?? []).length })}</span>
           <div className="min-h-0 min-w-0 flex-1" />
           <BusyButton
             variant="ghost"
@@ -300,7 +297,7 @@ export function ShellSection() {
             // a refused `aliases_reload` became an unhandled rejection, the counts line
             // beside it did not move, and the button read as dead.
             busy={reloading}
-            busyReason="the login shell is answering"
+            busyReason={t("terminal.theLoginShellIsAnswering")}
             onClick={() => {
               setReloading(true);
               void api
@@ -310,7 +307,7 @@ export function ShellSection() {
                 .finally(() => setReloading(false));
             }}
           >
-            {reloading ? "Reading your shell…" : "Reload from shell"}
+            {reloading ? t("terminal.readingYourShell") : t("terminal.reloadFromShell")}
           </BusyButton>
         </div>
         {(env?.aliases.notes ?? []).map((note) => (
@@ -322,16 +319,11 @@ export function ShellSection() {
             they are not the same thing, because this is how a second agent account gets
             discovered. */}
         {env?.aliases && !env.aliases.enumerated && (
-          <div className="mb-1 text-xs text-foreground">
-            Tervin could not read your aliases, so any agent accounts defined by one were
-            not offered. This is not the same as having none.
-          </div>
+          <div className="mb-1 text-xs text-foreground">{t("terminal.tervinCouldNotReadYour")}</div>
         )}
         {env?.aliases?.enumerated &&
           Object.keys(env.aliases.aliases).length === 0 && (
-            <div className={`${NOTE} mb-1`}>
-              Your shell reported no aliases.
-            </div>
+            <div className={`${NOTE} mb-1`}>{t("terminal.yourShellReportedNoAliases")}</div>
           )}
         <div className="flex max-h-[220px] flex-col gap-1 overflow-auto">
           {Object.entries(env?.aliases.aliases ?? {}).map(([name, expansion]) => (
@@ -373,13 +365,7 @@ export function ShellSection() {
           {/* Every clause here is a bound on what turning the switch on lets Tervin run,
               so a trim may take words and never one of the six: the first word only,
               `--help` alone, shell-first, no paths, the timeout and byte cap, and the
-              attribution. Dropping any of them narrows what was promised. */}
-          When it is on: only the first word of the line, only with --help and no other
-          argument, only when your shell had nothing to offer, never for a path like
-          ./configure. It gets one second and 128 KB each from stdout and stderr, then
-          stops. An answer from a program says so, and names it. ⌘E&rsquo;s menu reads the same
-          answer for what each option on the line does.
-        </div>
+              attribution. Dropping any of them narrows what was promised. */}{t("terminal.whenItIsOnOnly")}</div>
       </Group>
     </div>
   );
@@ -443,8 +429,7 @@ export function TerminalProfilesSection() {
     const taken = draft.editing ? undefined : profiles.find((p) => p.id === profile.id);
     if (taken) {
       setProblem(
-        `“${taken.name}” already uses the id \`${profile.id}\`, which is what a pane and a ` +
-          `saved session refer to a profile by. Give this one a different name.`,
+        t("terminal.alreadyUsesTheIdWhich", { name: taken.name, id: profile.id }),
       );
       return;
     }
@@ -478,7 +463,7 @@ export function TerminalProfilesSection() {
           <div className={`${NOTE} p-2`}>
             {unreadable
               ? t("settings.profile.unreadable")
-              : "Reading terminals.toml…"}
+              : t("terminal.readingTerminalsToml")}
           </div>
         )}
 
@@ -492,9 +477,7 @@ export function TerminalProfilesSection() {
                 checked={!config.default_profile}
                 onChange={() => void write(profiles, null)}
               />
-              <span className={NOTE}>
-                No default: new panes open your login shell.
-              </span>
+              <span className={NOTE}>{t("terminal.noDefaultNewPanesOpen")}</span>
             </label>
 
             {profiles.map((p) => (
@@ -503,7 +486,7 @@ export function TerminalProfilesSection() {
                   <input
                     type="radio"
                     name="default-terminal-profile"
-                    aria-label={`Use ${p.name} for new panes`}
+                    aria-label={t("terminal.useForNewPanes", { name: p.name })}
                     checked={config?.default_profile === p.id}
                     onChange={() => void write(profiles, p.id)}
                   />
@@ -523,15 +506,9 @@ export function TerminalProfilesSection() {
                       void s.launchTerminalProfile(p.id);
                       s.setSurface("terminal");
                     }}
-                  >
-                    Open
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setDraft(draftOf(p))}>
-                    Edit
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void remove(p.id)}>
-                    Delete
-                  </Button>
+                  >{t("terminal.open")}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setDraft(draftOf(p))}>{t("terminal.edit")}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => void remove(p.id)}>{t("terminal.delete")}</Button>
                 </div>
                 {/* The one indent in this panel that is not a sum, and the reason is that
                     nothing here can compute it: this row is led by a native radio, whose box
@@ -541,7 +518,7 @@ export function TerminalProfilesSection() {
                 {(p.theme_id || p.font_family || p.font_size) && (
                   <div className={`${NOTE} mt-0.5 pl-6`}>
                     {[
-                      p.theme_id ? `theme ${p.theme_id}` : null,
+                      p.theme_id ? t("terminal.theme", { themeId: p.theme_id }) : null,
                       p.font_family,
                       p.font_size ? `${p.font_size}px` : null,
                     ]
@@ -554,10 +531,7 @@ export function TerminalProfilesSection() {
                     other pane, and without this the profile would appear to be doing
                     something it is not. */}
                 {p.theme_id && !paletteExists(p.theme_id) && (
-                  <div className={`${NOTE} mt-0.5 pl-6`}>
-                    Palette <code className="font-mono">{p.theme_id}</code> is not installed here,
-                    so panes from this profile use the workspace palette.
-                  </div>
+                  <div className={`${NOTE} mt-0.5 pl-6`}>{t("terminal.palette")}{" "}<code className="font-mono">{p.theme_id}</code>{" "}{t("terminal.isNotInstalledHereSo")}</div>
                 )}
               </div>
             ))}
@@ -573,20 +547,14 @@ export function TerminalProfilesSection() {
               setProblem(null);
               setDraft({ ...EMPTY_DRAFT });
             }}
-          >
-            New profile
-          </Button>
-          <span className={NOTE}>
-            Kept in <code className="font-mono">{config?.path ?? "terminals.toml"}</code>. Edits to
-            that file are picked up while Tervin runs; one that does not parse is reported and
-            the profiles already loaded stay in use.
-          </span>
+          >{t("terminal.newProfile")}</Button>
+          <span className={NOTE}>{t("terminal.keptIn")}{" "}<code className="font-mono">{config?.path ?? "terminals.toml"}</code>{t("terminal.editsToThatFileAre")}</span>
         </div>
       </Group>
 
       {draft && (
         <Group
-          label={draft.editing ? `Editing ${draft.name || draft.editing}` : "New terminal profile"}
+          label={draft.editing ? t("terminal.editing", { draft: draft.name || draft.editing }) : t("terminal.newTerminalProfile")}
           // Why arguments need a program, which is that Tervin gives the login shell its own so
           // anything typed here would reach nothing, is the mechanism behind the limit.
           // The limit is the half worth having on screen.
@@ -594,22 +562,20 @@ export function TerminalProfilesSection() {
         >
           <div className="flex min-w-0 max-w-[68ch] flex-col gap-3">
             <LabelledInput
-              label="Name"
+              label={t("terminal.name")}
               testId="terminal-profile-name"
               value={draft.name}
               onChange={(name) => setDraft({ ...draft, name })}
             />
             <LabelledInput
-              label="Program"
+              label={t("terminal.program")}
               testId="terminal-profile-program"
               value={draft.program}
               placeholder={t("settings.placeholder.yourLoginShell")}
               onChange={(program) => setDraft({ ...draft, program })}
             />
             <label className="flex min-w-0 flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">
-                Arguments · one per line, so quoting never comes into it
-              </span>
+              <span className="text-xs font-medium text-muted-foreground">{t("terminal.argumentsOnePerLineSo")}</span>
               <textarea
                 value={draft.args}
                 data-testid="terminal-profile-args"
@@ -620,17 +586,14 @@ export function TerminalProfilesSection() {
               />
             </label>
             <LabelledInput
-              label="Directory · where the pane starts, unless it was opened from somewhere"
+              label={t("terminal.directoryWhereThePaneStarts")}
               testId="terminal-profile-cwd"
               value={draft.cwd}
               placeholder={t("settings.placeholder.work")}
               onChange={(cwd) => setDraft({ ...draft, cwd })}
             />
             <label className="flex min-w-0 flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">
-                Environment · NAME=value per line, added to what Tervin inherited. Nothing here
-                removes a variable, and an empty value sets an empty one.
-              </span>
+              <span className="text-xs font-medium text-muted-foreground">{t("terminal.environmentNameValuePerLine")}</span>
               <textarea
                 value={draft.env}
                 data-testid="terminal-profile-env"
@@ -642,13 +605,13 @@ export function TerminalProfilesSection() {
             </label>
             <div className="flex min-w-0 flex-wrap items-end gap-4">
               <div className="flex min-w-0 flex-col gap-1" data-testid="terminal-profile-theme">
-                <span className="text-xs font-medium text-muted-foreground">Terminal palette</span>
+                <span className="text-xs font-medium text-muted-foreground">{t("terminal.terminalPalette")}</span>
                 {/* Each row names the background its palette was drawn for, in the row
                     rather than by filtering the list: a palette inked for a light page is
                     a legitimate thing to want on the well, and a filter would make that
                     impossible while a note only makes it visible. */}
                 <GroupedSelect
-                  label="Terminal palette"
+                  label={t("terminal.terminalPalette")}
                   placeholder={t("settings.placeholder.workspacePalette")}
                   value={draft.themeId === "" ? WORKSPACE_PALETTE : draft.themeId}
                   onChange={(id) =>
@@ -656,13 +619,13 @@ export function TerminalProfilesSection() {
                   }
                   groups={[
                     {
-                      label: "Palette",
+                      label: t("terminal.palette2"),
                       rows: [
                         { id: WORKSPACE_PALETTE, label: t("settings.placeholder.workspacePalette") },
                         ...choices.map((p) => ({
                           id: p.id,
                           label: p.name,
-                          note: `drawn for ${p.drawnFor}`,
+                          note: t("terminal.drawnFor", { drawnFor: p.drawnFor }),
                         })),
                       ],
                     },
@@ -670,14 +633,14 @@ export function TerminalProfilesSection() {
                 />
               </div>
               <LabelledInput
-                label="Font"
+                label={t("terminal.font")}
                 testId="terminal-profile-font"
                 value={draft.fontFamily}
                 placeholder={t("settings.placeholder.workspaceFont")}
                 onChange={(fontFamily) => setDraft({ ...draft, fontFamily })}
               />
               <LabelledInput
-                label="Size"
+                label={t("terminal.size")}
                 type="number"
                 min={9}
                 max={24}
@@ -697,17 +660,13 @@ export function TerminalProfilesSection() {
                 role="alert"
                 className="flex min-w-0 items-baseline gap-2 text-sm"
               >
-                <span className="flex-none font-medium">Not saved.</span>
+                <span className="flex-none font-medium">{t("terminal.notSaved")}</span>
                 <span className="min-w-0 flex-1 select-text">{problem}</span>
               </div>
             )}
             <div className="flex min-w-0 items-center gap-2">
-              <Button data-testid="terminal-profile-save" onClick={() => void save()}>
-                Save profile
-              </Button>
-              <Button variant="ghost" onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
+              <Button data-testid="terminal-profile-save" onClick={() => void save()}>{t("terminal.saveProfile")}</Button>
+              <Button variant="ghost" onClick={() => setDraft(null)}>{t("terminal.cancel")}</Button>
             </div>
           </div>
         </Group>
@@ -737,7 +696,7 @@ export function LookAgain() {
         size="band"
         testId="agents-look-again"
         busy={busy}
-        busyReason="the walk is running"
+        busyReason={t("terminal.theWalkIsRunning")}
         onClick={() => {
           setBusy(true);
           void s

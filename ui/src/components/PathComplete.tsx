@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError } from "../lib/store";
+import { t } from "../lib/strings";
 
 interface Props {
   /** Text after the `@`. */
@@ -70,9 +71,7 @@ export function PathComplete({
   if (error) {
     return (
       <div className={POPUP}>
-        <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="path-complete-unread">
-          Could not complete paths: {error}
-        </div>
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="path-complete-unread">{t("pathComplete.couldNotCompletePaths", { error })}</div>
       </div>
     );
   }
@@ -82,15 +81,15 @@ export function PathComplete({
       <div className={POPUP}>
         <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="path-complete-empty">
           {query
-            ? `No file matches “${query}”. The index walks the open project and honours .gitignore.`
-            : "Type to search the project's files. The index walks the open project and honours .gitignore."}
+            ? t("pathComplete.noFileMatchesTheIndex", { query })
+            : t("pathComplete.typeToSearchTheProjects")}
         </div>
       </div>
     );
   }
 
   return (
-    <div className={`${POPUP} max-h-[260px] overflow-auto p-1`} role="listbox" aria-label="File completions">
+    <div className={`${POPUP} max-h-[260px] overflow-auto p-1`} role="listbox" aria-label={t("pathComplete.fileCompletions")}>
       {results.map((result, index) => (
         <button
           key={result.path}

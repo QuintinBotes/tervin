@@ -40,30 +40,26 @@ export function RunsView({
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="runs-surface">
       <form
-        aria-label="Filter runs"
+        aria-label={t("runs.filterRuns")}
         onSubmit={(event) => { event.preventDefault(); runs.apply(); }}
         className="flex flex-wrap items-end gap-2"
       >
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Task id
-          <Input value={runs.taskId} onChange={(event) => runs.setTaskId(event.target.value)} className="w-48" />
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">{t("runs.taskId")}<Input value={runs.taskId} onChange={(event) => runs.setTaskId(event.target.value)} className="w-48" />
         </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Spec hash
-          <Input value={runs.specHash} onChange={(event) => runs.setSpecHash(event.target.value)} className="w-48" />
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">{t("runs.specHash")}<Input value={runs.specHash} onChange={(event) => runs.setSpecHash(event.target.value)} className="w-48" />
         </label>
-        <Button type="button" variant="outline" onClick={runs.apply}>Apply filters</Button>
-        <Button type="button" variant="ghost" onClick={runs.reset}>Reset filters</Button>
-        <Button type="button" variant="ghost" onClick={runs.reload}>Refresh runs</Button>
+        <Button type="button" variant="outline" onClick={runs.apply}>{t("runs.applyFilters")}</Button>
+        <Button type="button" variant="ghost" onClick={runs.reset}>{t("runs.resetFilters")}</Button>
+        <Button type="button" variant="ghost" onClick={runs.reload}>{t("runs.refreshRuns")}</Button>
         <span className="flex-1" />
         {/* Not dimmed while it runs: a second press supersedes the first walk's answer. */}
-        <Button type="button" variant="outline" onClick={runs.verify}>Verify chain</Button>
+        <Button type="button" variant="outline" onClick={runs.verify}>{t("runs.verifyChain")}</Button>
       </form>
       <p className={MUTED}>{runs.line}</p>
-      <p className={MUTED}>Tamper-evident, not signed. Anything that can write this database can also reseal its rows.</p>
-      {runs.checking && <p className={MUTED} role="status">Walking the chain…</p>}
+      <p className={MUTED}>{t("runs.tamperEvidentNotSignedAnything")}</p>
+      {runs.checking && <p className={MUTED} role="status">{t("runs.walkingTheChain")}</p>}
       {runs.verification && <p className="m-0 text-sm" data-testid="runs-verification">{runs.verification}</p>}
-      {runs.reading && <p className={MUTED} role="status">Reading runs...</p>}
+      {runs.reading && <p className={MUTED} role="status">{t("runs.readingRuns")}</p>}
       {problem}
       {empty}
       {!runs.reading && !runs.problem && runs.rows.length > 0 && (
@@ -71,14 +67,14 @@ export function RunsView({
           <p className={MUTED} data-testid="runs-count">{runs.count}</p>
           {/* Above the list and not beside it: an empty column took half the width, and the
               list's outcome, gate and times were cut off to make room for it. */}
-          {runs.selectedId === null && <p className={MUTED}>Select a Run to read its trace.</p>}
+          {runs.selectedId === null && <p className={MUTED}>{t("runs.selectARunToRead")}</p>}
           <div className="flex min-w-0 flex-wrap items-start gap-4">
             <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2">
               <div className="overflow-x-auto rounded-xl border bg-card">
-                <table aria-label="Recorded runs" className="w-full border-collapse text-sm">
+                <table aria-label={t("runs.recordedRuns")} className="w-full border-collapse text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
-                      {["Run", "Actor", "Outcome", "Gate", ...(beside ? [] : ["Started", "Duration"])].map((name) => (
+                      {[t("runs.run"), t("runs.actor"), t("runs.outcome"), t("runs.gate"), ...(beside ? [] : [t("runs.started"), t("runs.duration")])].map((name) => (
                         <th key={name} className="border-b px-3 py-2 font-medium">{name}</th>
                       ))}
                     </tr>
@@ -95,7 +91,7 @@ export function RunsView({
                             </span>
                             <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{row.intent}</span>
                             {beside && <span className="text-xs text-muted-foreground tabular-nums">{row.started} · {row.duration}</span>}
-                            {row.task !== null && <span className="text-xs text-muted-foreground">Task {row.task}</span>}
+                            {row.task !== null && <span className="text-xs text-muted-foreground">{t("runs.task", { task: row.task })}</span>}
                           </button>
                         </td>
                         <td className="px-3 py-2">{row.actor}</td>
@@ -103,7 +99,7 @@ export function RunsView({
                         <td className="px-3 py-2">
                           <span
                             className="inline-flex items-center gap-1.5"
-                            title={row.enforceable === null ? "This build cannot read this gate." : row.enforceable ? "Tervin could stop this action." : "This was not an enforceable gate."}
+                            title={row.enforceable === null ? t("runs.thisBuildCannotReadThis") : row.enforceable ? t("runs.tervinCouldStopThisAction") : t("runs.thisWasNotAnEnforceable")}
                           >
                             {row.gate === GATE_LABEL.observed && <Eye aria-hidden className="size-3.5 text-muted-foreground" />}
                             {row.gate}
@@ -116,17 +112,17 @@ export function RunsView({
                   </tbody>
                 </table>
               </div>
-              {runs.hasOlder && <Button variant="outline" className="self-start" onClick={runs.older}>Older runs</Button>}
+              {runs.hasOlder && <Button variant="outline" className="self-start" onClick={runs.older}>{t("runs.olderRuns")}</Button>}
             </div>
             <div className={cn("flex min-w-0 flex-[1_1_420px] flex-col gap-2", runs.selectedId === null && "hidden")}>
-              {runs.traceReading && <p className={MUTED} role="status">Reading the selected trace...</p>}
+              {runs.traceReading && <p className={MUTED} role="status">{t("runs.readingTheSelectedTrace")}</p>}
               {traceProblem}
               {runs.trace && (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" onClick={runs.copy}>Copy as Markdown</Button>
-                    <Button variant="outline" onClick={runs.copyStatement}>Copy as in-toto statement</Button>
-                    {runs.copying && <span className={MUTED} role="status">Copying the selected trace…</span>}
+                    <Button variant="outline" onClick={runs.copy}>{t("runs.copyAsMarkdown")}</Button>
+                    <Button variant="outline" onClick={runs.copyStatement}>{t("runs.copyAsInTotoStatement")}</Button>
+                    {runs.copying && <span className={MUTED} role="status">{t("runs.copyingTheSelectedTrace")}</span>}
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
                   <RunTrace trace={runs.trace} />
@@ -148,7 +144,7 @@ function inlineText(encoded: string): string {
   try {
     return new TextDecoder().decode(Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
   } catch {
-    return "The stored inline output could not be decoded.";
+    return t("runs.theStoredInlineOutputCould");
   }
 }
 
@@ -167,12 +163,12 @@ function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoin
   return (
     <section
       data-testid="run-checkpoints"
-      aria-label="Checkpoints"
+      aria-label={t("runs.checkpoints")}
       className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-sm font-semibold">{checkpoints.title}</h2>
-        {checkpoints.open && <Button variant="outline" onClick={checkpoints.open}>Open in Review</Button>}
+        {checkpoints.open && <Button variant="outline" onClick={checkpoints.open}>{t("runs.openInReview")}</Button>}
       </div>
       {checkpoints.problem && <p role="alert" className="m-0 text-xs">{checkpoints.problem}</p>}
       {checkpoints.sentence && <p className={MUTED}>{checkpoints.sentence}</p>}
@@ -181,7 +177,7 @@ function Checkpoints({ checkpoints }: { checkpoints: NonNullable<Runs["checkpoin
           {checkpoints.rows.map((row) => (
             <li key={row.id} data-testid="run-checkpoint" className="flex flex-wrap items-baseline gap-x-2.5 text-xs">
               {row.tag && <span className="rounded border px-1.5 font-mono">{row.tag}</span>}
-              <span className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={masked(row.command)}>after {masked(row.command)}</span>
+              <span className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={masked(row.command)}>{t("runs.after", { command: masked(row.command) })}</span>
               {row.at && <span className="text-muted-foreground tabular-nums">{row.at}</span>}
               {row.sub && <span className="w-full text-muted-foreground">{row.sub}</span>}
             </li>
@@ -201,17 +197,15 @@ function Replay({ thread, onReplay }: { thread: string; onReplay: (thread: strin
   return (
     <section
       data-testid="run-replay"
-      aria-label="Replay"
+      aria-label={t("runs.replay")}
       className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="m-0 text-sm font-semibold">Replay</h2>
-        <Button variant="outline" onClick={() => onReplay(thread)}>{`Replay ${name}`}</Button>
+        <h2 className="m-0 text-sm font-semibold">{t("runs.replay")}</h2>
+        <Button variant="outline" onClick={() => onReplay(thread)}>{t("runs.replay2", { name })}</Button>
       </div>
-      <p className="m-0 text-sm">Replay is deterministic</p>
-      <p className={MUTED}>
-        Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now.
-      </p>
+      <p className="m-0 text-sm">{t("runs.replayIsDeterministic")}</p>
+      <p className={MUTED}>{t("runs.tervinReRunsTheRecorded")}</p>
     </section>
   );
 }
@@ -233,7 +227,7 @@ function handoffOf(run: Trace["run"]): { prompt: string; sides: string } | null 
   const i = parsed as Record<string, unknown> | null;
   if (i?.kind !== "handoff" || typeof i.prompt_event_id !== "string") return null;
   const named = (a: unknown, b: unknown) =>
-    typeof a === "string" && a !== "" && typeof b === "string" && b !== "" ? `${a} to ${b}` : null;
+    typeof a === "string" && a !== "" && typeof b === "string" && b !== "" ? t("runs.to", { a, b }) : null;
   const sides = named(i.from_role, i.to_role) ?? named(i.from_runtime, i.to_runtime);
   return sides === null ? null : { prompt: i.prompt_event_id, sides };
 }
@@ -248,27 +242,26 @@ function PipelineSteps({ warden }: { warden: NonNullable<Trace["warden"]> }) {
   const summary = warden.run;
   return (
     <div data-testid="trace-warden" className="flex flex-col gap-2">
-      <h3 className="m-0 text-sm font-semibold">Pipeline steps</h3>
+      <h3 className="m-0 text-sm font-semibold">{t("runs.pipelineSteps")}</h3>
       {summary === null ? (
-        <p className={MUTED}>No step summary beside this Block: it ran before run.json existed, or was a --dry-run. Looked for {warden.looked_at}.</p>
+        <p className={MUTED}>{t("runs.noStepSummaryBesideThis", { lookedAt: warden.looked_at })}</p>
       ) : (
         <>
-          <p className={MUTED}>per run.json, written by the script</p>
+          <p className={MUTED}>{t("runs.perRunJsonWrittenBy")}</p>
           <ol className="m-0 flex flex-col gap-2 pl-0 list-none">
             {summary.steps.map((step, at) => (
               <li key={at} data-testid="trace-warden-step" className="flex flex-col gap-0.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   {step.exit === null && step.refused_because !== null
-                    ? <span className={cn(tag, "text-destructive")}>refused</span>
-                    : <span className={cn(tag, "text-[var(--activity)]")}>ran</span>}
+                    ? <span className={cn(tag, "text-destructive")}>{t("runs.refused")}</span>
+                    : <span className={cn(tag, "text-[var(--activity)]")}>{t("runs.ran")}</span>}
                   <span className={PRE}>{step.argv !== null ? step.argv.join(" ") : step.name}</span>
                   {step.exit !== null && (
-                    <span className="font-mono text-muted-foreground">
-                      exit {step.exit}{step.duration_ms !== null ? `   ${(step.duration_ms / 1000).toFixed(1)}s` : ""}
+                    <span className="font-mono text-muted-foreground">{t("runs.exit", { exit: step.exit })}{step.duration_ms !== null ? `   ${(step.duration_ms / 1000).toFixed(1)}s` : ""}
                     </span>
                   )}
                 </div>
-                {step.refused_because !== null && <p className={MUTED}>by scripts/warden.mjs: {step.refused_because}</p>}
+                {step.refused_because !== null && <p className={MUTED}>{t("runs.byScriptsWardenMjs", { refusedBecause: step.refused_because })}</p>}
                 {at === 0 && summary.endpoint_sentence !== null && (
                   <p className="m-0 inline-flex items-center gap-1.5 text-xs">
                     <CircleAlert aria-hidden className="size-3.5 flex-none" />
@@ -298,25 +291,25 @@ export function RunTrace({ trace }: { trace: Trace }) {
   return (
     <section
       data-testid="run-trace"
-      aria-label="Selected run trace"
+      aria-label={t("runs.selectedRunTrace")}
       className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card px-4 py-3.5"
     >
-      <h2 className="m-0 text-[15px] font-semibold">Run {run.id}</h2>
+      <h2 className="m-0 text-[15px] font-semibold">{t("runs.run2", { id: run.id })}</h2>
       <p className={PRE}>{run.intent}</p>
       <p className={MUTED}>{outcomeLabel(run)} · <span>{GATE_LABEL[run.gate]}</span></p>
-      <p className={MUTED}>{gateWasEnforceable(run.gate) ? "Tervin could stop this action." : run.gate === "observed" ? "Tervin observed this action and could not stop it." : run.gate === "unreadable" ? "This build cannot read the gate this row recorded." : "No gate was asked."}</p>
+      <p className={MUTED}>{gateWasEnforceable(run.gate) ? t("runs.tervinCouldStopThisAction") : run.gate === "observed" ? t("runs.tervinObservedThisActionAnd") : run.gate === "unreadable" ? t("runs.thisBuildCannotReadThe") : t("runs.noGateWasAsked")}</p>
       <dl className="m-0 flex flex-col gap-1 text-xs">
-        {field("Started", run.started_at)}
-        {field("Ended", run.ended_at)}
-        {field("Exit code", run.exit_code ?? "No exit code was recorded.")}
-        {field("Role", run.role_name ?? "No Role was recorded on this Run.")}
-        {field("Task", run.task_id !== null ? run.task_id : "No Task was recorded on this Run. A launch from the Board records one.")}
-        {field("Spec hash", run.spec_hash !== null ? run.spec_hash : "No Spec was recorded on this Run. A launch from the Board records one where the Task has an approved Spec.")}
-        {field("Cost", run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : "No cost was recorded on this Run.")}
+        {field(t("runs.started"), run.started_at)}
+        {field(t("runs.ended"), run.ended_at)}
+        {field(t("runs.exitCode"), run.exit_code ?? t("runs.noExitCodeWasRecorded"))}
+        {field(t("runs.role"), run.role_name ?? t("runs.noRoleWasRecordedOn"))}
+        {field(t("runs.task2"), run.task_id !== null ? run.task_id : t("runs.noTaskWasRecordedOn"))}
+        {field(t("runs.specHash"), run.spec_hash !== null ? run.spec_hash : t("runs.noSpecWasRecordedOn"))}
+        {field(t("runs.cost"), run.cost_json !== null ? <pre className={PRE}>{run.cost_json}</pre> : t("runs.noCostWasRecordedOn"))}
       </dl>
-      <p className={MUTED}>Tervin records no link from one Run to another, so none is drawn here.</p>
-      <p className={MUTED}>The seal covers the Run row, not its mutable Block or Thread events.</p>
-      <Recorded summary="Recorded Run row and seal" value={run} />
+      <p className={MUTED}>{t("runs.tervinRecordsNoLinkFrom")}</p>
+      <p className={MUTED}>{t("runs.theSealCoversTheRun")}</p>
+      <Recorded summary={t("runs.recordedRunRowAndSeal")} value={run} />
 
       {trace.reported && trace.reported.length > 0 && (
         <section data-testid="orbit-trace" className="flex min-w-0 flex-col gap-2">
@@ -335,40 +328,38 @@ export function RunTrace({ trace }: { trace: Trace }) {
 
       {trace.findings && trace.findings.length > 0 && (
         <section data-testid="run-findings" className="flex min-w-0 flex-col gap-1">
-          <h3 className="m-0 text-sm font-semibold">Findings it left on a Task</h3>
-          <p className={MUTED}>The sidecar's claims, kept on the Task under From reviewers in Review. The seal does not cover them.{trace.findings.length === 200 ? " Only the first 200 are read." : ""}</p>
+          <h3 className="m-0 text-sm font-semibold">{t("runs.findingsItLeftOnA")}</h3>
+          <p className={MUTED}>{t("runs.theSidecarsClaimsKeptOn")}{trace.findings.length === 200 ? ` ${t("runs.onlyTheFirst200Are")}` : ""}</p>
           {trace.findings.map((kept) => (
             <p key={kept.id} className="m-0 text-xs [overflow-wrap:anywhere]">
-              {`${kept.finding.path}:${kept.finding.line} (${kept.finding.side})${kept.finding.severity ? `, ${kept.finding.severity}` : ""}: ${kept.finding.text} ${kept.state}, on Task ${kept.task_id}.`}
+              {t("runs.onTask", { path: kept.finding.path, line: kept.finding.line, side: kept.finding.side, kept: kept.finding.severity ? `, ${kept.finding.severity}` : "", text: kept.finding.text, state: kept.state, taskId: kept.task_id })}
             </p>
           ))}
         </section>
       )}
 
-      <h3 className="m-0 text-sm font-semibold">Named Block</h3>
+      <h3 className="m-0 text-sm font-semibold">{t("runs.namedBlock")}</h3>
       {block ? (
         <>
           <p className={PRE}><CoveredText text={block.command} /></p>
-          <p className={MUTED}>Block {block.id} · {block.status} · exit {block.exit_code ?? "not recorded"} · {block.duration_ms !== null ? `${block.duration_ms} ms` : "duration not recorded"}</p>
-          <p className={MUTED}>Stored inline output only; spill files are not read. {block.output.total_bytes} total bytes recorded.{block.output.truncated ? " Output was truncated." : ""}</p>
+          <p className={MUTED}>{t("runs.blockExit", { id: block.id, status: block.status })}{" "}{block.exit_code ?? t("runs.notRecorded")} · {block.duration_ms !== null ? t("runs.ms", { durationMs: block.duration_ms }) : t("runs.durationNotRecorded")}</p>
+          <p className={MUTED}>{t("runs.storedInlineOutputOnlySpill", { totalBytes: block.output.total_bytes })}{block.output.truncated ? ` ${t("runs.outputWasTruncated")}` : ""}</p>
           <pre className={cn(PRE, "rounded-lg bg-terminal px-3 py-2 text-terminal-foreground")}><CoveredText text={inlineText(block.output.inline)} /></pre>
-          <Recorded summary="Recorded Block fields" value={block} />
+          <Recorded summary={t("runs.recordedBlockFields")} value={block} />
         </>
-      ) : <p className={MUTED}>{run.block_id === null ? "This Run names no Block." : `The named Block is not available: ${run.block_id}.`}</p>}
+      ) : <p className={MUTED}>{run.block_id === null ? t("runs.thisRunNamesNoBlock") : t("runs.theNamedBlockIsNot", { blockId: run.block_id })}</p>}
       {trace.warden ? <PipelineSteps warden={trace.warden} /> : null}
 
-      <h3 className="m-0 text-sm font-semibold">Thread events</h3>
-      <p className={MUTED}>These are the Thread&apos;s events in stored order, not a causal timeline of this Run.</p>
-      <p className={MUTED}>{trace.event_rows_read} stored event rows read, limit {trace.event_limit}; {trace.events.length} decoded.{unreadable > 0 ? ` ${unreadable} could not be decoded.` : ""}</p>
+      <h3 className="m-0 text-sm font-semibold">{t("runs.threadEvents")}</h3>
+      <p className={MUTED}>{t("runs.theseAreTheThreadsEvents")}</p>
+      <p className={MUTED}>{t("runs.storedEventRowsReadLimit", { eventRowsRead: trace.event_rows_read, eventLimit: trace.event_limit, n: trace.events.length })}{unreadable > 0 ? ` ${t("runs.couldNotBeDecoded", { unreadable })}` : ""}</p>
       {trace.event_limit_reached && (
         <p className="m-0 inline-flex items-center gap-1.5 text-xs">
-          <CircleAlert aria-hidden className="size-3.5 flex-none" />
-          The read reached its limit; more Thread events may remain.
-        </p>
+          <CircleAlert aria-hidden className="size-3.5 flex-none" />{t("runs.theReadReachedItsLimit")}</p>
       )}
-      {run.thread_id === null ? <p className={MUTED}>This Run names no Thread.</p> : !trace.thread_present && <p className={MUTED}>The Thread record is not present.</p>}
+      {run.thread_id === null ? <p className={MUTED}>{t("runs.thisRunNamesNoThread")}</p> : !trace.thread_present && <p className={MUTED}>{t("runs.theThreadRecordIsNot")}</p>}
       {trace.event_rows_read === 0 && run.thread_id !== null && (
-        <p className={MUTED}>No Thread events were retained in this read. Retention may have pruned them; this does not mean nothing happened.</p>
+        <p className={MUTED}>{t("runs.noThreadEventsWereRetained")}</p>
       )}
       <ol className="m-0 flex flex-col gap-3 pl-5">
         {trace.events.map((event) => {
@@ -382,7 +373,7 @@ export function RunTrace({ trace }: { trace: Trace }) {
               {/* Drawn from the receipt the host wrote, never from a prompt that reads like a packet. */}
               {handoff !== null && event.payload.type === "handoff.received" && event.payload.prompt_event_id === handoff.prompt && (
                 <div data-testid="trace-handoff" className="flex items-center gap-2 text-xs">
-                  <span className="rounded border border-current px-1.5 font-mono text-[var(--activity)]">handoff</span>
+                  <span className="rounded border border-current px-1.5 font-mono text-[var(--activity)]">{t("runs.handoff")}</span>
                   <span className="font-mono">{handoff.sides}</span>
                   <span className="text-muted-foreground">{event.ts}</span>
                 </div>
@@ -390,11 +381,9 @@ export function RunTrace({ trace }: { trace: Trace }) {
               <p className="m-0 [overflow-wrap:anywhere]">{event.summary}</p>
               {observed && (
                 <p className="m-0 inline-flex items-center gap-1.5 text-xs">
-                  <Eye aria-hidden className="size-3.5 flex-none" />
-                  observed: Tervin could not stop this action
-                </p>
+                  <Eye aria-hidden className="size-3.5 flex-none" />{t("runs.observedTervinCouldNotStop")}</p>
               )}
-              <Recorded summary="Recorded event" value={event} />
+              <Recorded summary={t("runs.recordedEvent")} value={event} />
             </li>
           );
         })}

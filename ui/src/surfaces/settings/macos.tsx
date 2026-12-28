@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Group, SettingsButton, SwitchRow } from "./controls";
 import { useNotificationSettings } from "./notifications";
 import { isNotification, notifyKey, type MacosRows } from "./useSettings";
+import { t } from "@/lib/strings";
 
 /**
  * How a capability level reads in this section.
@@ -27,9 +28,9 @@ import { isNotification, notifyKey, type MacosRows } from "./useSettings";
  * the level's own word rather than being drawn as one of the three.
  */
 const MACOS_LEVELS: Record<string, { word: string }> = {
-  supported: { word: "Built" },
-  partial: { word: "Partly" },
-  absent: { word: "Absent" },
+  supported: { get word() { return t("macos.built"); } },
+  partial: { get word() { return t("macos.partly"); } },
+  absent: { get word() { return t("macos.absent"); } },
 };
 
 /**
@@ -139,19 +140,14 @@ export function MacosSection({
   if (unread) {
     return (
       <div className="tv flex min-w-0 flex-col gap-4">
-        <div className="text-xs text-foreground" data-testid="macos-unread">
-          Tervin could not read what its macOS integration is, so nothing is listed here.
-          This says nothing about which parts work. {unread}
-        </div>
+        <div className="text-xs text-foreground" data-testid="macos-unread">{t("macos.tervinCouldNotReadWhat", { unread })}</div>
       </div>
     );
   }
   if (!status) {
     return (
       <div className="tv flex min-w-0 flex-col gap-4">
-        <div className="text-xs text-muted-foreground" data-testid="macos-reading">
-          Reading what this build does on macOS…
-        </div>
+        <div className="text-xs text-muted-foreground" data-testid="macos-reading">{t("macos.readingWhatThisBuildDoes")}</div>
       </div>
     );
   }
@@ -291,9 +287,7 @@ function MacosCapabilityRow({
             size="band"
             testId="macos-open-appearance"
             onClick={onOpenAppearance}
-          >
-            Open Appearance
-          </SettingsButton>
+          >{t("macos.openAppearance")}</SettingsButton>
         )}
         {/* The one row in the section with a setting of its own, and it only has one
             because the thing behind it is built: the gate runs inside the host's single
@@ -303,7 +297,7 @@ function MacosCapabilityRow({
           (cannotTurnOn ? (
             <SwitchRow
               on={touchId.on}
-              label="Require a fingerprint"
+              label={t("macos.requireAFingerprint")}
               testId="macos-touch-id"
               disabled
               // The host's own sentence, which is already drawn under the row: the
@@ -312,13 +306,13 @@ function MacosCapabilityRow({
               // Tervin's refusal rather than as the machine's. The fallback is for a
               // level that arrives with no reason at all, which the capability surface
               // forbids and this must not turn into a silent control if it ever happens.
-              disabledReason={reason ?? "this Mac reports it cannot ask for a fingerprint"}
+              disabledReason={reason ?? t("macos.thisMacReportsItCannot")}
               onChange={touchId.set}
             />
           ) : (
             <SwitchRow
               on={touchId.on}
-              label="Require a fingerprint"
+              label={t("macos.requireAFingerprint")}
               testId="macos-touch-id"
               onChange={touchId.set}
             />
@@ -331,7 +325,7 @@ function MacosCapabilityRow({
         {notify && (
           <SwitchRow
             on={notify.on}
-            label="Notify me"
+            label={t("macos.notifyMe")}
             testId={`macos-notify-${row.id}`}
             onChange={notify.set}
           />
@@ -345,11 +339,7 @@ function MacosCapabilityRow({
           describes what is happening to approvals right now: they are being refused, not
           gated, and the switch beside this is how that stops. */}
       {touchId?.on && !usable && (
-        <div className="max-w-[76ch] text-xs text-foreground" data-testid="macos-touch-id-stranded">
-          This is on and this Mac cannot ask, so every High and Critical approval is
-          refused, not confirmed. Nothing ran and no request was lost. Turn this off to
-          answer them in the approval sheet again.
-        </div>
+        <div className="max-w-[76ch] text-xs text-foreground" data-testid="macos-touch-id-stranded">{t("macos.thisIsOnAndThis")}</div>
       )}
       {/* Verbatim, both of them. A note is the caveat on a claim and a reason is the whole
           of what an absent row has to offer; summarising either is how a limit becomes a

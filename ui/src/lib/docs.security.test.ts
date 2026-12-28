@@ -58,11 +58,12 @@
 
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
+import { readAsWritten } from "./aswritten.testkit";
 import { extname, join } from "node:path";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 
-const read = (path: string): string => readFileSync(join(REPO, path), "utf8");
+const read = (path: string): string => (/\.tsx?$/.test(path) ? readAsWritten(join(REPO, path)) : readFileSync(join(REPO, path), "utf8"));
 
 const SECURITY = read("SECURITY.md");
 const WORKSPACE_DIR = read("crates/block-engine/src/workspace_dir.rs");

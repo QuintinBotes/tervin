@@ -16,16 +16,17 @@ import { useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { clearSearch, findInPane, findInStored, type FindResult, type SearchOptions } from "./TerminalPane";
+import { t } from "../lib/strings";
 
 /** Where the matches are, in words: the finished commands and the grid are separate places. */
 export function findStatus(result: FindResult): string {
   // Said with a match and without one: "no match" over output nothing looked at is not true.
   const inPart =
-    result.inPart === 0 ? "" : `, ${result.inPart === 1 ? "1 long command" : `${result.inPart} long commands`} searched in part`;
-  if (!result.found) return `no match${inPart}`;
+    result.inPart === 0 ? "" : t("searchOverlay.searchedInPart", { result: result.inPart === 1 ? t("searchOverlay.n1LongCommand") : t("searchOverlay.longCommands", { inPart: result.inPart }) });
+  if (!result.found) return t("searchOverlay.noMatch", { inPart });
   if (result.commands === 0) return `match${inPart}`;
-  const commands = result.commands === 1 ? "in 1 command" : `in ${result.commands} commands`;
-  return (result.onScreen ? `${commands} and on screen` : commands) + inPart;
+  const commands = result.commands === 1 ? "in 1 command" : t("searchOverlay.inCommands", { commands: result.commands });
+  return (result.onScreen ? t("searchOverlay.andOnScreen", { commands }) : commands) + inPart;
 }
 
 export function SearchOverlay({ paneId }: { paneId: string | null }) {
@@ -134,8 +135,8 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         ref={inputRef}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={options.regex ? "Regular expression" : "Find in scrollback"}
-        aria-label="Find in terminal"
+        placeholder={options.regex ? t("searchOverlay.regularExpression") : t("searchOverlay.findInScrollback")}
+        aria-label={t("searchOverlay.findInTerminal")}
         // Destructive only for a genuine miss, never while a regex is half-typed, and the
         // status word beside it says the same thing in words.
         className={
@@ -158,7 +159,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         aria-live="polite"
       >
         {paneId === null
-          ? "no pane"
+          ? t("searchOverlay.noPane")
           : regexError
             ? "…"
             : query === ""
@@ -168,9 +169,9 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
                 : findStatus(found)}
       </span>
 
-      {toggle("caseSensitive", "Aa", "Match case")}
-      {toggle("wholeWord", "ab|", "Whole word")}
-      {toggle("regex", ".*", "Regular expression")}
+      {toggle("caseSensitive", "Aa", t("searchOverlay.matchCase"))}
+      {toggle("wholeWord", "ab|", t("searchOverlay.wholeWord"))}
+      {toggle("regex", ".*", t("searchOverlay.regularExpression"))}
 
       <span aria-hidden className="h-[18px] w-px flex-none bg-border" />
 
@@ -184,13 +185,13 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
           these three announced as the arrows' and the cross's own dictionary entries
           and identified nothing. The chord stays in the tooltip and out of the name:
           a name is what a control is called, and ⇧⏎ is how it is reached. */}
-      <Button variant="outline" size="xs" onClick={() => step(false)} aria-label="Previous match" title="Previous (⇧⏎)">
+      <Button variant="outline" size="xs" onClick={() => step(false)} aria-label={t("searchOverlay.previousMatch")} title={t("searchOverlay.previous")}>
         ↑
       </Button>
-      <Button variant="outline" size="xs" onClick={() => step(true)} aria-label="Next match" title="Next (⏎)">
+      <Button variant="outline" size="xs" onClick={() => step(true)} aria-label={t("searchOverlay.nextMatch")} title={t("searchOverlay.next")}>
         ↓
       </Button>
-      <Button variant="outline" size="xs" onClick={close} aria-label="Close find in terminal" title="Close (Esc)">
+      <Button variant="outline" size="xs" onClick={close} aria-label={t("searchOverlay.closeFindInTerminal")} title={t("searchOverlay.closeEsc")}>
         ✕
       </Button>
     </div>

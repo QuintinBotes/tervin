@@ -8,6 +8,7 @@
 import type { TervinEvent } from "./api";
 import type { ThreadView } from "./store";
 import { turnInFlight } from "./threadstate";
+import { t } from "./strings";
 
 export type TaskState = "completed" | "in_progress" | "pending" | null;
 
@@ -51,9 +52,9 @@ export function agentTaskList(thread: ThreadView): AgentTaskList | null {
 export function taskCount(tasks: AgentTaskList["tasks"]): string {
   const words: [TaskState, string][] = [
     ["completed", "done"],
-    ["in_progress", "in progress"],
-    ["pending", "to do"],
-    [null, "with no state given"],
+    ["in_progress", t("tasklist.inProgress")],
+    ["pending", t("tasklist.toDo")],
+    [null, t("tasklist.withNoStateGiven")],
   ];
   return words
     .map(([state, word]) => [tasks.filter((task) => task.state === state).length, word] as const)

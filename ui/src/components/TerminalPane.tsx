@@ -1998,9 +1998,9 @@ function broadcastHeldBySecureInput(fromPaneId: string): boolean {
   if (held) {
     // `pushNotice` drops a duplicate, so a held broadcast raises this once however many
     // keys are pressed against it.
-    state.pushNotice(BROADCAST_SECURE_INPUT_NOTICE);
+    state.pushNotice(BROADCAST_SECURE_INPUT_NOTICE());
   } else {
-    state.clearNotice(BROADCAST_SECURE_INPUT_NOTICE);
+    state.clearNotice(BROADCAST_SECURE_INPUT_NOTICE());
   }
   return held;
 }
@@ -2542,10 +2542,9 @@ function restoredAgentBanner(agent: AgentSession, resume: string | null): string
  */
 export function reattachedNotice(boundary: api.ReplayBoundary): string {
   return (
-    `A pane was reattached${boundary.alternate_screen ? " on the alternate screen" : ""}; ` +
-    "its session is still running." +
-    (boundary.missing ? ` Not everything came back: ${boundary.missing}.` : "") +
-    " Blocks resume at its shell's next prompt; a command already under way is not recorded."
+    t("terminalPane.aPaneWasReattachedIts", { boundary: boundary.alternate_screen ? ` ${t("terminalPane.onTheAlternateScreen")}` : "" }) +
+    (boundary.missing ? ` ${t("terminalPane.notEverythingCameBack", { missing: boundary.missing })}` : "") +
+    ` ${t("terminalPane.blocksResumeAtItsShells")}`
   );
 }
 
@@ -2859,19 +2858,15 @@ function withdrawUnplacedBlocks(paneId: string): void {
  */
 function missingMarkSentence(missing: api.MissingMark): string {
   return missing === "prompt_end"
-    ? "A command started in this pane with no prompt-end mark before it. Blocks are still " +
-        "being recorded; the well cannot draw them and the line you type cannot be read."
-    : "A prompt was drawn here and output followed with neither a prompt-end nor a command " +
-        "mark between them. Nothing in this pane is being recorded as a Block.";
+    ? t("terminalPane.aCommandStartedInThis")
+    : t("terminalPane.aPromptWasDrawnHere");
 }
 
 /** What a pane says when it reads prompt marks and believes none of them (#161). */
 function unbelievedSentence(state: api.PaneUnbelievedEvent["state"]): string {
   return state === "unsigned"
-    ? "The shell at this prompt marks its commands, but the marks do not carry this pane's " +
-        "signature, so Tervin does not record them. Open a new pane on this machine for Blocks."
-    : "This shell printed the secret that signs its marks, so Tervin records nothing more " +
-        "here. Open a new pane for Blocks.";
+    ? t("terminalPane.theShellAtThisPrompt")
+    : t("terminalPane.thisShellPrintedTheSecret");
 }
 
 /** Add what the host accepted to what the parser has still to reach. */
@@ -2905,9 +2900,9 @@ function takeSignedMark(handles: Handles, mark: string): boolean {
 function noBlocksSentence(event: api.PaneNestedEvent): string {
   const resolved =
     event.target && event.configuredTarget
-      ? ` \`~/.ssh/config\` resolves ${event.target} to ${event.configuredTarget}.`
+      ? ` ${t("terminalPane.sshConfigResolvesTo", { target: event.target, configuredTarget: event.configuredTarget })}`
       : "";
-  return `Blocks are not forming in this pane: \`${event.command}\` is running and no prompt marks have arrived from inside it.${resolved}`;
+  return t("terminalPane.blocksAreNotFormingIn", { command: event.command, resolved });
 }
 
 /**
@@ -2994,7 +2989,7 @@ interface HintMode {
 export function toggleHints(paneId: string): ScrollbackOutcome {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) {
-    return { kind: "refused", reason: "This pane has no terminal yet, so there is nothing to hint." };
+    return { kind: "refused", reason: t("terminalPane.thisPaneHasNoTerminal") };
   }
   if (handles.hints) {
     exitHints(paneId);
@@ -3006,7 +3001,7 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
     // xterm draws no decoration on the alternate screen, so there would be no labels to read.
     return {
       kind: "refused",
-      reason: "Hint mode is not available while a full-screen program is running: the labels cannot be drawn there.",
+      reason: t("terminalPane.hintModeIsNotAvailable"),
     };
   }
   const rows = Array.from({ length: term.rows }, (_, i) => buffer.viewportY + i).map((row) => ({
@@ -3015,7 +3010,7 @@ export function toggleHints(paneId: string): ScrollbackOutcome {
   }));
   const targets = hintTargets([...cardLinesOnScreen(paneId), ...rows]);
   if (targets.length === 0) {
-    return { kind: "refused", reason: "No link, path or hash is on screen in this pane." };
+    return { kind: "refused", reason: t("terminalPane.noLinkPathOrHash") };
   }
   const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
   const marks = targets.flatMap(({ row, match, label, drawn }) => {
@@ -3137,7 +3132,7 @@ export function toggleScrollback(paneId: string): ScrollbackOutcome {
   if (!handles || handles.disposed) {
     return {
       kind: "refused",
-      reason: "This pane has no terminal yet, so there is no scrollback to move through.",
+      reason: t("terminalPane.thisPaneHasNoTerminal2"),
     };
   }
   if (handles.scrollback) {
@@ -3154,8 +3149,7 @@ export function toggleScrollback(paneId: string): ScrollbackOutcome {
       // to move a cursor over" was the same sentence a second time — it is the reasoning
       // in the doc comment above, which is where a reader who wants it should meet it.
       reason:
-        "Vi-mode scrollback is not available while a full-screen program is running: " +
-        "the alternate screen keeps no scrollback.",
+        t("terminalPane.viModeScrollbackIsNot"),
     };
   }
 
@@ -4055,7 +4049,7 @@ function terminalUnder(paneId: string, target: EventTarget | null): PaneTerminal
   const card = node?.closest<HTMLElement>("[data-block-id]") ?? null;
   const blockId = card?.dataset.blockId ?? null;
   if (!blockId) return { blockId: null, term: handles.term, absent: null };
-  return { blockId, term: null, absent: "these rows were not captured" };
+  return { blockId, term: null, absent: t("terminalPane.theseRowsWereNotCaptured") };
 }
 
 // ------------------------------------------------------------------ component
@@ -5521,9 +5515,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           // instead of two that say the same thing differently.
           handles.noBlocksReason =
             response.integration_note ??
-            `Commands in this pane will not be captured as Blocks: Tervin has no shell hook for ${
-              response.shell ?? "this shell"
-            }.`;
+            t("terminalPane.commandsInThisPaneWill", { shell: response.shell ?? t("terminalPane.thisShell") });
           // Shown in the rail whatever this pane was opened as. A pane running `ssh` to
           // a host with no hook is the case 04.4 exists for, and it is the one case that
           // sends no runtime signal at all: nothing local ever brackets a command there,
@@ -6979,9 +6971,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // so a supervisor holding six panes raises this once — the reason is identical
       // across them, because it is the connection that ended rather than any pane.
       pushNotice(
-        `Lost the connection to the pane supervisor: ${asSentence(payload.reason)} Each pane it was ` +
-          `holding says so and offers to look for its session again; nothing was reported ` +
-          `as exited, because nothing was observed exiting.`,
+        t("terminalPane.lostTheConnectionToThe", { reason: asSentence(payload.reason) }),
       );
     };
     const supervisorUnlisten = onHost<api.SupervisorLost>(
@@ -7854,16 +7844,16 @@ function PaneHead({
     (s) =>
       s.panes[paneId]?.program?.split("/").pop() ??
       s.environment?.shell ??
-      "interactive session",
+      t("terminalPane.interactiveSession"),
   );
   // Read from what Tervin launched rather than the kind of connection it was asked for.
   const transport = useWorkspace((s) => {
     const pane = s.panes[paneId];
-    if (!pane) return "local pty";
-    if (pane.tmuxCc) return pane.remote ? "tmux -CC over ssh" : "tmux -CC";
+    if (!pane) return t("terminalPane.localPty");
+    if (pane.tmuxCc) return pane.remote ? t("terminalPane.tmuxCcOverSsh") : "tmux -CC";
     if (pane.program && reachesHost(pane.program)) return pane.program.split("/").pop()!;
     if (pane.remote) return "remote";
-    return "local pty";
+    return t("terminalPane.localPty");
   });
   const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
@@ -7897,7 +7887,7 @@ function PaneHead({
   const head = usePaneHead(paneId, active, () => handlesByPane.get(paneId)?.term.focus());
 
   const local = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
-  const where = host ? `on ${host}: ${cwd}` : local;
+  const where = host ? t("terminalPane.on", { host, cwd }) : local;
 
   /**
    * What Tervin is getting out of this pane, in a few words, always. Exhaustive rather than
@@ -7906,34 +7896,34 @@ function PaneHead({
    */
   const seeing: { text: string; why: string } = altScreen
     ? {
-        text: "alternate screen",
-        why: "A program is painting the whole grid; nothing is recorded while it holds it.",
+        text: t("terminalPane.alternateScreen"),
+        why: t("terminalPane.aProgramIsPaintingThe"),
       }
     : exited
       ? {
-          text: "session ended",
-          why: "The process exited; nothing is recorded until a new session starts.",
+          text: t("terminalPane.sessionEnded"),
+          why: t("terminalPane.theProcessExitedNothingIs"),
         }
       : !started
         ? {
-            text: "no session yet",
-            why: "Tervin asked for a session here and has not been answered.",
+            text: t("terminalPane.noSessionYet"),
+            why: t("terminalPane.tervinAskedForASession"),
           }
         : noBlocks
-          ? { text: "not recording commands", why: noBlocks }
+          ? { text: t("terminalPane.notRecordingCommands"), why: noBlocks }
           : unplaced
-            ? { text: "some prompt marks", why: unplaced }
+            ? { text: t("terminalPane.somePromptMarks"), why: unplaced }
             : backendId && far?.state === "set_up"
             ? { text: t("farshell.seeing"), why: farShellReason(backendId) ?? "" }
             : {
-                text: "shell integration on",
-                why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
+                text: t("terminalPane.shellIntegrationOn"),
+                why: t("terminalPane.tervinsHookIsLoadedHere"),
               };
 
   const facts = [shell, transport, seeing.text];
   // What the window is watching, never a total: `blocks` is a filtered query and there is
   // no per-pane count anywhere to defend one with.
-  if (running > 0) facts.push(`${running} running`);
+  if (running > 0) facts.push(t("terminalPane.running", { running }));
   // The path in full, and what it is to the open project: the branch is read only inside
   // it, so "outside the project" is also why a pane draws no branch.
   const directory = railDirectory(cwd || null, projectRoot, remote);
@@ -7942,7 +7932,7 @@ function PaneHead({
     facts.join(" · "),
     seeing.why,
     transport === "remote"
-      ? "This pane reaches beyond this machine. Tervin did not launch the transport, so it cannot name it."
+      ? t("terminalPane.thisPaneReachesBeyondThis")
       : null,
   ]
     .filter(Boolean)
@@ -7966,7 +7956,7 @@ function PaneHead({
         note,
         mode ? `Mode: ${mode.name}. ${mode.description}` : null,
         isolation ? `${isolation.note.claim}\n${isolation.note.detail}\n${isolation.path}` : null,
-        `${thread.runtimeId} is running in this pane. This opens Tervin's record of it, “${thread.title}”.`,
+        t("terminalPane.isRunningInThisPane", { runtimeId: thread.runtimeId, title: thread.title }),
       ]
         .filter(Boolean)
         .join("\n"),
@@ -7978,7 +7968,7 @@ function PaneHead({
     ? {
         // A detached HEAD has no branch, and a fresh `git init` has one nothing has
         // committed to: both are states, and neither is "Tervin has not looked".
-        name: repo.detached ? "detached" : (repo.branch ?? "no branch"),
+        name: repo.detached ? "detached" : (repo.branch ?? t("terminalPane.noBranch")),
         ahead: repo.ahead,
         behind: repo.behind,
         operation: repo.operation_in_progress ?? null,
@@ -8168,7 +8158,7 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
         pointerEvents: "none",
       }}
     >
-      <span className="min-w-0 truncate">{SECURE_INPUT_LABEL}</span>
+      <span className="min-w-0 truncate">{SECURE_INPUT_LABEL()}</span>
     </div>
   );
 }
@@ -8181,7 +8171,7 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
  * `BROADCAST_SECURE_INPUT_NOTICE` — is about a different subject and says so differently.
  */
 export const SECURE_INPUT_LABEL =
-  "Reading input it does not echo: screen not saved, broadcast held, paste not kept";
+  () => t("terminalPane.readingInputItDoesNot");
 
 /**
  * What vi-mode scrollback is doing, and how to get out of it.
@@ -8250,7 +8240,7 @@ function ScrollbackStrip({
           <input
             ref={inputRef}
             className="min-h-0 min-w-0 flex-1"
-            aria-label="Search scrollback"
+            aria-label={t("terminalPane.searchScrollback")}
             value={pattern}
             spellCheck={false}
             autoComplete="off"
@@ -8299,14 +8289,12 @@ function ScrollbackStrip({
             }}
           />
           {view.missed !== null && (
-            <span data-testid="scrollback-missed">No match for “{view.missed}”</span>
+            <span data-testid="scrollback-missed">{t("terminalPane.noMatchFor", { missed: view.missed })}</span>
           )}
         </>
       ) : (
         // The keys, because they are the mode and nothing else in the product lists them.
-        <span className="min-h-0 min-w-0 flex-1 truncate">
-          hjkl move · w b words · gg G ends · / search · n next · v V select · y copy ·
-          Esc leave{finished && ` · ${finished} finished commands`}
+        <span className="min-h-0 min-w-0 flex-1 truncate">{t("terminalPane.hjklMoveWBWords")}{finished && ` ${t("terminalPane.finishedCommands", { finished })}`}
         </span>
       )}
     </div>
@@ -8386,9 +8374,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
             {command}
           </span>
         )}
-        <span style={{ marginLeft: "auto", flex: "none" }} data-testid="alt-screen-paused">
-          Recording is paused: this program owns the grid
-        </span>
+        <span style={{ marginLeft: "auto", flex: "none" }} data-testid="alt-screen-paused">{t("terminalPane.recordingIsPausedThisProgram")}</span>
       </div>
       <div
         className="well-strip well-mark min-w-0 flex-none gap-2"
@@ -8403,10 +8389,7 @@ function AltScreenStrip({ command }: { command: string | null }) {
             way out — and so did the property the sentence was written for, which is that
             it names neither a key nor a program. "It goes" is the alternate screen, and
             that is as specific as this row is allowed to be. */}
-        <span className="min-w-0 truncate" data-testid="alt-screen-escape">
-          Nothing is intercepted while this is up, and the run list comes back when it
-          goes.
-        </span>
+        <span className="min-w-0 truncate" data-testid="alt-screen-escape">{t("terminalPane.nothingIsInterceptedWhileThis")}</span>
       </div>
     </>
   );
@@ -8433,9 +8416,7 @@ function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void })
       <span className="text-[12px] tabular-nums" data-testid="scroll-behind">
         {distance}
       </span>
-      <Button variant="outline" className={WELL_BUTTON} onClick={onJump} aria-label={`Jump to bottom, ${distance}`}>
-        Jump to bottom
-      </Button>
+      <Button variant="outline" className={WELL_BUTTON} onClick={onJump} aria-label={t("terminalPane.jumpToBottom", { distance })}>{t("terminalPane.jumpToBottom2")}</Button>
     </div>
   );
 }
@@ -8490,20 +8471,18 @@ function ConnectionStrip({
       <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>
-          {connecting ? "Connecting" : "Disconnected"}
+          {connecting ? t("terminalPane.connecting") : t("terminalPane.disconnected")}
         </span>
         <span className="text-[12px]" style={{ textWrap: "pretty" }}>
           {command === null
-            ? COMMAND_GONE
+            ? COMMAND_GONE()
             : connecting
               ? connectingDetail(command)
               : disconnectedDetail(command, exitCode)}
         </span>
       </div>
       {!connecting && command !== null && (
-        <Button variant="outline" className={WELL_BUTTON} onClick={onReconnect}>
-          Reconnect
-        </Button>
+        <Button variant="outline" className={WELL_BUTTON} onClick={onReconnect}>{t("terminalPane.reconnect")}</Button>
       )}
     </div>
   );
@@ -8559,14 +8538,12 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
     >
       <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
-        <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
+        <span style={{ fontSize: "12.5px" }}>{t("terminalPane.controlModeEnded")}</span>
         <span className="text-[12px]" style={{ textWrap: "pretty" }}>
-          {`${reason} Nothing above is updating. ${t("tmux.ended")}`}
+          {t("terminalPane.nothingAboveIsUpdating", { reason, ended: t("tmux.ended") })}
         </span>
       </div>
-      <Button variant="outline" size="sm" className={WELL_BUTTON} onClick={() => setConnections(true)}>
-        Connections
-      </Button>
+      <Button variant="outline" size="sm" className={WELL_BUTTON} onClick={() => setConnections(true)}>{t("terminalPane.connections")}</Button>
     </div>
   );
 }
@@ -8666,20 +8643,15 @@ function SupervisorLostStrip({
       <span className="size-1.5 flex-none rounded-full bg-terminal-foreground" aria-hidden="true" />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: "2px", minWidth: 0 }}>
         <span style={{ fontSize: "12.5px" }}>
-          {connecting ? "Starting a new session" : "Supervisor unreachable"}
+          {connecting ? t("terminalPane.startingANewSession") : t("terminalPane.supervisorUnreachable")}
         </span>
         <span className="text-[12px]" style={{ textWrap: "pretty" }}>
           {connecting
-            ? "Whatever was running here is not resumed, and may still be running where " +
-              "this window cannot see it."
-            : `${asSentence(reason)} Nothing above is updating. The session may still be running where ` +
-              "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
-              "supervisor for it" +
+            ? t("terminalPane.whateverWasRunningHereIs")
+            : t("terminalPane.nothingAboveIsUpdatingThe", { reason: asSentence(reason) }) +
               (hostCommand === null
-                ? `. ${COMMAND_GONE}`
-                : `; New session ${
-                    hostCommand === undefined ? "starts a fresh shell" : `runs ${hostCommand}`
-                  }, leaving whatever was running where it is.`)}
+                ? `. ${COMMAND_GONE()}`
+                : t("terminalPane.newSessionLeavingWhateverWas", { hostCommand: hostCommand === undefined ? t("terminalPane.startsAFreshShell") : t("terminalPane.runs", { hostCommand }) }))}
         </span>
       </div>
       {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with
@@ -8687,13 +8659,9 @@ function SupervisorLostStrip({
           line above has already changed to say what is happening. */}
       {!connecting && (
         <>
-          <Button variant="outline" className={WELL_BUTTON} onClick={onReattach}>
-            Reattach
-          </Button>
+          <Button variant="outline" className={WELL_BUTTON} onClick={onReattach}>{t("terminalPane.reattach")}</Button>
           {hostCommand !== null && (
-            <Button variant="outline" className={WELL_BUTTON} onClick={onNewSession}>
-              New session
-            </Button>
+            <Button variant="outline" className={WELL_BUTTON} onClick={onNewSession}>{t("terminalPane.newSession")}</Button>
           )}
         </>
       )}
@@ -8703,8 +8671,7 @@ function SupervisorLostStrip({
 
 /** Said in place of Reconnect, on a remote pane with nothing left that reaches its host. */
 const COMMAND_GONE =
-  "Tervin no longer has the command that reached the host, so it cannot reconnect. Open the " +
-  "host again from Connections.";
+  () => t("terminalPane.tervinNoLongerHasThe");
 
 /**
  * What ended, and what Reconnect would actually do.
@@ -8716,13 +8683,13 @@ const COMMAND_GONE =
 function disconnectedDetail(command: string, exitCode: number | null): string {
   const ended =
     exitCode === null
-      ? `${command} ended.`
-      : `${command} exited with status ${exitCode}.`;
-  return `${ended} Reconnect runs it again: ${NEW_SESSION}`;
+      ? t("terminalPane.ended", { command })
+      : t("terminalPane.exitedWithStatus", { command, exitCode });
+  return t("terminalPane.reconnectRunsItAgain", { ended, nEWSESSION: NEW_SESSION() });
 }
 
 function connectingDetail(command: string): string {
-  return `Running ${command} again: ${NEW_SESSION}`;
+  return t("terminalPane.runningAgain", { command, nEWSESSION: NEW_SESSION() });
 }
 
 /**
@@ -8730,8 +8697,7 @@ function connectingDetail(command: string): string {
  * was seen; what became of the shell on the host was not (#488).
  */
 const NEW_SESSION =
-  "a new shell on the host, below the output above. The connection to the previous one has " +
-  "ended, and nothing above is restored.";
+  () => t("terminalPane.aNewShellOnThe");
 
 /**
  * What the pane's menu offers to do to the layout, each through `runAction` and under the
@@ -8799,7 +8765,7 @@ function ContextMenu({
     chord?: string;
   }[] = [
     {
-      label: "Copy",
+      label: t("terminalPane.copy"),
       disabled: !state.selection,
       // Why it is dim, and it is never obvious from the menu: the right-click that opened
       // this did not clear the selection, so a reader who has nothing selected sees a dim
@@ -8807,7 +8773,7 @@ function ContextMenu({
       // arrived with form B: the press landed on a card with no rows drawn under it, and
       // saying "nothing selected" there would send the reader looking for a selection they
       // cannot make.
-      note: !state.selection ? (state.absent ?? "nothing selected") : undefined,
+      note: !state.selection ? (state.absent ?? t("terminalPane.nothingSelected")) : undefined,
       chord: formatChord("mod+c"),
       run: () => {
         // Answered rather than fired and forgotten. This was
@@ -8821,14 +8787,14 @@ function ContextMenu({
       },
     },
     {
-      label: "Paste",
+      label: t("terminalPane.paste"),
       chord: formatChord("mod+v"),
       run: () => {
         pasteClipboard(paneId);
       },
     },
     {
-      label: "Select all",
+      label: t("terminalPane.selectAll"),
       chord: formatChord("mod+a"),
       disabled: state.absent !== null,
       note: state.absent ?? undefined,
@@ -8846,7 +8812,7 @@ function ContextMenu({
   // rung worth a control is the one with no gesture of its own.
   if (state.span?.expansion.kind) {
     items.push({
-      label: `Select ${KIND_NOUNS[state.span.expansion.kind]}`,
+      label: t("terminalPane.select", { kind: KIND_NOUNS[state.span.expansion.kind] }),
       // Back onto the terminal the span was taken from. The span's row is that buffer's
       // coordinate and means something else entirely in any other one.
       run: () => selectSpan(terminalIn(paneId, state.blockId), state.span!),
@@ -8870,7 +8836,7 @@ function ContextMenu({
         ? link.path
         : `${cwd.replace(/\/$/, "")}/${link.path.replace(/^\.\//, "")}`;
       items.splice(1, 0, {
-        label: "Open with default application",
+        label: t("terminalPane.openWithDefaultApplication"),
         run: () => void openThroughHost(absolute, actions),
       });
       items.splice(1, 0, {
@@ -8889,7 +8855,7 @@ function ContextMenu({
 
   if (state.selection) {
     items.push({
-      label: "Send selection to agent",
+      label: t("terminalPane.sendSelectionToAgent"),
       run: () => {
         handOver({ kind: "selection", text: state.selection });
       },
@@ -8897,12 +8863,12 @@ function ContextMenu({
   }
 
   items.push(
-    { label: "Search in this pane", run: () => s.setSearch(true) },
+    { label: t("terminalPane.searchInThisPane"), run: () => s.setSearch(true) },
     // The visible route to a rename whose gesture is a double-click on the header.
     // `setPaneTitle` had been in the store with no interface at all, so a pane was
     // `pane 1` for as long as it existed; the header names it, this names the header.
-    { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
-    { label: "Clear terminal", run: () => clearPane(paneId) },
+    { label: t("terminalPane.renamePane"), run: () => s.setRenamingPane(paneId) },
+    { label: t("terminalPane.clearTerminal"), run: () => clearPane(paneId) },
     {
       label: t(paneMouseKept(paneId) ? "pane.mouse.give" : "pane.mouse.keep"),
       run: () => togglePaneMouse(paneId),
@@ -8925,7 +8891,7 @@ function ContextMenu({
     for (const tab of stripTabs(s)) {
       if (tab.id === home?.id || !tab.root) continue;
       items.push({
-        label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+        label: t("terminalPane.movePaneToTab", { tabDisplayTitle: tabDisplayTitle(tab, s.panes) }),
         run: () => s.movePaneToTab(paneId, tab.id),
       });
     }
@@ -9054,7 +9020,7 @@ function PasteConfirmDialog({
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Confirm paste"
+      aria-label={t("terminalPane.confirmPaste")}
       onClick={onCancel}
       style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
@@ -9071,7 +9037,7 @@ function PasteConfirmDialog({
           }}
         >
           <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
-          <strong className="text-[16px] font-semibold tracking-[-0.01em]">Paste {paste.lines} lines?</strong>
+          <strong className="text-[16px] font-semibold tracking-[-0.01em]">{t("terminalPane.pasteLines", { lines: paste.lines })}</strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
@@ -9104,15 +9070,9 @@ function PasteConfirmDialog({
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">
-            Enabling bracketed paste in your shell removes this prompt.
-          </span>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button onClick={onConfirm} autoFocus>
-            Paste
-          </Button>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{t("terminalPane.enablingBracketedPasteInYour")}</span>
+          <Button variant="outline" onClick={onCancel}>{t("terminalPane.cancel")}</Button>
+          <Button onClick={onConfirm} autoFocus>{t("terminalPane.paste")}</Button>
         </div>
       </div>
     </div>
@@ -9140,7 +9100,7 @@ function OpenConfirmDialog({
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Confirm opening a path outside the project"
+      aria-label={t("terminalPane.confirmOpeningAPathOutside")}
       onClick={onCancel}
       style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
@@ -9157,7 +9117,7 @@ function OpenConfirmDialog({
           }}
         >
           <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
-          <strong className="text-[16px] font-semibold tracking-[-0.01em]">Open a path outside the project?</strong>
+          <strong className="text-[16px] font-semibold tracking-[-0.01em]">{t("terminalPane.openAPathOutsideThe")}</strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
@@ -9188,16 +9148,12 @@ function OpenConfirmDialog({
             borderTop: "1px solid var(--border)",
           }}
         >
-          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{request.at ? "Opens in the editor you chose in Settings." : "Opens with your default application for this file."}</span>
+          <span className="min-h-0 min-w-0 flex-1 text-[12px] text-muted-foreground">{request.at ? t("terminalPane.opensInTheEditorYou") : t("terminalPane.opensWithYourDefaultApplication")}</span>
           {/* Focus starts on Cancel, unlike the paste prompt: this dialog exists
               because the destination is somewhere it should not be, and a stray
               Return must not be the thing that opens it. */}
-          <Button variant="outline" onClick={onCancel} autoFocus>
-            Cancel
-          </Button>
-          <Button onClick={onConfirm}>
-            Open
-          </Button>
+          <Button variant="outline" onClick={onCancel} autoFocus>{t("terminalPane.cancel")}</Button>
+          <Button onClick={onConfirm}>{t("terminalPane.open")}</Button>
         </div>
       </div>
     </div>

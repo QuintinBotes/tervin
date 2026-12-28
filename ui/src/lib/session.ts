@@ -35,6 +35,7 @@ import { shellQuote } from "./filedrop";
 import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 import { placeFrom, savedPlaces, savedSpaces, spacesFrom, type Aside, type Space } from "./spaces";
 import type { Tab } from "./store";
+import { t } from "./strings";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
@@ -99,19 +100,13 @@ export type PaneOwner = "daemon" | "window";
  */
 export function restoreClaim(owner: PaneOwner | null): string {
   const shape =
-    "Tabs, splits, each pane's directory and its recent output come back on launch.";
+    t("session.tabsSplitsEachPanesDirectory");
   const storage =
-    "Recent output is saved unencrypted, every 30 seconds while a pane prints, in the same " +
-    "local database as Blocks, and ages out on the same retention window. Switching this off " +
-    "deletes it and says whether that worked.";
+    t("session.recentOutputIsSavedUnencrypted");
   const processes =
     owner === "daemon"
-      ? "A pane whose session the daemon still holds comes back running, under a line " +
-        "saying the session above it is live; a pane it cannot hand back starts a fresh " +
-        "shell below its old output, under the line saying nothing above is running. " +
-        "Each pane says which of the two it is."
-      : "The processes do not; they exited with the app, so each pane starts a fresh " +
-        "shell below its old output, and says so.";
+      ? t("session.aPaneWhoseSessionThe")
+      : t("session.theProcessesDoNotThey");
   return `${shape} ${processes} ${storage}`;
 }
 

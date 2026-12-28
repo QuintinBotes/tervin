@@ -10,6 +10,7 @@ import { WCAG, contrastRatio } from "../design/contrast";
 import * as api from "./api";
 import { describeError, type Appearance } from "./store";
 import { LOOK_BOUNDS } from "./terminallook";
+import { t } from "./strings";
 
 /** Longest side in pixels, enough for a pane across a 2560-point window. */
 const LONGEST = 2560;
@@ -103,18 +104,18 @@ async function drawn(bytes: ArrayBuffer): Promise<Picture> {
     const image = new Image();
     image.src = original;
     await image.decode().catch(() => {
-      throw new Error("The picture is damaged and cannot be drawn.");
+      throw new Error(t("terminalimage.thePictureIsDamagedAnd"));
     });
     const scale = Math.min(1, LONGEST / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const pen = canvas.getContext("2d", { willReadFrequently: true });
-    if (!pen) throw new Error("This window could not draw the picture.");
+    if (!pen) throw new Error(t("terminalimage.thisWindowCouldNotDraw"));
     pen.drawImage(image, 0, 0, canvas.width, canvas.height);
     const extremes = extremesOf(pen.getImageData(0, 0, canvas.width, canvas.height).data);
     const still = await new Promise<Blob | null>((done) => canvas.toBlob(done));
-    if (!still) throw new Error("This window could not draw the picture.");
+    if (!still) throw new Error(t("terminalimage.thisWindowCouldNotDraw"));
     return { status: "ready", url: URL.createObjectURL(still), extremes };
   } finally {
     URL.revokeObjectURL(original);

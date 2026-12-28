@@ -299,12 +299,12 @@ export interface BoardView {
  * - **`done` and `cancelled` are drawn as a glyph and a word** in the Done column instead.
  */
 const STATUS_WORD: Record<TaskStatus, string | null> = {
-  backlog: "Backlog",
-  ready: "Held",
+  get backlog() { return t("board.backlog2"); },
+  get ready() { return t("board.held"); },
   ready_for_agent: null,
   in_progress: null,
   in_review: null,
-  blocked: "Blocked",
+  get blocked() { return t("board.blocked"); },
   done: null,
   cancelled: null,
 };
@@ -327,7 +327,7 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
   // Moving the card is no verdict and cannot close an unanswered Pr gate. Legacy
   // cards use the same bar, whose task_verdict path needs no invented gate answer.
   return source === "in_review" && column.id !== "review"
-    ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
+    ? t("board.aVerdictIsPendingAnswer")
     : null;
 }
 
@@ -413,13 +413,13 @@ async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>
     if (task.port === null) continue;
     for (const { task: other } of cards) {
       if (other.id !== task.id && other.port === task.port) {
-        say(task.id, `Port ${task.port} is also recorded on ${other.key}`);
+        say(task.id, t("board.portIsAlsoRecordedOn", { port: task.port, key: other.key }));
       }
     }
     for (const theirs of read) {
       if (theirs.task.id === task.id) continue;
       const block = theirs.ran.find((b) => b.ports.includes(task.port!));
-      if (block) say(task.id, `Port ${task.port} is mentioned listening in Block ${block.id} of ${theirs.task.key}`);
+      if (block) say(task.id, t("board.portIsMentionedListeningIn", { port: task.port, id: block.id, key: theirs.task.key }));
     }
   }
   return out;
@@ -694,7 +694,7 @@ export function useBoard(scf = false): BoardView {
   const stillThisProject = (): boolean => {
     if (sameProject()) return true;
     pushNotice(
-      "The project moved while that menu was open, so nothing was done to that card.",
+      t("board.theProjectMovedWhileThat"),
     );
     return false;
   };
@@ -773,7 +773,7 @@ export function useBoard(scf = false): BoardView {
     // Like every menu write, a drag holds the render in which it began. The switch
     // counter changes before the host moves, even while the old root is still drawn.
     if (!sameProject()) {
-      pushNotice("The project moved during that drag, so nothing was done to that card.");
+      pushNotice(t("board.theProjectMovedDuringThat"));
       return;
     }
     // A column can draw several statuses. Returning to it preserves the actual status,
@@ -879,20 +879,20 @@ export function useBoard(scf = false): BoardView {
     const task = entry.task;
     return [
       {
-        label: task.status === "in_review" ? "Open verdict bar" : "Start agent run",
+        label: task.status === "in_review" ? t("board.openVerdictBar") : t("board.startAgentRun"),
         disabled: clarifying(entry),
         onSelect: () => launchCard(task.id, "menu"),
       },
       // Only on a Task never launched: the host refuses any other, and says so (spec 031).
       ...(launchable(entry) && task.branch === null && !entry.arena
         ? [{
-            label: "Start arena run",
+            label: t("board.startArenaRun"),
             disabled: clarifying(entry),
             onSelect: () => { if (stillThisProject()) setLaunching({ id: task.id, source: "menu", purpose: "arena" }); },
           }]
         : []),
       ...(entry.arena && entry.arena.closed_at === null && drawnColumnFor(task.status)?.id === "backlog"
-        ? [{ label: "Move to In progress", onSelect: () => void dropCard(task.id, COLUMNS.find((column) => column.id === "in_progress")!) }]
+        ? [{ label: t("board.moveToInProgress"), onSelect: () => void dropCard(task.id, COLUMNS.find((column) => column.id === "in_progress")!) }]
         : []),
       // Off without a Spec, said at the foot: the host refuses it too (spec 018 US1).
       {
@@ -919,10 +919,10 @@ export function useBoard(scf = false): BoardView {
         ? [{ label: t("orbit.resume"), onSelect: () => void resumeOrbit(task.id) }]
         : []),
       ...((task.status === "in_progress" || task.status === "in_review") && task.thread_id !== null && task.worktree !== null
-        ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
+        ? [{ label: t("board.runChecks"), onSelect: () => void runChecks(task.id) }]
         : []),
       {
-        label: "Duplicate",
+        label: t("board.duplicate"),
         onSelect: () => {
           void duplicate(entry);
         },
@@ -934,18 +934,18 @@ export function useBoard(scf = false): BoardView {
         },
       },
       {
-        label: "Archive",
+        label: t("board.archive"),
         disabled: task.status === "in_review",
         onSelect: () => {
           void removeThen(
             task.id,
             async () => (await api.taskArchive(task.id)).host_run,
-            `${task.key} is archived. Everything it recorded is kept.`,
+            t("board.isArchivedEverythingItRecorded", { key: task.key }),
           );
         },
       },
       {
-        label: "Delete",
+        label: t("board.delete2"),
         danger: true,
         // Asks rather than deletes. The host cascades to the criteria, the transitions,
         // the verdicts and the gate requests, there is no undo, and Archive is the
@@ -997,9 +997,8 @@ export function useBoard(scf = false): BoardView {
     }
     pushNotice(
       entry.criteria.length === 0
-        ? `Filed ${copy.task.key}, a copy of ${task.key}.`
-        : `Filed ${copy.task.key}, a copy of ${task.key} with its ` +
-          `${entry.criteria.length} acceptance criteria, none met.`,
+        ? t("board.filedACopyOf", { key: copy.task.key, key2: task.key })
+        : t("board.filedACopyOfWith", { key: copy.task.key, key2: task.key, n: entry.criteria.length }),
     );
     await read();
   };
@@ -1027,13 +1026,13 @@ export function useBoard(scf = false): BoardView {
       const now = (await api.taskList()).find((entry) => entry.task.id === id)?.task;
       const status = now?.thread_id === thread ? now.status : null;
       if (status !== "in_progress" && status !== "in_review") {
-        pushNotice(`${key} has moved on since its checks stopped. Nothing was sent.`);
+        pushNotice(t("board.hasMovedOnSinceIts", { key }));
         return;
       }
       if (status === "in_progress") await api.taskMove(id, "in_review");
       const { host_run } = await api.taskVerdict(id, "send_back", note);
       setSendingBack(null);
-      pushNotice([`${key} is sent back.`, host_run].filter(Boolean).join(" "));
+      pushNotice([t("board.isSentBack", { key }), host_run].filter(Boolean).join(" "));
     } catch (e: unknown) {
       pushNotice(describeError(e));
     }
@@ -1096,7 +1095,7 @@ export function useBoard(scf = false): BoardView {
       repo: repoOf(task.project_root),
       role: roleOf(task.role_id === null ? undefined : rolesById?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
-      statusWord: asking > 0 ? "Clarifying" : STATUS_WORD[task.status],
+      statusWord: asking > 0 ? t("board.clarifying") : STATUS_WORD[task.status],
       orbit: orbit ? {
         pill: t(`orbit.pill.${orbit.pill}`),
         cost: orbit.cost_usd === null ? null : t("orbit.cost", { amount: orbit.cost_usd.toFixed(2) }),
@@ -1109,7 +1108,7 @@ export function useBoard(scf = false): BoardView {
       criteria:
         entry.criteria.length === 0
           ? null
-          : `${met} of ${entry.criteria.length} criteria met`,
+          : t("board.ofCriteriaMet", { met, n: entry.criteria.length }),
       tokens: limitLine(entry.tokens),
       scf: entry.lease
         ? t("scf.lease.card", { id: entry.lease.run_id, words: entry.lease.words })
@@ -1126,13 +1125,13 @@ export function useBoard(scf = false): BoardView {
       questions:
         asking === 0
           ? null
-          : `${asking} open question${asking === 1 ? "" : "s"} on ${entry.spec_slug ?? "its Spec"}`,
+          : t("board.openQuestionsOn", { n: asking, spec: entry.spec_slug ?? t("board.itsSpec") }),
       issue: entry.issue
-        ? `#${entry.issue.number} ${entry.issue.closed ? "closed" : "open"} on GitHub`
+        ? t("board.onGithub", { number: entry.issue.number, entry: entry.issue.closed ? "closed" : "open" })
         : null,
-      port: task.port === null ? null : `Port ${task.port}`,
+      port: task.port === null ? null : t("board.port", { port: task.port }),
       remote: entry.remote ? {
-        lines: [`on ${entry.remote.alias}`, entry.remote.gate, entry.remote.reach],
+        lines: [t("board.on", { alias: entry.remote.alias }), entry.remote.gate, entry.remote.reach],
         reconnect: () => void reconnectCard(task.id),
         fetch: entry.remote.heard === "ended" || entry.remote.heard === "missing" ? () => void fetchCard(task.id) : null,
         resume: entry.remote.resume
@@ -1189,15 +1188,15 @@ export function useBoard(scf = false): BoardView {
         if (stillThisProject()) showThreadInTerminal(thread.id);
       },
       clickWhy: thread === undefined
-        ? orbit ? t("orbit.card", { id: orbit.run_id }) : "No agent is on this Task here; a click selects it."
-        : "Click to open its Thread in the Terminal.",
+        ? orbit ? t("orbit.card", { id: orbit.run_id }) : t("board.noAgentIsOnThis")
+        : t("board.clickToOpenItsThread"),
       movable: ended === null,
       kebab: menuFor(entry),
       kebabReason: [
         task.status === "in_review"
-          ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
+          ? t("board.aVerdictIsPendingAnswer2")
           : asking > 0
-            ? "Resolve open questions in this spec first"
+            ? t("board.resolveOpenQuestionsInThis")
             : null,
         task.spec_id === null ? t("grill.noSpec") : null,
       ].filter(Boolean).join(". ") || undefined,
@@ -1262,13 +1261,13 @@ export function useBoard(scf = false): BoardView {
     },
     dropCard: (id, column) => { void dropCard(id, column); },
     refuseCard: (target) => {
-      const reason = target.reason ?? "no reason was recorded";
+      const reason = target.reason ?? t("board.noReasonWasRecorded");
       const punctuation = /[.!?]$/.test(reason) ? "" : ".";
       const available = target.availableColumns.length === 0
-        ? "No destination column is available right now."
-        : `You can drop this card into: ${target.availableColumns.map(titleOf).join(", ")}.`;
+        ? t("board.noDestinationColumnIsAvailable")
+        : t("board.youCanDropThisCard", { availableColumns: target.availableColumns.map(titleOf).join(", ") });
       pushNotice(
-        `Cannot drop into ${titleOf(target.column)}: ${reason}${punctuation} ` +
+        `${t("board.cannotDropInto", { column: titleOf(target.column), reason, punctuation })} ` +
         available,
       );
     },
@@ -1306,14 +1305,14 @@ export function useBoard(scf = false): BoardView {
       if (!sameProject()) return;
       for (const lane of lanes ?? []) {
         if (lane.said === null) continue;
-        const what = lane.started ? "started, with a problem" : "did not start";
-        pushNotice(`Lane ${lane.letter.toUpperCase()} ${what}: ${lane.said}`);
+        const what = lane.started ? t("board.startedWithAProblem") : t("board.didNotStart");
+        pushNotice(t("board.lane", { lane: lane.letter.toUpperCase(), what, said: lane.said }));
       }
       const thread = task.thread_id ? useWorkspace.getState().threads[task.thread_id] : undefined;
       const agent = thread?.role?.name ?? thread?.displayName ?? thread?.runtimeId;
       const started = lanes?.filter((lane) => lane.started).length;
-      const text = started !== undefined ? `Arena launched: ${started} ${started === 1 ? "lane" : "lanes"} on ${task.title}`
-        : agent ? `Agent launched: ${agent} on ${task.title}` : `Agent launched on ${task.title}`;
+      const text = started !== undefined ? t("board.arenaLaunchedLanesOn", { n: started, title: task.title })
+        : agent ? t("board.agentLaunchedOn", { agent, title: task.title }) : t("board.agentLaunchedOn2", { title: task.title });
       pushVerbToast("agentLaunched", text, task.thread_id);
       void read().then(() => {
         if (!sameProject()) return;
@@ -1344,7 +1343,7 @@ export function useBoard(scf = false): BoardView {
         // The worktree a launch cut stays on disk and the Ledger rows this Task caused are
         // sealed and cannot be removed at all, which is why the notice says what went
         // rather than "deleted".
-        `${going.key} and its criteria are gone. Its Ledger rows are not.`,
+        t("board.andItsCriteriaAreGone", { key: going.key }),
       );
     },
     focus,

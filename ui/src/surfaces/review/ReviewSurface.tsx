@@ -89,11 +89,11 @@ function Changes() {
   return (
     <ReviewFrame
       header={
-        <PageHeader title="Review" note={review.count}>
+        <PageHeader title={t("review.review")} note={review.count}>
           {/* Here and not with a change set's own views: a clean copy still has commits to push. */}
-          <Button variant="ghost" onClick={() => showReview("commit", { root: review.root || null, path: null })}>Commit and push</Button>
-          <Button variant="ghost" onClick={() => showReview("compare", { root: review.root || null, path: null })}>Compare</Button>
-          <Button variant="ghost" onClick={() => showReview("pull", { root: review.root || null, path: null })}>Pull request</Button>
+          <Button variant="ghost" onClick={() => showReview("commit", { root: review.root || null, path: null })}>{t("review.commitAndPush")}</Button>
+          <Button variant="ghost" onClick={() => showReview("compare", { root: review.root || null, path: null })}>{t("review.compare")}</Button>
+          <Button variant="ghost" onClick={() => showReview("pull", { root: review.root || null, path: null })}>{t("review.pullRequest")}</Button>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
           <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); queue.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}

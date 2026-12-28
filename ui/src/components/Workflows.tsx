@@ -187,8 +187,8 @@ export function Workflows() {
       // looks like the row did nothing.
       setRefusal(
         extensions
-          ? `${path} is not in an extension in use any more. This list was read just now.`
-          : `${path} is not in this project's .tervin/ any more. This list was read just now.`,
+          ? t("workflows.isNotInAnExtension", { path })
+          : t("workflows.isNotInThisProjects", { path }),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +214,7 @@ export function Workflows() {
       const written = await api.workflowExport(workflow.path, destination);
       // The path the host used, not the one that went in: a `~/` is expanded on that
       // side, and a sentence naming a path nothing wrote to is a sentence that is wrong.
-      setExported(`Wrote ${written.bytes.toLocaleString()} bytes to ${written.path}.`);
+      setExported(t("workflows.wroteBytesTo", { bytes: written.bytes.toLocaleString(), path: written.path }));
     } catch (e) {
       setExported(describeError(e));
     }
@@ -248,7 +248,7 @@ export function Workflows() {
 
   function start(plan: api.WorkflowPlan) {
     if (!paneId) {
-      s.pushNotice("There is no pane to run a workflow in.");
+      s.pushNotice(t("workflows.thereIsNoPaneTo"));
       return;
     }
     const started = startStepRun(
@@ -280,15 +280,13 @@ export function Workflows() {
   }
 
   return (
-    <Overlay onClose={close} label="Workflows">
+    <Overlay onClose={close} label={t("workflows.workflows")}>
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
-        <span className="text-xs font-medium text-muted-foreground">Workflows</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("workflows.workflows")}</span>
         <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
-          {list ? `.tervin/workflows/ in ${list.project_root}` : "Reading .tervin/…"}
+          {list ? t("workflows.tervinWorkflowsIn", { projectRoot: list.project_root }) : "Reading .tervin/…"}
         </span>
-        <Button variant="ghost" size="sm" data-testid="workflows-close" onClick={close}>
-          Close
-        </Button>
+        <Button variant="ghost" size="sm" data-testid="workflows-close" onClick={close}>{t("workflows.close")}</Button>
       </div>
 
       {run ? (
@@ -369,7 +367,7 @@ function ListView({
   onExport: (workflow: api.WorkflowView) => void;
   onOpenDirectory: () => void;
 }) {
-  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">Reading this project's workflows…</div>;
+  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">{t("workflows.readingThisProjectsWorkflows")}</div>;
 
   // Written once and drawn on both paths below. The empty state is exactly where one of
   // these sentences belongs — a workflow the palette offered and this listing no longer
@@ -392,11 +390,7 @@ function ListView({
             one: Tervin reads `.tervin/` and never writes it, so there is no button here
             that would create a workflow. What a reader can act on is the path, which is
             what the sentence names. */}
-        <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="workflows-empty">
-          This project has no workflows. One is a YAML file you commit to{" "}
-          <code>.tervin/workflows/</code>. Tervin reads that directory and never writes
-          it.
-        </div>
+        <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="workflows-empty">{t("workflows.thisProjectHasNoWorkflows")}{" "}<code>.tervin/workflows/</code>{t("workflows.tervinReadsThatDirectoryAnd")}</div>
       </>
     );
   }
@@ -411,17 +405,15 @@ function ListView({
           >
             <span className="text-xs text-muted-foreground">
               {list.consent.state === "stale"
-                ? "This project's .tervin/ has changed since it was enabled, so nothing in it can be started until it has been read again."
-                : "This project's .tervin/ is not enabled, so nothing in it can be started until the command lines have been read."}
+                ? t("workflows.thisProjectsTervinHasChanged")
+                : t("workflows.thisProjectsTervinIsNot")}
             </span>
             <div className="flex min-w-0 items-center gap-1.5">
               <Button
                 variant="outline" size="sm"
                 data-testid="workflows-open-directory"
                 onClick={onOpenDirectory}
-              >
-                Open Project directory
-              </Button>
+              >{t("workflows.openProjectDirectory")}</Button>
             </div>
           </div>
         )}
@@ -474,19 +466,12 @@ function ListView({
         ))}
 
         {list.truncated && (
-          <div className="text-xs text-muted-foreground py-1.5 px-2.5">
-            Discovery stopped at its cap, so this is part of what is in there rather than
-            all of it.
-          </div>
+          <div className="text-xs text-muted-foreground py-1.5 px-2.5">{t("workflows.discoveryStoppedAtItsCap")}</div>
         )}
       </div>
 
       <Footer>
-        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1 text-pretty">
-          A workflow runs in the focused pane, one step at a time. Each step goes through
-          Tervin Rules first, and the run stops at the first one that does not succeed.
-          Export writes the file where you point it on this machine.
-        </span>
+        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1 text-pretty">{t("workflows.aWorkflowRunsInThe")}</span>
       </Footer>
     </>
   );
@@ -538,13 +523,11 @@ function Row({
         )}
         <Badge variant="outline">
           {workflow.format === "warp"
-            ? "Warp format · one command"
-            : `${steps} step${steps === 1 ? "" : "s"}`}
+            ? t("workflows.warpFormatOneCommand")
+            : t("workflows.steps", { n: steps })}
         </Badge>
         {workflow.parameters.length > 0 && (
-          <Badge variant="outline" title={workflow.parameters.map((p) => p.name).join(", ")}>
-            {workflow.parameters.length} to fill
-          </Badge>
+          <Badge variant="outline" title={workflow.parameters.map((p) => p.name).join(", ")}>{t("workflows.toFill", { n: workflow.parameters.length })}</Badge>
         )}
         {/* Stops on both click and keydown, for `FileExplorer`'s reason: Return on this
             button would otherwise export the file *and* open the fill screen behind it.
@@ -558,29 +541,19 @@ function Row({
             onExport(workflow);
           }}
           onKeyDown={(e) => e.stopPropagation()}
-        >
-          Export to a file
-        </Button>}
+        >{t("workflows.exportToAFile")}</Button>}
       </div>
       {workflow.description && <div className="text-xs text-muted-foreground">{workflow.description}</div>}
       {!enabled && (
-        <div className="text-xs text-muted-foreground">
-          Found · not enabled. Its command lines cannot be prepared until this project's
-          .tervin/ is enabled.
-        </div>
+        <div className="text-xs text-muted-foreground">{t("workflows.foundNotEnabledItsCommand")}</div>
       )}
       {workflow.unused_arguments.length > 0 && (
         // The author's typo, and nothing else in the product would ever tell them: an
         // argument with a carefully written default that no command interpolates.
-        <div className="text-xs text-foreground">
-          {workflow.unused_arguments.join(", ")} declared under arguments: and used by no
-          command.
-        </div>
+        <div className="text-xs text-foreground">{t("workflows.declaredUnderArgumentsAndUsed", { unusedArguments: workflow.unused_arguments.join(", ") })}</div>
       )}
       {workflow.unrecognised.length > 0 && (
-        <div className="text-xs text-muted-foreground">
-          Keys this build does not act on: {workflow.unrecognised.join(", ")}
-        </div>
+        <div className="text-xs text-muted-foreground">{t("workflows.keysThisBuildDoesNot", { unrecognised: workflow.unrecognised.join(", ") })}</div>
       )}
     </div>
   );
@@ -635,10 +608,7 @@ function FillForm({
 
         {/* Said rather than implied. Warp's format has no types, and a value that looks
             like a number is a string on a command line either way. */}
-        <span className="text-xs text-muted-foreground">
-          Values are substituted as written and are not quoted for the shell. The next
-          screen is the commands themselves, before any of them is submitted.
-        </span>
+        <span className="text-xs text-muted-foreground">{t("workflows.valuesAreSubstitutedAsWritten")}</span>
         {refusal && (
           <span className="text-xs text-foreground" data-testid="workflow-fill-refusal">
             {refusal}
@@ -648,16 +618,12 @@ function FillForm({
 
       <Footer>
         <div className="min-h-0 min-w-0 flex-1" />
-        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>
-          Back
-        </Button>
+        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>{t("workflows.back")}</Button>
         <Button
           variant="outline" size="sm"
           data-testid="workflow-review"
           onClick={() => onReview(entries)}
-        >
-          Show the commands
-        </Button>
+        >{t("workflows.showTheCommands")}</Button>
       </Footer>
     </>
   );
@@ -696,8 +662,8 @@ function PlanView({
           )}
           <span className="text-xs text-muted-foreground">
             {plan.format === "warp"
-              ? "Warp format: one command, which either succeeds or does not."
-              : `${plan.steps.length} steps, in this order. The run stops at the first one that does not succeed.`}
+              ? t("workflows.warpFormatOneCommandWhich")
+              : t("workflows.stepsInThisOrderThe", { n: plan.steps.length })}
           </span>
         </div>
 
@@ -728,22 +694,16 @@ function PlanView({
         )}
 
         {plan.unfilled.length > 0 && (
-          <span className="text-xs text-foreground" data-testid="workflow-plan-unfilled">
-            {plan.unfilled.join(", ")} not filled in. They stay in the commands, so a step
-            fails at the prompt instead of running with an argument missing.
-          </span>
+          <span className="text-xs text-foreground" data-testid="workflow-plan-unfilled">{t("workflows.notFilledInTheyStay", { unfilled: plan.unfilled.join(", ") })}</span>
         )}
 
         {inFlight ? (
-          <span className="text-xs text-foreground" data-testid="workflow-busy">
-            “{inFlight.name}” has not finished. Tervin follows one sequence at a time, so
-            this one cannot be started until that one is over.
-          </span>
+          <span className="text-xs text-foreground" data-testid="workflow-busy">{t("workflows.hasNotFinishedTervinFollows", { name: inFlight.name })}</span>
         ) : (
           readiness.kind !== "observed" && (
             <span className="text-xs text-foreground" data-testid="workflow-pane-refusal">
               {readiness.kind === "no-shell"
-                ? "The focused pane has no shell running, so there is nothing to submit a sequence to."
+                ? t("workflows.theFocusedPaneHasNo")
                 : readiness.reason}
             </span>
           )
@@ -753,14 +713,12 @@ function PlanView({
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
           {ready
-            ? "Each step is put to Tervin Rules, typed at the focused pane's prompt, and sent. The run stops at the first step that does not succeed."
+            ? t("workflows.eachStepIsPutTo")
             : inFlight
-              ? "Nothing will be submitted while another sequence is still going."
-              : "This pane cannot report what a step did, so nothing will be submitted to it."}
+              ? t("workflows.nothingWillBeSubmittedWhile")
+              : t("workflows.thisPaneCannotReportWhat")}
         </span>
-        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>
-          Back
-        </Button>
+        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>{t("workflows.back")}</Button>
         <Button
           variant="default" size="sm"
           data-testid="workflow-run"
@@ -770,12 +728,10 @@ function PlanView({
             ready
               ? undefined
               : inFlight
-                ? `“${inFlight.name}” has not finished.`
-                : "This pane cannot report what a step did."
+                ? t("workflows.hasNotFinished", { name: inFlight.name })
+                : t("workflows.thisPaneCannotReportWhat2")
           }
-        >
-          Run
-        </Button>
+        >{t("workflows.run")}</Button>
       </Footer>
     </>
   );
@@ -816,17 +772,17 @@ function RunView({
                     {record
                       ? record.exitCode === null
                         ? record.status
-                        : `${record.status} · exit ${record.exitCode}`
+                        : t("workflows.exit", { status: record.status, exitCode: record.exitCode })
                       : current
                         ? // Where in the step it is, is the sentence above: written once
                           // by `describeStepRun`, so this row does not get a second
                           // vocabulary for the same four phases.
-                          "in flight"
+                          t("workflows.inFlight")
                         : // Not "skipped": nothing decided against these. The run stopped
                           // before reaching them, and they are still in the file.
                           over
-                          ? "not submitted"
-                          : "waiting its turn"}
+                          ? t("workflows.notSubmitted")
+                          : t("workflows.waitingItsTurn")}
                   </span>
                 </div>
                 <span className="break-all">
@@ -841,17 +797,13 @@ function RunView({
       <Footer>
         <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
           {over
-            ? "Every step that ran left a Block in this pane, with its output and exit code."
-            : "Cancelling stops the next step being submitted. A step already running in the pane is not killed."}
+            ? t("workflows.everyStepThatRanLeft")
+            : t("workflows.cancellingStopsTheNextStep")}
         </span>
         {over ? (
-          <Button variant="outline" size="sm" data-testid="workflow-run-back" onClick={onBack}>
-            Back to workflows
-          </Button>
+          <Button variant="outline" size="sm" data-testid="workflow-run-back" onClick={onBack}>{t("workflows.backToWorkflows")}</Button>
         ) : (
-          <Button variant="outline" size="sm" data-testid="workflow-cancel" onClick={onCancel}>
-            Cancel
-          </Button>
+          <Button variant="outline" size="sm" data-testid="workflow-cancel" onClick={onCancel}>{t("workflows.cancel")}</Button>
         )}
       </Footer>
     </>

@@ -28,6 +28,7 @@ import { Button } from "./ui/button";
 import { CommandDialog, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Shortcut } from "./Shortcut";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { t } from "../lib/strings";
 
 /** "3d", "2h", "now" — enough to judge whether a command is still current. */
 function formatAge(hours: number): string {
@@ -45,7 +46,7 @@ function drawnLines(command: string): string {
   const lines = command.trimEnd().split("\n");
   const more = lines.length - LINES_DRAWN;
   if (more <= 0) return lines.join("\n");
-  return [...lines.slice(0, LINES_DRAWN), `… ${more} more ${more === 1 ? "line" : "lines"}`].join("\n");
+  return [...lines.slice(0, LINES_DRAWN), t("commandHistory.moreLines", { n: more })].join("\n");
 }
 
 export function CommandHistory() {
@@ -93,10 +94,10 @@ export function CommandHistory() {
     if (wrote !== "written") {
       s.pushNotice(
         wrote === null
-          ? "There is no pane to send a command to."
+          ? t("commandHistory.thereIsNoPaneTo")
           : paneWriteRefusal(
               wrote,
-              "The focused pane has no shell this window can reach, so nothing was typed.",
+              t("commandHistory.theFocusedPaneHasNo"),
             ),
       );
       return;
@@ -107,7 +108,7 @@ export function CommandHistory() {
   }
 
   return (
-    <CommandDialog label="Command history" onClose={close} className="w-[760px]">
+    <CommandDialog label={t("commandHistory.commandHistory")} onClose={close} className="w-[760px]">
       <CommandInput
         ref={inputRef}
         data-testid="command-history-input"
@@ -129,8 +130,8 @@ export function CommandHistory() {
             close();
           }
         }}
-        placeholder="Search every command you have run"
-        aria-label="Search command history"
+        placeholder={t("commandHistory.searchEveryCommandYouHave")}
+        aria-label={t("commandHistory.searchCommandHistory")}
         spellCheck={false}
       />
 
@@ -150,10 +151,9 @@ export function CommandHistory() {
               // not one and a button the footer's own `{project && …}` did not draw.
               // The branch follows what was actually asked for, not what the toggle says.
               thisProject && project ? (
-                `No command you ran in ${project} matches “${query}”. ` +
-                `Switch off “${project} only” below to search every project.`
+                t("commandHistory.noCommandYouRanIn", { project, query, project2: project })
               ) : (
-                `No command you have run matches “${query}”.`
+                t("commandHistory.noCommandYouHaveRun", { query })
               )
             ) : (
               // The offer is the way back to the pane rather than a way to open one.
@@ -161,15 +161,11 @@ export function CommandHistory() {
               // bindings inside an overlay — but it would put a shell *behind* this
               // picker, which is a chord that appears to do nothing. This list fills
               // up by running commands, and the pane is where that happens.
-              <>
-                Commands appear here as you run them, across every pane and project.{" "}
-                <Shortcut action="overlay.close" otherwise="Close below" /> returns to
-                the pane.
-              </>
+              <>{t("commandHistory.commandsAppearHereAsYou")}{" "}<Shortcut action="overlay.close" otherwise={t("commandHistory.closeBelow")} />{" "}{t("commandHistory.returnsToThePane")}</>
             )}
           </div>
         ) : (
-          <div role="listbox" aria-label="Command history results">
+          <div role="listbox" aria-label={t("commandHistory.commandHistoryResults")}>
             {hits.map((hit, i) => (
               <CommandItem
                 key={hit.command}
@@ -189,12 +185,10 @@ export function CommandHistory() {
                 {hit.failed_last_time && (
                   // The thing a shell cannot tell you, and the thing most worth knowing
                   // before pressing Enter on something from a week ago.
-                  <Badge variant="outline" title="This failed the last time you ran it">
-                    <TriangleAlert aria-hidden />
-                    failed last time
-                  </Badge>
+                  <Badge variant="outline" title={t("commandHistory.thisFailedTheLastTime")}>
+                    <TriangleAlert aria-hidden />{t("commandHistory.failedLastTime")}</Badge>
                 )}
-                <span className="text-xs text-muted-foreground tabular-nums" title={`${hit.uses} runs`}>
+                <span className="text-xs text-muted-foreground tabular-nums" title={t("commandHistory.runs", { uses: hit.uses })}>
                   ×{hit.uses}
                 </span>
                 <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
@@ -207,24 +201,17 @@ export function CommandHistory() {
       </CommandList>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter fills the prompt with the command as typed text. No Return is sent with
-          it; your shell&rsquo;s key bindings apply.
-        </span>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("commandHistory.enterFillsThePromptWith")}</span>
         {project && (
           <Button
             variant={thisProject ? "secondary" : "outline"}
             size="sm"
             aria-pressed={thisProject}
             onClick={() => setThisProject((v) => !v)}
-            title={`Only commands run in ${project}`}
-          >
-            {project} only
-          </Button>
+            title={t("commandHistory.onlyCommandsRunIn", { project })}
+          >{t("commandHistory.only", { project })}</Button>
         )}
-        <Button variant="outline" size="sm" data-testid="command-history-close" onClick={close}>
-          Close
-        </Button>
+        <Button variant="outline" size="sm" data-testid="command-history-close" onClick={close}>{t("commandHistory.close")}</Button>
       </div>
     </CommandDialog>
   );

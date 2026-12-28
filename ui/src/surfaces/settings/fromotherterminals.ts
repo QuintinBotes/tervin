@@ -311,7 +311,7 @@ export function offersOf(app: string, found: api.OtherTerminalFound, s: Now): Of
 
   for (const key of found.keys) {
     const offer = keyOffer(key, s, out.keys);
-    if ("why" in offer) leave(`${key.name} on ${formatChord(key.keys)}`, offer.why);
+    if ("why" in offer) leave(t("fromotherterminals.on", { name: key.name, keys: formatChord(key.keys) }), offer.why);
     else out.keys.push(offer.take ? offer : { ...offer, note: same });
   }
   return out;

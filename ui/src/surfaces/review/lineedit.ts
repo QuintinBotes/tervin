@@ -1,6 +1,7 @@
 /** The run of neighbouring lines open for editing in a diff, and what is typed for it (#988, #1016). */
 
 import type { Hunk } from "../../lib/api";
+import { t } from "../../lib/strings";
 
 export interface Run {
   first: number;
@@ -22,4 +23,4 @@ export function openedTo(hunks: Hunk[], run: Run | null, line: number): Run | nu
 }
 
 export const named = ({ first, last }: { first: number; last: number }) =>
-  first === last ? `Line ${first}` : `Lines ${first} to ${last}`;
+  first === last ? t("lineedit.line", { first }) : t("lineedit.linesTo", { first, last });

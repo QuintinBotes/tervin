@@ -68,6 +68,7 @@ import { RoutinesSection } from "./routines";
 import { IntegrationsPanel } from "./integrations";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
+import { LanguageRow } from "./language";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
 import { NoticeOptions } from "./notices";
@@ -214,6 +215,7 @@ function ThemeRows() {
           onChange={(terminalColours) => s.setAppearance({ terminalColours })}
         />
       </SettingsRow>
+      <LanguageRow />
     </>
   );
 }
@@ -266,7 +268,7 @@ function TryCommand() {
           onChange={(event) => setLine(event.target.value)}
         />
         <Button type="submit" variant="outline" size="sm" data-testid="settings-rules-try-go" disabled={!line.trim()}
-          title={line.trim() ? undefined : "Type a command line to try first."}>
+          title={line.trim() ? undefined : t("settings.typeACommandLineTo")}>
           {t("settings.rules.try.go")}
         </Button>
       </form>

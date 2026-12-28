@@ -503,9 +503,9 @@ export function BlocksPanel({
         {running.length > 0 && (
           <>
             <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
-              <span className="text-xs font-medium text-muted-foreground">Running</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("blocksPanel.running")}</span>
               <span className="text-xs text-muted-foreground">
-                {running.length === 1 ? "1 command" : `${running.length} commands`}
+                {running.length === 1 ? "1 command" : t("blocksPanel.commands", { n: running.length })}
               </span>
             </div>
             {running.map((r) => (
@@ -532,17 +532,9 @@ export function BlocksPanel({
             // nothing. Naming a control that is not on the screen is the defect this
             // sentence exists to avoid, and a list that has to be kept in step with a
             // row of chips in another file is the way it comes back.
-            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-              No Blocks match this filter. Clear the search box above, or turn off the
-              chips beside it; any one of them can be holding this list empty.
-            </div>
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("blocksPanel.noBlocksMatchThisFilter")}</div>
           ) : (
-            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-              No Blocks yet.{" "}
-              <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
-              opens a shell, and each command you run in it becomes a Block. That needs
-              shell integration: Settings → Shell integration shows the one line it adds.
-            </div>
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("blocksPanel.noBlocksYet")}{" "}<Shortcut action="tab.new" otherwise={t("blocksPanel.newTabInTheCommand")} />{" "}{t("blocksPanel.opensAShellAndEach")}</div>
           )))
         ) : (
           renderRows ? renderRows(new Map(blocks.map((block, index) => [block.id, renderedRows[index]]))) : renderedRows
@@ -737,8 +729,8 @@ function BlockRow({
             className={cn("tabular-nums", block.tests.failed > 0 ? "text-destructive" : "text-success")}
           >
             {block.tests.failed > 0
-              ? `${block.tests.failed} failing`
-              : `${block.tests.passed} passed`}
+              ? t("blocksPanel.failing", { failed: block.tests.failed })
+              : t("blocksPanel.passed", { passed: block.tests.passed })}
           </Badge>
         )}
         {block.error_count > 0 && (
@@ -764,12 +756,10 @@ function BlockRow({
         {/* Who ran it. In a mixed list this is the difference between "I did that" and
             "an agent did that", which changes how a failure is read. */}
         {block.thread_id !== null && (
-          <Badge variant="outline" title="Run by an agent, not typed in a pane">
-            agent
-          </Badge>
+          <Badge variant="outline" title={t("blocksPanel.runByAnAgentNot")}>{t("blocksPanel.agent")}</Badge>
         )}
         {block.ports.length > 0 && (
-          <Badge variant="outline" className="tabular-nums" title="Ports mentioned in output">
+          <Badge variant="outline" className="tabular-nums" title={t("blocksPanel.portsMentionedInOutput")}>
             :{block.ports[0]}
           </Badge>
         )}
@@ -802,7 +792,7 @@ function BlockRow({
         <span className={TIMING}>
           {[
             block.exit_code !== null && block.exit_code !== 0
-              ? `exit ${block.exit_code}`
+              ? t("blocksPanel.exit", { exitCode: block.exit_code })
               : null,
             block.duration_ms !== null ? formatDuration(block.duration_ms) : null,
             formatClock(block.started_at),
@@ -818,13 +808,13 @@ function BlockRow({
             "flex-none opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[open]/row:opacity-100",
             block.bookmarked && "text-primary opacity-100",
           )}
-          title={block.bookmarked ? "Remove bookmark" : "Bookmark"}
+          title={block.bookmarked ? t("blocksPanel.removeBookmark") : t("blocksPanel.bookmark")}
           onClick={(e) => {
             e.stopPropagation();
             void setBookmark(block.id, !block.bookmarked);
           }}
         >
-          {block.bookmarked ? "Bookmarked" : "Bookmark"}
+          {block.bookmarked ? t("blocksPanel.bookmarked") : t("blocksPanel.bookmark")}
         </Button>
       </div>
 
@@ -869,7 +859,7 @@ function BlockRow({
             <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={block.cwd}>{block.cwd}</span>
             {block.git_branch && <span>{block.git_branch}</span>}
             {block.exit_code !== null ? (
-              <span className="tabular-nums">exit {block.exit_code}</span>
+              <span className="tabular-nums">{t("blocksPanel.exit", { exitCode: block.exit_code })}</span>
             ) : (
               block.thread_id !== null &&
               block.status !== "running" && (
@@ -905,20 +895,16 @@ function BlockRow({
               variant="outline"
               size="sm"
               onClick={() => copy(block.command)}
-            >
-              Copy command
-            </Button>
+            >{t("blocksPanel.copyCommand")}</Button>
             <Button
               variant="outline"
               size="sm"
               onClick={() => copy(output ?? block.preview)}
-            >
-              Copy output
-            </Button>
+            >{t("blocksPanel.copyOutput")}</Button>
             <Button
               variant="outline"
               size="sm"
-              title="Type this command at the focused pane's prompt, with no Return"
+              title={t("blocksPanel.typeThisCommandAtThe")}
               onClick={() => {
                 const tab = s.tabs.find((t) => t.id === s.activeTabId);
                 const paneId = tab?.activePaneId ?? null;
@@ -931,10 +917,10 @@ function BlockRow({
                 if (wrote !== "written") {
                   s.pushNotice(
                     wrote === null
-                      ? "No pane is focused, so there is nowhere to put the command."
+                      ? t("blocksPanel.noPaneIsFocusedSo")
                       : paneWriteRefusal(
                           wrote,
-                          "The focused pane has no shell this window can reach, so nothing was typed.",
+                          t("blocksPanel.theFocusedPaneHasNo"),
                         ),
                   );
                   return;
@@ -944,9 +930,7 @@ function BlockRow({
                 // looking is consent nobody gave.
                 s.setSurface("terminal");
               }}
-            >
-              Re-run
-            </Button>
+            >{t("blocksPanel.reRun")}</Button>
           </div>
         </div>
       )}
@@ -998,11 +982,11 @@ function NoteField({ block }: { block: api.BlockSummary }) {
     <div className="mt-2">
       <Input
         value={draft}
-        aria-label="Note"
+        aria-label={t("blocksPanel.note")}
         // Says where the words end up. A note is indexed with the command and the output,
         // so it is the one field here that makes a Block findable by something that was
         // never printed.
-        placeholder="Add a note. Searchable in History."
+        placeholder={t("blocksPanel.addANoteSearchableIn")}
         spellCheck={false}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => void commit(e.target.value)}
@@ -1033,7 +1017,7 @@ interface LineRange {
 
 /** How a range is said, everywhere it is said. */
 function describeRange(first: number, last: number): string {
-  return first === last ? `line ${first}` : `lines ${first} to ${last}`;
+  return first === last ? t("blocksPanel.line", { first }) : t("blocksPanel.linesTo", { first, last });
 }
 
 /**
@@ -1237,7 +1221,7 @@ function OutputRegion({
                   <button
                     type="button"
                     className="flex-none cursor-pointer border-0 bg-transparent p-0 text-right font-mono text-xs tabular-nums text-terminal-muted select-none"
-                    aria-label={`Line ${n}`}
+                    aria-label={t("blocksPanel.line2", { n })}
                     aria-pressed={selected}
                     onClick={(e) => selectLine(n, e.shiftKey)}
                     style={{ width: GUTTER_WIDTH }}
@@ -1273,19 +1257,15 @@ function OutputRegion({
 
       {gutter &&
         (range === null ? (
-          <div className="mt-2 text-xs text-muted-foreground">
-            Click a line number to annotate it. Shift-click a second to cover a range.
-          </div>
+          <div className="mt-2 text-xs text-muted-foreground">{t("blocksPanel.clickALineNumberTo")}</div>
         ) : (
           <>
             <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
-              <span className="flex-none text-xs font-medium text-muted-foreground">
-                Annotate {describeRange(range.first, range.last)}
-              </span>
+              <span className="flex-none text-xs font-medium text-muted-foreground">{t("blocksPanel.annotate", { describeRange: describeRange(range.first, range.last) })}</span>
               <Input
                 className="min-w-0 flex-1"
-                aria-label="Annotation"
-                placeholder="What this shows"
+                aria-label={t("blocksPanel.annotation")}
+                placeholder={t("blocksPanel.whatThisShows")}
                 spellCheck={false}
                 autoFocus
                 value={draft}
@@ -1300,33 +1280,19 @@ function OutputRegion({
                   }
                 }}
               />
-              <Button size="sm" onClick={() => void write()}>
-                Save
-              </Button>
-              <Button variant="outline" size="sm" onClick={clearSelection}>
-                Cancel
-              </Button>
+              <Button size="sm" onClick={() => void write()}>{t("blocksPanel.save")}</Button>
+              <Button variant="outline" size="sm" onClick={clearSelection}>{t("blocksPanel.cancel")}</Button>
             </div>
-            <div className="mt-1 text-xs text-pretty text-muted-foreground">
-              Kept against these lines of this Block's stored output, so it is still here
-              after a relaunch, and searchable from History by what it says.
-            </div>
+            <div className="mt-1 text-xs text-pretty text-muted-foreground">{t("blocksPanel.keptAgainstTheseLinesOf")}</div>
           </>
         ))}
 
       {!numbered && unreadable !== null && (
-        <div className="mt-2 text-xs text-pretty text-foreground">
-          The full output could not be read: {unreadable}. Line numbers are counted over
-          it, so what is above is the stored preview and there is nothing here to
-          annotate.
-        </div>
+        <div className="mt-2 text-xs text-pretty text-foreground">{t("blocksPanel.theFullOutputCouldNot", { unreadable })}</div>
       )}
 
       {numbered && tooLong && (
-        <div className="mt-2 text-xs text-pretty text-muted-foreground">
-          This output is {lines.length} lines. The line gutter is drawn up to{" "}
-          {ANNOTATABLE_LINES}, so annotating a region of it is not offered here.
-        </div>
+        <div className="mt-2 text-xs text-pretty text-muted-foreground">{t("blocksPanel.thisOutputIsLinesThe", { n: lines.length, aNNOTATABLELINES: ANNOTATABLE_LINES })}</div>
       )}
 
       {unplaced.length > 0 && (
@@ -1336,8 +1302,8 @@ function OutputRegion({
               only way to remove it is to be able to see it. */}
           <div className="mb-1 text-xs text-muted-foreground">
             {gutter
-              ? "Annotations pointing past the end of this output"
-              : "Annotations on this Block"}
+              ? t("blocksPanel.annotationsPointingPastTheEnd")
+              : t("blocksPanel.annotationsOnThisBlock")}
           </div>
           {unplaced.map((a) => (
             <AnnotationLine
@@ -1392,9 +1358,7 @@ function AnnotationLine({
           {/* The fixed word is machine vocabulary and is a badge; the name beside it is
               the user's own phrase and keeps its case, one step brighter because it is
               the part that identifies which trigger claimed this line. */}
-          <Badge variant="outline" className="flex-none">
-            Trigger
-          </Badge>
+          <Badge variant="outline" className="flex-none">{t("blocksPanel.trigger")}</Badge>
           <span className="flex-none text-foreground">{captured.trigger}</span>
           <span data-slot="annotation-text" className="min-w-0 flex-1 break-words whitespace-pre-wrap">{captured.text}</span>
         </>
@@ -1405,11 +1369,9 @@ function AnnotationLine({
       <Button
         variant="ghost"
         size="xs"
-        aria-label={`Remove the annotation on ${where}`}
+        aria-label={t("blocksPanel.removeTheAnnotationOn", { where })}
         onClick={onRemove}
-      >
-        Remove
-      </Button>
+      >{t("blocksPanel.remove")}</Button>
     </div>
   );
 }
@@ -1455,17 +1417,17 @@ export function progressLabel(progress: PaneProgressShown): string {
 export function progressTitle(progress: PaneProgressShown): string {
   switch (progress.state) {
     case "percent":
-      return `The program reports ${progress.percent}% done, by its own count`;
+      return t("blocksPanel.theProgramReportsDoneBy", { percent: progress.percent });
     case "error":
       return progress.percent === null
-        ? "The program reports its operation failed"
-        : `The program reports its operation failed at ${progress.percent}%`;
+        ? t("blocksPanel.theProgramReportsItsOperation")
+        : t("blocksPanel.theProgramReportsItsOperation2", { percent: progress.percent });
     case "paused":
       return progress.percent === null
-        ? "The program reports it is paused"
-        : `The program reports it is paused at ${progress.percent}%`;
+        ? t("blocksPanel.theProgramReportsItIs")
+        : t("blocksPanel.theProgramReportsItIs2", { percent: progress.percent });
     case "indeterminate":
-      return "The program reports activity and stated no amount, so no percentage can be shown";
+      return t("blocksPanel.theProgramReportsActivityAnd");
   }
 }
 

@@ -10,6 +10,7 @@ import * as api from "./api";
 import { rebasePane, visibleRuns, type LaunchConfiguration } from "./layouts";
 import { buildSnapshot, MAX_LAYOUT_WINDOWS, SESSION_VERSION, type SavedPane, type SessionSnapshot, type SnapshotSource } from "./session";
 import { deserialise, listPanes } from "./panes";
+import { t } from "./strings";
 
 export const QUESTION_KINDS = ["text", "folder", "branch", "host"] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
@@ -45,28 +46,28 @@ const plain = (text: unknown): text is string =>
 export function templateFields(raw: Record<string, unknown>): { fields: TemplateFields } | { problem: string } {
   const { questions, opensIn } = raw;
   if (opensIn !== undefined && opensIn !== "folder" && opensIn !== "worktree") {
-    return { problem: "`opensIn` is neither `folder` nor `worktree`" };
+    return { problem: t("templates.opensinIsNeitherFolderNor") };
   }
   const place = opensIn ? { opensIn: opensIn as TemplateFields["opensIn"] } : {};
   if (questions === undefined) return { fields: place };
   if (!Array.isArray(questions) || questions.length > MAX_QUESTIONS) {
-    return { problem: `\`questions\` is not a list of at most ${MAX_QUESTIONS}` };
+    return { problem: t("templates.questionsIsNotAList", { mAXQUESTIONS: MAX_QUESTIONS }) };
   }
   const read: Question[] = [];
   for (const [index, entry] of questions.entries()) {
-    const wrong = (why: string) => ({ problem: `question ${index + 1} ${why}` });
-    if (typeof entry !== "object" || entry === null) return wrong("is not a question");
+    const wrong = (why: string) => ({ problem: t("templates.question", { index: index + 1, why }) });
+    if (typeof entry !== "object" || entry === null) return wrong(t("templates.isNotAQuestion"));
     const q = entry as Record<string, unknown>;
-    if (typeof q.name !== "string" || !/^[\p{L}\p{N}_-]{1,64}$/u.test(q.name)) return wrong("has no usable `name`");
-    if (read.some((other) => other.name === q.name)) return wrong("has the name of an earlier one");
+    if (typeof q.name !== "string" || !/^[\p{L}\p{N}_-]{1,64}$/u.test(q.name)) return wrong(t("templates.hasNoUsableName"));
+    if (read.some((other) => other.name === q.name)) return wrong(t("templates.hasTheNameOfAn"));
     const kind = q.kind ?? "text";
-    if (!QUESTION_KINDS.includes(kind as QuestionKind)) return wrong("has a `kind` Tervin does not know");
-    if ("choices_command" in q) return wrong("has a `choices_command`, which a layout's question cannot have");
+    if (!QUESTION_KINDS.includes(kind as QuestionKind)) return wrong(t("templates.hasAKindTervinDoes"));
+    if ("choices_command" in q) return wrong(t("templates.hasAChoicesCommandWhich"));
     for (const key of ["description", "default"] as const) {
-      if (q[key] !== undefined && !plain(q[key])) return wrong(`has a \`${key}\` that is not plain text`);
+      if (q[key] !== undefined && !plain(q[key])) return wrong(t("templates.hasAThatIsNot", { key }));
     }
     if (q.choices !== undefined && !(Array.isArray(q.choices) && q.choices.length <= 500 && q.choices.every(plain))) {
-      return wrong("has `choices` that are not a list of plain text");
+      return wrong(t("templates.hasChoicesThatAreNot"));
     }
     read.push({
       name: q.name,
@@ -259,7 +260,7 @@ export async function otherWindows(): Promise<SessionSnapshot[]> {
     stop();
   }
   const silent = [...waiting].filter((label) => !found.has(label));
-  if (silent.length > 0) throw new Error(`${silent.join(", ")} did not say what it holds.`);
+  if (silent.length > 0) throw new Error(t("templates.didNotSayWhatIt", { silent: silent.join(", ") }));
   return [...waiting].sort().map((label) => found.get(label)!).filter((held) => held.tabs.length > 0);
 }
 
@@ -302,10 +303,10 @@ export function withExtras(
 /** Why a layout with these cannot be saved, in the reader's own words, so none is saved unreadable. */
 export function unsavable(extras: LayoutExtras): string | null {
   if ((extras.others?.length ?? 0) >= MAX_LAYOUT_WINDOWS) {
-    return `A layout holds at most ${MAX_LAYOUT_WINDOWS} windows, so it was not saved.`;
+    return t("templates.aLayoutHoldsAtMost", { mAXLAYOUTWINDOWS: MAX_LAYOUT_WINDOWS });
   }
   const read = templateFields({ questions: extras.questions, opensIn: extras.opensIn });
-  return "problem" in read ? `This layout's ${read.problem}, so it was not saved.` : null;
+  return "problem" in read ? t("templates.thisLayoutsSoItWas", { problem: read.problem }) : null;
 }
 
 /** What the save form holds. The questions are found when it is saved, in the commands as they are then. */

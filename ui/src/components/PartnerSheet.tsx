@@ -47,7 +47,7 @@ function reported(run: api.PartnerRun): string[] {
       row(`status: ${answer.status}`),
       row(`summary: ${answer.summary}`),
       row(`files_changed: ${none(answer.files_changed).join(", ")}`),
-      row(`checks_run: ${none(answer.checks_run.map((c) => `${c.command}: reported ${c.passed ? "passed" : "failed"}`)).join("; ")}`),
+      row(`checks_run: ${none(answer.checks_run.map((c) => t("partnerSheet.reported", { command: c.command, passed: c.passed ? "passed" : "failed" }))).join("; ")}`),
       row(`open_questions: ${none(answer.open_questions).join("; ")}`),
     ];
   }

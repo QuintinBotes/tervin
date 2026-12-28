@@ -35,7 +35,7 @@ function whoRan(actor: LedgerActor): {
 } {
   switch (actor.kind) {
     case "human":
-      return { name: "You", role: null, tone: "", why: t("ledger.actor.you") };
+      return { name: t("ledger.you"), role: null, tone: "", why: t("ledger.actor.you") };
     case "agent":
       return {
         name: AGENT_NAMES[actor.runtime_id] ?? actor.runtime_id,
@@ -67,7 +67,7 @@ function whoRan(actor: LedgerActor): {
     case "extension":
       return { name: actor.id, role: "extension", tone: "tone-ink2", why: t("ledger.actor.extension", { id: actor.id }) };
     case "unresolved":
-      return { name: "Not known", role: null, tone: "tone-ink2", why: t("ledger.actor.unresolved") };
+      return { name: t("ledger.notKnown"), role: null, tone: "tone-ink2", why: t("ledger.actor.unresolved") };
     case "unreadable":
       return { name: "unreadable", role: null, tone: "tone-amber", why: t("ledger.actor.unreadable") };
   }
@@ -113,20 +113,20 @@ function happened(run: SealedRun): { word: string; tone: string } {
   switch (run.outcome) {
     case "ok":
       return run.exit_code !== null
-        ? { word: `exit ${run.exit_code}`, tone: "" }
-        : { word: "ended, no exit status", tone: "tone-muted" };
+        ? { word: t("ledger.exit", { exitCode: run.exit_code }), tone: "" }
+        : { word: t("ledger.endedNoExitStatus"), tone: "tone-muted" };
     case "failed":
       return run.exit_code !== null
-        ? { word: `exit ${run.exit_code}`, tone: "tone-amber" }
-        : { word: "failed, no exit status", tone: "tone-amber" };
+        ? { word: t("ledger.exit", { exitCode: run.exit_code }), tone: "tone-amber" }
+        : { word: t("ledger.failedNoExitStatus"), tone: "tone-amber" };
     case "interrupted":
-      return { word: "stopped partway", tone: "tone-amber" };
+      return { word: t("ledger.stoppedPartway"), tone: "tone-amber" };
     case "unobserved":
-      return { word: "no result reported", tone: "tone-muted" };
+      return { word: t("ledger.noResultReported"), tone: "tone-muted" };
     case "refused":
-      return { word: "stopped before it ran", tone: "tone-amber" };
+      return { word: t("ledger.stoppedBeforeItRan"), tone: "tone-amber" };
     case "unreadable":
-      return { word: "an ending this build cannot read", tone: "tone-amber" };
+      return { word: t("ledger.anEndingThisBuildCannot"), tone: "tone-amber" };
   }
 }
 
@@ -136,7 +136,7 @@ function refusal(run: LedgerRow): { text: string; why: string } | null {
   const { by, detail } = run.refusal;
   return {
     text: t("ledger.row.refusal", {
-      by: by === "tervin" ? "Tervin" : by,
+      by: by === "tervin" ? t("ledger.tervin") : by,
       detail: detail.startsWith(`${by}: `) ? detail.slice(by.length + 2) : detail,
     }),
     why: t("ledger.row.refusal.why"),
@@ -165,29 +165,29 @@ const FILTERS: readonly {
   why?: string;
   keeps: (run: SealedRun) => boolean;
 }[] = [
-  { id: "all", label: "All", keeps: () => true },
-  { id: "you", label: "You", keeps: (r) => r.actor.kind === "human" },
-  { id: "agents", label: "Agents", keeps: (r) => r.actor.kind === "agent" },
+  { id: "all", get label() { return t("ledger.all"); }, keeps: () => true },
+  { id: "you", get label() { return t("ledger.you"); }, keeps: (r) => r.actor.kind === "human" },
+  { id: "agents", get label() { return t("ledger.agents"); }, keeps: (r) => r.actor.kind === "agent" },
   {
     id: "not-you",
-    label: "Not you",
-    why: t("ledger.filter.notYou"),
+    get label() { return t("ledger.notYou"); },
+    get why() { return t("ledger.filter.notYou"); },
     // An unreadable or unresolved actor is not known to be someone else.
     keeps: (r) => !["human", "unreadable", "unresolved"].includes(r.actor.kind),
   },
   {
     id: "couldnt-stop",
-    label: "Couldn't stop",
-    why: t("ledger.filter.couldntStop"),
+    get label() { return t("ledger.couldntStop"); },
+    get why() { return t("ledger.filter.couldntStop"); },
     keeps: (r) => r.gate === "observed",
   },
   {
     id: "stopped",
-    label: "Stopped",
-    why: t("ledger.filter.stopped"),
+    get label() { return t("ledger.stopped"); },
+    get why() { return t("ledger.filter.stopped"); },
     keeps: (r) => r.outcome === "refused" || r.outcome === "interrupted",
   },
-  { id: "failed", label: "Failed", keeps: (r) => r.outcome === "failed" },
+  { id: "failed", get label() { return t("ledger.failed"); }, keeps: (r) => r.outcome === "failed" },
 ];
 
 // Completed rows never borrow a live pill state merely to obtain its colour.
@@ -289,8 +289,8 @@ export function useLedger() {
     disabledReason: t("ledger.seal.exportRefused"),
   };
   const emptyRoute: EmptyRoute = {
-    kind: "chord", action: "tab.new", otherwise: "New tab in the command palette",
-    does: "opens a shell; commands and refusals appear here as they finish.",
+    kind: "chord", action: "tab.new", otherwise: t("ledger.newTabInTheCommand"),
+    does: t("ledger.opensAShellCommandsAnd"),
   };
   const noMatchRoute: EmptyRoute = {
     kind: "control", label: t("ledger.nomatch.clear"), onPress: clear,
@@ -317,8 +317,8 @@ export function useLedger() {
   };
 
   return {
-    line: "One command or one agent turn, each row sealing the one before it.",
-    caveat: "Tamper-evident, not signed. Anything that can write this database can also reseal every row in it.",
+    line: t("ledger.oneCommandOrOneAgent"),
+    caveat: t("ledger.tamperEvidentNotSignedAnything"),
     unread: unread ? t("ledger.unread", { detail: unread }) : null,
     reading: runs === null && !unread ? t("ledger.reading") : null,
     seal: { ...seal, className: `mono ${seal.tone}`, pill: sealPill },
@@ -336,8 +336,8 @@ export function useLedger() {
     noMatchLead: t("ledger.nomatch.lead"),
     noMatchWay: t("ledger.nomatch.way", { n: runs?.length ?? 0 }), noMatchRoute,
     hasRuns: runs !== null && runs.length > 0,
-    columns: ["Who", "What they ran", "When", "Duration", "What happened", "Gate"],
-    tableLabel: "Ledger runs", stoppableWhy: t("ledger.column.stoppable"),
+    columns: [t("ledger.who"), t("ledger.whatTheyRan"), t("ledger.when"), t("ledger.duration"), t("ledger.whatHappened"), t("ledger.gate")],
+    tableLabel: t("ledger.ledgerRuns"), stoppableWhy: t("ledger.column.stoppable"),
     stopRowAction,
     rows: shown.map((run) => {
       const who = whoRan(run.actor);
@@ -350,7 +350,7 @@ export function useLedger() {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
         intent: run.intent, refusal: refusal(run),
         seal: { short: run.hash.slice(0, 7), why: t("ledger.row.seal", { seq: run.seq, hash: run.hash }) },
-        intentWhy: `${run.intent}\nin ${run.cwd}${run.worktree ? ", its own copy of the repo" : ""}`,
+        intentWhy: t("ledger.in", { intent: run.intent, cwd: run.cwd, run: run.worktree ? t("ledger.itsOwnCopyOfThe") : "" }),
         onSelect: typeable ? () => fill(run) : undefined,
         does: typeable ? t("ledger.row.does") : undefined,
         gate: stoppable(run), at: when(run.started_at, now), duration: took,

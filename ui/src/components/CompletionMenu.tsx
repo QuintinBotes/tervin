@@ -301,7 +301,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
         // laid over the window, and it does not hold the keyboard away from everything
         // else the way `aria-modal` claims.
         role="group"
-        aria-label="Shell completions"
+        aria-label={t("completionMenu.shellCompletions")}
       >
         {/* The redesign's overlay header. The glyph is `❯` — the prompt the line beside
             it is sitting at — and it is `aria-hidden` because read aloud it is the name
@@ -321,12 +321,12 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             // and two thirds of one for `git checkout `, which is long enough for an
             // empty panel to read as a broken one.
             <span className="text-xs text-muted-foreground">
-              {far ? t("farshell.asking", { command: far.command }) : "Asking your shell…"}
+              {far ? t("farshell.asking", { command: far.command }) : t("completionMenu.askingYourShell")}
             </span>
           )}
           {offered.length > 0 && (
             <span className="text-xs text-muted-foreground tabular-nums" data-testid="completion-count">
-              {query.trim() ? `${candidates.length} of ${offered.length}` : offered.length}
+              {query.trim() ? t("completionMenu.of", { n: candidates.length, n2: offered.length }) : offered.length}
             </span>
           )}
           {/*
@@ -385,16 +385,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               // "Nothing came back from your shell", not "your shell had nothing": for a
               // shell Tervin has no driver for, the shell was never asked, and the two
               // are not the same fact about the user's setup.
-              <>
-                No completions came from your shell, so Tervin ran{" "}
-                <code className="font-mono">{ranHelp} --help</code> and read its flags. You
-                turned that on in Settings. Asking sent nothing to the prompt.
-              </>
+              <>{t("completionMenu.noCompletionsCameFromYour")}{" "}<code className="font-mono">{ranHelp} --help</code>{" "}{t("completionMenu.andReadItsFlagsYou")}</>
             ) : (
-              <>
-                Your own shell's completion answered, in this pane's directory; asking
-                sent nothing to the prompt. Tervin ships no completion specs.
-              </>
+              <>{t("completionMenu.yourOwnShellsCompletionAnswered")}</>
             )}
           </span>
         </div>
@@ -431,7 +424,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
 
         <div className="min-h-0 flex-1 overflow-auto p-1.5">
           {candidates.length > 0 ? (
-            <div role="listbox" aria-label="Shell completions">
+            <div role="listbox" aria-label={t("completionMenu.shellCompletions")}>
               {candidates.map((candidate, i) => (
                 <button
                   key={`${candidate.value}#${i}`}
@@ -483,14 +476,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               second half is `writeToPane`'s rule: the characters are typed and nothing is
               sent with them, and what the person's own key bindings then do with typed
               text is theirs, which Tervin neither reads nor overrides. */}
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
-            ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
-            prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
-            {subject.answer && ` ${t("completionMenu.tab")}`}
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">{t("completionMenu.toMoveToInsertAccepting")}{subject.answer && ` ${t("completionMenu.tab")}`}
           </span>
-          <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>
-            Close
-          </Button>
+          <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>{t("completionMenu.close")}</Button>
         </div>
       </div>
     </div>
@@ -567,10 +555,10 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       className="flex max-h-[22vh] min-w-0 flex-none flex-col gap-1 overflow-auto border-b px-3 py-2"
     >
       <div className="flex min-w-0 items-baseline gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Tervin Rules</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("completionMenu.tervinRules")}</span>
         {parse && (
           <span className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums" data-testid="inspector-count">
-            {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
+            {parse.commands.length === 1 ? "1 command" : t("completionMenu.commands", { n: parse.commands.length })}
           </span>
         )}
         {parse && (parse.commands.length > 1 || (parse.commands[0]?.risk.level ?? "low") !== parse.line.level) && (
@@ -580,9 +568,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
           // With one command the two are mostly the same assessment, and repeating it
           // would be a second chip saying nothing new. `echo |` is one that differs (#366).
           <>
-            <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">
-              whole line
-            </span>
+            <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">{t("completionMenu.wholeLine")}</span>
             <Badge variant={tierVariant(parse.line.level)} data-testid="inspector-line-tier" className="flex-none">
               {parse.line.level}
             </Badge>
@@ -603,7 +589,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // not a result — so reaching this means the call itself did not arrive, and a
         // strip that silently disappeared would read as a line with nothing to say
         // about it.
-        <div className="text-xs text-muted-foreground">Tervin Rules could not read this line: {failed}</div>
+        <div className="text-xs text-muted-foreground">{t("completionMenu.tervinRulesCouldNotRead", { failed })}</div>
       )}
 
       {parse?.expansion && (
@@ -611,7 +597,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // expanded line, and a user comparing it against what is on their prompt has to
         // be told why the two differ — otherwise the strip looks like it misread them.
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-[11rem] flex-none text-xs text-muted-foreground">Alias expanded</span>
+          <span className="min-w-[11rem] flex-none text-xs text-muted-foreground">{t("completionMenu.aliasExpanded")}</span>
           <span
             className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap"
             data-testid="inspector-expansion"
@@ -635,7 +621,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       {parse?.commands.length === 0 && (
         // `FOO=bar` on its own: the split finds no command in it, which is not the same
         // as finding one and rating it low.
-        <div className="text-xs text-muted-foreground">Tervin Rules found no command to classify in this line.</div>
+        <div className="text-xs text-muted-foreground">{t("completionMenu.tervinRulesFoundNoCommand")}</div>
       )}
 
       {parse?.commands.map((command, i) => (
@@ -711,22 +697,13 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       ))}
 
       {parse && parse.commands.length > 0 && (
-        <div className="text-xs text-muted-foreground" data-testid="inspector-disclosure">
-          Tervin Rules gates what an agent asks to run. It does not gate this: pressing
-          Return sends the line to your shell. These tiers are what the classifier reads,
-          not a decision anyone has made about it.
-        </div>
+        <div className="text-xs text-muted-foreground" data-testid="inspector-disclosure">{t("completionMenu.tervinRulesGatesWhatAn")}</div>
       )}
 
       {parse?.commands.some((command) => command.program === "git" && command.risk.level === "low") && (
         // Spec 054 FR-027: what a low git command keeps is narrower than "safe", and SECURITY.md's
         // Known gaps says the rest.
-        <div className="text-xs text-muted-foreground" data-testid="inspector-git-low">
-          A low git command keeps remote history, your changes to tracked files and the commits its
-          reflog can recover, under your git configuration. It can still overwrite ignored or
-          untracked files, replace a version only staged, remove a stash entry it has applied, and
-          drop commits only an operation in progress holds.
-        </div>
+        <div className="text-xs text-muted-foreground" data-testid="inspector-git-low">{t("completionMenu.aLowGitCommandKeeps")}</div>
       )}
     </div>
   );
@@ -756,21 +733,16 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     if (candidates.length > 0) return <>{t("completionMenu.noMatch", { count: candidates.length })}</>;
     return <Runs text={support.level === "partial" ? support.note : ""} />;
   }
-  if (inTmux) return <>Tervin does not complete in a pane that tmux runs. Its shell&apos;s own Tab does.</>;
+  if (inTmux) return <>{t("completionMenu.tervinDoesNotCompleteIn")}</>;
   if (subject.line === null) {
     return (
-      <>
-        Tervin cannot read this pane's command line, so there is nothing to complete.
-        Shell integration is not loaded in it, which is usual for a pane opened on{" "}
-        <code className="font-mono">ssh</code> or on a shell Tervin was told not to inject. A command spanning
-        more than one row reads the same way.
-      </>
+      <>{t("completionMenu.tervinCannotReadThisPanes")}{" "}<code className="font-mono">ssh</code>{" "}{t("completionMenu.orOnAShellTervin")}</>
     );
   }
   if (subject.line.trim() === "") {
-    return <>Nothing is typed at the prompt. Type part of a command, then press again.</>;
+    return <>{t("completionMenu.nothingIsTypedAtThe")}</>;
   }
-  if (answer.kind === "asking") return <>Asking your shell…</>;
+  if (answer.kind === "asking") return <>{t("completionMenu.askingYourShell")}</>;
   if (answer.kind === "failed") {
     // The one failure that is not about this line. `completion_unsupported` means the
     // shell Tervin had already resolved was not there when the driver went to run it —
@@ -785,7 +757,7 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     // asked, and the second is one that answered — telling a user their shell was never
     // consulted when it was would send them to fix the wrong thing. What the rest have
     // in common is that Tervin has no answer, so that is what the sentence claims.
-    return <>Tervin could not complete this line: {answer.message}</>;
+    return <>{t("completionMenu.tervinCouldNotCompleteThis", { reason: answer.message })}</>;
   }
 
   // The shell answered, and the filter let none of it through.
@@ -799,5 +771,5 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     // command rather than that the command has no flags.
     return <>{support.level === "partial" ? support.note : support.reason}</>;
   }
-  return <>Your shell was asked and offered nothing for this line.</>;
+  return <>{t("completionMenu.yourShellWasAskedAnd")}</>;
 }

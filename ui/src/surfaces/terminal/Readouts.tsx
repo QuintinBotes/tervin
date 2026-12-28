@@ -70,7 +70,7 @@ export function Readouts({ paneId }: { paneId: string | null }) {
         <span
           className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
           data-testid="bar-model"
-          title={`The model this session reports using: ${meta.model}`}
+          title={t("readouts.theModelThisSessionReports", { model: meta.model })}
         >
           {meta.model}
         </span>
@@ -82,9 +82,9 @@ export function Readouts({ paneId }: { paneId: string | null }) {
           data-testid="bar-cost"
           title={
             cost.breakdown.length > 0
-              ? `Reported by this session:\n${cost.breakdown.join("\n")}`
+              ? t("readouts.reportedByThisSession", { breakdown: cost.breakdown.join("\n") })
               : [
-                  on.tokens && cost.tokens !== null ? `${cost.tokens.toLocaleString()} tokens` : null,
+                  on.tokens && cost.tokens !== null ? t("readouts.tokens", { tokens: cost.tokens.toLocaleString() }) : null,
                   usd,
                 ]
                   .filter(Boolean)
@@ -115,7 +115,7 @@ export function BackgroundTasks() {
     ? only.progress
       ? `${only.title} · ${only.progress.done.toLocaleString()} ${only.progress.unit}`
       : only.title
-    : `${tasks.length} background tasks`;
+    : t("readouts.backgroundTasks", { n: tasks.length });
   return (
     <span
       className="tv min-w-0 flex-[0_1_auto] overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground tabular-nums"
@@ -235,12 +235,12 @@ function toolField(
     case "version":
       return { text: `${name} ${tool.text}`, title: tool.note, figure: true };
     case "not_installed":
-      return { text: `${name} not installed`, title: tool.reason, figure: false };
+      return { text: t("readouts.notInstalled", { name }), title: tool.reason, figure: false };
     case "unknown":
       // Not "not installed", and not a blank. The word is about the *version* because
       // that is the thing Tervin does not have; whether the program is there is a
       // separate question and the tooltip is where its answer is.
-      return { text: `${name} version unknown`, title: tool.reason, figure: false };
+      return { text: t("readouts.versionUnknown", { name }), title: tool.reason, figure: false };
     default:
       // **Unreachable by the type and reachable in fact, which is why it is here.** The
       // union above is written by hand and the host's enum is written in Rust; nothing
@@ -253,8 +253,8 @@ function toolField(
       // interface cannot read is that the version is unknown, and the raw payload goes in
       // the tooltip so whoever looks can see what actually arrived.
       return {
-        text: `${name} version unknown`,
-        title: `Tervin's interface does not recognise what the host said about \`${name}\`, so it cannot report a version. The host sent: ${JSON.stringify(tool)}`,
+        text: t("readouts.versionUnknown", { name }),
+        title: t("readouts.tervinsInterfaceDoesNotRecognise", { name, jSON: JSON.stringify(tool) }),
         figure: false,
       };
   }
@@ -262,9 +262,7 @@ function toolField(
 
 /** What a failed `invoke` says, in the shape an answer from the host arrives in. */
 function unreadable(e: unknown): api.Toolchain {
-  const reason = `Tervin could not ask this machine which versions are installed: ${
-    e instanceof Error ? e.message : String(e)
-  }`;
+  const reason = t("readouts.tervinCouldNotAskThis", { reason: e instanceof Error ? e.message : String(e) });
   return { node: { state: "unknown", reason }, pnpm: { state: "unknown", reason } };
 }
 
@@ -404,9 +402,7 @@ function MachineLoad() {
 
 /** What a failed `invoke` says, in the shape a refusal from the host arrives in. */
 function unreachable(e: unknown): api.SystemLoad {
-  const reason = `Tervin could not ask this machine for its load: ${
-    e instanceof Error ? e.message : String(e)
-  }`;
+  const reason = t("readouts.tervinCouldNotAskThis2", { reason: e instanceof Error ? e.message : String(e) });
   return { cpu: { state: "refused", reason }, memory: { state: "refused", reason } };
 }
 
@@ -469,13 +465,13 @@ function Figure({
   const mine = share ? sharePercent(share.percent) : null;
   const words =
     share && mine
-      ? `${label} ${machine}, Tervin ${share.floor ? "at least " : ""}${mine} of ${machine}`
+      ? t("readouts.tervinOf", { label, machine, share: share.floor ? `${t("readouts.atLeast")} ` : "", mine, machine2: machine })
       : `${label} ${machine}`;
 
   const measures =
     kind === "cpu"
-      ? `${machine} of this machine's processors are in use.`
-      : `${machine} of this machine's memory is in use: active, wired and compressed.`;
+      ? t("readouts.ofThisMachinesProcessorsAre", { machine })
+      : t("readouts.ofThisMachinesMemoryIs", { machine });
   // The denominator is written out here as well as in the expansion, because the
   // expansion is the field that truncates: "34%, Tervin 8%…" at a narrow window would
   // have dropped the "of 34%", which is the part that makes the share a claim rather
@@ -484,9 +480,9 @@ function Figure({
   const attributed =
     share && mine
       ? kind === "cpu"
-        ? `${mine} of that ${machine} is the ${counted} Tervin started: this window's panes and whatever is running in them. Tervin's own window is not among them.`
-        : `${mine} of that ${machine} is the resident memory of the ${counted} Tervin started. Resident memory counts a page in every process that has it mapped, so what those processes share is counted more than once.`
-      : "Nothing Tervin started is running, so none of this figure is Tervin's.";
+        ? t("readouts.ofThatIsTheTervin", { mine, machine, counted })
+        : t("readouts.ofThatIsTheResident", { mine, machine, counted })
+      : t("readouts.nothingTervinStartedIsRunning");
 
   return (
     <span
@@ -584,7 +580,7 @@ export function ReturnLink() {
 export function InspectorToggle(_props: { keymap: ReturnType<typeof useKeymap> }) {
   const s = useWorkspace();
   const shown = inspectorVisible(s);
-  const refusal = s.inspectorForceClosed ? TOO_NARROW_FOR_INSPECTOR : null;
+  const refusal = s.inspectorForceClosed ? TOO_NARROW_FOR_INSPECTOR() : null;
 
   // Whether this control has been pressed while it could not act.
   //
@@ -621,7 +617,7 @@ export function InspectorToggle(_props: { keymap: ReturnType<typeof useKeymap> }
         size="xs"
         data-testid="bar-inspector"
         aria-pressed={shown}
-        title={refusal ?? "The context inspector"}
+        title={refusal ?? t("readouts.theContextInspector")}
         // Announced to a screen reader as the control's own description, so the reason
         // arrives with the control rather than as a row somewhere else on the page.
         aria-describedby={askedAndRefused ? "bar-inspector-refusal" : undefined}
@@ -630,7 +626,7 @@ export function InspectorToggle(_props: { keymap: ReturnType<typeof useKeymap> }
           s.toggleInspector();
         }}
       >
-        {shown ? "hide inspector" : "show inspector"}
+        {shown ? t("readouts.hideInspector") : t("readouts.showInspector")}
       </Button>
       {askedAndRefused && refusal && (
         <span

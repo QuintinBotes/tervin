@@ -73,6 +73,7 @@ type NotKept = "clipboardWrites" | "pasteHistory" | "restoreSession" | "dictatio
 export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "readouts">, StringKey> = {
   ghosttyConfig: "settings.ghostty",
   theme: "settings.theme",
+  language: "settings.language",
   terminalColours: "settings.terminalColours",
   themeId: "settings.label.terminalPalette",
   fontFamily: "settings.label.terminalFont",

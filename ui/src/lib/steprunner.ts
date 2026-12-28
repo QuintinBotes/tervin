@@ -101,6 +101,7 @@ import * as api from "./api";
 // points that way.
 import type { StepOrigin } from "./runrecord";
 import { describeError, useWorkspace } from "./store";
+import { t } from "./strings";
 
 /**
  * How long a step waits for its Block before the run stops claiming to know.
@@ -435,7 +436,7 @@ export function livePorts(access: PaneAccess): StepPorts {
       // a keystroke and not check where the pane stands (#920).
       if (origin === null) {
         return Promise.reject(
-          new Error("Tervin did not say which directory this step was decided for. Start it again."),
+          new Error(t("steprunner.tervinDidNotSayWhich")),
         );
       }
       return access.submit(paneId, text, origin, triggerMatch);
@@ -576,57 +577,45 @@ export function describeStepRun(run: StepRun): string {
   const skipped = at >= 0 ? total - at - 1 : 0;
   const rest =
     skipped > 0
-      ? ` The ${count(skipped, "step")} after it ` +
-        `${skipped === 1 ? "was" : "were"} not submitted.`
+      ? t("steprunner.theStepsAfterItWere", { n: skipped })
       : "";
 
   switch (outcome.kind) {
     case "completed":
-      return `${run.name}: ${count(total, "step")} ran, and each one succeeded.`;
+      return t("steprunner.stepsRanAndEachOne", { name: run.name, n: total });
     case "refused":
-      return `${run.name} was not started. ${outcome.reason}`;
+      return t("steprunner.wasNotStarted", { name: run.name, reason: outcome.reason });
     case "denied":
       return (
-        `${run.name} stopped before ${where}: ${outcome.reason} ` +
-        `Nothing was submitted for it.${rest}`
+        t("steprunner.stoppedBeforeNothingWasSubmitted", { name: run.name, where, reason: outcome.reason, rest })
       );
     case "failed":
       return (
-        `${run.name} stopped at ${where}: ` +
-        `${describeFailure(outcome.status, outcome.exitCode)}${rest}`
+        t("steprunner.stoppedAt", { name: run.name, where, describeFailure: describeFailure(outcome.status, outcome.exitCode), rest })
       );
     case "timed_out":
       return (
-        `${run.name} stopped waiting at ${where}: no Block for it arrived within ` +
-        `${count(Math.round(outcome.afterMs / 60000), "minute")}. It may still be running ` +
-        `in the pane. Nothing was killed, and nothing further was submitted.${rest}`
+        t("steprunner.stoppedWaitingAtNoBlock", { name: run.name, where, n: Math.round(outcome.afterMs / 60000), rest })
       );
     case "interrupted":
       return (
-        `${run.name} stopped at ${where}: \`${outcome.command}\` finished in this pane and ` +
-        `the run did not submit it, so what the pane is doing is no longer this ` +
-        `sequence.${rest}`
+        t("steprunner.stoppedAtFinishedInThis", { name: run.name, where, command: outcome.command, rest })
       );
     case "not_one_line":
       return (
-        `${run.name} stopped before ${where}: it is ${count(outcome.lines, "command line")}, ` +
-        `and the program in this pane has not turned bracketed paste on, so they would ` +
-        `arrive as ${count(outcome.lines, "separate command")} rather than as one step. ` +
-        `Nothing was submitted for it.${rest}`
+        t("steprunner.stoppedBeforeItIsCommand", { name: run.name, where, n: outcome.lines, rest })
       );
     case "pane_lost":
-      return `${run.name} stopped at ${where}: ${outcome.reason}${rest}`;
+      return t("steprunner.stoppedAt2", { name: run.name, where, reason: outcome.reason, rest });
     case "cancelled":
       // Deliberately not "stopped". A step already submitted is running in a shell
       // Tervin does not control, and saying a run was stopped would claim otherwise.
       return (
-        `${run.name} was cancelled at ${where}. Nothing after it was submitted; ` +
-        `anything already running in the pane is still running.${rest}`
+        t("steprunner.wasCancelledAtNothingAfter", { name: run.name, where, rest })
       );
     case "not_decided":
       return (
-        `${run.name} stopped before ${where}: ${outcome.reason} ` +
-        `Nothing was submitted for it.${rest}`
+        t("steprunner.stoppedBeforeNothingWasSubmitted", { name: run.name, where, reason: outcome.reason, rest })
       );
   }
 }
@@ -648,14 +637,14 @@ export function describeStepRun(run: StepRun): string {
 export function stepStateWord(run: StepRun, index: number): string {
   const record = run.done.find((d) => d.index === index);
   if (record) {
-    return record.exitCode === null ? record.status : `${record.status} · exit ${record.exitCode}`;
+    return record.exitCode === null ? record.status : t("steprunner.exit", { status: record.status, exitCode: record.exitCode });
   }
   if (index === run.at && run.outcome === null) {
     switch (run.phase) {
       case "gating":
-        return "being checked";
+        return t("steprunner.beingChecked");
       case "waiting":
-        return "waiting for permission";
+        return t("steprunner.waitingForPermission");
       case "running":
         return "running";
       case "finished":
@@ -666,19 +655,14 @@ export function stepStateWord(run: StepRun, index: number): string {
   }
   // Not "skipped": nothing decided against these. The run stopped before reaching them,
   // and they are still in the file.
-  return run.outcome === null ? "waiting its turn" : "not submitted";
-}
-
-/** `2 steps`, `1 step` — a count that reads as a sentence rather than as a field. */
-function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+  return run.outcome === null ? t("steprunner.waitingItsTurn") : t("steprunner.notSubmitted");
 }
 
 /** Which step, and which command it is, in the form every sentence above uses. */
 function place(run: StepRun, at: number): string {
   const step = at >= 0 ? run.steps[at] : undefined;
-  if (!step) return "the sequence";
-  return `step ${at + 1} of ${run.steps.length}, \`${step.command}\``;
+  if (!step) return t("steprunner.theSequence");
+  return t("steprunner.stepOf", { what: at + 1, n: run.steps.length, command: step.command });
 }
 
 /** The verb for a phase, for a run that is still going. */
@@ -687,39 +671,38 @@ function phrase(phase: StepPhase): string {
     case "gating":
       return "checking";
     case "waiting":
-      return "waiting for permission for";
+      return t("steprunner.waitingForPermissionFor");
     case "running":
       return "running";
     case "finished":
       // Only reachable for a finished run with no outcome, which `drive` never
       // produces — the two are written in the same statement.
-      return "finished at";
+      return t("steprunner.finishedAt");
   }
 }
 
 /** What a Block that did not succeed says about itself. */
 function describeFailure(status: api.BlockStatus, exitCode: number | null): string {
   if (status === "failed") {
-    return exitCode === null ? "it failed." : `it exited ${exitCode}.`;
+    return exitCode === null ? t("steprunner.itFailed") : t("steprunner.itExited", { exitCode });
   }
-  if (status === "interrupted") return "it was interrupted.";
+  if (status === "interrupted") return t("steprunner.itWasInterrupted");
   // `unknown`, and `running` for a Block reported closed without one — neither is a
   // failure and neither is a success, and saying "failed" about them would be Tervin
   // claiming to know something it does not.
-  return "Tervin could not tell whether it succeeded, so the sequence stopped there.";
+  return t("steprunner.tervinCouldNotTellWhether");
 }
 
 /** Why a pane cannot be given a sequence. */
 function refusal(readiness: PaneReadiness): string {
   if (readiness.kind === "no-shell") {
     return (
-      "This pane has no shell running, so there is nothing to submit a sequence to."
+      t("steprunner.thisPaneHasNoShell")
     );
   }
   if (readiness.kind === "unobserved") {
     return (
-      `A sequence stops on the first step that does not succeed, and this pane cannot ` +
-      `report what a step did. ${readiness.reason}`
+      t("steprunner.aSequenceStopsOnThe", { reason: readiness.reason })
     );
   }
   return "";
@@ -780,30 +763,26 @@ function stepLine(command: string, which: string): { line: string } | { refusal:
   if (control !== null) {
     return {
       refusal:
-        `${which} contains the control character ${control}, which a terminal acts on as ` +
-        `a key rather than typing as text, so it would not arrive as the one command listed.`,
+        t("steprunner.containsTheControlCharacterWhich", { which, control }),
     };
   }
   const unseen = codePoint(UNSEEN, line);
   if (unseen !== null) {
     return {
       refusal:
-        `${which} contains ${unseen}, which is not drawn as itself where the step is ` +
-        `listed, so what ran would not be the line shown.`,
+        t("steprunner.containsWhichIsNotDrawn", { which, unseen }),
     };
   }
   if (line.includes("\n")) {
     const lines = line.split("\n").length;
     return {
       refusal:
-        `${which} is ${count(lines, "command line")}, and Tervin submits a step as one ` +
-        `line: their newlines would each be a Return, or be read as keys by an editor ` +
-        `Tervin cannot see. Run it by hand, or split it into steps.`,
+        t("steprunner.isCommandLinesAndTervin", { which, n: lines }),
     };
   }
   if (line.trim() === "") {
     // A Return at a prompt runs whatever is already typed there, which nobody listed.
-    return { refusal: `${which} is blank, so its Return would run whatever is typed at the prompt.` };
+    return { refusal: t("steprunner.isBlankSoItsReturn", { which }) };
   }
   return { line };
 }
@@ -863,7 +842,7 @@ async function drive(
     if (request.steps.length === 0) {
       // A surface offering to run a sequence with no steps is a bug in the surface, and
       // reporting it as a run that completed would hide it.
-      return finish({ kind: "refused", reason: "This sequence has no steps." });
+      return finish({ kind: "refused", reason: t("steprunner.thisSequenceHasNoSteps") });
     }
 
     const readiness = ports.observe(request.paneId);
@@ -877,7 +856,7 @@ async function drive(
     // earlier, while "nothing was submitted" is still true of all of it.
     const lines: string[] = [];
     for (let at = 0; at < request.steps.length; at++) {
-      const one = stepLine(request.steps[at]!.command, `Step ${at + 1} of ${request.steps.length}`);
+      const one = stepLine(request.steps[at]!.command, t("steprunner.stepOf2", { what: at + 1, n: request.steps.length }));
       if ("refusal" in one) return finish({ kind: "refused", reason: one.refusal });
       lines.push(one.line);
     }
@@ -944,7 +923,7 @@ async function drive(
           (e: unknown) => wait.refused(describeError(e)),
         );
       } else {
-        wait.refused("Tervin has no way to write to this pane any more.");
+        wait.refused(t("steprunner.tervinHasNoWayTo"));
       }
       const arrived = await wait.done;
 
@@ -999,7 +978,7 @@ async function drive(
       try {
         await ports.resolve(requestId, {
           outcome: "deny",
-          reason: `The sequence “${request.name}” ended before this was answered.`,
+          reason: t("steprunner.theSequenceEndedBeforeThis", { name: request.name }),
         });
       } catch {
         // The store has already said so in the notice rail, and there is nothing left
@@ -1047,7 +1026,7 @@ async function passGate(
         outcome: {
           kind: "not_decided",
           at,
-          reason: `Tervin Rules could not be asked about this step: ${describeError(e)}`,
+          reason: t("steprunner.tervinRulesCouldNotBe", { reason: describeError(e) }),
         },
       };
     }
@@ -1090,7 +1069,7 @@ async function passGate(
     if (answer.result === "denied") {
       return {
         kind: "halt",
-        outcome: { kind: "denied", at, reason: "The permission request was denied." },
+        outcome: { kind: "denied", at, reason: t("steprunner.thePermissionRequestWasDenied") },
       };
     }
 
@@ -1101,13 +1080,13 @@ async function passGate(
           outcome: {
             kind: "not_decided",
             at,
-            reason: `This step was edited ${MAX_EDITS_PER_STEP} times without being approved.`,
+            reason: t("steprunner.thisStepWasEditedTimes", { mAXEDITSPERSTEP: MAX_EDITS_PER_STEP }),
           },
         };
       }
       // Checked before Tervin Rules sees it: an edit that cannot be submitted as one line
       // would otherwise raise a second question only to be refused once it was answered.
-      const edited = stepLine(answer.command, "The edited command");
+      const edited = stepLine(answer.command, t("steprunner.theEditedCommand"));
       if ("refusal" in edited) {
         return { kind: "halt", outcome: { kind: "not_decided", at, reason: edited.refusal } };
       }
@@ -1126,8 +1105,7 @@ async function passGate(
         kind: "not_decided",
         at,
         reason:
-          `The permission request came back as “${answer.result}”, which is not an ` +
-          `answer this build can act on.`,
+          t("steprunner.thePermissionRequestCameBack", { result: answer.result }),
       },
     };
   }

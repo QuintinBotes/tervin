@@ -81,9 +81,7 @@ export function SkillsSection() {
           </div>
         )}
         {skills.length === 0 ? (
-          <div data-slot="empty-row" className="text-xs text-muted-foreground" data-testid="skills-empty">
-            No skill found. Tervin looked in the directories below, which are the ones each host is documented to read.
-          </div>
+          <div data-slot="empty-row" className="text-xs text-muted-foreground" data-testid="skills-empty">{t("skills.noSkillFoundTervinLooked")}</div>
         ) : (
           <ul className="flex min-w-0 flex-col gap-2">
             {skills.map((skill) => {

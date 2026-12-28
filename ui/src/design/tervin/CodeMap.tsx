@@ -20,6 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ProofmeshFresh } from "@/components/ProofmeshFresh";
 import type { useCodeMap } from "@/surfaces/graph/useCodeMap";
 import { Graph } from "./Graph";
+import { t } from "@/lib/strings";
 
 export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
   return (
@@ -82,16 +83,9 @@ export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
           <Graph view="code" nodes={view.nodes} edges={view.edges} clusters={[]} onNodeClick={view.onNodeClick} />
         )
       ) : view.noSource ? (
-        <div data-slot="empty" data-testid="code-no-source" className="flex-1 p-5 text-sm text-muted-foreground">
-          No Cargo.toml, package.json, pnpm-workspace.yaml or graphify-out/graph.json at this
-          project's root. Those are the files a map is read from, and Tervin parses no source
-          code itself, so without one there is nothing to draw.
-        </div>
+        <div data-slot="empty" data-testid="code-no-source" className="flex-1 p-5 text-sm text-muted-foreground">{t("codeMap.noCargoTomlPackageJson")}</div>
       ) : (
-        <div data-slot="empty" data-testid="code-unread" className="flex-1 p-5 text-sm text-muted-foreground">
-          No map read yet. Nothing has been read or run: each source above says what pressing
-          it does.
-        </div>
+        <div data-slot="empty" data-testid="code-unread" className="flex-1 p-5 text-sm text-muted-foreground">{t("codeMap.noMapReadYetNothing")}</div>
       )}
 
       {/* The overlay's inspector, at the canvas foot as the Agents view's is (T012). */}

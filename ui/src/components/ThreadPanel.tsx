@@ -1244,9 +1244,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           // the first sentence used to be the way out alone, which reads as an
           // instruction with no subject, and `says_something_rather_than_apologising`
           // counts the two halves for exactly this reason.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
-            No Thread open. Describe a task in the composer below and send it with{" "}
-            <Shortcut action="composer.send" otherwise="the Send button" />.
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.noThreadOpenDescribeA")}{" "}<Shortcut action="composer.send" otherwise={t("threadPanel.theSendButton")} />.
           </div>
         ) : grouped.length === 0 && !earlier.line ? (
           // Reachable on every launch: `upsertThread` inserts with `events: []`, and
@@ -1256,7 +1254,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           // `openStoredThread` is fetching, and for a Thread that never emits. The
           // inspector answers the same case one column over in the same words, and the
           // two must not come apart.
-          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Nothing has happened on this Thread yet.</div>
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">{t("threadPanel.nothingHasHappenedOnThis")}</div>
         ) : (
           <>
             {earlier.line}
@@ -1842,10 +1840,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
             // in for the profile line because the profile is not what a fill uses:
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
-            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
-              your shell&rsquo;s key bindings apply.
-            </span>
+            <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">{t("threadPanel.typesThisAtTheFocused")}</span>
           ) : (
             <span className={cn(META, CLIP, "flex-1")} data-testid="thread-profile-line">
               {profile ? `${profile.name} · ${profile.runtime_id}` : inPane ? thread?.runtimeId : t("thread.profile.none")}
@@ -2573,9 +2568,9 @@ function OverlapLine({ threadId, turnActive }: { threadId: string; turnActive: b
 
 /** The three answers a person can give a route, in the order they are offered. */
 const ROUTE_RATINGS: { value: api.RouteRating; label: string }[] = [
-  { value: "good", label: t("thread.route.good") },
-  { value: "wrong-agent", label: t("thread.route.wrongAgent") },
-  { value: "failed", label: t("thread.route.failed") },
+  { value: "good", get label() { return t("thread.route.good"); } },
+  { value: "wrong-agent", get label() { return t("thread.route.wrongAgent"); } },
+  { value: "failed", get label() { return t("thread.route.failed"); } },
 ];
 
 /**
@@ -2695,10 +2690,10 @@ function describeCarried(bundle: api.ContextBundle): string | null {
  * a gate. Guessing would put Tervin's name on another runtime's decision, or the reverse.
  */
 export const REFUSED_BY: Record<api.RefusedBy, string> = {
-  tervin_rules: t("thread.refusedBy.rules"),
-  role: t("thread.refusedBy.role"),
-  runtime: t("thread.refusedBy.runtime"),
-  unattributed: t("thread.refusedBy.unattributed"),
+  get tervin_rules() { return t("thread.refusedBy.rules"); },
+  get role() { return t("thread.refusedBy.role"); },
+  get runtime() { return t("thread.refusedBy.runtime"); },
+  get unattributed() { return t("thread.refusedBy.unattributed"); },
 };
 
 /**
@@ -3635,13 +3630,13 @@ function RuntimeDiagnostics({
 
 function CapabilityStrip({ caps }: { caps: api.Capabilities }) {
   const entries: [string, api.CapabilityLevel][] = [
-    ["Plan", caps.plan_mode],
-    ["Resume", caps.resume],
-    ["Tools", caps.tool_events],
-    ["Edits", caps.file_edits],
-    ["Gate", caps.native_permission_bridge],
+    [t("threadPanel.plan"), caps.plan_mode],
+    [t("threadPanel.resume"), caps.resume],
+    [t("threadPanel.tools"), caps.tool_events],
+    [t("threadPanel.edits"), caps.file_edits],
+    [t("threadPanel.gate"), caps.native_permission_bridge],
     ["MCP", caps.mcp],
-    ["Cost", caps.cost_reporting],
+    [t("threadPanel.cost"), caps.cost_reporting],
   ];
   return (
     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">

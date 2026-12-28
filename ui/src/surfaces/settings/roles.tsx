@@ -75,17 +75,17 @@ type TileChoice = api.RoleGlyph | typeof NO_TILE;
 
 /** The five, in the design's own order. */
 const GLYPHS: { id: TileChoice; label: string }[] = [
-  { id: "planner", label: "Planner" },
-  { id: "coder", label: "Coder" },
-  { id: "tester", label: "Tester" },
-  { id: "reviewer", label: "Reviewer" },
-  { id: "custom", label: "Custom" },
+  { id: "planner", get label() { return t("roles.planner"); } },
+  { id: "coder", get label() { return t("roles.coder"); } },
+  { id: "tester", get label() { return t("roles.tester"); } },
+  { id: "reviewer", get label() { return t("roles.reviewer"); } },
+  { id: "custom", get label() { return t("roles.custom"); } },
 ];
 
 /** How a Role runs by default. The Task's own mode is what a launch actually uses. */
 const MODES: { id: api.ExecutionMode; label: string }[] = [
-  { id: "single_agent", label: "Single agent" },
-  { id: "supervised_multi_agent", label: "Supervised" },
+  { id: "single_agent", get label() { return t("roles.singleAgent"); } },
+  { id: "supervised_multi_agent", get label() { return t("roles.supervised"); } },
 ];
 
 /** The shape and its word, so a Role's kind is never a glyph alone. */
@@ -143,32 +143,30 @@ function RoleSkills({ names, onChange }: { names: string[]; onChange: (names: st
 
   const offered = found?.filter((name) => !names.includes(name)) ?? [];
   return (
-    <div className="flex flex-col gap-1" data-testid="role-skills" role="group" aria-label="Skills">
-      <span className="text-xs font-medium text-muted-foreground">Skills</span>
+    <div className="flex flex-col gap-1" data-testid="role-skills" role="group" aria-label={t("roles.skills")}>
+      <span className="text-xs font-medium text-muted-foreground">{t("roles.skills")}</span>
       {names.map((name) => (
         <div key={name} data-testid={`role-skill-${name}`} className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 font-mono break-all">{name}</span>
           {found && !found.includes(name) && (
-            <span className="text-xs text-muted-foreground">not found</span>
+            <span className="text-xs text-muted-foreground">{t("roles.notFound")}</span>
           )}
           <SettingsButton
             variant="ghost"
             size="band"
-            label={`Remove ${name}`}
+            label={t("roles.remove", { name })}
             onClick={() => onChange(names.filter((n) => n !== name))}
-          >
-            Remove
-          </SettingsButton>
+          >{t("roles.remove2")}</SettingsButton>
         </div>
       ))}
       {offered.length > 0 ? (
         <select
           className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label="Add a skill"
+          aria-label={t("roles.addASkill")}
           value=""
           onChange={(e) => onChange([...names, e.target.value])}
         >
-          <option value="" disabled>Add a skill</option>
+          <option value="" disabled>{t("roles.addASkill")}</option>
           {offered.map((name) => (
             <option key={name} value={name}>{name}</option>
           ))}
@@ -271,10 +269,7 @@ export function RolesSection() {
       <div className="flex min-w-0 flex-col gap-2 border-t py-3">
         <div className="max-w-[68ch] text-xs text-muted-foreground">{t("settings.roles.hint")}</div>
         {unread && (
-          <div className="text-xs text-foreground" data-testid="roles-unread">
-            Tervin could not read this project's Roles, so none are listed. This says
-            nothing about which Roles exist: the board's database has them. {unread}
-          </div>
+          <div className="text-xs text-foreground" data-testid="roles-unread">{t("roles.tervinCouldNotReadThis", { unread })}</div>
         )}
 
         {roles !== null && roles.length === 0 && !unread && (
@@ -284,10 +279,10 @@ export function RolesSection() {
           // and read.
           <div data-testid="roles-empty">
             <Empty
-              absent="No Roles are defined in this project"
+              absent={t("roles.noRolesAreDefinedIn")}
               route={{
                 kind: "control",
-                label: "New role",
+                label: t("roles.newRole"),
                 onPress: () => {
                   setProblem(null);
                   setRefusal(null);
@@ -295,10 +290,7 @@ export function RolesSection() {
                   setForm({ ...EMPTY_ROLE_FORM });
                 },
               }}
-            >
-              A launch records the Role you pick on the Task, and every Role is this
-              project's own.
-            </Empty>
+            >{t("roles.aLaunchRecordsTheRole")}</Empty>
           </div>
         )}
 
@@ -320,9 +312,7 @@ export function RolesSection() {
                     // shape somebody picked; nothing at all would be an absence a reader
                     // cannot tell from a tile that failed to draw. The words are the
                     // absence, and they are all there is to say about it.
-                    <span className="text-xs text-muted-foreground" data-testid={`role-no-tile-${view.role.id}`}>
-                      no tile
-                    </span>
+                    <span className="text-xs text-muted-foreground" data-testid={`role-no-tile-${view.role.id}`}>{t("roles.noTile")}</span>
                     </>
                   )}
                   <span
@@ -345,9 +335,7 @@ export function RolesSection() {
                       setConfirming(null);
                       setForm(roleFormOf(view.role));
                     }}
-                  >
-                    Edit
-                  </SettingsButton>
+                  >{t("roles.edit")}</SettingsButton>
                   <SettingsButton
                     variant="ghost"
                     size="band"
@@ -357,9 +345,7 @@ export function RolesSection() {
                       setRefusal(null);
                       setConfirming({ id: view.role.id, usage: view.usage });
                     }}
-                  >
-                    Delete
-                  </SettingsButton>
+                  >{t("roles.delete")}</SettingsButton>
                 </div>
 
                 {view.role.project_root === "" && (
@@ -385,12 +371,8 @@ export function RolesSection() {
                         size="band"
                         testId={`role-delete-confirm-${view.role.id}`}
                         onClick={() => void remove(view)}
-                      >
-                        Delete {view.role.name}
-                      </SettingsButton>
-                      <SettingsButton variant="ghost" size="band" onClick={() => setConfirming(null)}>
-                        Cancel
-                      </SettingsButton>
+                      >{t("roles.delete2", { name: view.role.name })}</SettingsButton>
+                      <SettingsButton variant="ghost" size="band" onClick={() => setConfirming(null)}>{t("roles.cancel")}</SettingsButton>
                     </div>
                   </div>
                 )}
@@ -400,9 +382,7 @@ export function RolesSection() {
         )}
 
         {roles === null && !unread && (
-          <div className="p-2 text-xs text-muted-foreground">
-            Reading this project's Roles…
-          </div>
+          <div className="p-2 text-xs text-muted-foreground">{t("roles.readingThisProjectsRoles")}</div>
         )}
 
         {outcome && (
@@ -432,43 +412,38 @@ export function RolesSection() {
               setConfirming(null);
               setForm({ ...EMPTY_ROLE_FORM });
             }}
-          >
-            New role
-          </SettingsButton>
+          >{t("roles.newRole")}</SettingsButton>
           )}
-          <span className="text-xs text-muted-foreground">
-            Kept in the board's database, per project. A Role written before Tervin scoped
-            them is offered everywhere until it is saved from one project.
-          </span>
+          <span className="text-xs text-muted-foreground">{t("roles.keptInTheBoardsDatabase")}</span>
         </div>
       </div>
 
       {form && (
         <Group
-          label={form.editing ? `Editing ${form.name || "this Role"}` : "New role"}
+          label={form.editing ? t("roles.editing", { form: form.name || t("roles.thisRole") }) : t("roles.newRole")}
           hint={t("settings.roleForm.hint")}
         >
           <div className="flex max-w-[68ch] min-w-0 flex-col gap-3">
             <div className="flex flex-col">
               <TextField
-                label="Name"
+                label={t("roles.name")}
                 testId="role-name"
                 value={form.name}
-                placeholder="Tester"
+                placeholder={t("roles.tester")}
                 onChange={(name) => setForm({ ...form, name })}
               />
             </div>
 
             <div className="flex flex-col gap-1" data-testid="role-glyph">
-              <span className="text-xs font-medium text-muted-foreground">Tile</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.tile")}</span>
               <ChoiceRow<TileChoice>
-                label="Tile"
+                label={t("roles.tile")}
                 options={
                   // The sixth option exists only where it is already true, so a Role cannot
                   // newly acquire "no tile" from this form. The host refuses it anyway; this
                   // is the control agreeing rather than a second rule.
                   form.editing !== null && form.glyph === null
-                    ? [...GLYPHS, { id: NO_TILE, label: "No tile" }]
+                    ? [...GLYPHS, { id: NO_TILE, label: t("roles.noTile2") }]
                     : GLYPHS
                 }
                 value={form.glyph ?? NO_TILE}
@@ -477,14 +452,14 @@ export function RolesSection() {
                   // Only a Role being edited can be without a shape and saved: the form never
                   // offers "no tile" to a new one.
                   form.editing !== null && form.glyph === null
-                    ? "This Role was written before Tervin kept a shape, and keeps having none unless you pick one. Custom is the shape for a Role the other four do not describe."
-                    : "The shape is the design's. The accent below is the colour it is drawn in."
+                    ? t("roles.thisRoleWasWrittenBefore")
+                    : t("roles.theShapeIsTheDesigns")
                 }
               />
               {form.glyph && (
                 <div className="mt-2 flex min-w-0 items-center gap-2">
                   <RoleMark role={form.glyph} colour={form.colour} />
-                  <span className="text-xs text-muted-foreground">What a Block header and a Thread card will draw.</span>
+                  <span className="text-xs text-muted-foreground">{t("roles.whatABlockHeaderAnd")}</span>
                 </div>
               )}
             </div>
@@ -493,7 +468,7 @@ export function RolesSection() {
               <div className="flex min-w-0 items-end gap-2">
                 <div className="min-h-0 min-w-0 flex-1">
                   <TextField
-                    label={`Accent · a hex colour, ${EXAMPLE_HEX}`}
+                    label={t("roles.accentAHexColour", { eXAMPLEHEX: EXAMPLE_HEX })}
                     testId="role-colour"
                     value={form.colour}
                     placeholder={EXAMPLE_HEX}
@@ -503,37 +478,33 @@ export function RolesSection() {
                 </div>
                 <Swatch colour={form.colour} />
               </div>
-              <span className="text-xs text-muted-foreground">
-                The colour the tile is drawn in, and a swatch where there is no tile. Hex,
-                because the drawing sets the value directly and one it cannot read would not
-                be there. The host refuses those rather than storing one.
-              </span>
+              <span className="text-xs text-muted-foreground">{t("roles.theColourTheTileIs")}</span>
             </div>
 
             <div className="flex flex-col gap-1" data-testid="role-mode">
-              <span className="text-xs font-medium text-muted-foreground">Default mode</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.defaultMode")}</span>
               <ChoiceRow
-                label="Default mode"
+                label={t("roles.defaultMode")}
                 options={MODES}
                 value={form.defaultMode}
                 onChange={(defaultMode) => setForm({ ...form, defaultMode })}
-                why="What this Role suggests. A launch uses the Task's own mode, and supervised multi-agent has a plan gate in front of it."
+                why={t("roles.whatThisRoleSuggestsA")}
               />
             </div>
 
             <div className="flex flex-col gap-1" data-testid="role-level">
-              <span className="text-xs font-medium text-muted-foreground">Permission level</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.permissionLevel")}</span>
               <ChoiceRow
-                label="Permission level"
+                label={t("roles.permissionLevel")}
                 options={ROLE_LEVELS}
                 value={form.permission}
                 onChange={(permission) => setForm({ ...form, permission })}
-                why={`${ROLE_LEVELS.find((level) => level.id === form.permission)?.why} Fixed for a Thread when it is launched.`}
+                why={t("roles.fixedForAThreadWhen", { rOLELEVELS: ROLE_LEVELS.find((level) => level.id === form.permission)?.why ?? "" })}
               />
             </div>
 
-            <div className="flex flex-col gap-1" data-testid="role-tools" role="group" aria-label="Tools">
-              <span className="text-xs font-medium text-muted-foreground">Tools</span>
+            <div className="flex flex-col gap-1" data-testid="role-tools" role="group" aria-label={t("roles.tools")}>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.tools")}</span>
               {ROLE_TOOL_KINDS.map((kind) =>
                 kind === "read" ? (
                   <SwitchRow
@@ -543,7 +514,7 @@ export function RolesSection() {
                     on
                     onChange={() => {}}
                     disabled
-                    disabledReason={ROLE_READ_HELD}
+                    disabledReason={ROLE_READ_HELD()}
                   />
                 ) : (
                   <SwitchRow
@@ -561,7 +532,7 @@ export function RolesSection() {
                 ),
               )}
               <span className="text-xs text-muted-foreground" data-testid="role-tools-note">
-                {ROLE_TOOLS_NOTE}
+                {ROLE_TOOLS_NOTE()}
               </span>
             </div>
 
@@ -572,7 +543,7 @@ export function RolesSection() {
             />
 
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">Instructions</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.instructions")}</span>
               <textarea
                 className={TEXTAREA}
                 value={form.instructions}
@@ -587,7 +558,7 @@ export function RolesSection() {
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">Handoff rules · one per line</span>
+              <span className="text-xs font-medium text-muted-foreground">{t("roles.handoffRulesOnePerLine")}</span>
               <textarea
                 className={TEXTAREA}
                 value={form.handoffRules}
@@ -604,26 +575,23 @@ export function RolesSection() {
                   .filter((text) => lines.includes(text));
                 return unread.length > 0 ? (
                   <span className="text-xs text-muted-foreground" data-testid="role-handoff-unreadable">
-                    {`${unread.length} ${unread.length === 1 ? "rule" : "rules"} not understood: ${unread.map((text) => `'${text}'`).join(", ")}`}
+                    {t("roles.rulesNotUnderstood", { n: unread.length, list: unread.map((text) => `'${text}'`).join(", ") })}
                   </span>
                 ) : null;
               })()}
-              <span className="text-xs text-muted-foreground" data-testid="role-handoff-note">
-                Kept and not enforced: the launch preview reads them to say which pattern a
-                launch runs under, and nothing in this build proposes or launches a handoff.
-              </span>
+              <span className="text-xs text-muted-foreground" data-testid="role-handoff-note">{t("roles.keptAndNotEnforcedThe")}</span>
             </label>
 
             <div className="flex flex-col gap-1">
               <TextField
-                label="Subagent policy"
+                label={t("roles.subagentPolicy")}
                 testId="role-subagent"
                 value={form.subagentPolicy}
-                placeholder="none"
+                placeholder={t("roles.none")}
                 onChange={(subagentPolicy) => setForm({ ...form, subagentPolicy })}
               />
               <span className="text-xs text-muted-foreground" data-testid="role-subagent-note">
-                {ROLE_SUBAGENT_NOTE}
+                {ROLE_SUBAGENT_NOTE()}
               </span>
             </div>
 
@@ -635,12 +603,8 @@ export function RolesSection() {
             )}
 
             <div className="flex min-w-0 items-center gap-2">
-              <SettingsButton variant="primary" size="form" testId="role-save" onClick={() => void save()}>
-                Save role
-              </SettingsButton>
-              <SettingsButton variant="ghost" size="form" onClick={() => setForm(null)}>
-                Cancel
-              </SettingsButton>
+              <SettingsButton variant="primary" size="form" testId="role-save" onClick={() => void save()}>{t("roles.saveRole")}</SettingsButton>
+              <SettingsButton variant="ghost" size="form" onClick={() => setForm(null)}>{t("roles.cancel")}</SettingsButton>
             </div>
           </div>
         </Group>

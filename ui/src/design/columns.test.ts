@@ -60,6 +60,7 @@ import { describe, expect, it } from "vitest";
 import { t } from "../lib/strings";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 
@@ -390,7 +391,7 @@ function widest(f: Face, strings: string[], px: number): { text: string; px: num
  * default nobody chose.
  */
 function constant(file: string, name: string): number {
-  const source = readFileSync(join(SRC, file), "utf8");
+  const source = readAsWritten(join(SRC, file));
   const found = new RegExp(`\\bconst ${name} = (\\d+(?:\\.\\d+)?);`).exec(source);
   if (!found) throw new Error(`${file} declares no \`const ${name} = <number>;\``);
   return Number(found[1]);
@@ -603,7 +604,7 @@ describe("the Thread timeline's fixed columns", () => {
     // where every digit has the advance of the widest. Without the class the width
     // would depend on the time of day, which is a column that changes width once a
     // second — so the class is asserted rather than assumed.
-    const source = readFileSync(join(SRC, "components/ThreadPanel.tsx"), "utf8");
+    const source = readAsWritten(join(SRC, "components/ThreadPanel.tsx"));
     expect(source).toContain('<span className={cn(META, "flex-none tabular-nums")} style={{ width: TIME_COLUMN }}>');
 
     const digit = widest(SANS, [..."0123456789"], META);
@@ -622,7 +623,7 @@ describe("the Thread timeline's fixed columns", () => {
     // unable to follow either of them. Widening KIND_COLUMN above would have left both
     // detail lines pointing into the middle of a word, which nothing on screen and
     // nothing in a diff would have said.
-    const source = readFileSync(join(SRC, "components/ThreadPanel.tsx"), "utf8");
+    const source = readAsWritten(join(SRC, "components/ThreadPanel.tsx"));
 
     expect(
       source,
@@ -670,7 +671,7 @@ describe("History's host column", () => {
   function ownHostNames(): string[] {
     const rust = readFileSync(join(REPO, "crates", "block-engine", "src", "builder.rs"), "utf8");
     const local = /const LOCAL_HOST: &str = "([^"]+)";/.exec(rust)?.[1];
-    const panel = readFileSync(join(SRC, "components/BlocksPanel.tsx"), "utf8");
+    const panel = readAsWritten(join(SRC, "components/BlocksPanel.tsx"));
     const unreported = /host === "" \? "([^"]+)"/.exec(panel)?.[1];
 
     expect(local, "block-engine no longer declares LOCAL_HOST").toBeDefined();
@@ -698,7 +699,7 @@ describe("History's host column", () => {
     // is a name somebody's network chose and no width makes it safe. A fixed width with
     // no `overflow` does not clip — it paints the tail of the name over the duration and
     // the clock, which is the part of the row a failure is read from.
-    const source = readFileSync(join(SRC, "components/BlocksPanel.tsx"), "utf8");
+    const source = readAsWritten(join(SRC, "components/BlocksPanel.tsx"));
 
     const cell =
       /className=\{`[^`]*overflow-hidden text-ellipsis whitespace-nowrap[^`]*`\}\s*\n\s*data-testid="block-host"\s*\n\s*style=\{\{ width: HOST_COLUMN, flex: "none" \}\}\s*\n\s*title=\{/.test(
@@ -719,7 +720,7 @@ describe("the inspector's change marker", () => {
     // The eight characters `markerFor` maps to, read out of the shared module rather than
     // written here: a ninth arriving with a new `git status` code is the change this
     // assertion exists to see. The `?? "M"` fallback is one of them already.
-    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const source = readAsWritten(join(SRC, "lib/changekind.ts"));
     const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
@@ -745,7 +746,7 @@ describe("the inspector's change marker", () => {
  * the assertion comparing nothing.
  */
 function diffColumns(): { gutter: number; padding: number; sign: number; size: number; source: string } {
-  const source = readFileSync(join(SRC, "design/tervin/DiffView.tsx"), "utf8");
+  const source = readAsWritten(join(SRC, "design/tervin/DiffView.tsx"));
   const grid = /grid-cols-\[(\d+)px_(\d+)px_(\d+)px_minmax/.exec(source);
   const size = /text-\[(\d+)px\]/.exec(source);
   // Tailwind's spacing step is a quarter rem, 4px: `pr-2.5` is 10px.
@@ -838,7 +839,7 @@ describe("the change marker, which three surfaces draw", () => {
     // vocabulary. `GitPanel` used to derive its own by uppercasing the first character
     // of the change kind, which drew `U` for both `untracked` and `unmerged`; it calls
     // this function now, so this list is what all three surfaces draw.
-    const source = readFileSync(join(SRC, "lib/changekind.ts"), "utf8");
+    const source = readAsWritten(join(SRC, "lib/changekind.ts"));
     const table = /const MARKERS: Record<ChangeKind, string> = \{([^}]*)\}/s.exec(source)![1]!;
     const markers = [...table.matchAll(/:\s*"([^"]+)"/g)].map(([, m]) => m!);
     expect(markers.length, "the change-marker table was not readable").toBe(8);
@@ -872,7 +873,7 @@ describe("the section label", () => {
     // its own documentation.
     const drawn = ["surfaces/history/PromptsAbout.tsx", "components/ProjectInstructions.tsx"]
       .flatMap((file) => [
-        ...readFileSync(join(SRC, file), "utf8").matchAll(
+        ...readAsWritten(join(SRC, file)).matchAll(
           /className="[^"]*\bfont-medium\b[^"]*"[^>]*>\s*([^<>{}]+?)\s*</g,
         ),
       ])
@@ -888,7 +889,7 @@ describe("the section label", () => {
     // that can hold a sentence — a shorter heading that dropped a fact would be a worse
     // trade than the long one.
     expect(
-      readFileSync(join(SRC, "components/ProjectInstructions.tsx"), "utf8"),
+      readAsWritten(join(SRC, "components/ProjectInstructions.tsx")),
       "the MCP header no longer says where those servers are configured",
     ).toContain("Configured in other tools' files.");
   });
@@ -897,7 +898,7 @@ describe("the section label", () => {
 describe("the plan's step ordinal", () => {
   it("holds three digits in the interface face, in the column reserved for it", () => {
     const column = constant("surfaces/specs/SpecsSurface.tsx", "STEP_COLUMN");
-    const source = readFileSync(join(SRC, "surfaces/specs/SpecsSurface.tsx"), "utf8");
+    const source = readAsWritten(join(SRC, "surfaces/specs/SpecsSurface.tsx"));
 
     // Sans and not mono, which is the half of this that is a claim about the product
     // rather than about a number: the ordinal used to be a `.mono` span, drawn in the
@@ -934,7 +935,7 @@ describe("the plan's step ordinal", () => {
 describe("the instruction list's kind column", () => {
   it("holds every file kind and config source Tervin names, in a face it does not ship", () => {
     const column = constant("components/ProjectInstructions.tsx", "KIND_COLUMN");
-    const source = readFileSync(join(SRC, "components/ProjectInstructions.tsx"), "utf8");
+    const source = readAsWritten(join(SRC, "components/ProjectInstructions.tsx"));
     const BODY = rung("--text-body");
 
     // Both tables, read out of the component. A ninth instruction kind or a fifth MCP
@@ -1002,7 +1003,7 @@ function settingsModules(): { name: string; text: string }[] {
     .sort()
     .map((name) => ({
       name: `surfaces/settings/${name}`,
-      text: readFileSync(join(dir, name), "utf8"),
+      text: readAsWritten(join(dir, name)),
     }));
 }
 
@@ -1052,7 +1053,7 @@ describe("Settings' name column", () => {
     // `width` on a `flex-none` span is still found); none left is a failure here.
     expect(uses.length, "the name column lost its call sites").toBeGreaterThan(0);
     expect(
-      readFileSync(join(SRC, "surfaces/settings/bodyparts.tsx"), "utf8"),
+      readAsWritten(join(SRC, "surfaces/settings/bodyparts.tsx")),
       "`CLIP` stopped clipping",
     ).toMatch(/export const CLIP = "[^"]*\btext-ellipsis\b[^"]*"/);
     for (const use of uses) {
@@ -1077,11 +1078,10 @@ describe("Settings' leading columns", () => {
     const labels = [...source.matchAll(/width: ROW_LABEL_COLUMN[^>]*>\s*([^<{]+?)\s*</g)].map(
       ([, text]) => text!,
     );
-    // Four, which is what it was before phase 2d added the well-form row and what it is
-    // again since that prototype was deleted. The count is an equality rather than a floor
+    // Seven: four written at the row and three that were already behind a key. The count is an equality rather than a floor
     // for the reason the widest() below exists: a label that arrived without being measured
     // is one that could be wider than the column reserves.
-    expect(labels.length, "the settings row labels were not readable").toBe(4);
+    expect(labels.length, "the settings row labels were not readable").toBe(7);
     const label = widest(SANS, labels, META);
     const labelColumn = constant("surfaces/settings/controls.tsx", "ROW_LABEL_COLUMN");
     expect(
@@ -1125,7 +1125,7 @@ describe("Settings' leading columns", () => {
   });
 
   it("holds the longest action name the keybinding editor can draw", () => {
-    const km = readFileSync(join(SRC, "lib/keymap.ts"), "utf8");
+    const km = readAsWritten(join(SRC, "lib/keymap.ts"));
     const labels = [...km.matchAll(/label: "([^"]+)"/g)].map(([, l]) => l!);
     expect(labels.length, "the default bindings were not readable").toBeGreaterThan(40);
     const longest = widest(SANS, labels, rung("--text-body"));
@@ -1236,7 +1236,7 @@ function sp(n: number): number {
   return rung(`--sp-${n}`);
 }
 
-const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
+const APP = readAsWritten(join(SRC, "App.tsx"));
 
 /**
  * The nine surfaces, from the list every rendering is drawn from.
@@ -1279,10 +1279,10 @@ function sidebarWidths(): { rail: number; full: number; railBelow: number } {
 const SIDEBAR_W = sidebarWidths();
 
 /** The sidebar and the pieces it is drawn from, as text, for the classes they declare. */
-const SIDEBAR = readFileSync(join(SRC, "shell", "Sidebar.tsx"), "utf8");
-const WAITING_BLOCK = readFileSync(join(SRC, "design", "tervin", "WaitingBlock.tsx"), "utf8");
-const SIDEBAR_KIT = readFileSync(join(SRC, "components", "ui", "sidebar.tsx"), "utf8");
-const KBD = readFileSync(join(SRC, "components", "ui", "kbd.tsx"), "utf8");
+const SIDEBAR = readAsWritten(join(SRC, "shell", "Sidebar.tsx"));
+const WAITING_BLOCK = readAsWritten(join(SRC, "design", "tervin", "WaitingBlock.tsx"));
+const SIDEBAR_KIT = readAsWritten(join(SRC, "components", "ui", "sidebar.tsx"));
+const KBD = readAsWritten(join(SRC, "components", "ui", "kbd.tsx"));
 const TAILWIND_CSS = readFileSync(join(DESIGN, "tailwind.css"), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",
@@ -1295,9 +1295,9 @@ const TAILWIND_CSS = readFileSync(join(DESIGN, "tailwind.css"), "utf8").replace(
  * component and copied here is a floor that agrees with the product until somebody moves
  * one of the two. Both chips were `shell/`'s until spec 048 deleted the bar they sat in.
  */
-const TERMINAL_SURFACE = readFileSync(join(SRC, "surfaces", "terminal", "TerminalSurface.tsx"), "utf8");
-const BAND_AGENT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "DefaultAgentChip.tsx"), "utf8");
-const BAND_READOUTS = readFileSync(join(SRC, "surfaces", "terminal", "Readouts.tsx"), "utf8");
+const TERMINAL_SURFACE = readAsWritten(join(SRC, "surfaces", "terminal", "TerminalSurface.tsx"));
+const BAND_AGENT_CHIP = readAsWritten(join(SRC, "surfaces", "terminal", "DefaultAgentChip.tsx"));
+const BAND_READOUTS = readAsWritten(join(SRC, "surfaces", "terminal", "Readouts.tsx"));
 
 /* ------------------------------------------------------- Tailwind, as pixels */
 
@@ -1481,7 +1481,7 @@ describe("the sidebar, at the two widths it is drawn at", () => {
     // row, which says the same two things: the name, and the chord in a key cap.
     const g = sidebarGeometry();
     expect(
-      readFileSync(join(SRC, "lib", "keymap.ts"), "utf8"),
+      readAsWritten(join(SRC, "lib", "keymap.ts")),
       "the palette's default chord is no longer mod+k",
     ).toMatch(/\{ id: "palette\.open", label: "[^"]+", keys: "mod\+k", when: "global" \}/);
 
@@ -1727,7 +1727,7 @@ describe("the pane header, which holds what the status bar under the well held",
    * controls do not shrink. No width is measured: the header is per pane, and a figure for
    * one pane in a split is not one anybody has asked for yet.
    */
-  const HEADER = readFileSync(join(SRC, "design", "tervin", "PaneHeader.tsx"), "utf8");
+  const HEADER = readAsWritten(join(SRC, "design", "tervin", "PaneHeader.tsx"));
 
   it("elides_the_directory_and_the_branch_and_keeps_its_two_controls_whole", () => {
     for (const id of ["pane-head-where", "pane-head-branch"]) {
@@ -1775,7 +1775,7 @@ describe("the keyboard hint bar's per-hint estimate, in the face that now draws 
     // can be measured now. Too generous means `room` is small and the bar names one
     // fewer binding than it could have, which the count at the end of the row already
     // says; too mean means the last hint is clipped mid-word.
-    const keymap = readFileSync(join(SRC, "lib", "keymap.ts"), "utf8");
+    const keymap = readAsWritten(join(SRC, "lib", "keymap.ts"));
     const labels = [...keymap.matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
     expect(labels.length, "no binding labels were found").toBeGreaterThan(30);
 
@@ -1831,11 +1831,11 @@ function cellWidthPerFontPx(): number {
  * well with both closed unless it says otherwise.
  */
 function terminalColumns(): { threads: number; dock: number } {
-  const hook = readFileSync(join(SRC, "surfaces", "terminal", "useTerminalSurface.ts"), "utf8");
+  const hook = readAsWritten(join(SRC, "surfaces", "terminal", "useTerminalSurface.ts"));
   const threads = /export const THREADS_WIDTH = (\d+);/.exec(hook);
   const dock = /export const DOCK_WIDTH = (\d+);/.exec(hook);
   if (!threads || !dock) throw new Error("useTerminalSurface.ts declares no column widths");
-  const store = readFileSync(join(SRC, "lib", "store.ts"), "utf8");
+  const store = readAsWritten(join(SRC, "lib", "store.ts"));
   expect(store, "the Terminal surface opens on its Threads column again").toMatch(
     /\n {2}threadsColumnOpen: false,/,
   );
@@ -1915,7 +1915,7 @@ describe("the terminal well at the narrowest window the config permits", () => {
     // The sidebar is in every line and is the rail, because below `RAIL_BELOW` it always is.
     const explorer = 180 + 6; // `ExplorerColumn`'s own clamp floor, plus its rule and handle.
     const listColumn = Number(
-      /listColumnWidth: (\d+),/.exec(readFileSync(join(SRC, "lib", "store.ts"), "utf8"))![1],
+      /listColumnWidth: (\d+),/.exec(readAsWritten(join(SRC, "lib", "store.ts")))![1],
     );
     const opensAt = listColumn + 6;
     expect({
@@ -1976,7 +1976,7 @@ describe("the terminal well at the narrowest window the config permits", () => {
       "return windowWidth < RAIL_BELOW || !railExpanded;",
     );
     expect(
-      readFileSync(join(SRC, "lib", "store.ts"), "utf8"),
+      readAsWritten(join(SRC, "lib", "store.ts")),
       "a new workspace no longer starts on the full sidebar",
     ).toMatch(/\n {2}railExpanded: true,/);
 

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Said } from "@/design/tervin/Literal";
 import { useMasked } from "@/lib/cover";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
 
 const GLYPH: Record<ToastTone, { icon: LucideIcon; ink: string }> = {
   info: { icon: Info, ink: "text-muted-foreground" },
@@ -67,9 +68,7 @@ export function Toast({ tone, text, leaving, action, onDismiss, onHold, onReleas
         </Button>
       ) : null}
       {onDismiss ? (
-        <Button variant="ghost" size="sm" onClick={onDismiss}>
-          Dismiss
-        </Button>
+        <Button variant="ghost" size="sm" onClick={onDismiss}>{t("toast.dismiss")}</Button>
       ) : null}
     </div>
   );
