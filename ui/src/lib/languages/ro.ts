@@ -2443,6 +2443,329 @@ export const LINES: LanguageFile["LINES"] = {
   "pagePane.opening": "Se deschide…",
   "pagePane.local": "Pagină web pe acest Mac",
   "pagePane.internet": "Pagină de internet",
+  "pagePane.keys": "Tastele merg la pagină. ⌘L le aduce înapoi",
+  "pagePane.hidden":
+    "Pagina este ascunsă cât ceva este peste ea sau o parte din acest panou nu se vede. Apăsați Return aici ca să tastați în ea după ce revine.",
+  "pagePane.gone": "Pagina s-a închis. Nu s-a păstrat nimic din ea.",
+  "pagePane.again": "Deschideți-o din nou",
+  "pagePane.notKept":
+    "Tervin nu notează unde ați fost pe internet, deci adresa acestei pagini nu mai este aici. Introduceți-o ca să deschideți pagina din nou.",
+  "pagePane.address": "Adresă",
+  "pagePane.open": "Deschideți",
+  "pagePane.notTerminal":
+    "Acest panou arată o pagină web, nu un terminal. Puneți mai întâi focusul pe un terminal.",
+  "pagePane.noFind":
+    "Căutarea funcționează într-un terminal sau într-un fișier, iar acest panou arată o pagină web.",
+  "previews.split": "Deschideți într-o divizare",
+  "previews.split.why":
+    "Deschideți din nou această adresă într-un panou lângă cel cu focus. Această fereastră rămâne.",
+  "filePane.unsaved": "Nesalvat",
+  "filePane.kept":
+    "Textul nesalvat al lui {path} este păstrat în această fereastră până se închide Tervin. Deschideți din nou fișierul ca să îl salvați.",
+  "filePane.notTerminal":
+    "Acest panou arată un fișier, nu un terminal. Puneți mai întâi focusul pe un terminal.",
+  "filePane.noFind": "Acest fișier nu este deschis într-un editor, deci nu este nimic de căutat aici.",
+  "viewer.closeAll": "{n, plural, one {Închideți} few {Închideți toate #} other {Închideți toate cele #}}",
+  "viewer.tabs.label": "Fișiere deschise în acest panou",
+  "viewer.tabs.close": "Închideți {name}",
+  "viewer.changed.reloaded": "Acest fișier s-a schimbat pe disc, iar panoul l-a reîncărcat.",
+  "viewer.changed.goneClean": "Acest fișier nu mai este pe disc. Acesta este conținutul pe care îl avea.",
+  "viewer.changed.gone": "Acest fișier nu mai este pe disc. Editarea dumneavoastră este încă aici.",
+  "viewer.changed.conflict": "Acest fișier s-a schimbat pe disc în timp ce îl editați.",
+  "viewer.changed.counts":
+    "{added, plural, one {# linie} few {# linii} other {# de linii}} adăugate și {removed, plural, one {# eliminată} few {# eliminate} other {# eliminate}} pe disc.",
+  "viewer.changed.reading": "Se citește versiunea de pe disc…",
+  "viewer.changed.others":
+    "{n, plural, one {# alt fișier deschis s-a schimbat pe disc} few {# alte fișiere deschise s-au schimbat pe disc} other {# de alte fișiere deschise s-au schimbat pe disc}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin nu urmărește acest fișier, deci nu vă poate spune dacă se schimbă: {reason} O salvare compară totuși întregul fișier și refuză în continuare să scrie peste editarea altcuiva.",
+  "viewer.keepMine": "Păstrați-o pe a mea",
+  "viewer.keepMine.why":
+    "Păstrează editarea dumneavoastră și face din versiunea de pe disc cea pe care o salvare ar înlocui-o. Nu se scrie nimic până nu apăsați „Salvați”.",
+  "viewer.takeTheirs": "Luați-o pe a lor",
+  "viewer.takeTheirs.why":
+    "Înlocuiește editarea dumneavoastră cu versiunea de pe disc; vi se va cere confirmarea",
+  "viewer.takeTheirs.ask":
+    "Luați versiunea de pe disc? Editarea dumneavoastră dispare, iar Tervin nu o poate aduce înapoi.",
+  "viewer.takeTheirs.confirm": "Luați-o pe a lor",
+  "viewer.takeTheirs.cancel": "Păstrați-o pe a mea",
+  "viewer.compare": "Comparați",
+  "viewer.compare.close": "Înapoi la fișier",
+  "viewer.compare.why":
+    "Arată alături editarea dumneavoastră și versiunea de pe disc. Niciuna nu este scrisă.",
+  "viewer.compare.mine": "Editarea dumneavoastră",
+  "viewer.compare.theirs": "Pe disc",
+  "viewer.reading": "Se citește…",
+  "viewer.mode.label": "Cum este arătat acest fișier",
+  "viewer.mode.edit": "Editare",
+  "viewer.mode.edit.why": "Caracterele din fișier, într-o casetă în care puteți tasta",
+  "viewer.mode.preview": "Previzualizare",
+  "viewer.mode.preview.why":
+    "Documentul pe care îl formează acele caractere, inclusiv editarea dumneavoastră nesalvată",
+  "viewer.discard.ask": "Renunțați la această editare? Tervin nu o poate aduce înapoi.",
+  "viewer.discard.confirm": "Renunțați",
+  "viewer.discard.cancel": "Păstrați-o",
+  "viewer.discard": "Renunțați la editare",
+  "viewer.discard.why": "Aruncă această editare; vi se va cere confirmarea",
+  "viewer.state.edited": "Această editare nu este încă în fișier.",
+  "viewer.state.saved": "Fișierul corespunde cu ce este pe ecran.",
+  "viewer.save": "Salvați",
+  "viewer.saving": "Se salvează…",
+  "viewer.save.why": "Scrieți acest conținut înapoi în {path}, înlocuind ce este acolo",
+  "viewer.save.nothing": "Încă nu s-a modificat nimic",
+  "viewer.save.unformatted": "Nu a fost formatat: {why}",
+  "viewer.autosave.done": "Salvat de la sine.",
+  "viewer.autosave.held":
+    "Nu se salvează de la sine, pentru că fișierul nu este cel de la care a pornit această editare sau ultima salvare a fost refuzată. Apăsați „Salvați” ca să încercați.",
+  "viewer.picture.damaged":
+    "Imaginea este deteriorată sau este de un tip pe care această fereastră nu îl poate desena.",
+  "viewer.pdf.page": "Pagina {page} din {pages}",
+  "viewer.pdf.previous": "Pagina anterioară",
+  "viewer.pdf.next": "Pagina următoare",
+  "viewer.code.prompt": "Puneți la prompt",
+  "viewer.code.prompt.why":
+    "Tastează asta la promptul panoului cu focus și închide acest panou. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
+  "viewer.code.noPane": "Nu există niciun panou în care să se tasteze asta.",
+  "viewer.code.password":
+    "Panoul cu focus citește o intrare pe care nu o afișează, cum ar fi o parolă, deci nu s-a tastat nimic acolo.",
+  "viewer.code.noPrompt":
+    "Tervin nu vede niciun prompt în panoul cu focus: un program ar putea citi acolo sau shell-ul lui nu spune unde îi este promptul. Nu s-a tastat nimic.",
+  "viewer.code.lines":
+    "Acest bloc are mai mult de o linie, iar un shell rulează fiecare linie încheiată de un salt de linie, deci nu s-a tastat nimic. Selectați linia dorită și copiați-o.",
+  "viewer.diagram.alt": "O diagramă desenată din textul Mermaid din acest fișier, pe care îl arată „Editare”",
+  "viewer.diagram.broken": "Nedesenată, deci i se arată textul. {why}",
+  "viewer.editable.label": "{name}, editabil",
+  "viewer.refused.copyPath": "Copiați calea",
+  "viewer.refused.copyPath.why": "Copiază {path} ca să îl puteți deschide în altă parte",
+  "viewer.find": "Căutare",
+  "viewer.vim.missing":
+    "Tastele Vim sunt activate în Setări și nu s-au încărcat, deci acest editor nu le are.",
+  "viewer.find.why": "Căutați și înlocuiți în acest fișier",
+  "viewer.language.none": "Text simplu",
+  "viewer.language.none.why":
+    "Tervin nu are o gramatică pentru acest tip de fișier, deci nu este colorat. Fișierul este neschimbat în orice caz.",
+  "viewer.language.why":
+    "Parsat ca {name}, ales după numele fișierului. Culoarea este acea parsare și nimic altceva nu a fost verificat.",
+  "viewer.footer.editor":
+    "O editare nesalvată se păstrează cât vă uitați la alte fișiere și cât acest panou este închis și revine odată cu fișierul. Culoarea este o parsare: numele fișierului alege o gramatică dintr-un tabel fix, un nume care nu este în niciuna dintre intrări nu este colorat, iar Tervin nu verifică dacă fișierul compilează. Ce spune un server de limbaj pe care l-ați activat este în bara de mai sus.",
+  "viewer.footer.editor.press": "Nu se scrie nimic până nu apăsați „Salvați”.",
+  "viewer.footer.editor.autosave":
+    "O editare se scrie la o secundă după ce vă opriți din tastat, cât acest fișier este pe ecran. Nu se scrie unde fișierul s-a schimbat pe disc.",
+  "viewer.footer.picture":
+    "Citit când a fost deschis. O modificare a fișierului apare când îl deschideți din nou.",
+  "viewer.footer.svg":
+    "Imaginea pe care o desenează acest text. Niciun script din ea nu rulează și nimic din ce numește nu este preluat.",
+  "viewer.footer.pdf":
+    "Fiecare pagină este desenată ca imagine. Linkurile, notele și câmpurile de formular nu sunt desenate, nimic din fișier nu rulează, iar textul nu poate fi selectat aici.",
+  "viewer.footer.rendered.edit": "editarea dumneavoastră nesalvată",
+  "viewer.footer.rendered.file": "textul propriu al fișierului",
+  "viewer.footer.rendered":
+    "Redat din {from}. HTML este arătat așa cum e scris, nu desenat, imaginile sunt numite, nu preluate, iar un link se deschide prin Tervin (în browser, în editor sau aici) și niciodată în această fereastră.",
+  "viewer.footer.plain":
+    "Nimic nu este colorat după limbaj: limbajul unui fișier ar fi o presupunere după numele lui, iar Tervin nu colorează o presupunere.",
+  "viewer.footer.noEditor":
+    " Nu există un editor aici: scrierea în acest fișier nu a fost posibilă, iar motivul este mai sus.",
+  "viewer.noNewline": "Fără salt de linie la sfârșitul fișierului.",
+  "lsp.label": "Server de limbaj",
+  "lsp.off":
+    "Erorile, informațiile la trecerea cursorului și „mergeți la definiție” de la {server} sunt dezactivate pentru acest proiect.",
+  "lsp.absent": "Fără erori, informații sau definiții aici: {why}",
+  "lsp.idle": "{server} este activat pentru acest proiect și nu rulează.",
+  "lsp.starting": "{server} pornește.",
+  "lsp.stopped": "{server} s-a oprit, deci nimic nu verifică acest fișier: {why}",
+  "lsp.waiting": "{server} rulează și încă nu a răspuns despre acest text.",
+  "lsp.busy": "Încă lucrează: {what}.",
+  "lsp.nothing": "{server} nu a raportat nimic despre acest text.",
+  "lsp.nothingYet": "{server} nu a raportat nimic despre acest text până acum.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# eroare} few {# erori} other {# de erori}}, {warnings, plural, one {# avertisment} few {# avertismente} other {# de avertismente}}, {notes, plural, one {# notă} few {# note} other {# de note}} în acest text.",
+  "lsp.unnumbered": "Nu spune despre ce editare sunt rapoartele lui, deci pot fi despre una anterioară.",
+  "lsp.notRead": "Serverul de limbaj nu a citit încă acest text. Încercați din nou într-o clipă.",
+  "lsp.moved": "Textul s-a schimbat în timp ce serverul de limbaj răspundea.",
+  "lsp.said": "{server} spune: {words}",
+  "lsp.refused": "{server} a cerut lui Tervin să {what}. Tervin a refuzat.",
+  "lsp.severity.error": "Eroare",
+  "lsp.severity.warning": "Avertisment",
+  "lsp.severity.information": "Notă",
+  "lsp.severity.hint": "Sugestie",
+  "lsp.list.show": "Arătați lista",
+  "lsp.list.hide": "Ascundeți lista",
+  "lsp.list.more":
+    "{n, plural, one {Încă # nu este listată.} few {Încă # nu sunt listate.} other {Încă # nu sunt listate.}}",
+  "lsp.describe": "Descrieți",
+  "lsp.describe.why": "Ce spune serverul de limbaj despre numele de la cursor",
+  "lsp.describe.none": "Serverul de limbaj nu are nimic de spus despre acest loc.",
+  "lsp.define": "Mergeți la definiție",
+  "lsp.define.why": "Deschide unde este definit numele de la cursor ({key} în editor)",
+  "lsp.define.none": "Serverul de limbaj nu a găsit nicio definiție pentru acest loc.",
+  "lsp.define.closed": "Nu s-a deschis: {why}",
+  "lsp.format.none": "Tervin nu are un server de limbaj pentru acest tip de fișier.",
+  "lsp.format.notRunning": "{server} nu rulează pentru acest proiect.",
+  "lsp.format.cannot": "{server} spune că nu formatează.",
+  "lsp.format.notYet": "Tervin nu a căutat încă serverul de limbaj al acestui fișier.",
+  "lsp.format.outside": "{server} a cerut să modifice linii pe care acest fișier nu le are.",
+  "lsp.format.large": "Formatat, ar fi mai mare decât salvează acest panou.",
+  "lsp.format.slow": "{server} nu a răspuns la timp.",
+  "lsp.look": "Verificați din nou",
+  "lsp.turnOn": "Activați…",
+  "lsp.turnOff": "Dezactivați",
+  "lsp.turnOff.why": "Îl oprește și uită acordul dumneavoastră pentru acest proiect",
+  "lsp.again": "Porniți din nou",
+  "lsp.consent.what":
+    "Porniți {server} pentru acest proiect? Tervin îl pornește acum și de fiecare dată când deschideți aici un fișier pe care îl citește, până îl dezactivați.",
+  "lsp.consent.program": "Program",
+  "lsp.consent.real": "Care este",
+  "lsp.consent.args": "Argumente",
+  "lsp.consent.noArgs": "niciunul",
+  "lsp.consent.folder": "Folder",
+  "lsp.consent.can":
+    "Rulează cu drepturile dumneavoastră: poate rula codul acestui proiect și folosi rețeaua, iar Tervin nu urmărește și nu oprește asta. Primește textul fișierelor pe care le deschideți aici, inclusiv editările nesalvate.",
+  "lsp.consent.yes": "Porniți-l pentru acest proiect",
+  "lsp.consent.no": "Nu acum",
+  "viewer.link.external": "Deschide {url} în browserul dumneavoastră sau în aplicația aleasă pentru el",
+  "viewer.link.here": "Deschide {path} aici",
+  "viewer.link.anchor": "Trece la acel loc din acest document",
+  "viewer.link.noOpener": "{url} nu a putut fi deschis: această versiune nu are un deschizător.",
+  "review.count":
+    "{n, plural, one {# set de modificări} few {# seturi de modificări} other {# de seturi de modificări}}",
+  "review.files": "{n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}",
+  "review.filesChanged":
+    "{n, plural, one {# fișier modificat} few {# fișiere modificate} other {# de fișiere modificate}}",
+  "review.position": "Fișierul {i} din {n}",
+  "review.more":
+    "{n, plural, one {Arătați încă # fișier} few {Arătați încă # fișiere} other {Arătați încă # de fișiere}}",
+  "review.scopeWord.uncommitted": "Fără commit",
+  "review.refresh": "Reîmprospătați",
+  "review.refresh.busy": "Se reîmprospătează",
+  "review.checkout.project": "Directorul dumneavoastră de proiect",
+  "review.notice.noChangeInScope": "{path} nu are nicio modificare fără commit. Review arată ce are.",
+  "review.notice.worktreeGone":
+    "Copia proprie a repository-ului a acelui agent nu mai este deschisă. Review arată directorul proiectului.",
+  "review.changedBy": "modificat de {who}",
+  "review.changedBy.none": "niciun agent nu a raportat că l-a modificat",
+  "review.empty.worktree":
+    "Nicio modificare fără commit în {branch}. Lucrul din commit-urile acelui agent pe branch nu este arătat aici.",
+  "review.empty.committed":
+    "Nicio modificare fără commit în {branch}. Ce are branch-ul în commit-uri este mai sus.",
+  "review.empty.project":
+    "Nicio copie a repository-ului listată aici nu are nimic. Copia unui Task nu este în această listă: se arată după ce Task-ul este în review și este ales mai sus. Tervin nu face niciodată commit în numele dumneavoastră.",
+  "review.acceptFile": "Acceptați fișierul",
+  "review.rejectFile": "Refuzați fișierul",
+  "review.acceptHunk": "Acceptați hunk-ul",
+  "review.rejectHunk": "Refuzați hunk-ul",
+  "review.reject.hunk.confirm":
+    "Renunțați la acest hunk din {path}? Nu este în niciun commit și nici în index, deci Tervin nu îl poate aduce înapoi.",
+  "review.acceptAll":
+    "{n, plural, one {Acceptați # fișier} few {Acceptați toate # fișierele} other {Acceptați toate cele # de fișiere}}",
+  "review.rejectAll": "Refuzați tot",
+  "review.reject.file.confirm":
+    "Renunțați la modificările neacceptate din {path}? Nu sunt în niciun commit și nici în index, deci Tervin nu le poate aduce înapoi.",
+  "review.reject.all.confirm":
+    "Renunțați la modificările neacceptate din {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}}? Nu sunt în niciun commit și nici în index, deci Tervin nu le poate aduce înapoi.",
+  "review.reject.do": "Renunțați",
+  "review.reject.cancel": "Anulați",
+  "review.applying": "Se aplică",
+  "review.applied": "{done} din {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} aplicate.",
+  "review.failed": "{path} nu a fost aplicat: {reason}",
+  "review.changedSince":
+    "s-a schimbat după ce l-a citit Review. Uitați-vă din nou la el înainte să îl acceptați sau să îl refuzați.",
+  "review.nothingToAccept":
+    "Nu este nimic de acceptat aici: fiecare modificare este pusă în index sau este într-un fișier pe care Tervin nu îl poate pune în index.",
+  "review.accepted": "Fiecare modificare a acestui fișier este pusă în index.",
+  "review.cannot.untracked":
+    "git nu urmărește încă acest fișier, deci Tervin nu îl poate pune în index sau renunța la el. Folosiți git add, sau ștergeți-l, într-un shell.",
+  "review.cannot.outside":
+    "Tervin nu a creat această copie a repository-ului, deci nu pune în index și nu renunță la nimic din ea. Folosiți git într-un shell.",
+  "review.cannot.binary":
+    "Tervin nu poate pune în index sau renunța la un fișier binar. Folosiți git într-un shell.",
+  "review.cannot.unmerged": "Acest fișier are un conflict de merge. Rezolvați-l la Conflicte, mai sus.",
+  "review.binary": "{path} este un fișier binar. Tervin arată că s-a schimbat, nu cum.",
+  "review.tests": "Teste: {passed} trecute, {failed} eșuate",
+  "review.tests.skipped": ", {n} omise",
+  "review.tests.from": "ultima rulare înregistrată de acest agent: {command}",
+  "review.tests.show": "Arătați testul eșuat",
+  "review.attribution.noMerge": "Tervin nu face merge între acestea.",
+  "review.attribution.fileLevel":
+    "Atribuirea este la nivel de fișier: evenimentele numesc fișierul care s-a schimbat, nu liniile.",
+  "review.attribution.fileLevel.overlap":
+    "Atribuirea este la nivel de fișier: evenimentele numesc fișierul care s-a schimbat, nu liniile, deci acesta este același fișier și nu neapărat aceeași zonă.",
+  "connections.forwards.idle":
+    "„Porniți” deschide o singură conexiune ssh care poartă fiecare redirecționare declarată mai sus.",
+  "connections.shortcut.palette": "Conexiuni în paleta de comenzi",
+  "palette.id.fixed": "Fix: este numele fișierului și ce stochează spațiul de lucru.",
+  "palette.id.new": "Numele de fișier pe care îl scrie un export și ce stochează spațiul de lucru.",
+  "settings.acp.addedRunner":
+    "S-a adăugat {name}. {runner} a fost găsit; adăugarea acestui profil nu a rulat {package}.",
+  "settings.acp.replaces":
+    "Aveți deja un profil căruia îi aparține acest nume, {name}. „Adăugați” îl înlocuiește, cu comanda, mediul și setările lui.",
+  "settings.acp.thePackage": "pachetul pe care îl numește",
+  "settings.acp.unconfirmed": "Tervin nu a putut confirma că această comandă rulează.",
+  "settings.binding.noChord":
+    "Înregistrați mai întâi o combinație sau o secvență: legătura nu are pe ce să se declanșeze.",
+  "settings.binding.pressChord": "Apăsați combinația. Escape anulează.",
+  "settings.binding.pressFirst": "Apăsați prima combinație a secvenței. Escape anulează.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "Tastele nerecunoscute ajung în continuare la platformă, deci tastele moarte și introducerea IME funcționează.",
+  "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: ce face shell-ul dumneavoastră.",
+  "settings.composer.native": "Nativ",
+  "settings.composer.native.note":
+    "Nu sunt revendicate legături. Alegeți un mod dacă mâinile vă sunt obișnuite cu unul.",
+  "settings.composer.native.why": "Exact ce face orice alt câmp de text de pe acest sistem.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Escape iese din modul de inserare. Caseta de mesaj arată NORMAL sau INSERARE, pentru că o stare modală invizibilă este mai rea decât lipsa editării modale.",
+  "settings.composer.vim.why": "Modurile normal și de inserare, cu mișcările și operatorii care contează.",
+  "settings.discovered.found": "Găsit",
+  "settings.discovered.runnerFound": "{runner} găsit",
+  "settings.discovered.runnerFound.why":
+    "Tervin a găsit {runner}, care aduce și rulează {name}. Nu a verificat că poate.",
+  "settings.discovered.runnerAbsent.why":
+    "Tervin nu a găsit {runner}, care aduce și rulează {name}. Nota de mai jos spune ce s-a căutat.",
+  "settings.tools.runner": "{runner}, pentru {name}",
+  "settings.discovered.foundNotReady": "Găsit, nepregătit",
+  "settings.discovered.notFound": "Negăsit",
+  "settings.discovered.unproven": "Nu a putut fi verificat",
+  "settings.discovered.checked": "Verificat la {time}",
+  "settings.label.announcing": "Anunțarea output-ului din terminal",
+  "settings.label.notAnnouncing": "Output-ul terminalului nu este anunțat",
+  "settings.notice.fallbackCleared":
+    "Înregistrarea de fallback a fost ștearsă. Panourile deschise de acum încearcă din nou WebGL; cele deja deschise păstrează renderer-ul atașat.",
+  "settings.notice.pasteHistoryEmptied": "Istoricul de lipire a fost golit. Nu se va mai păstra nimic.",
+  "settings.notice.rendererAutomatic":
+    "Alegerea renderer-ului a revenit la automat și orice înregistrare a unei coborâri anterioare a fost ștearsă.",
+  "session.unread":
+    "Tervin nu a putut citi ultima sesiune. Este păstrată așa cum este, iar filele acestei ferestre nu sunt salvate peste ea. Ca să renunțați la ea și să salvați din nou, dezactivați „Redeschideți ultima sesiune” în Setări, ceea ce șterge sesiunea salvată a fiecărei ferestre, apoi activați-o.",
+  "settings.notice.sessionDeleted": "Dispunerea salvată și output-ul din terminal au fost șterse.",
+  "settings.notice.sessionNotDeleted":
+    "Dispunerea salvată și output-ul din terminal nu au fost toate șterse, deci unele pot fi încă pe acest Mac. Tervin încearcă din nou de câte ori ar fi salvat. Motivul: {reason}",
+  "settings.notice.reopenNotStored":
+    "„Redeschideți ultima sesiune” nu a putut fi salvată, deci următoarea lansare s-ar putea ghida după setarea anterioară. Dacă aceea era dezactivată, lansarea șterge dispunerea salvată și output-ul din terminal. Comutați-o din nou ca să reîncercați. Motivul: {reason}",
+  "settings.profile.loginShell": "shell-ul dumneavoastră de login",
+  "settings.profile.needsName": "Un profil de terminal are nevoie de un nume. Este ce arată selectorul.",
+  "settings.profile.unreadable":
+    "Tervin nu a putut citi profilurile de terminal. Motivul este în șina de notificări; nimic de aici nu a fost schimbat.",
+  "settings.renderer.auto": "Automat",
+  "settings.renderer.auto.why": "WebGL, coborând singur dacă o rulare nu îl supraviețuiește.",
+  "settings.renderer.dom.why":
+    "Renderer-ul încorporat al xterm. Cel mai lent dintre cele două și cel fără GPU pe traseu.",
+  "settings.renderer.none": "Niciun panou nu a atașat încă un renderer, deci nu este nimic de raportat.",
+  "settings.renderer.webgl.why": "Cel mai rapid și cel care poate doborî fereastra cu el.",
+  "settings.newTab.terminal": "Terminal",
+  "settings.newTab.worktree": "Git worktree",
+  "settings.newTab.gone": "o dispunere care nu mai există",
+  "settings.newTab.why":
+    "Ce deschide „Filă nouă”. „Terminal nou” și butonul + deschid mereu un terminal. O dispunere din această listă este una salvată de dumneavoastră; comenzile ei sunt tastate sau vi se arată mai întâi, ca atunci când o deschideți singur.",
+  "settings.folder.default": "Implicit",
+  "settings.folder.focused": "Unde lucrați",
+  "settings.folder.project": "Proiectul deschis",
+  "settings.folder.home": "Folderul dumneavoastră personal",
+  "settings.folder.choose": "Alegeți un folder…",
+  "settings.folder.why":
+    "Implicit este folderul profilului de terminal implicit. Fără unul, o filă și un panou pornesc unde lucrați, iar o fereastră în proiectul deschis. Dacă un folder ales aici nu mai există, terminalul pornește în proiectul deschis.",
+  "settings.label.newTabOpens": "„Filă nouă” deschide",
+  "settings.label.newWindowFolder": "„Fereastră nouă” pornește în",
+  "settings.label.newTabFolder": "„Filă nouă” pornește în",
 };
 
 export const READ: LanguageFile["READ"] = {};
