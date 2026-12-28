@@ -334,13 +334,10 @@ describe("a prompt sent while the agent is working", () => {
     expect(send).toHaveBeenCalledTimes(1);
 
     fireEvent.click(getByRole("button", { name: "Send again" }));
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(send).toHaveBeenLastCalledWith("thr_q", first, [file]);
-    // The next turn's end, as the poll reports it.
-    await waitFor(async () => {
-      await useWorkspace.getState().refreshThreadInfo("thr_q");
-      expect(send).toHaveBeenLastCalledWith("thr_q", "and the changelog", []);
-    });
+    // This session reads as idle throughout, so the next one follows on the next look.
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(2, "thr_q", first, [file]);
+    expect(send).toHaveBeenNthCalledWith(3, "thr_q", "and the changelog", []);
     expect(useWorkspace.getState().queuedPrompts.thr_q).toEqual([]);
   });
 });
