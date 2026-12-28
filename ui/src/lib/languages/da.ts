@@ -5871,6 +5871,509 @@ export const LINES: LanguageFile["LINES"] = {
   "pasteHistory.clear": "Ryd",
   "pasteHistory.close": "Luk",
   "pathComplete.couldNotCompletePaths": "Kunne ikke fuldføre stier: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Ingen fil matcher “{query}”. Indekset gennemgår det åbne projekt og respekterer .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Skriv for at søge i projektets filer. Indekset gennemgår det åbne projekt og respekterer .gitignore.",
+  "pathComplete.fileCompletions": "Filfuldførelser",
+  "projectInstructions.cursorRules": "Cursor-regler",
+  "projectInstructions.copilotInstructions": "Copilot-instruktioner",
+  "projectInstructions.windsurfRules": "Windsurf-regler",
+  "projectInstructions.clineRules": "Cline-regler",
+  "projectInstructions.aLocalModel": "En lokal model",
+  "projectInstructions.couldNotReadTheProject": "Kunne ikke læse projektet: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Søger efter instruktionsfiler…",
+  "projectInstructions.instructionsInForce": "Instruktioner i kraft",
+  "projectInstructions.readingAs": "Læser som",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime, der skal rapporteres læsning for",
+  "projectInstructions.noInstructionFilesHere": "Ingen instruktionsfiler her.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Søgningen i undermapper blev begrænset; der kan være flere længere nede i træet. De fleste agenter læser en AGENTS.md i projektets rod.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "En AGENTS.md, du committer i projektets rod, læses af de fleste agenter, inklusive Claude Code og Codex; Tervin viser det, der er, og skriver intet af det.",
+  "projectInstructions.personalNotCommitted": "· personlig, ikke committet",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Søgningen i undermapper blev begrænset, så der kan være mere end dette.",
+  "projectInstructions.mcpServers": "MCP-servere",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Konfigureret i andre værktøjers filer. Kun navne: Tervin læser ikke en servers kommando eller miljø her.",
+  "projectInstructions.couldNotBeParsed": "kunne ikke tolkes: {error}",
+  "projectInstructions.noServersConfigured": "ingen servere konfigureret",
+  "projectInstructions.couldBeAdopted": "Kan overtages",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin leverer MCP-servere til ACP-agenter, som ikke har deres egen konfiguration. At kopiere en tilføjer værktøjer til en agent, så intet overtages automatisk: vælg det under Indstillinger, Agenter, MCP-servere til ACP-agenter.",
+  "projectInstructions.from": "fra {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin har allerede dette navn",
+  "projectInstructions.ignoredIsPresent": "ignoreret, {beside} findes",
+  "projectInstructions.readAfterWorkspaceTrust": "læst efter workspace trust",
+  "projectInstructions.inForce": "i kraft",
+  "projectInstructions.afterTrust": "efter trust",
+  "projectInstructions.thisRuntimeDoesNotRead": "Denne runtime læser ikke denne fil.",
+  "projectInstructions.notRead": "ikke læst",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Denne runtime læser ingen instruktionsfiler, så Tervin kan give teksten med. Ikke automatisk: det ændrer, hvad agenten fik at vide.",
+  "projectInstructions.tervinCanPassIn": "Tervin kan give med",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin har ingen verificeret oplysning om denne runtime. Den læser måske denne fil eller ignorerer den, og at gætte ville være værre end at sige det.",
+  "projectInstructions.unknown": "ukendt",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code har fund af CLAUDE.md / AGENTS.md indbygget (verificeret i 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex læser AGENTS.md som sin instruktionsfil",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse læser AGENTS.md, eller CLAUDE.md, hvor der ingen AGENTS.md er ved siden af, og kun efter at du har betroet arbejdsområdet i Muse (observeret i 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI læser GEMINI.md som sin kontekstfil",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor læser .cursorrules og .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot læser .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code indlæser kun AGENTS.md af sig selv, hvor projektet ingen CLAUDE.md eller CLAUDE.local.md har (siden 2.1.277; verificeret i 2.1.352). En CLAUDE.md, der importerer @AGENTS.md, eller Claudes indstilling instructionFiles indlæser den stadig, og Tervin læser ingen af delene",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse læser én fil pr. mappe, og AGENTS.md kommer før CLAUDE.md (observeret i 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "din hjemmemappe, så hvert projekt",
+  "projectInstructions.projectRoot": "projektroden",
+  "promptHistory.keptTheLastDaysOf":
+    "Beholdt de seneste {days} dages agenthistorik og fjernet {n} ældre hændelse(r). Auditposter ældre end det slettes i baggrunden. Blocks blev ikke rørt.",
+  "promptHistory.agentHistoryAndTheAudit": "Agenthistorik og auditloggen gemmes på ubestemt tid.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Agenthistorik gemmes i {days} dage, og intet var gammelt nok til at fjerne. Auditposter ældre end det slettes i baggrunden.",
+  "promptHistory.prompts": "Prompts",
+  "promptHistory.searching": "Søger…",
+  "promptHistory.noMatches": "Ingen matches",
+  "promptHistory.nothingRecordedYet": "Intet registreret endnu",
+  "promptHistory.results": "{n, plural, one {# resultat} other {# resultater}}",
+  "promptHistory.searchWhatYouAskedAnd": "Søg i det, du har spurgt om, og det, agenterne svarede",
+  "promptHistory.searchPrompts": "Søg i prompts",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Intet matcher “{query}”. Søgningen dækker dine prompts og det, agenterne svarede.",
+  "promptHistory.noAgentPromptsRecordedYet": "Ingen agentprompts registreret endnu.",
+  "promptHistory.newThreadOnTheAgents": "Ny Thread på overfladen Agenter",
+  "promptHistory.startsAThreadItsPrompts": "starter en Thread; dens prompts og svar gemmes her og kan søges.",
+  "promptHistory.projectThisWasAskedIn": "Projekt, der blev spurgt i",
+  "promptHistory.copy": "Kopier",
+  "promptHistory.loadThisPromptIntoThe": "Indlæs denne prompt i skrivefeltet under Agenter. Den sendes ikke.",
+  "promptHistory.reuse": "Genbrug",
+  "promptHistory.openThread": "Åbn Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin kunne ikke læse, hvor længe agenthistorik gemmes, så ingen periode er markeret nedenfor. Intet slettes af en indstilling, den ikke kan læse. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Behold agenthistorik i",
+  "promptHistory.neverDeleteAgentHistoryOr": "Slet aldrig agenthistorik eller auditposter",
+  "promptHistory.deleteAgentEventsAndAudit": "Slet agenthændelser og auditposter ældre end {days} dage",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Dette dækker agenthistorik, gemt rudeoutput og auditloggen. Kommandoer og det output, der er registreret i deres blocks, beholdes.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: læser, hvor aktuelt dens snapshot er.",
+  "proofmeshFresh.stopKeepingItFresh": "Hold op med at holde det friskt",
+  "proofmeshFresh.keepItFresh": "Hold det friskt",
+  "proofmeshFresh.runs": "Kører: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh sagde: {last}",
+  "savedCommands.thereIsNoPaneTo": "Der er ingen rude at sende en kommando til.",
+  "savedCommands.fillIn": "Udfyld {name}",
+  "savedCommands.saveACommand": "Gem en kommando",
+  "savedCommands.savedCommands": "Gemte kommandoer",
+  "savedCommands.searchSavedCommands": "Søg i gemte kommandoer",
+  "savedCommands.searchSavedCommands2": "Søg i gemte kommandoer",
+  "savedCommands.nothingSavedMatches": "Intet gemt matcher “{query}”.",
+  "savedCommands.nothingSavedYet": "Intet gemt endnu.",
+  "savedCommands.belowWritesOneWithThe": "nedenfor skriver en, med de dele, der skifter, navngivet:",
+  "savedCommands.toFill": "{n} at udfylde",
+  "savedCommands.forgetThisCommand": "Glem denne kommando",
+  "savedCommands.forget": "Glem",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter udfylder prompten med kommandoen som skrevet tekst. Intet Return sendes med; din shells tastebindinger gælder.",
+  "savedCommands.close": "Luk",
+  "savedCommands.thisIsWhatWillBe": "Det er dette, der skrives",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} ikke udfyldt. En med en standardværdi sendes som den værdi; en uden sendes som sin pladsholder, som den er skrevet.",
+  "savedCommands.itIsTypedIntoThe": "Det skrives i ruden uden Return; din shells tastebindinger gælder.",
+  "savedCommands.back": "Tilbage",
+  "savedCommands.typeIntoThePane": "Skriv i ruden",
+  "savedCommands.name": "Navn",
+  "savedCommands.commandNameThePartsThat": "Kommando. Navngiv de dele, der skifter:",
+  "savedCommands.or": "eller",
+  "savedCommands.whatItDoesOptional": "Hvad den gør (valgfrit)",
+  "savedCommands.noPartsToFillIn": "Ingen dele at udfylde; den går direkte i ruden.",
+  "savedCommands.youWillBeAskedFor": "Du bliver spurgt om: {unique}",
+  "savedCommands.save": "Gem",
+  "savedPrompts.noPromptIsKeptYet": "Ingen prompt er gemt endnu.",
+  "savedPrompts.keepAPrompt": "Gem en prompt",
+  "savedPrompts.belowWritesOneWithThe": "nedenfor skriver en, med de dele, der skifter, navngivet:",
+  "searchOverlay.n1LongCommand": "1 lang kommando",
+  "searchOverlay.longCommands": "{inPart} lange kommandoer",
+  "searchOverlay.searchedInPart": ", {result} søgt delvist",
+  "searchOverlay.noMatch": "intet match{inPart}",
+  "searchOverlay.inCommands": "i {commands} kommandoer",
+  "searchOverlay.andOnScreen": "{commands} og på skærmen",
+  "searchOverlay.regularExpression": "Regulært udtryk",
+  "searchOverlay.findInScrollback": "Søg i scrollback",
+  "searchOverlay.findInTerminal": "Søg i terminal",
+  "searchOverlay.noPane": "ingen rude",
+  "searchOverlay.matchCase": "Versalfølsom",
+  "searchOverlay.wholeWord": "Hele ord",
+  "searchOverlay.previousMatch": "Forrige match",
+  "searchOverlay.previous": "Forrige (⇧⏎)",
+  "searchOverlay.nextMatch": "Næste match",
+  "searchOverlay.next": "Næste (⏎)",
+  "searchOverlay.closeFindInTerminal": "Luk søg i terminal",
+  "searchOverlay.closeEsc": "Luk (Esc)",
+  "terminalPane.onTheAlternateScreen": "på den alternative skærm",
+  "terminalPane.aPaneWasReattachedIts": "En rude blev koblet til igen{boundary}; dens session kører stadig.",
+  "terminalPane.notEverythingCameBack": "Ikke alt kom tilbage: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocks genoptages ved dens shells næste prompt; en kommando, der allerede er i gang, registreres ikke.",
+  "terminalPane.aCommandStartedInThis":
+    "En kommando startede i denne rude uden en markering for promptslut før den. Blocks registreres stadig; terminalfeltet kan ikke tegne dem, og linjen, du skriver, kan ikke læses.",
+  "terminalPane.aPromptWasDrawnHere":
+    "En prompt blev tegnet her, og der fulgte output med hverken en markering for promptslut eller for kommando imellem. Intet i denne rude registreres som en Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shellen ved denne prompt markerer sine kommandoer, men markeringerne bærer ikke denne rudes signatur, så Tervin registrerer dem ikke. Åbn en ny rude på denne maskine for at få Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Denne shell udskrev den hemmelighed, der signerer dens markeringer, så Tervin registrerer intet mere her. Åbn en ny rude for at få Blocks.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` opløser {target} til {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Der dannes ingen Blocks i denne rude: `{command}` kører, og ingen promptmarkeringer er ankommet indefra.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Denne rude har ingen terminal endnu, så der er intet at give hints om.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Hinttilstand er ikke tilgængelig, mens et fuldskærmsprogram kører: etiketterne kan ikke tegnes dér.",
+  "terminalPane.noLinkPathOrHash": "Intet link, ingen sti og intet hash er på skærmen i denne rude.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Denne rude har ingen terminal endnu, så der er ingen scrollback at bevæge sig gennem.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Vi-tilstand i scrollback er ikke tilgængelig, mens et fuldskærmsprogram kører: den alternative skærm har ingen scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "disse rækker blev ikke opfanget",
+  "terminalPane.thisShell": "denne shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Kommandoer i denne rude opfanges ikke som Blocks: Tervin har ingen shellhook til {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Mistede forbindelsen til rudesupervisoren: {reason} Hver rude, den holdt, siger det og tilbyder at søge efter sin session igen; intet blev rapporteret som afsluttet, fordi intet blev observeret afslutte.",
+  "terminalPane.interactiveSession": "interaktiv session",
+  "terminalPane.localPty": "lokal pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC over ssh",
+  "terminalPane.on": "på {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternativ skærm",
+  "terminalPane.aProgramIsPaintingThe":
+    "Et program maler hele gitteret; intet registreres, mens det holder det.",
+  "terminalPane.sessionEnded": "session afsluttet",
+  "terminalPane.theProcessExitedNothingIs":
+    "Processen afsluttede; intet registreres, før en ny session starter.",
+  "terminalPane.noSessionYet": "ingen session endnu",
+  "terminalPane.tervinAskedForASession": "Tervin har bedt om en session her og ikke fået svar.",
+  "terminalPane.notRecordingCommands": "registrerer ikke kommandoer",
+  "terminalPane.somePromptMarks": "nogle promptmarkeringer",
+  "terminalPane.shellIntegrationOn": "shellintegration til",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervins hook er indlæst her, så hver kommando, den rapporterer, bliver en kørsel.",
+  "terminalPane.running": "{running} kører",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Denne rude rækker ud over denne maskine. Tervin startede ikke transporten, så den kan ikke navngive den.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} kører i denne rude. Dette åbner Tervins registrering af den, “{title}”.",
+  "terminalPane.noBranch": "ingen branch",
+  "terminalPane.readingInputItDoesNot":
+    "Læser input, den ikke viser: skærmen gemmes ikke, broadcast holdes, indsat tekst beholdes ikke",
+  "terminalPane.searchScrollback": "Søg i scrollback",
+  "terminalPane.noMatchFor": "Intet match for “{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl flyt · w b ord · gg G ender · / søg · n næste · v V markér · y kopier · Esc forlad",
+  "terminalPane.finishedCommands": "· {finished} færdige kommandoer",
+  "terminalPane.recordingIsPausedThisProgram": "Registrering er sat på pause: dette program ejer gitteret",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Intet opsnappes, mens dette er oppe, og kørselslisten kommer tilbage, når det forsvinder.",
+  "terminalPane.jumpToBottom": "Hop til bunden, {distance}",
+  "terminalPane.jumpToBottom2": "Hop til bunden",
+  "terminalPane.connecting": "Forbinder",
+  "terminalPane.disconnected": "Afbrudt",
+  "terminalPane.reconnect": "Forbind igen",
+  "terminalPane.controlModeEnded": "Kontroltilstanden sluttede",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Intet ovenfor opdateres. {ended}",
+  "terminalPane.connections": "Forbindelser",
+  "terminalPane.startingANewSession": "Starter en ny session",
+  "terminalPane.supervisorUnreachable": "Supervisoren kan ikke nås",
+  "terminalPane.whateverWasRunningHereIs":
+    "Det, der kørte her, genoptages ikke og kører måske stadig, hvor dette vindue ikke kan se det.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Intet ovenfor opdateres. Sessionen kører måske stadig, hvor dette vindue ikke kan se den, så intet rapporteres som afsluttet. Kobl til igen beder en supervisor om den",
+  "terminalPane.startsAFreshShell": "starter en frisk shell",
+  "terminalPane.runs": "kører {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Ny session {hostCommand} og lader det, der kørte, være, hvor det er.",
+  "terminalPane.reattach": "Kobl til igen",
+  "terminalPane.newSession": "Ny session",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin har ikke længere den kommando, der nåede værten, så den kan ikke forbinde igen. Åbn værten igen fra Forbindelser.",
+  "terminalPane.ended": "{command} sluttede.",
+  "terminalPane.exitedWithStatus": "{command} afsluttede med status {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Forbind igen kører den igen: {nEWSESSION}",
+  "terminalPane.runningAgain": "Kører {command} igen: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "en ny shell på værten, under outputtet ovenfor. Forbindelsen til den forrige er sluttet, og intet ovenfor gendannes.",
+  "terminalPane.copy": "Kopier",
+  "terminalPane.nothingSelected": "intet markeret",
+  "terminalPane.paste": "Indsæt",
+  "terminalPane.selectAll": "Markér alt",
+  "terminalPane.select": "Markér {kind}",
+  "terminalPane.openWithDefaultApplication": "Åbn med standardprogrammet",
+  "terminalPane.sendSelectionToAgent": "Send markeringen til agent",
+  "terminalPane.searchInThisPane": "Søg i denne rude",
+  "terminalPane.renamePane": "Omdøb rude",
+  "terminalPane.clearTerminal": "Ryd terminalen",
+  "terminalPane.movePaneToTab": "Flyt rude til fane: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Bekræft indsætning",
+  "terminalPane.pasteLines": "Indsæt {lines} linjer?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Slår du bracketed paste til i din shell, fjernes denne prompt.",
+  "terminalPane.cancel": "Annuller",
+  "terminalPane.confirmOpeningAPathOutside": "Bekræft åbning af en sti uden for projektet",
+  "terminalPane.openAPathOutsideThe": "Åbn en sti uden for projektet?",
+  "terminalPane.opensInTheEditorYou": "Åbner i den editor, du har valgt i Indstillinger.",
+  "terminalPane.opensWithYourDefaultApplication": "Åbner med dit standardprogram til denne fil.",
+  "terminalPane.open": "Åbn",
+  "themeEditor.defaultTextInTheWell": "Standardtekst i terminalfeltet",
+  "themeEditor.cursor": "Markør",
+  "themeEditor.copy": "{name} kopi",
+  "themeEditor.thisIsNotAPalette": "Dette er ikke en palet endnu.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "En gemt palet har allerede id'et {id}, og at gemme denne ville erstatte den. Giv denne sit eget id, eller åbn den palet, og rediger den.",
+  "themeEditor.writtenTo": "Skrevet til {path}",
+  "themeEditor.theColoursOf": "farverne fra {name}",
+  "themeEditor.into": "ind i {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Indlæste {editing} fra {picked}{editing2}. Intet gemmes, før du gemmer det.",
+  "themeEditor.editing": "Redigerer {name}",
+  "themeEditor.newPaletteFrom": "Ny palet ud fra {name}",
+  "themeEditor.cancel": "Annuller",
+  "themeEditor.saveChanges": "Gem ændringer",
+  "themeEditor.saveAndApply": "Gem og anvend",
+  "themeEditor.name": "Navn",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Tegnet til",
+  "themeEditor.aDarkBackground": "En mørk baggrund",
+  "themeEditor.aLightBackground": "En lys baggrund",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Siger, hvad disse farvetoner blev valgt op imod. En palet tegnet til en lys side læses svagt på den mørke terminal.",
+  "themeEditor.note": "Note",
+  "themeEditor.oneLineOnWhatThis": "Én linje om, hvad paletten er til. Vises i vælgeren.",
+  "themeEditor.exportToAFile": "Eksportér til en fil",
+  "themeEditor.importFromAFile": "Importér fra en fil…",
+  "themeEditor.deleteConfirm": "Slet {name} · bekræft",
+  "themeEditor.keepIt": "Behold den",
+  "themeEditor.deletePalette": "Slet palet",
+  "themeEditor.previewTerminal": "Forhåndsvisning · {name}-terminal",
+  "themeEditor.oneColourIsNotA": "En farve er ikke en hexværdi endnu, så dette er den seneste hele palet.",
+  "themeEditor.contrastCannotBeMeasuredUntil": "Kontrasten kan ikke måles, før hver farve er en hexværdi.",
+  "themeEditor.whatTheWellIsRead": "det, terminalfeltet læses igennem, hvor WCAG AA er {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "et programs eget output, ulæseligt under {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock":
+    "En advarsel, ikke en blokering: paletten gemmes under alle omstændigheder.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi sort er præcis terminalfeltet, så et program, der fylder en blok med den, maler ingenting",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · målt på {name2}-terminalen, den gældende",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} paletpladser på {name}-terminalen · svageste {name2} ved {ratio} · {n2} under WCAG AA, hvilket er normalt for de lyse og dæmpede pladser",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi sort · {ratio} · en udfyldning snarere end en tekstfarve, så den måles og tælles ikke ovenfor",
+  "themeEditor.swatch": "{key} farveprøve",
+  "threadPanel.noThreadOpenDescribeA":
+    "Ingen Thread åben. Beskriv en opgave i skrivefeltet nedenfor, og send den med",
+  "threadPanel.theSendButton": "Send-knappen",
+  "threadPanel.nothingHasHappenedOnThis": "Intet er sket på denne Thread endnu.",
+  "threadPanel.typesThisAtTheFocused":
+    "Skriver dette ved prompten i ruden med fokus. Intet Return sendes med; din shells tastebindinger gælder.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Genoptag",
+  "threadPanel.tools": "Værktøjer",
+  "threadPanel.edits": "Redigeringer",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Omkostning",
+  "threadRecord.inProgress": "i gang",
+  "threadRecord.toDo": "skal gøres",
+  "tmuxSessions.detach": "Frakobl",
+  "tmuxSessions.cancel": "Annuller",
+  "tmuxSessions.attachAsTabs": "Kobl til som faner",
+  "triggers.newTrigger": "Ny trigger",
+  "triggers.yourTriggersCouldNotBe": "Dine triggers kunne ikke læses: {unavailable}",
+  "triggers.readingYourTriggers": "Læser dine triggers…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin gemmer op til {maxStored} triggers, og denne liste har allerede {n}. Intet blev tilføjet.",
+  "triggers.theLastSaveIsStill":
+    "Den seneste gemning er stadig ved at blive gemt. Tryk på Gem igen, når den er færdig.",
+  "triggers.nothingWasSaved": "Intet blev gemt. {blank}",
+  "triggers.nothingWasSaved2": "Intet blev gemt. {reason}",
+  "triggers.nothingWasSaved3": "Intet blev gemt. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Gemt. {n, plural, one {# trigger} other {# triggers}} matcher output nu.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Listen viser nu deres med dine ændringer oven på; kontrollér den, og Gem så.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} matcher output nu, af {n} gemt her og {n2} i dette projekt. Op til {maxEnabled} tændte triggers kompileres på én gang; op til {maxStored} gemmes.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} af disse er slået til, og {maxEnabled} kompileres på én gang. Gemmer du denne liste, står resten med navn og matcher intet.",
+  "triggers.youHaveNoTriggers": "Du har ingen triggers.",
+  "triggers.addATrigger": "Tilføj en trigger",
+  "triggers.belowWritesAPatternAnd":
+    "nedenfor skriver et mønster og intet andet: intet kører, og intet sendes, før en handling beder om det.",
+  "triggers.save": "Gem",
+  "triggers.changesHereAreNotSaved": "Ændringer her er ikke gemt og matcher intet, før de er det.",
+  "triggers.isSwitchedOn": "{name} er slået til",
+  "triggers.close": "Luk",
+  "triggers.edit": "Rediger",
+  "triggers.remove": "Fjern",
+  "triggers.tervinCouldNotPutThis": "Tervin kunne ikke give dette mønster til motoren: {reason}",
+  "triggers.editing": "Redigerer “{name}”",
+  "triggers.name": "Navn",
+  "triggers.patternMatchedOneLineAt":
+    "Mønster. Matches én linje ad gangen, escapesekvenser allerede fjernet, så",
+  "triggers.and": "og",
+  "triggers.areTheEndsOfThe": "er enderne af linjen.",
+  "triggers.sampleOutputPasteWhatA":
+    "Eksempel på output. Indsæt, hvad en rude udskrev: denne tekst scannes af den motor, en rude kører, uden rude, uden fil og uden proces bag.",
+  "triggers.whatAMatchDoesChosen":
+    "Hvad et match gør, valgt her. En trigger, der ikke beder om noget af det, matcher i stilhed.",
+  "triggers.saySoInTheNotice": "Sig det i meddelelseslisten",
+  "triggers.oneLineNamingThisTrigger":
+    "Én linje, der nævner denne trigger og den linje, den matchede, talt op frem for gentaget, mens den bliver ved med at matche.",
+  "triggers.noteTheMatchOnThe": "Notér matchet på Blocken",
+  "triggers.writesTheMatchedLineOnto":
+    "Skriver den matchede linje på den Block, kommandoen kørte i. Det kræver en Block: en rude uden shellintegration, eller en, der er åbnet direkte til en anden maskine, matches og har intet at skrive en note på.",
+  "triggers.noOpenPaneIsForming": "Ingen åben rude danner Blocks lige nu, så en note har intet at lande på.",
+  "triggers.runACommand": "Kør en kommando",
+  "triggers.waitsForTheMatchedCommand":
+    "Venter på, at den matchede kommando bliver færdig, og forelægger den så Tervin Rules som en aktør uden tilsyn: skrives kun ved prompten, hvis en regel eller en person tillader det. En trigger, der allerede kører noget, starter det ikke igen, og et match i en rude uden kommandogrænser afvises ved navn.",
+  "triggers.startAThreadAboutThe": "Start en Thread om matchet",
+  "triggers.waitsForTheMatchedCommand2":
+    "Venter på, at den matchede kommando bliver færdig, og starter så én Thread med din prompt og den kommandos output vedhæftet.",
+  "triggers.attachTheOutputOfThe": "Vedhæft output fra den kommando, der matchede",
+  "triggers.theOnlyThingOnThis":
+    "Det eneste på denne side, der sender noget fra denne maskine, og det eneste samtykke, der er til det. Uden det startes ingen Thread overhovedet.",
+  "triggers.thisTriggerAlsoAsksTo": "Denne trigger beder også om at {kept}.",
+  "triggers.pasteOutputAboveToSee": "Indsæt output ovenfor for at se, hvilke af linjerne mønstret matcher.",
+  "triggers.thePatternCompiledAndMatched":
+    "Mønstret blev kompileret og matchede ingen linje i eksemplet, hvilket er et andet svar end et mønster, der ikke kunne kompileres.",
+  "triggers.matchingLines": "{n, plural, one {# matchende linje} other {# matchende linjer}}",
+  "triggers.theNumbersAreTheOnes": ". Numrene er dem, en Block nummererer, talt fra den første outputlinje.",
+  "triggers.lineCutToWhatThe": "linje skåret til det, scanneren læser",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} flere matches blev fundet og ikke vist. Et mønster, der når dertil i et indsat eksempel, når også dertil mod rigtigt output.",
+  "triggers.onlyTheHeadOfThis":
+    "Kun begyndelsen af eksemplet blev scannet. Resten er længere, end Tervin tester i ét hug, så der påstås intet om den, hverken det ene eller det andet.",
+  "triggers.thisProjectHasNoCommitted": "Dette projekt har ingen committede triggers. De er en",
+  "triggers.inTheRepositoryWhichTervin": "i repositoryet, som Tervin læser og aldrig skriver.",
+  "triggers.openTheProjectDirectory": "Åbn projektmappen",
+  "triggers.showsWhereItGoes": "viser, hvor den skal stå.",
+  "triggers.offInTheFile": "slået fra i filen",
+  "triggers.runs": "Kører: {command}",
+  "triggers.startsAThread": "Starter en Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(matchede kommandos output vedhæftet)",
+  "triggers.noOutputAttachedSoNothing": "(intet output vedhæftet, så intet starter)",
+  "triggers.asksToRunACommand":
+    "“{name}” beder om at køre en kommando, og dens kommandolinje er tom. En tom kommandolinje trykker Return ved prompten i den rude, der matchede.",
+  "triggers.asksToStartAThread":
+    "“{name}” beder om at starte en Thread, og dens prompt er tom. Prompten er alt det, der ville blive sendt.",
+  "triggers.theNoteOnTheBlock": "noten på Blocken",
+  "triggers.theOutputItAttachesTo": "det output, den vedhæfter en Thread",
+  "triggers.thePromptItWouldType": "den prompt, den ville skrive sin kommando ved",
+  "triggers.noOpenPaneIsForming2":
+    "Ingen åben rude danner Blocks, så {what} {n, plural, one {har} other {har}} intet at forankre sig i. Et match rapporteres stadig.",
+  "universalSearch.anyTime": "Når som helst",
+  "universalSearch.pastDay": "Seneste døgn",
+  "universalSearch.pastWeek": "Seneste uge",
+  "universalSearch.pastMonth": "Seneste måned",
+  "universalSearch.and": "{controls} og {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Filteret} other {Filtrene}} {named} kunne ikke bygges: {reasons} {n, plural, one {Det} other {De}} mangler her, fordi en læsning mislykkedes, ikke fordi der er intet at vælge imellem.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Ingen Block matcher “{query}”. Blocks kræver shellintegration: kør en kommando i en terminal, så kan dens tekst, output og exitkode søges her.",
+  "universalSearch.prompts": "Prompts",
+  "universalSearch.noPromptOrReplyMatches":
+    "Ingen prompt eller intet svar matcher “{query}”. En agents ræsonnement er bevidst udeladt af indekset, så en sætning, der kun stod dér, kan ikke findes.",
+  "universalSearch.files": "Filer",
+  "universalSearch.noFileMatchesTheIndex":
+    "Ingen fil matcher “{query}”. Indekset gennemgår det åbne projekt og respekterer .gitignore, så en fil uden for projektroden, eller en, git ignorerer, søges ikke.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Ingen commit matcher “{query}”. Emner, forfatternavne og begyndelsen af en sha søges, over dette repositorys seneste historik.",
+  "universalSearch.sessions": "Sessioner",
+  "universalSearch.noSessionMatches": "Ingen session matcher “{query}”.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Vært",
+  "universalSearch.tag": "Mærke",
+  "universalSearch.thereIsNoFocusedPane": "Der er ingen rude med fokus at sætte “{command}” i.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Denne build ved ikke, hvad kilden “{source}” søger i, så den kan ikke sige, hvad der ville matche her. Værten er nyere end denne brugerflade.",
+  "universalSearch.typeToSearchWhatThe":
+    "Skriv for at søge i det, de åbne ruder holder, de kommandoer, du har kørt, hver Threads prompts og svar, navnene og teksten i projektets filer og dette repositorys commits.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, prompts, filnavne og commits blev ikke søgt.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter skriver en kommando ved prompten i ruden med fokus. Intet Return sendes med; din shells tastebindinger gælder. En prompt åbner sin Thread; en linje scrollback åbner den rude, den er i, og en linje i en fil åbner filen dér.",
+  "universalSearch.searching": "Søger…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Kun det, {agent}s Threads har kørt. En kommando, du skrev i en almindelig rude, har ingen Thread, så den er her ikke, selv om den matcher.",
+  "universalSearch.thereIsNoTableBehind":
+    "Der er ingen tabel bag disse, så dette er ikke samme svar som “intet matchede”.",
+  "universalSearch.undrawn":
+    "Denne kilde rapporterede {n, plural, one {# match} other {# matches}}, og denne build kunne ikke tegne {n, plural, one {det} other {dem}}.",
+  "universalSearch.notSearched": "ikke søgt",
+  "universalSearch.matches": "{n, plural, one {# match} other {# matches}}",
+  "universalSearch.soFar": "{counted} indtil nu",
+  "universalSearch.theMostAskedFor": "{counted} · de fleste, der blev bedt om",
+  "universalSearch.aPaneThatHasClosed": "en rude, der er lukket",
+  "universalSearch.and2": "{set} og {last}",
+  "universalSearch.open": "åbn",
+  "webPage.webPage": "webside: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "En terminal først. Agenter kører ved siden af din shell, og Tervin fører en registrering af, hvad hver af dem gjorde.",
+  "welcome.whereAgentsAreStarted": "Hvor agenter startes",
+  "welcome.from": "Fra",
+  "welcome.agents": "Agenter",
+  "welcome.n3OrACardOn": "(⌘3) eller et kort på",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). En agent startet dér kører under Tervin Rules, i sit eget git-worktree, medmindre du vælger projektmappen.",
+  "welcome.anAgentYouTypeInto": "En agent, du selv skriver ind i en rude, såsom",
+  "welcome.isRecordedAsAThread":
+    ", registreres som en Thread, men er ikke bag en gate: Tervin ser, hvad den gør, og kan ikke stoppe den.",
+  "welcome.whatObservedMeans": "Hvad “observeret” betyder",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin så handlingen og kunne ikke stoppe den. Hvor en runtime venter på Tervins svar, siger brugerfladen godkendt eller afvist; hvor den ikke gør, siger den observeret, aldrig godkendt.",
+  "welcome.offUntilYouTurnThem": "Slået fra, indtil du slår dem til",
+  "welcome.externalControl": "Ekstern styring:",
+  "welcome.andApplescriptSettingsBridge": "og AppleScript (Indstillinger › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    ", og projektfiler over MCP, hver med sin egen kontakt (Indstillinger › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID foran godkendelser med Høj og Kritisk risiko",
+  "welcome.bannersRaisedByAProgram": "Bannere rejst af et program i en rude (Indstillinger › Notifikationer)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokenforbrug, omkostning, maskinbelastning, værktøjsversioner og hver rudes Python-miljø, Node-version og Kubernetes-kontekst (Indstillinger › Aflæsninger)",
+  "welcome.nothingLeavesThisMachineThat": "Intet forlader denne maskine, som du ikke har vedhæftet.",
+  "workflows.isNotInAnExtension":
+    "{path} er ikke længere i en udvidelse, der er i brug. Listen blev læst lige nu.",
+  "workflows.isNotInThisProjects":
+    "{path} er ikke længere i dette projekts .tervin/. Listen blev læst lige nu.",
+  "workflows.wroteBytesTo": "Skrev {bytes} bytes til {path}.",
+  "workflows.thereIsNoPaneTo": "Der er ingen rude at køre et workflow i.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ i {projectRoot}",
+  "workflows.close": "Luk",
+  "workflows.readingThisProjectsWorkflows": "Læser projektets workflows…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Dette projekt har ingen workflows. Et er en YAML-fil, du committer til",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin læser den mappe og skriver den aldrig.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Projektets .tervin/ er ændret, siden den blev aktiveret, så intet i den kan startes, før den er læst igen.",
+  "workflows.thisProjectsTervinIsNot":
+    "Projektets .tervin/ er ikke aktiveret, så intet i den kan startes, før kommandolinjerne er læst.",
+  "workflows.openProjectDirectory": "Åbn Projektmappen",
+  "workflows.discoveryStoppedAtItsCap":
+    "Gennemsøgningen stoppede ved sin grænse, så dette er en del af det, der er derinde, snarere end det hele.",
+  "workflows.aWorkflowRunsInThe":
+    "Et workflow kører i ruden med fokus, ét trin ad gangen. Hvert trin går først gennem Tervin Rules, og kørslen stopper ved det første, der ikke lykkes. Eksport skriver filen, hvor du peger den hen på denne maskine.",
+  "workflows.warpFormatOneCommand": "Warp-format · én kommando",
+  "workflows.steps": "{n, plural, one {# trin} other {# trin}}",
+  "workflows.toFill": "{n} at udfylde",
 };
 
 export const READ: LanguageFile["READ"] = {};
