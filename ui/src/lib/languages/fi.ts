@@ -3563,6 +3563,315 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.reopenLastSession": "Avaa viimeisin istunto uudelleen",
   "settings.label.retentionWindow": "Säilytysaika",
   "settings.label.runHelp": "Aja komento valitsimella --help, kun shell ei tarjoa mitään",
+  "settings.label.sealCheck": "Sinetin tarkistus",
+  "settings.label.serveTheLedgerOver": "Tarjoa Ledger MCP:n kautta",
+  "settings.label.shellIntegration": "Shell-integraatio",
+  "settings.label.show": "Näytä",
+  "settings.label.signature": "Allekirjoitus",
+  "settings.label.terminalFont": "Terminaalin fontti",
+  "settings.label.terminalPalette": "Terminaalin paletti",
+  "settings.label.terminalProfiles": "Terminaaliprofiilit",
+  "settings.label.terminalRenderer": "Terminaalin piirrin",
+  "settings.label.translucency": "Ikkunan läpikuultavuus ja taustan sumennus · ei tarjolla",
+  "settings.label.unclassified": "Viestit, joita Tervin ei voinut luokitella",
+  "settings.label.visualBell": "Visuaalinen äänimerkki",
+  "settings.label.whatThisTabReports": "Mitä tämä välilehti ilmoittaa",
+  "settings.label.yourBindings": "Omat sidontasi",
+  "settings.placeholder.acpCommand": "gemini --acp",
+  "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
+  "settings.placeholder.keyVariable": "OPENAI_API_KEY",
+  "settings.placeholder.name": "Nimi",
+  "settings.placeholder.work": "~/work",
+  "settings.placeholder.workspace": "työtila",
+  "settings.placeholder.workspaceFont": "työtilan fontti",
+  "settings.placeholder.yourLoginShell": "kirjautumisshellisi",
+  "settings.title.tervinGates": "Tämä runtime kysyy Terviniltä ennen toimimista, joten Tervin Rules päättää.",
+  "triggers.field.commandToRun": "Ajettava komento",
+  "triggers.field.pattern": "Kuvio",
+  "triggers.field.promptForTheThread": "Threadin kehote",
+  "triggers.field.sampleOutput": "Esimerkkituloste",
+  "triggers.field.triggerName": "Liipaisimen nimi",
+  "triggers.label.thisProjectSOwn": "Tämän projektin omat liipaisimet",
+  "triggers.label.yourTriggers": "Omat liipaisimesi",
+  "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "Tämä koontiversio epäonnistui. Selvitä, miksi.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Commitoitu tiedosto kytki tämän liipaisimen pois.",
+  "settings.section.appearance": "Kuinka paljon Tervin selittää itseään ja miltä se näyttää sitä tehdessään.",
+  "settings.section.keys":
+    "Jokaisen toiminnon voimassa oleva yhdistelmä ja ne, jotka terminaali pitää itsellään.",
+  "settings.section.shell":
+    "Hook, joka muuttaa kirjoittamasi Blockeiksi, ja mitkä tämän koneen shellit kantavat sitä.",
+  "settings.label.variables": "Muuttujajoukot",
+  "settings.section.variables":
+    "Nimettyjä muuttujajoukkoja, joiden kanssa avata terminaalivälilehti, salaisuudet Keychainissasi.",
+  "settings.variables.hint":
+    "Avaa yksi tästä tai komentopaletista. Se käynnistää sen, minkä Uusi terminaali käynnistää, eli oletusterminaaliprofiilisi, joukon kanssa. Siitä jakamasi paneeli ei saa joukkoa.",
+  "settings.variables.whoReads":
+    "Jokainen kyseisessä välilehdessä ajamasi ohjelma voi lukea nämä kaikki, myös salaisuudet, ja muut ohjelmasi voivat katsoa ne, kun se on käynnissä. Niitä tulostava komento laittaa ne paneelin tulosteeseen, jonka Tervin tallentaa. Muuttujat säilytetään tiedostossa variables.toml sellaisina kuin kirjoitat ne. Salaisuus säilytetään Keychainissasi eikä sitä näytetä enää koskaan.",
+  "settings.variables.new": "Uusi joukko",
+  "settings.variables.name": "Nimi",
+  "settings.variables.plain": "Muuttujat, NIMI=arvo kullakin rivillä. Ei salasanoille: nämä ovat tiedostossa",
+  "settings.variables.line": "Rivi {n} ei ole muotoa NIMI=arvo.",
+  "settings.variables.twice": "Rivi {n} nimeää muuttujan, joka on jo olemassa.",
+  "settings.variables.secret": "Salaisuuden muuttujanimi",
+  "settings.variables.secretName": "{name} (salaisuus)",
+  "settings.variables.value": "Arvo",
+  "settings.variables.replace": "Uusi arvo, tai tyhjä säilyttääksesi nykyisen",
+  "settings.variables.addSecret": "Lisää salaisuus",
+  "settings.variables.takeOut": "Poista joukosta",
+  "settings.variables.save": "Tallenna",
+  "settings.variables.cancel": "Peruuta",
+  "settings.variables.open": "Avaa välilehti",
+  "settings.variables.open.named": "Avaa välilehti joukolla {name}",
+  "settings.variables.edit": "Muokkaa",
+  "settings.variables.edit.named": "Muokkaa: {name}",
+  "settings.variables.delete": "Poista",
+  "settings.variables.delete.named": "Poista {name} ja sen salaisuudet",
+  "settings.section.terminals": "Tallennettu tapa avata terminaali: shell, SSH-isäntä tai tmux.",
+  "settings.section.ledger":
+    "Mitä käynnistyksen karsinta tavoittaa, mitä sinetin tarkistus voi kertoa ja missä yhden jäljen voi kopioida.",
+  "settings.section.agents":
+    "Löydetään tältä koneelta käynnistyksessä eikä määritetä käsin, ja mikä tahansa ACP:tä puhuva voidaan lisätä ilman julkaisua.",
+  "launch.skills.named":
+    "nimetty kehotteessa; isäntäohjelma lataa sen, Tervin ei lähetä yhtään sen tiedostoa",
+  "thread.skills.toggle": "Skillit",
+  "thread.skills.reading": "Luetaan skill-hakemistoja…",
+  "thread.skills.unread": "Skill-hakemistoja ei voitu lukea: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin ei ole vahvistanut, mistä tämä isäntäohjelma lataa skillit, joten se ei väitä mitään.",
+  "thread.skills.outside":
+    "Projektin skill-kansiot luettiin kansiossa {project}, ei tämän Threadin kansiossa, joten tässä verrataan vain omiasi.",
+  "thread.skills.none":
+    "Yhtään skilliä ei löytynyt sieltä, mistä tämän isäntäohjelman on dokumentoitu etsivän.",
+  "thread.skills.found": "löytyi levyltä: {dirs}",
+  "thread.skills.reported": "isäntäohjelman ilmoittama ja levyltä löytynyt: {dirs}",
+  "thread.skills.reportedMany":
+    "isäntäohjelman ilmoittama nimellä; {n} kansiossa on tuo nimi, eikä se kertonut, missä niistä",
+  "thread.skills.reportedOnly": "isäntäohjelman ilmoittama, ei löytynyt levyltä",
+  "thread.skills.elsewhere": "ei hakemistossa, jonka tämä isäntäohjelma lukee",
+  "settings.nav.agentSkills": "Skillit",
+  "settings.section.agentSkills":
+    "Skill-kansiot, jotka löytyvät sieltä, mistä kunkin isäntäohjelman on dokumentoitu etsivän; luetaan, ei koskaan ajeta.",
+  "settings.agentSkills.hint":
+    "Jokainen rivi nimeää hakemiston, josta se löytyi, ja isäntäohjelmat, joiden on dokumentoitu lukevan sitä hakemistoa. Sieltä löytyminen ei ole lataamista: kysy isäntäohjelmalta, mitä se käytti.",
+  "settings.agentSkills.reading": "Luetaan skill-hakemistoja…",
+  "settings.agentSkills.asWritten": "Sen kansio ja frontmatter sellaisina kuin ne on kirjoitettu",
+  "settings.agentSkills.unread": "Skill-hakemistoja ei voitu lukea: {reason}",
+  "settings.agentSkills.user": "Omasi, kansiossa ~/{dir}",
+  "settings.agentSkills.project": "Tämän projektin, kansiossa {dir}",
+  "settings.agentSkills.readBy": "dokumentoitu näiden luettavaksi: {hosts}",
+  "settings.agentSkills.readByNone": "mikään Tervinin vahvistama isäntäohjelma ei lue tätä hakemistoa",
+  "settings.agentSkills.projectNotOffered":
+    "Ei tarjolla Rolelle: projektin skillien hyväksyntää ei ole rakennettu. Isäntäohjelma voi ladata sen projektista, päätetään tässä mitä tahansa.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# skripti. Tervin ei aja sitä.} other {# skriptiä. Tervin ei aja niistä yhtäkään.}}",
+  "settings.agentSkills.other": "Toinen skill nimeltä {name} on kansiossa {folder}.",
+  "settings.agentSkills.problems": "Ei listattu skilleinä",
+  "settings.agentSkills.partial":
+    "Tämä luettelo on vajaa: alla olevassa hakemistossa on enemmän kuin Tervin lukee, tai sitä ei voitu lukea.",
+  "settings.agentSkills.searched": "Katsottiin",
+  "settings.agentSkills.state.absent": "ei ole siellä",
+  "settings.agentSkills.state.read": "luettu",
+  "settings.agentSkills.state.partial": "luettu osittain, Tervinin rajan yli",
+  "settings.agentSkills.state.unreadable": "ei voitu lukea: {detail}",
+  "settings.agentSkills.state.inside_project":
+    "tämän projektin sisällä, joten luettu kerran, projektin omana",
+  "settings.section.bridge":
+    "Mitä kulkee Tervinin ja runtimen välillä ja mitä kukin sovitin kertoo, ettei se voi välittää.",
+  "settings.section.hosts":
+    "SSH-yhteydet, joista Tervinille on kerrottu, muokataan tässä ja vaihdetaan näppäimillä ⌘K.",
+  "settings.section.triggers": "Mikä käynnistyy kirjoittamatta; jokainen menee silti Tervin Rulesin kautta.",
+  "settings.section.rules": "Miten riski luokitellaan, mitä käytäntö vastaa ja näiden kummankin tallenne.",
+  "settings.section.macos": "Mitä Tervin tekee tällä koneella natiivisti ja mitä ei.",
+  "settings.section.roles":
+    "Minä Task voidaan käynnistää, projektikohtaisesti määritettynä, ja mitä sellaisen poistaminen maksaisi.",
+  "settings.section.boardRules":
+    "Kun Task siirtyy yhteen tilaan, siirrä se toiseen; sääntö ei koskaan käynnistä eikä lopeta Taskia.",
+  "settings.section.routines": "Valitsemiesi päivien kellonaikaan käynnistä agentille valmiit Taskit.",
+  "settings.section.checks": "Komennot, jotka tämä projekti ajaa Taskin haaralla, kun sen agentti lopettaa.",
+  "settings.section.reviewers":
+    "Ohjelmat, joille Review voi antaa muutosjoukon, kuten arvioijatiedostosi ne nimeää; Tervin vain lukee sitä.",
+  "settings.section.reviewVoice":
+    "Koodiarvioijasi oma varasto: mitä se on kirjannut ja säännöt, joita se ehdottaa palautteestasi.",
+  "settings.changes": "Muutoshistoria",
+  "settings.changes.line": "Viimeisimmät muutokset tavallisiin asetuksiisi ja keino palauttaa yksi.",
+  "settings.changes.covers":
+    "Ulkoasun, asettelun, näyttötietojen, Tervinin selittämisen määrän ja näppäinoikoteiden viimeiset {n} muutosta, säilytettyinä tällä koneella.",
+  "settings.changes.leftOut":
+    "Ei kirjata eikä palauteta tästä: säännöt ja hyväksynnät, leikepöydälle kirjoittaminen, liittämishistoria, viimeisimmän istunnon avaaminen, liipaisimet, ilmoitukset, agentit ja niiden luvat, ulkoinen ohjaus, liittimet, tokenit, terminaaliprofiilit, omat sidontasi ja palettisi, ne kaksi oikotietä, jotka hyväksyvät pyynnön tai vaihtavat agentin tilan, ja se, onko tiedostoselain auki. Muuta ne siellä, missä ne asetetaan.",
+  "settings.changes.none": "Muutoksia ei ole vielä kirjattu.",
+  "settings.changes.unread": "Muutoshistoriaa ei voitu lukea, joten muutoksia ei kirjata tässä ikkunassa.",
+  "settings.changes.list": "Viimeisimmät muutokset",
+  "settings.changes.fromTo": "{before} muuttui arvoon {after}",
+  "settings.changes.putBack": "Palauta",
+  "settings.changes.putBackNamed": "Palauta {name}, arvoon {value}",
+  "settings.changes.movedOn": "Muutettu sen jälkeen uudelleen. Nyt arvo on {value}.",
+  "settings.changes.done": "{name} on taas {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} on muuttunut sen jälkeen uudelleen, arvoon {value}. Mitään ei muutettu.",
+  "settings.changes.refused.palette": "Palettia {value} ei ole enää asennettuna. Mitään ei muutettu.",
+  "settings.changes.refused.chord":
+    "{value} ajaa nyt: {rivals}. Muuta ensin se oikotie kohdassa Näppäimistö. Mitään ei muutettu.",
+  "settings.changes.chord": "Oikotie: {name}",
+  "settings.changes.chord.none": "ei oikotietä",
+  "settings.changes.chord.default": "oletus ({value})",
+  "settings.changes.empty": "tyhjä",
+  "settings.changes.unset": "ei asetettu Tervinissä",
+  "settings.changes.name.gridLigatures": "Ligatuurit terminaalin ruudukossa",
+  "settings.changes.name.inlineSuggestions": "Rivinsisäiset ehdotukset",
+  "settings.changes.name.commandColours": "Komentojen värit",
+  "settings.changes.name.hideSecrets": "Avaimet ja salasanat ruudulla",
+  "settings.changes.name.shellSuggestions": "Ehdotukset shellin täydennyksistä",
+  "settings.changes.name.completions": "Milloin täydennykset näytetään",
+  "settings.changes.name.suggestionAcceptKey": "Näppäin, joka hyväksyy ehdotuksen",
+  "settings.changes.name.graphemes": "Emojit mitataan grafeemiklusterin mukaan",
+  "settings.changes.name.blocksEnabled": "Blockit",
+  "settings.changes.name.wordSeparators": "Sanan päättävät merkit",
+  "settings.changes.name.optionAsMeta": "Option Meta-näppäimenä",
+  "settings.changes.name.tabBarPosition": "Välilehtien sijainti",
+  "settings.changes.name.explorerSide": "Tiedostoselaimen puoli",
+  "settings.changes.name.explorerShowHidden": "Piilotiedostot selaimessa",
+  "settings.changes.name.explorerShowIgnored": "Ohitetut tiedostot selaimessa",
+  "settings.changes.name.newButtonAction": "Mitä Uusi terminaali ja +-painike avaavat",
+  "settings.section.about":
+    "Mikä tämä koontiversio on, missä se säilyttää tietosi ja missä se käyttää verkkoa.",
+  "settings.group.show": "Näytä {name}",
+  "settings.group.hide": "Piilota {name}",
+  "settings.group.showLabel": "Näytä",
+  "settings.advanced.more": "Lisää lisäasetuksia",
+  "settings.fold.terminal": "Terminaalin fontti ja muuta",
+  "settings.fold.terminal.line":
+    "Paletti, fontti ja koko, kohdistin, scrollback, ligatuurit, piirrin, istunto, liittämishistoria, saavutettavuus, asettelu ja kehotteen muokkaaminen.",
+  "settings.fold.approvals": "Lisää hyväksyntäasetuksia",
+  "settings.fold.approvals.line":
+    "Kuinka paljon Tervin selittää, ohjelmien kirjoitukset leikepöydälle, käytäntösäännöt ja auditointiloki.",
+  "settings.group.hideLabel": "Piilota",
+  "settings.retention.hint":
+    "Karsii agenttien transkriptit, tallennetun tulosteen ja auditointilokin käynnistyksessä; nolla kytkee sen pois. Ledger on vapautettu: tietokanta kieltäytyy poistamasta sinetöityä runia.",
+  "settings.retention.never": "Ei karsi koskaan",
+  "settings.retention.days": "{n, plural, one {# päivä} other {# päivää}}",
+  "settings.retention.unread": "Tervin ei voinut lukea sitä. Ikkuna, jota se ei voi lukea, ei poista mitään.",
+  "settings.retention.open": "Avaa Historia",
+  "settings.retention.route":
+    "Sulkee Asetukset ja avaa Historian, jossa aikaväli asetetaan karsittavien transkriptien viereen.",
+  "settings.seal.hint":
+    "Nimeää ensimmäisen edellisen kanssa eri mieltä olevan rivin tai viimeisen rivin, joka ei ole kirjattu loppu. Paljastaa peukaloinnin, ei allekirjoitettu: se, mikä voi kirjoittaa tähän tietokantaan, voi myös sinetöidä jokaisen rivin uudelleen.",
+  "settings.seal.unread": "Läpikäynti ei päättynyt: {reason}. Mikään sinetissä ei muuttunut.",
+  "settings.export.hint":
+    "Mikään reitti ei vie Ledgeriä kokonaisuutena; yhden jäljen voi kopioida Runit-näkymässä Markdownina tai allekirjoittamattomana in-toto-lausuntona. Sinetti paljastaa peukaloinnin, ja todiste on se yksi sana, jolla sitä ei saa kuvata.",
+  "settings.export.control": "Vie",
+  "settings.aboutKeyboard.hint":
+    "Voimassa olevat yhdistelmät; Näppäimistö-osiossa on jokainen toiminto, ja siellä niitä muutetaan.",
+  "settings.signature.refused":
+    "Allekirjoittamaton päätöksen mukaan. Tarkistussumma tekee sen työn, jonka allekirjoitus tekisi.",
+  "settings.signature.why":
+    "Developer ID maksaa 99 $ vuodessa, joten jokainen julkaisu julkaisee tarkistussumman ja asennusreitit torjuvat latauksen, joka ei täsmää. SECURITY.md kertoo, mitä se puolustaa ja mitä ei.",
+  "settings.phone": "Puhelin",
+  "settings.phone.line": "Torju odottava agentti omasta puhelimestasi, joka ei voi koskaan sallia sellaista.",
+  "settings.phone.switch": "Anna puhelimeni torjua pyyntöjä",
+  "settings.phone.hint":
+    "Puhelimesi sivu listaa odottavat agentit ja voi torjua ne. Se kertoo, millainen toiminto ja kuinka riskialtis, eikä koskaan komentoa, otsikkoa tai projektia. Salliminen pysyy tällä Macilla.",
+  "settings.phone.needs":
+    "Se toimii, kun Tervin on auki ja tämä Mac hereillä, oman Tailscalesi kautta. Kun Tailscalen https on päällä, tämän Macin nimi on julkinen varmennelokeissa.",
+  "settings.phone.open": "Auki vain tällä Macilla, portissa {port}.",
+  "settings.phone.run":
+    "Aja tämä itse, kerran. Tervin ei aja sitä. Se korvaa kaiken, mitä Tailscale nyt tarjoaa kyseisessä osoitteessa:",
+  "settings.phone.end": "Lopeta se ajamalla {line}. Tämän kytkimen poiskytkentä ei lopeta sitä.",
+  "settings.phone.address": "Avaa sitten tämä puhelimellasi:",
+  "settings.phone.never":
+    "Yksikään puhelin ei ole vielä kirjautunut, joten Tervin ei voi sanoa, tavoittaako sinun puhelimesi tämän Macin.",
+  "settings.phone.seen": "Se kirjautui viimeksi {time}, joten se tavoitti tämän Macin silloin.",
+  "settings.phone.pair": "Paria puhelin",
+  "settings.phone.code": "Kirjoita tämä koodi puhelimeesi kahden minuutin kuluessa. Se toimii kerran.",
+  "settings.phone.yours": "Onko tämä sinun?",
+  "settings.phone.asking": "Puhelin, joka kutsuu itseään nimellä {name}, tiesi koodin ja teki passkeyn.",
+  "settings.phone.login":
+    "Tailscalen otsake sanoo {login}. Toinenkin tämän Macin ohjelma voi kirjoittaa sen, joten se ei todista mitään.",
+  "settings.phone.yes": "Kyllä, paria se",
+  "settings.phone.no": "Ei",
+  "settings.phone.paired": "{name}, paritettu {time}. Se on paritettava uudelleen 30 päivän jälkeen.",
+  "settings.phone.forget": "Unohda tämä puhelin",
+  "settings.phone.lost":
+    "Jos kadotit sen, poista se myös Tailscale-tililtäsi. Tervin ei voi tehdä sitä. Ennen kuin painat Unohda, sen passkey toimii myös muilla laitteillasi, jotka jakavat sen.",
+  "settings.newer": "Tarkista uudempi versio",
+  "settings.newer.hint":
+    "Kysyy api.github.comilta Tervinin uusimman julkaisun kerran päivässä, kun Tervin on auki, sekä Tarkista nyt -painikkeella. Mitään sinusta, tästä Macista tai tästä versiosta ei lähetetä; GitHub näkee verkko-osoitteesi.",
+  "settings.newer.check": "Tarkista nyt",
+  "settings.newer.checking": "Tarkistetaan…",
+  "settings.newer.notChecked": "Ei vielä tarkistettu.",
+  "settings.newer.newer": "Tervin {latest} on julkaistu. Tämä koontiversio ilmoittaa {build}.",
+  "settings.newer.same":
+    "Ei uudempaa julkaisua. Uusin on {latest}, joksi tämä koontiversio itsensä ilmoittaa.",
+  "settings.newer.ahead":
+    "Ei uudempaa julkaisua. Tämä koontiversio ilmoittaa {build}, joka on uusinta julkaisua {latest} edellä.",
+  "settings.newer.failed": "Ei voitu tarkistaa. {reason}",
+  "settings.newer.asked": "Kysytty {time}.",
+  "settings.newer.numbers":
+    "Vain versionumeroita verrataan. Lähdekoodista rakennetussa versiossa voi olla muuta koodia kuin numero kertoo.",
+  "settings.newer.steps": "Tervin ei asenna sitä. Rakenna se Tervin-työkopiossasi:",
+  "settings.newer.releases":
+    "Sulje sitten Tervin ja avaa uusi koontiversio. Julkaisut ovat osoitteessa https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threadit eivät jatku, kun Tervin suljetaan: sen tällä Macilla käynnistämät agentit menettävät yhteytensä siihen, ja sen huomiotta jättävä voi jäädä käyntiin. Sen käynnistämät porttien edelleenohjaukset, portit, apuprosessit, katselmoinnit ja kumppaniajot pysäytetään, ja sen paneelien shellit jatkavat, ellei terminaalien käynnissä pitäminen ole pois päältä. Uusi koontiversio ei välttämättä voi käyttää niitä pitävää prosessia. Silloin se nimeää ne ja kysyy ennen kuin lopettaa yhtäkään.",
+  "settings.localFirst.hint": "Tervin lähettää vuoron sisältönä vain kehotteesi ja valitsemasi liitteet.",
+  "settings.auditLog.hint":
+    "Kirjaa, mitä pyydettiin, mitä päätettiin, kuka päätti ja mitä ajettiin. Historia-asetusta vanhemmat merkinnät poistetaan.",
+  "settings.policyRules.hint":
+    "Tervin omistaa hyväksynnät, toimipa mikä agentti tahansa. Hyväksyntä on sidottu täsmälliseen toimintoon: `rm -rf build` -komennon hyväksyminen ei koskaan hyväksy komentoa `rm -rf /`.",
+  "settings.label.boardRules": "Boardin säännöt",
+  "settings.boardRules.hint":
+    "Enintään 10 siirtoa sääntöä kohti yhden muutoksen jälkeen. Rajan ylittävä sääntö kytkee itsensä pois ja kertoo sen tässä.",
+  "settings.label.routines": "Rutiinit",
+  "settings.routines.hint":
+    "Kun Tervin on auki, päällä oleva rutiini käynnistää tämän projektin agentille valmiit Taskit, enintään 10 laukaisua kohti, kenenkään painamatta. Kukin voi käyttää maksullisia tokeneita. Se, mikä tarvitsee hyväksyntäsi, odottaa sinua.",
+  "routines.unread": "Tervin ei voinut lukea tämän projektin rutiineja, joten yhtään ei listata. {problem}",
+  "routines.unreadable": "{name} ei koskaan laukea: sen aikataulua ei voitu lukea. {why}",
+  "routines.line":
+    "{name}: kello {at}, päivinä {days}, käynnistä agentille valmiit Taskit agentilla {agent}.",
+  "routines.name": "Nimi",
+  "routines.at": "Aika, 24 tunnin kello",
+  "routines.days": "Päivät",
+  "routines.agent": "Agentti",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Muuta",
+  "routines.change.off": "Muutos tallennetaan pois päältä kytkettynä. Kytke se taas päälle sen riviltä.",
+  "routines.change.named": "Muuta: {name}",
+  "roles.level.ask": "kysyy ennen muutoksia",
+  "roles.level.plan": "vain suunnittelu",
+  "settings.label.checks": "Tarkistukset",
+  "settings.checks.hint":
+    "Ajetaan tässä järjestyksessä Taskin worktreessä aina, kun sen agentti lopettaa, ensimmäiseen läpäisemättömään asti. Rules lukee jokaisen komennon ensin, ja hyväksyntää tarvitseva odottaa sinua.",
+  "settings.checks.noproject": "Avointa projektia ei ole vielä luettu, joten sen tarkistuksiakaan ei voi.",
+  "settings.roleForm.instructions":
+    "Koostetaan hyväksymääsi käynnistyskehotteeseen; Ledgerin sinetöity kehote on tallenne siitä, mitä ajettiin.",
+  "settings.roleForm.skillsNoneLeft": "Muita omia skillejäsi ei löytynyt lisättäväksi.",
+  "settings.roleForm.skillsProject":
+    "Projektin skillejä ei tarjota: niiden tavujen hyväksyntää ei ole rakennettu.",
+  "settings.roleForm.skillsLaunch":
+    "Käynnistys nimeää kunkin kehotteessaan, kun isäntäohjelman on dokumentoitu lukevan sen, ja kertoo, miksi ei, kun ei ole.",
+  "settings.roles.hint":
+    "Minä Task käynnistetään: nimi, laatta, korostusväri ja sen teksti. Määritetään projektikohtaisesti, ja käynnistys kirjaa valitsemasi.",
+  "settings.roleForm.hint":
+    "Laatan muoto on yksi suunnittelun viidestä, ja sen väri on Rolen korostusväri. Se piirretään nimen viereen, joten se ei koskaan ole ainoa asia, joka kertoo, mikä Role tämä on.",
+  "settings.roles.held":
+    "Käytössä {live, plural, one {# Taskilla boardilla} other {# Taskilla boardilla}} ja {archived, plural, one {# arkistoidulla Taskilla} other {# arkistoidulla Taskilla}}, laskettu, kun tämä luettelo luettiin.",
+  "settings.roles.unassign":
+    "Poistaminen irrottaa sen {live, plural, one {# Taskista boardilla} other {# Taskista boardilla}} ja {archived, plural, one {# arkistoidusta Taskista} other {# arkistoidusta Taskista}}. Kukin säilyttää haaransa, tilansa ja historiansa.",
+  "settings.roles.unassigned":
+    "{name} on poissa. Se irrotettiin {live, plural, one {# Taskista boardilla} other {# Taskista boardilla}} ja {archived, plural, one {# arkistoidusta Taskista} other {# arkistoidusta Taskista}}.",
+  "settings.roles.recount":
+    "Luettelossa oli {live} boardilla ja {archived} arkistoituna; nämä ovat ne, jotka poisto laski.",
+  "settings.roles.unbound":
+    "Määritetty ennen kuin Rolet olivat projektikohtaisia, joten sitä tarjotaan jokaisessa projektissa ja niiden kaikkien Taskit voivat käyttää sitä. Tallentaminen tässä sitoo sen tähän projektiin.",
+  "settings.clipboard.hint":
+    "Paneelin ohjelma voi pyytää leikepöytää OSC 52:lla, ja SSH:n yli kyseinen ohjelma on toisella koneella. Kysy nimeää isännän ja ensimmäisen rivin ilmoituspalkissa. Tässä ei tarkoituksella ole Salli-valintaa: se kattaisi jokaisen paneelin ja isännän kerralla. Aina salliminen vastataan yhdestä nimetystä koneesta, alla. Isäntä on se, minkä shell ilmoitti OSC 7:llä, joten ssh-istunto ilman shell-integraatiota muistetaan tänä koneena eikä itsenään.",
+  "settings.label.clipboardReadsFromPrograms": "Ohjelmien lukemiset leikepöydältä",
+  "settings.clipboardReads.hint":
+    "Tervin kysyy joka kerta, koon kanssa eikä tekstin. Kieltävän vastauksen jälkeen paneeli ei voi pyytää minuuttiin. Isäntä saa pyytää, kun annat sen; sen nimi on etäshellin oma, ja skriptin käynnistämä ssh jää huomaamatta.",
+  "settings.clipboardReads.asks": "saa pyytää",
+  "settings.acpAgent.hint":
+    "Mikä tahansa Agent Client Protocolia puhuva agentti saa täällä oikean lupaportin, koska se kysyy Terviniltä ennen toimimista. Anna komento, joka käynnistää sen ACP-tilassa.",
 };
 
 export const READ: LanguageFile["READ"] = {};
