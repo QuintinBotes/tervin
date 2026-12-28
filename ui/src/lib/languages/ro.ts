@@ -3643,6 +3643,353 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.placeholder.command": "cargo check --message-format short",
   "triggers.placeholder.prompt": "Această compilare a eșuat. Aflați de ce.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Fișierul din commit-uri a dezactivat acest trigger.",
+  "settings.section.appearance": "Cât se explică Tervin și cum arată făcând asta.",
+  "settings.section.keys":
+    "Combinația în vigoare pentru fiecare acțiune și cele pe care terminalul le păstrează pentru sine.",
+  "settings.section.shell": "Hook-ul care transformă ce tastați în Block-uri și ce shell-uri de aici îl au.",
+  "settings.label.variables": "Seturi de variabile",
+  "settings.section.variables":
+    "Seturi numite de variabile cu care să deschideți o filă de terminal, cu secretele în Keychain.",
+  "settings.variables.hint":
+    "Deschideți unul de aici sau din paleta de comenzi. Pornește ce pornește „Terminal nou”, profilul de terminal implicit, cu setul. Un panou divizat din el nu primește setul.",
+  "settings.variables.whoReads":
+    "Fiecare program pe care îl rulați în acea filă le poate citi pe toate, inclusiv secretele, iar alte programe ale dumneavoastră le pot căuta cât rulează. O comandă care afișează una o pune în output-ul panoului, pe care Tervin îl înregistrează. Variabilele sunt păstrate în variables.toml cum le tastați. Un secret este păstrat în Keychain și nu mai este arătat niciodată.",
+  "settings.variables.new": "Set nou",
+  "settings.variables.name": "Nume",
+  "settings.variables.plain":
+    "Variabile, NUME=valoare pe fiecare rând. Nu pentru parole: acestea sunt într-un fișier",
+  "settings.variables.line": "Rândul {n} nu este NUME=valoare.",
+  "settings.variables.twice": "Rândul {n} numește o variabilă care există deja.",
+  "settings.variables.secret": "Numele variabilei secretului",
+  "settings.variables.secretName": "{name} (secret)",
+  "settings.variables.value": "Valoare",
+  "settings.variables.replace": "Valoare nouă sau gol ca să păstrați cea existentă",
+  "settings.variables.addSecret": "Adăugați un secret",
+  "settings.variables.takeOut": "Scoateți",
+  "settings.variables.save": "Salvați",
+  "settings.variables.cancel": "Anulați",
+  "settings.variables.open": "Deschideți o filă",
+  "settings.variables.open.named": "Deschideți o filă cu {name}",
+  "settings.variables.edit": "Editați",
+  "settings.variables.edit.named": "Editați {name}",
+  "settings.variables.delete": "Ștergeți",
+  "settings.variables.delete.named": "Ștergeți {name} și secretele lui",
+  "settings.section.terminals": "O cale salvată de a deschide un terminal: un shell, un host SSH sau tmux.",
+  "settings.section.ledger":
+    "Până unde ajunge curățarea de la pornire, ce vă poate spune o verificare a sigiliului și unde poate fi copiată o urmă.",
+  "settings.section.agents":
+    "Găsiți pe această mașină la lansare, nu configurați manual, iar orice vorbește ACP poate fi adăugat fără o versiune nouă.",
+  "launch.skills.named":
+    "numite în prompt; host-ul le încarcă, Tervin nu trimite niciunul dintre fișierele lor",
+  "thread.skills.toggle": "Skill-uri",
+  "thread.skills.reading": "Se citesc directoarele de skill-uri…",
+  "thread.skills.unread": "Directoarele de skill-uri nu au putut fi citite: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin nu a confirmat de unde încarcă acest host skill-urile, deci nu revendică niciunul.",
+  "thread.skills.outside":
+    "Folderele de skill-uri ale proiectului au fost citite în {project}, nu în folderul acestui Thread, deci aici sunt potrivite doar ale dumneavoastră.",
+  "thread.skills.none": "Niciun skill găsit acolo unde este documentat că acest host caută.",
+  "thread.skills.found": "găsit pe disc în {dirs}",
+  "thread.skills.reported": "raportat de host și găsit pe disc în {dirs}",
+  "thread.skills.reportedMany":
+    "raportat de host după nume; {n} foldere au acel nume, iar care dintre ele, nu a spus",
+  "thread.skills.reportedOnly": "raportat de host, negăsit pe disc",
+  "thread.skills.elsewhere": "nu este într-un director pe care acest host îl citește",
+  "settings.nav.agentSkills": "Skill-uri",
+  "settings.section.agentSkills":
+    "Folderele de skill-uri găsite acolo unde este documentat că fiecare host caută, citite și niciodată rulate.",
+  "settings.agentSkills.hint":
+    "Fiecare rând numește directorul în care a fost găsit și host-urile documentate să citească acel director. Găsit acolo nu înseamnă încărcat: întrebați host-ul pe care l-a folosit.",
+  "settings.agentSkills.reading": "Se citesc directoarele de skill-uri…",
+  "settings.agentSkills.asWritten": "Folderul și frontmatter-ul lui, așa cum sunt scrise",
+  "settings.agentSkills.unread": "Directoarele de skill-uri nu au putut fi citite: {reason}",
+  "settings.agentSkills.user": "Al dumneavoastră, în ~/{dir}",
+  "settings.agentSkills.project": "Al acestui proiect, în {dir}",
+  "settings.agentSkills.readBy": "documentat a fi citit de {hosts}",
+  "settings.agentSkills.readByNone": "niciun host confirmat de Tervin nu citește acest director",
+  "settings.agentSkills.projectNotOffered":
+    "Nu se oferă pe un Role: consimțământul pentru skill-urile unui proiect nu este construit. Un host îl poate încărca din proiect, orice se decide aici.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# script. Tervin nu îl rulează.} few {# scripturi. Tervin nu rulează niciunul.} other {# de scripturi. Tervin nu rulează niciunul.}}",
+  "settings.agentSkills.other": "Un alt skill numit {name} este în {folder}.",
+  "settings.agentSkills.problems": "Nelistate ca skill-uri",
+  "settings.agentSkills.partial":
+    "Această listă este parțială: un director de mai jos conține mai mult decât citește Tervin sau nu a putut fi citit.",
+  "settings.agentSkills.searched": "S-a căutat în",
+  "settings.agentSkills.state.absent": "nu există",
+  "settings.agentSkills.state.read": "citit",
+  "settings.agentSkills.state.partial": "citit parțial, peste limita Tervin",
+  "settings.agentSkills.state.unreadable": "nu a putut fi citit: {detail}",
+  "settings.agentSkills.state.inside_project":
+    "în interiorul acestui proiect, deci citit o dată, ca al proiectului",
+  "settings.section.bridge":
+    "Ce trece între Tervin și un runtime și ce spune fiecare adaptor că nu poate transporta.",
+  "settings.section.hosts":
+    "Conexiunile SSH despre care i s-a spus lui Tervin, editate aici și comutate din ⌘K.",
+  "settings.section.triggers": "Ce pornește fără să fie tastat; fiecare trece tot prin Tervin Rules.",
+  "settings.section.rules": "Cum este clasificat riscul, ce răspunde politica și înregistrarea ambelor.",
+  "settings.section.macos": "Ce face Tervin nativ pe această mașină și ce nu face.",
+  "settings.section.roles": "Ce se poate lansa ca Task, definit pe proiect, și ce ar costa ștergerea unuia.",
+  "settings.section.boardRules":
+    "Când un Task trece într-o stare, mutați-l în alta; o regulă nu lansează și nu încheie niciodată un Task.",
+  "settings.section.routines":
+    "La o oră, în zilele alese de dumneavoastră, lansați Task-urile pregătite pentru un agent.",
+  "settings.section.checks":
+    "Comenzile pe care acest proiect le rulează pe branch-ul unui Task când agentul lui termină.",
+  "settings.section.reviewers":
+    "Programe cărora Review le poate preda un set de modificări, așa cum le numește fișierul dumneavoastră de revizori, pe care Tervin doar îl citește.",
+  "settings.section.reviewVoice":
+    "Propria stocare a revizorului dumneavoastră de cod: ce a înregistrat și regulile pe care le propune din feedback-ul dumneavoastră.",
+  "settings.changes": "Istoricul modificărilor",
+  "settings.changes.line": "Ultimele modificări ale setărilor obișnuite și o cale de a pune una la loc.",
+  "settings.changes.covers":
+    "Ultimele {n} modificări de aspect, dispunere, indicatoare, cât explică Tervin și scurtături de tastatură, păstrate pe această mașină.",
+  "settings.changes.leftOut":
+    "Neînregistrate și nepuse la loc de aici: reguli și aprobări, scrieri în clipboard, istoricul de lipire, redeschiderea ultimei sesiuni, triggere, notificări, agenți și permisiunile lor, control extern, conectori, tokeni, profiluri de terminal, legăturile și paletele dumneavoastră, cele două scurtături care aprobă o cerere sau schimbă modul unui agent și dacă exploratorul de fișiere este deschis. Modificați-le acolo unde sunt setate.",
+  "settings.changes.none": "Încă nicio modificare înregistrată.",
+  "settings.changes.unread":
+    "Istoricul modificărilor nu a putut fi citit, deci modificările nu se înregistrează în această fereastră.",
+  "settings.changes.list": "Modificări recente",
+  "settings.changes.fromTo": "{before} în {after}",
+  "settings.changes.putBack": "Puneți la loc",
+  "settings.changes.putBackNamed": "Puneți {name} la loc, la {value}",
+  "settings.changes.movedOn": "Modificată din nou între timp. Acum este {value}.",
+  "settings.changes.done": "{name} este din nou {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} s-a modificat din nou între timp, în {value}. Nu s-a schimbat nimic.",
+  "settings.changes.refused.palette": "Paleta {value} nu mai este instalată. Nu s-a schimbat nimic.",
+  "settings.changes.refused.chord":
+    "{value} rulează acum {rivals}. Schimbați mai întâi acea scurtătură, la Tastatură. Nu s-a schimbat nimic.",
+  "settings.changes.chord": "Scurtătură: {name}",
+  "settings.changes.chord.none": "nicio scurtătură",
+  "settings.changes.chord.default": "implicit ({value})",
+  "settings.changes.empty": "gol",
+  "settings.changes.unset": "nesetat în Tervin",
+  "settings.changes.name.gridLigatures": "Ligaturi în grila terminalului",
+  "settings.changes.name.inlineSuggestions": "Sugestii în linie",
+  "settings.changes.name.commandColours": "Culorile comenzilor",
+  "settings.changes.name.hideSecrets": "Chei și parole pe ecran",
+  "settings.changes.name.shellSuggestions": "Sugestii din completările shell-ului",
+  "settings.changes.name.completions": "Când se arată completările",
+  "settings.changes.name.suggestionAcceptKey": "Tasta care acceptă o sugestie",
+  "settings.changes.name.graphemes": "Emoji măsurate pe clustere de grafeme",
+  "settings.changes.name.blocksEnabled": "Block-uri",
+  "settings.changes.name.wordSeparators": "Caractere care încheie un cuvânt",
+  "settings.changes.name.optionAsMeta": "Option ca Meta",
+  "settings.changes.name.tabBarPosition": "Poziția filelor",
+  "settings.changes.name.explorerSide": "Partea exploratorului de fișiere",
+  "settings.changes.name.explorerShowHidden": "Fișiere ascunse în explorator",
+  "settings.changes.name.explorerShowIgnored": "Fișiere ignorate în explorator",
+  "settings.changes.name.newButtonAction": "Ce deschid „Terminal nou” și butonul +",
+  "settings.section.about": "Ce este această versiune, unde vă păstrează datele și unde ajunge în rețea.",
+  "settings.group.show": "Arătați {name}",
+  "settings.group.hide": "Ascundeți {name}",
+  "settings.group.showLabel": "Arătați",
+  "settings.advanced.more": "Mai multe setări avansate",
+  "settings.fold.terminal": "Fontul terminalului și altele",
+  "settings.fold.terminal.line":
+    "Paletă, font și dimensiune, cursor, scrollback, ligaturi, renderer, sesiune, istoric de lipire, accesibilitate, dispunere și editarea promptului.",
+  "settings.fold.approvals": "Mai multe setări de aprobare",
+  "settings.fold.approvals.line":
+    "Cât explică Tervin, scrieri în clipboard de la programe, reguli de politică și jurnalul de audit.",
+  "settings.group.hideLabel": "Ascundeți",
+  "settings.retention.hint":
+    "Curăță la lansare transcrierile agenților, output-ul salvat și jurnalul de audit; zero o dezactivează. Ledger-ul este scutit: baza de date refuză să șteargă o rulare sigilată.",
+  "settings.retention.never": "Nu curăță niciodată",
+  "settings.retention.days": "{n, plural, one {# zi} few {# zile} other {# de zile}}",
+  "settings.retention.unread":
+    "Tervin nu a putut citi valoarea. O fereastră pe care nu o poate citi nu șterge nimic.",
+  "settings.retention.open": "Deschideți Istoric",
+  "settings.retention.route":
+    "Închide Setările și deschide Istoric, unde fereastra se setează lângă transcrierile pe care le curăță.",
+  "settings.seal.hint":
+    "Numește primul rând care nu corespunde cu cel dinaintea lui sau un ultim rând care nu este sfârșitul înregistrat. Evidențiază alterarea, nu este semnat: ce poate scrie în această bază de date poate și resigila fiecare rând din ea.",
+  "settings.seal.unread": "Parcurgerea nu s-a terminat: {reason}. Nimic legat de sigiliu nu s-a schimbat.",
+  "settings.export.hint":
+    "Nicio cale nu exportă Ledger-ul în întregime; o urmă poate fi copiată în Run-uri, ca Markdown sau ca declarație in-toto nesemnată. Sigiliul evidențiază alterarea, iar „dovadă” este singurul cuvânt cu care nu poate fi descris.",
+  "settings.export.control": "Export",
+  "settings.aboutKeyboard.hint":
+    "Combinațiile în vigoare; secțiunea Tastatură are toate acțiunile și acolo se modifică.",
+  "settings.signature.refused":
+    "Nesemnat prin decizie. Suma de control face treaba pe care ar face-o o semnătură.",
+  "settings.phone": "Telefon",
+  "settings.phone.line":
+    "Refuzați un agent care așteaptă de pe propriul telefon, care nu poate permite niciodată.",
+  "settings.phone.switch": "Lăsați telefonul meu să refuze cereri",
+  "settings.phone.hint":
+    "O pagină de pe telefon listează agenții care așteaptă și îi poate refuza. Spune ce fel de acțiune este și cât de riscantă, și niciodată comanda, titlul sau proiectul. Permiterea rămâne pe acest Mac.",
+  "settings.phone.needs":
+    "Funcționează cât Tervin este deschis și acest Mac este treaz, prin propriul Tailscale. Cu https activat în Tailscale, numele acestui Mac este public în jurnalele de certificate.",
+  "settings.phone.open": "Deschis doar pe acest Mac, la portul {port}.",
+  "settings.phone.run":
+    "Rulați asta chiar dumneavoastră, o singură dată. Tervin nu o rulează. Ia locul a orice servește Tailscale la acea adresă acum:",
+  "settings.phone.end": "Ca să îl încheiați, rulați {line}. Dezactivarea acestui comutator nu o face.",
+  "settings.phone.address": "Apoi deschideți asta pe telefon:",
+  "settings.phone.never":
+    "Niciun telefon nu s-a autentificat încă, deci Tervin nu poate spune dacă al dumneavoastră poate ajunge la acest Mac.",
+  "settings.phone.seen": "S-a autentificat ultima dată {time}, deci atunci putea ajunge la acest Mac.",
+  "settings.phone.pair": "Împerecheați un telefon",
+  "settings.phone.code": "Tastați acest cod pe telefon în două minute. Funcționează o singură dată.",
+  "settings.phone.yours": "Este al dumneavoastră?",
+  "settings.phone.asking": "Un telefon care își spune {name} a știut codul și a creat un passkey.",
+  "settings.phone.login":
+    "Antetul Tailscale spune {login}. Și un alt program de pe acest Mac poate scrie asta, deci nu este o dovadă.",
+  "settings.phone.yes": "Da, împerecheați-l",
+  "settings.phone.no": "Nu",
+  "settings.phone.paired": "{name}, împerecheat {time}. Trebuie împerecheat din nou după 30 de zile.",
+  "settings.phone.forget": "Uitați acest telefon",
+  "settings.phone.lost":
+    "Dacă l-ați pierdut, eliminați-l și din contul Tailscale. Tervin nu poate face asta. Până apăsați „Uitați”, passkey-ul lui funcționează și pe celelalte dispozitive ale dumneavoastră care îl partajează.",
+  "settings.newer": "Căutați o versiune mai nouă",
+  "settings.newer.hint":
+    "Cere de la api.github.com ultima versiune Tervin, o dată pe zi cât Tervin este deschis și la „Verificați acum”. Nu se trimite nimic despre dumneavoastră, acest Mac sau această versiune; GitHub vă vede adresa de rețea.",
+  "settings.newer.check": "Verificați acum",
+  "settings.newer.checking": "Se verifică…",
+  "settings.newer.notChecked": "Încă neverificat.",
+  "settings.newer.newer": "Tervin {latest} este publicat. Această versiune spune {build}.",
+  "settings.newer.same":
+    "Nicio versiune mai nouă. Ultima este {latest}, adică ce spune această versiune că este.",
+  "settings.newer.ahead":
+    "Nicio versiune mai nouă. Această versiune spune {build}, care este înaintea ultimei publicări, {latest}.",
+  "settings.newer.failed": "Nu s-a putut verifica. {reason}",
+  "settings.newer.asked": "Întrebat la {time}.",
+  "settings.newer.numbers":
+    "Se compară doar numerele de versiune. O compilare din surse poate conține alt cod decât spune numărul ei.",
+  "settings.newer.steps": "Tervin nu o instalează. Ca să o compilați, în checkout-ul dumneavoastră Tervin:",
+  "settings.newer.releases":
+    "Apoi închideți Tervin și deschideți noua versiune. Publicările sunt la https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Thread-urile nu continuă când Tervin se închide: agenții porniți de el pe acest Mac își pierd conexiunea cu el, iar unul care ignoră asta poate rula în continuare. Redirecționările de porturi, gate-urile, sidecar-urile, review-urile și rulările de parteneri pornite de el sunt oprite, iar shell-urile din panourile lui continuă, dacă nu este dezactivată păstrarea terminalelor în rulare. O versiune nouă s-ar putea să nu poată folosi procesul care le ține. Atunci le numește și întreabă înainte să încheie vreunul.",
+  "settings.localFirst.hint":
+    "Tervin trimite ca conținut al unei ture doar promptul dumneavoastră și atașamentele pe care le alegeți.",
+  "settings.auditLog.hint":
+    "Înregistrează ce s-a cerut, ce s-a decis, de cine și ce a rulat. Intrările mai vechi decât setarea de istoric se șterg.",
+  "settings.policyRules.hint":
+    "Tervin deține aprobările, oricare ar fi agentul care acționează. O aprobare este legată de acțiunea exactă: aprobarea `rm -rf build` nu aprobă niciodată `rm -rf /`.",
+  "settings.label.boardRules": "Regulile Board-ului",
+  "settings.boardRules.hint":
+    "Cel mult 10 mutări pe regulă după o modificare. O regulă care atinge limita se dezactivează și spune asta aici.",
+  "settings.label.routines": "Rutine",
+  "settings.routines.hint":
+    "Cât Tervin este deschis, o rutină activată lansează Task-urile acestui proiect pregătite pentru un agent, cel mult 10 la o declanșare, fără ca cineva să apese. Fiecare poate folosi tokeni plătiți. Ce are nevoie de aprobarea dumneavoastră vă așteaptă.",
+  "routines.unread":
+    "Tervin nu a putut citi rutinele acestui proiect, deci niciuna nu este listată. {problem}",
+  "routines.unreadable": "{name} nu se declanșează niciodată: programul ei nu a putut fi citit. {why}",
+  "routines.line": "{name}: la {at} în {days}, lansează cu {agent} Task-urile pregătite pentru un agent.",
+  "routines.name": "Nume",
+  "routines.at": "Ora, format de 24 de ore",
+  "routines.days": "Zile",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Modificați",
+  "routines.change.off": "O modificare se salvează dezactivată. Activați-o din nou din rândul ei.",
+  "routines.change.named": "Modificați {name}",
+  "roles.level.ask": "întreabă înainte de modificări",
+  "roles.level.plan": "doar plan",
+  "settings.label.checks": "Verificări",
+  "settings.checks.hint":
+    "Rulează în această ordine în worktree-ul unui Task de fiecare dată când agentul lui termină, până la prima care nu trece. Rules citește mai întâi fiecare comandă, iar una care are nevoie de aprobare vă așteaptă.",
+  "settings.checks.noproject": "Proiectul deschis nu a fost citit încă, deci verificările lui nu pot fi.",
+  "settings.roleForm.instructions":
+    "Compusă în promptul de lansare pentru care vă dați acordul; promptul sigilat din Ledger este înregistrarea a ce a rulat.",
+  "settings.roleForm.skillsNoneLeft": "Nu s-a găsit niciun alt skill al dumneavoastră de adăugat.",
+  "settings.roleForm.skillsProject":
+    "Skill-urile unui proiect nu se oferă: consimțământul pentru octeții lor nu este construit.",
+  "settings.roleForm.skillsLaunch":
+    "O lansare numește fiecare în prompt unde este documentat că host-ul îl citește și spune de ce nu acolo unde nu este.",
+  "settings.roles.hint":
+    "Ca ce se lansează un Task: un nume, o plăcuță, un accent și textul pentru el. Definit pe proiect, iar o lansare îl înregistrează pe cel ales.",
+  "settings.roleForm.hint":
+    "Forma plăcuței este una dintre cele cinci ale designului, iar culoarea ei este accentul Role-ului. Este desenată lângă nume, deci nu este niciodată singurul lucru care spune ce Role este.",
+  "settings.roles.held":
+    "Deținut de {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}, numărate când s-a citit lista.",
+  "settings.roles.unassign":
+    "Ștergerea îl dezatribuie de la {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}. Fiecare își păstrează branch-ul, starea și istoricul.",
+  "settings.roles.unassigned":
+    "{name} nu mai există. A fost dezatribuit de la {live, plural, one {# Task de pe board} few {# Task-uri de pe board} other {# de Task-uri de pe board}} și {archived, plural, one {# Task arhivat} few {# Task-uri arhivate} other {# de Task-uri arhivate}}.",
+  "settings.roles.recount":
+    "Lista spusese {live} pe board și {archived} arhivate; acestea sunt cele numărate de ștergere.",
+  "settings.roles.unbound":
+    "Definit înainte ca Role-urile să fie pe proiect, deci se oferă în fiecare proiect, iar Task-uri din oricare îl pot avea. Salvarea lui aici îl leagă de acesta.",
+  "settings.clipboard.hint":
+    "Un program dintr-un panou poate cere clipboardul cu OSC 52, iar prin SSH acel program este pe altă mașină. „Întrebați” numește host-ul și prima linie în șina de notificări. Aici nu există intenționat „Permiteți”: ar acoperi fiecare panou și host deodată. O permisiune permanentă se dă pentru o mașină numită, mai jos. Host-ul este ce a raportat shell-ul prin OSC 7, deci o sesiune ssh fără integrare de shell este ținută minte ca această mașină, nu ca ea însăși.",
+  "settings.label.clipboardReadsFromPrograms": "Citiri din clipboard de la programe",
+  "settings.clipboardReads.hint":
+    "Tervin întreabă de fiecare dată, cu dimensiunea, nu cu textul. După un nu, un panou nu poate cere un minut. Un host poate cere după ce îi permiteți; numele lui este cel dat de shell-ul de la distanță, iar un ssh pornit de un script nu este observat.",
+  "settings.clipboardReads.asks": "poate cere",
+  "settings.acpAgent.hint":
+    "Orice agent care vorbește Agent Client Protocol primește aici un gate real de permisiune, pentru că întreabă Tervin înainte să acționeze. Dați comanda care îl pornește în modul ACP.",
+  "settings.registry.read": "Citiți registrul ACP de la cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Se citește registrul ACP…",
+  "settings.registry.head":
+    "Citit {time} de la {url}. Publicat de proiectul ACP. Citirea acestei liste nu rulează și nu verifică intrările ei.",
+  "settings.registry.empty": "Registrul nu listează niciun agent.",
+  "settings.registry.unreadable":
+    "{n, plural, one {O intrare nu a putut fi citită sau a fost prea mare și nu este listată.} few {# intrări nu au putut fi citite sau au fost prea mari și nu sunt listate.} other {# de intrări nu au putut fi citite sau au fost prea mari și nu sunt listate.}}",
+  "settings.registry.version": "Versiunea publicată",
+  "settings.registry.choose": "Alegeți {kind}",
+  "settings.registry.chooseFor": "Alegeți {kind} pentru {name}",
+  "settings.registry.noDistribution": "Registrul nu numește nicio cale de a-l porni.",
+  "settings.registry.unknownKind": "Tervin nu poate citi această distribuție:",
+  "settings.registry.command": "Comanda publicată:",
+  "settings.registry.npx":
+    "Când este lansată, această comandă face ca npm să aducă {package} și să îl ruleze cu privilegiile dumneavoastră. `-y` sare peste confirmarea proprie npm, pentru că intrarea agentului este protocolul. npm poate rula o copie deja existentă pe această mașină în loc să aducă una.",
+  "settings.registry.uvx":
+    "Când este lansată, această comandă face ca uv să aducă {package} și să îl ruleze cu privilegiile dumneavoastră. uv poate rula o copie deja existentă pe această mașină în loc să aducă una.",
+  "settings.registry.needsEnv":
+    "Această intrare are nevoie de variabile de mediu pe care formularul de adăugare nu le poate transporta; configurați-o în agents.toml.",
+  "settings.registry.notTypable":
+    "Comanda acestei intrări nu poate fi tastată în câmpul liniei de comandă fără să fie modificată; configurați-o în agents.toml.",
+  "settings.registry.notPinned":
+    "Această intrare nu numește o versiune a unui pachet, deci Tervin nu poate spune ce ar rula comanda ei; configurați-o în agents.toml.",
+  "settings.registry.archive": "Arhiva publicată:",
+  "settings.registry.noArchive": "Registrul nu publică nicio arhivă pentru această platformă, {platform}.",
+  "settings.registry.digest": "SHA-256 publicat de registru:",
+  "settings.registry.noDigest": "Registrul nu a publicat niciun SHA-256 pentru ea.",
+  "settings.registry.install": "Instalați-o, apoi tastați aici calea ei. Tervin nu descarcă nimic.",
+  "settings.modelEndpoint.hint":
+    "Orice vorbește dialectul OpenAI la o adresă pe care Tervin nu o sondează deja. Un model răspunde la întrebări și poartă context între agenți; nu poate rula comenzi sau edita fișiere.",
+  "settings.unclassified.hint":
+    "Orice a trimis un runtime și niciun adaptor nu a putut modela este păstrat și numărat aici, nu aruncat. Mesajul stocat este ce a văzut Tervin, nu ce a înțeles din el.",
+  "settings.externalControl.hint":
+    "Dezactivat implicit. Activat, Tervin servește un socket local pentru tervin ctl (listează panouri, citește un Block, pune text la un prompt, cere o filă, listează cererile de permisiune ținute și refuză una) și răspunde la două verbe AppleScript, filă nouă și rulare de workflow; dezactivat, nu există socket și ambele verbe refuză cu cuvinte care numesc acest comutator. Textul pus la un prompt este tastat fără Return și fără caracter de control. O comandă trimisă cu --submit trece prin Tervin Rules ca actor extern, vă este prezentată aici dacă are nevoie de aprobare și ajunge în jurnalul de audit în orice caz. Cele trei proprietăți doar în citire din dicționar (numărul de panouri, rădăcina proiectului, versiunea) răspund în ambele cazuri și nu pot acționa. Orice rulează în numele utilizatorului dumneavoastră poate ajunge la socket cât este activat; alegerea de mai jos decide căror programe le răspunde.",
+  "settings.ctlMode.spawned.why":
+    "Doar un program pornit într-un panou Tervin, verificat la fiecare cerere, inclusiv filă nouă și rulare de workflow. Aceasta este o restrângere, nu o graniță: un program care rulează în numele dumneavoastră poate tasta în continuare într-un panou.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin răspunde fiecărui program pe care îl rulați, oriunde pe acest Mac, cum făcea înainte să existe această alegere, inclusiv filă nouă și rulare de workflow. Doar un sidecar și programele pornite de el pot acționa sub numele lui.",
+  "settings.agentTeams.why":
+    "Dezactivat implicit. Activat, lui claude pornit la un prompt într-un panou nou i se spune că rulează în tmux și primește înlocuitorul Tervin pentru el, deci fiecare membru al unei echipe de agenți se deschide ca divizare, cel mult patru. Aprobați fiecare membru înainte să pornească, o dată fiecare, orice ar permite regulile dumneavoastră. Orice alt apel tmux rulează propriul dumneavoastră tmux. Claude Code deschide panouri doar cu echipele de agenți activate și teammateMode setat pe auto în setările lui. Cât este activat, imaginile, notificările și copiile lui sunt împachetate pentru tmux și s-ar putea să nu ajungă la Tervin. Unui shell de pe altă mașină sau dintr-un container nu i se dă nimic din asta.",
+  "settings.agentTeams.needs":
+    "Controlul extern este dezactivat, deci claude își ține echipa în propria fereastră până îl activați.",
+  "settings.mcpServer.hint":
+    "Dezactivat implicit. Activat, un agent care rulează `tervin mcp` poate citi ce a rulat pe această mașină, ce făcea ultima dată fiecare Thread de agent și poate verifica dacă sigiliile Ledger-ului încă corespund. Nu face nimic pe mașina dumneavoastră și nu există nicio cale de la un client la un shell. Nu trimite output de comenzi, conținut de fișiere sau mediu, iar fiecare răspuns este înregistrat în Ledger ca instrument extern, niciodată ca dumneavoastră.",
+  "settings.knowledge.hint":
+    "Dezactivat implicit și doar cât serverul de mai sus este activat. Activat, un agent care rulează `tervin mcp` poate propune o notă despre proiectul lui și poate citi notele pe care le-ați aprobat. Nu poate aproba una prin Tervin: faceți asta în Diagnosticare, iar niciunui agent nu i se arată o notă înainte să o fi aprobat. Un agent lansat într-un Worktree rulează în numele dumneavoastră și ar putea marca una ca aprobată în fișierele proprii ale Tervin, deci această promisiune ține față de agenții dintr-un Container sau gVisor, atât timp cât niciun montaj salvat pentru proiect nu ajunge la folderul de date al Tervin. Nu trimite conținut de fișiere, iar fiecare răspuns este înregistrat în Ledger ca instrument extern, niciodată ca dumneavoastră.",
+  "settings.passages.hint":
+    "Dezactivat implicit și doar cât ambele comutatoare de mai sus sunt activate. Activat, un agent care rulează `tervin mcp` poate căuta în textul unui proiect pentru care ați activat căutarea în Diagnosticare și primește liniile pe care le găsește: până la 20 de pasaje dintr-un fișier de fiecare dată, așa cum erau la ultima indexare. Acesta este conținut de fișiere, care ajunge la oricare agent rulează serverul, deci are propriul comutator. Dezactivat, căutarea răspunde fără text. Fiecare căutare este înregistrată în Ledger ca instrument extern, cu cuvintele ei și câte pasaje au plecat.",
+  "settings.completions.key":
+    "Tervin întreabă un shell ce completează linia când apăsați ⌘E și în niciun alt moment. Fiecare Tab este al shell-ului dumneavoastră.",
+  "settings.completions.tab":
+    "Tab așteaptă până la o secundă cât Tervin întreabă un shell pe care îl pornește în acest folder, fără rețea. Două răspunsuri sau mai multe deschid meniul; altfel shell-ul dumneavoastră primește Tab. Un al doilea Tab în meniu îl dă shell-ului, a cărui configurație proprie poate ști mai multe. Scripturile dumneavoastră de completare rulează la fiecare asemenea Tab și încă o dată când îl primește shell-ul.",
+  "settings.completions.typing":
+    "Când vă opriți din tastat în interiorul unui cuvânt, Tervin întreabă un shell pe care îl pornește în acest folder, fără rețea, și listează răspunsurile sub linie. Scripturile dumneavoastră de completare rulează fără o apăsare de tastă și pot rula programe acolo. ↓ intră în listă, iar Escape o închide; Return rulează linia dumneavoastră dacă nu ați marcat un rând.",
+  "settings.completions.where":
+    "Tab și tastarea sunt lăsate în pace în programele pe ecran complet, la întrebările de parolă, pe altă mașină și acolo unde după cursor urmează text sau shell-ul a desenat ceva sub linie.",
+  "settings.completion.hint": "Ce nu a putut Tervin să ceară de la shell-ul dumneavoastră.",
+  "settings.mcpSessions.hint":
+    "Serverele pe care o sesiune le-a raportat cât rula, cu starea raportată de ea. Nu sunt citite din mcp.json: un server configurat și niciodată pornit nu este pe punte.",
+  "settings.adapters.hint":
+    "Câte un rând pe runtime și suportul MCP declarat de adaptorul lui: o afirmație a adaptorului, nu o observație.",
+  "settings.bypass.refused":
+    "Absent intenționat. O cale cu un clic de a dezactiva toate verificările nu se poate împăca cu a vă spune că acțiunile dumneavoastră pot fi verificate.",
+  "settings.bypass.why":
+    "Tervin îl elimină din lista de moduri a oricărui agent, spune asta în acea sesiune și îl refuză sub orice scriere: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Fiecare agent pe care Tervin îl recunoaște, indiferent dacă are sau nu un adaptor complet.",
+  "settings.breaker.none": "Niciunul de folosit",
+  "settings.breaker.link":
+    "Tervin întreabă `cb` doar acolo unde este deschisă o sesiune circuit-breaker, iar atunci refuzul lui stă, orice ar permite regulile dumneavoastră. Plugin-ul nu pune `cb` în niciun PATH: creați un link de la bin/cb propriu al circuit-breaker într-un director din PATH, altfel fiecare acțiune dintr-o sesiune deschisă este refuzată.",
 };
 
 export const READ: LanguageFile["READ"] = {};
