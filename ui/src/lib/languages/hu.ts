@@ -1455,6 +1455,361 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.start": "Agent indítása",
   "agents.group.waiting": "Rád vár",
   "agents.group.running": "Fut",
+  "agents.group.finished": "Befejezett",
+  "agents.flagged": "Megjelölve, mert {reason}",
+  "agents.openTerminal": "Megnyitás terminálban",
+  "agents.openPane": "Panelének megnyitása",
+  "agents.answerTerminal": "Válasz a terminálban",
+  "agents.open": "Megnyitás",
+  "agents.stop": "Leállítás",
+  "agents.running.for": "fut: {span}",
+  "agents.pinned.label": "Agentek, a terminál mellé rögzítve",
+  "agents.pinned.title": "Agentek",
+  "agents.pinned.word": "Rögzítve",
+  "agents.pinned.close": "A rögzített Agentek panel bezárása",
+  "agents.pinned.narrow":
+    "Az Agentek panel rögzítve van, és nincs kirajzolva: mellette a terminálnak 80-nál kevesebb oszlopa lenne. A megjelenítéséhez szélesítsd az ablakot.",
+  "agents.pinned.none": "Még nincs agent Thread.",
+  "agents.stop.why": "A folyamatban lévő kör leállítása. A munkamenet nyitva marad.",
+  "agents.reviewChanges": "Módosítások átnézése",
+  "agents.reviewChanges.why": "A Tervin saját worktreet adott ennek az agentnek; a Review azt olvassa.",
+  "agents.terminal": "Terminál megnyitása",
+  "agents.terminal.why":
+    "Saját shelled ennek az agentnek a worktreejében. Amit ott futtatsz, a tiéd, és nem számít az agenthez.",
+  "agents.outside": "Nem a Tervin indította",
+  "agents.outside.note":
+    "A Tervin látja ennek az agentnek a parancsait, de nem tudja szüneteltetni vagy leállítani őket.",
+  "agents.observedAt": "megfigyelve: {time}",
+  "agents.question.absent":
+    "A Tervinnél nincs nyitott kérdés ettől az agenttől, ezért itt nem tudja kirajzolni a válaszokat. Ha kérdez, a kérdés a termináljában van.",
+  "agents.question.mayEnd": "Amíg nem kezdesz bele egy kérdésbe, {agent} megválaszolatlanul is lezárhatja.",
+  "agents.question.pickSeveral": "Több is választható, majd együtt küldhető el.",
+  "agents.question.send": "Válasz küldése",
+  "agents.question.sent": "Választva: {answer}. {agent} még nem erősítette meg.",
+  "agents.question.together": "Az együtt feltett kérdésekre együtt megy a válasz, amikor mindegyikre van.",
+  "agents.question.timedOut": "időtúllépés, megválaszolatlan",
+  "agents.approval.elsewhere":
+    "A Tervin nem tartja ezt a kérést, ezért itt nem lehet megválaszolni. Az agent a termináljában kérdez.",
+  "agents.review.elsewhere": "Az agent review-t kért. Hogy mire, azt a terminálja mondja meg.",
+  "agents.rebuild": "Index újraépítése",
+  "agents.rebuild.why":
+    "Bejárja újra a projektet. Az alatta megjelenő sor mutatja, mit talált a bejárás, vagy miért állt le.",
+  "thread.profile.shadowed":
+    "Két profil van elmentve „{id}” azonosítóval, és minden, ami profilt old fel, az elsőt veszi, ezért ez a sor nem választható és nem indítható. Adj az egyiknek másik azonosítót.",
+  "thread.profile.shadowedIn":
+    "Két profil van elmentve „{id}” azonosítóval, és minden, ami profilt old fel, az elsőt veszi, ezért ez a sor nem választható és nem indítható. Adj az egyiknek másik azonosítót itt: {path}.",
+  "thread.fill.multiline":
+    "A szöveg több soros, és a panel minden sortöréssel lezárt sort lefuttat, ezért semmi nem lett beírva, és semmi nem futott. Küldd inkább agentnek: a ⌘I átváltja az útvonalat.",
+  "thread.fill.noPane": "Nincs fókuszban panel, így nincs hová beírni.",
+  "thread.fill.noShell":
+    "A fókuszban lévő panelnek nincs ebből az ablakból elérhető shellje, így semmi nem lett beírva.",
+  "thread.turnLimit.unstated":
+    "Ez a runtime azt jelenti, hogy már folyamatban van egy kör. Azt nem mondta meg, miért utasít el egy másodikat.",
+  "thread.turnLimit.held":
+    "{reason} A Tervin megtartja a következő promptodat, és akkor küldi el, amikor ez a kör véget ér.",
+  "thread.held.overCap":
+    "A Tervin nem tudott megtartani {count, plural, one {# eseményt} other {# eseményt}}, amely ehhez érkezett: „{title}”, mielőtt ez az ablak nyilvántartásba vette a Threadet. Az itteni idővonaláról hiányoznak.",
+  "thread.held.evicted":
+    "Több mint {max} olyan Threadhez érkeztek események, amelyet ez az ablak még nem vett nyilvántartásba, és a legrégebbi el lett dobva, hogy legyen hely. Annak a Threadnek az itteni idővonaláról hiányoznak.",
+  "thread.return.why": "Visszalép arra a felületre, Threadre és panelre, ahonnan jöttél.",
+  "thread.interrupt": "Megszakítás",
+  "thread.interrupt.why":
+    "A folyamatban lévő kör leállítása. A munkamenet nyitva marad, és kaphat újabb promptot.",
+  "thread.interrupt.failed": "A kör nem lett megszakítva, tehát még fut: {reason}",
+  "thread.route.line": "Útvonal: {rule} · {runtime} · profil: {profile}",
+  "thread.route.good": "Jó",
+  "thread.route.wrongAgent": "Rossz agent",
+  "thread.route.failed": "Sikertelen",
+  "thread.route.rateFailed": "Az értékelés nem lett elmentve: {reason}",
+  "thread.none": "Nem fut Thread",
+  "thread.timeline.label": "A Thread idővonala",
+  "thread.earlier.count.one": "1 korábbi esemény nem látszik.",
+  "thread.earlier.count": "{n} korábbi esemény nem látszik.",
+  "thread.earlier.show": "Korábbi események mutatása",
+  "thread.earlier.asking": "Korábbi események beolvasása",
+  "thread.earlier.none": "Nincsenek korábbi események.",
+  "thread.earlier.unreadable.one": "1 tárolt eseményt nem lehetett beolvasni.",
+  "thread.earlier.unreadable": "{n} tárolt eseményt nem lehetett beolvasni.",
+  "thread.perms.tervin": "A Tervin Rules kapuzza ezt a Threadet",
+  "thread.perms.provider": "A szolgáltató saját jóváhagyásai",
+  "thread.protocol.acp":
+    "ACP v{version} protokollt beszél, ahogy az agent a munkamenet indulásakor válaszolta.",
+  "thread.route.label": "Címzett",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminál",
+  "thread.route.agent.why": "A szöveget promptként küldi az agentnek. A ⌘I átváltja az útvonalat.",
+  "thread.route.terminal.why":
+    "A szöveget a fókuszban lévő panel promptjához írja. Returnt nem küld vele; a shelled billentyűkiosztása érvényes. A ⌘I átváltja az útvonalat.",
+  "thread.profile.label": "Agentprofil",
+  "thread.profile.why": "Melyik agentet és fiókot használja",
+  "thread.profile.shadowedTag": " · második profil ezzel az azonosítóval",
+  "thread.profile.sensitive": "Ez a profil munkahelyi vagy megosztott fiókot használ",
+  "thread.profile.badge": "{badge} fiók",
+  "thread.profile.badge.shared": "megosztott",
+  "thread.profile.none": "Nincs beállított agentprofil",
+  "thread.share": "A projektkönyvtár megosztása",
+  "thread.share.why":
+    "Egy Thread alapból saját git-worktreet kap, így az agentek nem nyúlnak egymás fájljaiba. A megosztás arra a könyvtárra irányítja, amelyben dolgozol, ahol a nem commitolt munka van.",
+  "thread.appliesToNext": " A következő Threadre vonatkozik, nem a futóra.",
+  "thread.vim.why": "Escape a normál módhoz, i a beíráshoz",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "INSERT",
+  "thread.reasoning.show": "Gondolatmenet mutatása",
+  "thread.reasoning.hide": "Gondolatmenet elrejtése",
+  "thread.reasoning.why": "A gondolatmenet alapból összecsukva marad",
+  "thread.reasoning.measured":
+    "Ebben a Threadben még nincs gondolatmenet-szöveg. A számlálása megérkezett, és kör közben az üzenetmező felett látszik.",
+  "thread.reasoning.absent": "Ebben a Threadben nincs gondolatmenet: sem szöveg, sem számlálás nem érkezett.",
+  "thread.reasoning.meter": "Gondolatmenet · ",
+  "thread.reasoning.tokens": "~{n} token",
+  "thread.composer.terminal":
+    "Írj egy sort. A ⌘⏎ Return nélkül írja a panel promptjához; a shelled billentyűkiosztása érvényes.",
+  "thread.composer.reply": "Válaszolj az agentnek… A @ fájlt csatol vagy élő Threadet címez",
+  "thread.composer.steer": "Irányítsd a futó kört. A ⌘⏎ ezt beküldi.",
+  "thread.composer.joins":
+    "Az agent dolgozik. A ⌘⏎ ezt ugyanabba a beszélgetésbe küldi a kör leállítása nélkül.",
+  "thread.composer.start": "Írj le egy feladatot. A @ fájlt csatol vagy élő Threadet címez, a ⌘⏎ küld.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Üzenet neki: {handle}",
+  "thread.composer.restStart": "Írj le egy feladatot egy új agentnek",
+  "thread.composer.restTerminal": "Írj egy sort ennek a panelnek a promptjához",
+  "thread.composer.sends": "küldés",
+  "thread.composer.interrupts": "megszakítás",
+  "thread.attachments.clear": "Törlés",
+  "thread.attachments.lead":
+    "{n, plural, one {# melléklet megy ezzel a prompttal} other {# melléklet megy ezzel a prompttal}}",
+  "thread.attachments.remove": "Eltávolítás",
+  "thread.held":
+    "{n, plural, one {A Tervin tartja. Akkor küldi el, amikor ez a kör véget ér.} other {A Tervin tartja. Sorrendben küldi el, körönként egyet, amikor ez a kör véget ér. # vár.}}",
+  "thread.held.attachments": "{n, plural, one {# melléklet} other {# melléklet}}",
+  "thread.held.cancel": "Mégse",
+  "thread.held.cancel.why": "A prompt elvetése. Semmi nem lett elküldve, ezért semmi nem szakad meg.",
+  "thread.held.stopped":
+    "A Tervin tartja. Az első nem ment el, és innen semmi nem megy, amíg újra el nem küldöd vagy el nem veted.",
+  "thread.held.unsent": "A küldése sikertelen volt: {reason}",
+  "thread.held.ended": "A munkamenet véget ért, mielőtt elküldhető lett volna.",
+  "thread.held.again": "Újraküldés",
+  "thread.held.drop.why": "A prompt és a hozzá csatoltak eltávolítása.",
+  "thread.send.type": "Beírás a panelbe",
+  "thread.send.working": "Dolgozik…",
+  "thread.send.hold": "Megtartás",
+  "thread.send.send": "Küldés",
+  "thread.send.start": "Thread indítása",
+  "thread.send.stop": "Leállítás",
+  "threads.column.label": "Threadek",
+  "threads.feedLost": "Ez az ablak nem kapja a Threadek frissítéseit, ezért amit mutat, elavult lehet.",
+  "threads.feedLost.reload": "Újratöltés",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "A runtime által küldött utolsó két használati pillanatkép között mérve. Nem a futás átlaga.",
+  "threads.deadline.open": "a válaszodra vár",
+  "threads.deadline.open.why": "Az agent addig vár, ameddig neked kell.",
+  "threads.deadline.hook": "körülbelül {n} másodpercig tartva",
+  "threads.deadline.hook.why":
+    "Claude Code-hook: körülbelül {n} másodpercig tartja, utána az eszközhívást elutasítja. A kérés itt marad, és a válaszod így is rögzül.",
+  "threads.deadline.passed": "nem érkezett időben válasz",
+  "threads.kebab.pause": "Szüneteltetés",
+  "threads.kebab.kill": "Kilövés",
+  "threads.kebab.cleanup": "Worktree eltakarítása",
+  "threads.kebab.bundle": "Kontextuscsomag másolása",
+  "threads.kebab.window": "Megnyitás új ablakban",
+  "threads.kebab.split": "Megnyitás felosztásban",
+  "threads.kebab.resume": "Folytatás",
+  "threads.kept.back":
+    "{n, plural, one {# agent} other {# agent}} tovább dolgozott, amíg a Tervin be volt zárva. Amit közben {n, plural, one {kérdezett} other {kérdeztek}}, arra nem jött válasz, és most újra megkérdezi.",
+  "threads.kept.unread":
+    "A Tervin nem tudta megnézni, mely agentek futottak tovább, amíg be volt zárva, ezért lehet, hogy egy még fut: {reason}",
+  "threads.resume.offer":
+    "A menüjében a Folytatás újraindítja a runtime-ja saját folytatásával, ott, ahol futott, a feljegyzésében szereplő profillal, móddal, Role-lal és tokenkorláttal. A Tervin nem küld neki promptot, és azt a kört, amelyben volt, a Tervin nem folytatja.",
+  "threads.resume.unrecorded":
+    "A Tervinnek nincs feljegyzése arról, hogyan indult ez a Thread, ezért nem tudja folytatni: azelőtt indult, hogy a Tervin ilyet vezetett volna, egy panelen látták, konténerben futott, vagy leállították.",
+  "threads.resume.noSession":
+    "{runtime} nem jelentett munkamenet-azonosítót ehhez a Threadhez, ezért nincs mit folytatni.",
+  "threads.resume.done":
+    "A Tervin újraindította ezt: „{title}” az elmentett munkamenet-azonosítójával, és nem küldött neki promptot. Hogy a runtime-ja visszavette-e a munkamenetet, az a válaszából derül ki.",
+  "threads.kebab.fork": "Elágaztatás új worktreebe",
+  "threads.fork.ask":
+    "Elágaztatod? Az új Thread megkapja a beszélgetés másolatát és saját worktreet, az itteni utolsó commitnál elágazva. A nem commitolt módosítások nem mennek át. Prompt nem megy, és a Tervin ebben a Threadben semmit nem módosít.",
+  "threads.fork.confirm": "Elágaztatás",
+  "threads.fork.done":
+    "Elágazás indult innen: „{title}”, saját worktreeben. A nem commitolt módosítások nem mentek át, és prompt nem lett elküldve.",
+  "threads.fork.from": "Elágazás innen: „{title}”",
+  "threads.fork.fromForgotten": "Elágazás egy Threadből, amely ebben az ablakban nem szerepel",
+  "threads.fork.off": "Az elágaztatás nem elérhető: {why}",
+  "threads.fork.busy": "egy kör folyamatban van. Ágaztasd el ezt a Threadet, amikor véget ér.",
+  "threads.fork.task":
+    "ez a Thread egy Taskon dolgozik, és egy Taskot egyszerre egy agent tart. Másold a kontextuscsomagot, majd illeszd be egy új Threadbe.",
+  "threads.fork.unrecorded":
+    "A Tervinnek nincs feljegyzése olyan beszélgetésről, amelyet ehhez a Threadhez le tudna másolni. Másold a kontextuscsomagot, majd illeszd be egy új Threadbe.",
+  "threads.fork.unseen":
+    "A Tervin nem látta, hogy ez a runtime beszélgetést másolna. Másold a kontextuscsomagot, majd illeszd be egy új Threadbe.",
+  "threads.kebab.compact": "Beszélgetés rövidítése",
+  "threads.compact.ask":
+    "Megkéred az agentet, hogy rövidítse le? Az emlékezete korábbi részét egy saját maga írta összefoglalóval váltja fel. Részletek elveszhetnek, itt nem vonható vissza, és tokeneket fogyaszt. Ez az idővonal egészben marad.",
+  "threads.compact.confirm": "Rövidítés",
+  "threads.compact.off": "A rövidítés nem elérhető: {why}",
+  "threads.compact.busy": "egy kör folyamatban van. Rövidítsd le a beszélgetést, amikor véget ér.",
+  "threads.compact.none":
+    "A Tervin nem tartja ennek a Threadnek egyetlen munkamenetét sem, amelyet megkérhetne.",
+  "threads.compact.unseen": "A Tervin nem tud arról, hogy ez a runtime ezt bármilyen módon meg tudná tenni.",
+  "threads.kebab.reason.record":
+    "A Tervin nem tart munkamenetet ehhez a Threadhez, ezért nincs mit szüneteltetni vagy befejezni. A Tervinnek nincs olyan parancsa sem, amely második ablakot nyit egy Threadhez.",
+  "threads.kebab.reason.window":
+    "A Tervinnek nincs olyan parancsa, amely második ablakot nyit egy Threadhez, ezért a Megnyitás új ablakban még nem tesz semmit.",
+  "threads.pause.none":
+    "A Szüneteltetés megnyomásakor már nem volt folyamatban lévő kör, ezért semmit nem szüneteltetett.",
+  "threads.kebab.reason.idle":
+    "Nincs folyamatban lévő kör, így nincs mit szüneteltetni. A Tervinnek nincs olyan parancsa sem, amely második ablakot nyit egy Threadhez.",
+  "threads.kebab.reason.both":
+    "Ez a runtime nem jelentette, hogy egy kör megszakítható, és a Tervinnek nincs olyan parancsa, amely második ablakot nyit egy Threadhez.",
+  "threads.bundle.copied":
+    "Az eligazítás a vágólapon van. Semmi nem lett elküldve: illeszd be oda, ahol el akarod olvastatni.",
+  "threads.bundle.refused":
+    "Az eligazítás elkészült, és a vágólap elutasította, ezért semmi nem lett másolva.",
+  "thread.model.label": "Modell",
+  "thread.model.why": "Melyik modellel indul egy Thread.{scope}",
+  "thread.effort.label": "Erőfeszítés",
+  "thread.effort.why": "Mennyi gondolkodást fordítson rá.{scope}",
+  "thread.effort.perModel":
+    "Ez a runtime modellenként teszi közzé a gondolkodási szinteket. Válassz modellt, hogy lásd, mely szinteket fogadja.",
+  "thread.startMode.label": "Indítási mód",
+  "thread.startMode.why": "Melyik módban indul egy Thread.{scope}",
+  "thread.startMode.default": "Indítási mód: alapértelmezett",
+  "thread.nextThread": "következő Thread",
+  "thread.nextThread.why": "Ezek a következő Thread indulásakor érvényesek",
+  "thread.cwd.pinned.why": "Rögzítve. A következő Thread itt indul.",
+  "thread.cwd.following.why": "A fókuszban lévő panelt követi. Kattints, ha másik könyvtárat akarsz beírni.",
+  "thread.cwd.pinnedPrefix": "rögzítve · ",
+  "thread.cwd.unpin": "feloldás",
+  "thread.cwd.unpin.why": "Vissza a fókuszban lévő panel követéséhez",
+  "thread.cwd.label": "A következő Thread könyvtára",
+  "thread.destination.running": "Ez a prompt annak a Threadnek megy, amely itt dolgozik: {cwd}.",
+  "thread.destination.runningUnknown":
+    "Ez a prompt a futó Threadnek megy, amely nem jelentette, melyik könyvtárban dolgozik.",
+  "thread.destination.projectRoot":
+    "A következő Thread a projekt gyökerére irányul. A Tervin még nem olvasta ki, melyik könyvtár az.",
+  "thread.destination.shared":
+    "A következő Thread erre irányul: {cwd}, és magát ezt a könyvtárat szerkeszti.",
+  "thread.destination.own":
+    "A következő Thread erre irányul: {cwd}. Hogy ezt a könyvtárat vagy a saját másolatát szerkeszti, az indulásakor derül ki.",
+  "thread.destination.addressed":
+    "{handle} a(z) „{name}” Threadet címzi. Ez a prompt oda megy, nem a kijelölt Threadhez, és a Tervin átvált rá.",
+  "thread.mention.lead": "Élő Thread címzése",
+  "thread.mention.label": "Élő Threadek",
+  "thread.subagent.noun": "alagent",
+  "thread.subagent.tools": "{n, plural, one {# eszköz} other {# eszköz}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# token}}",
+  "thread.subagent.tokensK": "{n}k token",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds} mp",
+  "thread.mode.label": "Mód",
+  "thread.mode.unnamed": "Mód",
+  "thread.mode.busy": "Várakozás, hogy az agent elfogadja az új módot.",
+  "thread.mode.noProcess":
+    "Nincs futó folyamat, amelyen módot lehetne beállítani. A mellette lévő választó a következő Thread indítási módját állítja.",
+  "thread.mode.why": "Hogyan kezeli ez az agent az engedélyeket",
+  "thread.mode.inert": "nincs futó folyamat, amelyen be lehetne állítani",
+  "thread.mode.refused": "{modes} nincs felkínálva",
+  "thread.mode.refused.why":
+    "A Tervin nem kínál olyan módot, amely minden engedélyellenőrzést egyszerre kikapcsol, mert az a termék, amely azt mondja, hogy a műveleteid átnézhetők, nem adhat egy kattintást is, amely megszünteti az átnézést.",
+  "thread.end": "Thread befejezése",
+  "thread.end.why": "Leállítja ezt a munkamenetet, és eldönti, mi történjen a worktreejével",
+  "thread.end.confirm": "Befejezed? A worktreeben lévő nem commitolt munka megmarad.",
+  "thread.end.ending": "Befejezés…",
+  "thread.end.cancel": "Mégse",
+  "thread.worktree.none": "A Thread véget ért. Nem volt saját worktreeje, így semmi nem lett eltávolítva.",
+  "thread.worktree.removed":
+    "A Thread véget ért. A worktreeje tiszta volt, ezért ez és a branch eltűnt: {path}, {branch}.",
+  "thread.worktree.branchKept":
+    "A Thread véget ért. Eltávolítva: {path}; a(z) {branch} branch megmaradt, mert a git nem törölte ({reason}).",
+  "thread.worktree.kept":
+    "A Thread véget ért. A worktreeje ({path}) egészben megmaradt a(z) {branch} branchen: {reason}",
+  "thread.worktree.keptDirty":
+    "A Thread véget ért. A worktreeje ({path}) egészben megmaradt a(z) {branch} branchen, {n, plural, one {# nem commitolt fájllal} other {# nem commitolt fájllal}}: {reason}",
+  "thread.refusedBy.rules": "a Tervin Rules megállította",
+  "thread.refusedBy.role": "a Role szerint, amely alatt dolgozott, megtagadva",
+  "thread.refusedBy.runtime": "a rajta dolgozó runtime megtagadta",
+  "thread.refusedBy.unattributed": "az eligazítás által meg nem nevezett kapu állította meg",
+  "thread.briefing.chip": "eligazítás",
+  "thread.briefing.chip.why":
+    "Az alábbi szöveg egy másik Thread feljegyzéséből készült eligazítás. Még semmi nem lett megosztva.",
+  "thread.briefing.source": "Innen: „{title}” · {origin}",
+  "thread.briefing.source.why": "A(z) „{title}” Threadből származik, amely itt futott: {origin}.",
+  "thread.briefing.hop": ", amely ezt innen kapta: {who}",
+  "thread.briefing.edited": "szerkesztve",
+  "thread.briefing.edited.why":
+    "Az eligazítás az elkészítése óta megváltozott. Amit ez a sáv mond, arra a feljegyzésre vonatkozik, amelyből készült, és az nem változott.",
+  "thread.briefing.summary":
+    "{summary} Az adott Thread saját feljegyzéséből másolva, nem összefoglalva. Még semmi nem lett megosztva.",
+  "thread.briefing.tests":
+    "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint.",
+  "thread.briefing.testsForeign":
+    "Tesztfutások: {observed} a Tervin megfigyelése szerint, {reported} az agent jelentése szerint, {foreign} más eszköz futtatta, és a csomagjában hozta.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Egy műveletet megállítottak, és az eligazítással együtt utazik:} other {# műveletet megállítottak, és az eligazítással együtt utaznak:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Egy műveletet megtagadtak, és az eligazítással együtt utazik:} other {# műveletet megtagadtak, és az eligazítással együtt utaznak:}}",
+  "thread.briefing.refusalTo": ", neki: {who}, e Thread előtt",
+  "thread.briefing.undrawn": "még {n}, az alábbi eligazításban felsorolva.",
+  "thread.briefing.notPredictive":
+    "Ez nem jelenti, hogy a következő agentet is megállítják; az eligazítás arra kéri, hogy kérdezés nélkül ne próbálja újra őket.",
+  "thread.briefing.omissions": "Kimaradt: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Egy megtagadás} other {# megtagadás}} benne innen származik: {who}, e Thread előtt.",
+  "thread.briefing.carriedAgents": "{n} agent, amely korábban tartotta",
+  "thread.handoff": "Átadás",
+  "thread.handoff.preparing": "Előkészítés…",
+  "thread.handoff.why":
+    "Megnyitja ennek a Threadnek a feljegyzését csomagként egy másik agentnek, hogy elolvasd, szerkeszd és elküldd. Semmi nem megy el, amíg meg nem nyomod a Küldés vagy az Indítás gombot.",
+  "thread.hook.failed": "sikertelen (kilépési kód: {code})",
+  "thread.hook.failedWith": "sikertelen (kilépési kód: {code}): {message}",
+  "thread.hook.times": "{n}-szor",
+  "thread.hook.ran": "{n, plural, one {# hookfutás befejeződött} other {# hookfutás befejeződött}}",
+  "thread.hook.events": "A Tervin hookja",
+  "thread.hook.event.fired": "lefutott",
+  "thread.hook.event.registered": "regisztrálva, még nem kérdezték meg",
+  "thread.hook.blocked": "{n} blokkolt egy műveletet",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {még # probléma, amelyet ez a runtime jelentett.} other {még # probléma, amelyet ez a runtime jelentett.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# további sor ettől a runtime-tól} other {# további sor ettől a runtime-tól}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Ez {n} egymást követő alkalommal történt. Az időbélyeg az elsőé.",
+  "thread.event.receipt.unedited": "a Tervin által összeállított és szerkesztetlenül átadott csomag",
+  "handoff.title": "Átadás",
+  "handoff.text": "A csomag, pontosan úgy, ahogy elmegy",
+  "handoff.target": "Kinek küldje",
+  "handoff.target.launch": "Új Thread itt: {name}",
+  "handoff.target.thread": "{title}, már fut",
+  "handoff.ask": "Kérés a következőtől",
+  "handoff.askBlank": "Írj egy utasítást a következő agentnek.",
+  "handoff.leftOut": "Kimaradt: soronként egy, a Tervin által még folyamatban talált lépések után",
+  "handoff.preparing": "A csomag újbóli előkészítése a módosításaiddal.",
+  "handoff.rebuildFailed": "A csomag nem tartalmazza a módosításaidat, ezért nem küldhető el.",
+  "handoff.prepareAgain": "Újbóli előkészítés",
+  "handoff.lockedByEdit":
+    "A szöveget szerkesztették, ezért a kérést és a kimaradtakat magában a szövegben módosítsd.",
+  "handoff.launch": "Indítás",
+  "handoff.send": "Küldés",
+  "handoff.cancel": "Mégse",
+  "handoff.close": "Bezárás",
+  "handoff.sendingTo": "Küldés ide: {where}",
+  "handoff.destinationGone": "A kiválasztott Thread már nem fogad promptot. Válaszd ki újra, hová küldöd.",
+  "handoff.prepareSuperseded":
+    "{title} csomagja azután készült el, hogy egy másik átadási ablak nyílt meg, ezért nem jelent meg fölötte. A megnyitásához nyomd meg újra az Átadás gombot itt: {title}.",
+  "handoff.sendingNote":
+    "Küldés. Az ablak bezárása nem állítja le a küldést; a válasza értesítésként jelenik meg.",
+  "handoff.sending": "A küldés még nem tért vissza.",
+  "handoff.empty": "A mező üres, ezért nincs mit küldeni. Zárd be, és a csomag nem megy el.",
+  "handoff.usedUp":
+    "Ezt a csomagot elhasználták. Zárd be, és nyomd meg újra az Átadás gombot egy új előkészítéséhez.",
+  "handoff.noDestination": "Nincs beállított agentprofil, és egyetlen futó Thread sem tud promptot fogadni.",
+  "handoff.estimate": "körülbelül {n} token a 2000-ből",
+  "handoff.estimate.cut": "körülbelül {n} token a 2000-ből; kivágva: {cuts}",
+  "handoff.over":
+    "körülbelül {n} tokennel a plafon felett; a megtagadások, a tesztek, a hozott előzmények, a kimaradtak és a következő kérése soha nincs kivágva",
+  "handoff.newThread": "egy új Thread",
+  "handoff.thatThread": "az a Thread",
 };
 
 export const READ: LanguageFile["READ"] = {};
