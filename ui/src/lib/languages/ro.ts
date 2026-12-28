@@ -1193,6 +1193,315 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.detail.walked":
     "{n, plural, one {# rând parcurs} few {# rânduri parcurse} other {# de rânduri parcurse}}",
   "ledger.seal.why.intact": "Sigiliul fiecărui rând se potrivește cu rândul dinaintea lui.",
+  "ledger.seal.state.broken": "sigiliu rupt",
+  "ledger.seal.detail.broken": "rândul {seq} nu corespunde",
+  "ledger.seal.why.broken": "Un rând nu se potrivește cu propriul sigiliu.",
+  "ledger.seal.state.unsealable": "sigiliu nedecidabil",
+  "ledger.seal.detail.unsealable": "rândul {seq} nu poate fi sigilat",
+  "ledger.seal.why.unsealable":
+    "Un rând conține octetul cu care sigiliul separă câmpurile, deci nimic nu poate spune dacă a fost modificat.",
+  "ledger.seal.state.unreadable": "sigiliu ilizibil",
+  "ledger.seal.detail.unreadable": "rândul {seq} nu poate fi citit",
+  "ledger.seal.why.unreadable":
+    "Un rând conține un gate, un rezultat sau un actor pe care această versiune nu îl poate citi, deci sigiliul lui nu poate fi verificat aici.",
+  "ledger.unreadable": "ilizibil",
+  "ledger.seal.state.endMismatch": "sfârșitul nu corespunde",
+  "ledger.seal.detail.endMismatch": "ultimul rând nu este sfârșitul înregistrat",
+  "ledger.seal.why.endMismatch":
+    "Fiecare rând prezent se potrivește cu cel dinaintea lui, iar înregistrarea Ledger-ului despre ultimul său rând lipsește sau numește alt sfârșit.",
+  "ledger.endMismatch.empty": "Sfârșitul nu corespunde: {detail}.",
+  "ledger.endMismatch":
+    "Sfârșitul nu corespunde: {detail}. {n, plural, one {Rândul prezent (#) se verifică.} few {Cele # rânduri prezente se verifică.} other {Cele # de rânduri prezente se verifică.}}",
+  "ledger.intact.empty": "Nu există rânduri. Un Ledger gol este intact.",
+  "ledger.intact.walked":
+    "{n, plural, one {S-a parcurs # rulare. Sigiliul ei corespunde.} few {S-au parcurs toate cele # rulări. Fiecare sigiliu corespunde cu rândul dinaintea lui.} other {S-au parcurs toate cele # de rulări. Fiecare sigiliu corespunde cu rândul dinaintea lui.}}",
+  "ledger.row.seal": "Rândul {seq}, sigiliu {hash}",
+  "ledger.intact.head":
+    "Ultimul rând parcurs este rândul {seq}, sigiliu {hash}. Rândurile tăiate de la sfârșit împreună cu înregistrarea Ledger-ului despre sfârșitul său nu ar putea fi observate de aici.",
+  "ledger.broken":
+    "Rândul {seq} nu corespunde: {detail} {n, plural, one {Rândul dinaintea lui (#) se verifică.} few {Cele # rânduri dinaintea lui se verifică.} other {Cele # de rânduri dinaintea lui se verifică.}}",
+  "ledger.unsealable":
+    "Rândul {seq} nu poate fi sigilat: {detail} {n, plural, one {Rândul dinaintea lui (#) se verifică.} few {Cele # rânduri dinaintea lui se verifică.} other {Cele # de rânduri dinaintea lui se verifică.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Ce spune jurnalul de audit despre acest refuz. Sigiliul nu îl acoperă.",
+  "ledger.row.does":
+    "Tastează asta la promptul panoului cu focus. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
+  "ledger.fill.noPane": "Niciun panou nu are focusul, deci nu există unde să se pună comanda.",
+  "ledger.fill.noShell":
+    "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci nu s-a tastat nimic.",
+  "ledger.nomatch.lead": "Nicio rulare nu se potrivește.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Singurul rând încărcat de această fereastră nu este cel căutat.} few {Niciunul dintre cele # rânduri încărcate de această fereastră nu este cel căutat.} other {Niciunul dintre cele # de rânduri încărcate de această fereastră nu este cel căutat.}}",
+  "ledger.nomatch.clear": "Goliți căutarea și filtrele",
+  "history.list.commands": "Istoric",
+  "history.list.prompts": "Prompturi",
+  "history.controls.label": "Căutați și restrângeți istoricul",
+  "history.count.noMatches": "Nicio potrivire",
+  "history.count.nothingCaptured": "Nimic capturat încă",
+  "history.count.blocks": "{n, plural, one {# Block} few {# Block-uri} other {# de Block-uri}}",
+  "history.count.shownOf": "{shown} din {matched} Block-uri",
+  "history.count.running": "{n} în rulare",
+  "history.count.searches": "caută în textul comenzilor, output și note",
+  "history.count.capped":
+    "cele mai noi {n} potriviri; interogarea se oprește acolo, deci pot exista altele mai vechi dincolo de ele",
+  "history.filter.all": "Toate",
+  "history.filter.all.hint":
+    "Fiecare comandă returnată de această interogare, fără niciun filtru care să o restrângă",
+  "history.filter.failed": "Eșuate",
+  "history.filter.failed.hint": "Doar comenzile încheiate cu cod nenul sau care au produs erori",
+  "history.filter.slow": "Lente",
+  "history.filter.slow.hint":
+    "Doar comenzile care au durat o secundă sau mai mult, adică de unde durata de pe rând încetează să fie în milisecunde",
+  "history.filter.noted": "Cu notă",
+  "history.filter.noted.hint": "Doar comenzile pe care ați scris o notă",
+  "history.filter.bookmarked": "Marcate",
+  "history.filter.bookmarked.hint": "Comenzile pe care le-ați păstrat intenționat",
+  "history.filter.thisProject": "Acest proiect",
+  "history.filter.thisProject.hint": "Doar comenzile rulate în proiectul deschis acum",
+  "history.filter.tag": "Arătați doar Block-urile etichetate {name}",
+  "history.filter.host": "Host",
+  "history.filter.host.hint":
+    "Doar comenzile înregistrate pe o mașină. Un Block al cărui host nu a fost raportat este listat ca necunoscut și nu poate fi ales aici.",
+  "history.filter.host.all": "Toate host-urile",
+  "history.search.placeholder": "Căutați în comenzi, output și note",
+  "history.search.label": "Căutați în istoric",
+  "history.stat.blocks": "Block-uri",
+  "history.stat.failures": "Eșecuri",
+  "history.stat.withTests": "Cu rezultate de teste",
+  "history.stat.outputStored": "Output stocat",
+  "history.stat.truncated": "Trunchiate",
+  "history.stat.truncated.hint":
+    "Output-ul a depășit limita inline și a fost scris pe disc. Extinderea unui rând îl aduce întreg.",
+  "history.notes":
+    "Se caută și în note. Deschideți un Block și scrieți una, iar cuvintele alese de dumneavoastră îl găsesc mai târziu chiar când nimic din output nu le conține.",
+  "history.about.show": "Arătați ce însumează aceste rezultate",
+  "history.about.hide": "Ascundeți ce însumează aceste rezultate",
+  "history.group.today": "Astăzi",
+  "history.group.yesterday": "Ieri",
+  "history.group.noProject": "niciun proiect înregistrat",
+  "history.group.why":
+    "Un panou, pe un branch, într-o zi. O comandă rulată în altă parte sau după miezul nopții începe grupul următor.",
+  "history.view.commands": "Comenzi",
+  "history.view.commands.hint": "Fiecare comandă pe care ați rulat-o, căutabilă după output",
+  "history.view.prompts": "Prompturi",
+  "history.view.prompts.hint": "Tot ce ați cerut unui agent și ce a răspuns",
+  "history.detail.narrow": "Fereastra este prea îngustă pentru inspector, deci un rând se deschide în listă.",
+  "history.detail.closed": "Inspectorul este închis, deci un rând se deschide în listă.",
+  "history.detail.request": "Inspectorul ține o cerere de permisiune, deci un rând se deschide în listă.",
+  "block.noCommand": "(nicio comandă înregistrată)",
+  "block.noExitStatus": "niciun cod de ieșire raportat",
+  "block.noExitStatus.why": "Runtime-ul a raportat rezultatul, dar nu și un cod de ieșire",
+  "block.truncated.shell": "output trunchiat la limita de captură",
+  "block.truncated.agent": "doar fragment: un eșantion limitat de la runtime, nu jurnalul complet",
+  "host.unknown": "o mașină pe care Tervin nu o poate numi",
+  "block.host.recorded": "Înregistrat pe {host}",
+  "block.host.unknown":
+    "Nu s-a înregistrat niciun host pentru acest Block. Tervin nu știe pe ce mașină a rulat și nu presupune că pe aceasta.",
+  "gate.stoppable": "poate fi oprită",
+  "gate.unstoppable": "nu poate fi oprită",
+  "inbox.label": "Decizii care vă așteaptă",
+  "inbox.count":
+    "{n, plural, one {# decizie vă așteaptă} few {# decizii vă așteaptă} other {# de decizii vă așteaptă}}",
+  "inbox.order": "ordonate după cât de departe ajung",
+  "inbox.held": "așteaptă de {age}",
+  "inbox.gate.stoppable.why": "Tervin ține această acțiune și nu o va rula până nu răspundeți.",
+  "inbox.gate.unstoppable.why":
+    "Tervin a văzut această acțiune și nu o poate ține. Răspunsul dumneavoastră este înregistrat lângă ea.",
+  "inbox.reach.named":
+    "{n, plural, one {# cale numită, cea mai largă} few {# căi numite, cele mai largi} other {# de căi numite, cele mai largi}}",
+  "inbox.reach.none": "Tervin nu a găsit aici nicio cale, deci nu se știe unde ajunge.",
+  "inbox.reach.none.why":
+    "blast_radius citește o linie de comandă după căile pe care le numește. Această cerere nu conține niciuna pe care să o poată citi.",
+  "inbox.observed": "Tervin nu ar fi putut opri asta; răspunsul înregistrează ce ați decis.",
+  "inbox.tooLate":
+    "Agentul nu o mai așteaptă. Răspunsul dumneavoastră este totuși înregistrat și creează în continuare orice permisiune alegeți.",
+  "inbox.detail": "Detalii",
+  "inbox.detail.why": "Categorii de risc, efecte secundare, fiecare cale pe care o numește și ce urmează.",
+  "inbox.detail.elsewhere": "Foaia răspunde cererii care a fost pusă prima, nu acesteia. Răspundeți-i aici.",
+  "approval.notConfirmed.reEvaluate":
+    "Cererea inițială a fost refuzată. Doar un workflow, notebook sau trigger în rulare poate rula varianta editată, și trebuie să treacă mai întâi de Tervin Rules.",
+  "approval.notConfirmed.unknown": "Nu mai este în așteptare: altceva i-a răspuns. Aici nu s-a decis nimic.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID nu a confirmat asta, deci nu s-a decis nimic. Acțiunea nu a rulat și cererea încă așteaptă. Apăsați același răspuns din nou ca să reîncercați.",
+  "approval.notConfirmed.notNow":
+    "Nu s-a putut răspunde acum, deci nu s-a decis nimic. Acțiunea nu a rulat și agentul încă așteaptă. Notificarea spune de ce.",
+  "approval.notConfirmed.unavailable":
+    "Tervin nu a putut cere o amprentă, deci nu s-a decis nimic. Acțiunea nu a rulat și cererea încă așteaptă. Setări → macOS → Securitate și sistem spune ce a raportat acest Mac, iar dezactivarea „Cereți o amprentă” acolo face ca acestea să primească iar răspuns în foaie.",
+  "approval.notConfirmed.undelivered":
+    "Agentul nu mai aștepta acest răspuns, deci nu l-a primit și nimic nu a rulat pe baza lui.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin nu a preluat acel răspuns, deci nu s-a decis nimic, iar cererea încă așteaptă.",
+  "approval.onceOnly":
+    "Acest agent acționează direct după răspunsul lui Tervin, deci această unică cerere poate fi permisă o dată sau refuzată, și nu se creează din ea nimic permanent.",
+  "approval.where.inspector": "inspector",
+  "approval.where.queue": "coada",
+  "approval.risk": "risc {level}",
+  "approval.position": "1 din {n}",
+  "approval.heading.required": "Este necesară aprobarea",
+  "approval.heading.observed": "Acțiune observată",
+  "approval.held": "Este ținută până răspundeți. Refuzul refuză cu adevărat.",
+  "approval.heldPast": "A fost ținută până răspundeți, iar termenul ei a trecut.",
+  "approval.observed": "Tervin nu ar fi putut opri asta, iar răspunsul nu o anulează.",
+  "approval.action.label": "linia care va fi rulată",
+  "approval.action.claim": "așa cum va rula: o variabilă apare ca atare, niciodată ca valoare",
+  "approval.action.writtenOut": "Scrisă în întregime, fiecare caracter invizibil numit:",
+  "approval.external.who": "instrument extern",
+  "inbox.attach.sheetOnly":
+    "O citire a unei previzualizări se atașează doar pe foaia de aprobare, care arată adresa de unde a fost luată.",
+  "inbox.external.sheetOnly":
+    "O comandă din exterior este permisă doar pe foaia de aprobare, unde fiecare caracter din ea este scris în întregime.",
+  "approval.external.claim":
+    "Numele este cel cu care se prezintă instrumentul prin socketul de control; Tervin nu îl poate verifica.",
+  "approval.external.onceOnly":
+    "O comandă din exterior rulează doar la răspunsul dumneavoastră aici: o dată, exact cum este afișată, sau deloc. Nu se creează din ea nimic permanent.",
+  "approval.section.why": "De ce sunteți întrebat",
+  "approval.section.affects": "Ce afectează",
+  "approval.section.sideEffects": "Efecte secundare așteptate",
+  "approval.section.pointed": "Încotro este îndreptată",
+  "approval.leavesWorktree": "Aceasta ajunge în afara copiei repository-ului dată acestui Thread.",
+  "approval.tooLate.lead": "Agentul nu o mai așteaptă.",
+  "approval.tooLate.rest":
+    "Răspunsul înregistrează totuși decizia și creează orice permisiune alegeți, dar nu poate opri acțiunea care a fost deja lăsată să treacă.",
+  "approval.cannotStop.lead": "Tervin nu poate opri această acțiune.",
+  "approval.cannotStop.rest":
+    "Runtime-ul agentului o rulează și își decide propriile permisiuni. Tervin a clasificat-o și a înregistrat-o și poate opri întregul Thread, dar refuzul de aici nu o oprește pe aceasta. Acesta nu este un sandbox.",
+  "approval.matchedRule": "Regula potrivită: {rule}",
+  "approval.deciding": "Se înregistrează decizia…",
+  "approval.answerable.label": "Se poate răspunde din",
+  "approval.answerable.window": "această fereastră",
+  "approval.answerable.socket":
+    "această fereastră și tervin ctl answer, care o poate doar refuza (controlul extern este activat)",
+  "approval.refusedVia": "Refuzată prin {tool}.",
+  "approval.refusedVia.audit": "Audit",
+  "approval.defer.held":
+    "Nu s-a decis nimic. Cererea rămâne în așteptare și acțiunea rămâne blocată; îi răspundeți în {where}.",
+  "approval.defer.observed":
+    "Nu s-a decis nimic. Cererea rămâne în așteptare și trece în {where}. Tervin nu ar fi putut opri această acțiune oricum.",
+  "approval.defer.label": "Răspundeți în {where}",
+  "approval.edit.why":
+    "Refuză linia inițială. Doar un workflow, notebook sau trigger în rulare poate rula varianta editată, și trebuie să treacă mai întâi de Tervin Rules. Cererea unui agent nu poate fi editată: runtime-ul lui nu are cum să primească o altă comandă.",
+  "approval.edit.label": "Rulați linia editată dacă Tervin Rules o permit",
+  "approval.allowOnce": "Permiteți o dată",
+  "approval.attachOnce": "Atașați o dată",
+  "approval.refuseAttach": "Refuzați",
+  "approval.acknowledge": "Confirmați că ați văzut",
+  "approval.allowTask": "Permiteți pentru acest Task",
+  "approval.acknowledgeTask": "Confirmați pentru acest Task",
+  "approval.allowWorkspace": "Permiteți pentru acest spațiu de lucru",
+  "approval.acknowledgeWorkspace": "Confirmați pentru acest spațiu de lucru",
+  "approval.workspace.why": "Se aplică doar exact acestei acțiuni, nu și celor asemănătoare",
+  "approval.dontRun": "Nu o rulați",
+  "approval.recordRefusal": "Înregistrați un refuz",
+  "approval.alwaysDeny": "Refuzați mereu asta",
+  "approval.alwaysDeny.why":
+    "Refuză asta și adaugă o regulă care refuză de acum linia aceasta, oricum ar fi spațiată și oricine ar cere-o. O puteți elimina în Setări.",
+  "approval.alwaysDeny.name": "Mereu refuzată dintr-o aprobare",
+  "approval.alwaysDeny.reason": "Utilizatorul refuză mereu asta.",
+  "deck.group.waiting": "Vă așteaptă",
+  "deck.group.working": "Lucrează",
+  "deck.group.failed": "Eșuate",
+  "deck.group.done": "Gata",
+  "deck.group.idle": "Inactive sau necunoscute",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Ce face Tervin însuși",
+  "deck.background.heading": "În fundal · {n}",
+  "deck.background.line": "Nimic din acestea nu este un agent și nimic nu vă așteaptă.",
+  "deck.heading.reading": "Se citește ce a rulat acest proiect",
+  "deck.heading.unread": "Nu s-a putut citi ce a rulat acest proiect",
+  "deck.heading.none": "Niciun agent încă",
+  "deck.heading.waiting":
+    "{waiting} din {total, plural, one {# agent} few {# agenți} other {# de agenți}} {waiting, plural, one {are} few {au} other {au}} nevoie de dumneavoastră",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, niciunul nu vă așteaptă} few {# agenți, niciunul nu vă așteaptă} other {# de agenți, niciunul nu vă așteaptă}}",
+  "deck.newThread.why": "Porniți un Thread, lăsând orice Thread în rulare să continue",
+  "deck.newThread.whyChord": "Porniți un Thread, lăsând orice Thread în rulare să continue ({chord})",
+  "deck.forgetAll": "Ștergeți istoricul",
+  "deck.forgetAll.why": "Uitați fiecare Thread înregistrat. Block-urile nu sunt atinse.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Uitați # Thread înregistrat? Cronologia lui dispare; Block-urile produse de el rămân.} few {Uitați # Thread-uri înregistrate? Cronologiile lor dispar; Block-urile produse de ele rămân.} other {Uitați # de Thread-uri înregistrate? Cronologiile lor dispar; Block-urile produse de ele rămân.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Uitați fiecare Thread înregistrat, {n} sau mai multe? Cronologiile lor dispar; Block-urile produse de ele rămân.",
+  "deck.forgetAll.do": "Uitați-le",
+  "deck.forgetAll.cancel": "Anulați",
+  "deck.filter.placeholder": "Filtrați după titlu, runtime sau director",
+  "deck.filter.label": "Filtrați Thread-urile",
+  "deck.filter.count": "{shown} din {total}",
+  "deck.filter.clear": "Goliți",
+  "deck.filter.clear.why": "Arătați din nou fiecare Thread",
+  "deck.decisions": "{n, plural, one {# decizie} few {# decizii} other {# de decizii}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# decizie} few {# decizii} other {# de decizii}} în {threads, plural, one {# Thread în așteptare} few {# Thread-uri în așteptare} other {# de Thread-uri în așteptare}}, inclusiv cele care nu aparțin niciunui Thread",
+  "deck.rename": "Redenumiți",
+  "deck.rename.label": "Redenumiți {title}",
+  "deck.rename.why": "Dați lui „{title}” un nume al dumneavoastră",
+  "deck.title.why": "{title}\nDublu clic ca să redenumiți",
+  "deck.age.why": "De la ultimul eveniment al acestui Thread",
+  "deck.interrupted": "nu a supraviețuit repornirii · era {doing}",
+  "deck.interrupted.why":
+    "Acest Thread nu a supraviețuit repornirii. Agentul rula ca proces copil al ferestrei care s-a închis, deci nu a rămas la ce să se reatașeze. Era {doing}{where}.",
+  "deck.interrupted.in": " în {cwd}",
+  "deck.providerGated": "gate la furnizor",
+  "deck.gate.why": "Tervin ține acțiunile acestui Thread și așteaptă un răspuns înainte să ruleze.",
+  "deck.cost.why": "Cât a raportat acest runtime că a cheltuit până acum.",
+  "deck.cost.none": "neraportat",
+  "deck.cost.none.why":
+    "Nu a sosit nicio captură de cost. Un runtime care nu își evaluează turele nu trimite niciuna, iar un Thread stocat nu are evenimente până nu este deschis.",
+  "deck.plan": "Plan",
+  "deck.plan.why": "Deschideți planul acestui Thread",
+  "deck.forget": "Uitați",
+  "deck.forget.why": "Uitați „{title}”: cronologia dispare, Block-urile lui rămân",
+  "agents.role.none": "niciun Role",
+  "agents.role.why": "Role-ul dat Task-ului care a lansat acest Thread, așa cum era la lansare.",
+  "agents.role.level.why":
+    "Role-ul sub care a fost lansat acest Thread și nivelul lui de permisiune, fixat la lansare. Nivelul este mai strict decât regulile dumneavoastră, niciodată mai lax, și acoperă acțiunile despre care acest agent întreabă Tervin.",
+  "agents.role.none.why":
+    "Acest Thread nu a fost lansat dintr-un Task cu un Role, deci nu este numit niciunul. Un profil numește o configurație, iar un ID de runtime un program, și niciunul nu este un Role.",
+  "agents.spec.none": "niciun spec",
+  "agents.spec.none.why":
+    "Nimic din această versiune nu scrie un spec, deci niciun Thread nu are unul la care să trimită. Suprafața Spec-uri completează asta în faza 3.",
+  "agents.duration.why":
+    "Între primul lucru pe care acest Thread a fost văzut făcându-l și ultimul. Ultimul lucru al unui Thread în rulare nu s-a terminat, deci numără în continuare.",
+  "agents.duration.none.why":
+    "Nu s-a observat nimic pe acest Thread, deci nu există două capete între care să se măsoare. Un Thread citit din baza de date nu are evenimente până nu este deschis.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Container",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Partajat",
+  "agents.absent": "neînregistrat",
+  "agents.isolation.none.why":
+    "Tervin nu a plasat acest Thread, deci unde ajung editările lui nu este ceva ce Tervin a văzut decizându-se.",
+  "agents.kebab.terminal": "Deschideți în Terminal",
+  "agents.timeline.close": "Toți agenții",
+  "agents.timeline.close.why":
+    "Arătați din nou fiecare agent. „{title}” rulează în continuare, rămâne selectat, iar caseta de mesaj de mai jos trimite tot către el.",
+  "agents.inbox.way": "Răspunsurile dumneavoastră sunt înregistrate în Istoric.",
+  "agents.start": "Porniți un agent",
+  "agents.group.waiting": "Vă așteaptă",
+  "agents.group.running": "În rulare",
+  "agents.group.finished": "Terminate",
+  "agents.flagged": "Semnalat pentru că {reason}",
+  "agents.openTerminal": "Deschideți în terminal",
+  "agents.openPane": "Deschideți-i panoul",
+  "agents.answerTerminal": "Răspundeți în terminal",
+  "agents.open": "Deschideți",
+  "agents.stop": "Opriți",
+  "agents.running.for": "rulează de {span}",
+  "agents.pinned.label": "Agenți, fixați lângă terminal",
+  "agents.pinned.title": "Agenți",
+  "agents.pinned.word": "Fixat",
+  "agents.pinned.close": "Închideți panoul Agents fixat",
+  "agents.pinned.narrow":
+    "Panoul Agents este fixat și nu este desenat: lângă el terminalul ar avea mai puțin de 80 de coloane. Lărgiți fereastra ca să îl vedeți.",
+  "agents.pinned.none": "Niciun Thread de agent încă.",
+  "agents.stop.why": "Opriți tura în desfășurare. Sesiunea rămâne deschisă.",
+  "agents.reviewChanges": "Verificați modificările",
+  "agents.reviewChanges.why": "Tervin a dat acestui agent un worktree propriu; Review îl citește.",
+  "agents.terminal": "Deschideți terminalul",
+  "agents.terminal.why":
+    "Un shell al dumneavoastră în worktree-ul acestui agent. Ce rulați acolo este al dumneavoastră și nu se pune în seama agentului.",
+  "agents.outside": "Nepornit de Tervin",
+  "agents.outside.note":
+    "Tervin poate vedea comenzile acestui agent, dar nu le poate pune pe pauză sau opri.",
 };
 
 export const READ: LanguageFile["READ"] = {};
