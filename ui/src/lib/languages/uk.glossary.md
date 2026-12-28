@@ -27,7 +27,7 @@ names in files.
 | branch | гілка | |
 | change set | набір змін | |
 | checkpoint | контрольна точка | |
-| chord | сполучення клавіш | |
+| chord | сполучення клавіш | or "сполучення" alone where the context says keys; neuter. Never "акорд", which is a musical chord |
 | command, command line | команда, командний рядок | |
 | command palette | палітра команд | |
 | commit | коміт, зробити коміт | |

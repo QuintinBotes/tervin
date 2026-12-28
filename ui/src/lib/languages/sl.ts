@@ -458,6 +458,60 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id taska SCF",
   "scf.start.press": "Pošlji in zaženi v SCF",
   "scf.start.close": "Zapri",
+  "move.row": "Premakni na drug računalnik…",
+  "move.off.agent":
+    "Premakniti je mogoče samo agenta Claude Code, ker Tervin ne pozna pogovora nobenega drugega agenta",
+  "move.off.working": "Njegov agent dela. Premaknite ga, ko bo miroval",
+  "move.off.waiting": "Njegov agent čaka na vaš odgovor. Odgovorite mu, preden ga premaknete",
+  "move.title": "Premakni agenta Taska {key} na drug računalnik",
+  "move.what": "Tukaj se ustavi in nadaljuje tam, s svojim pogovorom in necommitanim delom. Gre vse ali nič.",
+  "move.noHosts": "V vaših nastavitvah ssh ni naveden noben računalnik.",
+  "move.machine": "Računalnik",
+  "move.machine.pick": "Izberite računalnik",
+  "move.machines": "Gostitelji v vaši konfiguraciji ssh",
+  "move.repo": "Mapa projekta na {host}",
+  "move.asks": "»Preveri« vpraša {host}, kaj ima. Izve to mapo in nič drugega.",
+  "move.asking": "Sprašujem {host}, kaj ima…",
+  "move.check": "Preveri",
+  "move.notStopped":
+    "Tam Tervin ne more ustaviti njegovih ukazov niti vas vprašati o njih. Agentova lastna vprašanja bodo počakala v njegovem podoknu.",
+  "move.host": "Računalnik in njegov ključ",
+  "move.goes": "Kaj gre in kam",
+  "move.goes.commits":
+    "{n, plural, one {# commit} two {# commita} few {# commiti} other {# commitov}}, ki jih {host} nima.",
+  "move.changed":
+    "{n, plural, one {# spremenjena datoteka, se pošlje} two {# spremenjeni datoteki, se pošljeta} few {# spremenjene datoteke, se pošljejo} other {# spremenjenih datotek, se pošlje}}",
+  "move.new":
+    "{n, plural, one {# nova datoteka, se pošlje} two {# novi datoteki, se pošljeta} few {# nove datoteke, se pošljejo} other {# novih datotek, se pošlje}}",
+  "move.removed":
+    "{n, plural, one {# odstranjena datoteka, odstrani se tudi tam} two {# odstranjeni datoteki, odstranita se tudi tam} few {# odstranjene datoteke, odstranijo se tudi tam} other {# odstranjenih datotek, odstrani se tudi tam}}",
+  "move.talk": "Pogovor",
+  "move.talk.size":
+    "Skupaj {size}, poleg njega {n, plural, one {# datoteka} two {# datoteki} few {# datoteke} other {# datotek}}.",
+  "move.talk.secret": "Vsebuje vse, kar je agent tukaj prebral ali izpisal, tudi vsako skrivnost.",
+  "move.ignored":
+    "{n, plural, one {# prezrta datoteka, se ne pošlje} two {# prezrti datoteki, se ne pošljeta} few {# prezrte datoteke, se ne pošljejo} other {# prezrtih datotek, se ne pošlje}}",
+  "move.stays": "Kaj še ostane tukaj",
+  "move.checks": "Najdeno na {host}",
+  "move.misses": "Česa tam ne bo imel",
+  "move.command": "Ukaz tam",
+  "move.message": "Prvo sporočilo, ki ga dobi tam",
+  "move.left":
+    "Ostalo na {host} po premiku, ki se ni končal. »Premakni« to najprej izbriše, če tam od takrat ni bilo nič spremenjeno",
+  "move.byHand":
+    "Kopija tukaj ostane, je označena z »Moved« in Tervin je ne zažene znova. Ročni zagon claude --resume ni preprečen: potem bi agent tekel na obeh mestih.",
+  "move.press": "Premakni na {host}",
+  "move.cancel": "Prekliči",
+  "move.close": "Zapri",
+  "move.step.looking": "Še enkrat gledam obe strani…",
+  "move.step.stopping": "Ustavljam tukaj…",
+  "move.step.packing": "Pakiram…",
+  "move.step.sending": "Pošiljam…",
+  "move.step.checking": "Preverjam tam…",
+  "move.step.starting": "Zaganjam tam…",
+  "move.giveUp": "Vseeno nadaljuj tukaj",
+  "move.giveUp.why":
+    "»Znova poveži« vpraša računalnik in to razreši. Nadaljevanje tukaj ne vpraša nikogar. Če agent teče tam, bo potem tekel dvakrat.",
   "scf.card": "Zagon SCF {id} na {server}, zahtevan {at}. Pripada SCF, ni stanje tega Taska.",
   "scf.card.unseen": "SCF je ob {at} dobil ukaz za zagon, njegovega odgovora pa nismo videli.",
   "scf.steer": "Ta zagon pripada SCF. Usmerjajte ga v SCF.",
@@ -704,6 +758,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Razumem",
   "menu.keyboard.title": "Odpre pregled tipkovnice: vse vezave, kot so trenutno nastavljene.",
   "menu.log": "Dnevnik razhroščevanja",
+  "menu.log.title":
+    "Odpre Diagnostiko: vrstice, ki jih je to okno ohranilo v pomnilniku. Dogodki sami so na disku.",
   "menu.docs": "Dokumentacija",
   "menu.releases": "Opombe ob izdaji",
   "menu.issues": "Prijavi težavo",

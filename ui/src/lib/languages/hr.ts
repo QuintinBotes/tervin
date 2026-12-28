@@ -455,6 +455,60 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF id taska",
   "scf.start.press": "Pošalji i pokreni u SCF-u",
   "scf.start.close": "Zatvori",
+  "move.row": "Premjesti na drugo računalo…",
+  "move.off.agent":
+    "Premjestiti se može samo Claude Code agent, jer Tervin ne poznaje razgovor nijednog drugog agenta",
+  "move.off.working": "Njegov agent radi. Premjestite ga kad bude u mirovanju",
+  "move.off.waiting": "Njegov agent čeka vaš odgovor. Odgovorite mu prije premještanja",
+  "move.title": "Premjesti agenta Taska {key} na drugo računalo",
+  "move.what":
+    "Ovdje se zaustavlja i nastavlja ondje, sa svojim razgovorom i necommitanim radom. Ide sve ili ništa.",
+  "move.noHosts": "Vaše ssh postavke ne navode nijedno računalo.",
+  "move.machine": "Računalo",
+  "move.machine.pick": "Odaberite računalo",
+  "move.machines": "Hostovi u vašoj ssh konfiguraciji",
+  "move.repo": "Mapa projekta na {host}",
+  "move.asks": "„Provjeri“ pita {host} što ima. Javlja mu se ta mapa i ništa drugo.",
+  "move.asking": "Pitam {host} što ima…",
+  "move.check": "Provjeri",
+  "move.notStopped":
+    "Ondje Tervin ne može zaustaviti njegove naredbe ni pitati vas o njima. Vlastita pitanja agenta čekat će u njegovu oknu.",
+  "move.host": "Računalo i njegov ključ",
+  "move.goes": "Što ide i kamo",
+  "move.goes.commits": "{n, plural, one {# commit} few {# commita} other {# commitova}} koje {host} nema.",
+  "move.changed":
+    "{n, plural, one {# izmijenjena datoteka, šalje se} few {# izmijenjene datoteke, šalju se} other {# izmijenjenih datoteka, šalje se}}",
+  "move.new":
+    "{n, plural, one {# nova datoteka, šalje se} few {# nove datoteke, šalju se} other {# novih datoteka, šalje se}}",
+  "move.removed":
+    "{n, plural, one {# uklonjena datoteka, uklanja se i ondje} few {# uklonjene datoteke, uklanjaju se i ondje} other {# uklonjenih datoteka, uklanja se i ondje}}",
+  "move.talk": "Razgovor",
+  "move.talk.size":
+    "Ukupno {size}, uz {n, plural, one {# datoteku} few {# datoteke} other {# datoteka}} pokraj njega.",
+  "move.talk.secret": "Sadrži sve što je agent ovdje pročitao ili ispisao, i svaku tajnu.",
+  "move.ignored":
+    "{n, plural, one {# zanemarena datoteka, ne šalje se} few {# zanemarene datoteke, ne šalju se} other {# zanemarenih datoteka, ne šalje se}}",
+  "move.stays": "Što još ostaje ovdje",
+  "move.checks": "Pronađeno na {host}",
+  "move.misses": "Što ondje neće imati",
+  "move.command": "Naredba ondje",
+  "move.message": "Prva poruka koju ondje dobiva",
+  "move.left":
+    "Ostalo na {host} nakon premještanja koje nije dovršeno. „Premjesti“ to prvo briše, ako ondje od tada ništa nije mijenjano",
+  "move.byHand":
+    "Kopija ovdje ostaje, označena je s „Moved“ i Tervin je ne pokreće ponovno. Ručno pokretanje naredbe claude --resume nije spriječeno: tada bi agent radio na oba mjesta.",
+  "move.press": "Premjesti na {host}",
+  "move.cancel": "Odustani",
+  "move.close": "Zatvori",
+  "move.step.looking": "Još jednom gledam obje strane…",
+  "move.step.stopping": "Zaustavljam ovdje…",
+  "move.step.packing": "Pakiram…",
+  "move.step.sending": "Šaljem…",
+  "move.step.checking": "Provjeravam ondje…",
+  "move.step.starting": "Pokrećem ondje…",
+  "move.giveUp": "Ipak nastavi ovdje",
+  "move.giveUp.why":
+    "„Ponovno spoji“ pita računalo i to razjašnjava. Nastavak ovdje ne pita nikoga. Ako agent radi ondje, tada će raditi dvaput.",
   "scf.card": "SCF run {id} na {server}, zatražen {at}. SCF-ov, a ne stanje ovog Taska.",
   "scf.card.unseen": "SCF-u je poslan zahtjev za pokretanje {at}, a njegov odgovor nije viđen.",
   "scf.steer": "Ovaj je run SCF-ov. Upravljajte njime u SCF-u.",
@@ -700,6 +754,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Jasno",
   "menu.keyboard.title": "Otvara pregled tipkovnice: svako vezanje, kako je sada postavljeno.",
   "menu.log": "Zapisnik za otklanjanje pogrešaka",
+  "menu.log.title":
+    "Otvara Dijagnostiku: retke koje je ovaj prozor zadržao u memoriji. Sami događaji su na disku.",
   "menu.docs": "Dokumentacija",
   "menu.releases": "Bilješke o izdanju",
   "menu.issues": "Prijavi problem",
