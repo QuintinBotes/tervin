@@ -66,10 +66,14 @@ let telling = false;
 function tellHost(): void {
   if (telling) return;
   telling = true;
-  queueMicrotask(() => {
+  queueMicrotask(async () => {
     telling = false;
-    // Again until it is heard: quitting would otherwise lose the edit without a word.
-    void unsavedFilesSet([...unsavedFiles(), ...HELD.values()]).catch(() => setTimeout(tellHost, AGAIN_MS));
+    try {
+      await unsavedFilesSet([...unsavedFiles(), ...HELD.values()]);
+    } catch {
+      // Again until it is heard: quitting would otherwise lose the edit without a word.
+      setTimeout(tellHost, AGAIN_MS);
+    }
   });
 }
 // A page that was reloaded holds nothing, whatever the one before it said.
