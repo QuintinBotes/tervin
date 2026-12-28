@@ -98,8 +98,8 @@ fn main() {
         std::process::exit(code);
     }
 
-    // `tervin extension new|check|pack <folder>`, before the app for `ctl`'s reason: it answers
-    // from the folder it is given.
+    // `tervin extension new|check|pack|catalogue <folder>`, before the app for `ctl`'s reason: it
+    // answers from the folder it is given.
     if let Some(code) = tervin_app::extension_cli::run_subcommand(&args) {
         std::process::exit(code);
     }

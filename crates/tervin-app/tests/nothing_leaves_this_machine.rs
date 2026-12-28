@@ -661,7 +661,8 @@ const OUTBOUND: &[Site] = &[
                   443, on the press of Install from a Git address; a catalogue's address, on the \
                   press that reads it; and the address its entry names, on the press of that \
                   entry's Install; and an installed extension's own address, on the press \
-                  of Check for an update. Never otherwise. Tervin \
+                  of Check for an update. `tervin extension catalogue`, typed in a terminal, does \
+                  what an entry's Install does for each new entry of its folder. Never otherwise. Tervin \
                   looks the name up once, refuses it if any answer is not public, and holds the \
                   person's own `git` to those answers. No redirect is followed, no proxy is used \
                   and no submodule is fetched. For a github.com repository the same press then sends \

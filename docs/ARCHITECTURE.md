@@ -3195,6 +3195,12 @@ and `extension_program.rs`'s tests compare it with `OPERATIONS`, the refusal wor
 manifest's keys and every bound, both ways. An install keeps its folder under `extension.folder:<id>`
 beside the digest agreed to, so the record holds only while those are the files in use.
 
+`tervin-app/src/extension_listing.rs` is `tervin extension catalogue` (#961), the check of a catalogue's own repository, of which
+`catalogue/` is the first. Entries are one file each and `index.json` is written from them, so what people read is always a list whose
+signature holds. The signed list is also the only record: `waiting` and `given`, two fields the reader ignores, hold when a version
+was first named and whose an id is, by GitHub's numbers for the account and the repository. So neither a pull request nor a commit's date can move them. Fetching, the digest, the
+manifest and the list's shape are the reader's own functions, and what is written goes through the reader's `parse` first.
+
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
 and size checks as every other member and returns its bytes' SHA-256 and nothing else: no

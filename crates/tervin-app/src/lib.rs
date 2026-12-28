@@ -48,6 +48,7 @@ pub mod editor;
 pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
+mod extension_listing;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;

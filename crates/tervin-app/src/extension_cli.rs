@@ -1,10 +1,13 @@
 //! `tervin extension new|check|pack`: what a person who writes an extension needs before anybody
-//! installs it (spec 058, slice 8).
+//! installs it (spec 058, slice 8). `catalogue` is dispatched here too, and is
+//! `extension_listing.rs`.
 //!
 //! The folder is read by `block_engine::extension::read`, which is what the app's own sheet reads
 //! one with, so a refusal here is the sentence a person installing it would get. Nothing here needs
-//! a running Tervin, opens its database or runs anything in the folder.
+//! a running Tervin, opens its database or runs anything in the folder, and `catalogue` alone
+//! connects.
 
+use crate::extension_listing::{self, Write as WriteList};
 use crate::extensions::{files_of, read_folder, same_folder};
 use crate::{cli, extension_program};
 use block_engine::extension::{check_id, Adds, Extension, File, API, MANIFEST};
@@ -78,6 +81,12 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                     .and_then(|here| pack(Path::new(folder), &here))
             }
         }
+        cli::VERB_EXTENSION_CATALOGUE => match asked_of_a_catalogue(rest) {
+            Ok((folder, write)) => {
+                extension_listing::run(Path::new(folder), write.as_ref(), &Default::default())
+            }
+            Err(problem) => return usage(&problem),
+        },
         _ => return usage(""),
     };
     Some(match answer {
@@ -109,6 +118,34 @@ fn asked(rest: &[String]) -> Result<(&str, &str, bool), String> {
         return Err("`new` needs one folder.".into());
     };
     Ok((folder, id, program))
+}
+
+/// The folder, and what `--write` and `--at-once` say, in any order.
+fn asked_of_a_catalogue(rest: &[String]) -> Result<(&str, Option<WriteList<'_>>), String> {
+    let (mut folders, mut key, mut at_once) = (Vec::new(), None, Vec::new());
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let mut after = |what: &str| {
+            let next = words.next().filter(|next| !next.starts_with('-'));
+            next.ok_or_else(|| format!("{word} needs {what} after it."))
+        };
+        match word {
+            cli::WRITE_FLAG => key = Some(after("the fingerprint of the catalogue's key")?),
+            cli::AT_ONCE_FLAG => at_once.push(after("an id")?),
+            flag if flag.starts_with('-') => {
+                return Err(format!("`catalogue` does not take {flag}."))
+            }
+            folder => folders.push(folder),
+        }
+    }
+    let [folder] = folders[..] else {
+        return Err("`catalogue` needs one folder.".into());
+    };
+    match key {
+        Some(key) => Ok((folder, Some(WriteList { key, at_once }))),
+        None if at_once.is_empty() => Ok((folder, None)),
+        None => Err("--at-once is for --write.".into()),
+    }
 }
 
 /// Text from the folder as a terminal is safe to be given it: a file's name, a command or a
@@ -190,9 +227,19 @@ fn read(folder: &Path) -> Result<(std::path::PathBuf, Extension), String> {
 
 fn check(folder: &Path) -> Answer {
     let (_, read) = read(folder)?;
+    let mut said = describe(&read);
+    said.push_str(&format!(
+        "Nothing in this folder stops Tervin from installing it. Contract {API} may change, and nobody has reviewed the \
+         files.\n"
+    ));
+    Ok(said)
+}
+
+/// What each file of an extension adds, what its program may ask for, its digest and the warnings.
+pub(crate) fn describe(read: &Extension) -> String {
     let manifest = &read.manifest;
     let mut said = format!("{} {}\n\n", manifest.id, manifest.version);
-    for file in files_of(&read) {
+    for file in files_of(read) {
         let adds = match (file.adds, &file.name) {
             ("manifest", _) => "names the extension".to_string(),
             ("program", _) => "the program it runs".to_string(),
@@ -210,7 +257,7 @@ fn check(folder: &Path) -> Answer {
             said.push_str(&format!("    {name}{}\n", command.command));
         }
     }
-    if let Some(program) = extension_program::view(&read) {
+    if let Some(program) = extension_program::view(read) {
         said.push_str(&format!(
             "\nIt runs a program on the press of the person who installs it: {}\n",
             program.command
@@ -241,14 +288,10 @@ fn check(folder: &Path) -> Answer {
         "\nSHA-256 over every name, every byte and which files can be run:\n{}\n\n",
         read.digest
     ));
-    for warning in warnings(&read) {
+    for warning in warnings(read) {
         said.push_str(&format!("Warning: {warning}\n"));
     }
-    said.push_str(&format!(
-        "Nothing in this folder stops Tervin from installing it. Contract {API} may change, and nobody has reviewed the \
-         files.\n"
-    ));
-    Ok(said)
+    said
 }
 
 /// What an author most likely did not mean, and only where it is certain.

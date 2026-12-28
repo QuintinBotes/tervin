@@ -250,6 +250,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Advanced, Extensions can read catalogues: signed lists of extensions, each at an address you add. Tervin
   comes with none. You see the key's fingerprint before you add one, and another key later stops the read.
 - An extension whose files a catalogue revoked is turned off when you next read that catalogue, and its row has the reason.
+- `tervin extension catalogue <folder>` checks the entries of a catalogue you run or want to be in, and writes its next list for
+  you to sign. `catalogue/` in Tervin's repository is a folder to start one from. There is no catalogue yet.
   You can remove it or turn it on again. Listed does not mean reviewed: nobody has read the code for you.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
