@@ -839,7 +839,11 @@ struct Kept(tempfile::TempDir);
 /// that is not, and one more after the load was over.
 const KEEPER: &str = r#"<!doctype html><script>
 const said = (what, how) => fetch('/said/' + what + '/' + how);
-said('found', [document.cookie.split('; ').sort().join('&'), localStorage.kept, 'x'].join('|'));
+// Answered before the load is over, so it is said whatever ends the window then.
+const found = [document.cookie.split('; ').sort().join('&'), localStorage.kept, 'x'].join('|');
+const first = new XMLHttpRequest();
+first.open('GET', '/said/found/' + found, false);
+first.send();
 document.cookie = 'kept=CookieToKeep1038; max-age=9999; secure; samesite=strict';
 document.cookie = 'session=CookieNotToKeep1038; secure';
 localStorage.kept = 'StoredToKeep1038';
@@ -863,6 +867,19 @@ impl Kept {
         Some(kept)
     }
 
+    /// Forget it as Tervin does, by the binary that made the key: macOS lets no other.
+    fn forget(&self) -> Result<(), String> {
+        std::env::set_var("TERVIN_PREVIEW_TOUCH_ID", "forget");
+        let tervin = PathBuf::from(env!("CARGO_BIN_EXE_tervin"));
+        let previews = Previews::new(tervin, Arc::new(|_| Ok(())));
+        let said = previews.open_profile("docs.test", false, Box::new(|| {}));
+        std::env::set_var("TERVIN_PREVIEW_TOUCH_ID", "yes");
+        match said {
+            Err(said) if said.contains("all forgotten") => Ok(()),
+            said => Err(format!("{said:?}")),
+        }
+    }
+
     fn file(&self) -> Vec<u8> {
         std::fs::read(profile::file(self.0.path())).unwrap()
     }
@@ -871,8 +888,8 @@ impl Kept {
 impl Drop for Kept {
     fn drop(&mut self) {
         // Its window may still be going, and holds the lock until it has.
-        for _ in 0..100 {
-            if profile::forget_at(self.0.path()).is_ok() {
+        for _ in 0..50 {
+            if self.forget().is_ok() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -950,7 +967,7 @@ fn a_sealed_profile_brings_back_a_cookie_and_local_storage_in_a_new_process() {
     });
 
     // And once it is forgotten the site knows nobody.
-    profile::forget_at(kept.0.path()).unwrap();
+    kept.forget().unwrap();
     assert!(!profile::there(kept.0.path()));
     let (_window, after) = found(&sites, &previews, true, Box::new(|| {}));
     assert_eq!(after, NOTHING_FOUND);
@@ -966,14 +983,14 @@ fn the_profile_file_holds_no_cookie_a_reader_could_find() {
     let sites = keeper_sites(&authority);
     let previews = sites.previews(&authority, "docs.test=1.1.1.1", "behind");
     let (_window, _) = found(&sites, &previews, true, Box::new(|| {}));
-    let empty = kept.file().len();
     wait_for("the first seal", 20, || {
         previews
             .profile_sites()
             .is_some_and(|sites| !sites.is_empty())
     });
     let sealed = kept.file();
-    assert!(sealed.len() > empty);
+    // More than one with nothing in it: the first word, a block, a block of padding, the tag.
+    assert!(sealed.len() > 8 + 16 + 16 + 32);
     for word in ["1038", "docs", "kept", "cookie", "Cookie", "bplist"] {
         for word in [
             word.as_bytes().to_vec(),
@@ -1026,10 +1043,12 @@ fn forget_everything_in_the_windows_bar_ends_it_and_leaves_nothing() {
     let sites = keeper_sites(&authority);
     let previews = Arc::new(sites.previews(&authority, "docs.test=1.1.1.1", "forget"));
     // As `browser_profile::forget` does it, which needs the whole app.
-    let (ends, at) = (Arc::clone(&previews), kept.0.path().to_path_buf());
+    let ends = Arc::clone(&previews);
+    let kept = Arc::new(kept);
+    let its = Arc::clone(&kept);
     let forget_all = move || {
         ends.end_profile().unwrap();
-        profile::forget_at(&at).unwrap();
+        its.forget().unwrap();
     };
     let (window, _) = found(&sites, &previews, true, Box::new(forget_all));
     wait_for("the window ending", 20, || !window.runs());

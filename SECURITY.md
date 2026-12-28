@@ -585,7 +585,8 @@ opened, deleted, or emptied after 30 days without use, with no site in it. A fil
 (`a_changed_profile_file_is_refused_and_never_replaced_by_an_empty_one`). Nothing is taken from Safari, Chrome or another browser.
 
 *Forgetting.* Forget everything, in the window's bar and in Settings, Browser, ends the window and deletes the key, then the file, and names
-what is left if one would not go (`forgetting_deletes_the_key_and_the_file_and_names_what_is_left`). A site may still hold the sign-in open on its side: sign out there to end it.
+what is left if one would not go. That happens to a key an earlier build of Tervin made, which macOS lets only that build delete: the file goes, and the
+message says to delete the key in Keychain Access (`forgetting_deletes_the_key_and_the_file_and_names_what_is_left`). A site may still hold the sign-in open on its side: sign out there to end it.
 
 *What it does not stop.* **What keeps a program running as you, an agent included, from the key is macOS's own question, which is a
 narrowing and not a wall.** The build is not signed, so after a rebuild macOS may ask you for Tervin itself too, and a person used to the question may press

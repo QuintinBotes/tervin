@@ -1,7 +1,7 @@
 //! The seal on what an internet window keeps (#1038, spec 059): one file, encrypted and
 //! authenticated, whose key is in the Keychain.
 //!
-//! Only the window's own process comes here, by way of `preview_keeps.rs`, and a test reads the
+//! Only the window's own process comes here, from `preview_window.rs` and `preview_keeps.rs`, and a test reads the
 //! source to hold it. Tervin's own process never has the key nor what the file holds.
 //!
 //! The file is `TVNPROF1`, 16 random bytes, the plaintext under AES-256-CBC, and an HMAC-SHA256 of
@@ -300,6 +300,13 @@ mod rehearsal {
         let said = std::env::var("TERVIN_PREVIEW_TOUCH_ID").unwrap_or_default();
         let verdict = match said.as_str() {
             "yes" => Verdict::Confirmed,
+            // Only the program that made a Keychain item may delete it, and that is this binary,
+            // which the app is as well, and never the test's.
+            "forget" => {
+                let place = std::env::var_os("TERVIN_PREVIEW_PROFILE").unwrap_or_default();
+                let gone = crate::browser_profile::rehearsal::forget_at(place.as_ref());
+                Verdict::Refused(gone.err().unwrap_or_else(|| "all forgotten".into()))
+            }
             _ => Verdict::Refused("the test said no".into()),
         };
         Some((Arc::new(Answers(verdict)), false))
@@ -538,8 +545,10 @@ mod tests {
             named.sort();
             named
         };
-        // `lib.rs` says that the modules are there.
-        assert_eq!(named_in("profile_seal"), ["lib.rs", "preview_keeps.rs"]);
-        assert_eq!(named_in("preview_keeps"), ["lib.rs", "preview_window.rs"]);
+        // Both run in the window's process: `preview::show` is the one way into the second.
+        let window = ["preview_keeps.rs", "preview_window.rs"];
+        assert_eq!(named_in("profile_seal::"), window);
+        assert_eq!(named_in("preview_keeps::"), window[1..]);
+        assert_eq!(named_in("preview_window::show"), ["preview.rs"]);
     }
 }

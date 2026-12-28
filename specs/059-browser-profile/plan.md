@@ -7,7 +7,7 @@ new rule, no new dependency.
 
 | | The window's own process | Tervin |
 |---|---|---|
-| Lock, Touch ID, key, seal, cookies | Does it | Never. `profile_seal.rs` is named by `preview_keeps.rs` alone, and that by `preview_window.rs` alone, which a test reads from the source |
+| Lock, Touch ID, key, seal, cookies | Does it | Never. `profile_seal.rs` is named by `preview_keeps.rs` and `preview_window.rs` alone, which run there and which a test reads from the source |
 | Forget everything | Its button asks Tervin | Ends the window, then deletes the key, then the file |
 | Knows | Everything | Whether there is a profile, when its file was last written, and the sites' names while the window is open, in memory |
 

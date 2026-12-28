@@ -359,9 +359,10 @@ const SETS: Login = Login("Tervin variable set");
 mod login {
     use objc2_core_foundation::{CFBoolean, CFData, CFDictionary, CFRetained, CFString, CFType};
     use objc2_security::{
-        errSecDuplicateItem, errSecItemNotFound, errSecSuccess, errSecUserCanceled,
-        kSecAttrAccount, kSecAttrService, kSecClass, kSecClassGenericPassword, kSecReturnData,
-        kSecValueData, SecItemAdd, SecItemCopyMatching, SecItemDelete, SecItemUpdate,
+        errSecDuplicateItem, errSecInvalidOwnerEdit, errSecItemNotFound, errSecSuccess,
+        errSecUserCanceled, kSecAttrAccount, kSecAttrService, kSecClass, kSecClassGenericPassword,
+        kSecReturnData, kSecValueData, SecItemAdd, SecItemCopyMatching, SecItemDelete,
+        SecItemUpdate,
     };
 
     fn dictionary(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFString, CFType>> {
@@ -393,6 +394,13 @@ mod login {
         match status {
             s if s == errSecSuccess => Ok(()),
             s if s == errSecUserCanceled => Err("You answered no to macOS.".into()),
+            // Each unsigned build is another program to macOS, and only an item's maker may
+            // delete or change it.
+            s if s == errSecInvalidOwnerEdit => Err(
+                "Another build of Tervin made it, so macOS does not let this one change it. \
+                 Delete it in Keychain Access, under that name."
+                    .into(),
+            ),
             s => Err(format!("The Keychain answered with error {s}.")),
         }
     }

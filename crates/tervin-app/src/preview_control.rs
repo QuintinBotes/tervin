@@ -554,6 +554,10 @@ mod tests {
         }));
         all.push(Said::Left { close: true });
         all.push(Said::Off { mark: 1 });
+        all.push(Said::Sites {
+            sites: vec!["a.test".into()],
+        });
+        all.push(Said::ForgetAll);
         for said in &all {
             match said {
                 Said::Ready
@@ -562,7 +566,9 @@ mod tests {
                 | Said::StoppedHere { .. }
                 | Said::Page(_)
                 | Said::Left { .. }
-                | Said::Off { .. } => {}
+                | Said::Off { .. }
+                | Said::Sites { .. }
+                | Said::ForgetAll => {}
             }
         }
         all
