@@ -11,8 +11,8 @@
  * wrong guess, an answer that did not come, a pause) the next letter goes out and is not drawn.
  * Once a letter or a digit has come back as itself, the ones after it are. A program that reads
  * without an echo never brings one back, and a mask of `*` or `•` is neither. A letter that was sent
- * before its line was there proves nothing: the far terminal can echo the first few of a password
- * after the question, from before the program turned that off.
+ * before its line was there proves nothing: the far terminal echoes the first few of a password typed
+ * too early, and of one typed twice the second looks like a line that echoes.
  *
  * What that cannot see is a program that turns its echo off in the middle of a line, prints
  * nothing, and is typed at within {@link PAUSE_MS} of the last echo: the letters of one

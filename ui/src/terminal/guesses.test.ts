@@ -115,13 +115,13 @@ describe("Guesses at a typed line", () => {
     expect(line.shown()).toBeNull();
   });
 
-  it("draws_no_more_of_a_password_whose_first_letters_were_echoed_after_the_question", () => {
-    // As in a run on Linux: the terminal had read them before the echo was off, and printed them later.
-    for (const y of [0, 1]) {
+  it("draws_no_more_of_a_password_whose_first_letters_were_echoed", () => {
+    // Echoed before the program turned that off, and once typed twice.
+    for (const [y, answer] of [[0, "Password: hun"], [1, "Password: hun"], [1, "hunter2hun"]] as const) {
       const line = known();
-      line.key("\r", ..."hunter2");
+      line.key("\r", ..."hunter2hunter2");
       line.y = y;
-      line.answer("Password: hun");
+      line.answer(answer);
       expect(line.shown()).toBeNull();
       for (const ch of "hunter2") {
         line.key(ch);
