@@ -77,3 +77,16 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | verdikt | |
 | waiting on you | čeká na vás | |
 | window | okno | |
+| card (of a command or a Task) | kartička | "karta" is a tab |
+| lane | dráha | arena |
+| judge | soudce | |
+| skill | dovednost | |
+| gate (noun) | brána | "hlídat" for gating |
+| look again | zkontrolovat znovu | |
+| sidebar | postranní lišta | |
+| notice rail | lišta oznámení | |
+| shell prompt | výzva | an agent's prompt stays "prompt" |
+| composer | pole zprávy | |
+| reject (hunk or file) | zamítnout | "zahodit" is discard |
+| layout / arrangement | rozložení / uspořádání | |
+| board columns | Backlog, K udělání, Probíhá, V Review, Hotovo | |
