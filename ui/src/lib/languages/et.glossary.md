@@ -13,7 +13,7 @@ Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode. A case ending follows an a
 Thread'is, Task'id.
 
 What Estonian developers say in English, with the same apostrophe: agent (agendi), commit, push,
-pull request, merge, rebase, diff, hunk, checkpoint, clone, stash, upstream, remote, worktree, prompt,
+pull request, merge, rebase, diff, hunk, checkpoint, clone, stash, upstream, remote, worktree, checkout, prompt,
 hook, gate, runtime, scrollback, shell, token, trigger, endpoint, workflow, notebook. Verbs are said as
 "teha commit / push / merge / rebase"; stage is "indeksisse lisada".
 
