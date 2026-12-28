@@ -2452,6 +2452,442 @@ export const LINES: LanguageFile["LINES"] = {
   "pane.mouse.give": "Lig do chláir anseo an luch a úsáid",
   "pane.mouse.kept": "Ní fhaigheann cláir sa phána seo an luch a thuilleadh: roghnaíonn tarraingt téacs.",
   "pane.mouse.given": "Faigheann cláir sa phána seo an luch arís nuair a iarrann siad í.",
+  "pane.mouse.none": "Níl teirminéal anseo a bhféadfaí a luch a athrú.",
+  "pane.duplicate.noCommand":
+    "Níor dúblaíodh rud ar bith. Níl ordú ag Tervin a thuilleadh a shroicheann óstach an phána seo, agus bheadh blaosc anseo ar an meaisín seo.",
+  "pane.link.remoteFile":
+    "Tá an comhad sin ar óstach an phána. Níor oscail Tervin rud ar bith, ós rud é gur comhad eile an chonair chéanna ar an meaisín seo.",
+  "pane.attachScreen": "Lig do ghníomhaire an scáileán seo a léamh nó a fhaire uair amháin",
+  "pane.attachScreen.noTerminal": "Níl teirminéal beo ag an bpána seo le léamh.",
+  "pane.attachScreen.done":
+    "Laistigh de chúig nóiméad, is féidir le gníomhaire an scáileán seo a fháil uair amháin le tervin ctl read-screen, nó an pána a fhaire uair amháin ar lorg téacs le wait-text, nach n-insítear dó ach tá nó níl.",
+  "pane.watchScreen.began":
+    "Tá gníomhaire ag faire ar phána a cheangail tú ar lorg téacs. Tá Tóg an scáileán seo ar ais ina roghchlár.",
+  "pane.takeScreenBack": "Tóg an scáileán seo ar ais",
+  "pane.takeScreenBack.done": "Ní féidir le haon ghníomhaire an scáileán sin a léamh ná a fhaire anois.",
+  "pane.takeScreenBack.late":
+    "Ní raibh rud ar bith le tógáil ar ais: bhí sé úsáidte ag gníomhaire cheana, nó bhí cúig nóiméad caite.",
+  "explorer.copyPath": "Cóipeáil an chonair",
+  "explorer.menu.label": "Gníomhartha do {name}",
+  "explorer.menu.open": "Oscail",
+  "explorer.menu.insert": "Ionsáigh an chonair sa teirminéal",
+  "explorer.menu.agent": "Ceangail le leid gníomhaire",
+  "explorer.menu.file": "Comhad nua",
+  "explorer.menu.folder": "Fillteán nua",
+  "explorer.menu.rename": "Athainmnigh",
+  "explorer.menu.trash": "Bog go dtí an Bruscar",
+  "explorer.new": "Nua",
+  "explorer.new.why": "Déan comhad nó fillteán in {name}.",
+  "explorer.change.name": "Ainm",
+  "explorer.change.cancel": "Cealaigh",
+  "explorer.change.keep": "Coinnigh é",
+  "explorer.change.file.title": "Comhad nua in",
+  "explorer.change.file.go": "Déan an comhad",
+  "explorer.change.folder.title": "Fillteán nua in",
+  "explorer.change.folder.go": "Déan an fillteán",
+  "explorer.change.rename.title": "Athainmnigh",
+  "explorer.change.rename.go": "Athainmnigh",
+  "explorer.change.trash.title": "Bog go dtí an Bruscar:",
+  "explorer.change.trash.go": "Bog go dtí an Bruscar",
+  "explorer.change.trash.folder": "agus gach rud ann.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Tá athrú amháin gan sábháil anseo, agus imíonn sé freisin. Níl sé in aon chomhad, mar sin ní féidir le Tervin é a thabhairt ar ais.} two {Tá # athrú gan sábháil anseo, agus imíonn siad freisin. Níl siad in aon chomhad, mar sin ní féidir le Tervin iad a thabhairt ar ais.} few {Tá # athrú gan sábháil anseo, agus imíonn siad freisin. Níl siad in aon chomhad, mar sin ní féidir le Tervin iad a thabhairt ar ais.} many {Tá # n-athrú gan sábháil anseo, agus imíonn siad freisin. Níl siad in aon chomhad, mar sin ní féidir le Tervin iad a thabhairt ar ais.} other {Tá # athrú gan sábháil anseo, agus imíonn siad freisin. Níl siad in aon chomhad, mar sin ní féidir le Tervin iad a thabhairt ar ais.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Tá athrú amháin gan sábháil anseo. Téann sé go dtí an t-ainm nua leis an gcomhad agus níl sé sábháilte fós.} two {Tá # athrú gan sábháil anseo. Téann siad go dtí an t-ainm nua lena gcomhaid agus níl siad sábháilte fós.} few {Tá # athrú gan sábháil anseo. Téann siad go dtí an t-ainm nua lena gcomhaid agus níl siad sábháilte fós.} many {Tá # n-athrú gan sábháil anseo. Téann siad go dtí an t-ainm nua lena gcomhaid agus níl siad sábháilte fós.} other {Tá # athrú gan sábháil anseo. Téann siad go dtí an t-ainm nua lena gcomhaid agus níl siad sábháilte fós.}}",
+  "explorer.change.busy": "Iarrtha, agus ag feitheamh leis an bhfreagra.",
+  "explorer.change.needsName": "Clóscríobh ainm nua ar dtús.",
+  "explorer.change.reads": "Tá carachtar folaithe san ainm:",
+  "explorer.change.editLeft":
+    "Tá athrú gan sábháil á choinneáil ag Tervin fós faoi {path}, áit nach bhfuil comhad anois. Déan comhad den ainm sin agus oscail é chun an t-athrú a fháil ar ais.",
+  "explorer.change.editThere":
+    "Níor athainmníodh rud ar bith. Tá athrú gan sábháil á choinneáil ag Tervin fós faoin ainm sin, agus chuirfí an ceann seo ina áit.",
+  "explorer.menu.insert.nopane": "Níl pána oscailte, mar sin níl áit ar bith leis an gconair a scríobh.",
+  "explorer.copyPath.why": "Cóipeáil an chonair chuig {name}.",
+  "explorer.copyPath.done": "Cóipeáladh {path}.",
+  "explorer.copyPath.refused":
+    "Dhiúltaigh an ghearrthaisce don scríobh, mar sin níor cóipeáladh rud ar bith. Tá an chonair i leid uirlise an ró seo.",
+  "explorer.footer.click":
+    "Osclaíonn cliceáil an comhad i bpainéal: markdown rindreáilte, pictiúr nó PDF taispeánta, aon rud eile mar a théacs féin, ineagarthóireachta nuair is féidir le Tervin é a scríobh.",
+  "explorer.footer.menu":
+    "Deaschliceáil ró, nó brúigh Shift-F10, chun oscailt, cóipeáil, ionsá, nochtadh, déanamh, athainmniú nó cur sa bhruscar. Clóscríobhann Ionsá an chonair ag an leid gan Return.",
+  "viewer.document": "Doiciméad",
+  "viewer.file": "Comhad",
+  "viewer.picture": "Pictiúr",
+  "viewer.bytes": " · {n} beart",
+  "viewer.back": "Ar ais",
+  "viewer.split": "Oscail i scoilt",
+  "viewer.split.why":
+    "Taispeáin an comhad seo i bpána in aice leis an gceann faoi fhócas. Téann athrú gan sábháil leis.",
+  "viewer.save.otherView":
+    "tá sé oscailte faoi dhó anseo, agus oibríonn an freastalaí teanga leis an gceann eile",
+  "threadPane.name": "Comhrá",
+  "threadPane.reading": "Ag léamh an Thread seo…",
+  "threadPane.missing":
+    "Níl an Thread seo anseo. Rinneadh dearmad air, d'imigh sé as an stair de bharr aoise, nó thaifead cóip eile de Tervin é. Coinnítear an pána: dún é nuair a bheidh tú réidh leis.",
+  "threadPane.unread": "Níorbh fhéidir an Thread seo a léamh: {reason}",
+  "threadPane.again": "Léigh arís é",
+  "threadPane.deaf":
+    "Ní ghlacann an Thread seo teachtaireacht anois: níl a ghníomhaire ag rith. Coinnítear anseo a gclóscríobhann tú, agus ní sheoltar rud ar bith.",
+  "threadPane.astray":
+    "Tá sé seo dírithe ar “{title}”, agus ní sheolann an pána seo ach chuig a Thread féin. Seol ón mbosca faoi na teirminéil é, nó bain an @name amach.",
+  "threadPane.notTerminal":
+    "Taispeánann an pána seo comhrá gníomhaire, ní teirminéal. Cuir fócas ar theirminéal ar dtús.",
+  "threadPane.noFind": "Oibríonn Aimsigh i dteirminéal nó i gcomhad, agus taispeánann an pána seo comhrá.",
+  "pagePane.name": "Leathanach gréasáin",
+  "pagePane.bar": "An leathanach seo",
+  "pagePane.back": "Ar ais",
+  "pagePane.forward": "Ar aghaidh",
+  "pagePane.reload": "Athlódáil",
+  "pagePane.stop": "Stop den lódáil",
+  "pagePane.opening": "Ag oscailt…",
+  "pagePane.local": "Leathanach gréasáin ar an Mac seo",
+  "pagePane.internet": "Leathanach idirlín",
+  "pagePane.keys": "Téann eochracha chuig an leathanach. Tugann ⌘L ar ais iad",
+  "pagePane.hidden":
+    "Tá an leathanach i bhfolach fad atá rud éigin os a chionn, nó fad atá cuid den phána seo as radharc. Brúigh Return anseo chun clóscríobh ann nuair a bheidh sé ar ais.",
+  "pagePane.gone": "Tá an leathanach dúnta. Níor coinníodh rud ar bith de.",
+  "pagePane.again": "Oscail arís é",
+  "pagePane.notKept":
+    "Ní bhreacann Tervin síos cá ndeachaigh tú ar an idirlíon, mar sin níl seoladh an leathanaigh seo anseo a thuilleadh. Cuir isteach é chun an leathanach a oscailt arís.",
+  "pagePane.address": "Seoladh",
+  "pagePane.open": "Oscail",
+  "pagePane.notTerminal":
+    "Taispeánann an pána seo leathanach gréasáin, ní teirminéal. Cuir fócas ar theirminéal ar dtús.",
+  "pagePane.noFind":
+    "Oibríonn Aimsigh i dteirminéal nó i gcomhad, agus taispeánann an pána seo leathanach gréasáin.",
+  "previews.split": "Oscail i scoilt",
+  "previews.split.why":
+    "Oscail an seoladh seo arís i bpána in aice leis an gceann faoi fhócas. Fanann an fhuinneog seo.",
+  "filePane.unsaved": "Gan sábháil",
+  "filePane.kept":
+    "Coinnítear téacs gan sábháil {path} san fhuinneog seo go dtí go scoireann Tervin. Oscail an comhad arís chun é a shábháil.",
+  "filePane.notTerminal": "Taispeánann an pána seo comhad, ní teirminéal. Cuir fócas ar theirminéal ar dtús.",
+  "filePane.noFind": "Níl an comhad seo oscailte in eagarthóir, mar sin níl rud ar bith le cuardach anseo.",
+  "viewer.closeAll":
+    "{n, plural, one {Dún} two {Dún an # cheann} few {Dún na # cinn} many {Dún na # gcinn} other {Dún na # ceann}}",
+  "viewer.tabs.label": "Comhaid oscailte sa phainéal seo",
+  "viewer.tabs.close": "Dún {name}",
+  "viewer.changed.reloaded": "D'athraigh an comhad seo ar an diosca agus d'athlódáil an painéal é.",
+  "viewer.changed.goneClean": "Níl an comhad seo ar an diosca a thuilleadh. Is é seo a bhí ann.",
+  "viewer.changed.gone": "Níl an comhad seo ar an diosca a thuilleadh. Tá d'athrú anseo fós.",
+  "viewer.changed.conflict": "D'athraigh an comhad seo ar an diosca fad a bhí tú á chur in eagar.",
+  "viewer.changed.counts":
+    "{added, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}} curtha leis agus {removed, plural, one {# bainte} two {# bainte} few {# bainte} many {# bainte} other {# bainte}} ar an diosca.",
+  "viewer.changed.reading": "Ag léamh an leagain ar an diosca…",
+  "viewer.changed.others":
+    "{n, plural, one {D'athraigh # chomhad oscailte eile ar an diosca} two {D'athraigh # chomhad oscailte eile ar an diosca} few {D'athraigh # chomhad oscailte eile ar an diosca} many {D'athraigh # gcomhad oscailte eile ar an diosca} other {D'athraigh # comhad oscailte eile ar an diosca}}: {names}.",
+  "viewer.changed.notWatched":
+    "Níl Tervin ag faire ar an gcomhad seo, mar sin ní féidir leis a insint duit má athraíonn sé: {reason} Cuireann sábháil an comhad iomlán i gcomparáid fós agus diúltaíonn sí fós scríobh thar athrú duine eile.",
+  "viewer.keepMine": "Coinnigh mo cheannsa",
+  "viewer.keepMine.why":
+    "Coinníonn sé d'athrú agus déanann sé den leagan ar an diosca an rud a chuirfeadh sábháil rud eile ina áit. Ní scríobhtar rud ar bith go dtí go mbrúnn tú Sábháil.",
+  "viewer.takeTheirs": "Glac leis an gceann eile",
+  "viewer.takeTheirs.why": "Cuireann sé an leagan ar an diosca in áit d'athraithe; iarrfar ort é a dheimhniú",
+  "viewer.takeTheirs.ask":
+    "Glac leis an leagan ar an diosca? Imíonn d'athrú, agus ní féidir le Tervin é a thabhairt ar ais.",
+  "viewer.takeTheirs.confirm": "Glac leis an gceann eile",
+  "viewer.takeTheirs.cancel": "Coinnigh mo cheannsa",
+  "viewer.compare": "Cuir i gcomparáid",
+  "viewer.compare.close": "Ar ais chuig an gcomhad",
+  "viewer.compare.why":
+    "Taispeánann sé d'athrú agus an leagan ar an diosca taobh le taobh. Ní scríobhtar ceachtar acu.",
+  "viewer.compare.mine": "D'athrú",
+  "viewer.compare.theirs": "Ar an diosca",
+  "viewer.reading": "Ag léamh…",
+  "viewer.mode.label": "Mar a thaispeántar an comhad seo",
+  "viewer.mode.edit": "Cuir in eagar",
+  "viewer.mode.edit.why": "Na carachtair sa chomhad, i mbosca inar féidir leat clóscríobh",
+  "viewer.mode.preview": "Réamhamharc",
+  "viewer.mode.preview.why": "An doiciméad a dhéanann na carachtair sin, d'athrú gan sábháil san áireamh",
+  "viewer.discard.ask": "Caith uait an t-athrú seo? Ní féidir le Tervin é a thabhairt ar ais.",
+  "viewer.discard.confirm": "Caith uait",
+  "viewer.discard.cancel": "Coinnigh é",
+  "viewer.discard": "Caith uait an t-athrú",
+  "viewer.discard.why": "Caitheann sé amach an t-athrú seo; iarrfar ort é a dheimhniú",
+  "viewer.state.edited": "Níl an t-athrú seo sa chomhad fós.",
+  "viewer.state.saved": "Meaitseálann an comhad a bhfuil ar an scáileán.",
+  "viewer.save": "Sábháil",
+  "viewer.saving": "Á shábháil…",
+  "viewer.save.why": "Scríobh é seo ar ais chuig {path}, in áit a bhfuil ann",
+  "viewer.save.nothing": "Níor athraíodh rud ar bith fós",
+  "viewer.save.unformatted": "Níor formáidíodh é: {why}",
+  "viewer.autosave.done": "Sábháilte leis féin.",
+  "viewer.autosave.held":
+    "Ní shábháiltear leis féin é, mar ní hé an comhad an rud ar thosaigh an t-athrú seo uaidh nó diúltaíodh don tsábháil dheireanach. Brúigh Sábháil chun triail a bhaint as.",
+  "viewer.picture.damaged":
+    "Tá an pictiúr damáistithe nó is de chineál é nach féidir leis an bhfuinneog seo a tharraingt.",
+  "viewer.pdf.page": "Leathanach {page} as {pages}",
+  "viewer.pdf.previous": "An leathanach roimhe",
+  "viewer.pdf.next": "An chéad leathanach eile",
+  "viewer.code.prompt": "Cuir ag an leid",
+  "viewer.code.prompt.why":
+    "Clóscríobhann sé seo ag leid an phána faoi fhócas agus dúnann sé an painéal seo. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "viewer.code.noPane": "Níl pána ar bith le seo a chlóscríobh ann.",
+  "viewer.code.password":
+    "Tá an pána faoi fhócas ag léamh ionchur nach macallaíonn sé, amhail focal faire, mar sin níor clóscríobhadh rud ar bith ansin.",
+  "viewer.code.noPrompt":
+    "Ní fheiceann Tervin leid sa phána faoi fhócas: d'fhéadfadh clár a bheith ag léamh ansin, nó ní deir a bhlaosc cá bhfuil a leid. Níor clóscríobhadh rud ar bith.",
+  "viewer.code.lines":
+    "Tá an bloc seo níos faide ná líne amháin, agus ritheann blaosc gach líne a chríochnaíonn briseadh líne, mar sin níor clóscríobhadh rud ar bith. Roghnaigh an líne atá uait agus cóipeáil í.",
+  "viewer.diagram.alt": "Léaráid tarraingthe ón téacs Mermaid sa chomhad seo, a thaispeánann Cuir in eagar",
+  "viewer.diagram.broken": "Gan tarraingt, mar sin taispeántar a téacs. {why}",
+  "viewer.editable.label": "{name}, ineagarthóireachta",
+  "viewer.refused.copyPath": "Cóipeáil an chonair",
+  "viewer.refused.copyPath.why": "Cóipeálann sé {path} ionas gur féidir leat é a oscailt in áit eile",
+  "viewer.find": "Aimsigh",
+  "viewer.vim.missing":
+    "Tá eochracha Vim ar siúl i Socruithe agus níor lódáil siad, mar sin níl ceann ar bith ag an eagarthóir seo.",
+  "viewer.find.why": "Aimsigh agus ionadaigh sa chomhad seo",
+  "viewer.language.none": "Gnáth-théacs",
+  "viewer.language.none.why":
+    "Níl gramadach ag Tervin don chineál seo comhaid, mar sin níl sé daite. Níl an comhad athraithe ar aon chaoi.",
+  "viewer.language.why":
+    "Parsáilte mar {name}, roghnaithe de réir ainm an chomhaid seo. Is é an parsáil sin an dath agus níor seiceáladh rud ar bith eile.",
+  "viewer.footer.editor":
+    "Coinnítear athrú gan sábháil fad a fhéachann tú ar chomhaid eile agus fad atá an painéal seo dúnta, agus tagann sé ar ais nuair a thagann an comhad. Is parsáil é an dath: roghnaíonn ainm an chomhaid gramadach amháin as tábla seasta, ní dhathaítear ainm nach bhfuil in aon iontráil, agus ní sheiceálann Tervin an dtiomsaíonn an comhad. Tá a ndeir freastalaí teanga a chuir tú ar siúl sa bharra thuas.",
+  "viewer.footer.editor.press": "Ní scríobhtar rud ar bith go dtí go mbrúnn tú Sábháil.",
+  "viewer.footer.editor.autosave":
+    "Scríobhtar athrú soicind tar éis duit stopadh de chlóscríobh, fad atá an comhad seo ar an scáileán. Ní scríobhtar nuair a d'athraigh an comhad ar an diosca.",
+  "viewer.footer.picture":
+    "Léite nuair a osclaíodh é. Taispeántar athrú ar an gcomhad nuair a osclaíonn tú arís é.",
+  "viewer.footer.svg":
+    "An pictiúr a tharraingíonn an téacs seo. Ní ritheann aon script ann, agus ní fhaightear rud ar bith a ainmníonn sé.",
+  "viewer.footer.pdf":
+    "Tarraingítear gach leathanach mar phictiúr. Ní tharraingítear naisc, nótaí ná réimsí foirme, ní ritheann rud ar bith sa chomhad, agus ní féidir a théacs a roghnú anseo.",
+  "viewer.footer.rendered.edit": "d'athrú gan sábháil",
+  "viewer.footer.rendered.file": "téacs an chomhaid féin",
+  "viewer.footer.rendered":
+    "Rindreáilte ó {from}. Taispeántar HTML mar atá scríofa seachas é a tharraingt, ainmnítear íomhánna seachas iad a fháil, agus osclaíonn nasc trí Tervin (i do bhrabhsálaí, i d'eagarthóir, nó anseo) agus ní san fhuinneog seo riamh.",
+  "viewer.footer.plain":
+    "Ní dhathaítear rud ar bith de réir teanga: buille faoi thuairim óna ainm a bheadh ann cén teanga ina bhfuil comhad, agus ní dhathaíonn Tervin buille faoi thuairim.",
+  "viewer.footer.noEditor":
+    " Níl eagarthóir anseo: níorbh fhéidir scríobh chuig an gcomhad seo, agus tá an chúis thuas.",
+  "viewer.noNewline": "Gan líne nua ag deireadh an chomhaid.",
+  "lsp.label": "Freastalaí teanga",
+  "lsp.off": "Tá earráidí, ainliú agus téigh chuig sainmhíniú ó {server} múchta don tionscadal seo.",
+  "lsp.absent": "Gan earráidí, ainliú ná sainmhínithe anseo: {why}",
+  "lsp.idle": "Tá {server} ar siúl don tionscadal seo agus níl sé ag rith.",
+  "lsp.starting": "Tá {server} ag tosú.",
+  "lsp.stopped": "Stop {server}, mar sin ní sheiceálann rud ar bith an comhad seo: {why}",
+  "lsp.waiting": "Tá {server} ag rith agus níor fhreagair sé faoin téacs seo fós.",
+  "lsp.busy": "Tá sé ag obair fós: {what}.",
+  "lsp.nothing": "Níor thuairiscigh {server} rud ar bith faoin téacs seo.",
+  "lsp.nothingYet": "Níor thuairiscigh {server} rud ar bith faoin téacs seo go dtí seo.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# earráid} two {# earráid} few {# earráid} many {# n-earráid} other {# earráid}}, {warnings, plural, one {# rabhadh} two {# rabhadh} few {# rabhadh} many {# rabhadh} other {# rabhadh}}, {notes, plural, one {# nóta} two {# nóta} few {# nóta} many {# nóta} other {# nóta}} sa téacs seo.",
+  "lsp.unnumbered":
+    "Ní deir sé cén t-athrú lena mbaineann a thuairiscí, mar sin d'fhéadfaidís baint le ceann níos luaithe.",
+  "lsp.notRead": "Níor léigh an freastalaí teanga an téacs seo fós. Bain triail eile as i gceann nóiméid.",
+  "lsp.moved": "D'athraigh an téacs fad a bhí an freastalaí teanga ag freagairt.",
+  "lsp.said": "Deir {server}: {words}",
+  "lsp.refused": "D'iarr {server} ar Tervin {what}. Dhiúltaigh Tervin.",
+  "lsp.severity.error": "Earráid",
+  "lsp.severity.warning": "Rabhadh",
+  "lsp.severity.information": "Nóta",
+  "lsp.severity.hint": "Leid",
+  "lsp.list.show": "Taispeáin an liosta",
+  "lsp.list.hide": "Folaigh an liosta",
+  "lsp.list.more":
+    "{n, plural, one {Níl # cheann eile liostaithe.} two {Níl # cheann eile liostaithe.} few {Níl # cinn eile liostaithe.} many {Níl # gcinn eile liostaithe.} other {Níl # ceann eile liostaithe.}}",
+  "lsp.describe": "Déan cur síos",
+  "lsp.describe.why": "A ndeir an freastalaí teanga faoin ainm ag an gcúrsóir",
+  "lsp.describe.none": "Níl rud ar bith le rá ag an bhfreastalaí teanga faoin áit seo.",
+  "lsp.define": "Téigh chuig an sainmhíniú",
+  "lsp.define.why": "Osclaíonn sé an áit a sainmhínítear an t-ainm ag an gcúrsóir ({key} san eagarthóir)",
+  "lsp.define.none": "Ní bhfuair an freastalaí teanga sainmhíniú don áit seo.",
+  "lsp.define.closed": "Níor osclaíodh: {why}",
+  "lsp.format.none": "Níl freastalaí teanga ag Tervin don chineál seo comhaid.",
+  "lsp.format.notRunning": "Níl {server} ag rith don tionscadal seo.",
+  "lsp.format.cannot": "Deir {server} nach ndéanann sé formáidiú.",
+  "lsp.format.notYet": "Níor lorg Tervin freastalaí teanga an chomhaid seo fós.",
+  "lsp.format.outside": "D'iarr {server} línte a athrú nach bhfuil sa chomhad seo.",
+  "lsp.format.large": "Formáidithe, bheadh sé níos mó ná mar a shábhálann an painéal seo.",
+  "lsp.format.slow": "Níor fhreagair {server} in am.",
+  "lsp.look": "Féach arís",
+  "lsp.turnOn": "Cuir ar siúl…",
+  "lsp.turnOff": "Múch",
+  "lsp.turnOff.why": "Stopann sé é, agus déanann sé dearmad ar do thoiliú don tionscadal seo",
+  "lsp.again": "Tosaigh arís",
+  "lsp.consent.what":
+    "Tosaigh {server} don tionscadal seo? Tosaíonn Tervin anois é, agus gach uair a osclaíonn tú comhad a léann sé anseo, go dtí go múchann tú é.",
+  "lsp.consent.program": "Clár",
+  "lsp.consent.real": "Is é sin",
+  "lsp.consent.args": "Argóintí",
+  "lsp.consent.noArgs": "ceann ar bith",
+  "lsp.consent.folder": "Fillteán",
+  "lsp.consent.can":
+    "Ritheann sé le do chearta: is féidir leis cód an tionscadail seo a rith agus an líonra a úsáid, agus ní fhaireann ná ní stopann Tervin é sin. Tugtar dó téacs na gcomhad a osclaíonn tú anseo, athruithe gan sábháil san áireamh.",
+  "lsp.consent.yes": "Tosaigh é don tionscadal seo",
+  "lsp.consent.no": "Ní anois",
+  "viewer.link.external": "Osclaíonn sé {url} i do bhrabhsálaí, nó san aip a roghnaigh tú dó",
+  "viewer.link.here": "Osclaíonn sé {path} anseo",
+  "viewer.link.anchor": "Bogann sé chuig an áit sin sa doiciméad seo",
+  "viewer.link.noOpener": "Níorbh fhéidir {url} a oscailt: níl osclóir sa leagan seo.",
+  "review.count":
+    "{n, plural, one {# tacar athruithe} two {# thacar athruithe} few {# thacar athruithe} many {# dtacar athruithe} other {# tacar athruithe}}",
+  "review.files":
+    "{n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}}",
+  "review.filesChanged":
+    "{n, plural, one {athraíodh # chomhad} two {athraíodh # chomhad} few {athraíodh # chomhad} many {athraíodh # gcomhad} other {athraíodh # comhad}}",
+  "review.position": "Comhad {i} as {n}",
+  "review.more":
+    "{n, plural, one {Taispeáin # chomhad eile} two {Taispeáin # chomhad eile} few {Taispeáin # chomhad eile} many {Taispeáin # gcomhad eile} other {Taispeáin # comhad eile}}",
+  "review.scopeWord.uncommitted": "Gan tiomnú",
+  "review.refresh": "Athnuaigh",
+  "review.refresh.busy": "Á athnuachan",
+  "review.checkout.project": "Comhadlann do thionscadail",
+  "review.notice.noChangeInScope": "Níl athrú gan tiomnú ag {path}. Tá Review ag taispeáint a bhfuil.",
+  "review.notice.worktreeGone":
+    "Níl cóip an ghníomhaire sin féin den stór oscailte a thuilleadh. Tá Review ag taispeáint chomhadlann an tionscadail.",
+  "review.changedBy": "athraithe ag {who}",
+  "review.changedBy.none": "níor thuairiscigh aon ghníomhaire gur athraigh sé é",
+  "review.empty.worktree":
+    "Níl athruithe gan tiomnú in {branch}. Ní thaispeántar anseo obair a thiomnaigh an gníomhaire sin chuig an mbrainse.",
+  "review.empty.committed": "Níl athruithe gan tiomnú in {branch}. Tá a thiomnaigh a bhrainse thuas.",
+  "review.empty.project":
+    "Níl ceann ar bith ag aon chóip den stór atá liostaithe anseo ach oiread. Níl cóip Task ar an liosta seo: taispeántar í nuair atá an Task faoi athbhreithniú agus roghnaithe thuas. Ní thiomnaíonn Tervin choíche ar do shon.",
+  "review.acceptFile": "Glac leis an gcomhad",
+  "review.rejectFile": "Diúltaigh don chomhad",
+  "review.acceptHunk": "Glac leis an hunk",
+  "review.rejectHunk": "Diúltaigh don hunk",
+  "review.reject.hunk.confirm":
+    "Caith uait an hunk seo de {path}? Níl sé in aon tiomantas ná san innéacs, mar sin ní féidir le Tervin é a thabhairt ar ais.",
+  "review.acceptAll":
+    "{n, plural, one {Glac le # chomhad} two {Glac leis an # chomhad ar fad} few {Glac leis na # chomhad ar fad} many {Glac leis na # gcomhad ar fad} other {Glac leis na # comhad ar fad}}",
+  "review.rejectAll": "Diúltaigh do gach ceann",
+  "review.reject.file.confirm":
+    "Caith uait na hathruithe ar {path} nár glacadh leo? Níl siad in aon tiomantas ná san innéacs, mar sin ní féidir le Tervin iad a thabhairt ar ais.",
+  "review.reject.all.confirm":
+    "Caith uait na hathruithe nár glacadh leo {n, plural, one {i # chomhad} two {i # chomhad} few {i # chomhad} many {i # gcomhad} other {i # comhad}}? Níl siad in aon tiomantas ná san innéacs, mar sin ní féidir le Tervin iad a thabhairt ar ais.",
+  "review.reject.do": "Caith uait",
+  "review.reject.cancel": "Cealaigh",
+  "review.applying": "Á chur i bhfeidhm",
+  "review.applied":
+    "{done} as {n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} curtha i bhfeidhm.",
+  "review.failed": "Níor cuireadh {path} i bhfeidhm: {reason}",
+  "review.changedSince":
+    "d'athraigh sé tar éis do Review é a léamh. Féach air arís sula nglacann tú leis nó sula ndiúltaíonn tú dó.",
+  "review.nothingToAccept":
+    "Níl rud ar bith anseo ar féidir glacadh leis: tá gach athrú stáitsithe, nó i gcomhad nach féidir le Tervin a stáitsiú.",
+  "review.accepted": "Tá gach athrú ar an gcomhad seo stáitsithe.",
+  "review.cannot.untracked":
+    "níl git ag rianú an chomhaid seo fós, mar sin ní féidir le Tervin é a stáitsiú ná a chaitheamh uait. Úsáid git add, nó scrios é, i mblaosc.",
+  "review.cannot.outside":
+    "Ní Tervin a rinne an chóip seo den stór, mar sin ní stáitsíonn ná ní chaitheann sé amach rud ar bith inti. Úsáid git i mblaosc.",
+  "review.cannot.binary":
+    "Ní féidir le Tervin comhad dénártha a stáitsiú ná a chaitheamh uait. Úsáid git i mblaosc.",
+  "review.cannot.unmerged":
+    "Tá coinbhleacht chumaisc sa chomhad seo. Socraigh faoi Coinbhleachtaí, thuas, é.",
+  "review.binary": "Is comhad dénártha é {path}. Taispeánann Tervin gur athraigh sé, ní conas.",
+  "review.tests": "Tástálacha: {passed} rite go rathúil, {failed} teipthe",
+  "review.tests.skipped": ", {n} fágtha ar lár",
+  "review.tests.from": "an rith is déanaí a thaifead an gníomhaire seo: {command}",
+  "review.tests.show": "Taispeáin an tástáil a theip",
+  "review.attribution.noMerge": "Ní chumascann Tervin iad seo.",
+  "review.attribution.fileLevel":
+    "Is ag leibhéal comhaid atá an t-údar: ainmníonn na himeachtaí an comhad a d'athraigh, ní na línte.",
+  "review.attribution.fileLevel.overlap":
+    "Is ag leibhéal comhaid atá an t-údar: ainmníonn na himeachtaí an comhad a d'athraigh, ní na línte, mar sin is é seo an comhad céanna agus ní gá gurb é an réigiún céanna é.",
+  "connections.forwards.idle":
+    "Osclaíonn Tosaigh nasc ssh amháin a iompraíonn gach cur ar aghaidh atá fógartha thuas.",
+  "connections.shortcut.palette": "Naisc i bpailéad na n-orduithe",
+  "palette.id.fixed": "Seasta: is é ainm an chomhaid é agus a stórálann an spás oibre.",
+  "palette.id.new": "Ainm an chomhaid a scríobhann easpórtáil, agus a stórálann an spás oibre.",
+  "settings.acp.addedRunner":
+    "Cuireadh {name} leis. Fuarthas {runner}; níor rith cur leis na próifíle seo {package}.",
+  "settings.acp.replaces":
+    "Tá próifíl agat cheana lena mbaineann an t-ainm seo, {name}. Cuireann Cuir leis ina háit í, lena hordú, a timpeallacht agus a socruithe.",
+  "settings.acp.thePackage": "an pacáiste a ainmníonn sé",
+  "settings.acp.unconfirmed": "Níorbh fhéidir le Tervin a dheimhniú go ritheann an t-ordú.",
+  "settings.binding.noChord":
+    "Taifead teaglaim nó seicheamh ar dtús: níl rud ar bith ag an gceangal le scaoileadh air.",
+  "settings.binding.pressChord": "Brúigh an teaglaim. Cealaíonn Escape.",
+  "settings.binding.pressFirst": "Brúigh céad teaglaim an tseichimh. Cealaíonn Escape.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "Sroicheann eochracha nár aithníodh an t-ardán fós, mar sin leanann eochracha marbha agus ionchur IME ag obair.",
+  "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: a ndéanann do bhlaosc.",
+  "settings.composer.native": "Dúchasach",
+  "settings.composer.native.note":
+    "Ní éilítear aon cheangal. Roghnaigh mód má bhíonn do lámha ag súil le ceann.",
+  "settings.composer.native.why": "Go beacht a ndéanann gach réimse téacs eile ar an gcóras seo.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Fágann Escape mód ionsáite. Taispeánann an bosca teachtaireachta GNÁTH nó IONSÁ, mar is measa staid mhódúil dofheicthe ná gan eagarthóireacht mhódúil ar chor ar bith.",
+  "settings.composer.vim.why":
+    "Móid ghnáth agus ionsáite, leis na gluaiseachtaí agus na hoibreoirí a dhéanann an obair.",
+  "settings.discovered.found": "Aimsithe",
+  "settings.discovered.runnerFound": "{runner} aimsithe",
+  "settings.discovered.runnerFound.why":
+    "Fuair Tervin {runner}, a fhaigheann agus a ritheann {name}. Níor sheiceáil sé an féidir leis.",
+  "settings.discovered.runnerAbsent.why":
+    "Ní bhfuair Tervin {runner}, a fhaigheann agus a ritheann {name}. Deir an nóta thíos cad a lorgaíodh.",
+  "settings.tools.runner": "{runner}, do {name}",
+  "settings.discovered.foundNotReady": "Aimsithe, gan a bheith réidh",
+  "settings.discovered.notFound": "Gan aimsiú",
+  "settings.discovered.unproven": "Níorbh fhéidir a sheiceáil",
+  "settings.discovered.checked": "Seiceáilte {time}",
+  "settings.label.announcing": "Aschur an teirminéil á fhógairt",
+  "settings.label.notAnnouncing": "Ní fhógraítear aschur an teirminéil",
+  "settings.notice.fallbackCleared":
+    "Glanadh an taifead cúltaca. Bainfidh pánaí a osclaítear as seo amach triail as WebGL arís; coinníonn na cinn atá oscailte cheana an rindreálaí a cheangail siad.",
+  "settings.notice.pasteHistoryEmptied": "Folmhaíodh an stair greamaithe. Ní choinneofar rud ar bith eile.",
+  "settings.notice.rendererAutomatic":
+    "Cuireadh rogha an rindreálaí ar ais go huathoibríoch, agus glanadh aon taifead de chéim síos níos luaithe.",
+  "session.unread":
+    "Níorbh fhéidir le Tervin do sheisiún deireanach a léamh. Coinnítear é mar atá, agus ní shábháiltear cluaisíní na fuinneoige seo os a chionn. Chun éirí as agus sábháil arís, múch Athoscail an seisiún deireanach i Socruithe, rud a scriosann seisiún sábháilte gach fuinneoige, agus cuir ar siúl ansin é.",
+  "settings.notice.sessionDeleted": "Scriosadh an leagan amach sábháilte agus an t-aschur teirminéil.",
+  "settings.notice.sessionNotDeleted":
+    "Níor scriosadh an leagan amach sábháilte agus an t-aschur teirminéil ar fad, mar sin d'fhéadfadh cuid de a bheith ar an Mac seo fós. Baineann Tervin triail eile as aon uair a shábhálfadh sé. An chúis: {reason}",
+  "settings.notice.reopenNotStored":
+    "Níorbh fhéidir Athoscail an seisiún deireanach a shábháil, mar sin d'fhéadfadh an chéad lainseáil eile imeacht de réir a shocraithe roimhe. Má bhí sé sin múchta, scriosann an lainseáil an leagan amach sábháilte agus an t-aschur teirminéil. Athraigh arís é chun triail eile a bhaint as. An chúis: {reason}",
+  "settings.profile.loginShell": "do bhlaosc logála isteach",
+  "settings.profile.needsName": "Teastaíonn ainm ó phróifíl teirminéil. Is é a thaispeánann an roghnóir.",
+  "settings.profile.unreadable":
+    "Níorbh fhéidir le Tervin do phróifílí teirminéil a léamh. Tá an chúis sa ráille fógraí; níor athraíodh rud ar bith anseo.",
+  "settings.renderer.auto": "Uathoibríoch",
+  "settings.renderer.auto.why": "WebGL, ag céimniú síos uaidh féin mura dtagann rith slán uaidh.",
+  "settings.renderer.dom.why":
+    "Rindreálaí ionsuite xterm. An ceann is moille den dá cheann agus an ceann gan GPU sa bhealach.",
+  "settings.renderer.none": "Níor cheangail aon phána rindreálaí fós, mar sin níl rud ar bith le tuairisciú.",
+  "settings.renderer.webgl.why":
+    "An ceann is tapúla, agus an ceann ar féidir leis an fhuinneog a thabhairt anuas leis.",
+  "settings.newTab.terminal": "Teirminéal",
+  "settings.newTab.worktree": "Worktree Git",
+  "settings.newTab.gone": "leagan amach atá imithe",
+  "settings.newTab.why":
+    "A osclaíonn Cluaisín nua. Osclaíonn Teirminéal nua agus an cnaipe + teirminéal i gcónaí. Is éard is leagan amach ón liosta seo ann ná ceann a shábháil tú; clóscríobhtar nó taispeántar duit a chuid orduithe ar dtús, mar a dhéantar nuair a osclaíonn tú féin é.",
+  "settings.folder.default": "Réamhshocrú",
+  "settings.folder.focused": "San áit a bhfuil tú ag obair",
+  "settings.folder.project": "An tionscadal oscailte",
+  "settings.folder.home": "D'fhillteán baile",
+  "settings.folder.choose": "Roghnaigh fillteán…",
+  "settings.folder.why":
+    "Is é an Réamhshocrú fillteán do phróifíl réamhshocraithe teirminéil. Gan ceann, tosaíonn cluaisín agus pána san áit a bhfuil tú ag obair, agus fuinneog sa tionscadal oscailte. Má tá fillteán a roghnaíonn tú anseo imithe, tosaíonn an teirminéal sa tionscadal oscailte.",
+  "settings.label.newTabOpens": "Osclaíonn Cluaisín nua",
+  "settings.label.newWindowFolder": "Tosaíonn fuinneog nua in",
+  "settings.label.newTabFolder": "Tosaíonn cluaisín nua in",
+  "settings.label.newPaneFolder": "Tosaíonn pána nua in",
+  "settings.newTerminal.tab": "Osclaíonn an cnaipe + agus Teirminéal nua cluaisín nua le blaosc ann.",
+  "settings.newTerminal.pane": "Scoilteann an cnaipe + agus Teirminéal nua an pána faoi fhócas.",
+  "settings.newTerminal.window": "Osclaíonn an cnaipe + agus Teirminéal nua fuinneog eile le blaosc inti.",
+  "settings.title.useAsDefault": "Úsáid mar réamhshocrú",
+  "triggers.consent.given": "Tá .tervin/ an tionscadail seo faofa.",
+  "triggers.consent.none": "Níor faomhadh .tervin/ an tionscadail seo.",
+  "triggers.consent.otherFiles":
+    "Tá .tervin/ an tionscadail seo faofa, agus léadh na truicir seo ó chomhaid eile seachas na cinn fhaofa.",
+  "triggers.consent.stale":
+    "Faomhadh .tervin/ an tionscadail seo agus d'athraigh sé ó shin, mar sin ní chlúdaíonn an freagra é a thuilleadh.",
+  "triggers.notOffered.highlight":
+    "Ní dhéantar an líne mheaitseáilte a mharcáil laistigh den phána in aon áit sa leagan seo. Is é an marc a fhágann meaitseáil an líne thanaí os cionn an nóta ar an Block, arb é an gníomh thuas.",
+  "connections.field.arrangementName": "Ainm an tsocraithe",
+  "connections.field.connectionName": "Ainm an naisc",
+  "connections.field.workingDirectory": "Comhadlann oibre",
+  "connections.label.launchConfigurations": "Cumraíochtaí lainseála",
+  "connections.label.savedConnections": "Naisc shábháilte",
+  "connections.label.shells": "Blaoscanna",
+  "connections.label.sshHosts": "Óstaigh SSH",
+  "connections.label.tmux": "tmux",
 };
 
 export const READ: LanguageFile["READ"] = {};
