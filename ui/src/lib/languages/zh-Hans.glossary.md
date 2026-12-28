@@ -14,7 +14,7 @@ Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode.
 
 What developers say in English: Agent, checkpoint, commit, diff, endpoint, gate, hook, hunk,
 notebook, pull request, push, rebase, remote, runtime, scrollback, shell, stash, token, trigger,
-upstream, worktree, host, prompt, git, ssh, tmux, MCP.
+upstream, worktree, host, prompt, git, ssh, tmux, MCP. A token that signs something in is 令牌; a model's count stays token.
 
 Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting names in files.
 
