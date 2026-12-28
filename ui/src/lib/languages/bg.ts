@@ -6070,6 +6070,452 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.previous": "Предишно (⇧⏎)",
   "searchOverlay.nextMatch": "Следващо съвпадение",
   "searchOverlay.next": "Следващо (⏎)",
+  "searchOverlay.closeFindInTerminal": "Затваряне на търсенето в терминала",
+  "searchOverlay.closeEsc": "Затваряне (Esc)",
+  "terminalPane.onTheAlternateScreen": "на алтернативния екран",
+  "terminalPane.aPaneWasReattachedIts": "Панел беше закачен отново{boundary}; сесията му още работи.",
+  "terminalPane.notEverythingCameBack": "Не всичко се върна: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocks се възобновяват при следващата подкана на неговия shell; вече започнала команда не се записва.",
+  "terminalPane.aCommandStartedInThis":
+    "В този панел започна команда без маркер за край на подканата преди нея. Blocks все още се записват; полето не може да ги изчертае и редът, който пишете, не може да се прочете.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Тук беше изчертана подкана и след нея дойде изход без маркер нито за край на подканата, нито за команда помежду им. Нищо в този панел не се записва като Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shell-ът на тази подкана отбелязва командите си, но маркерите не носят подписа на този панел, затова Tervin не ги записва. Отворете нов панел на тази машина за Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Този shell отпечата тайната, която подписва маркерите му, затова Tervin не записва нищо повече тук. Отворете нов панел за Blocks.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` преобразува {target} в {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "В този панел не се образуват Blocks: `{command}` се изпълнява и отвътре не са пристигнали маркери на подканата.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Този панел още няма терминал, затова няма какво да се подскаже.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Режимът с подсказки не е достъпен, докато върви програма на цял екран: етикетите не могат да се изчертаят там.",
+  "terminalPane.noLinkPathOrHash": "В този панел на екрана няма връзка, път или hash.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Този панел още няма терминал, затова няма scrollback, през който да се движите.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Scrollback в режим vi не е достъпен, докато върви програма на цял екран: алтернативният екран не пази scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "тези редове не бяха уловени",
+  "terminalPane.thisShell": "този shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Командите в този панел няма да се улавят като Blocks: Tervin няма shell hook за {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Връзката с надзорника на панелите се изгуби: {reason} Всеки панел, който той държеше, казва това и предлага да потърси сесията си отново; нищо не беше съобщено като приключило, защото не беше наблюдавано нищо да приключва.",
+  "terminalPane.interactiveSession": "интерактивна сесия",
+  "terminalPane.localPty": "локален pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC през ssh",
+  "terminalPane.on": "на {host}: {cwd}",
+  "terminalPane.alternateScreen": "алтернативен екран",
+  "terminalPane.aProgramIsPaintingThe": "Програма рисува цялата мрежа; нищо не се записва, докато я държи.",
+  "terminalPane.sessionEnded": "сесията приключи",
+  "terminalPane.theProcessExitedNothingIs":
+    "Процесът приключи; нищо не се записва, докато не започне нова сесия.",
+  "terminalPane.noSessionYet": "още няма сесия",
+  "terminalPane.tervinAskedForASession": "Tervin поиска сесия тук и още няма отговор.",
+  "terminalPane.notRecordingCommands": "командите не се записват",
+  "terminalPane.somePromptMarks": "някои маркери на подканата",
+  "terminalPane.shellIntegrationOn": "shell интеграцията е включена",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Hook-ът на Tervin е зареден тук, затова всяка команда, за която съобщи, става изпълнение.",
+  "terminalPane.running": "{running} се изпълнява",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Този панел достига отвъд тази машина. Tervin не е стартирал преноса, затова не може да го назове.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} се изпълнява в този панел. Това отваря записа на Tervin за него, „{title}“.",
+  "terminalPane.noBranch": "няма клон",
+  "terminalPane.readingInputItDoesNot":
+    "Чете вход, който не повтаря на екрана: екранът не се запазва, излъчването е задържано, поставеното не се пази",
+  "terminalPane.searchScrollback": "Търсене в scrollback",
+  "terminalPane.noMatchFor": "Няма съвпадение за „{missed}“",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl движение · w b думи · gg G краища · / търсене · n следващо · v V избор · y копиране · Esc изход",
+  "terminalPane.finishedCommands": "· {finished} приключили команди",
+  "terminalPane.recordingIsPausedThisProgram": "Записът е на пауза: тази програма държи мрежата",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Нищо не се прихваща, докато това е отворено, а списъкът с изпълнения се връща, когато изчезне.",
+  "terminalPane.jumpToBottom": "Прескачане до дъното, {distance}",
+  "terminalPane.jumpToBottom2": "Прескачане до дъното",
+  "terminalPane.connecting": "Свързване",
+  "terminalPane.disconnected": "Няма връзка",
+  "terminalPane.reconnect": "Свързване отново",
+  "terminalPane.controlModeEnded": "Режимът за управление приключи",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Нищо по-горе не се обновява. {ended}",
+  "terminalPane.connections": "Връзки",
+  "terminalPane.startingANewSession": "Стартиране на нова сесия",
+  "terminalPane.supervisorUnreachable": "Надзорникът е недостъпен",
+  "terminalPane.whateverWasRunningHereIs":
+    "Каквото се изпълняваше тук, не се възобновява и може още да работи там, където този прозорец не го вижда.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Нищо по-горе не се обновява. Сесията може още да работи там, където този прозорец не я вижда, затова нищо не се съобщава като приключило. „Повторно закачане“ я иска от надзорник",
+  "terminalPane.startsAFreshShell": "стартира нов shell",
+  "terminalPane.runs": "изпълнява {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; „Нова сесия“ {hostCommand}, като оставя каквото работеше, където си е.",
+  "terminalPane.reattach": "Повторно закачане",
+  "terminalPane.newSession": "Нова сесия",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin вече няма командата, която е достигнала хоста, затова не може да се свърже отново. Отворете хоста пак от „Връзки“.",
+  "terminalPane.ended": "{command} приключи.",
+  "terminalPane.exitedWithStatus": "{command} излезе със статус {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} „Свързване отново“ го изпълнява пак: {nEWSESSION}",
+  "terminalPane.runningAgain": "{command} се изпълнява отново: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "нов shell на хоста, под изведеното по-горе. Връзката с предишния приключи и нищо по-горе не се възстановява.",
+  "terminalPane.copy": "Копиране",
+  "terminalPane.nothingSelected": "нищо не е избрано",
+  "terminalPane.paste": "Поставяне",
+  "terminalPane.selectAll": "Избиране на всичко",
+  "terminalPane.select": "Избиране на {kind}",
+  "terminalPane.openWithDefaultApplication": "Отваряне с приложението по подразбиране",
+  "terminalPane.sendSelectionToAgent": "Изпращане на избраното до агента",
+  "terminalPane.searchInThisPane": "Търсене в този панел",
+  "terminalPane.renamePane": "Преименуване на панела",
+  "terminalPane.clearTerminal": "Изчистване на терминала",
+  "terminalPane.movePaneToTab": "Преместване на панела в раздел: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Потвърждаване на поставянето",
+  "terminalPane.pasteLines": "Поставяне на {lines} реда?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Включването на bracketed paste във вашия shell премахва това запитване.",
+  "terminalPane.cancel": "Отказ",
+  "terminalPane.confirmOpeningAPathOutside": "Потвърдете отварянето на път извън проекта",
+  "terminalPane.openAPathOutsideThe": "Отваряне на път извън проекта?",
+  "terminalPane.opensInTheEditorYou": "Отваря се в редактора, избран в „Настройки“.",
+  "terminalPane.opensWithYourDefaultApplication": "Отваря се с приложението по подразбиране за този файл.",
+  "terminalPane.open": "Отваряне",
+  "themeEditor.defaultTextInTheWell": "Текст по подразбиране в полето",
+  "themeEditor.cursor": "Курсор",
+  "themeEditor.copy": "{name} – копие",
+  "themeEditor.thisIsNotAPalette": "Това още не е палитра.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Вече има запазена палитра с идентификатор {id} и запазването на тази щеше да я замени. Дайте на тази собствен идентификатор или отворете онази палитра и я редактирайте.",
+  "themeEditor.writtenTo": "Записано в {path}",
+  "themeEditor.theColoursOf": "цветовете на {name}",
+  "themeEditor.into": "в {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Заредено {editing} от {picked}{editing2}. Нищо не се запазва, докато не го запазите.",
+  "themeEditor.editing": "Редактиране на {name}",
+  "themeEditor.newPaletteFrom": "Нова палитра от {name}",
+  "themeEditor.cancel": "Отказ",
+  "themeEditor.saveChanges": "Запазване на промените",
+  "themeEditor.saveAndApply": "Запазване и прилагане",
+  "themeEditor.name": "Име",
+  "themeEditor.id": "Идентификатор",
+  "themeEditor.drawnFor": "Изчертана за",
+  "themeEditor.aDarkBackground": "Тъмен фон",
+  "themeEditor.aLightBackground": "Светъл фон",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Казва спрямо какво са избрани тези оттенъци. Палитра, изчертана за светла страница, се чете слабо в тъмния терминал.",
+  "themeEditor.note": "Бележка",
+  "themeEditor.oneLineOnWhatThis": "Един ред за какво е тази палитра. Показва се в избора.",
+  "themeEditor.exportToAFile": "Експортиране във файл",
+  "themeEditor.importFromAFile": "Импортиране от файл…",
+  "themeEditor.deleteConfirm": "Изтриване на {name} · потвърдете",
+  "themeEditor.keepIt": "Запазване на палитрата",
+  "themeEditor.deletePalette": "Изтриване на палитрата",
+  "themeEditor.previewTerminal": "Преглед · {name} терминал",
+  "themeEditor.oneColourIsNotA": "Един цвят още не е hex стойност, затова това е последната цяла палитра.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Контрастът не може да се измери, докато всеки цвят не е hex стойност.",
+  "themeEditor.whatTheWellIsRead": "през какво се чете полето, като WCAG AA е {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "собственият изход на програма, нечетим под {aaLarge}:1",
+  "themeEditor.contrast": "Контраст",
+  "themeEditor.aWarningNotABlock": "Предупреждение, не забрана: палитрата се запазва и в двата случая.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi black е точно цветът на полето, затова програма, която запълва блок с него, не рисува нищо",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · измерено в терминала {name2}, който е в сила",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} позиции в палитрата в терминала {name} · най-слаба {name2} при {ratio} · {n2} под WCAG AA, което е обичайно за ярките и приглушените позиции",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi black · {ratio} · запълване, а не цвят за текст, затова се измерва и не се брои по-горе",
+  "themeEditor.swatch": "Мостра {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Няма отворен Thread. Опишете задача в полето за съобщения по-долу и я изпратете с",
+  "threadPanel.theSendButton": "бутона „Изпращане“",
+  "threadPanel.nothingHasHappenedOnThis": "По този Thread още нищо не се е случило.",
+  "threadPanel.typesThisAtTheFocused":
+    "Написва това в подканата на панела на фокус. Заедно с него не се изпраща Return; важат клавишните обвързвания на вашия shell.",
+  "threadPanel.plan": "План",
+  "threadPanel.resume": "Възобновяване",
+  "threadPanel.tools": "Инструменти",
+  "threadPanel.edits": "Редакции",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Разход",
+  "threadRecord.inProgress": "в ход",
+  "threadRecord.toDo": "за вършене",
+  "tmuxSessions.detach": "Откачане",
+  "tmuxSessions.cancel": "Отказ",
+  "tmuxSessions.attachAsTabs": "Закачане като раздели",
+  "triggers.newTrigger": "Нов trigger",
+  "triggers.yourTriggersCouldNotBe": "Вашите triggers не можаха да бъдат прочетени: {unavailable}",
+  "triggers.readingYourTriggers": "Четат се вашите triggers…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin пази най-много {maxStored} triggers и в този списък вече има {n}. Нищо не беше добавено.",
+  "triggers.theLastSaveIsStill":
+    "Последното запазване още се съхранява. Натиснете „Запазване“ отново, щом приключи.",
+  "triggers.nothingWasSaved": "Нищо не беше запазено. {blank}",
+  "triggers.nothingWasSaved2": "Нищо не беше запазено. {reason}",
+  "triggers.nothingWasSaved3": "Нищо не беше запазено. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Запазено. {n, plural, one {# trigger} other {# triggers}} сравняват изхода сега.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Списъкът вече показва техните с вашите промени върху тях; проверете го, после „Запазване“.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} сравняват изхода сега, от {n} запазени тук и {n2} в този проект. Най-много {maxEnabled} включени triggers се компилират наведнъж; най-много {maxStored} се пазят.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} от тях са включени, а наведнъж се компилират {maxEnabled}. Запазването на този списък оставя останалите назовани и несравняващи нищо.",
+  "triggers.youHaveNoTriggers": "Нямате triggers.",
+  "triggers.addATrigger": "„Добавяне на trigger“",
+  "triggers.belowWritesAPatternAnd":
+    "по-долу записва шаблон и нищо повече: нищо не се изпълнява и нищо не се изпраща, докато действие не го поиска.",
+  "triggers.save": "Запазване",
+  "triggers.changesHereAreNotSaved": "Промените тук не са запазени и не сравняват нищо, докато не бъдат.",
+  "triggers.isSwitchedOn": "{name} е включен",
+  "triggers.close": "Затваряне",
+  "triggers.edit": "Редактиране",
+  "triggers.remove": "Премахване",
+  "triggers.tervinCouldNotPutThis": "Tervin не можа да подаде този шаблон на механизма: {reason}",
+  "triggers.editing": "Редактиране на „{name}“",
+  "triggers.name": "Име",
+  "triggers.patternMatchedOneLineAt":
+    "Шаблон. Сравнява се ред по ред, с вече премахнати escape последователности, затова",
+  "triggers.and": "и",
+  "triggers.areTheEndsOfThe": "са краищата на реда.",
+  "triggers.sampleOutputPasteWhatA":
+    "Примерен изход. Поставете това, което панел е отпечатал: този текст се преглежда от механизма, който панелът използва, без панел, без файл и без процес зад него.",
+  "triggers.whatAMatchDoesChosen":
+    "Какво прави едно съвпадение, избрано тук. Trigger, който не иска нищо от това, съвпада мълчаливо.",
+  "triggers.saySoInTheNotice": "Съобщаване в лентата с известия",
+  "triggers.oneLineNamingThisTrigger":
+    "Един ред с името на този trigger и реда, с който е съвпаднал, с брояч вместо повторение, докато продължава да съвпада.",
+  "triggers.noteTheMatchOnThe": "Отбелязване на съвпадението в Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Записва съвпадналия ред в Block, в който е изпълнена командата. Нужен е Block: панел без shell интеграция или отворен направо на друга машина се сравнява и няма къде да се запише бележка.",
+  "triggers.noOpenPaneIsForming":
+    "Никой отворен панел не образува Blocks в момента, затова бележка няма къде да попадне.",
+  "triggers.runACommand": "Изпълняване на команда",
+  "triggers.waitsForTheMatchedCommand":
+    "Изчаква съвпадналата команда да приключи, после я поставя пред Tervin Rules като действащ без надзор: написва се в подканата само ако правило или човек го разреши. Trigger, който вече изпълнява нещо, не го стартира отново, а съвпадение в панел без граници на командите се отказва по име.",
+  "triggers.startAThreadAboutThe": "Стартиране на Thread за съвпадението",
+  "triggers.waitsForTheMatchedCommand2":
+    "Изчаква съвпадналата команда да приключи, после стартира един Thread с вашия prompt и приложен изход на тази команда.",
+  "triggers.attachTheOutputOfThe": "Прилагане на изхода на съвпадналата команда",
+  "triggers.theOnlyThingOnThis":
+    "Единственото на тази страница, което изпраща нещо извън тази машина, и единственото съгласие за това. Без него изобщо не се стартира Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Този trigger също иска {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Поставете изход по-горе, за да видите с кои от редовете му съвпада този шаблон.",
+  "triggers.thePatternCompiledAndMatched":
+    "Шаблонът се компилира и не съвпадна с нито един ред от този пример, което е различен отговор от шаблон, който не може да се компилира.",
+  "triggers.matchingLines": "{n, plural, one {# съвпадащ ред} other {# съвпадащи реда}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Числата са тези, с които номерира един Block, като се брои от първия изведен ред.",
+  "triggers.lineCutToWhatThe": "редът е отрязан до това, което преглежда скенерът",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Намерени са още {suppressed} съвпадения, които не са изброени. Шаблон, който стига дотам в поставен пример, стига дотам и върху истински изход.",
+  "triggers.onlyTheHeadOfThis":
+    "Прегледано е само началото на този пример. Останалото е по-дълго, отколкото Tervin проверява наведнъж, затова за него не се твърди нищо.",
+  "triggers.thisProjectHasNoCommitted": "Този проект няма triggers, подадени с commit. Те са",
+  "triggers.inTheRepositoryWhichTervin": "в хранилището, който Tervin чете и никога не записва.",
+  "triggers.openTheProjectDirectory": "Отваряне на директорията на проекта",
+  "triggers.showsWhereItGoes": "показва къде отива.",
+  "triggers.offInTheFile": "изключен във файла",
+  "triggers.runs": "Изпълнява: {command}",
+  "triggers.startsAThread": "Стартира Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(с приложен изход на съвпадналата команда)",
+  "triggers.noOutputAttachedSoNothing": "(без приложен изход, затова нищо не се стартира)",
+  "triggers.asksToRunACommand":
+    "„{name}“ иска да изпълни команда, а командният му ред е празен. Празен команден ред натиска Return в подканата на панела, който е съвпаднал.",
+  "triggers.asksToStartAThread":
+    "„{name}“ иска да стартира Thread, а prompt-ът му е празен. Prompt-ът е всичко, което щеше да се изпрати.",
+  "triggers.theNoteOnTheBlock": "бележката в Block",
+  "triggers.theOutputItAttachesTo": "изходът, който прилага към Thread",
+  "triggers.thePromptItWouldType": "подканата, в която щеше да напише командата си",
+  "triggers.noOpenPaneIsForming2":
+    "Никой отворен панел не образува Blocks, затова {what} {n, plural, one {няма} other {нямат}} към какво да се закачи. Съвпадението все пак се съобщава.",
+  "universalSearch.anyTime": "Всяко време",
+  "universalSearch.pastDay": "Последното денонощие",
+  "universalSearch.pastWeek": "Последната седмица",
+  "universalSearch.pastMonth": "Последният месец",
+  "universalSearch.and": "{controls} и {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Филтърът} other {Филтрите}} {named} не можаха да бъдат изградени: {reasons} {n, plural, one {Той липсва} other {Те липсват}} тук, защото четене се провали, а не защото няма от какво да се избира.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Никой Block не съвпада с „{query}“. Blocks изискват shell интеграция: изпълнете команда в терминал и нейният текст, изход и изходен код се търсят тук.",
+  "universalSearch.prompts": "Prompts",
+  "universalSearch.noPromptOrReplyMatches":
+    "Никой prompt или отговор не съвпада с „{query}“. Разсъжденията на агент нарочно не влизат в индекса, затова фраза, появила се само там, не може да се намери.",
+  "universalSearch.files": "Файлове",
+  "universalSearch.noFileMatchesTheIndex":
+    "Никой файл не съвпада с „{query}“. Индексът обхожда отворения проект и спазва .gitignore, затова файл извън корена на проекта или игнориран от git не се претърсва.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Никой commit не съвпада с „{query}“. Търсят се заглавия, имена на автори и началото на sha в скорошната история на това хранилище.",
+  "universalSearch.sessions": "Сесии",
+  "universalSearch.noSessionMatches": "Никоя сесия не съвпада с „{query}“.",
+  "universalSearch.branch": "Клон",
+  "universalSearch.agent": "Агент",
+  "universalSearch.host": "Хост",
+  "universalSearch.tag": "Етикет",
+  "universalSearch.thereIsNoFocusedPane": "Няма панел на фокус, в който да се постави „{command}“.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Тази версия не знае какво претърсва източникът „{source}“, затова не може да каже какво щеше да съвпадне тук. Хостът е по-нов от този интерфейс.",
+  "universalSearch.typeToSearchWhatThe":
+    "Пишете, за да търсите в съдържанието на отворените панели, изпълнените от вас команди, prompts и отговорите на всеки Thread, имената и текста на файловете в този проект и commits на това хранилище.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, prompts, имената на файлове и commits не бяха претърсени.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter написва команда в подканата на панела на фокус. Заедно с нея не се изпраща Return; важат клавишните обвързвания на вашия shell. Prompt отваря своя Thread; ред от scrollback отваря панела, в който е, а ред от файл отваря файла там.",
+  "universalSearch.searching": "Търси се…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Само това, което са изпълнили Threads на {agent}. Команда, написана от вас в обикновен панел, няма Thread, затова не е тук, дори да съвпада.",
+  "universalSearch.thereIsNoTableBehind":
+    "Зад тях няма таблица, затова това не е същият отговор като „нищо не съвпада“.",
+  "universalSearch.undrawn":
+    "Този източник съобщи {n, plural, one {# съвпадение} other {# съвпадения}} и тази версия не можа да {n, plural, one {го} other {ги}} изчертае.",
+  "universalSearch.notSearched": "не е претърсено",
+  "universalSearch.matches": "{n, plural, one {# съвпадение} other {# съвпадения}}",
+  "universalSearch.soFar": "{counted} засега",
+  "universalSearch.theMostAskedFor": "{counted} · най-многото поискано",
+  "universalSearch.aPaneThatHasClosed": "панел, който е затворен",
+  "universalSearch.and2": "{set} и {last}",
+  "universalSearch.open": "отворен",
+  "webPage.webPage": "уеб страница: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Преди всичко терминал. Агентите работят до вашия shell и Tervin пази запис какво е направил всеки от тях.",
+  "welcome.whereAgentsAreStarted": "Откъде се стартират агенти",
+  "welcome.from": "От",
+  "welcome.agents": "Агенти",
+  "welcome.n3OrACardOn": "(⌘3) или карта в",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Стартираният там агент работи под Tervin Rules, в собствен git worktree, освен ако не изберете директорията на проекта.",
+  "welcome.anAgentYouTypeInto": "Агент, който сами напишете в панел, например",
+  "welcome.isRecordedAsAThread":
+    ", се записва като Thread, но не минава през gate: Tervin вижда какво прави и не може да го спре.",
+  "welcome.whatObservedMeans": "Какво означава „наблюдавано“",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin видя действието и не можеше да го спре. Когато runtime изчаква отговора на Tervin, интерфейсът казва одобрено или забранено; когато не изчаква, казва наблюдавано, никога одобрено.",
+  "welcome.offUntilYouTurnThem": "Изключени, докато не ги включите",
+  "welcome.externalControl": "Външно управление:",
+  "welcome.andApplescriptSettingsBridge": "и AppleScript („Настройки“ › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    "и файлове на проекта през MCP, всяко със собствен превключвател („Настройки“ › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID пред одобренията с ниво High и Critical",
+  "welcome.bannersRaisedByAProgram": "Банери, повдигнати от програма в панел („Настройки“ › „Известия“)",
+  "welcome.tokenUseCostMachineLoad":
+    "Употреба на tokens, разход, натоварване на машината, версии на инструменти и Python средата, версията на Node и Kubernetes контекста на всеки панел („Настройки“ › „Показания“)",
+  "welcome.nothingLeavesThisMachineThat": "Нищо, което не сте приложили, не напуска тази машина.",
+  "workflows.isNotInAnExtension":
+    "{path} вече не е в разширение, което се използва. Този списък беше прочетен току-що.",
+  "workflows.isNotInThisProjects":
+    "{path} вече не е в .tervin/ на този проект. Този списък беше прочетен току-що.",
+  "workflows.wroteBytesTo": "Записани {bytes} байта в {path}.",
+  "workflows.thereIsNoPaneTo": "Няма панел, в който да се изпълни workflow.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ в {projectRoot}",
+  "workflows.close": "Затваряне",
+  "workflows.readingThisProjectsWorkflows": "Четат се workflows на този проект…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Този проект няма workflows. Един workflow е YAML файл, който подавате с commit в",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin чете тази директория и никога не я записва.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ на този проект се е променила, откакто беше разрешена, затова нищо в нея не може да се стартира, докато не бъде прочетена отново.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ на този проект не е разрешена, затова нищо в нея не може да се стартира, докато командните редове не бъдат прочетени.",
+  "workflows.openProjectDirectory": "Отваряне на директорията на проекта",
+  "workflows.discoveryStoppedAtItsCap":
+    "Откриването спря на своя таван, затова това е част от съдържанието там, а не всичко.",
+  "workflows.aWorkflowRunsInThe":
+    "Workflow се изпълнява в панела на фокус стъпка по стъпка. Всяка стъпка първо минава през Tervin Rules и изпълнението спира при първата, която не успее. Експортирането записва файла там, където посочите на тази машина.",
+  "workflows.warpFormatOneCommand": "формат на Warp · една команда",
+  "workflows.steps": "{n, plural, one {# стъпка} other {# стъпки}}",
+  "workflows.toFill": "{n} за попълване",
+  "workflows.exportToAFile": "Експортиране във файл",
+  "workflows.foundNotEnabledItsCommand":
+    "Намерен · не е разрешен. Командните му редове не могат да се подготвят, докато .tervin/ на този проект не бъде разрешена.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} са декларирани под arguments: и не се използват от никоя команда.",
+  "workflows.keysThisBuildDoesNot": "Ключове, по които тази версия не действа: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Стойностите се заместват както са написани и не се поставят в кавички за shell-а. Следващият екран са самите команди, преди някоя да бъде изпратена.",
+  "workflows.back": "Назад",
+  "workflows.showTheCommands": "Показване на командите",
+  "workflows.warpFormatOneCommandWhich": "Формат на Warp: една команда, която или успява, или не.",
+  "workflows.stepsInThisOrderThe": "{n} стъпки, в този ред. Изпълнението спира при първата, която не успее.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} не са попълнени. Остават в командите, затова стъпка се проваля в подканата, вместо да се изпълни с липсващ аргумент.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}“ не е приключил. Tervin следи по една последователност наведнъж, затова този не може да се стартира, докато онзи не свърши.",
+  "workflows.theFocusedPaneHasNo":
+    "Панелът на фокус няма работещ shell, затова няма към какво да се изпрати последователност.",
+  "workflows.eachStepIsPutTo":
+    "Всяка стъпка се поставя пред Tervin Rules, написва се в подканата на панела на фокус и се изпраща. Изпълнението спира при първата стъпка, която не успее.",
+  "workflows.nothingWillBeSubmittedWhile":
+    "Нищо няма да се изпрати, докато друга последователност още върви.",
+  "workflows.thisPaneCannotReportWhat":
+    "Този панел не може да съобщи какво е направила стъпка, затова нищо няма да се изпрати към него.",
+  "workflows.hasNotFinished": "„{name}“ не е приключил.",
+  "workflows.thisPaneCannotReportWhat2": "Този панел не може да съобщи какво е направила стъпка.",
+  "workflows.run": "Изпълнение",
+  "workflows.exit": "{status} · изход {exitCode}",
+  "workflows.inFlight": "в ход",
+  "workflows.notSubmitted": "не е изпратена",
+  "workflows.waitingItsTurn": "чака реда си",
+  "workflows.everyStepThatRanLeft":
+    "Всяка изпълнена стъпка остави Block в този панел, с изхода и изходния си код.",
+  "workflows.cancellingStopsTheNextStep":
+    "Отказът спира изпращането на следващата стъпка. Стъпка, която вече върви в панела, не се прекратява.",
+  "workflows.backToWorkflows": "Назад към workflows",
+  "workflows.cancel": "Отказ",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Чете се .tervin/ директорията на този проект…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Този проект няма .tervin/ директория. Това е обикновена директория, подадена с commit в хранилището, с workflows, notebooks, запазени команди и конфигурации за стартиране, които получават всички, работещи по хранилището.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Този проект има .tervin/ директория, но в нея още няма нищо. Workflows и triggers са файлове, които подавате в нея с commit; notebooks се записват от",
+  "workspaceDirectory.newNotebook": "„Нов notebook“",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "в панела „Notebooks“. Tervin чете тази директория и никога не я записва.",
+  "workspaceDirectory.noProject": "няма проект",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Съдържа знаци извън печатаемия ASCII; изчертаният ред може да се различава от написания.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Съдържа знаци извън печатаемия ASCII; изчертаният ред може да се различава от реда, в който се използва пътят.",
+  "workspaceDirectory.itsCodePointsInOrder": "Неговите кодови точки, по ред",
+  "workspaceDirectory.pane": "панел",
+  "workspaceDirectory.writtenAs": "Записано като",
+  "workspaceDirectory.opensIn": "Отваря се в",
+  "workspaceDirectory.waitingForTheHostTo": "Чака се хостът да каже накъде води тази директория.",
+  "workspaceDirectory.theRepository": "хранилището",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Определена като вътре в {root} при последната проверка преди стартирането на shell-а, тоест когато този прозорец пита хоста отново при натискане на „Отваряне“. Директория, преместена, заменена или премахната след тази проверка, не се проверява пак.",
+  "workspaceDirectory.theRootOf": "коренът на {root}",
+  "workspaceDirectory.theRepositoryRoot": "коренът на хранилището",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Не беше определена при тази проверка, затова този панел се стартира в {root}, път, който също не се проверява отново след проверката при „Отваряне“.",
+  "workspaceDirectory.notTyped": "Не се написва",
+  "workspaceDirectory.runs": "Изпълнява",
+  "workspaceDirectory.typedNotRun": "Написана, не изпълнена",
+  "workspaceDirectory.aCommandWithACode":
+    "Команда с кодова точка, изчертана като U+XXXX, не се изпълнява. Предлага се в терминала си със самия знак.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Всяка кодова точка, изчертана тук като U+XXXX, се написва като самия знак.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Отпаднало от файла: {dropped}. Подадено с commit оформление не може да избира какво се изпълнява или с какво, затова този панел се отваря като login shell.",
+  "workspaceDirectory.theNewWorktree": "новият worktree",
+  "workspaceDirectory.theFolderYouChose": "избраната от вас папка",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Четенето на оформлението беше отказано:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead":
+    "Запитването накъде водят директориите му беше отказано:",
+  "workspaceDirectory.nothingWasOpened": "Нищо не беше отворено.",
+  "workspaceDirectory.theLayoutFileChanged": "файлът с оформлението се промени",
+  "workspaceDirectory.theRepositoryRootChanged": "коренът на хранилището се промени",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "мястото, накъдето води директория, се промени",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Нищо не беше отворено: след изчертаването на този преглед проектът или това, до което водят отговорите, се промени. По-долу се пита отново.",
+  "workspaceDirectory.nothingWasOpened2": "Нищо не беше отворено:",
 };
 
 export const READ: LanguageFile["READ"] = {};
