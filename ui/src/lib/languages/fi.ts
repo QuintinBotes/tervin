@@ -7106,6 +7106,329 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.hintLinksPathsAndHashes": "Vihjaa linkit, polut ja tiivisteet",
   "keymap.takeSuggestedWord": "Ota ehdotettu sana",
   "keymap.ignoreThisSuggestion": "Ohita tämä ehdotus",
+  "keymap.previousBlock": "Edellinen Block",
+  "keymap.nextBlock": "Seuraava Block",
+  "keymap.previousBookmark": "Edellinen kirjanmerkki",
+  "keymap.nextBookmark": "Seuraava kirjanmerkki",
+  "keymap.aSpaceAtEitherEnd":
+    "Kummassakaan päässä oleva välilyönti ei näkyisi sidonnan nimessä. Kirjoita \\x20 sinne, minne reunavälilyönti on tarkoitettu, niin rivi näyttää, mitä se lähettää.",
+  "keymap.xNeedsTwoHexDigits": "\\x tarvitsee kaksi heksanumeroa, kuten \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} on tämän ohjauskoodin kattaman yhden tavun alueen (00–7F) ulkopuolella. Kirjoita sitä suuremmalle koodipisteelle \\uXXXX tai itse merkki.",
+  "keymap.uNeedsFourHexDigits": "\\u tarvitsee neljä heksanumeroa, kuten \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} on puolikas korvausparista, jota mikään UTF-8-tavujono ei voi kuljettaa yksin. Kirjoita itse merkki.",
+  "keymap.theTextEndsInA":
+    "Teksti päättyy yksinäiseen kenoviivaan. Kirjoita \\\\, jos tarkoitat kirjaimellista.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} ei ole ohjauskoodi, jota tämä kenttä lukee. Koko luettelo: \\\\, \\r, \n, \\t, \\xHH ja \\uXXXX.",
+  "keymap.goToATabBy": "Siirry välilehteen sen paikan mukaan",
+  "keymap.goToTab": "Siirry välilehteen {arg}",
+  "keymap.sendTextToThePane": "Lähetä tekstiä paneeliin",
+  "keymap.theTextAsItWill":
+    "Teksti sellaisena kuin se lähetetään, jokainen tavu näkyvissä: kirjaimelliset merkit sekä \\\\, \\r, \n, \\t, \\xHH (00-7F) ja \\uXXXX. Mitään ei lisätä, joten Returnia painavaksi tarkoitettu sidonta päättyy merkintään \\r.",
+  "keymap.then": "sitten {label}",
+  "keymap.movesToTheStartOf": "siirtää rivin alkuun",
+  "keymap.interruptsTheRunningCommand": "keskeyttää käynnissä olevan komennon",
+  "keymap.signalsEndOfFile": "ilmoittaa tiedoston lopun",
+  "keymap.movesToTheEndOf": "siirtää rivin loppuun",
+  "keymap.killsToTheEndOf": "poistaa rivin loppuun asti",
+  "keymap.searchesHistoryBackwards": "hakee historiasta taaksepäin",
+  "keymap.killsTheLine": "poistaa rivin",
+  "keymap.deletesTheWordBeforeThe": "poistaa kohdistinta edeltävän sanan",
+  "keymap.suspendsTheRunningCommand": "pysäyttää käynnissä olevan komennon hetkeksi",
+  "keymap.anOverlayIsAField": "päällyskerros on kenttä, jonka alla on luettelo",
+  "keymap.theComposerIsABox": "viestikenttä on ruutu, johon kirjoitat kehotteen",
+  "keymap.aChordWithNoModifier":
+    "Yhdistelmä ilman muunninta on tavallista kirjoittamista, ja {field}: näppäin vastaisi tähän toimintoon eikä päätyisi kenttään. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Sidonta tässä veisi sen terminaalilta. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Yhdistelmä ilman muunninta on tavallista kirjoittamista, eikä terminaali koskaan saisi näppäintä. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} shellin kehotteessa. Sen sitominen tähän vie sen terminaalilta.",
+  "keymap.isNotAValidChord": "”{keys}” ei ole kelvollinen yhdistelmä eikä yhdistelmien sarja.",
+  "layouts.theTerminalProfileIsNo":
+    "Terminaaliprofiilia {profileId} ei enää ole tiedostossa terminals.toml, joten {titles} asettelussa ”{name}” avautuvat ilman sen teemaa ja fonttia. Se, mitä ne ajavat, ei muutu: komento, hakemisto ja ympäristö tallennettiin määrityksen mukana.",
+  "layouts.and": "{quoted} ja {quoted2}",
+  "layouts.aControlCharacterWhichA": "ohjausmerkin, jonka rivieditori lukee näppäimenä",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "kaksisuuntaisen muotoilumerkin, joka muuttaa järjestystä, jossa komento piirretään",
+  "layouts.aLineOrParagraphSeparator":
+    "rivin- tai kappaleenerottimen, jonka näkymä voi piirtää rivinvaihtona",
+  "layouts.aLoneSurrogateHalfOf":
+    "yksinäisen korvausmerkin, puolikkaan merkistä, joka kirjoitettaisiin merkkinä U+FFFD",
+  "layouts.notTypedItHoldsThe":
+    "Ei kirjoitettu: se sisältää {named}. Paneeli avautuu ilman kirjoitettua mitään.",
+  "layouts.tab": "Välilehti {index},",
+  "layouts.theRepositoryRoot": "repositorion juuri",
+  "layouts.thisLayoutIsNotValid": "Tämä asettelu ei ole kelvollista JSONia, joten mitään siinä ei avata.",
+  "layouts.thisLayoutDoesNotName":
+    "Tämä asettelu ei nimeä asetteluversiota, jota tämä versio lukee, joten mitään siinä ei avata.",
+  "layouts.thisLayoutsSoNothingIn": "Tässä asettelussa {problem}, joten mitään siinä ei avata.",
+  "layouts.thisLayoutHasNoList": "Tässä asettelussa ei ole paneeliluetteloa, joten mitään siinä ei avata.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Tämä asettelu määrittää yli {mAXCOMMITTEDPANES} paneelia ({n}), joten mitään siinä ei avata: tarkistus luettelee jokaisen paneelin, eikä niin pitkää luetteloa kukaan lue.",
+  "layouts.paneOfThisLayoutHas":
+    "Tämän asettelun paneelilla {index} ei ole tunnusta, joten mitään siinä ei avata.",
+  "layouts.thisLayoutDefinesThePane": "Tämä asettelu määrittää paneelin",
+  "layouts.moreThanOnceSoNothing":
+    "useammin kuin kerran, joten mitään siinä ei avata: tarkistus ei voisi sanoa, mikä määritys pätisi.",
+  "layouts.thisLayoutHasNoList2": "Tässä asettelussa ei ole välilehtiluetteloa, joten mitään siinä ei avata.",
+  "layouts.tabOfThisLayoutHas":
+    "Tämän asettelun välilehdellä {index} ei ole jäsentyvää puuta, joten mitään siinä ei avata.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Tämän asettelun puissa on yli {mAXCOMMITTEDNODES} solmua, joten mitään siinä ei avata.",
+  "layouts.tabSTreeIsNested":
+    "Välilehden {index} puu on sisäkkäin yli {mAXCOMMITTEDDEPTH} tasoa syvälle, joten mitään tässä asettelussa ei avata.",
+  "layouts.thisTabHoldsNoOther": "Tässä välilehdessä ei ole muuta paneelia, joten sitä ei avata.",
+  "layouts.names": "nimeää",
+  "layouts.andAnother": "; ja",
+  "layouts.which": ", joka",
+  "layouts.holds": "sisältää",
+  "layouts.aPaneOpensInOne": ". Paneeli avautuu vain yhteen välilehteen, joten se avautuu sinne.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", jota tämä asettelu ei määritä, joten se osa sen puusta jätetään pois.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "ei sisällä paneelia, joten sitä ei avata.",
+  "layouts.opensInAnotherWindowNumber": "avautuu toiseen ikkunaan, tämän asettelun numeroon {number}.",
+  "layouts.putsPanesBehindOneAnother":
+    "asettaa paneeleita toistensa taakse yhdessä jaossa, joten jokaista tässä lueteltua paneelia ei näe, kun se avautuu.",
+  "layouts.hasASplitWhoseWritten":
+    "sisältää jaon, jonka kirjoitetut osuudet eivät ole yksi positiivinen luku kutakin sen sisältämää osaa kohden, joten se jako asetellaan tasaosuuksiin.",
+  "layouts.hasATitleHoldingA":
+    "sisältää otsikon, jossa on tässä ohjauskoodina piirretty koodipiste, joten se avautuu otsikolla Shell.",
+  "layouts.thePane": "Paneeli",
+  "layouts.isDefinedAndNoTab": "on määritetty, eikä yksikään välilehti nimeä sitä, joten sitä ei avata.",
+  "layouts.andItsCommandIsTyped": ", ja sen komento kirjoitetaan sinne.",
+  "layouts.climbsOutOfTheRepository":
+    "nousee repositorion ulkopuolelle, joten tämä paneeli avautuu kohteeseen {place},",
+  "layouts.thisPaneOpensAt": "Tämä paneeli avautuu kohteeseen {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Sen nimessä tai otsikossa on tässä ohjauskoodina piirretty koodipiste, joten se avautuu nimellä Shell eikä kanna sitä otsakkeeseensa ja välilehtipalkkiin.",
+  "layouts.noTabInThisLayout":
+    "Yhdessäkään tämän asettelun välilehdessä ei ole paneelia, jonka voisi avata, joten mitään ei avata.",
+  "linediff.theseTwoDifferOverLines":
+    "Nämä kaksi eroavat toisella puolella {n} rivillä ja toisella {n2} rivillä, mikä on enemmän kuin Tervin kohdistaa. Molemmat versiot ovat alla kohdistamattomina. Mitään ei ole kirjoitettu kumpaankaan suuntaan.",
+  "links.open": "Avaa {what}",
+  "links.composeTo": "Kirjoita viesti: {what}",
+  "links.openAtLine": "Avaa {what} riviltä {what2}",
+  "links.openAt": "Avaa {what} kohdasta {what2}:{what3}",
+  "links.openAtLine2": "Avaa {path} riviltä {what}",
+  "links.openHttpLocalhost": "Avaa http://localhost:{port}",
+  "links.searchFor": "Hae: {what}",
+  "links.openIssue": "Avaa tiketti {what}",
+  "links.showCommit": "Näytä commit {text}",
+  "links.commitHash": "commit-tiiviste",
+  "links.emailAddress": "sähköpostiosoite",
+  "links.issueReference": "tikettiviittaus",
+  "links.stackFrame": "pinokehys",
+  "links.thisPasteContainsLinesWithout":
+    "Tässä liitteessä on {lines} riviä. Ilman bracketed paste -tilaa shell ajaa jokaisen sitä mukaa kuin se saapuu.",
+  "links.thisPasteIsCharacters": "Tässä liitteessä on {length} merkkiä.",
+  "markdown.thisLinkHasNoDestination": "Tällä linkillä ei ole kohdetta.",
+  "markdown.thisLinksDestinationContainsControl": "Tämän linkin kohde sisältää ohjausmerkkejä.",
+  "markdown.thisLinkStartsWithAnd": "Tämä linkki alkaa merkeillä // ja nimeää isännän eikä polkua.",
+  "markdown.isNotASchemeTervin": "{name}: ei ole skeema, jonka Tervin avaa.",
+  "overlap.youInYourProjectDirectory": "sinä, projektihakemistossasi",
+  "overlap.anAgent": "agentti",
+  "overlap.on": "{by}, Taskissa {taskKey}",
+  "overlap.yourProjectDirectory": "Projektihakemistosi",
+  "overlap.anAgentsCopy": "Agentin kopio",
+  "overlap.on2": "{who}, runtime {runtimeName}",
+  "overlap.yourProjectDirectory2": "projektihakemistosi",
+  "overlap.theCopyOfTheRepo": "repon kopio, jossa {checkout} työskentelee",
+  "overlap.filesAlsoChangedBy": "{n, plural, one {# tiedosto} other {# tiedostoa}}, joita muuttaa myös {who}",
+  "panes.sideBySide": "rinnakkain",
+  "panes.stacked": "päällekkäin",
+  "panes.grid": "ruudukko",
+  "panes.columnsThatScroll": "vieritettävät sarakkeet",
+  "panes.mainAndStack": "pää ja pino",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin aloitti tämän Threadin polussa {path}, ja runtime ilmoittaa työskentelevänsä sen sijaan polussa {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Ne ovat ristiriidassa, joten Tervin ei sano, mihin tiedostoihin sen muokkaukset osuvat.",
+  "placement.notWhereItStarted": "ei siellä, missä se aloitettiin",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Muokkaa projektihakemistoa suoraan. Toinen samoja tiedostoja muokkaava Thread aiheuttaa ristiriidan.",
+  "placement.sharedTree": "jaettu puu",
+  "placement.tervinCutThisThreadA":
+    "Tervin teki tälle Threadille worktreen haaralle {branch}, ja runtime ilmoittaa työskentelevänsä sen sijaan polussa {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Ne ovat ristiriidassa, joten Tervin ei väitä, että tämän Threadin muokkaukset olisivat erillään omasta puustasi.",
+  "placement.notInItsWorktree": "ei worktreessään",
+  "placement.workingInItsOwnWorktree":
+    "Työskentelee omassa worktreessään haaralla {branch}. Commitoimattomat muutokset säilytetään, kun tämä Thread pysähtyy.",
+  "placement.itWasCheckedOutAt": "Se otettiin HEADista, joten commitoimaton työsi ei ole siinä.",
+  "renderer.rendererPinnedToInSettings": "Renderöijä on kiinnitetty asetuksissa arvoon {forced}.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Edellinen ajo lakkasi vastaamasta renderöijällä {attempted}, joten Tervin on siirtynyt renderöijään {next}. Asetukset → Ulkoasu voi kiinnittää renderöijän.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice pysäytettiin {stoppedAfterSecs} s kuluttua; sitä, muuttiko se tietovarastoaan, ei tiedetä.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice päätettiin signaalilla.",
+  "reviewvoice.reviewVoiceExited": "review-voice päättyi poistumiskoodilla {exit}.",
+  "runrecord.neverRunFromTervin": "Ei koskaan ajettu Tervinistä",
+  "runrecord.atStepOf": "vaiheessa {what}/{steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Torjuttu ennen kuin mitään lähetettiin",
+  "runrecord.failedExit": "Epäonnistui{where}, poistumiskoodi {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Odottaminen lopetettiin{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Torjuttu{where}: useita komentorivejä",
+  "runrecord.paneStoppedReporting": "Paneeli lakkasi ilmoittamasta{where} · {took}",
+  "scrollback.scrollbackViMode": "Vierityshistorian vi-tila",
+  "scrollback.lineOf": "rivi {line}/{total}",
+  "scrollback.selectingLines": "valitaan rivejä",
+  "scrollback.pending": "{pending} odottaa",
+  "session.tabsSplitsEachPanesDirectory":
+    "Välilehdet, jaot, kunkin paneelin hakemisto ja sen viimeaikainen tuloste palaavat käynnistyksessä.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Viimeaikainen tuloste tallennetaan salaamattomana 30 sekunnin välein paneelin tulostaessa samaan paikalliseen tietokantaan kuin Blockit, ja se vanhenee samalla säilytysajalla. Tämän kytkeminen pois poistaa sen ja kertoo, onnistuiko se.",
+  "session.aPaneWhoseSessionThe":
+    "Paneeli, jonka istunto on yhä daemonin hallussa, palaa käynnissä, rivin alla, joka kertoo yllä olevan istunnon olevan elossa; paneeli, jota se ei voi antaa takaisin, käynnistää uuden shellin vanhan tulosteensa alle rivin alle, joka kertoo, ettei mikään yllä ole käynnissä. Kukin paneeli kertoo, kumpi näistä se on.",
+  "session.theProcessesDoNotThey":
+    "Prosessit eivät palaa; ne päättyivät sovelluksen mukana, joten jokainen paneeli käynnistää uuden shellin vanhan tulosteensa alle ja kertoo sen.",
+  "severity.refused": "Torjuttu",
+  "severity.error": "Virhe",
+  "severity.warning": "Varoitus",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin ei kertonut, mille hakemistolle tämä vaihe ratkaistiin. Aloita se uudelleen.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Sen jälkeistä # vaihetta} other {Sen jälkeisiä # vaihetta}} ei lähetetty.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# vaihe} other {# vaihetta}} ajettiin, ja jokainen onnistui.",
+  "steprunner.wasNotStarted": "{name}: ei käynnistetty. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} pysähtyi ennen kohtaa {where}: {reason} Sille ei lähetetty mitään.{rest}",
+  "steprunner.stoppedAt": "{name} pysähtyi kohtaan {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} lopetti odottamisen kohdassa {where}: sille ei saapunut Blockia {n, plural, one {# minuutin} other {# minuutin}} kuluessa. Se voi yhä olla käynnissä paneelissa. Mitään ei tapettu, eikä mitään enempää lähetetty.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} pysähtyi kohtaan {where}: `{command}` päättyi tässä paneelissa, eikä run lähettänyt sitä, joten se, mitä paneeli tekee, ei ole enää tämä sarja.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} pysähtyi ennen kohtaa {where}: se on {n, plural, one {# komentorivi} other {# komentoriviä}}, eikä paneelin ohjelma ole kytkenyt bracketed paste -tilaa päälle, joten ne saapuisivat {n, plural, one {# erillisenä komentona} other {# erillisenä komentona}} eivätkä yhtenä vaiheena. Sille ei lähetetty mitään.{rest}",
+  "steprunner.stoppedAt2": "{name} pysähtyi kohtaan {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} peruutettiin kohdassa {where}. Mitään sen jälkeistä ei lähetetty; paneelissa jo käynnissä oleva on edelleen käynnissä.{rest}",
+  "steprunner.exit": "{status} · poistumiskoodi {exitCode}",
+  "steprunner.beingChecked": "tarkistetaan",
+  "steprunner.waitingForPermission": "odottaa lupaa",
+  "steprunner.waitingItsTurn": "odottaa vuoroaan",
+  "steprunner.notSubmitted": "ei lähetetty",
+  "steprunner.theSequence": "sarja",
+  "steprunner.stepOf": "vaihe {what}/{n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "odottaa lupaa kohteelle",
+  "steprunner.finishedAt": "päättyi kohdassa",
+  "steprunner.itFailed": "se epäonnistui.",
+  "steprunner.itExited": "se päättyi koodilla {exitCode}.",
+  "steprunner.itWasInterrupted": "se keskeytettiin.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin ei voinut tietää, onnistuiko se, joten sarja pysähtyi siihen.",
+  "steprunner.thisPaneHasNoShell":
+    "Tässä paneelissa ei ole käynnissä shelliä, joten sarjaa ei voi lähettää mihinkään.",
+  "steprunner.aSequenceStopsOnThe":
+    "Sarja pysähtyy ensimmäiseen vaiheeseen, joka ei onnistu, eikä tämä paneeli voi ilmoittaa, mitä vaihe teki. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} sisältää ohjausmerkin {control}, jonka terminaali tulkitsee näppäimeksi eikä kirjoita tekstinä, joten se ei saapuisi yhtenä lueteltuna komentona.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} sisältää merkin {unseen}, jota ei piirretä omana itsenään siinä, missä vaihe luetellaan, joten ajettu ei olisi näytetty rivi.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} on {n, plural, one {# komentorivi} other {# komentoriviä}}, ja Tervin lähettää vaiheen yhtenä rivinä: niiden rivinvaihdot olisivat kukin Return, tai editori, jota Tervin ei näe, lukisi ne näppäiminä. Aja se käsin tai jaa se vaiheisiin.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} on tyhjä, joten sen Return ajaisi sen, mitä kehotteeseen on kirjoitettu.",
+  "steprunner.thisSequenceHasNoSteps": "Tässä sarjassa ei ole vaiheita.",
+  "steprunner.stepOf2": "Vaihe {what}/{n}",
+  "steprunner.tervinHasNoWayTo": "Tervinillä ei enää ole keinoa kirjoittaa tähän paneeliin.",
+  "steprunner.theSequenceEndedBeforeThis": "Sarja ”{name}” päättyi ennen kuin tähän vastattiin.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rulesilta ei voitu kysyä tästä vaiheesta: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Lupapyyntö kiellettiin.",
+  "steprunner.thisStepWasEditedTimes":
+    "Tätä vaihetta muokattiin {mAXEDITSPERSTEP} kertaa, eikä sitä hyväksytty.",
+  "steprunner.theEditedCommand": "Muokattu komento",
+  "steprunner.thePermissionRequestCameBack":
+    "Lupapyyntö palasi vastauksella ”{result}”, johon tämä versio ei voi toimia.",
+  "store.terminalFirst": "Terminaali edellä",
+  "store.terminalInspectorClosed": "Terminaali, tarkastin suljettuna",
+  "store.missionControl": "Ohjauskeskus",
+  "store.agentsNoInspectorBesideIt": "Agentit, ei tarkastinta vierellä",
+  "store.reviewDesk": "Tarkastuspöytä",
+  "store.reviewInspectorOpen": "Review, tarkastin auki",
+  "store.debugBench": "Virheenkorjauspenkki",
+  "store.diagnosticsInspectorOpen": "Diagnostiikka, tarkastin auki",
+  "store.panesInTabs": "paneelit {tabs} välilehdessä",
+  "store.broadcast": "Lähetys kaikille · {total} {panes}",
+  "store.oneShellHasExited": "yksi shell on päättynyt",
+  "store.shellsHaveExited": "{exited} shelliä on päättynyt",
+  "store.oneHasNoSessionYet": "yhdellä ei ole vielä istuntoa",
+  "store.haveNoSessionYet": "{starting} ilman istuntoa vielä",
+  "store.oneHasLostItsSupervisor": "yksi on menettänyt valvojansa",
+  "store.haveLostTheirSupervisor": "{lost} on menettänyt valvojansa",
+  "store.broadcastOf": "Lähetys kaikille · {reachable}/{total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Lähetys kaikille on päällä: se, mitä kirjoitat sen kattamaan paneeliin, menee heti jokaiseen sen kattamaan paneeliin. Mikään ei portita sitä, ja kerran vahvistamasi liite lähetetään kaikkiin. Uudet paneelit eivät liity; kytke se pois ja takaisin päälle ottaaksesi ne mukaan.",
+  "store.broadcastIsHoldingAPane":
+    "Lähetys kaikille on pidossa: jokin sen kattama paneeli lukee syötettä, jota se ei kaiuta (salasanakehote), joten mitään kirjoittamaasi ei pääse muihin. Se jatkuu, kun kehotteeseen on vastattu.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "1 agenttia ajava paneeli jätettiin pois: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} agenttia ajavaa paneelia jätettiin pois: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 vaihtoruudulla oleva paneeli jätettiin pois: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} vaihtoruudulla olevaa paneelia jätettiin pois: {fullScreen}.",
+  "store.thisMachine": "tämä kone",
+  "store.theWindowIsTooNarrow":
+    "Ikkuna on liian kapea, jotta tarkastin mahtuisi terminaalin viereen kaventamatta terminaalia alle 80 sarakkeeseen. Levennä ikkunaa, niin tarkastin palaa, jos se oli auki.",
+  "store.theAgentsSurfaceIsThe":
+    "Agentit-näkymä on itse Thread, joten tarkastimella ei ole sen vieressä lisättävää. Se avautuu jokaisessa muussa näkymässä.",
+  "store.sWorktreeIsNotOn":
+    "Kohteen {title} worktreetä {worktree} ei enää ole levyllä, joten sinne ei avattu terminaalia. {reason}",
+  "store.nothingToDetachThisPane": "Irrotettavaa ei ole: tämä paneeli on välilehtensä ainoa.",
+  "store.broadcastNeedsASecondPane":
+    "Lähetys kaikille tarvitsee toisen paneelin tässä välilehdessä: se kattaa ne paneelit, jotka ovat auki, kun kytket sen päälle, eivätkä sen jälkeen avatut paneelit liity.",
+  "store.broadcastWasNotSwitchedOn":
+    "Lähetystä kaikille ei kytketty päälle: se tarvitsee vähintään kaksi paneelia, joita se ei jätä pois, ja tässä välilehdessä on {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Tähän paneeliin kirjoittamasi menee vain siihen.",
+  "store.focusOneAndChooseIn": "Kohdista sellainen ja valitse paletissa ”{add}” lisätäksesi sen.",
+  "store.moreWereAlsoRefused": "Lisäksi torjuttiin {n} muuta.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# oma paletti ladattu} other {# omaa palettia ladattu}}. Torjuttu: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Lisäksi tuotiin esiin {n} muuta.",
+  "store.theStoredWindowThemeIs":
+    "Tallennettu ikkunan teema {jSON} ei ole tässä versiossa, joten ikkuna on tumma. Valitse teema kohdassa Asetukset → Ulkoasu.",
+  "store.theStoredTerminalPaletteIs":
+    "Tallennettua terminaalipalettia {jSON} ei ole asennettu tänne, joten paneelit piirretään paletilla {findPalette}. Korvaa se valitsemalla paletti kohdassa Asetukset → Ulkoasu.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin ei voinut lukea, mitä taustatyötä se on tehnyt tässä istunnossa, joten Deck ei luettele sitä. {reason}",
+  "store.aProgramOnAskedTo":
+    "Ohjelma kohteessa {where} pyysi saada kirjoittaa {bytes} tavua leikepöydälle. Leikepöydälle kirjoittaminen on asetettu estettäväksi, joten mitään ei kirjoitettu.",
+  "store.aProgramOnWroteTo":
+    "Ohjelma kohteessa {where} kirjoitti leikepöydälle. Sallit tämän isännän aina; Asetukset → Tervin Rules kumoaa sen.",
+  "store.aProgramOnAskedTo2":
+    "Ohjelma kohteessa {where} pyysi saada kirjoittaa {bytes} tavua leikepöydälle. Sallit tämän isännän, mutta järjestelmä torjui kirjoituksen, joten leikepöytä ei muuttunut. Ikkunan on oltava kohdistettuna, jotta kirjoitus menee perille.",
+  "store.theClipboardWriteFromWas":
+    "Leikepöydälle kirjoittaminen isännältä {host} sallittiin, mutta järjestelmä torjui sen, joten leikepöytä ei muuttunut. Webview ei voi kirjoittaa siihen, kun sen ikkuna ei ole kohdistettuna.",
+  "store.thereIsNoTerminalProfile": "Terminaaliprofiilia nimeltä {id} ei ole.",
+  "store.couldNotBeRead": "Kohdetta {name} ei voitu lukea: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} on tallennettu käynnistysmäärityksenä eikä enää ole sellainen. Unohda se ja tallenna järjestely uudelleen.",
+  "store.aLaunchConfigurationNeedsA": "Käynnistysmääritys tarvitsee nimen.",
+  "store.thereIsNothingHereThat":
+    "Täällä ei ole mitään, minkä voisi avata uudelleen, joten tallennettavaa ei ole. Agenttia ajava paneeli ei ole uudelleenkäynnistettävä; sen Thread on Historiassa.",
+  "store.describesNoPaneThatCan":
+    "”{name}” ei kuvaa yhtään paneelia, jonka voisi avata, joten mitään ei avattu.",
+  "store.tervinCouldNotReadIts":
+    "Tervin ei voinut lukea odottavia lupapyyntöjään, joten jokin odottava ei ehkä näy näytöllä, ja muualla vastattu voi yhä näkyä. {reason}",
+  "store.backTo": "Takaisin kohteeseen {title}",
+  "store.thePane": "paneeli",
+  "store.backTo2": "Takaisin kohteeseen {panes}",
+  "store.theSessionEndedBeforeA":
+    "Istunto päättyi ennen kuin pidossa oleva kehote ehdittiin lähettää. Se säilytetään viestikentän yläpuolella: ”{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Istunto päättyi ennen kuin {n} pidossa olevaa kehotetta ehdittiin lähettää. Ne säilytetään viestikentän yläpuolella.",
+  "store.sendingAHeldPromptFailed":
+    "Pidossa olevan kehotteen lähettäminen epäonnistui: {unsent} (”{summarise}”)",
+  "store.hasNoWindowsToAttach":
+    "Istunnolla ”{session}” ei ole liitettäviä ikkunoita, joten mitään ei avattu.",
+  "store.aTmuxSession": "tmux-istunto",
+  "store.tmuxAddedAWindowTo":
+    "tmux lisäsi istuntoon {session} ikkunan, jota ei näytetä tässä. Irrota ja liitä uudelleen, niin näet sen välilehtenä.",
+  "store.tmuxControlModeEnded": "tmux-ohjaustila päättyi",
+  "store.controlModeToEnded": "Ohjaustila istuntoon {session} päättyi. {ended}",
+  "store.files": "{n, plural, one {# tiedosto} other {# tiedostoa}}",
 };
 
 export const READ: LanguageFile["READ"] = {};
