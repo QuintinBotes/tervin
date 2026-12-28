@@ -557,6 +557,7 @@ describe("A pane on another machine (spec 057)", () => {
     vi.spyOn(api, "tmuxCcOpenPane").mockImplementation(async (_pane, onOutput) => {
       draw = onOutput as typeof draw;
       await answered;
+      return null;
     });
     useWorkspace.setState({
       reachingShells: [],

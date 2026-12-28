@@ -16,8 +16,10 @@
 //! What the shell says afterwards is that machine's word: `block-engine/src/far.rs`.
 
 use crate::commands::{CommandError, Result};
-use crate::state::{AppState, PaneState};
+use crate::state::AppState;
+use crate::tmux_cc::cards::{is_offered, Front, NotAlone};
 use block_engine::far::{FarAnswer, FarRefusal};
+use block_engine::BlockBuilder;
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,49 +82,80 @@ fn refused(refusal: FarRefusal) -> CommandError {
     CommandError::new(code, format!("{why} Nothing was sent."))
 }
 
-/// `pane`, if a line could be put in it at all.
-fn reachable<'a>(
+/// Do `act` with what reads `id`, if a line could be put in that pane at all.
+fn reachable<T>(
     state: &AppState,
     id: &PaneId,
-    pane: Option<&'a mut PaneState>,
-) -> Result<&'a mut PaneState> {
-    let pane = pane.filter(|pane| !pane.exited && pane.supervisor_lost.is_none());
+    act: impl FnOnce(&mut BlockBuilder) -> Result<T>,
+) -> Result<T> {
     if state.is_secure_input(id) {
         return Err(refused(FarRefusal::NoPrompt));
     }
-    // A tmux pane has no record here, so it is refused with these.
-    pane.ok_or_else(|| refused(FarRefusal::NotOffered))
+    if let Some(pane) = state.tmux_panes.write().get_mut(id) {
+        return act(&mut pane.builder);
+    }
+    let mut panes = state.panes.write();
+    match panes.get_mut(id) {
+        Some(pane) if !pane.exited && pane.supervisor_lost.is_none() => act(&mut pane.builder),
+        _ => Err(refused(FarRefusal::NotOffered)),
+    }
+}
+
+/// Refuse a line for a pane of the person's tmux (#991) that might not go to its shell alone. tmux
+/// is asked, since what other clients do in it is not seen here. Any other pane is let through, with
+/// nothing to say.
+fn alone_in_tmux(state: &AppState, id: &PaneId) -> Result<Option<Front>> {
+    let Some(ours) = (state.tmux_panes.read().get(id)).map(|pane| pane.is_ours()) else {
+        return Ok(None);
+    };
+    let why = match state.tmux_cc.front(id.as_str()) {
+        // A shell Tervin gave the hook says itself what runs in it.
+        Some(Ok(front)) if ours || is_offered(&front.command) => return Ok(Some(front)),
+        Some(Ok(_)) => return Err(refused(FarRefusal::NotOffered)),
+        Some(Err(NotAlone::Shared)) => {
+            "Something else is attached to this tmux session, or another session has this window, \
+             and Tervin cannot see what is typed there. Detach it, then try again."
+        }
+        Some(Err(NotAlone::Synchronized)) => {
+            "tmux types the same into every pane of this window (synchronize-panes)."
+        }
+        Some(Err(NotAlone::InMode)) => "tmux has this pane in copy mode or another of its own.",
+        Some(Err(NotAlone::Unknown)) | None => "tmux did not say what is in this pane.",
+    };
+    Err(CommandError::new(
+        "far_shell_busy",
+        format!("{why} Nothing was sent."),
+    ))
 }
 
 /// Make the line for the shell inside `id`, and remember that it was shown.
 pub fn offer(state: &AppState, id: &PaneId) -> Result<FarOffer> {
-    let mut panes = state.panes.write();
-    let pane = reachable(state, id, panes.get_mut(id))?;
-    let env = pane.builder.may_set_up().map_err(refused)?;
-    let (shell, token) = (env.shell.clone(), uuid::Uuid::new_v4().simple().to_string());
-    let line = shell_integration::set_up::line(&token);
-    let command = pane.builder.far_command().unwrap_or_default().to_string();
-    pane.builder.offer_far(token);
-    Ok(FarOffer {
-        line,
-        command,
-        shell,
-        wait_seconds: ANSWER_WITHIN.as_secs(),
+    alone_in_tmux(state, id)?;
+    reachable(state, id, |builder| {
+        let env = builder.may_set_up().map_err(refused)?;
+        let (shell, token) = (env.shell.clone(), uuid::Uuid::new_v4().simple().to_string());
+        let line = shell_integration::set_up::line(&token);
+        let command = builder.far_command().unwrap_or_default().to_string();
+        builder.offer_far(token);
+        Ok(FarOffer {
+            line,
+            command,
+            shell,
+            wait_seconds: ANSWER_WITHIN.as_secs(),
+        })
     })
 }
 
 /// Send `line` and one Return, if it is the line that was shown and the prompt is still waiting.
 /// Gives back the token its answer carries, which counts for `within` this.
 pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Result<String> {
-    state.origins.write_in_order(id.as_str(), None, || {
+    let front = alone_in_tmux(state, id)?;
+    let (token, typed) = state.origins.write_in_order(id.as_str(), None, || {
         // A key pressed or a line filled in meanwhile, by whoever, either came first and is seen
         // as half-typed text below, or goes after the Return.
         let order = state.pane_order();
-        let token = {
-            let mut panes = state.panes.write();
-            let pane = reachable(state, id, panes.get_mut(id))?;
-            let token = pane
-                .builder
+        let token = reachable(state, id, |builder| {
+            let token = builder
                 .take_far_offer()
                 .filter(|token| shell_integration::set_up::line(token) == line)
                 .ok_or_else(|| {
@@ -132,26 +165,43 @@ pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Resu
                          was sent.",
                     )
                 })?;
-            pane.builder.may_set_up().map_err(refused)?;
-            pane.builder.expect_far(&token, within);
-            token
-        };
+            builder.may_set_up().map_err(refused)?;
+            builder.expect_far(&token, within);
+            Ok(token)
+        })?;
         // Not under the lock above: the pane's output waits for it, and a shell that cannot
         // print its echo stops reading.
-        state
-            .pane_write_now(&order, id, format!("{line}\r").as_bytes())
-            .map_err(|e| CommandError::new("pty_write", e))?;
-        Ok(token)
-    })
+        let keys = format!("{line}\r");
+        let typed = match &front {
+            Some(front) => state
+                .tmux_write_if(&order, id, front, keys.as_bytes())
+                .map(Some),
+            None => (state.pane_write_now(&order, id, keys.as_bytes())).map(|()| None),
+        };
+        Ok::<_, CommandError>((token, typed.map_err(|e| CommandError::new("pty_write", e))?))
+    })?;
+    // Not while the order is held, which every pane's typing waits for.
+    let why = match typed.map(|typed| typed.recv_timeout(within)) {
+        None | Some(Ok(true)) => return Ok(token),
+        Some(Ok(false)) => "The pane changed just before the line was typed. Nothing was sent.",
+        Some(Err(_)) => "tmux did not say whether the line was typed.",
+    };
+    // No answer to it is waited for, so another line can be asked for.
+    let _ = reachable(state, id, |builder| {
+        builder.expect_far(&token, Duration::ZERO);
+        Ok(())
+    });
+    Err(CommandError::new("far_shell_busy", why))
 }
 
 /// Wait for the shell to print a mark with `token`, or for the time [`send`] gave it to be over.
 pub fn wait(state: &AppState, id: &PaneId, token: &str) -> Result<()> {
     loop {
-        let answer = match state.panes.read().get(id) {
-            Some(pane) => pane.builder.far_answer(token),
-            None => FarAnswer::Gone,
-        };
+        let of = |builder: &BlockBuilder| builder.far_answer(token);
+        let in_tmux = (state.tmux_panes.read().get(id)).map(|pane| of(&pane.builder));
+        let answer = in_tmux
+            .or_else(|| (state.panes.read().get(id)).map(|pane| of(&pane.builder)))
+            .unwrap_or(FarAnswer::Gone);
         let (code, why) = match answer {
             FarAnswer::Waiting => {
                 std::thread::sleep(Duration::from_millis(50));
@@ -174,9 +224,15 @@ pub fn wait(state: &AppState, id: &PaneId, token: &str) -> Result<()> {
 }
 
 /// The line that would set up the shell inside this pane's own, or why none can be sent now.
+///
+/// Off the main thread, because a pane of a tmux is asked about there.
 #[tauri::command]
-pub fn far_shell_offer(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<FarOffer> {
-    offer(&state, &PaneId::from_external(pane_id))
+pub async fn far_shell_offer(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<FarOffer> {
+    let state = Arc::clone(&state);
+    let pane = PaneId::from_external(pane_id);
+    tauri::async_runtime::spawn_blocking(move || offer(&state, &pane))
+        .await
+        .map_err(|e| CommandError::new("far_shell_offer", e))?
 }
 
 /// Send the line the person was shown, and say whether the shell answered it.

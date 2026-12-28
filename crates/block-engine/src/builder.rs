@@ -13,7 +13,7 @@ use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
-use crate::nested::{self, NestedEnvironment};
+use crate::nested::{self, NestedEnvironment, NestedKind};
 use crate::parse;
 use crate::trigger::{
     CompiledTriggers, Fired, ProjectRead, Trigger, TriggerScanner, TriggerSource,
@@ -434,6 +434,8 @@ pub struct BlockBuilder {
     /// The command that led to it, once it was set up, and the redraws counted for that command.
     /// It is still running, and ends when this pane's own shell says so.
     outer: Option<(InFlight, u64)>,
+    /// What the next Block is told of what was missed before it.
+    next_note: Option<String>,
     /// Something was written to the pane after the last Return.
     typed: bool,
     /// True while a full-screen program owns the screen.
@@ -548,6 +550,7 @@ impl BlockBuilder {
             current: None,
             far: None,
             outer: None,
+            next_note: None,
             typed: false,
             alternate_screen: false,
             alt_screen_bytes: 0,
@@ -600,6 +603,57 @@ impl BlockBuilder {
             self.far = Some(Far::new(env.clone(), command.clone(), self.typed));
             self.integration = PaneIntegration::Entered { env, command };
         }
+    }
+
+    /// The pane holds a shell that was running before Tervin saw it, in `inside`: a tmux. Its
+    /// `shell` is what that names, if a shell, and the rest is [`Far::found`]'s.
+    ///
+    /// Said at once and not on the next output: that no mark came with its screen was observed.
+    pub fn set_found_inside(
+        &mut self,
+        inside: &str,
+        shell: Option<String>,
+        line: &[u8],
+        reading: bool,
+    ) {
+        let env = NestedEnvironment {
+            kind: NestedKind::Subshell,
+            target: None,
+            shell,
+        };
+        let command = inside.to_string();
+        self.far = Some(Far::new(env.clone(), command.clone(), false).found(line, reading));
+        self.integration = PaneIntegration::Unreported { env, command };
+    }
+
+    pub fn integration(&self) -> &PaneIntegration {
+        &self.integration
+    }
+
+    /// The next Block carries `note`.
+    pub fn note_next(&mut self, note: impl Into<String>) {
+        self.next_note = Some(note.into());
+    }
+
+    /// Nothing more of this pane will be seen, though it may run on. An open Block closes with no
+    /// status and no duration, and with `note`.
+    pub fn lose_sight(&mut self, note: &str) -> Vec<BlockEvent> {
+        let open = self.current.as_mut().into_iter();
+        for flight in open.chain(self.outer.as_mut().map(|(flight, _)| flight)) {
+            let before = flight.block.note.take();
+            flight.block.note = Some(match before {
+                Some(before) => format!("{before} {note}"),
+                None => note.to_string(),
+            });
+        }
+        // The command's own end was not seen, even where it was `exit`.
+        let mut events = self.on_session_end(None);
+        for event in &mut events {
+            if let BlockEvent::Finished(block) | BlockEvent::FarFinished(block) = event {
+                block.duration_ms = None;
+            }
+        }
+        events
     }
 
     /// `data` is about to be written to the pane, by whoever.
@@ -1471,6 +1525,7 @@ impl BlockBuilder {
         block.project = self.project.clone();
         block.git = self.git.clone();
         block.thread_id = self.thread_id.clone();
+        block.note = self.next_note.take();
 
         // This Block's output starts here, and so does the only line numbering a hit
         // can be reported against — see [`TriggerScanner::restart_lines`].

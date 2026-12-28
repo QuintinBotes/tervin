@@ -117,7 +117,12 @@ pub fn offered(env: &NestedEnvironment) -> bool {
 
 /// Whether a set-up shell reported this Block, so nothing in it is a fact of this machine.
 pub fn is_far(block: &Block) -> bool {
-    block.host.contains(' ')
+    is_far_host(&block.host)
+}
+
+/// [`is_far`], by a Block's host.
+pub fn is_far_host(host: &str) -> bool {
+    host.contains(' ')
 }
 
 /// The host of a Block from a set-up shell. The space is what no host name, and so no host a rule,
@@ -153,6 +158,16 @@ impl Far {
             echo: None,
             pending: None,
         }
+    }
+
+    /// The shell was running before anything of it was seen: `line` is where its cursor stands, and
+    /// `reading` whether its line editor waits there. What was typed before is not known, so a
+    /// Control-C has to come first.
+    pub fn found(mut self, line: &[u8], reading: bool) -> Self {
+        self.first = false;
+        self.reading = reading;
+        self.line.extend_from_slice(line);
+        self
     }
 
     /// The pane printed `bytes`, turning bracketed paste on or off at `paste`, in order.

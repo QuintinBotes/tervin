@@ -21,11 +21,12 @@
 //! is the same honesty `pane://supervisor-lost` carries for daemon panes, and the
 //! UI renders it in the same shape.
 
+pub mod cards;
 mod follow;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{mpsc, Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
 use session_manager::tmux_control::{
@@ -95,6 +96,7 @@ pub enum CcEvent {
 struct PaneBinding {
     tervin: PaneId,
     window: String,
+    pid: String,
     /// `None` until `open_pane` binds one. Output before that is dropped, and
     /// deliberately: the bind itself starts with a `capture-pane` whose reply — in
     /// stream order — carries everything the screen showed at that moment, so the
@@ -221,6 +223,7 @@ impl HeardAt {
 pub struct TmuxCc {
     connections: Arc<Mutex<HashMap<String, Arc<Connection>>>>,
     routes: Arc<RwLock<HashMap<String, Route>>>,
+    signers: Arc<cards::Signers>,
 }
 
 /// A poisoned lock here means another thread panicked mid-update; every map this
@@ -290,6 +293,24 @@ impl TmuxCc {
         rows: u16,
         events: CcEventSink,
     ) -> Result<AttachedSession, ControlError> {
+        self.attach_hooked(spec, cols, rows, events, None)
+    }
+
+    /// [`Self::attach_with`], where the first shell of a session started here gets `hooks` (#991).
+    pub fn attach_hooked(
+        &self,
+        mut spec: Attach,
+        cols: u16,
+        rows: u16,
+        events: CcEventSink,
+        hooks: Option<&cards::Hooks>,
+    ) -> Result<AttachedSession, ControlError> {
+        // Only a client that is attached can give a shell its secret and hear its first prompt.
+        let hooks = hooks.filter(|_| spec.create_in.is_some());
+        let first = hooks.map(|hooks| cards::First::new(&hooks.key_dir));
+        if let Some(first) = &first {
+            spec.create_with = first.command();
+        }
         let connection_id = format!("cc_{}", uuid::Uuid::new_v4().simple());
         let panes: Arc<Mutex<HashMap<String, PaneBinding>>> = Arc::new(Mutex::new(HashMap::new()));
         let heard_at = Arc::new(Mutex::new(tervin_core::now()));
@@ -300,6 +321,7 @@ impl TmuxCc {
                 spec.session.clone(),
                 Arc::clone(&panes),
                 Arc::clone(&self.routes),
+                Arc::clone(&self.signers),
                 Arc::clone(&events),
             )
         });
@@ -326,8 +348,10 @@ impl TmuxCc {
                         let sink = lock(&panes)
                             .get(&pane)
                             .and_then(|b| b.sink.as_ref().map(Arc::clone));
-                        if let Some(sink) = sink {
-                            sink(&bytes);
+                        match (sink, &follow) {
+                            (Some(sink), _) => sink(&bytes),
+                            (None, Some(follow)) => follow.unseen(&pane, &bytes),
+                            (None, None) => {}
                         }
                     }
                     Notification::WindowAdd { window } => match &follow {
@@ -459,6 +483,9 @@ impl TmuxCc {
         // Before a size is stated, so that it never shrinks a terminal that is attached already.
         if let Some(follow) = &follow {
             follow.meet(&control, (cols.max(1), rows.max(1)))?;
+            if let (Some(hooks), Some(first)) = (hooks, first) {
+                follow.start_first(&control, hooks, &first)?;
+            }
         }
 
         // Without a stated client size a control client counts for nothing in tmux's
@@ -522,6 +549,7 @@ impl TmuxCc {
                     PaneBinding {
                         tervin,
                         window: p.window.clone(),
+                        pid: p.pid.clone(),
                         sink: None,
                     },
                 );
@@ -568,6 +596,17 @@ impl TmuxCc {
     /// is the one place "everything before this is in the capture; everything after
     /// it is live" is exactly true — the ordering `command_with` exists to give.
     pub fn open_pane(&self, pane_id: &str, sink: ByteSink) -> Result<bool, ControlError> {
+        self.open_pane_with(pane_id, sink, None)
+    }
+
+    /// [`Self::open_pane`], where a pane of a followed session on this machine sends what comes
+    /// after the capture to what `live` makes instead.
+    pub fn open_pane_with(
+        &self,
+        pane_id: &str,
+        sink: ByteSink,
+        live: Option<cards::Live>,
+    ) -> Result<bool, ControlError> {
         let (connection, tmux_pane) = {
             let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
             match routes.get(pane_id) {
@@ -579,7 +618,7 @@ impl TmuxCc {
             return Ok(false);
         };
         if let Some(follow) = &conn.follow {
-            return follow.open(&tmux_pane, sink);
+            return follow.open(&tmux_pane, sink, live);
         }
         let panes = Arc::clone(&conn.panes);
         let replay = lock(&conn.replay).clone();
@@ -712,6 +751,16 @@ impl TmuxCc {
     /// Run `act` in tmux, for a pane of a followed session. The answer is tmux's name for a pane
     /// it made. Blocking.
     pub fn act(&self, pane_id: &str, act: &Act) -> Result<Option<String>, ControlError> {
+        self.act_hooked(pane_id, act, None)
+    }
+
+    /// [`Self::act`], where a shell it starts gets `hooks`.
+    pub fn act_hooked(
+        &self,
+        pane_id: &str,
+        act: &Act,
+        hooks: Option<&cards::Hooks>,
+    ) -> Result<Option<String>, ControlError> {
         let route = {
             let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
             routes
@@ -728,12 +777,41 @@ impl TmuxCc {
             ));
         };
         match &conn.follow {
-            Some(follow) => follow.act(&tmux_pane, act),
+            Some(follow) => follow.act(&tmux_pane, act, hooks),
             None => Err(ControlError::Refused(
                 "this tab only shows a session kept for a Task or a shell on another machine"
                     .to_string(),
             )),
         }
+    }
+
+    /// What is in front of `pane`, where a line typed into it reaches that and nothing else.
+    /// `None` for a pane that is not one of ours. Blocking.
+    pub fn front(&self, pane: &str) -> Option<Result<cards::Front, cards::NotAlone>> {
+        let (conn, tmux_pane) = self.reach(pane)?;
+        Some(cards::front(&conn.control, &tmux_pane))
+    }
+
+    /// Type `data` into `pane` if it still stands as `front` says, which tmux decides as it types.
+    /// What comes back says whether it did. Queued, and not waited for.
+    pub fn write_if(
+        &self,
+        pane: &str,
+        front: &cards::Front,
+        data: &[u8],
+    ) -> Option<Result<mpsc::Receiver<bool>, ControlError>> {
+        let (conn, tmux_pane) = self.reach(pane)?;
+        Some(cards::type_if(&conn.control, &tmux_pane, front, data))
+    }
+
+    fn reach(&self, pane: &str) -> Option<(Arc<Connection>, String)> {
+        let (connection, tmux_pane) = {
+            let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+            let r = routes.get(pane)?;
+            (r.connection.clone(), r.tmux_pane.clone())
+        };
+        let conn = lock(&self.connections).get(&connection).map(Arc::clone)?;
+        Some((conn, tmux_pane))
     }
 
     /// When this connection's stream last carried anything, by this machine's clock. `None` where

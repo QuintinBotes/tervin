@@ -1214,6 +1214,9 @@ pub struct AppState {
     /// registry may not be here at all. See [`Terminals`].
     pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// What records the panes of the person's own tmux: see [`crate::tmux_cc::cards::Recording`]
+    /// for why they are not among [`Self::panes`].
+    pub tmux_panes: RwLock<HashMap<PaneId, crate::tmux_cc::cards::Recording>>,
     /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
     ///
     /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
@@ -1779,6 +1782,7 @@ impl AppState {
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals: terminals(&store),
             panes: RwLock::new(HashMap::new()),
+            tmux_panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashMap::new()),
             pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
@@ -2467,15 +2471,7 @@ impl AppState {
         if self.moves.keep_typed(pane_id, data) {
             return Ok(());
         }
-        // Before the write, so that the prompt or command it brings is seen after it.
-        let runs =
-            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
-        if let Some(pane) = self.panes.write().get_mut(pane_id) {
-            if runs {
-                pane.builder.return_written();
-            }
-            pane.builder.written(data);
-        }
+        let runs = self.note_written(pane_id, data);
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
@@ -2485,6 +2481,45 @@ impl AppState {
             self.agent_pause.given_a_line(pane_id);
         }
         Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// Tell the pane's builder what is about to be written to it, and give back whether it runs a
+    /// line. Before the write, so that the prompt or command it brings is seen after it.
+    fn note_written(&self, pane_id: &PaneId, data: &[u8]) -> bool {
+        let runs =
+            data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
+        if let Some(pane) = self.panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        if let Some(pane) = self.tmux_panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        runs
+    }
+
+    /// [`Self::pane_write_now`], for a pane of the person's tmux, if it still stands as `front`
+    /// says. tmux checks that and types in one step, and what comes back says which it was.
+    pub fn tmux_write_if(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        front: &crate::tmux_cc::cards::Front,
+        data: &[u8],
+    ) -> anyhow::Result<std::sync::mpsc::Receiver<bool>> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        self.note_written(pane_id, data);
+        match self.tmux_cc.write_if(pane_id.as_str(), front, data) {
+            Some(result) => Ok(result?),
+            None => anyhow::bail!("This pane is not in a tmux session here any more."),
+        }
     }
 
     /// See [`AppState::pane_write`] for why the control-mode host is asked first.

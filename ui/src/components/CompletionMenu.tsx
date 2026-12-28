@@ -700,6 +700,8 @@ function tierVariant(level: api.RiskLevel): "destructive" | "outline" {
  * quiet dishonesty this component's type exists to prevent.
  */
 function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: Answer }) {
+  const inTmux = useWorkspace((s) => Boolean(s.panes[subject.paneId]?.tmuxCc));
+  if (inTmux) return <>Tervin does not complete in a pane that tmux runs. Its shell&apos;s own Tab does.</>;
   if (subject.line === null) {
     return (
       <>

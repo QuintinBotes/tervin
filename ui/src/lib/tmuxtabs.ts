@@ -53,12 +53,13 @@ export function tmuxPane(
     },
     // Its directory is the host's, whatever this machine keeps at the same path (#933).
     ...(alias ? { remote: true, sshProfile: alias } : {}),
-    // Said at creation because it will never be said by a signal: nothing
-    // local brackets commands in a pane whose bytes come through tmux, so no
-    // `pane://integration` event will ever arrive to explain the silence.
+    // Said at creation, and withdrawn by the first mark of a shell Tervin gave its hook (#991).
+    // For a tmux on a host, a Task's run and a kept shell no such mark ever comes.
     noBlocksReason:
-      "Commands here are not captured as Blocks: this pane's bytes arrive " +
-      "through tmux control mode, which Tervin does not bracket.",
+      "Commands here are not captured as Blocks: this pane's bytes arrive through tmux control " +
+      (followed && !alias
+        ? "mode, and no shell in it has reported to Tervin yet."
+        : "mode, which Tervin does not bracket."),
   };
 }
 

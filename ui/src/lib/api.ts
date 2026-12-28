@@ -7473,23 +7473,14 @@ export const tmuxHostSessions = (alias: string) =>
 
 /**
  * Bind where one control-mode pane's bytes go. The first thing the channel carries
- * is the pane's current screen, then the live stream — raw bytes both, exactly as
+ * is the pane's current screen, then the live stream: raw bytes both, exactly as
  * `ptySpawn`'s output channel is.
+ *
+ * Answers what is known of its shell (#991): null for one that has yet to speak, and for a pane
+ * that is not recorded, as one on a host is not.
  */
-export async function tmuxCcOpenPane(
-  paneId: string,
-  onOutput: (bytes: Uint8Array) => void,
-): Promise<void> {
-  const channel = new Channel<ArrayBuffer | number[]>();
-  channel.onmessage = (message) => {
-    onOutput(
-      message instanceof ArrayBuffer
-        ? new Uint8Array(message)
-        : Uint8Array.from(message as number[]),
-    );
-  };
-  return invoke<void>("tmux_cc_open_pane", { paneId, onOutput: channel });
-}
+export const tmuxCcOpenPane = (paneId: string, onOutput: OnOutput) =>
+  invoke<PaneIntegrationEvent | null>("tmux_cc_open_pane", { paneId, onOutput: outputChannel(onOutput) });
 
 /**
  * Detach one control-mode connection. The session keeps running under tmux; the

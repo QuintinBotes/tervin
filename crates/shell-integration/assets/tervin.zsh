@@ -27,8 +27,9 @@ if [ -n "${TERVIN_MARK_KEY:-}" ]; then
   unset TERVIN_MARK_KEY
 fi
 
-# Only participate inside Tervin, and only once per shell.
-[[ "${TERM_PROGRAM:-}" == "Tervin" ]] || return 0
+# Only participate inside Tervin, and only once per shell. tmux gives its own name in
+# TERM_PROGRAM, so there the secret is what says Tervin opened this shell.
+[[ "${TERM_PROGRAM:-}" == "Tervin" || -n "${__tervin_k0:-}" ]] || return 0
 [[ "${TERVIN_SHELL_INTEGRATION:-}" == "0" ]] && return 0
 [[ -n "${__tervin_loaded:-}" ]] && return 0
 typeset -g __tervin_loaded=1

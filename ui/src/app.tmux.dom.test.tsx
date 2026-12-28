@@ -28,7 +28,7 @@ afterEach(cleanup);
 async function attached() {
   const run = vi.spyOn(api, "tmuxCcRun").mockResolvedValue(null);
   vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
-  vi.spyOn(api, "tmuxCcOpenPane").mockResolvedValue(undefined);
+  vi.spyOn(api, "tmuxCcOpenPane").mockResolvedValue(null);
   const view = await mountApp();
   await act(async () => {
     useWorkspace.getState().attachTmuxAsTabs({
