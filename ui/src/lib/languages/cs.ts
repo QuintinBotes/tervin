@@ -1070,6 +1070,383 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.scope.overlay": "Když je otevřené překrytí",
   "keymap.scope.overlay.hint":
     "Paleta, hledání, Nastavení a ostatní. Ty už klávesnici drží, takže Escape je zde vazbou a samotné písmeno stále ne.",
+  "keymap.scope.composer": "V poli zprávy agentovi",
+  "keymap.scope.composer.hint": "Pole pro prompt na ploše Agenti.",
+  "keymap.scope.approval": "V panelu se žádostí o schválení",
+  "keymap.scope.approval.hint":
+    "Panel, jehož agent čeká na žádost, kterou Tervin ještě může zastavit. Klávesy terminálu fungují i tady. Navázáno je jen odmítnutí: povolení vyžaduje stisk na kartičce.",
+  "keymap.none.searchNext":
+    "Nic ho neodesílá. Procházení shodami existuje jen uvnitř překrytí hledání, na Enter a ⇧Enter.",
+  "keymap.none.searchPrev": "Nic ho neodesílá. ⇧Enter prochází zpět uvnitř překrytí hledání.",
+  "keymap.none.agentMode":
+    "Nic ho neodesílá a žádný režim agenta k přepínání neexistuje: Thread běží pod profilem agenta, který otevírá ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Obstarává to samo pole zprávy Threadu; změna vazby zde s tím nepohne. ⌘⏎ i ⌃⏎ odesílají.",
+  "keymap.component.agentInterrupt":
+    "Obstarává to samo pole zprávy Threadu; změna vazby zde s tím nepohne. Escape přeruší kolo jen v nativním režimu úprav promptu a jen tam, kde runtime uvádí, že kolo lze přerušit; v režimech vim a emacs to dělá ⌘.",
+  "keymap.component.composerRoute":
+    "Obstarává to samo pole zprávy Threadu; změna vazby zde s tím nepohne. ⌘I i ⌃I přepínají cíl a ovládací prvek Agent | Terminál u pole zprávy je tentýž přepínač na kliknutí.",
+  "keymap.sendText.empty": "Není co poslat. Napište text včetně escape sekvencí.",
+  "keymap.sendText.controlChar":
+    "Text obsahuje doslovný řídicí znak, který popisek vazby neumí zobrazit. Zapište ho raději jako \\r, \\n, \\t nebo \\xHH.",
+  "keymap.tabGoto.hint": "Pozice karty v pruhu, počítáno od 1.",
+  "keymap.tabGoto.refusal": "Argumentem je pozice karty: celé číslo počítané od 1.",
+  "keymap.hotkey.modifierOnly": "To je samotný modifikátor, tedy začátek zkratky, ne zkratka.",
+  "keymap.hotkey.noModifier":
+    "Globální zkratku bez modifikátoru si operační systém bere pro všechny aplikace, takže by klávesa přestala docházet tam, kam právě píšete. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin tuto klávesu neumí operačnímu systému pojmenovat. Použijte písmeno, číslici, funkční klávesu, šipku nebo interpunkční klávesu.",
+  "keymap.advice.apple": "Přidejte Command, Control nebo Option.",
+  "keymap.advice.other": "Přidejte Control nebo Alt.",
+  "keymap.terminal.tab": "Tab doplňuje slovo v zsh a fish.",
+  "keymap.terminal.escape": "Escape je stisk, na který se spoléhá vim a readline.",
+  "keymap.terminal.enter": "Enter spouští příkaz.",
+  "keymap.terminal.backspace": "Backspace upravuje příkazový řádek.",
+  "disclosure.note.guided": "Jedna srozumitelná věta pod příkazem a žádná druhá.",
+  "disclosure.note.standard": "Výchozí. Vysvětlení tam, kde je plocha má.",
+  "disclosure.note.expert":
+    "Žádný vysvětlující text a žádné potvrzování, které nesouvisí s bezpečností. Bezpečnostní potvrzení zůstávají: žádná úroveň v Tervinu je neodstraňuje.",
+  "disclosure.readsToday":
+    "Úroveň čte jedna plocha: v úrovni Guided nese Block pod příkazem jednu větu, pokud ji klasifikátor Tervinu má, a žádnou, pokud ne. Nic dalšího se zatím nemění. Expert žádný text neodstraňuje a žádná úroveň neodstraňuje bezpečnostní potvrzení.",
+  "ledger.unread":
+    "Ledger se nepodařilo přečíst: toto okno se nemohlo zeptat, což nic neříká o tom, co běželo. {detail}",
+  "ledger.reading": "Čte se ledger…",
+  "ledger.actor.you": "Vy, u výzvy na tomto stroji.",
+  "ledger.actor.agent": "Kolo agenta. Runtime se představil jako {id}.",
+  "ledger.actor.trigger": "Trigger z vašeho nastavení s názvem {name}.",
+  "ledger.actor.external":
+    "Něco mimo Tervin, co si samo říká {tool}. Socket nemůže prokázat, kdo se k němu připojil.",
+  "ledger.actor.sidecar":
+    "Sidecar {name} z .tervin/ tohoto projektu, který spustil Tervin: žádost nesla nonce, který mu Tervin předal. Proces běžící pod vaším účtem, který by přečetl prostředí sidecaru, by měl tentýž nonce.",
+  "ledger.actor.extension":
+    "Program rozšíření {id}, spuštěný na vaši žádost. Rozhodly o tom Tervin Rules a Tervin nezastaví nic, co program dělá sám od sebe.",
+  "ledger.actor.unresolved":
+    "Tervin nemohl zjistit, kdo tohle spustil. Běželo to v panelu otevřeném pro Thread a žádné odeslání, které Tervin viděl, se k tomu nepřiřadilo.",
+  "ledger.actor.unreadable": "Aktér, kterého toto sestavení neumí přečíst. Kdo to spustil, tu není známo.",
+  "ledger.gate.unreadable":
+    "Brána, kterou toto sestavení neumí přečíst. Nic zde neříká, zda tomu mohla zabránit.",
+  "ledger.gate.held": "Tervin tohle před spuštěním pozdržel a čekal na odpověď.",
+  "ledger.gate.observed": "Tervin tohle viděl a nemohl zastavit. Je to zaznamenáno, ne schváleno.",
+  "ledger.gate.ungated":
+    "Žádné pravidlo se na tohle neptalo, takže to nic nepozdrželo. To není totéž jako povolení.",
+  "ledger.column.stoppable": "Zda to Tervin před spuštěním pozdržel, nebo jen sledoval, jak to prošlo.",
+  "ledger.when.unrecorded": "Tervin nezaznamenal, kdy to začalo.",
+  "ledger.filter.notYou": "Agenti, triggery a cokoli mimo Tervin.",
+  "ledger.filter.couldntStop": "Tervin je viděl projít a nemohl jim zabránit.",
+  "ledger.filter.stopped": "Odmítnuto před spuštěním, nebo zastaveno v průběhu.",
+  "ledger.controls.label": "Zúžit ledger",
+  "ledger.search.label": "Zúžit ledger textem",
+  "ledger.search.placeholder": "zúžit podle příkazu, toho, kdo ho spustil, nebo adresáře",
+  "ledger.count": "zobrazeno {shown} z {loaded} · od nejnovějších",
+  "ledger.count.paged":
+    "zobrazeno {shown} z {loaded} · od nejnovějších · nejnovějších {limit}, kam až tento seznam sahá",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Otevře záznam Tervinu o relaci agenta, pod kterou je tento běh zařazen: její prompty, co změnila a co bylo odmítnuto.",
+  "ledger.thread.gone":
+    "Tento Thread už v tomto pracovním prostoru není. Uchovávání historii agentů prořezává a řádek ledgeru přežije to, co jmenuje.",
+  "ledger.back": "Zpět do Ledgeru",
+  "ledger.seal.check": "Zkontrolovat pečeť",
+  "ledger.seal.checking": "Kontroluje se…",
+  "ledger.seal.checkRunning": "průchod běží",
+  "ledger.seal.export": "Exportovat ledger",
+  "ledger.seal.exportRefused":
+    "Ledger jako celek žádná cesta neexportuje; jednu trasu lze zkopírovat v Runech jako Markdown nebo nepodepsané prohlášení in-toto.",
+  "ledger.seal.state.checking": "pečeť se kontroluje",
+  "ledger.seal.detail.checking": "prochází se každý řádek",
+  "ledger.seal.why.checking": "Dokud průchod neskončí, nic není ověřeno.",
+  "ledger.seal.state.unchecked": "pečeť nezkontrolována",
+  "ledger.seal.detail.unchecked": "nic ji neprošlo",
+  "ledger.seal.why.unchecked":
+    "V tomto okně tento soubor nic neověřilo. Nezkontrolovaná pečeť není neporušená.",
+  "ledger.seal.state.intact": "pečeť zkontrolována",
+  "ledger.seal.detail.empty": "ledger je prázdný",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {prošel # řádek} few {prošly # řádky} other {prošlo # řádků}}",
+  "ledger.seal.why.intact": "Pečeť každého řádku souhlasí s řádkem před ním.",
+  "ledger.seal.state.broken": "pečeť porušena",
+  "ledger.seal.detail.broken": "řádek {seq} nesouhlasí",
+  "ledger.seal.why.broken": "Jeden řádek neodpovídá vlastní pečeti.",
+  "ledger.seal.state.unsealable": "o pečeti nelze rozhodnout",
+  "ledger.seal.detail.unsealable": "řádek {seq} nelze zapečetit",
+  "ledger.seal.why.unsealable":
+    "Jeden řádek obsahuje bajt, kterým pečeť odděluje pole, takže nic nedokáže říct, zda byl změněn.",
+  "ledger.seal.state.unreadable": "pečeť nečitelná",
+  "ledger.seal.detail.unreadable": "řádek {seq} nelze přečíst",
+  "ledger.seal.why.unreadable":
+    "Jeden řádek obsahuje bránu, výsledek nebo aktéra, které toto sestavení neumí přečíst, takže jeho pečeť tu nelze zkontrolovat.",
+  "ledger.unreadable": "nečitelné",
+  "ledger.seal.state.endMismatch": "konec nesouhlasí",
+  "ledger.seal.detail.endMismatch": "poslední řádek není zaznamenaný konec",
+  "ledger.seal.why.endMismatch":
+    "Každý přítomný řádek souhlasí s předchozím a záznam ledgeru o jeho posledním řádku chybí nebo uvádí jiný konec.",
+  "ledger.endMismatch.empty": "Konec nesouhlasí: {detail}.",
+  "ledger.endMismatch":
+    "Konec nesouhlasí: {detail}. {n, plural, one {Přítomný # řádek se ověřil.} few {Přítomné # řádky se ověřily.} other {Přítomných # řádků se ověřilo.}}",
+  "ledger.intact.empty": "Nejsou přítomny žádné řádky. Prázdný ledger je neporušený.",
+  "ledger.intact.walked":
+    "{n, plural, one {Zkontrolován # běh. Jeho pečeť sedí.} few {Zkontrolovány všechny # běhy. Každá pečeť sedí s řádkem před ní.} other {Zkontrolováno všech # běhů. Každá pečeť sedí s řádkem před ní.}}",
+  "ledger.row.seal": "Řádek {seq}, pečeť {hash}",
+  "ledger.intact.head":
+    "Posledním prošlým řádkem je řádek {seq}, pečeť {hash}. Řádky odříznuté z konce spolu se záznamem ledgeru o jeho konci by odsud nebylo možné rozpoznat.",
+  "ledger.broken":
+    "Řádek {seq} nesouhlasí: {detail} {n, plural, one {# řádek před ním se ověřil.} few {# řádky před ním se ověřily.} other {# řádků před ním se ověřilo.}}",
+  "ledger.unsealable":
+    "Řádek {seq} nelze zapečetit: {detail} {n, plural, one {# řádek před ním se ověřil.} few {# řádky před ním se ověřily.} other {# řádků před ním se ověřilo.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Co o tomto odmítnutí říká auditní protokol. Pečeť ho nepokrývá.",
+  "ledger.row.does":
+    "Napíše tohle k výzvě panelu s fokusem. Neposílá se s tím žádný Return; platí klávesové vazby vašeho shellu.",
+  "ledger.fill.noPane": "Žádný panel nemá fokus, takže příkaz není kam vložit.",
+  "ledger.fill.noShell": "Panel s fokusem nemá shell, na který toto okno dosáhne, takže se nic nenapsalo.",
+  "ledger.nomatch.lead": "Tomu neodpovídá žádný běh.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Jediný řádek, který toto okno načetlo, to není.} few {Žádný z # řádků, které toto okno načetlo, to není.} other {Žádný z # řádků, které toto okno načetlo, to není.}}",
+  "ledger.nomatch.clear": "Vymazat hledání a filtry",
+  "history.list.commands": "Historie",
+  "history.list.prompts": "Prompty",
+  "history.controls.label": "Prohledat a zúžit historii",
+  "history.count.noMatches": "Žádné shody",
+  "history.count.nothingCaptured": "Zatím nic nezachyceno",
+  "history.count.blocks": "{n, plural, one {# Block} few {# Blocky} other {# Blocků}}",
+  "history.count.shownOf": "Blocky: {shown} z {matched}",
+  "history.count.running": "běží: {n}",
+  "history.count.searches": "hledá v textu příkazů, výstupu a poznámkách",
+  "history.count.capped": "nejnovějších shod: {n}; dotaz tam končí, takže za nimi mohou být starší",
+  "history.filter.all": "Vše",
+  "history.filter.all.hint": "Každý příkaz, který tento dotaz vrátil, bez zúžení štítkem",
+  "history.filter.failed": "Neúspěšné",
+  "history.filter.failed.hint": "Jen příkazy, které skončily nenulovým kódem nebo vyprodukovaly chyby",
+  "history.filter.slow": "Pomalé",
+  "history.filter.slow.hint":
+    "Jen příkazy, které trvaly sekundu nebo déle, kde doba na řádku přestává být v milisekundách",
+  "history.filter.noted": "S poznámkou",
+  "history.filter.noted.hint": "Jen příkazy, ke kterým máte poznámku",
+  "history.filter.bookmarked": "V záložkách",
+  "history.filter.bookmarked.hint": "Příkazy, které jste si záměrně ponechali",
+  "history.filter.thisProject": "Tento projekt",
+  "history.filter.thisProject.hint": "Jen příkazy spuštěné v právě otevřeném projektu",
+  "history.filter.tag": "Zobrazit jen Blocky se štítkem {name}",
+  "history.filter.host": "Hostitel",
+  "history.filter.host.hint":
+    "Jen příkazy zaznamenané na jednom stroji. Block, jehož hostitel nebyl nikdy hlášen, je uveden jako neznámý a tady ho vybrat nelze.",
+  "history.filter.host.all": "Všichni hostitelé",
+  "history.search.placeholder": "Hledat v příkazech, výstupu a poznámkách",
+  "history.search.label": "Prohledat historii",
+  "history.stat.blocks": "Blocky",
+  "history.stat.failures": "Selhání",
+  "history.stat.withTests": "S výsledky testů",
+  "history.stat.outputStored": "Uložený výstup",
+  "history.stat.truncated": "Zkráceno",
+  "history.stat.truncated.hint":
+    "Výstup překročil limit pro vložené zobrazení a uložil se na disk. Rozbalením řádku se načte celý.",
+  "history.notes":
+    "Prohledávají se i poznámky. Otevřete Block a jednu napište, a zvolená slova ho později najdou, i když je ve výstupu nic neobsahuje.",
+  "history.about.show": "Ukázat, co tyto výsledky dávají dohromady",
+  "history.about.hide": "Skrýt, co tyto výsledky dávají dohromady",
+  "history.group.today": "Dnes",
+  "history.group.yesterday": "Včera",
+  "history.group.noProject": "žádný projekt nezaznamenán",
+  "history.group.why":
+    "Jeden panel, jedna větev, jeden den. Příkaz spuštěný jinde nebo po půlnoci začíná další skupinu.",
+  "history.view.commands": "Příkazy",
+  "history.view.commands.hint": "Každý příkaz, který jste spustili, s hledáním ve výstupu",
+  "history.view.prompts": "Prompty",
+  "history.view.prompts.hint": "Vše, o co byl agent požádán, a co odpověděl",
+  "history.detail.narrow": "Okno je pro inspektor příliš úzké, takže se řádek otevírá v seznamu.",
+  "history.detail.closed": "Inspektor je zavřený, takže se řádek otevírá v seznamu.",
+  "history.detail.request": "Inspektor drží žádost o povolení, takže se řádek otevírá v seznamu.",
+  "block.noCommand": "(žádný příkaz nezaznamenán)",
+  "block.noExitStatus": "návratový kód nehlášen",
+  "block.noExitStatus.why": "Runtime nahlásil výsledek, ale ne návratový kód",
+  "block.truncated.shell": "výstup zkrácen na limitu zachytávání",
+  "block.truncated.agent": "jen úryvek: omezený vzorek od runtimu, ne celý protokol",
+  "host.unknown": "stroj, který Tervin neumí pojmenovat",
+  "block.host.recorded": "Zaznamenáno na {host}",
+  "block.host.unknown":
+    "U tohoto Blocku nebyl zaznamenán žádný hostitel. Tervin neví, na kterém stroji běžel, a nepředpokládá, že na tomto.",
+  "gate.stoppable": "lze zastavit",
+  "gate.unstoppable": "nelze zastavit",
+  "inbox.label": "Rozhodnutí čekající na vás",
+  "inbox.count":
+    "{n, plural, one {# rozhodnutí čeká na vás} few {# rozhodnutí čekají na vás} other {# rozhodnutí čeká na vás}}",
+  "inbox.order": "seřazeno podle toho, kam dosahují",
+  "inbox.held": "čeká {age}",
+  "inbox.gate.stoppable.why": "Tervin tuto akci drží a nespustí ji, dokud neodpovíte.",
+  "inbox.gate.unstoppable.why": "Tervin tuto akci viděl a nemůže ji zadržet. Vaše odpověď se k ní zaznamená.",
+  "inbox.reach.named":
+    "{n, plural, one {# uvedená cesta, nejširší} few {# uvedené cesty, nejširší} other {# uvedených cest, nejširší}}",
+  "inbox.reach.none": "Tervin zde nenašel žádné cesty, takže není známo, kam akce dosahuje.",
+  "inbox.reach.none.why":
+    "blast_radius hledá v příkazovém řádku cesty, které jmenuje. Tato žádost neobsahuje žádnou, kterou by dokázal přečíst.",
+  "inbox.observed": "Tervin tomu nemohl zabránit; odpovědí se zaznamená, co rozhodnete.",
+  "inbox.tooLate":
+    "Agent na tuto odpověď už přestal čekat. Vaše odpověď se přesto zaznamená a přesto vytvoří oprávnění, které zvolíte.",
+  "inbox.detail": "Podrobnosti",
+  "inbox.detail.why": "Kategorie rizik, vedlejší účinky, každá jmenovaná cesta a co z toho plyne.",
+  "inbox.detail.elsewhere":
+    "List odpovídá na tu žádost, která přišla první, ne na tuto. Odpovězte na ni raději tady.",
+  "approval.notConfirmed.reEvaluate":
+    "Původní žádost byla zamítnuta. Upravený řádek může spustit jen běžící workflow, notebook nebo trigger a musí nejprve projít přes Tervin Rules.",
+  "approval.notConfirmed.unknown": "Už nečeká: odpovědělo na ni něco jiného. Tady se nic nerozhodlo.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID to nepotvrdilo, takže se nic nerozhodlo. Akce se nespustila a žádost stále čeká. Zkuste stisknout tutéž odpověď znovu.",
+  "approval.notConfirmed.notNow":
+    "Teď na to nešlo odpovědět, takže se nic nerozhodlo. Akce se nespustila a agent stále čeká. Důvod uvádí oznámení.",
+  "approval.notConfirmed.unavailable":
+    "Tervin nemohl požádat o otisk prstu, takže se nic nerozhodlo. Akce se nespustila a žádost stále čeká. Nastavení → macOS → Zabezpečení a systém říká, co tento Mac nahlásil, a vypnutím volby „Vyžadovat otisk prstu“ tam na ně půjde zase odpovídat v listu.",
+  "approval.notConfirmed.undelivered":
+    "Agent na tuto odpověď už přestal čekat, takže ji neslyšel a nic se na ni nespustilo.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin tuto odpověď nepřijal, takže se nic nerozhodlo a žádost stále čeká.",
+  "approval.onceOnly":
+    "Tento agent jedná přímo podle odpovědi Tervinu, takže tuto jednu žádost lze jednou povolit, nebo zamítnout, a nic trvalého z ní nevznikne.",
+  "approval.where.inspector": "inspektor",
+  "approval.where.queue": "fronta",
+  "approval.risk": "riziko: {level}",
+  "approval.position": "1 z {n}",
+  "approval.heading.required": "Vyžadováno schválení",
+  "approval.heading.observed": "Pozorovaná akce",
+  "approval.held": "Čeká na vaši odpověď. Odmítnutí akci skutečně odmítne.",
+  "approval.heldPast": "Čekalo to na vaši odpověď a lhůta uplynula.",
+  "approval.observed": "Tervin tomu nemohl zabránit a odpověď to nevrátí zpět.",
+  "approval.action.label": "řádek, který se spustí",
+  "approval.action.claim": "tak, jak se spustí: proměnná se ukazuje jako ona sama, nikdy její hodnota",
+  "approval.action.writtenOut": "Vypsáno, s pojmenovaným každým neviditelným znakem:",
+  "approval.external.who": "externí nástroj",
+  "inbox.attach.sheetOnly":
+    "Čtení náhledu se přikládá jen na listu schválení, který ukazuje adresu, odkud pochází.",
+  "inbox.external.sheetOnly":
+    "Příkaz zvenčí se povoluje jen na listu schválení, kde je vypsán každý jeho znak.",
+  "approval.external.claim":
+    "Název je to, jak si nástroj sám říká přes řídicí socket; Tervin ho nemůže ověřit.",
+  "approval.external.onceOnly":
+    "Příkaz zvenčí se spustí jen na vaši odpověď tady: jednou, přesně jak je zobrazen, nebo vůbec. Nic trvalého z něj nevznikne.",
+  "approval.section.why": "Proč se na to ptáme",
+  "approval.section.affects": "Čeho se to týká",
+  "approval.section.sideEffects": "Očekávané vedlejší účinky",
+  "approval.section.pointed": "Kam to míří",
+  "approval.leavesWorktree": "Tohle sahá mimo kopii repozitáře, kterou tento Thread dostal.",
+  "approval.tooLate.lead": "Agent na tuto odpověď už přestal čekat.",
+  "approval.tooLate.rest":
+    "Odpověď přesto zaznamená vaše rozhodnutí a vytvoří oprávnění, které zvolíte, ale nezastaví akci, která už byla puštěna.",
+  "approval.cannotStop.lead": "Tervin tuto akci nemůže zastavit.",
+  "approval.cannotStop.rest":
+    "Provádí ji runtime samotného agenta a o vlastních oprávněních rozhoduje sám. Tervin ji klasifikoval a zaznamenal a může zastavit celý Thread, ale odmítnutí zde tuto jednu nezastaví. Toto není sandbox.",
+  "approval.matchedRule": "Shodné pravidlo: {rule}",
+  "approval.deciding": "Zaznamenává se vaše rozhodnutí…",
+  "approval.answerable.label": "Kde lze odpovědět",
+  "approval.answerable.window": "toto okno",
+  "approval.answerable.socket":
+    "toto okno a tervin ctl answer, který ji může jen odmítnout (externí ovládání je zapnuté)",
+  "approval.refusedVia": "Odmítnuto přes {tool}.",
+  "approval.refusedVia.audit": "Audit",
+  "approval.defer.held":
+    "Nic se nerozhodlo. Žádost zůstává čekat a akce zůstává zablokovaná; odpovědět lze tady: {where}.",
+  "approval.defer.observed":
+    "Nic se nerozhodlo. Žádost zůstává čekat a přesouvá se sem: {where}. Tervin této akci tak či tak nemohl zabránit.",
+  "approval.defer.label": "Odpovědět jinde: {where}",
+  "approval.edit.why":
+    "Zamítne původní řádek. Upravený řádek může spustit jen běžící workflow, notebook nebo trigger a musí nejprve projít přes Tervin Rules. Žádost agenta upravit nelze: jeho runtimu nelze předat jiný příkaz.",
+  "approval.edit.label": "Spustit upravený řádek, pokud ho Tervin Rules povolí",
+  "approval.allowOnce": "Povolit jednou",
+  "approval.attachOnce": "Přiložit jednou",
+  "approval.refuseAttach": "Odmítnout",
+  "approval.acknowledge": "Vzít na vědomí",
+  "approval.allowTask": "Povolit pro tento task",
+  "approval.acknowledgeTask": "Vzít na vědomí pro tento task",
+  "approval.allowWorkspace": "Povolit pro tento pracovní prostor",
+  "approval.acknowledgeWorkspace": "Vzít na vědomí pro tento pracovní prostor",
+  "approval.workspace.why": "Platí jen pro přesně tuto akci, ne pro podobné",
+  "approval.dontRun": "Nespouštět",
+  "approval.recordRefusal": "Zaznamenat odmítnutí",
+  "approval.alwaysDeny": "Vždy zamítat",
+  "approval.alwaysDeny.why":
+    "Odmítne to a přidá pravidlo, které tento řádek od teď odmítá, ať je mezerován jakkoli a ptá se kdokoli. Odebrat ho lze v Nastavení.",
+  "approval.alwaysDeny.name": "Vždy zamítáno ze schválení",
+  "approval.alwaysDeny.reason": "Uživatel tohle vždy zamítá.",
+  "deck.group.waiting": "Čeká na vás",
+  "deck.group.working": "Pracuje",
+  "deck.group.failed": "Selhalo",
+  "deck.group.done": "Hotovo",
+  "deck.group.idle": "Nečinné nebo neznámé",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Co Tervin dělá sám",
+  "deck.background.heading": "Na pozadí · {n}",
+  "deck.background.line": "Nic z toho není agent a nic z toho na vás nečeká.",
+  "deck.heading.reading": "Čte se, co tento projekt spouštěl",
+  "deck.heading.unread": "Nepodařilo se přečíst, co tento projekt spouštěl",
+  "deck.heading.none": "Zatím žádní agenti",
+  "deck.heading.waiting":
+    "{waiting, plural, one {Potřebuje vás} few {Potřebují vás} other {Potřebuje vás}} {waiting} z {total, plural, one {# agenta} few {# agentů} other {# agentů}}",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, žádný na vás nečeká} few {# agenti, žádný na vás nečeká} other {# agentů, žádný na vás nečeká}}",
+  "deck.newThread.why": "Zahájí Thread a běžící nechá pokračovat",
+  "deck.newThread.whyChord": "Zahájí Thread a běžící nechá pokračovat ({chord})",
+  "deck.forgetAll": "Vymazat historii",
+  "deck.forgetAll.why": "Zapomene každý zaznamenaný Thread. Blocků se to netýká.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Zapomenout # zaznamenaný Thread? Jeho časová osa zmizí; Blocky, které vytvořil, zůstanou.} few {Zapomenout # zaznamenané Thready? Jejich časové osy zmizí; Blocky, které vytvořily, zůstanou.} other {Zapomenout # zaznamenaných Threadů? Jejich časové osy zmizí; Blocky, které vytvořily, zůstanou.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Zapomenout všechny zaznamenané Thready, {n} nebo víc? Jejich časové osy zmizí; Blocky, které vytvořily, zůstanou.",
+  "deck.forgetAll.do": "Zapomenout je",
+  "deck.forgetAll.cancel": "Zrušit",
+  "deck.filter.placeholder": "Filtrovat podle názvu, runtimu nebo adresáře",
+  "deck.filter.label": "Filtrovat Thready",
+  "deck.filter.count": "{shown} z {total}",
+  "deck.filter.clear": "Vymazat",
+  "deck.filter.clear.why": "Znovu zobrazit všechny Thready",
+  "deck.decisions": "{n, plural, one {# rozhodnutí} few {# rozhodnutí} other {# rozhodnutí}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# rozhodnutí} few {# rozhodnutí} other {# rozhodnutí}} v {threads, plural, one {# čekajícím Threadu} few {# čekajících Threadech} other {# čekajících Threadech}}, včetně těch, která nepatří k žádnému Threadu",
+  "deck.rename": "Přejmenovat",
+  "deck.rename.label": "Přejmenovat {title}",
+  "deck.rename.why": "Dát „{title}“ vlastní název",
+  "deck.title.why": "{title}\nDvojklikem přejmenujete",
+  "deck.age.why": "Od poslední události tohoto Threadu",
+  "deck.interrupted": "nepřežil restart · stav: {doing}",
+  "deck.interrupted.why":
+    "Tento Thread nepřežil restart. Agent běžel jako potomek okna, které se zavřelo, takže nezbylo nic, k čemu se znovu připojit. Stav předtím: {doing}{where}.",
+  "deck.interrupted.in": " ve složce {cwd}",
+  "deck.providerGated": "brána poskytovatele",
+  "deck.gate.why": "Tervin akce tohoto Threadu drží a před spuštěním čeká na odpověď.",
+  "deck.cost.why": "Kolik tento runtime zatím nahlásil jako útratu.",
+  "deck.cost.none": "nehlášeno",
+  "deck.cost.none.why":
+    "Nedorazil žádný údaj o ceně. Runtime, který svá kola neoceňuje, žádný neposílá, a uložený Thread nemá události, dokud není otevřen.",
+  "deck.plan": "Plán",
+  "deck.plan.why": "Otevřít plán tohoto Threadu",
+  "deck.forget": "Zapomenout",
+  "deck.forget.why": "Zapomenout „{title}“: časová osa zmizí, jeho Blocky zůstanou",
+  "agents.role.none": "žádná role",
+  "agents.role.why": "Role, kterou dostal Task, který tento Thread spustil, tak jak byla při spuštění.",
+  "agents.role.level.why":
+    "Role, pod kterou byl tento Thread spuštěn, a její úroveň oprávnění, pevně daná při spuštění. Úroveň je přísnější než vaše pravidla, nikdy volnější, a vztahuje se na akce, na které se tento agent ptá Tervinu.",
+  "agents.role.none.why":
+    "Tento Thread nebyl spuštěn z Tasku s Role, takže žádná uvedena není. Profil pojmenovává konfiguraci, id runtimu program a ani jedno není Role.",
+  "agents.spec.none": "žádný spec",
+  "agents.spec.none.why":
+    "Nic v tomto sestavení spec nezapisuje, takže žádný Thread žádný nemá k propojení. Plocha Specy to doplní ve fázi 3.",
+  "agents.duration.why":
+    "Mezi první a poslední věcí, kterou tento Thread byl vidět dělat. Poslední věc běžícího Threadu ještě neskončila, takže čas přibývá.",
+  "agents.duration.none.why":
+    "U tohoto Threadu nebylo nic pozorováno, takže nejsou dva konce, mezi kterými měřit. Thread načtený z databáze nemá události, dokud není otevřen.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Kontejner",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Sdílené",
+  "agents.absent": "nezaznamenáno",
+  "agents.isolation.none.why":
+    "Tento Thread neumístil Tervin, takže kam jeho úpravy dopadají, neviděl rozhodovat.",
+  "agents.kebab.terminal": "Otevřít v Terminálu",
+  "agents.timeline.close": "Všichni agenti",
+  "agents.timeline.close.why":
+    "Znovu zobrazit všechny agenty. „{title}“ běží dál, zůstává vybraný a pole zprávy níže mu stále posílá.",
+  "agents.inbox.way": "Vaše odpovědi se zaznamenávají v Historii.",
+  "agents.start": "Spustit agenta",
+  "agents.group.waiting": "Čeká na vás",
+  "agents.group.running": "Běží",
+  "agents.group.finished": "Dokončené",
 };
 
 export const READ: LanguageFile["READ"] = {};
