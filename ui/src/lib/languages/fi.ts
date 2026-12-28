@@ -1530,12 +1530,12 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.route.rateFailed": "Arviota ei tallennettu: {reason}",
   "thread.none": "Yhtään Threadia ei ole käynnissä",
   "thread.timeline.label": "Threadin aikajana",
-  "thread.earlier.count.one": "1 aiempaa tapahtumaa ei näytetä.",
+  "thread.earlier.count.one": "1 aiempi tapahtuma on piilossa.",
   "thread.earlier.count": "{n} aiempaa tapahtumaa ei näytetä.",
   "thread.earlier.show": "Näytä aiemmat tapahtumat",
   "thread.earlier.asking": "Luetaan aiempia tapahtumia",
   "thread.earlier.none": "Aiempia tapahtumia ei ole.",
-  "thread.earlier.unreadable.one": "1 tallennettua tapahtumaa ei voitu lukea.",
+  "thread.earlier.unreadable.one": "Yhtä tallennettua tapahtumaa ei voitu lukea.",
   "thread.earlier.unreadable": "{n} tallennettua tapahtumaa ei voitu lukea.",
   "thread.perms.tervin": "Tervin Rules portittaa tätä Threadia",
   "thread.perms.provider": "Palveluntarjoajan omat hyväksynnät",
@@ -1583,6 +1583,288 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.composer.sends": "lähettää",
   "thread.composer.interrupts": "keskeyttää",
   "thread.attachments.clear": "Tyhjennä",
+  "thread.attachments.lead":
+    "{n, plural, one {# liite menee tämän kehotteen mukana} other {# liitettä menee tämän kehotteen mukana}}",
+  "thread.attachments.remove": "Poista",
+  "thread.held":
+    "{n, plural, one {Tervin pitää sen. Lähetetään, kun tämä vuoro päättyy.} other {Tervin pitää ne. Lähetetään järjestyksessä, yksi vuoroa kohti, alkaen kun tämä vuoro päättyy. # odottaa.}}",
+  "thread.held.attachments": "{n, plural, one {# liite} other {# liitettä}}",
+  "thread.held.cancel": "Peruuta",
+  "thread.held.cancel.why": "Hylkää tämä kehote. Mitään ei lähetetty, joten mitään ei keskeytetä.",
+  "thread.held.stopped":
+    "Tervin pitää niitä. Ensimmäistä ei lähetetty, eikä mitään täältä lähde ennen kuin lähetät sen uudelleen tai peruutat sen.",
+  "thread.held.unsent": "Lähettäminen epäonnistui: {reason}",
+  "thread.held.ended": "Istunto päättyi ennen kuin se voitiin lähettää.",
+  "thread.held.again": "Lähetä uudelleen",
+  "thread.held.drop.why": "Poista tämä kehote ja siihen liitetty.",
+  "thread.send.type": "Kirjoita paneeliin",
+  "thread.send.working": "Työstetään…",
+  "thread.send.hold": "Pidä",
+  "thread.send.send": "Lähetä",
+  "thread.send.start": "Käynnistä Thread",
+  "thread.send.stop": "Pysäytä",
+  "threads.column.label": "Threadit",
+  "threads.feedLost": "Tämä ikkuna ei saa Threadien päivityksiä, joten sen näyttämä voi olla vanhentunutta.",
+  "threads.feedLost.reload": "Lataa uudelleen",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Mitattu tämän runtimen lähettämien kahden viimeisen käyttötiedon väliltä. Ei koko ajon keskiarvo.",
+  "threads.deadline.open": "odottaa vastaustasi",
+  "threads.deadline.open.why": "Agentti odottaa niin kauan kuin tarvitset.",
+  "threads.deadline.hook": "pidetään noin {n} sekuntia",
+  "threads.deadline.hook.why":
+    "Claude Code -hook: pidetään noin {n} sekuntia, minkä jälkeen työkalukutsu kielletään. Pyyntö jää tänne, ja vastauksesi kirjataan silti.",
+  "threads.deadline.passed": "ei vastattu ajoissa",
+  "threads.kebab.pause": "Keskeytä",
+  "threads.kebab.kill": "Tapa",
+  "threads.kebab.cleanup": "Siivoa worktree",
+  "threads.kebab.bundle": "Kopioi kontekstipaketti",
+  "threads.kebab.window": "Avaa uudessa ikkunassa",
+  "threads.kebab.split": "Avaa jaossa",
+  "threads.kebab.resume": "Jatka",
+  "threads.kept.back":
+    "{n, plural, one {# agentti} other {# agenttia}} jatkoi, kun Tervin oli suljettuna. Siihen, mitä {n, plural, one {se} other {ne}} sillä välin {n, plural, one {kysyi} other {kysyivät}}, ei vastattu, ja se kysytään nyt.",
+  "threads.kept.unread":
+    "Tervin ei voinut etsiä agentteja, jotka jäivät käyntiin sen ollessa suljettuna, joten jokin voi olla yhä käynnissä: {reason}",
+  "threads.resume.offer":
+    "Jatka, sen valikossa, käynnistää sen uudelleen sen runtimen omalla jatkamisella, siellä missä se ajettiin, tietueeseen merkityillä profiililla, tilalla, Rolella ja tokenrajalla. Tervin ei lähetä sille kehotetta, eikä Tervin jatka sitä vuoroa, jossa se oli.",
+  "threads.resume.unrecorded":
+    "Tervinillä ei ole merkintää siitä, miten tämä Thread käynnistettiin, joten se ei voi jatkaa sitä: se käynnistettiin ennen kuin Tervin säilytti sellaista, nähtiin paneelissa, ajettiin kontissa tai pysäytettiin.",
+  "threads.resume.noSession":
+    "{runtime} ei ilmoittanut tälle Threadille istuntotunnistetta, joten jatkettavaa ei ole.",
+  "threads.resume.done":
+    "Tervin käynnisti Threadin ”{title}” uudelleen sen tallennetulla istuntotunnisteella eikä lähettänyt sille kehotetta. Se, ottiko sen runtime istunnon takaisin, näkyy, kun se vastaa.",
+  "threads.kebab.fork": "Haarauta uuteen worktreehen",
+  "threads.fork.ask":
+    "Haarautetaanko? Uusi Thread saa kopion keskustelusta ja oman worktreen, joka tehdään täällä viimeisimmästä commitista. Commitoimattomia muutoksia ei siirretä. Kehotetta ei lähetetä, eikä Tervin muuta mitään tässä Threadissa.",
+  "threads.fork.confirm": "Haarauta",
+  "threads.fork.done":
+    "Threadista ”{title}” käynnistettiin haarautus omaan worktreehen. Commitoimattomia muutoksia ei siirretty eikä kehotetta lähetetty.",
+  "threads.fork.from": "Haarautettu Threadista ”{title}”",
+  "threads.fork.fromForgotten": "Haarautettu Threadista, jota tämä ikkuna ei listaa",
+  "threads.fork.off": "Haarautus on pois käytöstä: {why}",
+  "threads.fork.busy": "vuoro on kesken. Haarauta tämä Thread, kun se päättyy.",
+  "threads.fork.task":
+    "tämä Thread työskentelee Taskin parissa, ja yhtä Taskia pitää kerrallaan yksi agentti. Kopioi kontekstipaketti ja liitä se uuteen Threadiin.",
+  "threads.fork.unrecorded":
+    "Tervinillä ei ole tälle Threadille merkintää keskustelusta, jonka se voisi kopioida. Kopioi kontekstipaketti ja liitä se uuteen Threadiin.",
+  "threads.fork.unseen":
+    "Tervin ei ole nähnyt tämän runtimen kopioivan keskustelua. Kopioi kontekstipaketti ja liitä se uuteen Threadiin.",
+  "threads.kebab.compact": "Lyhennä keskustelua",
+  "threads.compact.ask":
+    "Pyydetäänkö agenttia lyhentämään se? Se korvaa muistamansa aiemman osan itse kirjoittamallaan yhteenvedolla. Yksityiskohtia voi kadota, sitä ei voi kumota tässä, ja se kuluttaa tokeneita. Tämä aikajana säilyy kokonaisena.",
+  "threads.compact.confirm": "Lyhennä",
+  "threads.compact.off": "Lyhennys on pois käytöstä: {why}",
+  "threads.compact.busy": "vuoro on kesken. Lyhennä keskustelua, kun se päättyy.",
+  "threads.compact.none": "Tervinillä ei ole tämän Threadin istuntoa, jolta kysyä.",
+  "threads.compact.unseen": "Tervin ei tiedä, että tällä runtimella olisi keinoa tehdä sitä.",
+  "threads.kebab.reason.record":
+    "Tervinillä ei ole istuntoa tälle Threadille, joten keskeytettävää tai lopetettavaa ei ole. Tervinillä ei myöskään ole komentoa, joka avaisi Threadista toisen ikkunan.",
+  "threads.kebab.reason.window":
+    "Tervinillä ei ole komentoa, joka avaisi Threadista toisen ikkunan, joten Avaa uudessa ikkunassa ei tee vielä mitään.",
+  "threads.pause.none":
+    "Yhtään vuoroa ei ollut kesken, kun Keskeytä painettiin, joten mitään ei keskeytetty.",
+  "threads.kebab.reason.idle":
+    "Vuoro ei ole kesken, joten keskeytettävää ei ole. Tervinillä ei myöskään ole komentoa, joka avaisi Threadista toisen ikkunan.",
+  "threads.kebab.reason.both":
+    "Tämä runtime ei ole ilmoittanut, että vuoron voisi keskeyttää, eikä Tervinillä ole komentoa, joka avaisi Threadista toisen ikkunan.",
+  "threads.bundle.copied":
+    "Tiivistelmä on leikepöydällä. Mitään ei lähetetty: liitä se, mihin haluat sen luettavaksi.",
+  "threads.bundle.refused": "Tiivistelmä koottiin ja leikepöytä torjui sen, joten mitään ei kopioitu.",
+  "thread.model.label": "Malli",
+  "thread.model.why": "Millä mallilla Thread käynnistyy.{scope}",
+  "thread.effort.label": "Panostus",
+  "thread.effort.why": "Kuinka paljon päättelyä käytetään.{scope}",
+  "thread.effort.perModel":
+    "Tämä runtime julkaisee päättelytasot mallikohtaisesti. Valitse malli, niin näet sen hyväksymät tasot.",
+  "thread.startMode.label": "Aloitustila",
+  "thread.startMode.why": "Missä tilassa Thread käynnistyy.{scope}",
+  "thread.startMode.default": "Aloitustila: oletus",
+  "thread.nextThread": "seuraava Thread",
+  "thread.nextThread.why": "Nämä tulevat voimaan, kun seuraava Thread käynnistyy",
+  "thread.cwd.pinned.why": "Kiinnitetty. Seuraava Thread käynnistyy täällä.",
+  "thread.cwd.following.why": "Seuraa kohdistettua paneelia. Napsauta kirjoittaaksesi eri hakemiston.",
+  "thread.cwd.pinnedPrefix": "kiinnitetty · ",
+  "thread.cwd.unpin": "irrota",
+  "thread.cwd.unpin.why": "Palaa seuraamaan kohdistettua paneelia",
+  "thread.cwd.label": "Seuraavan Threadin hakemisto",
+  "thread.destination.running": "Tämä kehote menee Threadille, joka työskentelee kansiossa {cwd}.",
+  "thread.destination.runningUnknown":
+    "Tämä kehote menee käynnissä olevalle Threadille, joka ei ole ilmoittanut, missä hakemistossa se työskentelee.",
+  "thread.destination.projectRoot":
+    "Seuraava Thread on suunnattu projektin juureen. Tervin ei ole vielä lukenut, mikä hakemisto se on.",
+  "thread.destination.shared":
+    "Seuraava Thread on suunnattu kansioon {cwd} ja muokkaa sitä hakemistoa itseään.",
+  "thread.destination.own":
+    "Seuraava Thread on suunnattu kansioon {cwd}. Se, muokkaako se sitä hakemistoa vai omaa kopiotaan, kerrotaan käynnistyksessä.",
+  "thread.destination.addressed":
+    "{handle} osoittaa Threadille ”{name}”. Tämä kehote menee sinne eikä valitulle Threadille, ja Tervin vaihtaa siihen.",
+  "thread.mention.lead": "Osoita elävälle Threadille",
+  "thread.mention.label": "Elävät Threadit",
+  "thread.subagent.noun": "aliagentti",
+  "thread.subagent.tools": "{n, plural, one {# työkalu} other {# työkalua}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokenia}}",
+  "thread.subagent.tokensK": "{n}k tokenia",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds} s",
+  "thread.mode.label": "Tila",
+  "thread.mode.unnamed": "Tila",
+  "thread.mode.busy": "Odotetaan, että agentti hyväksyy uuden tilan.",
+  "thread.mode.noProcess":
+    "Käynnissä olevaa prosessia, johon tilan voisi asettaa, ei ole. Tämän viereinen valitsin asettaa tilan, jossa seuraava Thread käynnistyy.",
+  "thread.mode.why": "Miten tämä agentti käsittelee luvat",
+  "thread.mode.inert": "ei käynnissä olevaa prosessia, johon asettaa",
+  "thread.mode.refused": "{modes} ei tarjolla",
+  "thread.mode.refused.why":
+    "Tervin ei tarjoa tilaa, joka kytkee kaikki lupatarkistukset kerralla pois, koska tuote, joka kertoo toimintojesi olevan katselmoitavissa, ei voi samalla antaa sinulle yhtä napsautusta, joka lopettaa katselmoinnin.",
+  "thread.end": "Lopeta Thread",
+  "thread.end.why": "Sammuta tämä istunto ja päätä, mitä sen worktreelle tapahtuu",
+  "thread.end.confirm": "Lopetetaanko? Sen worktreen commitoimaton työ säilytetään.",
+  "thread.end.ending": "Lopetetaan…",
+  "thread.end.cancel": "Peruuta",
+  "thread.worktree.none": "Thread lopetettu. Sillä ei ollut omaa worktreetä, joten mitään ei poistettu.",
+  "thread.worktree.removed":
+    "Thread lopetettu. Sen worktree oli puhdas, joten {path} ja haara {branch} ovat poissa.",
+  "thread.worktree.branchKept":
+    "Thread lopetettu. {path} poistettiin; haara {branch} säilytettiin, koska git ei suostunut poistamaan sitä ({reason}).",
+  "thread.worktree.kept":
+    "Thread lopetettu. Sen worktree {path} säilytettiin kokonaisena haaralla {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread lopetettu. Sen worktree {path} säilytettiin kokonaisena haaralla {branch}, jossa on {n, plural, one {# commitoimaton tiedosto} other {# commitoimatonta tiedostoa}}: {reason}",
+  "thread.refusedBy.rules": "Tervin Rules pysäytti",
+  "thread.refusedBy.role": "torjuttu sen roolin perusteella, jonka alla se työskenteli",
+  "thread.refusedBy.runtime": "sen parissa työskennellyt runtime torjui",
+  "thread.refusedBy.unattributed": "pysäytti portti, jota tiivistelmä ei nimennyt",
+  "thread.briefing.chip": "tiivistelmä",
+  "thread.briefing.chip.why":
+    "Alla oleva teksti on toisen Threadin tietueesta koottu tiivistelmä. Mitään ei ole vielä jaettu.",
+  "thread.briefing.source": "Lähde ”{title}” · {origin}",
+  "thread.briefing.source.why": "Otettu Threadista ”{title}”, joka toimi alla: {origin}.",
+  "thread.briefing.hop": ", joka sai sen lähteestä {who}",
+  "thread.briefing.edited": "muokattu",
+  "thread.briefing.edited.why":
+    "Tiivistelmää on muutettu sen valmistelun jälkeen. Kaikki, mitä tämä palkki sanoo, koskee tietuetta, josta se koottiin ja joka ei ole muuttunut.",
+  "thread.briefing.summary":
+    "Se {summary}, kopioituna kyseisen Threadin omasta tietueesta eikä tiivistettynä. Mitään ei ole vielä jaettu.",
+  "thread.briefing.tests":
+    "Testiajot: {observed} Tervinin havaitsemaa, {reported} agentin ilmoituksen mukaan.",
+  "thread.briefing.testsForeign":
+    "Testiajot: {observed} Tervinin havaitsemaa, {reported} agentin ilmoituksen mukaan, {foreign} toisen työkalun ajamaa ja sen paketissa kulkevaa.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Yksi toiminto pysäytettiin, ja se kulkee tiivistelmän mukana:} other {# toimintoa pysäytettiin, ja ne kulkevat tiivistelmän mukana:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Yksi toiminto torjuttiin, ja se kulkee tiivistelmän mukana:} other {# toimintoa torjuttiin, ja ne kulkevat tiivistelmän mukana:}}",
+  "thread.briefing.refusalTo": ", kohteessa {who} ennen tätä Threadia",
+  "thread.briefing.undrawn": "{n} lisää, listattu alla olevassa tiivistelmässä.",
+  "thread.briefing.notPredictive":
+    "Mikään tässä ei sano, että seuraavakin agentti pysäytetään; tiivistelmä pyytää sitä olemaan yrittämättä niitä uudelleen kysymättä sinulta.",
+  "thread.briefing.omissions": "Ei mukana: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Yksi torjuminen} other {# torjumista}} siinä on lähteestä {who}, ennen tätä Threadia.",
+  "thread.briefing.carriedAgents": "{n} sitä aiemmin pitänyttä agenttia",
+  "thread.handoff": "Luovuta",
+  "thread.handoff.preparing": "Valmistellaan…",
+  "thread.handoff.why":
+    "Avaa tämän Threadin tietue pakettina toiselle agentille luettavaksi, muokattavaksi ja lähetettäväksi. Mitään ei lähetetä ennen kuin painat Lähetä tai Käynnistä.",
+  "thread.hook.failed": "epäonnistui (poistumiskoodi {code})",
+  "thread.hook.failedWith": "epäonnistui (poistumiskoodi {code}): {message}",
+  "thread.hook.times": "{n} kertaa",
+  "thread.hook.ran": "{n, plural, one {# hook-ajo valmistui} other {# hook-ajoa valmistui}}",
+  "thread.hook.events": "Tervinin hook",
+  "thread.hook.event.fired": "lauennut",
+  "thread.hook.event.registered": "rekisteröity, ei vielä kysytty",
+  "thread.hook.blocked": "{n} esti toiminnon",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# ongelma lisää tämän runtimen ilmoittamana.} other {# ongelmaa lisää tämän runtimen ilmoittamana.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# muu rivi tältä runtimelta} other {# muuta riviä tältä runtimelta}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Tämä tapahtui {n} kertaa peräkkäin. Näytetty aikaleima on ensimmäinen.",
+  "thread.event.receipt.unedited": "Tervinin kokoama paketti, joka luovutettiin muokkaamattomana",
+  "handoff.title": "Luovuta",
+  "handoff.text": "Paketti, täsmälleen sellaisena kuin se lähetetään",
+  "handoff.target": "Lähetä kohteeseen",
+  "handoff.target.launch": "Uusi Thread, agentti {name}",
+  "handoff.target.thread": "{title}, jo käynnissä",
+  "handoff.ask": "Pyyntö seuraavalle",
+  "handoff.askBlank": "Kirjoita yksi ohje seuraavalle agentille.",
+  "handoff.leftOut":
+    "Jätetty pois: yksi rivi kullekin, Tervinin yhä kesken olevaksi havaitseman vaiheen jälkeen",
+  "handoff.preparing": "Valmistellaan pakettia uudelleen muutostesi kanssa.",
+  "handoff.rebuildFailed": "Paketti ei sisällä muutoksiasi, joten sitä ei voi lähettää.",
+  "handoff.prepareAgain": "Valmistele uudelleen",
+  "handoff.lockedByEdit": "Tekstiä on muokattu, joten muuta pyyntöä ja pois jätettyä itse tekstissä.",
+  "handoff.launch": "Käynnistä",
+  "handoff.send": "Lähetä",
+  "handoff.cancel": "Peruuta",
+  "handoff.close": "Sulje",
+  "handoff.sendingTo": "Lähetetään kohteeseen {where}",
+  "handoff.destinationGone":
+    "Valitsemasi Thread ei enää ota vastaan kehotteita. Valitse uudelleen, minne lähetetään.",
+  "handoff.prepareSuperseded":
+    "Threadin {title} paketti valmistui sen jälkeen, kun toinen luovutusikkuna oli avattu, joten sitä ei näytetty sen päällä. Avaa se painamalla uudelleen Luovuta, Thread {title}.",
+  "handoff.sendingNote":
+    "Lähetetään. Tämän ikkunan sulkeminen ei pysäytä lähetystä; sen vastaus näkyy ilmoituksena.",
+  "handoff.sending": "Lähetys ei ole vielä palautunut.",
+  "handoff.empty": "Kenttä on tyhjä, joten lähetettävää ei ole. Sulje tämä jättääksesi paketin lähettämättä.",
+  "handoff.usedUp": "Tämä paketti on käytetty. Sulje tämä ja valmistele uusi painamalla Luovuta uudelleen.",
+  "handoff.noDestination":
+    "Agenttiprofiilia ei ole määritetty, eikä yksikään käynnissä oleva Thread voi ottaa vastaan kehotetta.",
+  "handoff.estimate": "noin {n} tokenia 2000:sta",
+  "handoff.estimate.cut": "noin {n} tokenia 2000:sta; leikattu: {cuts}",
+  "handoff.over":
+    "ylärajan yli noin {n} tokenilla; torjumisia, testejä, mukana kulkevaa historiaa, pois jätettyä ja seuraavalle esitettyä pyyntöä ei koskaan leikata",
+  "handoff.newThread": "uusi Thread",
+  "handoff.thatThread": "kyseinen Thread",
+  "handoff.sent.unedited":
+    "Paketti luovutettiin kohteeseen {where} muokkaamattomana. Lukiko se sen, on agentin ilmoitettava.",
+  "handoff.sent.edited":
+    "Paketti luovutettiin kohteeseen {where} ennen lähettämistä muokattuna. Lukiko se sen, on agentin ilmoitettava.",
+  "handoff.sent.queued":
+    "Paketti asetettiin jonoon kohteelle {where}. Tervin ei voi vahvistaa, että se meni perille.",
+  "thread.event.receipt.edited": "Tervinin kokoama paketti, muokattu ennen lähettämistä",
+  "thread.event.risk.why": "Miksi tämä merkittiin",
+  "thread.event.observed": "Tervin havaitsi tämän toiminnon mutta ei voinut estää sitä.",
+  "thread.attachment.selection": "valinta · {n} merkkiä",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind}-kuva",
+  "staged.selection": "Valittu terminaalituloste",
+  "staged.secrets":
+    "{n, plural, one {# arvo tässä tekstissä näyttää} other {# arvoa tässä tekstissä näyttää}} avaimelta, tokenilta tai salasanalta. Se lähetetään sellaisenaan. Tervin löytää vain tuntemiaan muotoja.",
+  "staged.path":
+    "Tiedostosta lähetetään vain polku, ja agentti avaa sen itse, jos pystyy. Threadille, jolla on oma kopio projektista, lähetetään tiedoston polku siellä.",
+  "staged.picture": "Kuva lähetetään kokonaisena, mukana kaikki siinä luettavissa oleva.",
+  "picture.alt": "Kuva, {size}",
+  "picture.kind": "Tervin liittää PNG- tai JPEG-kuvan, eikä tämä ole kumpikaan.",
+  "picture.large": "Kuva on suurempi kuin {most} Mt.",
+  "picture.refused": "Tälle agentille ei lähetetä kuvaa: {reason}",
+  "picture.unknown":
+    "Tervin ei tiedä, että tämä agentti ottaisi vastaan kuvia, joten se ei lähetä sille yhtään.",
+  "picture.pathInstead": "Sen sijaan kirjoitettiin polku.",
+  "picture.terminal": "Terminaalireitti kirjoittaa tekstiä kehotteeseen. Liitä kuva valitsemalla Agentti.",
+  "picture.noPane": "Tässä paneelissa ei ole shelliä käynnissä, joten mitään ei kirjoitettu.",
+  "picture.unseen":
+    "Kuva on tiedosto tällä Macilla. Jos tämän paneelin ohjelma on käynnissä toisella koneella, se ei voi avata sitä polkua.",
+  "picture.title": "Kopioidaanko tämä kuva kohteeseen {alias}?",
+  "picture.to": "Isäntä",
+  "picture.hostKeys": "Isännän avain",
+  "picture.file": "Uusi tiedosto",
+  "picture.size": "Koko",
+  "picture.runs": "Ajetaan siellä",
+  "picture.host.known":
+    "Tämä paneeli meni isännälleen ssh:lla ja nimellä {alias}, ja yllä oleva isäntä on se, mitä ssh-asetuksesi nyt tekevät tuosta nimestä. Jos asetukset ovat sittemmin muuttuneet, se on toinen kone. Tervin ei myöskään näe, onko ohjelma käynnissä kauempana, kolmannella koneella tai kontissa.",
+  "picture.then":
+    "Sitten polku kirjoitetaan tähän paneeliin. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "picture.left": "Tämä paneeli ei ole enää sillä isännällä, joten mitään ei kirjoitettu.",
+  "picture.damaged": "Kuva on vioittunut eikä sitä voi piirtää, joten sitä ei lähetetä.",
+  "picture.moved": "Siirryit toiseen Threadiin kuvaa luettaessa, joten sitä ei liitetty. Liitä se uudelleen.",
+  "picture.copy": "Kopioi kohteeseen {alias}",
+  "picture.copying": "Kopioidaan kohteeseen {alias}. Aikaa annetaan kaksi minuuttia.",
+  "picture.copied": "Kuva on kohteessa {alias} polussa {path}.",
+  "thread.slash.lead": "Komennot, jotka {agent} ilmoitti. Valitseminen täyttää kentän; mitään ei lähetetä.",
+  "thread.slash.label": "Agentin omat komennot",
+  "thread.slash.more": "{n} lisää. Rajaa kirjoittamalla lisää.",
+  "thread.slash.unfit": "{n} ei listattu: nimi kätkee merkin tai välilyönnin.",
 };
 
 export const READ: LanguageFile["READ"] = {};
