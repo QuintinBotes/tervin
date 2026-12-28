@@ -890,6 +890,369 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.program.reason": "Autoriaus priežastis:",
   "extensions.program.start.label": "Paleisti {id} programą",
   "extensions.program.stop.label": "Sustabdyti {id} programą",
+  "extensions.program.log.label": "{id} žurnalas",
+  "extensions.program.loading": "Skaitoma, kokia jos programos būklė.",
+  "extensions.program.unread": "Tervin nepavyko perskaityti, kokia jos programos būklė: {why}",
+  "extensions.executable": "Galima vykdyti kaip programą",
+  "extensions.summary":
+    "{palettes, plural, one {# paletė} few {# paletės} many {# paletės} other {# palečių}}, {workflows, plural, one {# workflow} few {# workflow} many {# workflow} other {# workflow}}, {commands, plural, one {# įrašyta komanda} few {# įrašytos komandos} many {# įrašytos komandos} other {# įrašytų komandų}}.",
+  "extensions.notUsed": "Nenaudojama.",
+  "extensions.again": "Skaityti jo failus",
+  "extensions.again.label": "Skaityti {id} failus dar kartą",
+  "extensions.remove": "Pašalinti",
+  "extensions.remove.label": "Pašalinti {id}",
+  "extensions.installed": "Įdiegta {id}.",
+  "extensions.removed":
+    "Pašalinta {id}. Tervin ištrynė savo kopiją, senesnę versiją, jei ją saugojo, ir bet kurį jai sukurtą privatų aplanką, ir nieko daugiau.",
+  "extensions.bytes": "{n, plural, one {# baitas} few {# baitai} many {# baito} other {# baitų}}",
+  "extensions.adds.manifest": "Nurodo plėtinio pavadinimą.",
+  "extensions.adds.program": "Programa, kurią jis vykdo.",
+  "extensions.adds.palette": "Terminalo paletė:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Workflow su # komanda:} few {Workflow su # komandomis:} many {Workflow su # komandos:} other {Workflow su # komandų:}}",
+  "extensions.adds.commands":
+    "{n, plural, one {# įrašyta komanda.} few {# įrašytos komandos.} many {# įrašytos komandos.} other {# įrašytų komandų.}}",
+  "extensions.adds.nothing": "Nieko neprideda. Nukopijuojamas su visu kitu.",
+  "extensions.sheet.title": "Įdiegti {id} {version}?",
+  "extensions.sheet.adds": "Ką jis prideda",
+  "extensions.sheet.program": "Jo programa",
+  "extensions.sheet.noProgram": "Jo manifeste nenurodyta jokia programa.",
+  "extensions.sheet.files": "Jo failai",
+  "extensions.sheet.off": "Išjungėte {id}. Jis lieka išjungtas, kol jo neįjungsite.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Aplanke yra # failas} few {Aplanke yra # failai} many {Aplanke yra # failo} other {Aplanke yra # failų}}. Tervin juos nukopijuoja, ir niekas jų už jus neperžiūrėjo. Jei vėliau viena iš kopijų pasikeičia, Tervin nustoja naudoti plėtinį ir klausia jūsų iš naujo.",
+  "extensions.sheet.from": "Iš {address} ties commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Tame commit yra # failas} few {Tame commit yra # failai} many {Tame commit yra # failo} other {Tame commit yra # failų}}. Tervin juos nukopijuoja, ir niekas jų už jus neperžiūrėjo. Jei vėliau viena iš kopijų pasikeičia, Tervin nustoja naudoti plėtinį ir klausia jūsų iš naujo.",
+  "extensions.sheet.replaces":
+    "{id} jau turite, ir ta kopija nenaudojama, todėl Tervin su ja šių failų nelygina. Įdiegus, ji pakeičiama.",
+  "extensions.sheet.digest":
+    "SHA-256 per visus pavadinimus, visus baitus ir tai, kuriuos failus galima vykdyti: {digest}",
+  "extensions.sheet.install": "Įdiegti",
+  "extensions.sheet.cancel": "Atšaukti",
+  "extensions.sheet.listed":
+    "Įtraukta į katalogą adresu {address}. Failai atitinka katalogo maišos reikšmes. Niekas neperžiūrėjo kodo už jus.",
+  "extensions.revoked":
+    "Katalogas adresu {by} atšaukė šiuos failus, kaip Tervin jį perskaitė {when}. Jo nurodyta priežastis:",
+  "extensions.revoked.on": "Jūs jį vėl įjungėte.",
+  "extensions.turnOn": "Vėl įjungti",
+  "extensions.turnOn.label": "Vėl įjungti {id}",
+  "extensions.turnedOn":
+    "{id} vėl įjungtas. Nauja katalogo priežastis jį vėl išjungia. Jo programa, jei tokia yra, nebuvo paleista.",
+  "catalogues.title": "Katalogai",
+  "catalogues.about":
+    "Katalogas yra pasirašytas plėtinių sąrašas, kurį kažkas laiko viešoje Git repozitorijoje. Tervin neturi nė vieno. Jis kreipiasi į adresą tik paspaudus čia esantį mygtuką, todėl tai, ką katalogas atšaukia, jus pasiekia tik perskaičius jį iš naujo.",
+  "catalogues.loading": "Skaitoma, kuriuos katalogus pridėjote.",
+  "catalogues.none": "Nėra įtrauktų katalogų.",
+  "catalogues.unread": "Tervin nepavyko perskaityti, kuriuos katalogus pridėjote.",
+  "catalogues.address": "Katalogo adresas",
+  "catalogues.look": "Perskaityti katalogą, kad jį pridėtumėte",
+  "catalogues.read": "Skaityti iš naujo",
+  "catalogues.read.label": "Skaityti {address} iš naujo",
+  "catalogues.read.when":
+    "Paskutinį kartą skaityta {when}. Jo sąrašo numeris {number}, jame {n, plural, one {# plėtinys} few {# plėtiniai} many {# plėtinio} other {# plėtinių}}.",
+  "catalogues.stopped": "{when} skaitymas buvo sustabdytas, ir išsaugota tai, kas perskaityta anksčiau.",
+  "catalogues.key": "Pasirašyta {key}",
+  "catalogues.search": "Ieškoti pavadinimuose ir aprašymuose",
+  "catalogues.listed":
+    "Įtraukta nereiškia peržiūrėta: katalogas nurodo, kur yra plėtinio failai, o kodo už jus niekas neperžiūrėjo. Sąrašas nenurodo, kas vykdo programą; tai nurodo puslapis, kurį matote prieš įdiegdami.",
+  "catalogues.found":
+    "{n, plural, one {# plėtinys.} few {# plėtiniai.} many {# plėtinio.} other {# plėtinių.}}",
+  "catalogues.found.first": "Nupiešti pirmi {n}.",
+  "catalogues.more": "Piešti dar {n}",
+  "catalogues.entry.from": "Iš {repository}, įtraukta {address}",
+  "catalogues.install": "Įdiegti",
+  "catalogues.install.label": "Įdiegti {id} {version} iš {address}",
+  "catalogues.sheet.title": "Pridėti šį katalogą?",
+  "catalogues.sheet.key": "Sąrašas pasirašytas raktu, kurio atspaudas toks:",
+  "catalogues.sheet.means":
+    "Palyginkite jį su tuo, kurį prižiūrėtojas skelbia kitur. Tervin nežino, kieno tai raktas. Nuo šiol jis sustabdys skaitymą, radęs kitą raktą.",
+  "catalogues.sheet.lists":
+    "Sąrašo numeris {number}, jame {n, plural, one {# plėtinys} few {# plėtiniai} many {# plėtinio} other {# plėtinių}}.",
+  "catalogues.sheet.add": "Pridėti",
+  "extensions.from": "iš {id}",
+  "extensions.planChanged":
+    "{id} failai pasikeitė po to, kai šios eilutės buvo išvardytos. Niekas neįvykdyta. Dabar jos tokios.",
+  "extensions.notice": "Plėtinys {id} nenaudojamas. {why} Žr. Nustatymai, „Išplėstiniai“, „Plėtiniai“.",
+  "sidecars.unread": "Tervin nepavyko perskaityti šio projekto pagalbinių programų: {why}",
+  "sidecars.none": "{project} nenurodo jokių pagalbinių programų.",
+  "sidecars.held": "Tervin Rules paklausė apie {name} paleidimą. Atsakykite patvirtinimo lape.",
+  "sidecars.cwd": "Vykdoma aplanke {cwd}",
+  "sidecars.file": "{path}, šios repozitorijos failas, SHA-256 {sha}…",
+  "sidecars.start": "Paleisti",
+  "sidecars.stop": "Sustabdyti",
+  "sidecars.log": "Žurnalas",
+  "sidecars.log.whose": "Pačios {name} žodžiai, kaip ji juos išspausdino:",
+  "sidecars.log.none": "Tervin jos nepaleido.",
+  "contributions.title": "Iš pagalbinių programų",
+  "contributions.none": "Jokia pagalbinė programa nieko nepateikė.",
+  "contributions.from": "Iš pagalbinės programos {name}",
+  "contributions.badge": "Iš pagalbinės programos {name}, apie {target}",
+  "contributions.extension.title": "Ką jis rodo",
+  "contributions.extension.from": "Iš plėtinio {name}",
+  "contributions.extension.badge": "Iš plėtinio {name}, apie {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, kaip įspėjimas: {text}",
+  "contributions.more": "dar {n}: Nustatymai, „Pagalbinės programos“",
+  "contributions.answer": "Atsakyti į {name} klausimą: {title}",
+  "form.asks": "{name} klausia",
+  "form.no_password": "Nerašykite čia slaptažodžio. Tai keliauja į {name}.",
+  "form.send": "Siųsti į {name}",
+  "form.decline": "Atsisakyti",
+  "form.choose": "Nepasirinkta",
+  "form.required": "Prieš siunčiant reikia atsakyti į {label}.",
+  "form.requiredMark": "(reikia atsakyti)",
+  "form.whole": "{label} priima sveikąjį skaičių.",
+  "form.number": "{label} priima skaičių.",
+  "workspace.entry.panes":
+    " · {n, plural, one {# skydelis} few {# skydeliai} many {# skydelio} other {# skydelių}}",
+  "workspace.tag.notRunning": "neveikia",
+  "workspace.tag.notRunning.why": "Šis trigger neveikia, todėl niekam nesutampa.",
+  "workspace.tag.offInFile": "išjungta faile",
+  "workspace.tag.offInFile.why": "Įrašytas failas išjungė šį trigger. Jis niekam nesutampa.",
+  "workspace.tag.outputAttached": "išvestis prisegta",
+  "workspace.tag.outputAttached.why":
+    "Šis trigger prašo, kad komandos, kurioje sutapo, išvestis būtų nusiųsta su ta užklausa.",
+  "workspace.tag.noOutputAttached": "išvestis neprisegta",
+  "workspace.tag.noOutputAttached.why":
+    "Jis neprašė prisegti sutapusios komandos išvesties, o tas veiksmas be jos nieko nedaro.",
+  "workspace.tag.enabled": "įgalinta",
+  "workspace.tag.enabled.why": "Apima žemiau įrašytas atsakymas.",
+  "workspace.tag.notEnabled": "neįgalinta",
+  "workspace.tag.notEnabled.why":
+    "Tervin tai rado, bet jam nepasakyta, kad tai galima naudoti. Trigger vis tiek sutampa; šis veiksmas neįvyksta.",
+  "workspace.tag.found": "rasta · neįgalinta",
+  "workspace.tag.found.why": "Tervin rado šį failą, bet jam nepasakyta, kad jį galima naudoti.",
+  "workspace.tag.matchingNow": "dabar sutampa",
+  "workspace.tag.matchingNow.why":
+    "Sukompiliuotas atveriant projektą ir sutampa su šio projekto išvestimi. Tai, ką nusprendžia žemiau esantis atsakymas, galioja kiekvienam veiksmui atskirai.",
+  "workspace.tag.unreadable": "nepavyko perskaityti",
+  "workspace.tag.unreadable.why": "Tervin nepavyko perskaityti šio failo, todėl čia nėra ko įgalinti.",
+  "workspace.action.runs": "Vykdo",
+  "workspace.action.startsThread": "Pradeda Thread giją",
+  "workspace.action.highlight": "Pažymi eilutę",
+  "workspace.action.notify": "Praneša",
+  "workspace.action.capture": "Įrašo pastabą prie Block",
+  "workspace.active.highlight":
+    "Neatliekama: niekas šioje versijoje nežymi eilutės skydelyje. Sutapimo paliekama žyma yra pastaba prie jo Block bloko.",
+  "workspace.active.notify":
+    "Jau veikia: viena eilutė jūsų pranešimų juostoje su šio trigger pavadinimu iš šio failo. Ji nieko nevykdo ir nieko nesiunčia.",
+  "workspace.active.capture": "Jau veikia: tai nieko nevykdo ir nieko nesiunčia.",
+  "workspace.reach.notebook.prose": "Tik tekstas: šiame notebook nėra komandų langelių.",
+  "workspace.reach.notebook.cells": "Komandų langeliai, vykdomi po vieną Notebooks skydelyje.",
+  "workspace.reach.savedCommands":
+    "Išvardyta čia, bet neperimta: „Įrašytos komandos“ siūlo tas, kurias įrašėte šiame kompiuteryje. Įgalinimas šių prie jų neprideda.",
+  "workspace.reach.layout":
+    "Atveriama tik iš čia, per Review: ji išvardija kiekvieno skydelio katalogą ir komandą ir pašalina visa, ką failas nurodo vykdyti, prieš ką nors atverdama, ir niekas neatveriama, kol ten nepaspaudžiate „Atidaryti“. Kad ją perskaitytų, šis katalogas turi būti įgalintas. „Ryšiai“ → „Paleidimo konfigūracijos“ siūlo tik tas, kurios saugomos šiame kompiuteryje.",
+  "workspace.layout.review": "Peržiūrėti",
+  "workspace.reach.sidecars":
+    "Programos, kurias šis projektas prašo Tervin laikyti veikiančias. Įgalinimas nė vienos nepaleidžia: kiekviena paleidžiama tik paspaudus „Paleisti“ Nustatymuose, „Išplėstiniai“, „Pagalbinės programos“, kai įjungtas išorinis valdymas, o jos komandų eilutė vis tiek eina į Tervin Rules. Tai, ką pagalbinė programa siunčia tinklu, yra jos reikalas, ir Tervin to nestebi.",
+  "workspace.reach.routing":
+    "Taisyklės, siūlančios, kuriam agentui atitenka Task užduotis. Įgalinus, įjungtos taisyklės parenka agentą anksčiau už jūsų taisykles, iš jūsų pačių profilių; taisyklė nurodo runtime ir nieko daugiau, ir nieko nevykdo.",
+  "workspace.reach.policy":
+    "Neapima šio katalogo įgalinimas. Nustatymai, „Patvirtinimai“, nurodo, kurios iš šių taisyklių galioja, ir ten patvirtinama leidžianti taisyklė.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# iš jų leidžia ir galioja} few {# iš jų leidžia ir galioja} many {# iš jų leidžia ir galioja} other {# iš jų leidžia ir galioja}} tik tol, kol ten patvirtinote tikslius šio failo baitus.",
+  "workspace.routing.keywords": "kai Task užduotyje sakoma",
+  "workspace.routing.categories": "arba kategorijai",
+  "workspace.routing.off.why": "Įrašytas failas išjungė šią taisyklę. Ji nieko neparenka.",
+  "workspace.routing.always": "savaime niekada: nėra raktažodžio ar kategorijos",
+  "workspace.decision.rules":
+    "{lines} ir {n, plural, one {# maršrutavimo taisyklė} few {# maršrutavimo taisyklės} many {# maršrutavimo taisyklės} other {# maršrutavimo taisyklių}}",
+  "workspace.reach.triggers":
+    "Šie dabar sutampa su šio projekto išvestimi. Įgalinimas apima tik du veiksmus, išeinančius iš skydelio: komandos vykdymą ir Thread gijos pradėjimą su prisegta sutapusios komandos išvestimi. Trigger vykdoma komanda vis tiek eina į Tervin Rules, kaip ir jūsų įvesta.",
+  "workspace.stale":
+    "Šie failai pasikeitė nuo tada, kai juos įgalinote {when}, todėl tas atsakymas neapima to, kas viršuje. Niekas iš čia nevykdoma ir nepaleidžiama, kol neperskaityta iš naujo.",
+  "workspace.stale.matching":
+    " {n, plural, one {Jo # trigger vis dar sutampa} few {Jo # trigger vis dar sutampa} many {Jo # trigger vis dar sutampa} other {Jo # trigger vis dar sutampa}} su šio projekto išvestimi, o tai nieko nevykdo.",
+  "workspace.unattended.lead": "Ką įgalinimas pradeda be jūsų: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# komanda} few {# komandos} many {# komandos} other {# komandų}}, kurias čia vykdo trigger",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread gija} few {# Thread gijos} many {# Thread gijos} other {# Thread gijų}}, kurias čia pradeda trigger",
+  "workspace.unattended.and": ", ir ",
+  "workspace.unattended.rules":
+    ". Trigger suveikia, kai šablonas sutampa su šio projekto išvestimi, niekam nedalyvaujant. Jo vykdoma komanda pateikiama Tervin Rules kaip ir bet kuri kita: jos sustabdo tai, ką nurodo taisyklė ir ką klasifikatorius vadina rizikinga, o visa kita leidžia neklausdamos.",
+  "workspace.unattended.output":
+    " Thread gija, kuri taip pat prašo prisegti sutapusios komandos išvestį, tą išvestį nusiunčia agentui, kuris ją vykdo; tai vienintelis šio katalogo dalykas, paliekantis šį kompiuterį.",
+  "workspace.decision.lines":
+    "{n, plural, one {šią # komandų eilutę} few {šias # komandų eilutes} many {šios # komandų eilutės} other {šių # komandų eilučių}}",
+  "workspace.decision.above": "tai, kas viršuje",
+  "workspace.decision.notPolicy": "{lines}, ne policy.yaml",
+  "workspace.decision.given":
+    "Įgalinta {when}, būtent {lines}. Bet koks bet kurios jų pakeitimas klausia iš naujo.",
+  "workspace.decision.pending":
+    "Įgalinus įrašoma, kad perskaitėte {lines}. Workflow, notebook langelis ir paleidimo konfigūracija vis tiek pradedami ranka, o kiekvienas jų žingsnis eina į Tervin Rules; bet kurio šių failų pakeitimas klausia iš naujo, o ne paveldi šį atsakymą.",
+  "workspace.decision.withdraw": "Atšaukti",
+  "workspace.decision.enable": "Įgalinti šiam projektui",
+  "keymap.scope.global": "Visur",
+  "keymap.scope.global.hint":
+    "Galioja, kad ir kur būtų klaviatūra, taip pat ir skydelyje. Šis derinys terminalo niekada nepasiekia.",
+  "keymap.scope.terminal": "Terminalo skydelyje",
+  "keymap.scope.terminal.hint":
+    "Tikrinama anksčiau nei bendri priskyrimai, kol skydelis turi židinį, todėl čia esantis priskyrimas užstoja tokios pat formos bendrą, o ne susiduria su juo.",
+  "keymap.scope.overlay": "Kol atvertas perdanga",
+  "keymap.scope.overlay.hint":
+    "Paletė, paieška, Nustatymai ir kita. Jie jau laiko klaviatūrą, todėl Escape čia yra priskyrimas, o viena raidė vis tiek ne.",
+  "keymap.scope.composer": "Agento žinutės lauke",
+  "keymap.scope.composer.hint": "Užklausos laukas srityje „Agentai“.",
+  "keymap.scope.approval": "Skydelyje, kuriame piešiamas patvirtinimas",
+  "keymap.scope.approval.hint":
+    "Skydelis, kurio agentas laukia atsakymo į prašymą, kurį Tervin dar gali sustabdyti. Čia veikia ir terminalo klavišai. Priskirtas tik atsisakymas: leidimui reikia paspaudimo kortelėje.",
+  "keymap.none.searchNext":
+    "Niekas to nevykdo. Ėjimas per sutapimus yra tik paieškos perdangoje, Enter ir ⇧Enter klavišais.",
+  "keymap.none.searchPrev": "Niekas to nevykdo. ⇧Enter eina atgal paieškos perdangoje.",
+  "keymap.none.agentMode":
+    "Niekas to nevykdo, ir nėra agento režimo, kurį būtų galima perjungti: Thread gija vykdoma pagal agento profilį, kurį atveria ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Tvarko pats Thread žinutės laukas; priskyrimo čia keitimas jo neperkelia. Siunčia ir ⌘⏎, ir ⌃⏎.",
+  "keymap.component.agentInterrupt":
+    "Tvarko pats Thread žinutės laukas; priskyrimo čia keitimas jo neperkelia. Escape nutraukia ėjimą tik įprastiniame užklausos redagavimo režime ir tik ten, kur runtime sako, kad ėjimą galima nutraukti; vim ir emacs režimuose tai daro ⌘. derinys.",
+  "keymap.component.composerRoute":
+    "Tvarko pats Thread žinutės laukas; priskyrimo čia keitimas jo neperkelia. ⌘I ir ⌃I abu perjungia maršrutą, o Agent | Terminal valdiklis laukelyje yra tas pats jungiklis, tik spustelėjimu.",
+  "keymap.sendText.empty": "Nėra ko siųsti. Parašykite tekstą, įskaitant specialiąsias sekas.",
+  "keymap.sendText.controlChar":
+    "Tekste yra tiesioginis valdymo simbolis, kurio priskyrimo etiketė negali parodyti. Verčiau rašykite jį kaip \\r, \n, \\t arba \\xHH.",
+  "keymap.tabGoto.hint": "Kortelės vieta juostoje, skaičiuojama nuo 1.",
+  "keymap.tabGoto.refusal": "Argumentas yra kortelės vieta: sveikasis skaičius, skaičiuojant nuo 1.",
+  "keymap.hotkey.modifierOnly": "Tai vienas modifikatorius, t. y. derinio pradžia, o ne pats derinys.",
+  "keymap.hotkey.noModifier":
+    "Bendrąjį spartųjį klavišą be modifikatoriaus operacinė sistema laiko visoms programoms, todėl šis klavišas nustotų pasiekti tai, kur rašote. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin negali nurodyti to klavišo operacinei sistemai. Naudokite raidę, skaitmenį, funkcinį klavišą, rodyklės klavišą arba skyrybos ženklo klavišą.",
+  "keymap.advice.apple": "Pridėkite Command, Control arba Option.",
+  "keymap.advice.other": "Pridėkite Control arba Alt.",
+  "keymap.terminal.tab": "Tab užbaigia žodį zsh ir fish.",
+  "keymap.terminal.escape": "Escape yra klavišas, nuo kurio priklauso vim ir readline.",
+  "keymap.terminal.enter": "Enter vykdo komandą.",
+  "keymap.terminal.backspace": "Backspace redaguoja komandų eilutę.",
+  "disclosure.note.guided": "Vienas aiškiu anglų kalba parašytas sakinys po komanda, ir antro nėra.",
+  "disclosure.note.standard": "Numatytasis. Paaiškinimai ten, kur sritis juos turi.",
+  "disclosure.note.expert":
+    "Jokio aiškinamojo teksto ir jokio patvirtinimo, kuris nesusijęs su sauga. Saugos patvirtinimai lieka: joks Tervin lygis jų nepašalina.",
+  "disclosure.readsToday":
+    "Lygį skaito viena sritis: Guided režime Block po komanda turi vieną sakinį, kai Tervin klasifikatorius jį turi, ir jokio, kai neturi. Kitų pokyčių dar nėra. Expert nepašalina jokio teksto, ir joks lygis nepašalina saugos patvirtinimo.",
+  "ledger.unread":
+    "Ledger perskaityti nepavyko: šis langas negalėjo paklausti, o tai nieko nepasako apie tai, kas buvo vykdyta. {detail}",
+  "ledger.reading": "Skaitomas Ledger…",
+  "ledger.actor.you": "Jūs, ties komandų raginimu šiame kompiuteryje.",
+  "ledger.actor.agent": "Agento ėjimas. Runtime pasivadino {id}.",
+  "ledger.actor.trigger": "Jūsų sukonfigūruotas trigger, pavadinimu {name}.",
+  "ledger.actor.external":
+    "Kažkas už Tervin ribų, pasivadinęs {tool}. Lizdas negali įrodyti, kas prie jo prisijungė.",
+  "ledger.actor.sidecar":
+    "Pagalbinė programa {name} iš šio projekto .tervin/, kurią paleido Tervin: prašyme buvo nonce, kurį jai perdavė Tervin. Jūsų vardu veikiantis procesas, perskaitęs pagalbinės programos aplinką, turėtų tą patį nonce.",
+  "ledger.actor.extension":
+    "Plėtinio {id} programa, kurią paprašėte paleisti. Tai nusprendė Tervin Rules, o Tervin nesustabdo to, ką programa daro pati.",
+  "ledger.actor.unresolved":
+    "Tervin negalėjo nustatyti, kas tai vykdė. Tai vykdyta skydelyje, atvertame Thread gijai, ir joks Tervin matytas išsiuntimas su tuo nesutapo.",
+  "ledger.actor.unreadable": "Veikėjas, kurio ši versija negali perskaityti. Kas tai vykdė, čia nežinoma.",
+  "ledger.gate.unreadable":
+    "Gate, kurio ši versija negali perskaityti. Niekas čia nesako, ar jis galėjo tai sustabdyti.",
+  "ledger.gate.held": "Tervin tai sulaikė prieš įvykdymą ir laukė atsakymo.",
+  "ledger.gate.observed": "Tervin tai matė ir negalėjo sustabdyti. Įrašyta, bet nepatvirtinta.",
+  "ledger.gate.ungated":
+    "Apie šį neklausė jokia taisyklė, todėl niekas jo nesulaikė. Tai ne tas pats, kas leisti.",
+  "ledger.column.stoppable": "Ar Tervin tai sulaikė prieš įvykdymą, ar tik stebėjo praeinant.",
+  "ledger.when.unrecorded": "Tervin neįrašė, kada tai prasidėjo.",
+  "ledger.filter.notYou": "Agentai, trigger ir visa už Tervin ribų.",
+  "ledger.filter.couldntStop": "Tervin matė, kaip jie praėjo, ir negalėjo jų užkirsti.",
+  "ledger.filter.stopped": "Atsisakyta prieš įvykdymą arba sustabdyta pusiaukelėje.",
+  "ledger.controls.label": "Susiaurinti Ledger",
+  "ledger.search.label": "Susiaurinti Ledger pagal tekstą",
+  "ledger.search.placeholder": "siaurinti pagal komandą, vykdytoją ar katalogą",
+  "ledger.count": "rodoma {shown} iš {loaded} · naujausi viršuje",
+  "ledger.count.paged":
+    "rodoma {shown} iš {loaded} · naujausi viršuje · naujausi {limit}, tiek siekia šis sąrašas",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Atverti Tervin įrašą apie agento seansą, prie kurio šis vykdymas priskirtas: jo užklausas, tai, ką jis pakeitė, ir kas buvo atmesta.",
+  "ledger.thread.gone":
+    "Tos Thread gijos šioje darbo srityje nebėra. Saugojimo taisyklės apkarpo agentų istoriją, o Ledger eilutė pergyvena tai, ką ji nurodo.",
+  "ledger.back": "Grįžti į Ledger",
+  "ledger.seal.check": "Tikrinti antspaudą",
+  "ledger.seal.checking": "Tikrinama…",
+  "ledger.seal.checkRunning": "tikrinimas vyksta",
+  "ledger.seal.export": "Eksportuoti Ledger",
+  "ledger.seal.exportRefused":
+    "Nėra būdo eksportuoti visą Ledger; vieną pėdsaką galima nukopijuoti skiltyje „Run“ kaip Markdown arba nepasirašytą in-toto pareiškimą.",
+  "ledger.seal.state.checking": "antspaudas tikrinamas",
+  "ledger.seal.detail.checking": "einama per kiekvieną eilutę",
+  "ledger.seal.why.checking": "Niekas nepatikrinta, kol ėjimas nesibaigia.",
+  "ledger.seal.state.unchecked": "antspaudas netikrintas",
+  "ledger.seal.detail.unchecked": "niekas jo neperėjo",
+  "ledger.seal.why.unchecked":
+    "Niekas šiame lange nepatikrino šio failo. Netikrintas antspaudas nėra nepažeistas.",
+  "ledger.seal.state.intact": "antspaudas patikrintas",
+  "ledger.seal.detail.empty": "Ledger tuščias",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {pereita # eilutė} few {pereitos # eilutės} many {pereita # eilutės} other {pereita # eilučių}}",
+  "ledger.seal.why.intact": "Kiekvienos eilutės antspaudas sutampa su prieš ją esančia.",
+  "ledger.seal.state.broken": "antspaudas pažeistas",
+  "ledger.seal.detail.broken": "eilutė {seq} nesutampa",
+  "ledger.seal.why.broken": "Viena eilutė neatitinka savo antspaudo.",
+  "ledger.seal.state.unsealable": "antspaudo nustatyti negalima",
+  "ledger.seal.detail.unsealable": "eilutės {seq} negalima užantspauduoti",
+  "ledger.seal.why.unsealable":
+    "Vienoje eilutėje yra baitas, kuriuo antspaudas skiria laukus, todėl niekas negali pasakyti, ar ji buvo keista.",
+  "ledger.seal.state.unreadable": "antspaudas neperskaitomas",
+  "ledger.seal.detail.unreadable": "eilutės {seq} perskaityti negalima",
+  "ledger.seal.why.unreadable":
+    "Vienoje eilutėje yra gate, baigtis ar veikėjas, kurio ši versija negali perskaityti, todėl jos antspaudo čia patikrinti negalima.",
+  "ledger.unreadable": "neperskaitoma",
+  "ledger.seal.state.endMismatch": "pabaiga nesutampa",
+  "ledger.seal.detail.endMismatch": "paskutinė eilutė nėra įrašytoji pabaiga",
+  "ledger.seal.why.endMismatch":
+    "Kiekviena esama eilutė sutampa su prieš ją esančia, o Ledger įrašas apie paskutinę eilutę trūksta arba nurodo kitą pabaigą.",
+  "ledger.endMismatch.empty": "Pabaiga nesutampa: {detail}.",
+  "ledger.endMismatch":
+    "Pabaiga nesutampa: {detail}. {n, plural, one {# esama eilutė patikrinta.} few {# esamos eilutės patikrintos.} many {# esamos eilutės patikrinta.} other {# esamų eilučių patikrinta.}}",
+  "ledger.intact.empty": "Eilučių nėra. Tuščias Ledger yra nepažeistas.",
+  "ledger.intact.walked":
+    "{n, plural, one {Pereitas # vykdymas. Jo antspaudas sutampa.} few {Pereiti visi # vykdymai. Kiekvienas antspaudas sutampa su prieš jį esančia eilute.} many {Pereita visa # vykdymo. Kiekvienas antspaudas sutampa su prieš jį esančia eilute.} other {Pereita visi # vykdymų. Kiekvienas antspaudas sutampa su prieš jį esančia eilute.}}",
+  "ledger.row.seal": "Eilutė {seq}, antspaudas {hash}",
+  "ledger.intact.head":
+    "Paskutinė pereita eilutė yra {seq}, antspaudas {hash}. Eilučių, nukirstų nuo galo kartu su Ledger įrašu apie jo pabaigą, iš čia atskirti negalima.",
+  "ledger.broken":
+    "Eilutė {seq} nesutampa: {detail} {n, plural, one {# eilutė prieš ją patikrinta.} few {# eilutės prieš ją patikrintos.} many {# eilutės prieš ją patikrinta.} other {# eilučių prieš ją patikrinta.}}",
+  "ledger.unsealable":
+    "Eilutės {seq} negalima užantspauduoti: {detail} {n, plural, one {# eilutė prieš ją patikrinta.} few {# eilutės prieš ją patikrintos.} many {# eilutės prieš ją patikrinta.} other {# eilučių prieš ją patikrinta.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Ką apie šį atsisakymą sako audito žurnalas. Antspaudas jo neapima.",
+  "ledger.row.does":
+    "Įrašo tai pasirinkto skydelio komandų raginime. Return kartu nesiunčiamas; galioja jūsų shell klavišų priskyrimai.",
+  "ledger.fill.noPane": "Nė vienas skydelis nepasirinktas, todėl komandos nėra kur įdėti.",
+  "ledger.fill.noShell":
+    "Pasirinktame skydelyje nėra shell, kurį šis langas galėtų pasiekti, todėl niekas neįvesta.",
+  "ledger.nomatch.lead": "Joks vykdymas to neatitinka.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Šio lango įkelta eilutė tai nėra.} few {Nė viena iš # šio lango įkeltų eilučių tai nėra.} many {Nė viena iš # šio lango įkeltų eilučių tai nėra.} other {Nė viena iš # šio lango įkeltų eilučių tai nėra.}}",
+  "ledger.nomatch.clear": "Išvalyti paiešką ir filtrus",
+  "history.list.commands": "Istorija",
+  "history.list.prompts": "Užklausos",
+  "history.controls.label": "Ieškoti istorijoje ir ją siaurinti",
+  "history.count.noMatches": "Sutapimų nėra",
+  "history.count.nothingCaptured": "Dar nieko neužfiksuota",
+  "history.count.blocks":
+    "{n, plural, one {# Block} few {# Block blokai} many {# Block bloko} other {# Block blokų}}",
+  "history.count.shownOf": "{shown} iš {matched} Block blokų",
+  "history.count.running": "vykdoma: {n}",
+  "history.count.searches": "ieško komandų tekste, išvestyje ir pastabose",
+  "history.count.capped":
+    "naujausi {n} sutapimai; užklausa ties tuo sustoja, todėl už jos ribų gali būti senesnių",
+  "history.filter.all": "Visi",
+  "history.filter.all.hint": "Visos šios užklausos grąžintos komandos, be jokio siaurinančio žymeklio",
+  "history.filter.failed": "Nepavykusios",
+  "history.filter.failed.hint": "Tik komandos, kurios baigėsi ne nuliu arba pateikė klaidų",
+  "history.filter.slow": "Lėtos",
+  "history.filter.slow.hint":
+    "Tik komandos, trukusios sekundę ar ilgiau, t. y. nuo ten eilutės trukmė nebėra milisekundės",
+  "history.filter.noted": "Su pastaba",
+  "history.filter.noted.hint": "Tik komandos, prie kurių parašėte pastabą",
+  "history.filter.bookmarked": "Pažymėtos",
+  "history.filter.bookmarked.hint": "Komandos, kurias išsaugojote tyčia",
+  "history.filter.thisProject": "Šis projektas",
 };
 
 export const READ: LanguageFile["READ"] = {};
