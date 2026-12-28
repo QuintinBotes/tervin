@@ -6121,6 +6121,329 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.openWithDefaultApplication": "Atvērt ar noklusējuma lietotni",
   "terminalPane.sendSelectionToAgent": "Nosūtīt atlasi aģentam",
   "terminalPane.searchInThisPane": "Meklēt šajā rūtī",
+  "terminalPane.renamePane": "Pārdēvēt rūti",
+  "terminalPane.clearTerminal": "Notīrīt termināli",
+  "terminalPane.movePaneToTab": "Pārvietot rūti uz cilni: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Apstiprināt ielīmēšanu",
+  "terminalPane.pasteLines": "Ielīmēt {lines} rindas?",
+  "terminalPane.enablingBracketedPasteInYour": "Ieslēdzot čaulā iekavoto ielīmēšanu, šī uzvedne pazūd.",
+  "terminalPane.cancel": "Atcelt",
+  "terminalPane.confirmOpeningAPathOutside": "Apstipriniet ceļa atvēršanu ārpus projekta",
+  "terminalPane.openAPathOutsideThe": "Atvērt ceļu ārpus projekta?",
+  "terminalPane.opensInTheEditorYou": "Atveras redaktorā, ko izvēlējāties Iestatījumos.",
+  "terminalPane.opensWithYourDefaultApplication": "Atveras ar šī faila noklusējuma lietotni.",
+  "terminalPane.open": "Atvērt",
+  "themeEditor.defaultTextInTheWell": "Noklusējuma teksts laukā",
+  "themeEditor.cursor": "Kursors",
+  "themeEditor.copy": "{name} kopija",
+  "themeEditor.thisIsNotAPalette": "Šī vēl nav palete.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Saglabātai paletei jau ir id {id}, un, saglabājot šo, to aizstātu. Piešķiriet šai savu id vai atveriet to paleti un rediģējiet.",
+  "themeEditor.writtenTo": "Ierakstīts {path}",
+  "themeEditor.theColoursOf": "{name} krāsas",
+  "themeEditor.into": "paletē {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Ielādēta {editing} no {picked}{editing2}. Nekas netiek saglabāts, līdz to saglabājat.",
+  "themeEditor.editing": "Rediģē {name}",
+  "themeEditor.newPaletteFrom": "Jauna palete no {name}",
+  "themeEditor.cancel": "Atcelt",
+  "themeEditor.saveChanges": "Saglabāt izmaiņas",
+  "themeEditor.saveAndApply": "Saglabāt un lietot",
+  "themeEditor.name": "Nosaukums",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Zīmēta priekš",
+  "themeEditor.aDarkBackground": "Tumša fona",
+  "themeEditor.aLightBackground": "Gaiša fona",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Pasaka, pret ko šie toņi izvēlēti. Gaišai lapai zīmēta palete tumšā terminālī lasās vāji.",
+  "themeEditor.note": "Piezīme",
+  "themeEditor.oneLineOnWhatThis": "Viena rinda par to, kam šī palete domāta. Rādīta izvēlnē.",
+  "themeEditor.exportToAFile": "Eksportēt failā",
+  "themeEditor.importFromAFile": "Importēt no faila…",
+  "themeEditor.deleteConfirm": "Dzēst {name} · apstiprināt",
+  "themeEditor.keepIt": "Paturēt",
+  "themeEditor.deletePalette": "Dzēst paleti",
+  "themeEditor.previewTerminal": "Priekšskatījums · {name} terminālis",
+  "themeEditor.oneColourIsNotA":
+    "Viena krāsa vēl nav heksadecimāla vērtība, tāpēc šī ir pēdējā pilnā palete.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrastu nevar izmērīt, līdz katra krāsa ir heksadecimāla vērtība.",
+  "themeEditor.whatTheWellIsRead": "caur ko lasa lauku, kur WCAG AA ir {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "programmas pašas izvade, nelasāma zem {aaLarge}:1",
+  "themeEditor.contrast": "Kontrasts",
+  "themeEditor.aWarningNotABlock": "Brīdinājums, nevis bloķēšana: palete tiek saglabāta jebkurā gadījumā.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi melnā ir tieši lauka krāsa, tāpēc programma, kas ar to aizpilda bloku, neko neuzzīmē",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · mērīts {name2} terminālī, kas ir spēkā",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} paletes vietas {name} terminālī · vājākā {name2} ar {ratio} · {n2} zem WCAG AA, kas gaišajām un blāvajām vietām ir parasti",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi melnā · {ratio} · aizpildījums, nevis teksta krāsa, tāpēc to mēra, bet augšā neskaita",
+  "themeEditor.swatch": "{key} krāsas paraugs",
+  "threadPanel.noThreadOpenDescribeA":
+    "Neviens Thread nav atvērts. Aprakstiet uzdevumu zemāk esošajā ziņojuma laukā un nosūtiet to ar",
+  "threadPanel.theSendButton": "pogu „Nosūtīt”",
+  "threadPanel.nothingHasHappenedOnThis": "Šajā Thread vēl nekas nav noticis.",
+  "threadPanel.typesThisAtTheFocused":
+    "Ieraksta šo fokusētās rūts uzvednē. Return netiek nosūtīts; darbojas jūsu čaulas taustiņu piesaistes.",
+  "threadPanel.plan": "Plāns",
+  "threadPanel.resume": "Atsākt",
+  "threadPanel.tools": "Rīki",
+  "threadPanel.edits": "Izmaiņas",
+  "threadPanel.gate": "Vārti",
+  "threadPanel.cost": "Izmaksas",
+  "threadRecord.inProgress": "notiek",
+  "threadRecord.toDo": "jādara",
+  "tmuxSessions.detach": "Atvienoties",
+  "tmuxSessions.cancel": "Atcelt",
+  "tmuxSessions.attachAsTabs": "Pievienot kā cilnes",
+  "triggers.newTrigger": "Jauns trigeris",
+  "triggers.yourTriggersCouldNotBe": "Jūsu trigerus nevarēja nolasīt: {unavailable}",
+  "triggers.readingYourTriggers": "Nolasa jūsu trigerus…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin glabā ne vairāk kā {maxStored} trigerus, un šajā sarakstā jau ir {n}. Nekas netika pievienots.",
+  "triggers.theLastSaveIsStill":
+    "Pēdējā saglabāšana vēl tiek ierakstīta. Nospiediet „Saglabāt” vēlreiz, kad tā būs pabeigta.",
+  "triggers.nothingWasSaved": "Nekas netika saglabāts. {blank}",
+  "triggers.nothingWasSaved2": "Nekas netika saglabāts. {reason}",
+  "triggers.nothingWasSaved3": "Nekas netika saglabāts. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Saglabāts. {n, plural, zero {# trigeru} one {# trigeris} other {# trigeri}} tagad salīdzina izvadi.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Sarakstā tagad redzami viņu trigeri ar jūsu izmaiņām virsū; pārbaudiet to un saglabājiet.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} tagad salīdzina izvadi, no {n} šeit glabātajiem un {n2} šajā projektā. Vienlaikus kompilē līdz {maxEnabled} ieslēgtiem trigeriem; glabā līdz {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} no tiem ir ieslēgti, un vienlaikus kompilē {maxEnabled}. Saglabājot šo sarakstu, pārējie paliek nosaukti un neko nesalīdzina.",
+  "triggers.youHaveNoTriggers": "Jums nav trigeru.",
+  "triggers.addATrigger": "Pievienot trigeri",
+  "triggers.belowWritesAPatternAnd":
+    "zemāk uzraksta paraugu un neko citu: nekas netiek izpildīts un nekas netiek nosūtīts, līdz to prasa kāda darbība.",
+  "triggers.save": "Saglabāt",
+  "triggers.changesHereAreNotSaved": "Izmaiņas šeit nav saglabātas un neko nesalīdzina, līdz tās saglabā.",
+  "triggers.isSwitchedOn": "{name} ir ieslēgts",
+  "triggers.close": "Aizvērt",
+  "triggers.edit": "Rediģēt",
+  "triggers.remove": "Noņemt",
+  "triggers.tervinCouldNotPutThis": "Tervin nevarēja nodot šo paraugu dzinējam: {reason}",
+  "triggers.editing": "Rediģē „{name}”",
+  "triggers.name": "Nosaukums",
+  "triggers.patternMatchedOneLineAt":
+    "Paraugs. Salīdzina pa vienai rindai, ar jau noņemtām atsoļa secībām, tāpēc",
+  "triggers.and": "un",
+  "triggers.areTheEndsOfThe": "ir rindas gali.",
+  "triggers.sampleOutputPasteWhatA":
+    "Parauga izvade. Ielīmējiet to, ko izdrukāja rūts: šo tekstu skenē dzinējs, ko izmanto rūts, bez rūts, bez faila un bez procesa aiz tā.",
+  "triggers.whatAMatchDoesChosen":
+    "Ko dara atbilstība, izvēlēts šeit. Trigeris, kas neko no tā neprasa, atbilst klusi.",
+  "triggers.saySoInTheNotice": "Pateikt paziņojumu joslā",
+  "triggers.oneLineNamingThisTrigger":
+    "Viena rinda, kas nosauc šo trigeri un rindu, kurai tas atbilda, tiek skaitīta uz augšu, nevis atkārtota, kamēr tas turpina atbilst.",
+  "triggers.noteTheMatchOnThe": "Pierakstīt atbilstību pie Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Ieraksta atbilstošo rindu pie Block, kurā komanda darbojās. Tam vajag Block: rūts bez čaulas integrācijas vai tāda, kas atvērta tieši uz citu datoru, tiek salīdzināta, bet tai nav, kur ierakstīt piezīmi.",
+  "triggers.noOpenPaneIsForming":
+    "Neviena atvērta rūts šobrīd neveido Block, tāpēc piezīmei nav, kur nonākt.",
+  "triggers.runACommand": "Izpildīt komandu",
+  "triggers.waitsForTheMatchedCommand":
+    "Gaida, līdz atbilstošā komanda beidzas, tad nodod to Tervin Rules kā neuzraudzītu darbinieku: ieraksta uzvednē tikai tad, ja noteikums vai cilvēks to atļauj. Trigeris, kas jau kaut ko izpilda, to nesāk vēlreiz, un atbilstība rūtī bez komandu robežām tiek atteikta ar nosaukumu.",
+  "triggers.startAThreadAboutThe": "Sākt Thread par atbilstību",
+  "triggers.waitsForTheMatchedCommand2":
+    "Gaida, līdz atbilstošā komanda beidzas, tad sāk vienu Thread ar jūsu uzvedni un tās komandas pievienoto izvadi.",
+  "triggers.attachTheOutputOfThe": "Pievienot atbilstošās komandas izvadi",
+  "triggers.theOnlyThingOnThis":
+    "Vienīgais šajā lapā, kas kaut ko nosūta prom no šī datora, un vienīgā piekrišana tam. Bez tās neviens Thread vispār netiek sākts.",
+  "triggers.thisTriggerAlsoAsksTo": "Šis trigeris prasa arī {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Ielīmējiet augšā izvadi, lai redzētu, kurām tās rindām šis paraugs atbilst.",
+  "triggers.thePatternCompiledAndMatched":
+    "Paraugs tika kompilēts un neatbilda nevienai šī parauga rindai, kas ir cita atbilde nekā paraugam, ko nevarēja kompilēt.",
+  "triggers.matchingLines":
+    "{n, plural, zero {# atbilstošu rindu} one {# atbilstoša rinda} other {# atbilstošas rindas}}",
+  "triggers.theNumbersAreTheOnes": ". Skaitļi ir tie, ko numurē Block, skaitot no pirmās izvades rindas.",
+  "triggers.lineCutToWhatThe": "rinda nogriezta līdz tam, ko skeneris nolasa",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Atrada vēl {suppressed} atbilstības, un tās netika uzskaitītas. Paraugs, kas sasniedz to ielīmētā paraugā, to sasniedz arī pret īstu izvadi.",
+  "triggers.onlyTheHeadOfThis":
+    "Skenēja tikai šī parauga sākumu. Pārējais ir garāks, nekā Tervin pārbauda vienā reizē, tāpēc par to nekas netiek apgalvots ne tā, ne tā.",
+  "triggers.thisProjectHasNoCommitted": "Šim projektam nav komitētu trigeru. Tie ir",
+  "triggers.inTheRepositoryWhichTervin": "repozitorijā, ko Tervin lasa un nekad neraksta.",
+  "triggers.openTheProjectDirectory": "Atvērt projekta direktoriju",
+  "triggers.showsWhereItGoes": "parāda, kur tas nonāk.",
+  "triggers.offInTheFile": "izslēgts failā",
+  "triggers.runs": "Izpilda: {command}",
+  "triggers.startsAThread": "Sāk Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(atbilstošās komandas izvade pievienota)",
+  "triggers.noOutputAttachedSoNothing": "(izvade nav pievienota, tāpēc nekas nesākas)",
+  "triggers.asksToRunACommand":
+    "„{name}” prasa izpildīt komandu, un tā komandrinda ir tukša. Tukša komandrinda nospiež Return tās rūts uzvednē, kurai bija atbilstība.",
+  "triggers.asksToStartAThread":
+    "„{name}” prasa sākt Thread, un tā uzvedne ir tukša. Uzvedne ir viss, kas tiktu nosūtīts.",
+  "triggers.theNoteOnTheBlock": "piezīme pie Block",
+  "triggers.theOutputItAttachesTo": "izvade, ko tas pievieno Thread",
+  "triggers.thePromptItWouldType": "uzvedne, kurā tas ierakstītu savu komandu",
+  "triggers.noOpenPaneIsForming2":
+    "Neviena atvērta rūts neveido Block, tāpēc {what} {n, plural, zero {nav} one {nav} other {nav}} kur piestiprināties. Par atbilstību joprojām ziņo.",
+  "universalSearch.anyTime": "Jebkurā laikā",
+  "universalSearch.pastDay": "Pēdējā diena",
+  "universalSearch.pastWeek": "Pēdējā nedēļa",
+  "universalSearch.pastMonth": "Pēdējais mēnesis",
+  "universalSearch.and": "{controls} un {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, zero {Filtrus} one {Filtru} other {Filtrus}} {named} nevarēja izveidot: {reasons} {n, plural, zero {To nav} one {Tā nav} other {To nav}} šeit, jo lasīšana neizdevās, nevis tāpēc, ka nav no kā izvēlēties.",
+  "universalSearch.blocks": "Block",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Neviena Block neatbilst „{query}”. Block vajag čaulas integrāciju: izpildiet komandu terminālī, un tās teksts, izvade un izejas kods šeit būs meklējami.",
+  "universalSearch.prompts": "Uzvednes",
+  "universalSearch.noPromptOrReplyMatches":
+    "Neviena uzvedne vai atbilde neatbilst „{query}”. Aģenta spriešana ar nolūku nav indeksā, tāpēc frāzi, kas parādījās tikai tur, atrast nevar.",
+  "universalSearch.files": "Faili",
+  "universalSearch.noFileMatchesTheIndex":
+    "Neviens fails neatbilst „{query}”. Indekss apstaigā atvērto projektu un ievēro .gitignore, tāpēc failu ārpus projekta saknes vai tādu, ko git ignorē, nemeklē.",
+  "universalSearch.commits": "Komiti",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Neviens komits neatbilst „{query}”. Meklē tēmās, autoru vārdos un sha sākumā šī repozitorija nesenajā vēsturē.",
+  "universalSearch.sessions": "Sesijas",
+  "universalSearch.noSessionMatches": "Neviena sesija neatbilst „{query}”.",
+  "universalSearch.branch": "Zars",
+  "universalSearch.agent": "Aģents",
+  "universalSearch.host": "Resursdators",
+  "universalSearch.tag": "Birka",
+  "universalSearch.thereIsNoFocusedPane": "Nav fokusētas rūts, kurā ielikt „{command}”.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Šis būvējums nezina, ko meklē avots „{source}”, tāpēc nevar pateikt, kas šeit atbilstu. Resursdators ir jaunāks par šo saskarni.",
+  "universalSearch.typeToSearchWhatThe":
+    "Rakstiet, lai meklētu to, ko tur atvērtās rūtis, jūsu izpildītās komandas, katra Thread uzvednes un atbildes, šī projekta failu nosaukumus un tekstu un šī repozitorija komitus.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Block, uzvednes, failu nosaukumus un komitus nemeklēja.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter ieraksta komandu fokusētās rūts uzvednē. Return netiek nosūtīts; darbojas jūsu čaulas taustiņu piesaistes. Uzvedne atver tās Thread; ritināšanas vēstures rinda atver rūti, kurā tā ir, un faila rinda atver tur failu.",
+  "universalSearch.searching": "Meklē…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Tikai to, ko izpildīja {agent} Thread. Komandai, ko ierakstījāt parastā rūtī, nav Thread, tāpēc tās šeit nav, pat ja tā atbilst.",
+  "universalSearch.thereIsNoTableBehind":
+    "Aiz šiem nav tabulas, tāpēc šī nav tā pati atbilde kā „nekas neatbilda”.",
+  "universalSearch.undrawn":
+    "Šis avots ziņoja {n, plural, zero {# atbilstību} one {# atbilstību} other {# atbilstības}}, un šis būvējums nevarēja {n, plural, zero {tās} one {to} other {tās}} uzzīmēt.",
+  "universalSearch.notSearched": "nav meklēts",
+  "universalSearch.matches": "{n, plural, zero {# atbilstību} one {# atbilstība} other {# atbilstības}}",
+  "universalSearch.soFar": "{counted} līdz šim",
+  "universalSearch.theMostAskedFor": "{counted} · prasītais maksimums",
+  "universalSearch.aPaneThatHasClosed": "rūts, kas aizvērta",
+  "universalSearch.and2": "{set} un {last}",
+  "universalSearch.open": "atvērt",
+  "webPage.webPage": "interneta lapa: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Vispirms terminālis. Aģenti darbojas blakus jūsu čaulai, un Tervin pieraksta, ko katrs no tiem izdarīja.",
+  "welcome.whereAgentsAreStarted": "Kur sāk aģentus",
+  "welcome.from": "No",
+  "welcome.agents": "Aģenti",
+  "welcome.n3OrACardOn": "(⌘3) vai kartīti",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Tur sākts aģents darbojas saskaņā ar Tervin Rules, savā git worktree, ja vien neizvēlaties projekta direktoriju.",
+  "welcome.anAgentYouTypeInto": "Aģents, ko pats ierakstāt rūtī, piemēram,",
+  "welcome.isRecordedAsAThread":
+    ", tiek pierakstīts kā Thread, bet netiek kontrolēts: Tervin redz, ko tas dara, un nevar to apturēt.",
+  "welcome.whatObservedMeans": "Ko nozīmē „novērots”",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin redzēja darbību un nevarēja to apturēt. Kur izpildlaiks gaida Tervin atbildi, saskarne saka „apstiprināts” vai „aizliegts”; kur negaida, tā saka „novērots”, nekad „apstiprināts”.",
+  "welcome.offUntilYouTurnThem": "Izslēgts, līdz tos ieslēdzat",
+  "welcome.externalControl": "Ārējā vadība:",
+  "welcome.andApplescriptSettingsBridge": "un AppleScript (Iestatījumi › Bridge)",
+  "welcome.andProjectFilesOverMcp": ", un projekta faili pa MCP, katrs ar savu slēdzi (Iestatījumi › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID pirms High un Critical apstiprinājumiem",
+  "welcome.bannersRaisedByAProgram": "Baneri, ko izsauc programma rūtī (Iestatījumi › Paziņojumi)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokenu patēriņš, izmaksas, datora slodze, rīku versijas un katras rūts Python vide, Node versija un Kubernetes konteksts (Iestatījumi › Rādījumi)",
+  "welcome.nothingLeavesThisMachineThat": "Nekas, ko neesat pievienojis, nepamet šo datoru.",
+  "workflows.isNotInAnExtension": "{path} vairs nav lietotā paplašinājumā. Šis saraksts tika nolasīts tikko.",
+  "workflows.isNotInThisProjects": "{path} vairs nav šī projekta .tervin/. Šis saraksts tika nolasīts tikko.",
+  "workflows.wroteBytesTo": "Failā {path} ierakstīti {bytes} baiti.",
+  "workflows.thereIsNoPaneTo": "Nav rūts, kurā palaist darbplūsmu.",
+  "workflows.workflows": "Darbplūsmas",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ mapē {projectRoot}",
+  "workflows.close": "Aizvērt",
+  "workflows.readingThisProjectsWorkflows": "Nolasa šī projekta darbplūsmas…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Šim projektam nav darbplūsmu. Darbplūsma ir YAML fails, ko komitējat mapē",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin lasa šo direktoriju un nekad tajā neraksta.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Šī projekta .tervin/ kopš iespējošanas ir mainījies, tāpēc no tā neko nevar sākt, līdz tas nolasīts vēlreiz.",
+  "workflows.thisProjectsTervinIsNot":
+    "Šī projekta .tervin/ nav iespējots, tāpēc no tā neko nevar sākt, līdz nolasītas komandrindas.",
+  "workflows.openProjectDirectory": "Atvērt projekta direktoriju",
+  "workflows.discoveryStoppedAtItsCap":
+    "Atklāšana apstājās pie griestiem, tāpēc šī ir daļa no tā, kas tur ir, nevis viss.",
+  "workflows.aWorkflowRunsInThe":
+    "Darbplūsma darbojas fokusētajā rūtī, pa vienam solim. Katrs solis vispirms iet caur Tervin Rules, un izpilde apstājas pie pirmā, kas neizdodas. Eksports ieraksta failu tur, kur norādāt šajā datorā.",
+  "workflows.warpFormatOneCommand": "Warp formāts · viena komanda",
+  "workflows.steps": "{n, plural, zero {# soļu} one {# solis} other {# soļi}}",
+  "workflows.toFill": "{n} jāaizpilda",
+  "workflows.exportToAFile": "Eksportēt failā",
+  "workflows.foundNotEnabledItsCommand":
+    "Atrasts · nav iespējots. Tā komandrindas nevar sagatavot, līdz šī projekta .tervin/ nav iespējots.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} deklarēts zem arguments: un nevienā komandā netiek izmantots.",
+  "workflows.keysThisBuildDoesNot": "Atslēgas, uz kurām šis būvējums nerīkojas: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Vērtības tiek ieliktas, kā rakstītas, un čaulai netiek liktas pēdiņās. Nākamajā ekrānā ir pašas komandas, pirms kāda no tām tiek nosūtīta.",
+  "workflows.back": "Atpakaļ",
+  "workflows.showTheCommands": "Rādīt komandas",
+  "workflows.warpFormatOneCommandWhich": "Warp formāts: viena komanda, kas vai nu izdodas, vai neizdodas.",
+  "workflows.stepsInThisOrderThe": "{n} soļi šādā secībā. Izpilde apstājas pie pirmā, kas neizdodas.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} nav aizpildīti. Tie paliek komandās, tāpēc solis uzvednē neizdodas, nevis izpildās ar trūkstošu argumentu.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}” vēl nav pabeigts. Tervin seko vienai secībai vienlaikus, tāpēc šo nevar sākt, līdz tā nav beigusies.",
+  "workflows.theFocusedPaneHasNo": "Fokusētajā rūtī nedarbojas čaula, tāpēc nav kam nosūtīt secību.",
+  "workflows.eachStepIsPutTo":
+    "Katru soli pārbauda Tervin Rules, ieraksta fokusētās rūts uzvednē un nosūta. Izpilde apstājas pie pirmā soļa, kas neizdodas.",
+  "workflows.nothingWillBeSubmittedWhile": "Nekas netiks nosūtīts, kamēr vēl notiek cita secība.",
+  "workflows.thisPaneCannotReportWhat":
+    "Šī rūts nevar ziņot, ko solis izdarīja, tāpēc tai nekas netiks nosūtīts.",
+  "workflows.hasNotFinished": "„{name}” nav pabeigts.",
+  "workflows.thisPaneCannotReportWhat2": "Šī rūts nevar ziņot, ko solis izdarīja.",
+  "workflows.run": "Palaist",
+  "workflows.exit": "{status} · izeja {exitCode}",
+  "workflows.inFlight": "notiek",
+  "workflows.notSubmitted": "nav nosūtīts",
+  "workflows.waitingItsTurn": "gaida kārtu",
+  "workflows.everyStepThatRanLeft":
+    "Katrs izpildītais solis atstāja šajā rūtī Block ar tā izvadi un izejas kodu.",
+  "workflows.cancellingStopsTheNextStep":
+    "Atcelšana aptur nākamā soļa nosūtīšanu. Rūtī jau notiekošs solis netiek izbeigts.",
+  "workflows.backToWorkflows": "Atpakaļ uz darbplūsmām",
+  "workflows.cancel": "Atcelt",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Nolasa šī projekta .tervin/ direktoriju…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Šim projektam nav .tervin/ direktorijas. Tā ir parasta direktorija, komitēta repozitorijā, ar darbplūsmām, burtnīcām, saglabātām komandām un palaišanas konfigurācijām, ko saņem visi, kas strādā ar repozitoriju.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Šim projektam ir .tervin/ direktorija, un tajā vēl nekā nav. Darbplūsmas un trigeri ir faili, ko tajā komitējat; burtnīcas raksta",
+  "workspaceDirectory.newNotebook": "Jauna burtnīca",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "burtnīcu panelī. Tervin lasa šo direktoriju un nekad tajā neraksta.",
+  "workspaceDirectory.noProject": "nav projekta",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Satur rakstzīmes ārpus drukājamā ASCII; zīmētā secība var atšķirties no rakstītās.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Satur rakstzīmes ārpus drukājamā ASCII; zīmētā secība var atšķirties no secības, kādā ceļš tiek izmantots.",
+  "workspaceDirectory.itsCodePointsInOrder": "Tā koda punkti pēc kārtas",
+  "workspaceDirectory.pane": "rūts",
+  "workspaceDirectory.writtenAs": "Rakstīts kā",
+  "workspaceDirectory.opensIn": "Atveras mapē",
+  "workspaceDirectory.waitingForTheHostTo": "Gaida, kad resursdators pateiks, kurp šī direktorija ved.",
+  "workspaceDirectory.theRepository": "repozitorijs",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Atrisināts {root} iekšpusē pēdējā pārbaudē pirms čaulas sākšanas, t. i., šis logs vēlreiz pajautā resursdatoram, kad nospiež „Atvērt”. Pēc šīs pārbaudes pārvietotu, aizstātu vai noņemtu direktoriju vēlreiz nepārbauda.",
+  "workspaceDirectory.theRootOf": "{root} sakne",
+  "workspaceDirectory.theRepositoryRoot": "repozitorija sakne",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Netika atrisināts tajā pārbaudē, tāpēc šo rūti sāk mapē {root}, ceļā, ko arī pēc „Atvērt” pārbaudes vēlreiz nepārbauda.",
+  "workspaceDirectory.notTyped": "Nav ierakstīts",
+  "workspaceDirectory.runs": "Izpilda",
+  "workspaceDirectory.typedNotRun": "Ierakstīts, nav izpildīts",
 };
 
 export const READ: LanguageFile["READ"] = {};
