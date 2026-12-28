@@ -115,7 +115,6 @@ export function restoreClaim(owner: PaneOwner | null): string {
   return `${shape} ${processes} ${storage}`;
 }
 
-/** One pane, as saved. Only what a fresh pane needs to be started the same way. */
 /** A pane that shows a file, by its path: the text is the file's, and is never kept here. */
 export interface FileContent {
   kind: "file";
@@ -136,6 +135,7 @@ function contentFrom(raw: unknown): { content?: PaneContent } {
   return kind === "file" && typeof path === "string" && path.startsWith("/") ? { content: { kind, path } } : {};
 }
 
+/** One pane, as saved. Only what a fresh pane needs to be started the same way. */
 export interface SavedPane {
   id: string;
   /** Absent for a terminal. */
