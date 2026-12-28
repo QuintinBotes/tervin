@@ -746,7 +746,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     // shown as its own text and saying "rendered" about it would be a claim Tervin then
     // failed to keep.
     expect(footer).toContain("A click opens the file in a panel");
-    expect(footer).toContain("markdown rendered, anything else as its own text");
+    expect(footer).toContain("markdown rendered, a picture or a PDF shown, anything else as its own text");
     // And the gesture that reaches everything else. Named because a menu nobody
     // right-clicks for is a menu that is not there, and the keyboard half is named
     // because it is the one nobody guesses.
