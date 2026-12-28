@@ -115,7 +115,7 @@ export function ApprovalCard({
       <section
         aria-label={held ? t("approvalCard.heading") : t("approvalCard.headingObserved")}
         data-testid="approval-card"
-        className="overflow-hidden rounded-lg border-2 border-attention bg-terminal-card text-sm text-terminal-foreground"
+        className="shrink-0 overflow-hidden rounded-lg border-2 border-attention bg-terminal-card text-sm text-terminal-foreground"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-attention px-3.5 py-2 font-semibold text-attention-foreground">
           <Pause aria-hidden className="size-4" />

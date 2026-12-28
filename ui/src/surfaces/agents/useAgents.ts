@@ -26,6 +26,7 @@ import {
   answerStillReaches,
   describeError,
   pendingDecisions,
+  paneForRequest,
   sheetRequest,
   useKeymap,
   useWorkspace,
@@ -475,6 +476,8 @@ export interface InboxRow {
   flagged: string;
   /** The pane the request is drawn in, where this window has one. */
   openInTerminal: (() => void) | null;
+  /** What that is called where the pane is no terminal. */
+  openLabel?: string;
 }
 
 /** One background task, as the foot of the surface draws it. */
@@ -826,7 +829,8 @@ export function useAgents() {
       // that request and a dead end for every other one.
       const inTheSheet = sheetRequest(s)?.id ?? null;
       const asker = request.thread_id === null ? undefined : s.threads[request.thread_id];
-      const pane = asker?.windowPaneId ?? null;
+      const own = asker?.windowPaneId;
+      const pane = own && s.panes[own] ? own : paneForRequest(s, request);
       return {
         id: request.id,
         blast: request.blast,
@@ -840,6 +844,7 @@ export function useAgents() {
                 s.setSurface("terminal");
               }
             : null,
+        openLabel: pane !== null && s.panes[pane]?.content ? t("agents.openPane") : undefined,
         who: whoAsked(request.actor, profiles),
         held: held === null ? null : t("inbox.held", { age: held }),
         gate: {

@@ -107,7 +107,7 @@ const sendsFromHere = (threadId: string | undefined): boolean =>
 
 /** Why this cannot be moved now, in words, or null. `to` null is a new window. */
 function whyNotMoved(what: MoveWhat, to: string | null): string | null {
-  const { tabs, panes } = useWorkspace.getState();
+  const { tabs, panes, paneAttachments } = useWorkspace.getState();
   const tab = tabOf(tabs, what);
   if (!tab?.root) return t("windowMove.nothing");
   const all = listPanes(tab.root);
@@ -118,6 +118,7 @@ function whyNotMoved(what: MoveWhat, to: string | null): string | null {
   if (moved.some((pane) => !pane.content && !pane.backendId && !pane.exited)) return t("windowMove.starting");
   if (!moved.some((pane) => pane.backendId || pane.content)) return t("windowMove.ended");
   if (moved.some((pane) => sendsFromHere(conversationOf(pane.content)))) return t("windowMove.sending");
+  if (moved.some((pane) => paneAttachments[conversationOf(pane.content) ?? ""]?.length)) return t("windowMove.attached");
   if (to === null && tabs.length === 1 && ids.length === all.length) return t("windowMove.only");
   return null;
 }
@@ -191,8 +192,20 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
   sendable();
   for (const id of ids) waiting.delete(id);
   // It closes with no question, which text that is kept here and was not sent has to be asked about.
-  if (useWorkspace.getState().tabs.length === 0 && unsavedFiles().length === 0) void api.paneMoveEmptied().catch(() => {});
+  if (useWorkspace.getState().tabs.length === 0 && unsavedFiles().length === 0) {
+    if (holdsMessage()) say(t("windowMove.unsentKept"));
+    else void api.paneMoveEmptied().catch(() => {});
+  }
   return move.window;
+}
+
+/** Something typed, held or attached for an agent is in this window and nowhere else. */
+function holdsMessage(): boolean {
+  const { composerDrafts, queuedPrompts, stagedAttachments, paneAttachments } = useWorkspace.getState();
+  return (
+    Object.values(composerDrafts).some((text) => text.trim()) ||
+    [stagedAttachments, ...Object.values(queuedPrompts), ...Object.values(paneAttachments)].some((some) => some.length > 0)
+  );
 }
 
 /**
@@ -200,11 +213,12 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
  * shows the file, and where something was typed after it was read for the move.
  */
 function forgetSent(sent: Sent["panes"]): void {
-  const { panes, openFiles, activeThreadId } = useWorkspace.getState();
+  const { tabs, panes, openFiles, activeThreadId } = useWorkspace.getState();
   for (const { pane, unsaved, draft } of sent) {
     const threadId = conversationOf(pane.content);
     // Not where this window still has a box for it: the pane of another tab, or the composer.
-    if (threadId && draft && threadId !== activeThreadId && !Object.values(panes).some((one) => conversationOf(one.content) === threadId)) {
+    const selected = threadId === activeThreadId && tabs.length > 0;
+    if (threadId && draft && !selected && !Object.values(panes).some((one) => conversationOf(one.content) === threadId)) {
       draftSent(threadId, draft);
     }
     const path = fileOf(pane.content);
@@ -351,7 +365,7 @@ async function arrive(move: number): Promise<void> {
       const threadId = conversationOf(pane.content);
       const { composerDrafts, setComposerDraft } = useWorkspace.getState();
       if (threadId && draft && composerDrafts[threadId] !== draft) {
-        if (composerDrafts[threadId]?.trim()) throw new Error(t("windowMove.typedThere"));
+        if (composerDrafts[threadId]) throw new Error(t("windowMove.typedThere"));
         setComposerDraft(threadId, draft);
         typed.push([threadId, draft]);
       }

@@ -151,7 +151,7 @@ export function DecisionCard({ request, run }: { request: InboxRow; run?: ReactN
         <Answer props={request.deny} variant="outline" />
         {request.openInTerminal && (
           <Button variant="ghost" size="lg" onClick={request.openInTerminal}>
-            {t("agents.openTerminal")}
+            {request.openLabel ?? t("agents.openTerminal")}
           </Button>
         )}
         {/* Detail reopens the sheet, which answers only the request asked first. On any

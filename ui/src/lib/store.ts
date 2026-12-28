@@ -2226,7 +2226,7 @@ export const paneThread = (pane: Pane | undefined): string | null =>
   pane?.threadId ?? conversationOf(pane?.content) ?? null;
 
 /** The pane that draws the request, or null when no open pane runs or shows the Thread that asked. */
-function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
+export function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
   if (!request.thread_id) return null;
   for (const [id, pane] of Object.entries(state.panes)) {
     if (paneThread(pane) === request.thread_id) return id;
@@ -3308,6 +3308,8 @@ interface WorkspaceState {
    * the prompt is actually submitted.
    */
   stagedAttachments: Record<string, unknown>[];
+  /** The same for each conversation in a pane, by its Thread: two can be on screen at once (#1029). */
+  paneAttachments: Record<string, Record<string, unknown>[]>;
 
   connections: api.Connections | null;
 
@@ -4917,7 +4919,10 @@ interface WorkspaceActions {
   /** Open, edit or close the handoff window; `null` closes it. */
   setHandoffWindow: (window: HandoffWindow | null) => void;
 
-  stageAttachment: (attachment: Record<string, unknown>) => void;
+  /** `paneThread` is the Thread whose pane it was attached in, and nothing elsewhere. */
+  stageAttachment: (attachment: Record<string, unknown>, paneThread?: string) => void;
+  /** Take these very ones off, wherever they are staged: what was sent, and not what came since. */
+  unstage: (sent: readonly Record<string, unknown>[]) => void;
   /**
    * Take one staged item back off, by its position in the list.
    *
@@ -6234,6 +6239,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   preparedHandoff: null,
   returnPlace: null,
   stagedAttachments: [],
+  paneAttachments: {},
   connections: null,
   notices: [],
   threadsLoaded: "pending",
@@ -9878,7 +9884,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ask();
       // A failed read leaves the live events on screen and says so; the next open asks again.
       if (!historyRead(existing))
-        await get().loadThreadEvents(threadId).catch((error) => get().pushNotice(describeError(error)));
+        await get().loadThreadEvents(threadId).catch((error) => {
+          // A pane says it itself, with a way to read again.
+          if (!select) throw error;
+          get().pushNotice(describeError(error));
+        });
       return;
     }
 
@@ -10110,8 +10120,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   // --------------------------------------------------------------- notices
 
-  stageAttachment: (attachment) =>
-    set((s) => ({ stagedAttachments: [...s.stagedAttachments, attachment] })),
+  stageAttachment: (attachment, paneThread) =>
+    set((s) =>
+      paneThread === undefined
+        ? { stagedAttachments: [...s.stagedAttachments, attachment] }
+        : { paneAttachments: { ...s.paneAttachments, [paneThread]: [...(s.paneAttachments[paneThread] ?? []), attachment] } },
+    ),
+
+  unstage: (sent) =>
+    set((s) => {
+      const kept = (staged: Record<string, unknown>[]) => staged.filter((one) => !sent.includes(one));
+      return {
+        stagedAttachments: kept(s.stagedAttachments),
+        paneAttachments: Object.fromEntries(Object.entries(s.paneAttachments).map(([id, staged]) => [id, kept(staged)])),
+      };
+    }),
 
   removeAttachment: (index) =>
     set((s) => ({ stagedAttachments: s.stagedAttachments.filter((_, at) => at !== index) })),
@@ -10970,12 +10993,14 @@ export function waitingItems(state: WorkspaceState): WaitingItem[] {
     // beside an agent's own `git push` named the wrong author.
     const asker = request.thread_id === null ? undefined : state.threads[request.thread_id];
     if (asker) behind.add(asker.id);
+    // A pane can show a Thread this window has no row of, and its card is then the only one.
+    const pane = (asker && paneToAnswer(state, asker)) ?? paneForRequest(state, request);
     items.push({
       id: `approval:${request.id}`,
-      agent: asker?.title ?? null,
+      agent: asker?.title ?? (pane && state.panes[pane]?.title) ?? null,
       kind: "approval",
       needs: request.action,
-      paneId: asker ? paneToAnswer(state, asker) : null,
+      paneId: pane,
     });
   }
   return items;

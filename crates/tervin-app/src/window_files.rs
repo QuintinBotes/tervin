@@ -17,16 +17,40 @@ use crate::state::AppState;
 
 /// One pane that is no terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "SaidPane")]
 pub struct ContentPane {
     pub id: String,
     pub cwd: String,
-    #[serde(flatten)]
     pub shows: Shows,
 }
 
-/// What it shows, under the name of the field it comes in.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// As the page says it: one of the two and never both, which a flattened enum would not check.
+#[derive(Deserialize)]
+struct SaidPane {
+    id: String,
+    cwd: String,
+    path: Option<String>,
+    thread: Option<String>,
+}
+
+impl TryFrom<SaidPane> for ContentPane {
+    type Error = &'static str;
+    fn try_from(said: SaidPane) -> Result<Self, Self::Error> {
+        let shows = match (said.path, said.thread) {
+            (Some(path), None) => Shows::Path(path),
+            (None, Some(thread)) => Shows::Thread(thread),
+            _ => return Err("a pane that is no terminal shows a path or a thread, and only one"),
+        };
+        Ok(Self {
+            id: said.id,
+            cwd: said.cwd,
+            shows,
+        })
+    }
+}
+
+/// What it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shows {
     /// A file, by its path.
     Path(String),

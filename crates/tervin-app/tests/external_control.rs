@@ -2094,8 +2094,6 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
     assert_eq!(row["window"], json!("main"), "{row}");
 }
 
-/// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
-/// that draws a tmux session, which is what a shell kept on a host is.
 /// A pane that shows a file or a conversation (#1029) is listed with its kind, and no verb takes it for a terminal,
 /// nor falls through to the terminal beside it.
 #[test]
@@ -2120,6 +2118,12 @@ fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_h
             unsaved: vec![],
         },
     );
+    // A window says one of the two: with neither or both, nobody could tell what it shows.
+    let says = |one| serde_json::from_value::<ContentPane>(one).map(|pane| pane.shows);
+    let shown = says(json!({ "id": "a", "cwd": "/p", "thread": "t" })).unwrap();
+    assert_eq!(shown, Shows::Thread("t".into()));
+    assert!(says(json!({ "id": "a", "cwd": "/p" })).is_err());
+    assert!(says(json!({ "id": "a", "cwd": "/p", "path": "/p/x", "thread": "t" })).is_err());
     let mut client = ws.serve();
 
     let listed = client.call(json!({ "verb": "list-panes" }));
@@ -2156,6 +2160,8 @@ fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_h
     assert!(!snapshot(&output).contains("reached"));
 }
 
+/// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
+/// that draws a tmux session, which is what a shell kept on a host is.
 #[test]
 fn a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so() {
     let Some(tmux) = tervin_core::binaries::locate("tmux")

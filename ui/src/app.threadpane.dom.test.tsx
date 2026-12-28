@@ -60,7 +60,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.restoreAllMocks();
   resetWorkspace();
-  useWorkspace.setState({ composerDrafts: {}, queuedPrompts: {}, threadsLoaded: "pending", activeThreadId: null, heldThreadEvents: {} });
+  useWorkspace.setState({ composerDrafts: {}, queuedPrompts: {}, stagedAttachments: [], paneAttachments: {}, handoffWindow: null, threadsLoaded: "pending", activeThreadId: null, heldThreadEvents: {} });
   heard.clear();
   saved = null;
   parcel = null;
@@ -180,7 +180,39 @@ describe("opening one", () => {
   });
 });
 
+describe("a history that could not be read", () => {
+  it("is_said_beside_what_was_heard_live_and_read_again_on_a_press", async () => {
+    await open();
+    act(() => store().appendThreadEvent({ ...said("e2", "Heard live."), thread_id: T } as never));
+    vi.mocked(api.threadEvents).mockRejectedValueOnce(new Error("The database is busy."));
+    act(() => openThreadInSplit(T));
+    const id = front().activePaneId!;
+    const again = await within(paneBox(id)).findByText(t("threadPane.again"));
+    await waitFor(() => expect(paneBox(id).textContent).toContain("Heard live."));
+    fireEvent.click(again);
+    await waitFor(() => expect(paneBox(id).textContent).toContain("I read the parser."));
+    expect(within(paneBox(id)).queryByText(t("threadPane.again"))).toBeNull();
+  });
+});
+
 describe("answering there", () => {
+  it("an_approval_of_a_thread_this_window_has_no_row_of_leads_to_the_pane_that_draws_it", async () => {
+    const { terminal } = await open();
+    act(() => openThreadInSplit("gone"));
+    const id = front().activePaneId!;
+    act(() => store().setActivePane(terminal));
+    act(() => useWorkspace.setState({ pendingApprovals: [request({ thread_id: "gone" })] }));
+    expect(approvalSheetOpen(store())).toBe(false);
+    act(() => store().showWaiting(waitingItems(store())[0]!));
+    expect(front().activePaneId).toBe(id);
+    expect(within(paneBox(id)).getByTestId("approval-card")).toBeTruthy();
+    act(() => store().setSurface("agents"));
+    act(() => store().setActivePane(terminal));
+    fireEvent.click(await screen.findByText(t("agents.openPane")));
+    expect(store().surface).toBe("terminal");
+    expect(front().activePaneId).toBe(id);
+  });
+
   it("a_message_goes_to_its_thread_whatever_is_selected", async () => {
     await open();
     const { box } = await split();
@@ -288,6 +320,77 @@ describe("answering there", () => {
   });
 });
 
+describe("two of them side by side", () => {
+  const O = "thread-2";
+  async function both() {
+    await open();
+    const { id, box } = await split();
+    act(() => store().upsertThread({ ...store().threads[T]!, id: O, title: "review the docs", state: "executing" }));
+    act(() => openThreadInSplit(O));
+    const other = front().activePaneId!;
+    return { id, box, other, otherBox: await boxIn(other) };
+  }
+
+  it("what_is_attached_in_one_goes_with_its_own_message_and_a_slow_send_takes_nothing_newer", async () => {
+    const { id, box, other, otherBox } = await both();
+    const first = { kind: "selection", text: "one" };
+    act(() => store().stageAttachment(first, T));
+    expect(paneBox(id).textContent).toContain(t("thread.attachments.clear"));
+    expect(paneBox(other).textContent).not.toContain(t("thread.attachments.clear"));
+    write(otherBox, "hello");
+    pressKey(otherBox, "Enter", { meta: true });
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledWith(O, "hello", []));
+    let answer!: (notices: string[]) => void;
+    vi.mocked(api.threadSend).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    write(box, "look");
+    pressKey(box, "Enter", { meta: true });
+    expect(vi.mocked(api.threadSend).mock.lastCall).toEqual([T, "look", [first]]);
+    const later = { kind: "selection", text: "one" };
+    act(() => store().stageAttachment(later, T));
+    act(() => store().stageAttachment(later, O));
+    await act(async () => answer([]));
+    expect(store().paneAttachments).toEqual({ [T]: [later], [O]: [later] });
+  });
+
+  it("a_picture_pasted_in_one_is_its_own_whatever_is_selected", async () => {
+    const { box } = await both();
+    act(() => store().setActiveThread(O));
+    act(() => useWorkspace.setState({ agents: { profiles: [], image_input: { "claude-code": { level: "supported" } } } as never }));
+    Image.prototype.decode = async () => {};
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "a.png", { type: "image/png" });
+    file.arrayBuffer = async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
+    fireEvent.paste(box, { clipboardData: { files: [file], items: [{ kind: "file", type: "image/png", getAsFile: () => file }], types: ["Files"], getData: () => "" } });
+    await waitFor(() => expect(store().paneAttachments[T]).toHaveLength(1));
+    expect(store().stagedAttachments).toEqual([]);
+  });
+
+  it("a_draft_addressed_to_the_other_is_not_sent_to_this_one_and_says_so", async () => {
+    const { id, box } = await both();
+    write(box, "@review-the-docs have a look");
+    pressKey(box, "Enter", { meta: true });
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(paneBox(id).textContent).toContain(t("threadPane.astray", { title: "review the docs" }));
+    expect(within(paneBox(id)).getByTestId<HTMLButtonElement>("thread-send").disabled).toBe(true);
+    // Its own name is no other Thread, and no file.
+    write(box, "@rename-the-parser go on");
+    pressKey(box, "Enter", { meta: true });
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledWith(T, "@rename-the-parser go on", []));
+  });
+
+  it("one_handoff_window_is_drawn_and_not_one_for_each", async () => {
+    await both();
+    const handoff = { snapshot_id: "s", prompt: "packet", cut: [], bundle: { ask_of_next: "", omissions: [], refusals: [], left_out: [], cut: [], plan: [], files_touched: [], commands: [], tests: [], problems: [] } };
+    act(() =>
+      store().setHandoffWindow({
+        handoff, from: { id: T, title: "x" }, text: "packet", ask: "", askOwn: false, leftOut: "",
+        builtWith: { ask: "", leftOut: "" }, target: null, sending: false, problem: null,
+      } as never),
+    );
+    await waitFor(() => expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1));
+    act(() => store().setHandoffWindow(null));
+  });
+});
+
 describe("as a pane", () => {
   it("is_no_terminal_to_anything_that_writes_and_is_left_out_of_a_broadcast_by_name", async () => {
     const { terminal } = await open();
@@ -323,7 +426,7 @@ describe("as a pane", () => {
     expect((await boxIn(talks()[0]!.id)).value).toBe("not sent");
   });
 
-  it("a_question_about_its_tab_says_the_agent_goes_on", async () => {
+  it("a_question_about_its_tab_says_what_closing_it_does_not_do_and_no_more", async () => {
     const { terminal } = await open();
     await split();
     act(() =>
@@ -331,6 +434,7 @@ describe("as a pane", () => {
     );
     act(() => requestCloseTabs([front().id]));
     expect(screen.getByRole("dialog").textContent).toContain(t("app.tabClose.conversation", { n: 1 }));
+    expect(screen.getByRole("dialog").textContent).not.toContain("goes on");
     expect(overlayOpen(store())).toBe(true);
   });
 
@@ -408,6 +512,44 @@ describe("in another window", () => {
     await waitFor(() => expect(api.paneMoveGiveUp).toHaveBeenCalledWith(7, t("windowMove.typedThere")));
     expect(store().composerDrafts[T]).toBe("its own");
     expect(talks()).toEqual([]);
+  });
+
+  const alone = async () => {
+    move();
+    const { terminal } = await open();
+    const { id, box } = await split();
+    act(() => store().removePane(terminal));
+    write(box, "not sent");
+    return { id };
+  };
+
+  it("the_last_pane_takes_its_draft_and_the_empty_window_closes", async () => {
+    const { id } = await alone();
+    // Selected as well, which is a box of this window's only while it has one to show.
+    act(() => store().setActiveThread(T));
+    await act(() => sendToWindow([{ paneId: id }], "main-2"));
+    expect(store().tabs).toEqual([]);
+    expect(api.paneMoveEmptied).toHaveBeenCalledOnce();
+  });
+
+  it("a_window_left_with_a_message_typed_since_stays_open_and_says_so", async () => {
+    const { id } = await alone();
+    vi.mocked(api.paneMoveSend).mockImplementation(async () => store().setComposerDraft(T, "not sent, and more"));
+    await act(() => sendToWindow([{ paneId: id }], "main-2"));
+    expect(store().tabs).toEqual([]);
+    expect(api.paneMoveEmptied).not.toHaveBeenCalled();
+    expect(store().composerDrafts[T]).toBe("not sent, and more");
+    expect(notices()).toContain(t("windowMove.unsentKept"));
+  });
+
+  it("stays_while_something_is_attached_in_it", async () => {
+    move();
+    await open();
+    const { id } = await split();
+    act(() => store().stageAttachment({ kind: "selection", text: "x" }, T));
+    await act(() => sendToWindow([{ paneId: id }], "main-2"));
+    expect(api.paneMoveBegin).not.toHaveBeenCalled();
+    expect(notices()).toContain(t("windowMove.attached"));
   });
 
   it("stays_while_this_window_holds_a_message_for_it", async () => {

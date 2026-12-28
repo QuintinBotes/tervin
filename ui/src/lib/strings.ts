@@ -90,7 +90,7 @@ export const STRINGS = {
   "app.tabClose.running":
     "{n, plural, one {One command started in this tab and has not finished:} other {# commands started in this tab and have not finished:}}",
   "app.tabClose.conversation":
-    "{n, plural, one {A pane here shows a conversation. It closes, and the agent goes on: its Thread stays in the Threads list.} other {# panes here show a conversation. They close, and the agents go on: their Threads stay in the Threads list.}}",
+    "{n, plural, one {A pane here shows a conversation.} other {# panes here show a conversation.}} Closing one does not stop an agent, and removes no Thread.",
   "app.tabClose.endsInTmux":
     "tmux ends what runs in it. To leave it running, detach the session in Connections instead.",
   "tmux.new": "New session",
@@ -1674,6 +1674,7 @@ export const STRINGS = {
   "agents.group.finished": "Finished",
   "agents.flagged": "Flagged because {reason}",
   "agents.openTerminal": "Open in terminal",
+  "agents.openPane": "Open its pane",
   "agents.answerTerminal": "Answer in terminal",
   "agents.open": "Open",
   "agents.stop": "Stop",
@@ -2235,6 +2236,10 @@ export const STRINGS = {
     "A message to this Thread is on its way or held, and this window is what sends it. Move the pane once it has gone.",
   "windowMove.typedThere":
     "That window has a message of its own to this Thread that is not sent. Send or clear one of the two first.",
+  "windowMove.attached":
+    "Something is attached to the next message of this conversation, and it cannot go along. Send it or take it off first.",
+  "windowMove.unsentKept":
+    "This window stays open: a message that is not sent is kept in it. Open its Thread here to see it.",
   "windowMove.nothing": "There is no terminal here to move.",
   "windowMove.only": "Nothing to move: this is the only tab here, so a new window would look the same as this one.",
   "windowMove.tmux":
@@ -2643,6 +2648,8 @@ export const STRINGS = {
   "threadPane.again": "Read it again",
   "threadPane.deaf":
     "This Thread takes no message now: its agent is not running. What you type is kept here, and nothing is sent.",
+  "threadPane.astray":
+    "This is addressed to “{title}”, and this pane sends only to its own Thread. Send it from the box under the terminals, or take the @name out.",
   "threadPane.notTerminal": "This pane shows an agent's conversation, not a terminal. Focus a terminal first.",
   "threadPane.noFind": "Find works in a terminal or a file, and this pane shows a conversation.",
   "filePane.unsaved": "Unsaved",

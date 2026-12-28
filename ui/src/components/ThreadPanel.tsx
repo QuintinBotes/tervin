@@ -12,7 +12,8 @@
  * panel must not conclude Tervin is gating actions when it is only observing.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { create } from "zustand";
 import { CircleAlert, Eye, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ import { Shortcut } from "./Shortcut";
 import { VerificationRecipe } from "./VerificationRecipe";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { beginSend, draftSent, useIsSending } from "../lib/threadsend";
+import { addressedThread, liveHandles } from "../surfaces/terminal/useComposer";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -397,12 +399,12 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
       });
     };
     return registerFileDropTarget(field, (paths) => {
-      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths);
+      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths, paneThread);
       else insertPaths(paths);
     });
     // `showComposer` because the element this registers does not exist without it, and a
     // ref populating is not something an effect is re-run for.
-  }, [route, showComposer, setPrompt, syncPathQuery]);
+  }, [route, showComposer, setPrompt, syncPathQuery, paneThread]);
 
   /** Replace the `@…` span with the chosen path. */
   const acceptPath = useCallback(
@@ -744,6 +746,15 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
   const continuesThread = thread?.info?.accepts_input === true;
   /** In a pane there is no other Thread to start, so one that takes no input is sent nothing. */
   const deaf = inPane && !continuesThread;
+  /**
+   * Another Thread this pane's draft is addressed to. The composer under the terminals shows the
+   * same draft and sends it there; from here it would go to this Thread, so it does not go.
+   */
+  const handles = new Map(inPane ? liveHandles(s.threads).map(({ thread: at, handle }) => [handle, at] as const) : []);
+  const addressed = addressedThread(prompt, handles)?.thread;
+  const astray = addressed !== undefined && addressed.id !== threadId ? addressed : null;
+  /** What goes with this box's next prompt. */
+  const staged = paneThread === undefined ? s.stagedAttachments : (s.paneAttachments[paneThread] ?? []);
 
   /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
   const takesImages = imageLevel(continuesThread ? thread : null, profile?.runtime_id);
@@ -763,6 +774,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
     files: pathCount,
     selected: pathSelected,
     setSelected: setPathSelected,
+    paneThread,
   });
   syncSlash.current = menus.sync;
 
@@ -776,8 +788,10 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
    * before it.
    */
   function attachmentsFor(text: string): Record<string, unknown>[] {
-    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
-    return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
+    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!)
+      // This Thread's own handle is an address and no file.
+      .filter((reference) => !handles.has(reference.toLowerCase()));
+    return [...staged, ...referenced.map((path) => ({ kind: "file", path }))];
   }
 
   /**
@@ -845,20 +859,23 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
     if (busy) return;
 
     // The host refuses it as well, but after a new Thread's agent has been started for it.
-    if (noImages !== null && s.stagedAttachments.some((one) => one.kind === "image")) {
+    if (noImages !== null && staged.some((one) => one.kind === "image")) {
       s.pushNotice(noImages);
       return;
     }
+
+    if (astray) return;
 
     // A turn in flight, on a runtime that says it would refuse a second one. The prompt
     // is held here — by Tervin, where both the holding and the release can be seen —
     // rather than offered to a `compare_exchange` that answers with a protocol error.
     if (holdsPrompt && thread) {
-      s.queuePrompt(thread.id, text, attachmentsFor(text));
+      const attachments = attachmentsFor(text);
+      s.queuePrompt(thread.id, text, attachments);
       // Cleared with the prompt, not left staged: the attachments belong to the text
       // that is now waiting, and staging something else during the turn must not change
       // what that text carries.
-      s.clearAttachments();
+      s.unstage(attachments);
       setPrompt("");
       return;
     }
@@ -877,7 +894,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
         // agent will not mention it.
         const notices = await api.threadSend(thread.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
       } else {
         const started = await api.threadStart({
           profile_id: profile?.id ?? null,
@@ -903,7 +920,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           // Thread's own, which is what keeps a second agent out of these files.
           share_worktree: shareWorktree,
         });
-        s.clearAttachments();
+        s.unstage(attachments);
         s.upsertThread({
           id: started.thread_id,
           profileId: started.profile_id,
@@ -1551,7 +1568,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
               )
             }
             onPaste={(e) => {
-              if (pasteImage(e.clipboardData, route === "agent" ? noImages : t("picture.terminal"))) e.preventDefault();
+              if (pasteImage(e.clipboardData, route === "agent" ? noImages : t("picture.terminal"), paneThread)) e.preventDefault();
             }}
             onBlur={() => {
               setPathQuery(null);
@@ -1715,18 +1732,18 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           />
         </div>
 
-        {s.stagedAttachments.length > 0 && (
+        {staged.length > 0 && (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1">
             {/* Shown before sending, because this is what will leave the machine. */}
-            {s.stagedAttachments.map((attachment, i) => (
+            {staged.map((attachment, i) => (
               <StagedAttachment key={i} attachment={attachment} />
             ))}
-            <Button variant="outline" size="xs" onClick={s.clearAttachments}>
+            <Button variant="outline" size="xs" onClick={() => s.unstage(staged)}>
               {t("thread.attachments.clear")}
             </Button>
           </div>
         )}
-        {route === "agent" && <StagedNotes image={takesImages} />}
+        {route === "agent" && <StagedNotes image={takesImages} paneThread={paneThread} />}
 
         {/* The refusal is shown next to the control it applies to, before the control is
             reached. A disabled button on its own is a silent no, and so is a Send button
@@ -1792,7 +1809,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
             it. */}
         {route === "agent" && (
           <div className={cn(META, "mt-2 [overflow-wrap:anywhere] select-text")} data-testid="thread-destination">
-            {deaf ? t("threadPane.deaf") : destination}
+            {deaf ? t("threadPane.deaf") : astray ? t("threadPane.astray", { title: astray.title }) : destination}
           </div>
         )}
 
@@ -1827,7 +1844,7 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
             disabled={
               route === "terminal"
                 ? !prompt.trim()
-                : busy || deaf || (turnActive && !holdsPrompt) || !prompt.trim()
+                : busy || deaf || astray !== null || (turnActive && !holdsPrompt) || !prompt.trim()
             }
           >
             {route === "terminal"
@@ -2818,7 +2835,21 @@ function PreparedBriefing({
   );
 }
 
+/**
+ * The Hand off buttons on screen, in the order they came. Two conversations can be side by side
+ * (#1029) and the window has one packet, so the first of them draws it, and only that one.
+ */
+const useHandoffButtons = create<{ ids: string[] }>()(() => ({ ids: [] }));
+/** The one last pressed, which gets the keyboard back. */
+let pressedHandoff: HTMLElement | null = null;
+
 function HandoffButton({ thread }: { thread: ThreadView }) {
+  const me = useId();
+  const draws = useHandoffButtons((all) => all.ids[0] === me);
+  useLayoutEffect(() => {
+    useHandoffButtons.setState(({ ids }) => ({ ids: [...ids, me] }));
+    return () => useHandoffButtons.setState(({ ids }) => ({ ids: ids.filter((id) => id !== me) }));
+  }, [me]);
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -2840,6 +2871,7 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
         disabled={busy}
         title={t("thread.handoff.why")}
         onClick={() => {
+          pressedHandoff = button.current;
           setBusy(true);
           // The window open when this was pressed. A prepare that resolves after a different
           // window has opened must not replace it and lose its edits.
@@ -2874,11 +2906,11 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
       >
         {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
       </Button>
-      {shown.current && (
+      {draws && shown.current && (
         <HandoffModal
           window={mine ?? shown.current}
           open={mine !== null}
-          returnFocusTo={button.current}
+          returnFocusTo={pressedHandoff?.isConnected ? pressedHandoff : button.current}
         />
       )}
     </>

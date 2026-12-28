@@ -67,9 +67,10 @@ async function drawn(picture: AttachedImage): Promise<AttachedImage> {
 }
 
 /** Stage a picture that took a moment to read, if the prompt it was meant for is still the one on screen. */
-function stage(picture: AttachedImage, meantFor: string | null): void {
+function stage(picture: AttachedImage, meantFor: string | null, paneThread?: string): void {
   const s = useWorkspace.getState();
-  if (s.activeThreadId === meantFor) s.stageAttachment(picture);
+  if (paneThread !== undefined) s.stageAttachment(picture, paneThread);
+  else if (s.activeThreadId === meantFor) s.stageAttachment(picture);
   else say(t("picture.moved"));
 }
 
@@ -93,15 +94,18 @@ export function imageRefusal(level: api.CapabilityLevel | undefined): string | n
   return level?.level === "unsupported" ? t("picture.refused", { reason: level.reason }) : t("picture.unknown");
 }
 
-/** Take a paste into a composer that holds a picture. False leaves the paste to the text box. */
-export function pasteImage(data: DataTransfer | null, refusal: string | null): boolean {
+/**
+ * Take a paste into a composer that holds a picture. False leaves the paste to the text box.
+ * `paneThread` is the Thread of a box in a conversation pane, which is its own whatever is selected.
+ */
+export function pasteImage(data: DataTransfer | null, refusal: string | null, paneThread?: string): boolean {
   const file = clipboardImage(data);
   if (!file) return false;
   if (refusal !== null) say(refusal);
   else {
     const meantFor = useWorkspace.getState().activeThreadId;
     readImage(file, MAX_ATTACHED_IMAGE).then(
-      (picture) => stage(picture, meantFor),
+      (picture) => stage(picture, meantFor, paneThread),
       (e: unknown) => say(describeError(e)),
     );
   }
@@ -112,7 +116,12 @@ export function pasteImage(data: DataTransfer | null, refusal: string | null): b
  * Stage the pictures among some dropped files, and hand the rest to `insert`, which writes their
  * paths. A picture that cannot be attached is a path as well, and why is said.
  */
-export async function dropImages(paths: string[], refusal: string | null, insert: (paths: string[]) => void): Promise<void> {
+export async function dropImages(
+  paths: string[],
+  refusal: string | null,
+  insert: (paths: string[]) => void,
+  paneThread?: string,
+): Promise<void> {
   const meantFor = useWorkspace.getState().activeThreadId;
   const isPicture = (path: string) => /\.(png|jpe?g)$/i.test(path);
   const pictures = refusal === null ? paths.filter(isPicture) : [];
@@ -123,10 +132,10 @@ export async function dropImages(paths: string[], refusal: string | null, insert
     try {
       const picture = await api.droppedImage(path);
       if (imageBytes(picture.data) > MAX_ATTACHED_IMAGE) throw new Error(tooLarge(MAX_ATTACHED_IMAGE));
-      stage(await drawn({ kind: "image", ...picture }), meantFor);
+      stage(await drawn({ kind: "image", ...picture }), meantFor, paneThread);
     } catch (e) {
       // Not into another Thread's draft.
-      const here = useWorkspace.getState().activeThreadId === meantFor;
+      const here = paneThread !== undefined || useWorkspace.getState().activeThreadId === meantFor;
       say(here ? `${describeError(e)} ${t("picture.pathInstead")}` : describeError(e));
       if (here) insert([path]);
     }

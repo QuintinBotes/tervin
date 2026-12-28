@@ -327,6 +327,24 @@ export function addressedThread<T>(
   return null;
 }
 
+/**
+ * The Threads a mention can actually reach, which is narrower than the Threads on screen.
+ *
+ * `inFlight` is the design's `running || waiting` filter under the product's own name for
+ * it, and the heading says *live*. The other two conditions are the honesty rule rather
+ * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
+ * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
+ * observing in a pane rather than one it started, so it has no channel to send a prompt
+ * down. Listing either would offer an address that nothing can be delivered to.
+ */
+export const liveHandles = (threads: Record<string, ThreadView>) =>
+  mentionHandles(
+    Object.values(threads).filter(
+      (candidate) =>
+        inFlight(candidate.state) && !(candidate.storedOnly && !candidate.info) && !candidate.paneId,
+    ),
+  );
+
 export function useComposer() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -506,27 +524,7 @@ export function useComposer() {
     [pathQuery, prompt, setPrompt],
   );
 
-  /**
-   * The Threads a mention can actually reach, which is narrower than the Threads on screen.
-   *
-   * `inFlight` is the design's `running || waiting` filter under the product's own name for
-   * it, and the heading says *live*. The other two conditions are the honesty rule rather
-   * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
-   * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
-   * observing in a pane rather than one it started, so it has no channel to send a prompt
-   * down. Listing either would offer an address that nothing can be delivered to.
-   */
-  const live = useMemo(
-    () =>
-      Object.values(s.threads).filter(
-        (candidate) =>
-          inFlight(candidate.state) &&
-          !(candidate.storedOnly && !candidate.info) &&
-          !candidate.paneId,
-      ),
-    [s.threads],
-  );
-  const addressable = useMemo(() => mentionHandles(live), [live]);
+  const addressable = useMemo(() => liveHandles(s.threads), [s.threads]);
   const handles = useMemo(
     () => new Map(addressable.map(({ thread: found, handle }) => [handle, found])),
     [addressable],
@@ -801,9 +799,10 @@ export function useComposer() {
       const sent = beginSend(threadId, elsewhere.id);
       if (!sent) return;
       try {
-        const notices = await api.threadSend(elsewhere.id, text, attachmentsFor(text));
+        const attachments = attachmentsFor(text);
+        const notices = await api.threadSend(elsewhere.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
         draftSent(threadId, prompt);
         s.setActiveThread(elsewhere.id);
         void s.refreshThreadInfo(elsewhere.id);
@@ -818,8 +817,9 @@ export function useComposer() {
     // A turn in flight on a runtime that says it would refuse a second one. The prompt is
     // held by Tervin, where both the holding and the release can be seen.
     if (holdsPrompt && thread) {
-      s.queuePrompt(thread.id, text, attachmentsFor(text));
-      s.clearAttachments();
+      const attachments = attachmentsFor(text);
+      s.queuePrompt(thread.id, text, attachments);
+      s.unstage(attachments);
       setPrompt("");
       return;
     }
@@ -835,7 +835,7 @@ export function useComposer() {
       if (thread && continuesThread) {
         const notices = await api.threadSend(thread.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
       } else {
         const started = await api.threadStart({
           profile_id: profile?.id ?? null,
@@ -852,7 +852,7 @@ export function useComposer() {
           task_title: text.slice(0, 80),
           share_worktree: shareWorktree,
         });
-        s.clearAttachments();
+        s.unstage(attachments);
         s.upsertThread({
           id: started.thread_id,
           profileId: started.profile_id,

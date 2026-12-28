@@ -14,7 +14,7 @@ import { QuestionCard } from "../design/tervin/Agents";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { keyboardIsHeld } from "../lib/panemove";
-import { describeError, overlayOpen, useWorkspace } from "../lib/store";
+import { describeError, historyRead, overlayOpen, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { questionRow } from "../surfaces/agents/useAgents";
 import { usePaneHead } from "./panehead";
@@ -51,7 +51,7 @@ export function ThreadPane({
     const { threads, openStoredThread } = useWorkspace.getState();
     // One this window heard from the start has everything already.
     const row = threads[threadId];
-    if (row && !row.storedOnly) return setRead(true);
+    if (row && historyRead(row)) return setRead(true);
     void openStoredThread(threadId, false).then(
       () => setRead(true),
       (e) => setRead(describeError(e)),
