@@ -29,7 +29,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tmux.host.windows": "ferestre: {n}",
   "tmux.host.attached": "atașată",
   "tmux.host.ours": "Păstrată de Tervin: deschideți-o de pe cardul Task-ului sau din rândul shell-ului",
-  "tmux.host.live": "{session} pe {host}, deschideți ca file",
+  "tmux.host.live": "{session} pe {host}, deschisă ca file",
   "tmux.host.lost": "Atașați din nou din Conexiuni, cu butonul tmux de lângă host.",
   "tmux.notTyped":
     "Tervin nu poate confirma că a ajuns ce ați tastat la un prompt ascuns în {session}: {reason}. Nu a fost trimis din nou, iar ce ați tastat imediat după nu a fost trimis. Apăsați Control-U ca să ștergeți linia, apoi tastați-o din nou.",
@@ -783,7 +783,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.member.notebook": "Notebook",
   "workspace.member.savedCommands": "Comenzi salvate",
   "workspace.member.layout": "Configurație de lansare",
-  "workspace.member.triggers": "Triggere",
+  "workspace.member.triggers": "Trigger-e",
   "workspace.member.sidecars": "Sidecar-uri",
   "workspace.member.routing": "Reguli de rutare",
   "workspace.member.policy": "Reguli pentru Tervin Rules",
@@ -1067,7 +1067,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.stale":
     "Aceste fișiere s-au schimbat de când le-ați activat pe {when}, deci acel răspuns nu mai acoperă ce este mai sus. Nimic de aici nu rulează și nu pornește până nu este citit din nou.",
   "workspace.stale.matching":
-    " {n, plural, one {# trigger al lor încă se potrivește} few {# triggere ale lor încă se potrivesc} other {# de triggere ale lor încă se potrivesc}} cu output-ul acestui proiect, ceea ce nu rulează nimic.",
+    " {n, plural, one {# trigger al lor încă se potrivește} few {# trigger-e ale lor încă se potrivesc} other {# de trigger-e ale lor încă se potrivesc}} cu output-ul acestui proiect, ceea ce nu rulează nimic.",
   "workspace.unattended.lead": "Ce pornește activarea fără dumneavoastră: ",
   "workspace.unattended.runs":
     "{n, plural, one {# comandă} few {# comenzi} other {# de comenzi}} pe care o rulează un trigger de aici",
@@ -1115,7 +1115,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Gestionată de însăși caseta de mesaj a Thread-ului; relegarea de aici nu o mută. ⌘I și ⌃I comută ruta, iar controlul Agent | Terminal de pe casetă este același comutator, prin clic.",
   "keymap.sendText.empty": "Nu este nimic de trimis. Scrieți textul, cu secvențele escape.",
   "keymap.sendText.controlChar":
-    "Textul conține un caracter de control literal, pe care eticheta legăturii nu îl poate arăta. Scrieți-l în schimb ca \\r, \n, \\t sau \\xHH.",
+    "Textul conține un caracter de control literal, pe care eticheta legăturii nu îl poate arăta. Scrieți-l în schimb ca \\r, \\n, \\t sau \\xHH.",
   "keymap.tabGoto.hint": "Poziția filei în bară, numărată de la 1.",
   "keymap.tabGoto.refusal": "Argumentul este o poziție de filă: un număr întreg, numărat de la 1.",
   "keymap.hotkey.modifierOnly":
@@ -1160,7 +1160,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nicio regulă nu a întrebat despre aceasta, deci nimic nu a ținut-o. Asta nu este același lucru cu a o permite.",
   "ledger.column.stoppable": "Dacă Tervin a ținut asta înainte să ruleze sau doar a văzut-o trecând.",
   "ledger.when.unrecorded": "Tervin nu a înregistrat când a început asta.",
-  "ledger.filter.notYou": "Agenți, triggere și orice din afara Tervin.",
+  "ledger.filter.notYou": "Agenți, trigger-e și orice din afara Tervin.",
   "ledger.filter.couldntStop": "Tervin le-a văzut trecând și nu le-ar fi putut preveni.",
   "ledger.filter.stopped": "Refuzat înainte să ruleze sau oprit pe parcurs.",
   "ledger.controls.label": "Restrângeți Ledger-ul",
@@ -2196,7 +2196,7 @@ export const LINES: LanguageFile["LINES"] = {
     "ce este în {n, plural, one {# folder} few {# foldere} other {# de foldere}} aflate la 24 de niveluri adâncime",
   "search.text.left.lines": "{n, plural, one {# linie} few {# linii} other {# de linii}} peste 64 KB",
   "search.text.filtered":
-    "Necăutat: textul unui fișier nu spune nimic despre cine l-a scris, unde sau când. {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți ca să căutați din nou în fișiere.",
+    "Necăutat: textul unui fișier nu spune nimic despre cine l-a scris, unde sau când. {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți-l ca să căutați din nou în fișiere.",
   "search.scrollback.bound":
     "{panes, plural, one {# panou căutat} few {# panouri căutate} other {# de panouri căutate}}, linia cea mai nouă prima, cu cel mult {rows} linii potrivite pe panou. O filă pe care nu ați deschis-o nu are un terminal de căutat. {find}",
   "search.scrollback.secret":
@@ -2206,7 +2206,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.scrollback.regex":
     "Necăutat: în terminalele deschise se caută doar text simplu, pentru că o expresie regulată ar putea bloca fereastra. {find}",
   "search.scrollback.filtered":
-    "Necăutat: un panou ține text și nimic despre proveniența lui (niciun branch, nicio mașină, niciun cod de ieșire, niciun agent). {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți ca să căutați din nou în panourile deschise.",
+    "Necăutat: un panou ține text și nimic despre proveniența lui (niciun branch, nicio mașină, niciun cod de ieșire, niciun agent). {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți-l ca să căutați din nou în panourile deschise.",
   "search.scrollback.heading": "Scrollback din toate panourile",
   "search.scrollback.none":
     "Niciun panou nu are încă un terminal, deci nu există scrollback de căutat. O filă care nu a fost niciodată pe ecran nu a pornit un shell.",
@@ -2650,14 +2650,14 @@ export const LINES: LanguageFile["LINES"] = {
   "review.empty.project":
     "Nicio copie a repository-ului listată aici nu are nimic. Copia unui Task nu este în această listă: se arată după ce Task-ul este în review și este ales mai sus. Tervin nu face niciodată commit în numele dumneavoastră.",
   "review.acceptFile": "Acceptați fișierul",
-  "review.rejectFile": "Refuzați fișierul",
+  "review.rejectFile": "Respingeți fișierul",
   "review.acceptHunk": "Acceptați hunk-ul",
-  "review.rejectHunk": "Refuzați hunk-ul",
+  "review.rejectHunk": "Respingeți hunk-ul",
   "review.reject.hunk.confirm":
     "Renunțați la acest hunk din {path}? Nu este în niciun commit și nici în index, deci Tervin nu îl poate aduce înapoi.",
   "review.acceptAll":
     "{n, plural, one {Acceptați # fișier} few {Acceptați toate # fișierele} other {Acceptați toate cele # de fișiere}}",
-  "review.rejectAll": "Refuzați tot",
+  "review.rejectAll": "Respingeți tot",
   "review.reject.file.confirm":
     "Renunțați la modificările neacceptate din {path}? Nu sunt în niciun commit și nici în index, deci Tervin nu le poate aduce înapoi.",
   "review.reject.all.confirm":
@@ -2668,7 +2668,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.applied": "{done} din {n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} aplicate.",
   "review.failed": "{path} nu a fost aplicat: {reason}",
   "review.changedSince":
-    "s-a schimbat după ce l-a citit Review. Uitați-vă din nou la el înainte să îl acceptați sau să îl refuzați.",
+    "s-a schimbat după ce l-a citit Review. Uitați-vă din nou la el înainte să îl acceptați sau să îl respingeți.",
   "review.nothingToAccept":
     "Nu este nimic de acceptat aici: fiecare modificare este pusă în index sau este într-un fișier pe care Tervin nu îl poate pune în index.",
   "review.accepted": "Fiecare modificare a acestui fișier este pusă în index.",
@@ -2774,7 +2774,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.given": ".tervin/ al acestui proiect este aprobat.",
   "triggers.consent.none": ".tervin/ al acestui proiect nu a fost aprobat.",
   "triggers.consent.otherFiles":
-    ".tervin/ al acestui proiect este aprobat, iar aceste triggere au fost citite din alte fișiere decât cele aprobate.",
+    ".tervin/ al acestui proiect este aprobat, iar aceste trigger-e au fost citite din alte fișiere decât cele aprobate.",
   "triggers.consent.stale":
     ".tervin/ al acestui proiect a fost aprobat și s-a schimbat de atunci, deci răspunsul nu îl mai acoperă.",
   "triggers.notOffered.highlight":
@@ -3638,8 +3638,8 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.field.promptForTheThread": "Prompt pentru Thread",
   "triggers.field.sampleOutput": "Output de exemplu",
   "triggers.field.triggerName": "Numele trigger-ului",
-  "triggers.label.thisProjectSOwn": "Triggerele proprii ale acestui proiect",
-  "triggers.label.yourTriggers": "Triggerele dumneavoastră",
+  "triggers.label.thisProjectSOwn": "Trigger-ele proprii ale acestui proiect",
+  "triggers.label.yourTriggers": "Trigger-ele dumneavoastră",
   "triggers.placeholder.command": "cargo check --message-format short",
   "triggers.placeholder.prompt": "Această compilare a eșuat. Aflați de ce.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
@@ -3658,7 +3658,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.variables.new": "Set nou",
   "settings.variables.name": "Nume",
   "settings.variables.plain":
-    "Variabile, NUME=valoare pe fiecare rând. Nu pentru parole: acestea sunt într-un fișier",
+    "Variabile, NAME=value pe fiecare rând. Nu pentru parole: acestea sunt într-un fișier",
   "settings.variables.line": "Rândul {n} nu este NUME=valoare.",
   "settings.variables.twice": "Rândul {n} numește o variabilă care există deja.",
   "settings.variables.secret": "Numele variabilei secretului",
@@ -3740,13 +3740,13 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.section.reviewers":
     "Programe cărora Review le poate preda un set de modificări, așa cum le numește fișierul dumneavoastră de revizori, pe care Tervin doar îl citește.",
   "settings.section.reviewVoice":
-    "Propria stocare a revizorului dumneavoastră de cod: ce a înregistrat și regulile pe care le propune din feedback-ul dumneavoastră.",
+    "Propria stocare a recenzorului dumneavoastră de cod: ce a înregistrat și regulile pe care le propune din feedback-ul dumneavoastră.",
   "settings.changes": "Istoricul modificărilor",
   "settings.changes.line": "Ultimele modificări ale setărilor obișnuite și o cale de a pune una la loc.",
   "settings.changes.covers":
     "Ultimele {n} modificări de aspect, dispunere, indicatoare, cât explică Tervin și scurtături de tastatură, păstrate pe această mașină.",
   "settings.changes.leftOut":
-    "Neînregistrate și nepuse la loc de aici: reguli și aprobări, scrieri în clipboard, istoricul de lipire, redeschiderea ultimei sesiuni, triggere, notificări, agenți și permisiunile lor, control extern, conectori, tokeni, profiluri de terminal, legăturile și paletele dumneavoastră, cele două scurtături care aprobă o cerere sau schimbă modul unui agent și dacă exploratorul de fișiere este deschis. Modificați-le acolo unde sunt setate.",
+    "Neînregistrate și nepuse la loc de aici: reguli și aprobări, scrieri în clipboard, istoricul de lipire, redeschiderea ultimei sesiuni, trigger-e, notificări, agenți și permisiunile lor, control extern, conectori, tokeni, profiluri de terminal, legăturile și paletele dumneavoastră, cele două scurtături care aprobă o cerere sau schimbă modul unui agent și dacă exploratorul de fișiere este deschis. Modificați-le acolo unde sunt setate.",
   "settings.changes.none": "Încă nicio modificare înregistrată.",
   "settings.changes.unread":
     "Istoricul modificărilor nu a putut fi citit, deci modificările nu se înregistrează în această fereastră.",
@@ -3869,7 +3869,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Înregistrează ce s-a cerut, ce s-a decis, de cine și ce a rulat. Intrările mai vechi decât setarea de istoric se șterg.",
   "settings.policyRules.hint":
     "Tervin deține aprobările, oricare ar fi agentul care acționează. O aprobare este legată de acțiunea exactă: aprobarea `rm -rf build` nu aprobă niciodată `rm -rf /`.",
-  "settings.label.boardRules": "Regulile Board-ului",
+  "settings.label.boardRules": "Reguli de tablă",
   "settings.boardRules.hint":
     "Cel mult 10 mutări pe regulă după o modificare. O regulă care atinge limita se dezactivează și spune asta aici.",
   "settings.label.routines": "Rutine",
@@ -4005,7 +4005,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepRunning.risk":
     "Riscul: orice program care rulează în numele dumneavoastră poate ajunge la agent cât Tervin este închis și poate aproba ce cere acesta. Verificările Tervin îngreunează asta și nu o previn.",
   "settings.keepRunning.limits":
-    "Tervin nu a fost văzut făcând asta cu o tură Codex reală sau peste o actualizare a unei aplicații instalate. Un Tervin mai nou pus în locul acestuia continuă cu agentul. Unul din alt folder nu poate nici continua cu el, nici să îl oprească. Nu deschideți unul mai vechi cât un agent este păstrat: s-ar putea să poată doar să îl oprească sau să nu știe că este acolo.",
+    "Tervin nu a fost văzut făcând asta cu o tură Codex reală sau peste o actualizare a unei aplicații instalate. Un Tervin mai nou pus în locul acestuia continuă cu agentul. Unul din alt folder nu poate nici continua cu el, nici nu îl poate opri. Nu deschideți unul mai vechi cât un agent este păstrat: s-ar putea să poată doar să îl oprească sau să nu știe că este acolo.",
   "settings.keepRunning.switch": "Păstrați {name} în rulare când se închide Tervin",
   "settings.keepRunning.secret":
     "Acest profil folosește un secret printr-o adresă locală, iar acea adresă se închide odată cu Tervin.",
@@ -4155,7 +4155,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepTerminals": "Terminale care rulează în continuare",
   "settings.label.keepTerminals": "Păstrați terminalele în rulare când se închide Tervin",
   "settings.keepTerminals.hint":
-    "Un proces propriu al Tervin le ține, deci continuă când închideți, actualizați sau se blochează. Pornește odată cu Tervin și niciodată la autentificare. Dacă nimic nu se conectează la el șapte zile, se încheie împreună cu terminalele din el.",
+    "Un proces propriu al Tervin le ține, deci continuă când închideți sau actualizați aplicația ori când se blochează. Pornește odată cu Tervin și niciodată la autentificare. Dacă nimic nu se conectează la el șapte zile, se încheie împreună cu terminalele din el.",
   "settings.keepTerminals.next":
     "Se aplică la următoarea lansare. Dezactivat, terminalele noi se încheie cu Tervin, iar cele deja păstrate rămân până le opriți.",
   "settings.keepTerminals.needsRestore":
@@ -4386,7 +4386,7 @@ export const LINES: LanguageFile["LINES"] = {
     "O secvență se oprește la primul pas care nu reușește, iar panoul cu focus nu poate raporta ce a făcut un pas, deci nu i se trimite nimic.",
   "tasks.consent.ready":
     "Acestea sunt liniile proprii ale fișierului, cu găuri cu tot. Fiecare este supusă Tervin Rules, tastată la promptul panoului cu focus și trimisă, iar rularea se oprește la primul pas care nu reușește.",
-  "tasks.triggers.reading": "Se citesc triggerele dumneavoastră…",
+  "tasks.triggers.reading": "Se citesc trigger-ele dumneavoastră…",
   "tasks.triggers.inForce": "{n} în vigoare",
   "tasks.trigger.fromProject": "din .tervin/",
   "tasks.trigger.fromProject.why":
@@ -4757,7 +4757,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.empty":
     "Nimic în coadă. „Aprobați și faceți merge” face merge imediat unui Task când nimic nu e înaintea lui, nu este în niciun set, iar branch-ul lui are cel mai nou commit al țintei. Orice altul așteaptă aici.",
   "mergeQueue.how":
-    "Branch-urile fac merge pe rând, iar un set într-o singură mișcare. În afara unui set, fiecare este rebazat peste cel dinaintea lui, făcut un singur commit și {checks}, apoi acel commit este integrat. „Trimiteți înapoi” sau „Refuzați” scoate un Task.",
+    "Branch-urile fac merge pe rând, iar un set într-o singură mișcare. În afara unui set, fiecare este rebazat peste cel dinaintea lui, făcut un singur commit și {checks}, apoi acel commit este integrat. „Trimiteți înapoi” sau „Respingeți” scoate un Task.",
   "mergeQueue.checks.none": "nu este verificat, pentru că acest proiect nu are verificări",
   "mergeQueue.checks.one": "are rulată pe el singura verificare a proiectului",
   "mergeQueue.checks.many": "are rulate pe el cele {n} verificări ale proiectului",
@@ -5204,7 +5204,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.verdicts.none": "Niciun verdict înregistrat în interval.",
   "usage.verdicts.approve": "Aprobați",
   "usage.verdicts.sendBack": "Trimiteți înapoi",
-  "usage.verdicts.reject": "Refuzați",
+  "usage.verdicts.reject": "Respingeți",
   "usage.verdicts.unreadable":
     "{n, plural, one {# verdict de pe acest board nu a putut fi citit și nu este} few {# verdicte de pe acest board nu au putut fi citite și nu sunt} other {# de verdicte de pe acest board nu au putut fi citite și nu sunt}} în niciun rezultat.",
   "usage.verdicts.unscoped":
@@ -5244,7 +5244,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Niciunul dintre cele mai noi {shown} verdicte nu se potrivește cu această căutare.",
   "verdicts.outcome.approve": "Aprobat",
   "verdicts.outcome.sendBack": "Trimis înapoi",
-  "verdicts.outcome.reject": "Refuzat",
+  "verdicts.outcome.reject": "Respins",
   "verdicts.who.person": "Dumneavoastră",
   "verdicts.note.none": "fără notă",
   "verdicts.column.task": "Task",
@@ -5254,7 +5254,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdicts.column.when": "Când",
   "usage.cycles": "Cât au durat Task-urile",
   "usage.cycles.about":
-    "Fiecare Task de la prima lui trecere în „In progress” până la prima trecere în „Done”, în interval după momentul în care a fost terminat prima dată.",
+    "Fiecare Task de la prima lui trecere în „În lucru” până la prima trecere în „Gata”, în interval după momentul în care a fost terminat prima dată.",
   "usage.cycles.median":
     "Mediana {time} de la prima pornire la prima încheiere, peste {n, plural, one {# Task} few {# Task-uri} other {# de Task-uri}} terminate prima dată în interval. „Trimiteți înapoi” nu repornește ceasul.",
   "usage.cycles.none": "Niciun Task nu a fost terminat prima dată în interval.",
@@ -5551,7 +5551,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.hideTheKeyboardHints": "Ascundeți indiciile de tastatură",
   "commandPalette.showTheKeyboardHints": "Arătați indiciile de tastatură",
   "commandPalette.quickTerminalItsChordIn": "Terminal rapid: combinația lui, în Setări",
-  "commandPalette.triggersInSettings": "Triggere, în Setări",
+  "commandPalette.triggersInSettings": "Trigger-e, în Setări",
   "commandPalette.terminalPalettesAndTheirEditor": "Paletele de terminal și editorul lor, în Setări",
   "commandPalette.renameTab": "Redenumiți fila",
   "commandPalette.thisTabTakesTheName":
@@ -7190,12 +7190,12 @@ export const LINES: LanguageFile["LINES"] = {
     "\\u{hex} este o jumătate de pereche surogat, pe care nicio secvență de octeți UTF-8 nu o poate purta singură. Scrieți caracterul însuși.",
   "keymap.theTextEndsInA": "Textul se termină cu un backslash singur. Scrieți \\\\ pentru unul literal.",
   "keymap.isNotAnEscapeThis":
-    "\\{next} nu este un escape pe care îl citește acest câmp. Lista întreagă: \\\\, \\r, \n, \\t, \\xHH și \\uXXXX.",
+    "\\{next} nu este un escape pe care îl citește acest câmp. Lista întreagă: \\\\, \\r, \\n, \\t, \\xHH și \\uXXXX.",
   "keymap.goToATabBy": "Mergeți la o filă după poziție",
   "keymap.goToTab": "Mergeți la fila {arg}",
   "keymap.sendTextToThePane": "Trimiteți text panoului",
   "keymap.theTextAsItWill":
-    "Textul așa cum va fi trimis, cu fiecare octet vizibil: caractere literale plus \\\\, \\r, \n, \\t, \\xHH (00-7F) și \\uXXXX. Nu se adaugă nimic, deci o legătură menită să apese Return se termină cu \\r.",
+    "Textul așa cum va fi trimis, cu fiecare octet vizibil: caractere literale plus \\\\, \\r, \\n, \\t, \\xHH (00-7F) și \\uXXXX. Nu se adaugă nimic, deci o legătură menită să apese Return se termină cu \\r.",
   "keymap.then": "apoi {label}",
   "keymap.movesToTheStartOf": "mută la începutul liniei",
   "keymap.interruptsTheRunningCommand": "întrerupe comanda în rulare",
