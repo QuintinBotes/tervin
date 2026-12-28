@@ -4172,7 +4172,7 @@ export const STRINGS = {
   // Whether a newer Tervin is published (#928). The commands are the README's; what a restart
   // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
   "settings.phone": "Phone",
-  "settings.phone.line": "Refuse a waiting agent from your own phone. A phone can never allow one.",
+  "settings.phone.line": "Refuse a waiting agent from your own phone, which can never allow one.",
   "settings.phone.switch": "Let my phone refuse requests",
   "settings.phone.hint":
     "A page on your phone lists the agents that wait and can refuse them. It says which kind of action and how risky, and never " +
