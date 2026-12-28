@@ -456,6 +456,61 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id tasku SCF",
   "scf.start.press": "Poslať a spustiť v SCF",
   "scf.start.close": "Zavrieť",
+  "move.row": "Presunúť na iný stroj…",
+  "move.off.agent":
+    "Presunúť sa dá len agent Claude Code, pretože Tervin nepozná konverzáciu žiadneho iného agenta",
+  "move.off.working": "Jeho agent pracuje. Presuňte ho, keď bude v pokoji",
+  "move.off.waiting": "Jeho agent čaká na vašu odpoveď. Pred presunom mu odpovedzte",
+  "move.title": "Presunúť agenta Tasku {key} na iný stroj",
+  "move.what":
+    "Tu sa zastaví a pokračuje tam, so svojou konverzáciou a necommitnutou prácou. Presunie sa všetko, alebo nič.",
+  "move.noHosts": "Vaše nastavenia ssh neuvádzajú žiadny stroj.",
+  "move.machine": "Stroj",
+  "move.machine.pick": "Vyberte stroj",
+  "move.machines": "Hostitelia vo vašom ssh config",
+  "move.repo": "Priečinok projektu na hostiteľovi {host}",
+  "move.asks": "„Skontrolovať“ sa opýta hostiteľa {host}, čo má. Dozvie sa len tento priečinok a nič iné.",
+  "move.asking": "Zisťuje sa, čo má hostiteľ {host}…",
+  "move.check": "Skontrolovať",
+  "move.notStopped":
+    "Tam Tervin nemôže zastaviť jeho príkazy ani sa vás na ne opýtať. Vlastné otázky agenta počkajú v jeho paneli.",
+  "move.host": "Stroj a jeho kľúč",
+  "move.goes": "Čo sa presunie a kam",
+  "move.goes.commits":
+    "{n, plural, one {# commit} few {# commity} other {# commitov}}, ktoré hostiteľ {host} nemá.",
+  "move.changed":
+    "{n, plural, one {Jeden zmenený súbor, posiela sa} few {# zmenené súbory, posielajú sa} other {# zmenených súborov, posiela sa}}",
+  "move.new":
+    "{n, plural, one {Jeden nový súbor, posiela sa} few {# nové súbory, posielajú sa} other {# nových súborov, posiela sa}}",
+  "move.removed":
+    "{n, plural, one {Jeden odstránený súbor, odstráni sa aj tam} few {# odstránené súbory, odstránia sa aj tam} other {# odstránených súborov, odstráni sa aj tam}}",
+  "move.talk": "Konverzácia",
+  "move.talk.size":
+    "Spolu {size}, a k tomu {n, plural, one {# súbor} few {# súbory} other {# súborov}} pri nej.",
+  "move.talk.secret": "Obsahuje všetko, čo tu agent prečítal alebo vypísal, aj akýkoľvek tajný údaj.",
+  "move.ignored":
+    "{n, plural, one {Jeden ignorovaný súbor, neposiela sa} few {# ignorované súbory, neposielajú sa} other {# ignorovaných súborov, neposiela sa}}",
+  "move.stays": "Čo ďalšie zostáva tu",
+  "move.checks": "Zistené na hostiteľovi {host}",
+  "move.misses": "Čo tam mať nebude",
+  "move.command": "Príkaz tam",
+  "move.message": "Prvá správa, ktorú tam dostane",
+  "move.left":
+    "Zostalo na hostiteľovi {host} po presune, ktorý sa nedokončil. „Presunúť“ to najprv vymaže, ak v tom odvtedy nebolo nič zmenené",
+  "move.byHand":
+    "Kópia tu zostáva, je označená „Moved“ a Tervin ju znova nespustí. Ručnému spusteniu claude --resume sa nebráni: vtedy by agent bežal na oboch miestach.",
+  "move.press": "Presunúť na {host}",
+  "move.cancel": "Zrušiť",
+  "move.close": "Zavrieť",
+  "move.step.looking": "Ešte raz sa kontrolujú obe strany…",
+  "move.step.stopping": "Zastavuje sa tu…",
+  "move.step.packing": "Balí sa…",
+  "move.step.sending": "Posiela sa…",
+  "move.step.checking": "Kontroluje sa tam…",
+  "move.step.starting": "Spúšťa sa tam…",
+  "move.giveUp": "Aj tak pokračovať tu",
+  "move.giveUp.why":
+    "„Znova pripojiť“ sa opýta stroja a rozhodne to. Pokračovanie tu sa nepýta nikoho. Ak agent beží tam, pobeží potom dvakrát.",
   "scf.card": "Beh SCF {id} na {server}, vyžiadaný {at}. Je to stav SCF, nie tohto Tasku.",
   "scf.card.unseen": "Do SCF sa poslalo spustenie {at} a jeho odpoveď sa nevidela.",
   "scf.steer": "Tento beh patrí SCF. Riaďte ho v SCF.",
@@ -701,6 +756,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Rozumiem",
   "menu.keyboard.title": "Otvorí prehľad klávesnice: každú väzbu tak, ako je teraz nastavená.",
   "menu.log": "Ladiaci záznam",
+  "menu.log.title":
+    "Otvorí Diagnostiku: riadky, ktoré si toto okno ponechalo v pamäti. Samotné udalosti sú na disku.",
   "menu.docs": "Dokumentácia",
   "menu.releases": "Poznámky k vydaniam",
   "menu.issues": "Nahlásiť problém",
@@ -1976,6 +2033,43 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "skrátené: stránka je dlhšia, než Tervin prikladá",
   "webpage.text": "Text stránky",
   "webpage.close": "Zavrieť",
+  "keptSignIns.palette": "Otvoriť webovú stránku a zostať prihlásený",
+  "keptSignIns.palette.ask":
+    "Zadajte https adresu webu. Return ju otvorí v okne, ktoré uchováva vaše prihlásenia: Tervin nedovolí žiadnemu agentovi ho otvoriť, čítať ani ovládať.",
+  "keptSignIns.label": "Uchovať vaše prihlásenia?",
+  "keptSignIns.problem": "Okno, ktoré uchováva prihlásenia, sa neotvorilo",
+  "keptSignIns.what":
+    "Čo sa uchováva: cookies s dátumom skončenia platnosti a to, čo si weby ukladajú v stránke. Web, ktorý drží prihlásenie inak, sa vás opýta zakaždým znova.",
+  "keptSignIns.where":
+    "Kde: jeden šifrovaný súbor na tomto Macu, ktorého kľúč je vo vašej Kľúčenke. Zo Safari ani z iného prehliadača sa nič neberie.",
+  "keptSignIns.agents": "Agenti toto okno používať nemôžu a Tervin im nehovorí, že existuje.",
+  "keptSignIns.programs":
+    "Agent je tiež program bežiaci pod vaším účtom. Od kľúča takýto program delí vlastná otázka systému macOS, čo nie je múr: ak si nejaký program pýta „Tervin browser profile“ a vy ste toto okno práve neotvorili, odpovedzte Odmietnuť (Deny).",
+  "keptSignIns.not":
+    "Prihlásenie cez Google tu nefunguje, rovnako ako prístupové kľúče (passkeys), vyskakovacie okná a sťahovanie. Po 30 dňoch bez použitia Tervin uchovávané údaje vymaže.",
+  "keptSignIns.make": "Vytvoriť profil",
+  "keptSignIns.cancel": "Zrušiť",
+  "keptSignIns.close": "Zavrieť",
+  "keptSignIns.forget": "Zabudnúť všetko",
+  "keptSignIns.forget.sure": "Áno, zabudnúť všetko",
+  "keptSignIns.settings": "Okno, ktoré uchováva prihlásenia",
+  "keptSignIns.settings.hint":
+    "Otvára ho „Otvoriť webovú stránku a zostať prihlásený“ v palete príkazov. Cookies a to, čo si weby ukladajú, sú v jednom šifrovanom súbore, ktorého kľúč je vo vašej Kľúčenke. Agenti toto okno používať nemôžu.",
+  "keptSignIns.settings.kept": "Uchovávané na tomto Macu",
+  "keptSignIns.settings.none": "Nič sa neuchováva.",
+  "keptSignIns.settings.broken": "Kľúč je vo vašej Kľúčenke a jeho súbor je preč, takže sa nič nedá otvoriť.",
+  "keptSignIns.settings.last": "Naposledy použité {when}. Po 30 dňoch bez použitia sa vymaže.",
+  "keptSignIns.settings.sites": "Weby, pre ktoré je niečo uchované: {sites}",
+  "keptSignIns.settings.notYet": "Okno je otvorené. Jeho weby sa vypíšu, keď sa v ňom načíta stránka.",
+  "keptSignIns.settings.noSites": "Okno je otvorené. Zatiaľ nie je nič uchované pre žiadny web.",
+  "keptSignIns.settings.closed":
+    "To, ktoré weby v ňom sú, je vnútri šifrovaného súboru, takže sa to vypisuje len pri otvorenom okne.",
+  "keptSignIns.settings.sure":
+    "Tým sa okno zavrie a budete odhlásení zo všetkých webov v ňom. Nedá sa to vrátiť späť.",
+  "keptSignIns.settings.yes": "Zabudnúť",
+  "keptSignIns.settings.keep": "Ponechať",
+  "settings.nav.browser": "Prehliadač",
+  "settings.section.browser": "Či internetové okno uchováva vaše prihlásenia, a ich zabudnutie.",
   "agentsmd.ask": "Vyžiadať prvý AGENTS.md",
   "agentsmd.exists": "Tento projekt už má v koreni AGENTS.md, takže sa do poľa správy nič nevložilo.",
   "agentsmd.note": "Vloží žiadosť do poľa správy. Prečítate si ju a pošlete.",
