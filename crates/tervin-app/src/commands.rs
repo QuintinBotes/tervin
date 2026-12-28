@@ -13098,54 +13098,63 @@ pub async fn recent_directories(
 ) -> Result<Vec<DirSuggestion>> {
     let store = state.store.clone();
     blocking(move || {
-        let mut dirs = store
+        let dirs = store
             .recent_directories()
             .map_err(|e| CommandError::new("recent_dirs", e))?;
-
-        let query = query.trim().to_string();
-        let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
-        let mut matcher = file_index::fuzzy::Matcher::default();
-
-        for dir in dirs.drain(..) {
-            let score = if query.is_empty() {
-                dir.frecency()
-            } else {
-                // Matched against the whole path, not just the last component: people
-                // type `app/src` as readily as `src`.
-                match matcher.score(&query, &dir.path) {
-                    Some(m) => f64::from(m.score) + dir.frecency(),
-                    None => continue,
-                }
-            };
-            scored.push((score, dir));
-        }
-
-        scored.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                // A stable tiebreak, so the list does not reshuffle between keystrokes.
-                .then_with(|| a.1.path.cmp(&b.1.path))
-        });
-        scored.truncate(limit.clamp(1, 200));
-
-        Ok(scored
-            .into_iter()
-            .map(|(_, dir)| DirSuggestion {
-                name: std::path::Path::new(&dir.path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&dir.path)
-                    .to_string(),
-                // Checked at query time rather than on record: a directory is deleted
-                // long after it was visited, and a stale flag is worse than none.
-                missing: !std::path::Path::new(&dir.path).is_dir(),
-                age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
-                visits: dir.visits,
-                path: dir.path,
-            })
-            .collect())
+        Ok(ranked_directories(dirs, query.trim(), limit))
     })
     .await
+}
+
+fn ranked_directories(
+    dirs: Vec<block_engine::RecentDir>,
+    query: &str,
+    limit: usize,
+) -> Vec<DirSuggestion> {
+    let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
+    let mut matcher = file_index::fuzzy::Matcher::default();
+
+    for dir in dirs {
+        let score = if query.is_empty() {
+            dir.frecency()
+        } else {
+            // Matched against the whole path, not just the last component: people
+            // type `app/src` as readily as `src`.
+            match matcher.score(query, &dir.path) {
+                Some(m) => f64::from(m.score) + dir.frecency(),
+                None => continue,
+            }
+        };
+        scored.push((score, dir));
+    }
+
+    scored.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            // A stable tiebreak, so the list does not reshuffle between keystrokes.
+            .then_with(|| a.1.path.cmp(&b.1.path))
+    });
+    scored.truncate(limit.clamp(1, 200));
+
+    let mut found: Vec<DirSuggestion> = scored
+        .into_iter()
+        .map(|(_, dir)| DirSuggestion {
+            name: std::path::Path::new(&dir.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&dir.path)
+                .to_string(),
+            // Checked at query time rather than on record: a directory is deleted
+            // long after it was visited, and a stale flag is worse than none.
+            missing: !std::path::Path::new(&dir.path).is_dir(),
+            age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
+            visits: dir.visits,
+            path: dir.path,
+        })
+        .collect();
+    // The first row is what Return takes, and there is no going to one that is gone.
+    found.sort_by_key(|dir| dir.missing);
+    found
 }
 
 #[tauri::command]
@@ -22846,6 +22855,28 @@ mod tests {
             }
         );
         assert_eq!(*opened.borrow(), vec![file]);
+    }
+
+    #[test]
+    fn a_directory_that_is_gone_is_offered_after_every_one_that_is_there() {
+        let here = tempfile::tempdir().unwrap();
+        let docs = here.path().join("docs");
+        std::fs::create_dir(&docs).unwrap();
+        let dir = |path: PathBuf, visits| block_engine::RecentDir {
+            path: path.display().to_string(),
+            visits,
+            age_hours: 0.0,
+        };
+        let gone = here.path().join("docs/docs");
+        for query in ["", "docs"] {
+            let found = ranked_directories(
+                vec![dir(gone.clone(), 900), dir(docs.clone(), 1)],
+                query,
+                40,
+            );
+            let missing: Vec<bool> = found.iter().map(|d| d.missing).collect();
+            assert_eq!(missing, [false, true], "{query:?}");
+        }
     }
 
     #[test]
