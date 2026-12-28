@@ -6230,6 +6230,322 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.saySoInTheNotice": "Powiedz o tym na szynie powiadomień",
   "triggers.oneLineNamingThisTrigger":
     "Jeden wiersz nazywający ten trigger i dopasowany wiersz, liczony, a nie powtarzany, dopóki dopasowuje.",
+  "triggers.noteTheMatchOnThe": "Zanotuj trafienie na Blocku",
+  "triggers.writesTheMatchedLineOnto":
+    "Zapisuje dopasowany wiersz na Blocku, w którym działało polecenie. Potrzebny jest Block: panel bez integracji z shellem albo otwarty prosto na innej maszynie jest dopasowywany i nie ma na czym zapisać notatki.",
+  "triggers.noOpenPaneIsForming":
+    "Żaden otwarty panel nie tworzy teraz Blocków, więc notatka nie ma na czym wylądować.",
+  "triggers.runACommand": "Uruchom polecenie",
+  "triggers.waitsForTheMatchedCommand":
+    "Czeka, aż dopasowane polecenie się skończy, a potem przedstawia je Tervin Rules jako działającego bez nadzoru: wpisuje przy znaku zachęty tylko wtedy, gdy zezwala na to reguła lub człowiek. Trigger, który już coś uruchamia, nie uruchamia tego ponownie, a trafienie w panelu bez granic poleceń jest odrzucane z podaniem nazwy.",
+  "triggers.startAThreadAboutThe": "Rozpocznij Thread o trafieniu",
+  "triggers.waitsForTheMatchedCommand2":
+    "Czeka, aż dopasowane polecenie się skończy, a potem rozpoczyna jeden Thread z twoim promptem i dołączonym wyjściem tego polecenia.",
+  "triggers.attachTheOutputOfThe": "Dołącz wyjście polecenia, które dało trafienie",
+  "triggers.theOnlyThingOnThis":
+    "Jedyna rzecz na tej stronie, która wysyła coś poza tę maszynę, i jedyna zgoda na to. Bez niej żaden Thread się nie rozpoczyna.",
+  "triggers.thisTriggerAlsoAsksTo": "Ten trigger prosi też o: {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Wklej wyjście powyżej, aby zobaczyć, które jego wiersze pasują do tego wzorca.",
+  "triggers.thePatternCompiledAndMatched":
+    "Wzorzec się skompilował i nie pasował do żadnego wiersza tej próbki, co jest inną odpowiedzią niż wzorzec, którego nie dało się skompilować.",
+  "triggers.matchingLines":
+    "{n, plural, one {# pasujący wiersz} few {# pasujące wiersze} many {# pasujących wierszy} other {# pasującego wiersza}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numery to te, które numeruje Block, licząc od pierwszego wiersza wyjścia.",
+  "triggers.lineCutToWhatThe": "wiersz przycięty do tego, co czyta skaner",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Znaleziono jeszcze trafienia, których nie wymieniono: {suppressed}. Wzorzec, który dochodzi do tego na wklejonej próbce, dojdzie do tego i na prawdziwym wyjściu.",
+  "triggers.onlyTheHeadOfThis":
+    "Przeskanowano tylko początek tej próbki. Reszta jest dłuższa niż to, co Tervin testuje naraz, więc nic o niej nie twierdzi w żadną stronę.",
+  "triggers.thisProjectHasNoCommitted": "Ten projekt nie ma commitowanych triggerów. To są",
+  "triggers.inTheRepositoryWhichTervin": "w repozytorium, które Tervin czyta i nigdy nie zapisuje.",
+  "triggers.openTheProjectDirectory": "Otwórz katalog projektu",
+  "triggers.showsWhereItGoes": "pokazuje, gdzie trafia.",
+  "triggers.offInTheFile": "wyłączony w pliku",
+  "triggers.runs": "Uruchamia: {command}",
+  "triggers.startsAThread": "Rozpoczyna Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(wyjście dopasowanego polecenia dołączone)",
+  "triggers.noOutputAttachedSoNothing": "(nie dołączono wyjścia, więc nic się nie rozpoczyna)",
+  "triggers.asksToRunACommand":
+    "„{name}” prosi o uruchomienie polecenia, a jego wiersz polecenia jest pusty. Pusty wiersz polecenia naciska Return przy znaku zachęty tego panelu, który pasował.",
+  "triggers.asksToStartAThread":
+    "„{name}” prosi o rozpoczęcie Threadu, a jego prompt jest pusty. Prompt to całość tego, co zostałoby wysłane.",
+  "triggers.theNoteOnTheBlock": "notatka na Blocku",
+  "triggers.theOutputItAttachesTo": "wyjście, które dołącza do Threadu",
+  "triggers.thePromptItWouldType": "znak zachęty, przy którym wpisałby swoje polecenie",
+  "triggers.noOpenPaneIsForming2":
+    "Żaden otwarty panel nie tworzy Blocków, więc {what} {n, plural, one {nie ma} few {nie mają} many {nie mają} other {nie ma}} czego się zaczepić. Trafienie nadal jest zgłaszane.",
+  "universalSearch.anyTime": "Kiedykolwiek",
+  "universalSearch.pastDay": "Ostatni dzień",
+  "universalSearch.pastWeek": "Ostatni tydzień",
+  "universalSearch.pastMonth": "Ostatni miesiąc",
+  "universalSearch.and": "{controls} i {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Nie udało się zbudować filtra} few {Nie udało się zbudować filtrów} many {Nie udało się zbudować filtrów} other {Nie udało się zbudować filtra}} {named}: {reasons} {n, plural, one {Brakuje go} few {Brakuje ich} many {Brakuje ich} other {Brakuje go}} tu z powodu nieudanego odczytu, a nie dlatego, że nie ma z czego wybierać.",
+  "universalSearch.blocks": "Blocki",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Żaden Block nie pasuje do „{query}”. Blocki wymagają integracji z shellem: uruchom polecenie w terminalu, a jego tekst, wyjście i kod wyjścia dadzą się tu przeszukać.",
+  "universalSearch.prompts": "Prompty",
+  "universalSearch.noPromptOrReplyMatches":
+    "Żaden prompt ani odpowiedź nie pasują do „{query}”. Rozumowanie agenta celowo pominięto w indeksie, więc frazy, która pojawiła się tylko tam, nie da się znaleźć.",
+  "universalSearch.files": "Pliki",
+  "universalSearch.noFileMatchesTheIndex":
+    "Żaden plik nie pasuje do „{query}”. Indeks przechodzi otwarty projekt i respektuje .gitignore, więc pliki spoza korzenia projektu lub ignorowane przez git nie są przeszukiwane.",
+  "universalSearch.commits": "Commity",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Żaden commit nie pasuje do „{query}”. Przeszukiwane są tematy, nazwiska autorów i początek sha, w niedawnej historii tego repozytorium.",
+  "universalSearch.sessions": "Sesje",
+  "universalSearch.noSessionMatches": "Żadna sesja nie pasuje do „{query}”.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Tag",
+  "universalSearch.thereIsNoFocusedPane": "Nie ma panelu z fokusem, w którym umieścić „{command}”.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ta kompilacja nie wie, co przeszukuje źródło „{source}”, więc nie może powiedzieć, co by tu pasowało. Host jest nowszy niż ten interfejs.",
+  "universalSearch.typeToSearchWhatThe":
+    "Wpisz, aby przeszukać to, co trzymają otwarte panele, uruchomione polecenia, prompty i odpowiedzi każdego Threadu, nazwy i tekst plików w tym projekcie oraz commity tego repozytorium.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocków, promptów, nazw plików i commitów nie przeszukano.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter wpisuje polecenie przy znaku zachęty panelu z fokusem. Nie jest z nim wysyłany Return; obowiązują skróty klawiszowe twojego shella. Prompt otwiera swój Thread; wiersz z przewiniętych otwiera panel, w którym jest, a wiersz pliku otwiera tam plik.",
+  "universalSearch.searching": "Szukanie…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Tylko to, co uruchomiły Thready agenta {agent}. Polecenie wpisane w zwykłym panelu nie ma Threadu, więc nie ma go tutaj, nawet jeśli pasuje.",
+  "universalSearch.thereIsNoTableBehind":
+    "Za nimi nie ma tabeli, więc to nie ta sama odpowiedź co „nic nie pasuje”.",
+  "universalSearch.thisSourceReportedMatches":
+    "{n, plural, one {To źródło zgłosiło # trafienie} few {To źródło zgłosiło # trafienia} many {To źródło zgłosiło # trafień} other {To źródło zgłosiło # trafienia}}",
+  "universalSearch.andThisBuildCouldNot": "a ta kompilacja nie mogła narysować",
+  "universalSearch.notSearched": "nieprzeszukane",
+  "universalSearch.matches":
+    "{n, plural, one {# trafienie} few {# trafienia} many {# trafień} other {# trafienia}}",
+  "universalSearch.soFar": "{counted} do tej pory",
+  "universalSearch.theMostAskedFor": "{counted} · najczęściej proszone",
+  "universalSearch.aPaneThatHasClosed": "panel, który zamknięto",
+  "universalSearch.and2": "{set} i {last}",
+  "universalSearch.open": "otwarte",
+  "webPage.webPage": "strona internetowa: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Najpierw terminal. Agenci działają obok twojego shella, a Tervin prowadzi zapis tego, co każdy z nich zrobił.",
+  "welcome.whereAgentsAreStarted": "Gdzie uruchamia się agentów",
+  "welcome.from": "Z",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) albo z karty na",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Agent uruchomiony tam działa pod Tervin Rules, we własnym worktree git, chyba że wybierzesz katalog projektu.",
+  "welcome.anAgentYouTypeInto": "Agent, którego samodzielnie wpisujesz w panelu, na przykład",
+  "welcome.isRecordedAsAThread":
+    ", jest zapisywany jako Thread, ale nie przechodzi przez bramkę: Tervin widzi, co robi, i nie może go zatrzymać.",
+  "welcome.whatObservedMeans": "Co znaczy „zaobserwowane”",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin widział działanie i nie mógł go zatrzymać. Tam, gdzie runtime czeka na odpowiedź Tervina, interfejs mówi zatwierdzone lub odmówione; tam, gdzie nie czeka, mówi zaobserwowane, nigdy zatwierdzone.",
+  "welcome.offUntilYouTurnThem": "Wyłączone, dopóki nie włączysz",
+  "welcome.externalControl": "Sterowanie z zewnątrz:",
+  "welcome.andApplescriptSettingsBridge": "i AppleScript (Ustawienia › Most)",
+  "welcome.andProjectFilesOverMcp":
+    "i pliki projektu przez MCP, każde osobnym przełącznikiem (Ustawienia › Most)",
+  "welcome.touchIdInFrontOf": "Touch ID przed zatwierdzeniami o poziomie High i Critical",
+  "welcome.bannersRaisedByAProgram": "Banery wywoływane przez program w panelu (Ustawienia › Powiadomienia)",
+  "welcome.tokenUseCostMachineLoad":
+    "Zużycie tokenów, koszt, obciążenie maszyny, wersje narzędzi oraz środowisko Python, wersja Node i kontekst Kubernetes każdego panelu (Ustawienia › Odczyty)",
+  "welcome.nothingLeavesThisMachineThat": "Nic, czego nie dołączysz, nie opuszcza tej maszyny.",
+  "workflows.isNotInAnExtension":
+    "{path} nie ma już w używanym rozszerzeniu. Tę listę odczytano przed chwilą.",
+  "workflows.isNotInThisProjects":
+    "{path} nie ma już w .tervin/ tego projektu. Tę listę odczytano przed chwilą.",
+  "workflows.wroteBytesTo": "Zapisano bajtów: {bytes} do {path}.",
+  "workflows.thereIsNoPaneTo": "Nie ma panelu, w którym uruchomić workflow.",
+  "workflows.workflows": "Workflow",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ w {projectRoot}",
+  "workflows.close": "Zamknij",
+  "workflows.readingThisProjectsWorkflows": "Odczyt workflow tego projektu…",
+  "workflows.thisProjectHasNoWorkflows": "Ten projekt nie ma workflow. To plik YAML, który commitujesz do",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin czyta ten katalog i nigdy go nie zapisuje.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ tego projektu zmienił się od włączenia, więc nic z niego nie można uruchomić, dopóki nie zostanie przeczytany ponownie.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ tego projektu nie jest włączony, więc nic z niego nie można uruchomić, dopóki nie przeczytasz wierszy poleceń.",
+  "workflows.openProjectDirectory": "Otwórz katalog projektu",
+  "workflows.discoveryStoppedAtItsCap":
+    "Wyszukiwanie zatrzymało się na swoim limicie, więc to część zawartości, a nie całość.",
+  "workflows.aWorkflowRunsInThe":
+    "Workflow działa w panelu z fokusem, krok po kroku. Każdy krok najpierw przechodzi przez Tervin Rules, a run zatrzymuje się na pierwszym, który się nie powiedzie. Eksport zapisuje plik tam, gdzie go skierujesz na tej maszynie.",
+  "workflows.warpFormatOneCommand": "Format Warp · jedno polecenie",
+  "workflows.steps": "{n, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
+  "workflows.toFill": "do wypełnienia: {n}",
+  "workflows.exportToAFile": "Eksportuj do pliku",
+  "workflows.foundNotEnabledItsCommand":
+    "Znaleziony · niewłączony. Jego wierszy poleceń nie można przygotować, dopóki .tervin/ tego projektu nie jest włączony.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} zadeklarowane pod arguments: i nieużywane przez żadne polecenie.",
+  "workflows.keysThisBuildDoesNot": "Klucze, na które ta kompilacja nie reaguje: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Wartości są podstawiane tak, jak napisano, i nie są cytowane dla shella. Następny ekran to same polecenia, zanim którekolwiek zostanie wysłane.",
+  "workflows.back": "Wstecz",
+  "workflows.showTheCommands": "Pokaż polecenia",
+  "workflows.warpFormatOneCommandWhich": "Format Warp: jedno polecenie, które się powiedzie albo nie.",
+  "workflows.stepsInThisOrderThe":
+    "kroków w tej kolejności: {n}. Run zatrzymuje się na pierwszym, który się nie powiedzie.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} niewypełnione. Zostają w poleceniach, więc krok nie powiedzie się przy znaku zachęty, zamiast działać z brakującym argumentem.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}” jeszcze się nie skończyło. Tervin śledzi jedną sekwencję naraz, więc tej nie można uruchomić, dopóki tamta się nie skończy.",
+  "workflows.theFocusedPaneHasNo":
+    "W panelu z fokusem nie działa shell, więc nie ma do czego wysłać sekwencji.",
+  "workflows.eachStepIsPutTo":
+    "Każdy krok jest przedstawiany Tervin Rules, wpisywany przy znaku zachęty panelu z fokusem i wysyłany. Run zatrzymuje się na pierwszym kroku, który się nie powiedzie.",
+  "workflows.nothingWillBeSubmittedWhile": "Nic nie zostanie wysłane, póki inna sekwencja jeszcze trwa.",
+  "workflows.thisPaneCannotReportWhat":
+    "Ten panel nie może zgłosić, co zrobił krok, więc nic nie zostanie do niego wysłane.",
+  "workflows.hasNotFinished": "„{name}” jeszcze się nie skończyło.",
+  "workflows.thisPaneCannotReportWhat2": "Ten panel nie może zgłosić, co zrobił krok.",
+  "workflows.run": "Uruchom",
+  "workflows.exit": "{status} · kod wyjścia {exitCode}",
+  "workflows.inFlight": "w locie",
+  "workflows.notSubmitted": "niewysłane",
+  "workflows.waitingItsTurn": "czeka na swoją kolej",
+  "workflows.everyStepThatRanLeft":
+    "Każdy krok, który się wykonał, zostawił w tym panelu Block z wyjściem i kodem wyjścia.",
+  "workflows.cancellingStopsTheNextStep":
+    "Anulowanie zatrzymuje wysłanie następnego kroku. Krok już działający w panelu nie jest zabijany.",
+  "workflows.backToWorkflows": "Wróć do workflow",
+  "workflows.cancel": "Anuluj",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Odczyt katalogu .tervin/ tego projektu…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Ten projekt nie ma katalogu .tervin/. To zwykły katalog commitowany do repozytorium, z workflow, notebookami, zapisanymi poleceniami i konfiguracjami uruchomienia, które dostaje każdy pracujący nad repozytorium.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Ten projekt ma katalog .tervin/ i jeszcze nic w nim nie ma. Workflow i triggery to pliki, które do niego commitujesz; notebooki pisze",
+  "workspaceDirectory.newNotebook": "Nowy notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "w panelu Notebooki. Tervin czyta ten katalog i nigdy go nie zapisuje.",
+  "workspaceDirectory.noProject": "brak projektu",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Zawiera znaki spoza drukowalnego ASCII; kolejność rysowana może różnić się od wpisywanej.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Zawiera znaki spoza drukowalnego ASCII; kolejność rysowana może różnić się od tej, w jakiej ścieżka jest używana.",
+  "workspaceDirectory.itsCodePointsInOrder": "Jego punkty kodowe, po kolei",
+  "workspaceDirectory.pane": "panel",
+  "workspaceDirectory.writtenAs": "Zapisane jako",
+  "workspaceDirectory.opensIn": "Otwiera się w",
+  "workspaceDirectory.waitingForTheHostTo": "Czekanie, aż host powie, dokąd prowadzi ten katalog.",
+  "workspaceDirectory.theRepository": "repozytorium",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Rozwiązany wewnątrz {root} przy ostatnim sprawdzeniu przed startem shella, czyli gdy to okno pyta hosta ponownie po naciśnięciu Otwórz. Katalog przeniesiony, zastąpiony lub usunięty po tym sprawdzeniu nie jest sprawdzany ponownie.",
+  "workspaceDirectory.theRootOf": "korzeń {root}",
+  "workspaceDirectory.theRepositoryRoot": "korzeń repozytorium",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Nierozwiązany przy tym sprawdzeniu, więc ten panel startuje w {root}, ścieżce tak samo niesprawdzanej ponownie po sprawdzeniu przy Otwórz.",
+  "workspaceDirectory.notTyped": "Niewpisane",
+  "workspaceDirectory.runs": "Uruchamia",
+  "workspaceDirectory.typedNotRun": "Wpisane, nieuruchomione",
+  "workspaceDirectory.aCommandWithACode":
+    "Polecenie z punktem kodowym rysowanym jako U+XXXX nie jest uruchamiane. Jest proponowane w swoim terminalu, z samym znakiem.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Każdy punkt kodowy rysowany tu jako U+XXXX jest wpisywany jako sam znak.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Pominięte z pliku: {dropped}. Commitowany układ nie może wybierać, co się uruchamia ani z czym, więc ten panel otwiera się jako shell logowania.",
+  "workspaceDirectory.theNewWorktree": "nowy worktree",
+  "workspaceDirectory.theFolderYouChose": "wybrany folder",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Odmówiono odczytu układu:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Odmówiono zapytania, dokąd prowadzą jego katalogi:",
+  "workspaceDirectory.nothingWasOpened": "Niczego nie otwarto.",
+  "workspaceDirectory.theLayoutFileChanged": "zmienił się plik układu",
+  "workspaceDirectory.theRepositoryRootChanged": "zmienił się korzeń repozytorium",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "zmieniło się, dokąd prowadzi katalog",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Niczego nie otwarto: od narysowania tego przeglądu zmienił się projekt albo to, dokąd prowadzą odpowiedzi. Poniżej pytanie jest zadawane ponownie.",
+  "workspaceDirectory.nothingWasOpened2": "Niczego nie otwarto:",
+  "workspaceDirectory.theProjectChangedFrom": "Projekt zmienił się z",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "od narysowania tego przeglądu, więc niczego nie otwarto. Poniższy przegląd jest odczytywany ponownie dla projektu, w którym jest okno.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "w trakcie sprawdzania po Otwórz, więc niczego nie otwarto. Poniższy przegląd jest odczytywany ponownie dla projektu, w którym jest okno.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Niczego nie otwarto: od narysowania tego przeglądu {changed}. Poniższy przegląd jest odczytywany ponownie z tego, co jest teraz.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Przegląd commitowanego układu",
+  "workspaceDirectory.layout": "Układ",
+  "workspaceDirectory.repositoryRoot": "Korzeń repozytorium",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Odczyt układu i pytanie hosta, dokąd prowadzą jego katalogi…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Otwórz pyta hosta ponownie i otwiera je tylko wtedy, gdy nic powyżej się nie zmieniło. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Otwórz pyta hosta ponownie i otwiera te panele tylko wtedy, gdy nic powyżej się nie zmieniło. Polecenia są wpisywane i czekają na Return.",
+  "workspaceDirectory.askingTheHostAgain": "Ponowne pytanie hosta…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Host nie powiedział, dokąd prowadzi każdy katalog, więc nic nie można otworzyć.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Dwie odpowiedzi wskazały różne korzenie repozytorium, więc nic nie można otworzyć.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Nic w tym układzie nie da się otworzyć.",
+  "workspaceDirectory.back": "Wstecz",
+  "workspaceDirectory.open": "Otwórz",
+  "panehead.pane": "panel {ordinal}",
+  "panehead.paneName": "Nazwa panelu",
+  "command.esc": "esc",
+  "dialog.close": "Zamknij",
+  "sidebar.toggleSidebar": "Przełącz pasek boczny",
+  "contrast.aaLarge": "AA duży",
+  "contrast.belowAaLarge": "poniżej AA dużego",
+  "ground.dark": "Ciemny",
+  "ground.light": "Jasny",
+  "board.noAgent": "Brak agenta",
+  "board.assignAgent": "Przypisz agenta",
+  "board.anAgentIsOnThis": "Na tym Tasku jest agent w Threadzie, którego to okno nie trzyma.",
+  "board.taskActions": "Działania Taska",
+  "board.role": "Rola: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Połącz ponownie",
+  "board.fetchBranch": "Pobierz branch",
+  "board.checksRunning": "Sprawdzenia trwają",
+  "board.stoppedAt": "Zatrzymane na {stoppedAt}",
+  "board.sendBack": "Odeślij",
+  "board.runChecksAgain": "Uruchom sprawdzenia ponownie",
+  "board.openReview": "Otwórz Review",
+  "board.openTerminal": "Otwórz terminal",
+  "chart.noDataYetThisSeries": "Jeszcze brak danych. Ta seria zaczyna się, gdy runtime je zgłosi.",
+  "codeMap.noCargoTomlPackageJson":
+    "W korzeniu tego projektu nie ma Cargo.toml, package.json, pnpm-workspace.yaml ani graphify-out/graph.json. To z tych plików czytana jest mapa, a Tervin sam nie parsuje kodu źródłowego, więc bez któregoś nie ma czego narysować.",
+  "codeMap.noMapReadYetNothing":
+    "Jeszcze nie odczytano mapy. Nic nie przeczytano ani nie uruchomiono: każde źródło powyżej mówi, co robi jego naciśnięcie.",
+  "diagnostics.diagnostics": "Diagnostyka",
+  "diffView.saveLine": "Zapisz wiersz",
+  "diffView.saveLines": "Zapisz wiersze",
+  "diffView.removeLine": "Usuń wiersz",
+  "diffView.removeLines": "Usuń wiersze",
+  "diffView.cancel": "Anuluj",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return zapisuje, Escape oddaje. Edytuj do tego miejsca, w innym wierszu, otwiera wiersze aż do niego.",
+  "diffView.commentOnLine": "Skomentuj {side} wiersz {n}",
+  "diffView.whatYouTyped": "Co wpisano",
+  "diffView.changedSinceYouOpenedThis": "{name} zmienił się od otwarcia. Nic nie zapisano. Oto, co wpisano:",
+  "diffView.discardIt": "Odrzuć",
+  "diffView.editLinesTo": "Edytuj wiersze od {min} do {max}",
+  "diffView.editLine": "Edytuj wiersz {n}",
+  "diffView.editToHere": "Edytuj do tego miejsca",
+  "diffView.edit": "Edytuj",
+  "graph.running": "działa",
+  "graph.waiting": "czeka",
+  "graph.noPackagesOnThisMap": "Na tej mapie nie ma pakietów",
+  "graph.noAgentsRunning": "Żaden agent nie działa",
+  "graph.threads": "Thready",
+  "graph.recordedHandoffs": "{laid} {view}, zapisane przekazania: {laid2}",
+  "history.history": "Historia",
+  "history.aboutTheseResults": "O tych wynikach",
+  "history.slowestHere": "Najwolniejsze tutaj",
+  "history.searchRunsOverCommandText": "Wyszukiwanie obejmuje tekst poleceń",
+  "history.and": "i",
+  "history.outputAShellsHistoryHolds":
+    "wyjście. Historia shella ma tylko to, co wpisano, więc flagę, która pół roku temu naprawiła build, znajdziesz tutaj i nigdzie indziej.",
+  "lanes.arenaLanes": "Tory Areny",
+  "lanes.picked": "Wybrane",
+  "literal.codePoint": "punkt kodowy {code}",
+  "picker.filterModels": "Filtruj modele",
+  "previewGrantSheet.letAnAgentDriveThis": "Pozwól agentowi prowadzić ten podgląd",
+  "previewGrantSheet.startOpensANewWindow":
+    "Rozpocznij otwiera nowe okno na tej stronie dla wybranego Threadu. Nic nie zachowuje i nigdzie nie jest zalogowane. Agent może klikać, pisać i przechodzić na inne strony pod",
 };
 
 export const READ: LanguageFile["READ"] = {};
