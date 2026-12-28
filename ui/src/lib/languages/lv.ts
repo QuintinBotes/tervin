@@ -5812,6 +5812,315 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.theFocusedPaneHasNo": "Fokusētajā rūtī nedarbojas čaula, tāpēc nav kam nosūtīt komandu.",
   "notebook.olderRunReferencesWere":
     "{n, plural, zero {# vecāku run atsauču} one {# vecāka run atsauce} other {# vecākas run atsauces}}",
+  "notebook.droppedANotebookKeepsThe":
+    "vairs nav: burtnīca patur dažas jaunākās katrai šūnai. Pašas Block joprojām ir vēsturē.",
+  "notebook.line": "{line}. rinda: {detail}",
+  "notebook.thisNotebookIsEmpty": "Šī burtnīca ir tukša.",
+  "notebook.edit": "Rediģēt",
+  "notebook.belowAddsProseAndCommand":
+    "zemāk pievieno tekstu un komandu šūnas; šūna ir viena komanda, izpildāma pa vienai.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Šī burtnīca vēl nav ierakstīta. Eksportē failu, tāpēc vispirms saglabājiet to.",
+  "notebook.exportToAFile": "Eksportēt failā",
+  "notebook.includeWhatEachRunPrinted": "Iekļaut to, ko katrs run izdrukāja",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Eksports ieraksta markdown tur, kur norādāt šajā datorā. Nekas nekur netiek sūtīts.",
+  "notebook.thisPutsWhatEachRun":
+    "Šis ieliek eksportētajā failā to, ko katrs run izdrukāja. Izvadē parasti ir tokens, resursdatora nosaukums vai mājas direktorija; komitētā burtnīca to nekad nesatur.",
+  "notebook.whatEachRunPrintedStays": "Tas, ko katrs run izdrukāja, paliek Block vēsturē un nav failā.",
+  "notebook.theExportIsTheFile": "Eksports ir fails diskā, tāpēc nekas nesaglabāts šeit tajā nav.",
+  "notebook.notWrittenYetSavingRecords":
+    "Vēl nav ierakstīta. Saglabāšana pieraksta tekstu un atsauci uz katru run: tā Block id, izejas kodu un laiku. Nekad tā izvadi.",
+  "notebook.aCellIsPutTo":
+    "Šūnu pārbauda Tervin Rules, ieraksta fokusētās rūts uzvednē un nosūta. Tas, ko tā izdrukā, paliek Block vēsturē.",
+  "notebook.nothingHereDiffersFromThe": "Šeit nekas neatšķiras no faila.",
+  "notebook.saving": "Saglabā…",
+  "notebook.save": "Saglabāt",
+  "notebook.cancel": "Atcelt",
+  "notebook.run": "Izpildīt",
+  "notebook.ranJustNow": "Tikko izpildīts: {status}",
+  "notebook.exit": "· izeja {exitCode}",
+  "notebook.notInTheFileUntil": ". Failā tā nav, līdz saglabājat.",
+  "notebook.recordedHere": "Pierakstīts šeit:",
+  "notebook.blockIsNotInThis":
+    "Block {blockId} nav šī datora vēsturē, tāpēc tā izdrukāto nevar parādīt. Run varēja notikt citā datorā un nonākt šeit ar failu.",
+  "notebook.showAllBytes": "Rādīt visus {outputBytes} baitus",
+  "notebook.commandCell": "Komandas šūna",
+  "notebook.runsRecorded": "· pierakstīti {n, plural, zero {# run} one {# run} other {# run}}",
+  "notebook.remove": "Noņemt",
+  "notebook.addProse": "Pievienot tekstu",
+  "notebook.addCommandCell": "Pievienot komandas šūnu",
+  "notebook.theFileIsMarkdownProse":
+    "Fails ir markdown: teksts tiek rakstīts kā markdown, un katra komandas šūna ir koda bloks, ko Tervin atzīmē kā izpildāmu. Tas paliek lasāms jebkurā redaktorā un pull request.",
+  "paneTree.remote": "attāls",
+  "paneTree.processExitedClosesThisPane": "Process beidzies. {closeChord} aizver šo rūti.",
+  "paneTree.processExited": "Process beidzies.",
+  "paneTree.resizePanes": "Mainīt rūšu izmēru",
+  "partnerSheet.reported": "{command}: ziņoja {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Nav rūts, kurā ielīmēt.",
+  "pasteHistory.pasteHistory": "Ielīmējumu vēsture",
+  "pasteHistory.searchWhatYouCopiedOr": "Meklēt to, ko šeit kopējāt vai ielīmējāt",
+  "pasteHistory.searchPasteHistory": "Meklēt ielīmējumu vēsturē",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Ielīmējumu vēsture ir izslēgta Iestatījumos, tāpēc nekas netiek paturēts.",
+  "pasteHistory.settingsUnderMoreInThe": "Iestatījumi, sānjoslas izvēlnē Vairāk,",
+  "pasteHistory.opensTheSettingThatSwitches": "atver iestatījumu, kas to ieslēdz atpakaļ.",
+  "pasteHistory.nothingYouCopiedOrPasted": "Nekas, ko šeit kopējāt vai ielīmējāt, neatbilst „{query}”.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Šeit parādās tas, ko kopējat vai ielīmējat Tervin iekšienē. Citā lietotnē kopētais neparādās: Tervin nevar lasīt sistēmas starpliktuvi un to neuzrauga.",
+  "pasteHistory.closeBelow": "Aizvērt zemāk",
+  "pasteHistory.returnsToThePane": "atgriež rūtī.",
+  "pasteHistory.pasteHistoryEntries": "Ielīmējumu vēstures ieraksti",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter ielīmē to rūts uzvednē tā, kā to darītu ⌘V. Return netiek nosūtīts. Glabājas tikai atmiņā, ne vairāk kā {pASTEHISTORYCAP} ieraksti, un pazūd, kad Tervin aizveras.",
+  "pasteHistory.forgetEveryEntryNowRather": "Aizmirst visus ierakstus tagad, nevis aizverot",
+  "pasteHistory.clear": "Notīrīt",
+  "pasteHistory.close": "Aizvērt",
+  "pathComplete.couldNotCompletePaths": "Nevarēja pabeigt ceļus: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Neviens fails neatbilst „{query}”. Indekss apstaigā atvērto projektu un ievēro .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Rakstiet, lai meklētu projekta failos. Indekss apstaigā atvērto projektu un ievēro .gitignore.",
+  "pathComplete.fileCompletions": "Failu pabeigšanas",
+  "projectInstructions.cursorRules": "Cursor noteikumi",
+  "projectInstructions.copilotInstructions": "Copilot norādījumi",
+  "projectInstructions.windsurfRules": "Windsurf noteikumi",
+  "projectInstructions.clineRules": "Cline noteikumi",
+  "projectInstructions.aLocalModel": "Lokāls modelis",
+  "projectInstructions.couldNotReadTheProject": "Nevarēja nolasīt projektu: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Meklē norādījumu failus…",
+  "projectInstructions.instructionsInForce": "Spēkā esošie norādījumi",
+  "projectInstructions.readingAs": "Lasa kā",
+  "projectInstructions.runtimeToReportReadershipFor": "Izpildlaiks, kura lasīšanu rādīt",
+  "projectInstructions.noInstructionFilesHere": "Šeit nav norādījumu failu.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Iekšējā meklēšana bija ierobežota; dziļāk kokā var būt citi. Vairums aģentu lasa AGENTS.md projekta saknē.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "AGENTS.md, ko komitējat projekta saknē, lasa vairums aģentu, tostarp Claude Code un Codex; Tervin uzskaita, kas tur ir, un neraksta nevienu no tiem.",
+  "projectInstructions.personalNotCommitted": "· personīgs, nav komitēts",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Iekšējā meklēšana bija ierobežota, tāpēc var būt vairāk nekā šis.",
+  "projectInstructions.mcpServers": "MCP serveri",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Konfigurēti citu rīku failos. Tikai nosaukumi: Tervin šeit nelasa servera komandu vai vidi.",
+  "projectInstructions.couldNotBeParsed": "nevarēja parsēt: {error}",
+  "projectInstructions.noServersConfigured": "nav konfigurētu serveru",
+  "projectInstructions.couldBeAdopted": "Varētu pārņemt",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin nodrošina MCP serverus ACP aģentiem, kam nav savas konfigurācijas. Kopējot vienu, aģentam tiek pievienoti rīki, tāpēc nekas netiek pārņemts automātiski: izvēlieties to Iestatījumos, Aģenti, MCP serveri ACP aģentiem.",
+  "projectInstructions.from": "no {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin šis nosaukums jau ir",
+  "projectInstructions.ignoredIsPresent": "ignorēts, ir {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "lasa pēc darbvides uzticēšanas",
+  "projectInstructions.inForce": "spēkā",
+  "projectInstructions.afterTrust": "pēc uzticēšanas",
+  "projectInstructions.thisRuntimeDoesNotRead": "Šis izpildlaiks nelasa šo failu.",
+  "projectInstructions.notRead": "netiek lasīts",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Šis izpildlaiks nelasa norādījumu failus, tāpēc Tervin var nodot tekstu. Ne automātiski: tas maina to, kas aģentam pateikts.",
+  "projectInstructions.tervinCanPassIn": "Tervin var nodot",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin nav pārbaudīta ieraksta par šo izpildlaiku. Tas var lasīt šo failu vai ignorēt to, un minēt būtu sliktāk nekā to pateikt.",
+  "projectInstructions.unknown": "nezināms",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code iekodēti atrod CLAUDE.md / AGENTS.md (pārbaudīts versijā 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex lasa AGENTS.md kā savu norādījumu failu",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse lasa AGENTS.md vai CLAUDE.md, kur blakus nav AGENTS.md, un tikai pēc tam, kad Muse uzticaties darbvidei (novērots versijā 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lasa GEMINI.md kā savu konteksta failu",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lasa .cursorrules un .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lasa .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code pats ielādē AGENTS.md tikai tur, kur projektā nav CLAUDE.md vai CLAUDE.local.md (kopš 2.1.277; pārbaudīts 2.1.352). CLAUDE.md, kas importē @AGENTS.md, vai Claude iestatījums instructionFiles joprojām to ielādē, un Tervin nelasa nevienu no tiem",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse lasa vienu failu katrā mapē, un AGENTS.md ir pirms CLAUDE.md (novērots versijā 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "jūsu mājas direktorija, tātad katrs projekts",
+  "projectInstructions.projectRoot": "projekta sakne",
+  "promptHistory.keptTheLastDaysOf":
+    "Paturētas pēdējās {days} dienas no aģenta vēstures un noņemti {n} vecāki notikumi. Vecāki audita ieraksti tiek dzēsti fonā. Block netika aiztiktas.",
+  "promptHistory.agentHistoryAndTheAudit": "Aģenta vēsture un audita žurnāls tiks glabāti bez termiņa.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Aģenta vēsturi glabā {days} dienas, un neviens ieraksts nebija tik vecs, lai to noņemtu. Vecāki audita ieraksti tiek dzēsti fonā.",
+  "promptHistory.prompts": "Uzvednes",
+  "promptHistory.searching": "Meklē…",
+  "promptHistory.noMatches": "Nav atbilstību",
+  "promptHistory.nothingRecordedYet": "Vēl nekas nav pierakstīts",
+  "promptHistory.results": "{n, plural, zero {# rezultātu} one {# rezultāts} other {# rezultāti}}",
+  "promptHistory.searchWhatYouAskedAnd": "Meklēt to, ko jautājāt, un ko aģenti atbildēja",
+  "promptHistory.searchPrompts": "Meklēt uzvednēs",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nekas neatbilst „{query}”. Meklēšana aptver jūsu uzvednes un aģentu atbildes.",
+  "promptHistory.noAgentPromptsRecordedYet": "Vēl nav pierakstītu aģenta uzvedņu.",
+  "promptHistory.newThreadOnTheAgents": "Jauns Thread virsmā Aģenti",
+  "promptHistory.startsAThreadItsPrompts":
+    "sāk Thread; tā uzvednes un atbildes tiek glabātas šeit un meklējamas.",
+  "promptHistory.projectThisWasAskedIn": "Projekts, kurā tas tika jautāts",
+  "promptHistory.copy": "Kopēt",
+  "promptHistory.loadThisPromptIntoThe": "Ielādēt šo uzvedni Aģentu ziņojuma laukā. Tā netiek nosūtīta.",
+  "promptHistory.reuse": "Izmantot vēlreiz",
+  "promptHistory.openThread": "Atvērt Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin nevarēja nolasīt, cik ilgi glabā aģenta vēsturi, tāpēc zemāk neviens periods nav atzīmēts. Nekas netiek dzēsts pēc iestatījuma, ko tas nevar nolasīt. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Glabāt aģenta vēsturi",
+  "promptHistory.neverDeleteAgentHistoryOr": "Nekad nedzēst aģenta vēsturi vai audita ierakstus",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Dzēst aģenta notikumus un audita ierakstus, kas vecāki par {days} dienām",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Tas aptver aģenta vēsturi, saglabāto rūšu izvadi un audita žurnālu. Komandas un to Block pierakstītā izvade tiek paturēta.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: nolasa, cik aktuāls ir tā momentuzņēmums.",
+  "proofmeshFresh.stopKeepingItFresh": "Pārtraukt uzturēt aktuālu",
+  "proofmeshFresh.keepItFresh": "Uzturēt aktuālu",
+  "proofmeshFresh.runs": "Izpilda: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh teica: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nav rūts, kurai nosūtīt komandu.",
+  "savedCommands.fillIn": "Aizpildiet {name}",
+  "savedCommands.saveACommand": "Saglabāt komandu",
+  "savedCommands.savedCommands": "Saglabātās komandas",
+  "savedCommands.searchSavedCommands": "Meklēt saglabātajās komandās",
+  "savedCommands.searchSavedCommands2": "Meklēt saglabātajās komandās",
+  "savedCommands.nothingSavedMatches": "Neviena saglabātā neatbilst „{query}”.",
+  "savedCommands.nothingSavedYet": "Vēl nekas nav saglabāts.",
+  "savedCommands.belowWritesOneWithThe": "zemāk uzraksta vienu, ar nosauktām mainīgajām daļām:",
+  "savedCommands.toFill": "{n} jāaizpilda",
+  "savedCommands.forgetThisCommand": "Aizmirst šo komandu",
+  "savedCommands.forget": "Aizmirst",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter ieliek uzvednē komandu kā ierakstītu tekstu. Return netiek nosūtīts; darbojas jūsu čaulas taustiņu piesaistes.",
+  "savedCommands.close": "Aizvērt",
+  "savedCommands.thisIsWhatWillBe": "Šis tiks ierakstīts",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} nav aizpildīti. Ar noklusējumu tiek nosūtīts noklusējums; bez tā tiek nosūtīts viettura teksts, kā rakstīts.",
+  "savedCommands.itIsTypedIntoThe":
+    "Tas tiek ierakstīts rūtī bez Return; darbojas jūsu čaulas taustiņu piesaistes.",
+  "savedCommands.back": "Atpakaļ",
+  "savedCommands.typeIntoThePane": "Ierakstīt rūtī",
+  "savedCommands.name": "Nosaukums",
+  "savedCommands.commandNameThePartsThat": "Komanda. Nosauciet mainīgās daļas:",
+  "savedCommands.or": "vai",
+  "savedCommands.whatItDoesOptional": "Ko tā dara (nav obligāti)",
+  "savedCommands.noPartsToFillIn": "Nav daļu, ko aizpildīt; tā nonāk tieši rūtī.",
+  "savedCommands.youWillBeAskedFor": "Jums prasīs: {unique}",
+  "savedCommands.save": "Saglabāt",
+  "savedPrompts.noPromptIsKeptYet": "Vēl nav paturētas uzvednes.",
+  "savedPrompts.keepAPrompt": "Paturēt uzvedni",
+  "savedPrompts.belowWritesOneWithThe": "zemāk uzraksta vienu, ar nosauktām mainīgajām daļām:",
+  "searchOverlay.n1LongCommand": "1 gara komanda",
+  "searchOverlay.longCommands": "{inPart} garas komandas",
+  "searchOverlay.searchedInPart": ", {result} meklēts daļēji",
+  "searchOverlay.noMatch": "nav atbilstību{inPart}",
+  "searchOverlay.inCommands": "{commands} komandās",
+  "searchOverlay.andOnScreen": "{commands} un ekrānā",
+  "searchOverlay.regularExpression": "Regulārā izteiksme",
+  "searchOverlay.findInScrollback": "Meklēt ritināšanas vēsturē",
+  "searchOverlay.findInTerminal": "Meklēt terminālī",
+  "searchOverlay.noPane": "nav rūts",
+  "searchOverlay.matchCase": "Reģistrjutīgi",
+  "searchOverlay.wholeWord": "Veseli vārdi",
+  "searchOverlay.previousMatch": "Iepriekšējā atbilstība",
+  "searchOverlay.previous": "Iepriekšējā (⇧⏎)",
+  "searchOverlay.nextMatch": "Nākamā atbilstība",
+  "searchOverlay.next": "Nākamā (⏎)",
+  "searchOverlay.closeFindInTerminal": "Aizvērt meklēšanu terminālī",
+  "searchOverlay.closeEsc": "Aizvērt (Esc)",
+  "terminalPane.onTheAlternateScreen": "alternatīvajā ekrānā",
+  "terminalPane.aPaneWasReattachedIts": "Rūts tika atkal pievienota{boundary}; tās sesija joprojām darbojas.",
+  "terminalPane.notEverythingCameBack": "Ne viss atgriezās: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Block atsākas pie tās čaulas nākamās uzvednes; jau notiekoša komanda netiek pierakstīta.",
+  "terminalPane.aCommandStartedInThis":
+    "Šajā rūtī komanda sākās bez uzvednes beigu atzīmes pirms tās. Block joprojām tiek pierakstītas; lauks tās nevar zīmēt, un jūsu rakstīto rindu nevar nolasīt.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Šeit tika uzzīmēta uzvedne, un sekoja izvade bez uzvednes beigu vai komandas atzīmes starp tām. Nekas šajā rūtī netiek pierakstīts kā Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Šīs uzvednes čaula atzīmē savas komandas, bet atzīmēm nav šīs rūts paraksta, tāpēc Tervin tās nepieraksta. Block iegūšanai atveriet jaunu rūti šajā datorā.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Šī čaula izdrukāja noslēpumu, ar ko paraksta savas atzīmes, tāpēc Tervin šeit neko vairāk nepieraksta. Block iegūšanai atveriet jaunu rūti.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` atrisina {target} uz {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Block šajā rūtī neveidojas: darbojas `{command}`, un no tā iekšienes nav pienākušas uzvednes atzīmes.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Šai rūtij vēl nav termināļa, tāpēc nav ko iezīmēt ar padomiem.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Padomu režīms nav pieejams, kamēr darbojas pilnekrāna programma: tur etiķetes nevar zīmēt.",
+  "terminalPane.noLinkPathOrHash": "Šajā rūtī ekrānā nav nevienas saites, ceļa vai hash.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Šai rūtij vēl nav termināļa, tāpēc nav ritināšanas vēstures, pa ko pārvietoties.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Vi režīma ritināšana nav pieejama, kamēr darbojas pilnekrāna programma: alternatīvais ekrāns nepatur ritināšanas vēsturi.",
+  "terminalPane.theseRowsWereNotCaptured": "šīs rindas netika uztvertas",
+  "terminalPane.thisShell": "šī čaula",
+  "terminalPane.commandsInThisPaneWill":
+    "Komandas šajā rūtī netiks uztvertas kā Block: Tervin nav čaulas āķa priekš {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Zaudēts savienojums ar rūšu uzraugu: {reason} Katra tā turētā rūts to pasaka un piedāvā vēlreiz meklēt savu sesiju; nekas netika ziņots kā beidzies, jo beigšanās netika novērota.",
+  "terminalPane.interactiveSession": "interaktīva sesija",
+  "terminalPane.localPty": "lokāls pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC pa ssh",
+  "terminalPane.on": "datorā {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternatīvais ekrāns",
+  "terminalPane.aProgramIsPaintingThe":
+    "Programma zīmē visu režģi; kamēr tā to tur, nekas netiek pierakstīts.",
+  "terminalPane.sessionEnded": "sesija beidzās",
+  "terminalPane.theProcessExitedNothingIs":
+    "Process beidzies; nekas netiek pierakstīts, līdz sākas jauna sesija.",
+  "terminalPane.noSessionYet": "vēl nav sesijas",
+  "terminalPane.tervinAskedForASession": "Tervin šeit prasīja sesiju un vēl nav saņēmis atbildi.",
+  "terminalPane.notRecordingCommands": "komandas netiek pierakstītas",
+  "terminalPane.somePromptMarks": "dažas uzvednes atzīmes",
+  "terminalPane.shellIntegrationOn": "čaulas integrācija ieslēgta",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Šeit ir ielādēts Tervin āķis, tāpēc katra komanda, par ko tas ziņo, kļūst par run.",
+  "terminalPane.running": "{running} darbojas",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Šī rūts sniedzas ārpus šī datora. Tervin nepalaida transportu, tāpēc nevar to nosaukt.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} darbojas šajā rūtī. Šis atver Tervin ierakstu par to, „{title}”.",
+  "terminalPane.noBranch": "nav zara",
+  "terminalPane.readingInputItDoesNot":
+    "Lasa ievadi, ko neatbalso: ekrāns netiek saglabāts, apraide apturēta, ielīmētais netiek paturēts",
+  "terminalPane.searchScrollback": "Meklēt ritināšanas vēsturē",
+  "terminalPane.noMatchFor": "Nav atbilstības „{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl pārvietot · w b vārdi · gg G gali · / meklēt · n nākamā · v V atlasīt · y kopēt · Esc iziet",
+  "terminalPane.finishedCommands": "· {finished} pabeigtas komandas",
+  "terminalPane.recordingIsPausedThisProgram": "Pierakstīšana ir pauzēta: šai programmai pieder režģis",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Kamēr tas ir augšā, nekas netiek pārtverts, un run saraksts atgriežas, kad tas pazūd.",
+  "terminalPane.jumpToBottom": "Pāriet uz apakšu, {distance}",
+  "terminalPane.jumpToBottom2": "Pāriet uz apakšu",
+  "terminalPane.connecting": "Savienojas",
+  "terminalPane.disconnected": "Atvienots",
+  "terminalPane.reconnect": "Savienot vēlreiz",
+  "terminalPane.controlModeEnded": "Vadības režīms beidzās",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nekas augšā neatjaunojas. {ended}",
+  "terminalPane.connections": "Savienojumi",
+  "terminalPane.startingANewSession": "Sākt jaunu sesiju",
+  "terminalPane.supervisorUnreachable": "Uzraugs nav sasniedzams",
+  "terminalPane.whateverWasRunningHereIs":
+    "Tas, kas šeit darbojās, netiek atsākts un var joprojām darboties tur, kur šis logs to neredz.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nekas augšā neatjaunojas. Sesija var joprojām darboties tur, kur šis logs to neredz, tāpēc nekas netiek ziņots kā beidzies. „Pievienot atkal” prasa uzraugam to,",
+  "terminalPane.startsAFreshShell": "sāk jaunu čaulu",
+  "terminalPane.runs": "izpilda {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; „Jauna sesija” {hostCommand}, atstājot to, kas darbojās, tur, kur tas ir.",
+  "terminalPane.reattach": "Pievienot atkal",
+  "terminalPane.newSession": "Jauna sesija",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin vairs nav komandas, kas sasniedza resursdatoru, tāpēc tas nevar savienot vēlreiz. Atveriet resursdatoru atkal no Savienojumiem.",
+  "terminalPane.ended": "{command} beidzās.",
+  "terminalPane.exitedWithStatus": "{command} beidzās ar statusu {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} „Savienot vēlreiz” to izpilda atkal: {nEWSESSION}",
+  "terminalPane.runningAgain": "Izpilda {command} vēlreiz: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "jauna čaula resursdatorā, zem augstāk esošās izvades. Savienojums ar iepriekšējo ir beidzies, un nekas augšā netiek atjaunots.",
+  "terminalPane.copy": "Kopēt",
+  "terminalPane.nothingSelected": "nekas nav atlasīts",
+  "terminalPane.paste": "Ielīmēt",
+  "terminalPane.selectAll": "Atlasīt visu",
+  "terminalPane.select": "Atlasīt {kind}",
+  "terminalPane.openWithDefaultApplication": "Atvērt ar noklusējuma lietotni",
+  "terminalPane.sendSelectionToAgent": "Nosūtīt atlasi aģentam",
+  "terminalPane.searchInThisPane": "Meklēt šajā rūtī",
 };
 
 export const READ: LanguageFile["READ"] = {};
