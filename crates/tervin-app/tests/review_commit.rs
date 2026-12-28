@@ -12,7 +12,7 @@ use git_service::GitService;
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
 use tervin_app::commands::CommandError;
 use tervin_app::publish_guard::Guard;
-use tervin_app::review_commit::{edit_line, still_at, Presses};
+use tervin_app::review_commit::{edit_lines, still_at, Presses};
 use tervin_app::review_git::{self, Checkout, Seen};
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -213,14 +213,23 @@ fn a_line_outside_the_open_project_is_not_edited() {
     std::fs::create_dir(&inside).unwrap();
     let id = git(f.root(), &["hash-object", "a.txt"]);
     for path in ["a.txt", "inside/../a.txt"] {
-        let refused = edit_line(&f.presses.git, &inside, path, &id, 1, "x").unwrap_err();
+        let refused =
+            edit_lines(&f.presses.git, &inside, path, &id, (1, 1), &["x".into()]).unwrap_err();
         assert_eq!(refused.code, "outside_project", "{path}");
     }
     assert_eq!(
         std::fs::read_to_string(f.root().join("a.txt")).unwrap(),
         "two\n"
     );
-    edit_line(&f.presses.git, f.root(), "a.txt", &id, 1, "x").unwrap();
+    edit_lines(
+        &f.presses.git,
+        f.root(),
+        "a.txt",
+        &id,
+        (1, 1),
+        &["x".into()],
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(f.root().join("a.txt")).unwrap(),
         "x\n"

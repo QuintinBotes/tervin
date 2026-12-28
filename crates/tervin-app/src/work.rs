@@ -1742,7 +1742,7 @@ pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Res
 
 /// Everything a pull request command touches. `permit` runs once, on the press, and puts the
 /// exact command to Rules as the person's own.
-async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
+pub(crate) async fn pull_requests(state: &Arc<AppState>) -> Result<PullRequests> {
     let (app, root) = (state.clone(), state.project_root());
     let gh = blocking(|| Ok(Gh::find())).await?;
     Ok(PullRequests {

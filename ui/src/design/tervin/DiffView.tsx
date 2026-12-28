@@ -18,12 +18,12 @@
  * for a diff the person agrees to and nobody they know wrote (#958). A tab is named too, or one
  * that became spaces would be the same line twice.
  * `edit` is optional too (#988): with it, each line of the new side has an Edit button at its end,
- * and the line it names is a box. What may be written is the host's to say.
+ * and the line it names is a box. While one is open, the same button on another line of that hunk
+ * takes the box up to it (#1016). What may be written is the host's to say.
  */
 
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { DiffLineKind, Hunk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Runs } from "./Literal";
@@ -55,32 +55,51 @@ function Outsiders({ text }: { text: string }) {
   );
 }
 
+const holds = (hunk: Hunk, line: number) => hunk.lines.some((l) => l.new_lineno === line);
+
 export type DiffSide = "new" | "old";
 
 export interface LineEdit {
-  /** The new-side line that is open. */
-  line: number | null;
+  /** The new-side lines that are open, and what is typed for them. */
+  open: { first: number; last: number; text: string; name: string } | null;
   busy: boolean;
+  /** Open a line, or take the open run up to it. */
   onOpen: (line: number) => void;
-  onSave: (line: number, text: string) => void;
+  onText: (text: string) => void;
+  onSave: () => void;
+  /** The open lines go, which an empty box does not say: that is one empty line. */
+  onRemove: () => void;
   onCancel: () => void;
 }
 
-/** One line as a box: Return saves it and Escape lets it go. */
-function LineBox({ line, was, edit }: { line: number; was: string; edit: LineEdit }) {
-  const [text, setText] = useState(was);
+/** The open lines as one box: ⌘Return saves it and Escape lets it go. */
+function LinesBox({ run, edit }: { run: NonNullable<LineEdit["open"]>; edit: LineEdit }) {
+  const keys = useId();
   return (
-    <form className="flex items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); if (!edit.busy) edit.onSave(line, text); }}>
-      <Input autoFocus aria-label={`Line ${line}`} value={text} onChange={(event) => setText(event.target.value)}
+    <div className="flex flex-col items-start gap-1.5 py-1">
+      <textarea autoFocus aria-label={run.name} aria-describedby={keys} value={run.text} wrap="off"
+        spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
+        rows={Math.min(20, run.text.split("\n").length)}
+        onChange={(event) => edit.onText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.stopPropagation();
-          edit.onCancel();
+          // An input method's own Return and Escape are about what it is composing.
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            edit.onCancel();
+          } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            if (!edit.busy) edit.onSave();
+          }
         }}
-        className="h-6 min-w-80 flex-1 px-1.5 font-mono text-[13px]" />
-      <Button type="submit" variant="outline" size="xs" disabled={edit.busy}>Save line</Button>
-      <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Cancel</Button>
-    </form>
+        className="w-full min-w-[80ch] rounded-md border bg-background px-1.5 py-0.5 font-mono text-[13px] leading-[1.6] text-foreground" />
+      <div className="flex items-center gap-1.5">
+        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onSave}>{run.first === run.last ? "Save line" : "Save lines"}</Button>
+        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onRemove}>{run.first === run.last ? "Remove line" : "Remove lines"}</Button>
+        <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Cancel</Button>
+        <span id={keys} className="font-sans text-xs text-terminal-muted">⌘Return saves, Escape gives back. Edit to here, on another line, opens the lines up to it.</span>
+      </div>
+    </div>
   );
 }
 
@@ -123,27 +142,32 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
               </span>
             </div>
             {hunkNotes?.(hunk)}
-            {hunk.lines.map((line, i) => (
-              <div key={i} data-diff-row={line.kind} className={cn("group/line", ROW, TINT[line.kind])}>
-                {cell(hunk, "old", line.old_lineno, line.kind === "removed")}
-                {cell(hunk, "new", line.new_lineno, line.kind === "added" || line.kind === "context")}
-                <span>{SIGN[line.kind]}</span>
-                {edit && line.new_lineno !== null && edit.line === line.new_lineno ? (
-                  <LineBox line={line.new_lineno} was={line.content} edit={edit} />
-                ) : (
-                  <span>
-                    {outsider ? <Outsiders text={line.content} /> : line.content}
-                    {edit && line.new_lineno !== null && (
-                      <button type="button" aria-label={`Edit line ${line.new_lineno}`} disabled={edit.busy}
-                        onClick={() => edit.onOpen(line.new_lineno!)}
-                        className="ml-3 cursor-pointer text-xs text-terminal-muted opacity-0 group-hover/line:opacity-100 hover:underline focus-visible:opacity-100">
-                        Edit
-                      </button>
-                    )}
-                  </span>
-                )}
-              </div>
-            ))}
+            {hunk.lines.map((line, i) => {
+              const n = line.new_lineno;
+              const run = edit?.open && holds(hunk, edit.open.first) ? edit.open : null;
+              if (run && n !== null && n > run.first && n <= run.last) return null;
+              const box = run !== null && n === run.first;
+              return (
+                <div key={i} data-diff-row={line.kind} className={cn("group/line", ROW, TINT[line.kind])}>
+                  {cell(hunk, "old", line.old_lineno, line.kind === "removed")}
+                  {cell(hunk, "new", n, line.kind === "added" || line.kind === "context")}
+                  <span>{SIGN[line.kind]}</span>
+                  {/* Keyed by its lines, so the box has the keyboard again when it takes more of them. */}
+                  {box ? <LinesBox key={run.name} run={run} edit={edit!} /> : (
+                    <span>
+                      {outsider ? <Outsiders text={line.content} /> : line.content}
+                      {edit && n !== null && (run || !edit.open) && (
+                        <button type="button" disabled={edit.busy} onClick={() => edit.onOpen(n)}
+                          aria-label={run ? `Edit lines ${Math.min(n, run.first)} to ${Math.max(n, run.last)}` : `Edit line ${n}`}
+                          className="ml-3 cursor-pointer text-xs text-terminal-muted opacity-0 group-hover/line:opacity-100 hover:underline focus-visible:opacity-100">
+                          {run ? "Edit to here" : "Edit"}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </Fragment>
         ))}
       </div>

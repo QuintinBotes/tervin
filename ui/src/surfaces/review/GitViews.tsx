@@ -9,10 +9,12 @@ import { Button } from "../../components/ui/button";
 import { LaunchpadRows } from "../../design/tervin/Launchpad";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { CommitRows, CompareRows } from "../../design/tervin/ReviewCommit";
+import { PullRows } from "../../design/tervin/ReviewPull";
 import { BlameRows, GitPage, GraphRows } from "../../design/tervin/ReviewHistory";
 import { CheckpointRows, RebaseRows, StashRows } from "../../design/tervin/ReviewRewrite";
 import { useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { useBranchPull } from "./useBranchPull";
 import { useCommit, useCompare } from "./useCommit";
 import { useBlame, useGraph } from "./useGitHistory";
 import { useLaunchpad } from "./useLaunchpad";
@@ -20,11 +22,16 @@ import { useCheckpoints, useRebase, useStashes } from "./useRewrite";
 
 function View({ title, onRefresh, children }: { title: string; onRefresh: () => void; children: ReactNode }) {
   const showReview = useWorkspace((s) => s.showReview);
+  const view = useWorkspace((s) => s.reviewView);
+  const { root } = useWorkspace((s) => s.reviewAt);
   return (
     <GitPage
       header={
         <PageHeader title={title}>
           <Button variant="ghost" onClick={() => showReview("changes")}>Back to changes</Button>
+          {(view === "compare" || view === "commit") && (
+            <Button variant="ghost" onClick={() => showReview("pull", { root, path: null })}>Pull request</Button>
+          )}
           <Button variant="ghost" onClick={onRefresh}>Refresh</Button>
         </PageHeader>
       }
@@ -73,6 +80,16 @@ function CommitPage() {
 export function CompareView() {
   const compare = useCompare();
   return <View title="Compare" onRefresh={compare.again}><CompareRows compare={compare} /></View>;
+}
+
+/** One per project, as {@link CommitView} is: a title and a text are for one repository. */
+export function PullView() {
+  return <PullPage key={useWorkspace((s) => s.environment?.project_root ?? "")} />;
+}
+
+function PullPage() {
+  const pull = useBranchPull();
+  return <View title="Pull request" onRefresh={pull.again}><PullRows pull={pull} /></View>;
 }
 
 export function CheckpointsView() {

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use block_engine::run::{Actor, Gate, Outcome};
 use parking_lot::RwLock;
 use tervin_app::commands::CommandError;
+use tervin_app::pull_request::branch::{BranchDraft, BranchPullView};
 use tervin_app::pull_request::{CreateDraft, Gh, Merge, MergeShown, PullRequestView, PullRequests};
 use tervin_app::work::{self, TaskDraft, VerdictHost};
 use tervin_core::binaries::Located;
@@ -1167,7 +1168,11 @@ async fn a_merged_pull_request_whose_branch_moved_on_offers_another() {
 
 #[test]
 fn gh_pr_merge_auto_is_never_run() {
-    let source = include_str!("../src/pull_request.rs");
+    let source = [
+        include_str!("../src/pull_request.rs"),
+        include_str!("../src/pull_request/branch.rs"),
+    ]
+    .concat();
     for flag in ["--auto", "--admin", "--delete-branch"] {
         assert!(!source.contains(flag), "{flag} is in pull_request.rs");
     }
@@ -1217,6 +1222,9 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
                 "PullRequests",
                 "prCreate",
                 "prMerge",
+                "git_pull_create",
+                "create_from_branch",
+                "gitPullCreate",
             ]
             .iter()
             .any(|word| text.contains(word))
@@ -1229,8 +1237,10 @@ fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
         [
             "crates/tervin-app/src/lib.rs",
             "crates/tervin-app/src/pull_request.rs",
+            "crates/tervin-app/src/pull_request/branch.rs",
             "crates/tervin-app/src/work.rs",
             "ui/src/lib/api.ts",
+            "ui/src/surfaces/review/useBranchPull.ts",
             "ui/src/surfaces/review/usePullRequest.ts",
         ],
         "a pull request is opened and merged by a person's press in Review, and nowhere else"
@@ -1521,4 +1531,284 @@ async fn a_slice_named_after_the_approve_is_held_at_merge_until_unknot_accepts_i
     let refused = f.merge().await.unwrap_err();
     assert_eq!(refused.code, "unknot_not_accepted", "{}", refused.message);
     assert!(f.ran(["pr", "merge"]).is_empty(), "gh pr merge ran");
+}
+
+// ------------------------------------------------- from any pushed branch (#1016)
+
+/// `feature` with one commit `origin` has and one it has not, and `behind`, which `origin` has whole.
+fn pushed(f: &Fixture) -> String {
+    let root = f.root();
+    git(&root, &["branch", "behind"]);
+    git(
+        &root,
+        &["update-ref", "refs/remotes/origin/behind", "behind"],
+    );
+    git(&root, &["switch", "-q", "-c", "feature"]);
+    let commit = |text: &str, message: &str| {
+        std::fs::write(root.join("source"), text).unwrap();
+        git(&root, &["commit", "-qam", message]);
+        git(&root, &["rev-parse", "HEAD"])
+    };
+    let head = commit("feature\n", "Add the feature\n\nBecause it was asked for.");
+    git(&root, &["update-ref", "refs/remotes/origin/feature", &head]);
+    commit("more\n", "Not pushed");
+    head
+}
+
+async fn offered(f: &Fixture, branch: Option<&str>, base: Option<&str>) -> BranchPullView {
+    let own = |name: &str| name.to_string();
+    f.requests()
+        .branch(&f.root(), branch.map(own), base.map(own))
+        .await
+        .unwrap()
+}
+
+fn from_feature(head: &str) -> BranchDraft {
+    BranchDraft {
+        draft: CreateDraft {
+            title: "My own title".into(),
+            body: "My own text\n".into(),
+            branch: "feature".into(),
+            ..draft()
+        },
+        head: head.into(),
+    }
+}
+
+#[tokio::test]
+async fn a_pull_request_opens_from_a_pushed_branch_with_the_title_and_text_the_person_left() {
+    let Some(f) = Fixture::new() else { return };
+    let head = pushed(&f);
+    // The branch the checkout is on, into the default one, where nothing is chosen.
+    let view = offered(&f, None, None).await;
+    assert_eq!(view.pushed, ["behind", "feature", "main"]);
+    assert_eq!(
+        (view.branch.as_deref(), view.base.as_deref()),
+        (Some("feature"), Some("main"))
+    );
+    let bringing = view.bringing.expect("read");
+    assert_eq!(
+        (bringing.title.as_str(), bringing.body.as_str()),
+        ("Add the feature", "Because it was asked for.")
+    );
+    assert_eq!(
+        (&bringing.head, bringing.unpushed),
+        (&head, 1),
+        "and what is not pushed is said"
+    );
+    assert_eq!(
+        view.create.expect("Create is offered").command,
+        "gh pr create --repo github.com/owner/repo --base main --head feature --title 'the title above' --body-file -"
+    );
+    assert!(
+        f.ran(["pr", "create"]).is_empty(),
+        "reading must not create"
+    );
+
+    let shown = BranchDraft {
+        draft: CreateDraft {
+            base: "behind".into(),
+            ..from_feature(&head).draft
+        },
+        ..from_feature(&head)
+    };
+    let made = f
+        .requests()
+        .create_from_branch(&f.root(), &shown, &f.serial)
+        .await
+        .unwrap();
+    assert_eq!(
+        (made.url.as_str(), made.problem),
+        ("https://github.com/owner/repo/pull/7", None)
+    );
+    let calls = f.ran(["pr", "create"]);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].args[2..],
+        [
+            "--repo",
+            "github.com/owner/repo",
+            "--base",
+            "behind",
+            "--head",
+            "feature",
+            "--title",
+            "My own title",
+            "--body-file",
+            "-"
+        ]
+    );
+    assert_eq!(calls[0].stdin, "My own text\n");
+    assert_eq!(
+        f.asked.lock().unwrap().len(),
+        1,
+        "Rules reads the one command"
+    );
+    let rows = f.store.list_runs(None, None, 10, None).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].run.outcome, rows[0].run.gate),
+        (Outcome::Ok, Gate::EnforcedAllow)
+    );
+    assert_eq!(
+        f.board.pull_request(&f.task.id).unwrap(),
+        None,
+        "it is no Task's branch"
+    );
+}
+
+#[tokio::test]
+async fn a_branch_with_nothing_to_open_says_why_and_one_never_pushed_is_not_asked_about() {
+    let Some(f) = Fixture::new() else { return };
+    pushed(&f);
+    let view = offered(&f, Some(BRANCH), None).await;
+    assert!(view
+        .cannot
+        .unwrap()
+        .contains("has not seen task/change on origin"));
+    assert!(view.create.is_none() && f.calls().is_empty(), "gh was run");
+
+    for (branch, base, word) in [
+        ("main", None, "the branch it would go into"),
+        ("feature", Some("gone"), "has not seen gone"),
+        ("behind", None, "has every commit"),
+    ] {
+        let view = offered(&f, Some(branch), base).await;
+        let why = view.cannot.expect("a reason");
+        assert!(why.contains(word), "{why}");
+        assert!(view.create.is_none(), "{branch}");
+    }
+    f.answer(
+        "repo-view",
+        r#"{"isFork":true,"defaultBranchRef":{"name":"main"}}"#,
+    );
+    let view = offered(&f, Some("feature"), None).await;
+    assert!(view.cannot.unwrap().contains("is a fork") && view.create.is_none());
+
+    git(
+        &f.root(),
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            "git@github.com:me/repo.git",
+        ],
+    );
+    let asked = f.calls().len();
+    let view = offered(&f, Some("feature"), None).await;
+    assert!(view.cannot.unwrap().contains("another address") && view.create.is_none());
+    assert_eq!(f.calls().len(), asked);
+}
+
+#[tokio::test]
+async fn a_branch_that_has_a_pull_request_shows_it_and_opens_no_second() {
+    let Some(f) = Fixture::new() else { return };
+    let head = pushed(&f);
+    f.answer("pr-list", &f.listed("OPEN", &head));
+    let view = offered(&f, Some("feature"), Some("behind")).await;
+    let existing = view.existing.expect("shown");
+    assert_eq!(
+        (existing.number, existing.state),
+        (7, PullRequestState::Open)
+    );
+    assert_eq!(view.base.as_deref(), Some("main"), "its own base");
+    assert!(view.create.is_none());
+    let refused = f
+        .requests()
+        .create_from_branch(&f.root(), &from_feature(&head), &f.serial)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "pull_request_moved");
+    assert!(f.ran(["pr", "create"]).is_empty());
+
+    f.answer("pr-list", &f.listed("MERGED", &head));
+    let view = offered(&f, Some("feature"), None).await;
+    assert!(view.cannot.unwrap().contains("merged pull request #7") && view.create.is_none());
+    f.answer("pr-list", &f.listed("MERGED", &f.head));
+    assert!(
+        offered(&f, Some("feature"), None).await.create.is_some(),
+        "the branch moved on"
+    );
+    f.answer("pr-list", &f.listed("CLOSED", &head));
+    let view = offered(&f, Some("feature"), None).await;
+    assert!(view.existing.is_some() && view.create.is_some());
+}
+
+#[tokio::test]
+async fn a_branch_that_moved_since_it_was_shown_even_while_rules_was_asked_is_not_opened() {
+    let Some(f) = Fixture::new() else { return };
+    let head = pushed(&f);
+    let stale = from_feature(&f.head);
+    for shown in [
+        stale,
+        BranchDraft {
+            draft: CreateDraft {
+                repo: "owner/other".into(),
+                ..from_feature(&head).draft
+            },
+            head: head.clone(),
+        },
+        BranchDraft {
+            draft: CreateDraft {
+                title: " ".into(),
+                ..from_feature(&head).draft
+            },
+            head: head.clone(),
+        },
+    ] {
+        f.requests()
+            .create_from_branch(&f.root(), &shown, &f.serial)
+            .await
+            .unwrap_err();
+    }
+    assert!(f.asked.lock().unwrap().is_empty());
+
+    let mut requests = f.requests();
+    let root = f.root();
+    requests.permit = Arc::new(move |_| {
+        git(
+            &root,
+            &["update-ref", "refs/remotes/origin/feature", "feature"],
+        );
+        Ok(Gate::EnforcedAllow)
+    });
+    let refused = requests
+        .create_from_branch(&f.root(), &from_feature(&head), &f.serial)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "pull_request_moved");
+
+    *f.denied.lock().unwrap() = true;
+    let now = git(&f.root(), &["rev-parse", "feature"]);
+    let refused = f
+        .requests()
+        .create_from_branch(&f.root(), &from_feature(&now), &f.serial)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "rules");
+    assert!(f.ran(["pr", "create"]).is_empty());
+    assert!(f.store.list_runs(None, None, 10, None).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_tasks_branch_opened_from_review_is_known_to_its_task_before_an_approve() {
+    let Some(f) = Fixture::new() else { return };
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/task/change", BRANCH],
+    );
+    let shown = BranchDraft {
+        draft: draft(),
+        head: f.head.clone(),
+    };
+    f.requests()
+        .create_from_branch(&f.root(), &shown, &f.serial)
+        .await
+        .unwrap();
+    let noted = f.board.pull_request(&f.task.id).unwrap().expect("noted");
+    assert_eq!((noted.number, noted.state), (7, PullRequestState::Open));
+    f.verdict(Verdict::Approve, None)
+        .await
+        .expect_err("an Approve that never saw it must not squash the branch");
 }

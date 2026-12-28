@@ -20,7 +20,7 @@ import { ChecksSection } from "../../design/tervin/Checks";
 import { MergeQueueSection } from "../../design/tervin/MergeQueue";
 import { ReviewVoiceSection } from "../../design/tervin/ReviewVoice";
 import { useWorkspace } from "../../lib/store";
-import { BlameView, CheckpointsView, CommitView, CompareView, GraphView, LaunchpadView, RebaseView, StashesView } from "./GitViews";
+import { BlameView, CheckpointsView, CommitView, CompareView, GraphView, LaunchpadView, PullView, RebaseView, StashesView } from "./GitViews";
 import { useBreaker, useBreakerSession } from "./useBreaker";
 import { useChanges } from "./useChanges";
 import { useConflicts } from "./useConflicts";
@@ -47,6 +47,7 @@ export function ReviewSurface() {
   if (view === "checkpoints") return <CheckpointsView key={root ?? ""} />;
   if (view === "commit") return <CommitView key={root ?? ""} />;
   if (view === "compare") return <CompareView />;
+  if (view === "pull") return <PullView key={root ?? ""} />;
   return <Changes />;
 }
 
@@ -92,6 +93,7 @@ function Changes() {
           {/* Here and not with a change set's own views: a clean copy still has commits to push. */}
           <Button variant="ghost" onClick={() => showReview("commit", { root: review.root || null, path: null })}>Commit and push</Button>
           <Button variant="ghost" onClick={() => showReview("compare", { root: review.root || null, path: null })}>Compare</Button>
+          <Button variant="ghost" onClick={() => showReview("pull", { root: review.root || null, path: null })}>Pull request</Button>
           {/* Not dimmed while a read is out: a second read supersedes the first. */}
           <Button variant="ghost" onClick={() => { review.onRefresh(); overlap.again(); conflicts.again(); queue.again(); reach.clear(); map.again(); }}>
             {review.refreshLabel}

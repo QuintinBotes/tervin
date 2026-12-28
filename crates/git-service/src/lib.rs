@@ -46,6 +46,7 @@ pub mod history;
 pub mod identity;
 pub mod model;
 pub mod publish;
+pub mod pushed;
 pub mod rewrite;
 
 pub use checkpoint::{BlockCheckpoint, Checkpoint, STORE_BYTES};
@@ -59,6 +60,7 @@ pub use model::{
 };
 
 pub use publish::{Committed, Compared, PushOffer, Pushed, Staged, StagedId};
+pub use pushed::{Bringing, OriginBranches};
 pub use rewrite::{RebasePlan, RebaseRow, RebaseStep, RebaseVerb, Rebased, Stash};
 
 use model::{change_kind_from_code, is_null_oid};
@@ -1063,7 +1065,7 @@ impl GitService {
         // never lists one, so only a path asked for by name meets this.
         refuse_linked(root, path)?;
         let mut args = DIFF.to_vec();
-        // The whole blob id, which is what [`Self::edit_line`] is held to.
+        // The whole blob id, which is what [`Self::edit_lines`] is held to.
         args.extend(["--full-index", "--no-index", "--", "/dev/null", path]);
         let Contained { command, emptied } = contained(root, &args, &[root], GIT_LIMIT)?;
         let output = output_within(root, command, None, GIT_LIMIT)?;

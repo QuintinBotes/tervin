@@ -58,7 +58,8 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * holds #328's eight, beside the one lease they act on, and `newer_version.rs` #928's three, beside
  * the one request the switch lets out. `secret_address.rs` holds #916's four, beside the one place
  * the value is kept, and `text_search.rs` #983's two, beside the flag one of them raises to stop the
- * other. `review_commit.rs` holds #988's six, beside what a commit and a push go past. #984 adds three:
+ * other. `review_commit.rs` holds #988's six, beside what a commit and a push go past, and
+ * `pull_request::branch` #1016's two, beside a Task's. #984 adds three:
  * `variable_sets.rs`, beside the one read of a secret, `saved_prompts.rs`, beside the file it keeps,
  * and `argument_choices.rs`, beside the one command it runs. `thread_export.rs` holds #987's one, beside
  * the rendering it writes. #985's are `editor.rs`, `login_item.rs`, `dock_icon.rs` and `command_file.rs`, each
@@ -66,7 +67,7 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * and `tab_templates.rs` #982's three, beside what an answer may be. `pane_move.rs` holds #980's eight, beside
  * the one table that decides whose a moving pane is.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

@@ -1628,7 +1628,9 @@ pub fn run() -> anyhow::Result<()> {
             review_commit::git_push_offer,
             review_commit::git_push,
             review_commit::git_compare,
-            review_commit::git_edit_line,
+            review_commit::git_edit_lines,
+            pull_request::branch::git_pull_offer,
+            pull_request::branch::git_pull_create,
             commands::code_map_read,
             // universal search
             commands::search_all,

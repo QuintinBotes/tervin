@@ -1,0 +1,93 @@
+import { useMemo, useState } from "react";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { useCheckouts } from "./useGitHistory";
+import { useHostRead } from "./useHostRead";
+import { usePresses } from "./usePresses";
+import { short } from "./usePullRequest";
+
+const commits = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
+
+/**
+ * A pull request from any pushed branch (#1016). What Create sends is what is drawn, and the host
+ * refuses where that is no longer what it finds. Read when opened, on a choice and on Refresh.
+ */
+export function useBranchPull() {
+  const { root } = useWorkspace((s) => s.reviewAt);
+  const showReview = useWorkspace((s) => s.showReview);
+  // Null is what the host answers with: the branch the checkout is on, and the default one.
+  const [branch, setBranch] = useState<string | null>(null);
+  const [base, setBase] = useState<string | null>(null);
+  // Null is the host's own start, until the person types.
+  const [title, setTitle] = useState<string | null>(null);
+  const [body, setBody] = useState<string | null>(null);
+  const read = useHostRead(useMemo(() => () => api.gitPullOffer(root, branch, base), [root, branch, base]));
+  const { busy, done, problem, act } = usePresses(read.again);
+
+  const view = read.value;
+  const from = view?.branch ?? branch;
+  const into = view?.base ?? base;
+  const bringing = view?.bringing ?? null;
+  const existing = view?.existing ?? null;
+  const drawn = { title: title ?? bringing?.title ?? "", body: body ?? bringing?.body ?? "" };
+  const rows = (view?.pushed ?? []).map((name) => ({ id: name, label: name }));
+  const here = view !== null && from !== null && from === view.here;
+  const unseen = view !== null && from !== null && view.repo !== null && !view.pushed.includes(from);
+  const behind = bringing !== null && bringing.unpushed > 0;
+
+  return {
+    again: read.again,
+    busy,
+    done,
+    failure: problem,
+    checkouts: useCheckouts(),
+    root: root ?? "",
+    onRoot: (id: string) => showReview("pull", { root: id || null, path: null }),
+    branches: rows,
+    from,
+    into,
+    onFrom: (name: string) => {
+      // Another branch's commits are what its title and text start from.
+      if (name !== from) { setTitle(null); setBody(null); }
+      setBranch(name);
+    },
+    onInto: setBase,
+    problem: read.problem ?? view?.problem ?? null,
+    sentence: !view ? (read.problem ? null : "Reading this branch, and GitHub through gh.") : view.cannot,
+    existing: existing && {
+      title: `#${existing.number} ${existing.title}`,
+      line: `This branch has a pull request: ${existing.state}${existing.draft ? ", draft" : ""}, into ${existing.base}.`,
+      url: existing.url,
+    },
+    facts: bringing && view ? [
+      { name: "Repository", value: `github.com/${view.repo}` },
+      { name: "From", value: `${from} at ${short(bringing.head)}, as this clone last saw it on origin` },
+      { name: "Into", value: into ?? "" },
+      { name: "Holds", value: bringing.count === null ? `This clone has not seen ${into} on origin, so it cannot say which commits.`
+        : `${commits(bringing.count)} that ${into} does not have` },
+    ] : [],
+    commits: bringing?.commits ?? [],
+    more: bringing?.count && bringing.count > bringing.commits.length ? `${bringing.count - bringing.commits.length} older ones too.` : null,
+    unpushed: behind ? `${commits(bringing.unpushed)} on ${from} here ${bringing.unpushed === 1 ? "is" : "are"} not on origin, so ${bringing.unpushed === 1 ? "it is" : "they are"} not in this.${here ? "" : " Push from the copy of the repo that is on it."}` : null,
+    /** The way to push, for the one branch Commit and push here is about. */
+    onPush: here && (unseen || behind) ? () => showReview("commit", { root, path: null }) : null,
+    create: !view?.create || !bringing ? null : {
+      title: drawn.title,
+      onTitle: setTitle,
+      body: drawn.body,
+      onBody: setBody,
+      command: view.create.command,
+      ready: drawn.title.trim() !== "",
+      label: busy ? "Opening the pull request" : "Create pull request",
+      onPress: () => void act(async () => {
+        const made = await api.gitPullCreate(root, view.at, {
+          title: drawn.title, body: drawn.body, repo: view.repo!, branch: from!, base: view.create!.base, head: bringing.head,
+        });
+        if (!made.url) throw new Error(made.problem ?? "gh did not say which pull request it opened.");
+        setTitle(null);
+        setBody(null);
+        return `Opened ${made.url}.${made.problem ? ` ${made.problem}` : ""}`;
+      }),
+    },
+  };
+}

@@ -1144,6 +1144,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });
     out.push({ id: "view.review.commit", label: "Commit and push", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("commit") });
     out.push({ id: "view.review.compare", label: "Compare with a branch or commit", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("compare") });
+    out.push({ id: "view.review.pull", label: "Open a pull request from a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("pull") });
     out.push({
       id: "view.review.blame",
       label: "Blame a file",

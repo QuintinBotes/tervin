@@ -34,6 +34,8 @@ use crate::commands::{blocking, status_of, CommandError, Result};
 use crate::state::{AppState, ThreadWorktree};
 use crate::work::{pr_destination, project_key, task_row, PrDestination};
 
+pub mod branch;
+
 /// The longest one read may take. A person is looking at the row it fills, and a `gh` that has
 /// not answered by then is waiting on a network that is not there.
 pub(crate) const READ: Duration = Duration::from_secs(30);
@@ -706,6 +708,20 @@ pub struct CreateDraft {
     pub base: String,
 }
 
+impl CreateDraft {
+    /// The one command its Create runs, with the body on standard input.
+    fn command(&self) -> Result<Vec<String>> {
+        let title = self.title.trim();
+        if title.is_empty() || title.contains('\n') {
+            return Err(CommandError::new(
+                "pull_request_title",
+                "A pull request needs a title of one line.",
+            ));
+        }
+        Ok(create_args(&self.repo, &self.base, &self.branch, title))
+    }
+}
+
 /// What [`PullRequests::merge`] did. `merged` is GitHub's word, read again afterwards: with a
 /// merge queue, `gh` succeeds and nothing is merged yet.
 #[derive(Debug, Clone, Serialize)]
@@ -734,15 +750,17 @@ impl PullRequests {
                     base: v.base,
                 });
             let repo_root = git.repo_root(&root).unwrap_or_else(|| root.clone());
-            let place = match (&task.branch, pr_destination(git.remote_url(&repo_root).as_deref())) {
-                (None, _) => Err("This Task has no branch, so there is nothing to open a pull request from.".to_string()),
-                (_, PrDestination::None) => Err("This repository has no `origin` remote, so there is nowhere to open a pull request.".into()),
-                (_, PrDestination::Local { .. } | PrDestination::Other { .. }) => Err("This repository's `origin` is not on github.com, so Tervin has nowhere to open a pull request.".into()),
-                (Some(branch), PrDestination::Github { repo }) if is_repository(&repo) => Ok((repo, branch.clone())),
-                (Some(_), PrDestination::Github { .. }) => Err("This repository's `origin` does not name a repository on github.com that Tervin can read.".into()),
+            let place = match &task.branch {
+                None => Err(
+                    "This Task has no branch, so there is nothing to open a pull request from."
+                        .to_string(),
+                ),
+                Some(branch) => on_github(git.remote_url(&repo_root).as_deref())
+                    .map(|repo| (repo, branch.clone())),
             };
             let pushed_head = task.branch.as_ref().and_then(|branch| {
-                git.resolve_commit(&repo_root, &format!("refs/remotes/origin/{branch}")).ok()
+                git.resolve_commit(&repo_root, &format!("refs/remotes/origin/{branch}"))
+                    .ok()
             });
             Ok(Facts {
                 local_head: branch_tip(&git, &root, &task),
@@ -1154,13 +1172,7 @@ impl PullRequests {
         let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let (_, repo, branch) = self.in_review(id).await?;
-        let title = shown.title.trim();
-        if title.is_empty() || title.contains('\n') {
-            return Err(CommandError::new(
-                "pull_request_title",
-                "A pull request needs a title of one line.",
-            ));
-        }
+        let command = shown.command()?;
         let gh = |why: String| CommandError::new("gh", why);
         let already = self.listed(&repo, &branch).await.map_err(gh)?;
         let offer = self
@@ -1172,14 +1184,31 @@ impl PullRequests {
         {
             return Err(CommandError::new("pull_request_moved", MOVED));
         }
-        let command = create_args(&repo, &shown.base, &branch, title);
         let gate = self.permitted(line(&command)).await?;
+        let (mut created, noted) = self.opened(shown, &command, gate).await?;
+        if let Some(noted) = noted {
+            if let Err(e) = self.note(id, Some(noted)).await {
+                created.problem = Some(format!("The board could not record it: {}", e.message));
+            }
+        }
+        Ok(created)
+    }
+
+    /// Run `command`, which is `shown`'s, once, and read which pull request `gh` says it opened.
+    async fn opened(
+        &self,
+        shown: &CreateDraft,
+        command: &[String],
+        gate: Gate,
+    ) -> Result<(Created, Option<TaskPullRequest>)> {
+        let CreateDraft {
+            repo, branch, base, ..
+        } = shown;
         let intent = format!(
-            "Open a pull request on github.com/{repo} from {branch} into {}, through gh",
-            shown.base
+            "Open a pull request on github.com/{repo} from {branch} into {base}, through gh"
         );
         let (printed, mut problem) = self
-            .write(&command, shown.body.as_bytes(), intent, &branch, gate)
+            .write(command, shown.body.as_bytes(), intent, branch, gate)
             .await?;
         let printed = plain(&printed);
         let url = printed
@@ -1188,28 +1217,19 @@ impl PullRequests {
             .map(str::trim)
             .find(|l| l.starts_with("https://github.com/"));
         let number = url.and_then(|url| url.rsplit_once("/pull/")?.1.parse().ok());
-        match (url, number) {
-            (Some(url), Some(number)) => {
-                let noted = TaskPullRequest {
-                    number,
-                    url: url.to_string(),
-                    state: PullRequestState::Open,
-                };
-                if let Err(e) = self.note(id, Some(noted)).await {
-                    problem = Some(format!("The board could not record it: {}", e.message));
-                }
-            }
-            _ => {
-                problem = Some(format!(
-                    "gh printed no pull request address Tervin could read: {}",
-                    printed.trim()
-                ))
-            }
+        let noted = url.zip(number).map(|(url, number)| TaskPullRequest {
+            number,
+            url: url.to_string(),
+            state: PullRequestState::Open,
+        });
+        if noted.is_none() {
+            problem = Some(format!(
+                "gh printed no pull request address Tervin could read: {}",
+                printed.trim()
+            ));
         }
-        Ok(Created {
-            url: url.unwrap_or_default().to_string(),
-            problem,
-        })
+        let url = url.unwrap_or_default().to_string();
+        Ok((Created { url, problem }, noted))
     }
 
     /// Merge the pull request the person was shown, at the commit they approved.
@@ -1471,6 +1491,16 @@ pub async fn read_for_tab(
         }
     }
     Ok(answer)
+}
+
+/// The `owner/name` on github.com that `origin`'s address names, or why there is none.
+fn on_github(origin: Option<&str>) -> std::result::Result<String, String> {
+    match pr_destination(origin) {
+        PrDestination::Github { repo } if is_repository(&repo) => Ok(repo),
+        PrDestination::Github { .. } => Err("This repository's `origin` does not name a repository on github.com that Tervin can read.".into()),
+        PrDestination::Local { .. } | PrDestination::Other { .. } => Err("This repository's `origin` is not on github.com, so Tervin has nowhere to open a pull request.".into()),
+        PrDestination::None => Err("This repository has no `origin` remote, so there is nowhere to open a pull request.".into()),
+    }
 }
 
 /// Whether `repo` is an `owner/name` GitHub could hold. It becomes part of an argument.

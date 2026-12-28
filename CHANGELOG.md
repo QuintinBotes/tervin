@@ -220,7 +220,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - Push is a button of its own. It shows the remote, the branch and the commits that go, passes Tervin Rules, and
   never forces: a push the remote rejects is reported as rejected. No agent, trigger or script can press it.
 - Compare shows what a copy of the repo committed since it left any branch, tag or commit.
-- A line in an uncommitted diff can be edited where it is drawn. It is saved to the file, unless the file changed.
+- Lines in an uncommitted diff can be edited where they are drawn, one or several next to each other: press Edit on one
+  and "Edit to here" on another. You can add lines and remove them. They are saved to the file, unless the file changed or
+  the file panel holds an unsaved edit of it.
+- Pull request opens one on GitHub from any branch you have pushed, through your own `gh`. You choose the branch and the one
+  it goes into, and see and change the title and the text first. A branch that has one shows it instead. Nothing is pushed.
 
 ### Extensions that carry palettes, workflows and saved commands
 

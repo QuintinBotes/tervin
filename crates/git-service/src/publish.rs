@@ -1,5 +1,5 @@
-//! A person's commit and push from Review, the comparison with any commit, and one edited line
-//! (#988).
+//! A person's commit and push from Review, the comparison with any commit, and an edited run of
+//! lines (#988, #1016).
 //!
 //! **What was shown is what is done, or nothing is.** A commit is held to the branch, the HEAD and
 //! the tree of the index that were drawn; a push to the exact commit, remote and branch; an edit to
@@ -301,7 +301,7 @@ fn without_user(url: &str) -> String {
 }
 
 impl GitService {
-    fn head_branch(&self, root: &Path) -> Option<String> {
+    pub(crate) fn head_branch(&self, root: &Path) -> Option<String> {
         let full = self.run(root, &["symbolic-ref", "-q", "HEAD"]).ok()?;
         Some(full.trim().strip_prefix("refs/heads/")?.to_string())
     }
@@ -497,7 +497,7 @@ impl GitService {
     }
 
     /// Every address `remote` is pushed to, as git uses them.
-    fn push_urls(&self, root: &Path, remote: &str) -> Result<Vec<String>> {
+    pub(crate) fn push_urls(&self, root: &Path, remote: &str) -> Result<Vec<String>> {
         let args = ["remote", "get-url", "--push", "--all", "--", remote];
         Ok(self.run(root, &args)?.lines().map(String::from).collect())
     }
@@ -712,18 +712,20 @@ impl GitService {
         })
     }
 
-    /// Write `text` over line `line` of `path`, where the file is still the blob `drawn` that the
-    /// diff ended at. The line keeps its own ending.
-    pub fn edit_line(
+    /// Put `new` in the place of `count` lines of `path` from line `first`, where the file is still
+    /// the blob `drawn` that the diff ended at. No line outside that run changes.
+    pub fn edit_lines(
         &self,
         root: &Path,
         path: &str,
         drawn: &str,
-        line: usize,
-        text: &str,
+        (first, count): (usize, usize),
+        new: &[String],
     ) -> Result<()> {
-        if text.contains(['\n', '\r', '\0']) {
-            return Err(refused("One line is edited at a time."));
+        if new.iter().any(|line| line.contains(['\n', '\r', '\0'])) {
+            return Err(refused(
+                "Each line is sent on its own, with no line break in it.",
+            ));
         }
         if !crate::is_object_id(drawn) {
             return Err(refused("This diff does not say which file it ends at."));
@@ -740,23 +742,77 @@ impl GitService {
             return Err(crate::changed_since());
         }
         self.replace_drawn(root, path, drawn, |bytes| {
-            let mut lines: Vec<&[u8]> = bytes.split_inclusive(|b| *b == b'\n').collect();
-            let old = line
-                .checked_sub(1)
-                .and_then(|at| lines.get_mut(at))
+            let lines: Vec<&[u8]> = bytes.split_inclusive(|b| *b == b'\n').collect();
+            let from = first.checked_sub(1).ok_or_else(crate::changed_since)?;
+            let run = from
+                .checked_add(count)
+                .filter(|_| count > 0)
+                .and_then(|to| lines.get(from..to))
                 .ok_or_else(crate::changed_since)?;
-            if std::str::from_utf8(old).is_err() {
-                return Err(refused(
-                    "This line is not UTF-8, so what is drawn is not what it holds. Edit it in your editor.",
-                ));
-            }
-            let body = old.strip_suffix(b"\n").unwrap_or(old);
-            let body = body.strip_suffix(b"\r").unwrap_or(body);
-            let new = [text.as_bytes(), &old[body.len()..]].concat();
-            *old = &new;
-            Ok(lines.concat())
+            let before = from.checked_sub(1).map(|at| lines[at]);
+            let run = replaced(run, new, before, from + count == lines.len())?;
+            Ok([lines[..from].concat(), run, lines[from + count..].concat()].concat())
         })
     }
+}
+
+/// One line as what it says and how it ends.
+fn parted(line: &[u8]) -> Result<(&str, &str)> {
+    let line = std::str::from_utf8(line).map_err(|_| {
+        refused(
+            "A line here is not UTF-8, so what is drawn is not what it holds. Edit it in your editor.",
+        )
+    })?;
+    let body = line.strip_suffix('\n').unwrap_or(line);
+    let body = if body.len() < line.len() {
+        body.strip_suffix('\r').unwrap_or(body)
+    } else {
+        body
+    };
+    if body.contains('\r') {
+        return Err(refused(
+            "A line here holds a carriage return of its own, which a text box would turn into a line break. Edit it in your editor.",
+        ));
+    }
+    Ok((body, &line[body.len()..]))
+}
+
+/// `new` with line endings: a line that is as it was keeps its own, and any other takes the one of
+/// the line in its place, else of the last of the `old` ones. `last` is a run that ends the file,
+/// which stays without a final newline where it had none.
+fn replaced(old: &[&[u8]], new: &[String], before: Option<&[u8]>, last: bool) -> Result<Vec<u8>> {
+    let old = old
+        .iter()
+        .map(|line| parted(line))
+        .collect::<Result<Vec<_>>>()?;
+    let least = old.len().min(new.len());
+    let head = (0..least).take_while(|&i| old[i].0 == new[i]).count();
+    let tail = (1..=least - head)
+        .take_while(|&i| old[old.len() - i].0 == new[new.len() - i])
+        .count();
+    let (kept, changed) = (new.len() - tail, old.len() - tail);
+    let crlf = |line: &[u8]| line.ends_with(b"\r\n");
+    let usual = match old.iter().rev().find(|line| !line.1.is_empty()) {
+        Some(line) => line.1,
+        None if before.is_some_and(crlf) => "\r\n",
+        None => "\n",
+    };
+    let open = last && old.last().is_some_and(|line| line.1.is_empty());
+    let mut out = String::new();
+    for (i, body) in new.iter().enumerate() {
+        let own = match i {
+            _ if i >= kept => old[i - kept + changed].1,
+            _ if i < changed => old[i].1,
+            _ => usual,
+        };
+        out.push_str(body);
+        out.push_str(match own {
+            _ if open && i + 1 == new.len() => "",
+            "" => usual,
+            own => own,
+        });
+    }
+    Ok(out.into_bytes())
 }
 
 fn short(sha: &str) -> &str {
@@ -1280,7 +1336,13 @@ mod tests {
         assert_eq!(files[0].path, "note ");
         let id = repo.read_git(&["hash-object", "note "]);
         svc()
-            .edit_line(repo.path(), &files[0].path, &id, 1, "mine")
+            .edit_lines(
+                repo.path(),
+                &files[0].path,
+                &id,
+                (1, 1),
+                &["mine".to_string()],
+            )
             .unwrap();
         let read = |name| std::fs::read_to_string(repo.path().join(name)).unwrap();
         assert_eq!(
@@ -1346,8 +1408,9 @@ mod tests {
                 .unwrap();
             file.postimage_id().unwrap().to_string()
         };
-        let edit =
-            |id: &str, line, text: &str| svc().edit_line(repo.path(), "a.txt", id, line, text);
+        let edit = |id: &str, line, text: &str| {
+            svc().edit_lines(repo.path(), "a.txt", id, (line, 1), &[text.to_string()])
+        };
         let read = || std::fs::read_to_string(&at).unwrap();
 
         let first = drawn(DiffMode::Unstaged);
@@ -1377,6 +1440,62 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_lines_grows_shrinks_or_goes_and_every_line_that_stays_keeps_its_ending() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "x\n", "first");
+        let at = repo.path().join("a.txt");
+        let edit = |before: &str, run: (usize, usize), new: &[&str]| {
+            std::fs::write(&at, before).unwrap();
+            let id = repo.read_git(&["hash-object", "--no-filters", "a.txt"]);
+            let new: Vec<String> = new.iter().map(|line| line.to_string()).collect();
+            svc()
+                .edit_lines(repo.path(), "a.txt", &id, run, &new)
+                .map(|()| std::fs::read_to_string(&at).unwrap())
+                .map_err(|e| (e.to_string(), std::fs::read_to_string(&at).unwrap()))
+        };
+        let mixed = "a\r\nb\nc\r\nd\r\n";
+        for (before, run, new, after) in [
+            // One put in above two that stay, whose own endings are not each other's.
+            (
+                mixed,
+                (2, 2),
+                &["new", "b", "c"][..],
+                "a\r\nnew\r\nb\nc\r\nd\r\n",
+            ),
+            (mixed, (1, 3), &["a", "c"], "a\r\nc\r\nd\r\n"),
+            (mixed, (2, 2), &["B", "C"], "a\r\nB\nC\r\nd\r\n"),
+            (mixed, (2, 2), &[], "a\r\nd\r\n"),
+            (mixed, (2, 1), &[""], "a\r\n\nc\r\nd\r\n"),
+            // No final newline: it stays so, and what is no longer last gets the file's own ending.
+            ("a\r\nb", (2, 1), &["b", "c"], "a\r\nb\r\nc"),
+            ("a\nb", (1, 2), &["a"], "a"),
+            ("b", (1, 1), &["b", "c"], "b\nc"),
+            // Only the lines that were opened: the one above keeps its newline.
+            ("a\nb", (2, 1), &[], "a\n"),
+        ] {
+            assert_eq!(
+                edit(before, run, new).unwrap(),
+                after,
+                "{before:?} {run:?} {new:?}"
+            );
+        }
+        for (before, run, new) in [
+            (mixed, (4, 2), &["x"][..]),
+            (mixed, (0, 1), &["x"]),
+            (mixed, (2, 0), &["x"]),
+            (mixed, (2, usize::MAX), &["x"]),
+            (mixed, (1, 1), &["x\ny"]),
+            ("a\rb\nc\n", (1, 2), &["x"]),
+        ] {
+            let (_, now) = edit(before, run, new).unwrap_err();
+            assert_eq!(now, before, "{run:?} {new:?}");
+        }
+    }
+
+    #[test]
     fn a_new_files_line_can_be_edited_and_a_link_or_gits_own_file_cannot() {
         if !have_git() {
             return;
@@ -1390,7 +1509,13 @@ mod tests {
             .unwrap();
         let id = file.postimage_id().unwrap();
         svc()
-            .edit_line(repo.path(), "dir/new.txt", id, 1, "edited")
+            .edit_lines(
+                repo.path(),
+                "dir/new.txt",
+                id,
+                (1, 1),
+                &["edited".to_string()],
+            )
             .unwrap();
         assert_eq!(
             std::fs::read_to_string(repo.path().join("dir/new.txt")).unwrap(),
@@ -1404,7 +1529,9 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("x"), repo.path().join("one")).unwrap();
         for path in ["link/x", "one"] {
             assert!(
-                svc().edit_line(repo.path(), path, &id, 1, "x").is_err(),
+                svc()
+                    .edit_lines(repo.path(), path, &id, (1, 1), &["x".to_string()])
+                    .is_err(),
                 "{path}"
             );
         }
@@ -1415,7 +1542,9 @@ mod tests {
         let id = repo.read_git(&["hash-object", ".git/config"]);
         for path in [".git/config", ".GIT/config"] {
             assert!(
-                svc().edit_line(repo.path(), path, &id, 1, "x").is_err(),
+                svc()
+                    .edit_lines(repo.path(), path, &id, (1, 1), &["x".to_string()])
+                    .is_err(),
                 "{path}"
             );
         }

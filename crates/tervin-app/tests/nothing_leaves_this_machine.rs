@@ -535,9 +535,12 @@ const OUTBOUND: &[Site] = &[
                   the open project or a worktree cut from it, and again, once the answer is \
                   over two minutes old, when a command ends, the window regains focus or \
                   the tabs or their settings change. \
+                  Review's Pull request view (`pull_request/branch.rs`) reads when it is \
+                  opened, refreshed, given another branch or its Create is pressed, and \
+                  only about a branch this clone has seen on `origin`. \
                   Nothing else at startup and nothing on a timer.",
-        carries: "on a read, the repository's name, the branch name of the Task or of \
-                  a side tab's folder, and a pull request or job number. On Create, the title, body, base and branch on \
+        carries: "on a read, the repository's name, the branch name of the Task, of \
+                  a side tab's folder or of the pushed branch chosen in Review, and a pull request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \
                   approved commit. On Create issues, each issue's title, labels and body \
                   as the sheet showed them. `gh` adds its own token, which Tervin never \

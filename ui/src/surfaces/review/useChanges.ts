@@ -9,6 +9,7 @@ import { short } from "./usePullRequest";
 import { useVerdict, type Drawn } from "./useVerdict";
 import { useCheck } from "./useCheck";
 import { useFindings } from "./useFindings";
+import { named, openedTo, unsavedIn, type Run } from "./lineedit";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
 // Six paths cover an ordinary visit; git worktree list remains the route to the rest.
@@ -133,7 +134,7 @@ export function useChanges() {
   const [report, setReport] = useState<ApplyReport | null>(null);
   const [allFiles, setAllFiles] = useState(false);
   /** The line being edited, of the file as it was drawn: any other drawing closes it. */
-  const [editing, setEditing] = useState<{ of: string; line: number } | null>(null);
+  const [editing, setEditing] = useState<(Run & { of: string }) | null>(null);
   const [testBlock, setTestBlock] = useState<api.BlockSummary | null>(null);
   // A later read owns the surface. Late responses cannot restore a previous checkout.
   const request = useRef(0);
@@ -428,7 +429,11 @@ export function useChanges() {
   const blob = drawnFile && !outside && !drawnFile.binary && !open?.binary && open?.kind !== "unmerged" ? endsAt(drawnFile) : null;
   const drawnAs = `${selectedKey ?? ""}\u0000${drawnFile?.path ?? ""}\u0000${blob ?? ""}`;
 
-  async function saveLine(line: number, text: string) {
+  // Only while one hunk still draws all of it: an Accept can draw the same file with others.
+  const openRun = editing?.of === drawnAs && drawnFile?.hunks.some((hunk) => [editing.first, editing.last]
+    .every((n) => hunk.lines.some((line) => line.new_lineno === n))) ? editing : null;
+
+  async function saveLines(run: Run, lines: string[]) {
     if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null || project === null) return;
     applyingNow.current = true;
     setApplying(true);
@@ -436,7 +441,10 @@ export function useChanges() {
     const generation = request.current;
     let failed: string | null = null;
     try {
-      await api.gitEditLine(drawnFile.path, blob, line, text, project, root);
+      if (unsavedIn(root ?? project, drawnFile.path)) {
+        throw new Error("The file panel holds an edit of this file that is not saved. Save it or discard it there first.");
+      }
+      await api.gitEditLines(drawnFile.path, blob, run.first, run.last - run.first + 1, lines, project, root);
     } catch (e) {
       failed = describeError(e);
     }
@@ -445,7 +453,7 @@ export function useChanges() {
     if (generation !== request.current || !sameProject()) return;
     if (failed !== null) {
       // The box stays with what was typed in it: reading again would close it.
-      setReport({ text: null, failures: [`Line ${line} of ${drawnFile.path} was not saved. ${failed}`] });
+      setReport({ text: null, failures: [`${named(run)} of ${drawnFile.path} ${run.first === run.last ? "was" : "were"} not saved. ${failed}`] });
       return;
     }
     setEditing(null);
@@ -568,10 +576,15 @@ export function useChanges() {
         findings: findings.onHunk(open),
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
         edit: blob === null ? null : {
-          line: editing?.of === drawnAs ? editing.line : null,
+          open: openRun && { ...openRun, name: named(openRun) },
           busy,
-          onOpen: (line: number) => setEditing({ of: drawnAs, line }),
-          onSave: (line: number, text: string) => { void saveLine(line, text); },
+          onOpen: (line: number) => {
+            const run = openedTo(drawnFile!.hunks, openRun, line);
+            if (run) setEditing({ of: drawnAs, ...run });
+          },
+          onText: (text: string) => setEditing((now) => now && { ...now, text }),
+          onSave: () => { if (openRun) void saveLines(openRun, openRun.text.split("\n")); },
+          onRemove: () => { if (openRun) void saveLines(openRun, []); },
           onCancel: () => setEditing(null),
         },
         onAccept: openPending && !openCannot ? () => void apply([{ file: openPending }], true, false) : null,

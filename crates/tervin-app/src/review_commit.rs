@@ -1,5 +1,5 @@
-//! The person's own commit and push from Review, a comparison with any commit, and one edited
-//! line (#988). What git runs, and what each is held to, is `git_service::publish`.
+//! The person's own commit and push from Review, a comparison with any commit, and an
+//! edited run of lines (#988, #1016). What git runs, and what each is held to, is `git_service::publish`.
 //!
 //! **A commit and a push are a person's press.** Only a workspace window can call the commands
 //! here, and `a_commit_and_a_push_are_reached_only_from_the_window` holds that no trigger,
@@ -346,14 +346,17 @@ pub async fn git_compare(
     .await
 }
 
-/// Write one line of a file Review drew, where the file is still the blob `shown` it drew.
+/// Put `lines` in the place of `count` lines from line `first` of a file Review drew, where the file
+/// is still the blob `shown` it drew.
 #[tauri::command]
-pub async fn git_edit_line(
+#[allow(clippy::too_many_arguments, reason = "each is one field of the call")]
+pub async fn git_edit_lines(
     state: State<'_, Arc<AppState>>,
     path: String,
     shown: String,
-    line: usize,
-    text: String,
+    first: usize,
+    count: usize,
+    lines: Vec<String>,
     root: Option<String>,
     drawn_in: PathBuf,
 ) -> Result<()> {
@@ -365,23 +368,23 @@ pub async fn git_edit_line(
     let threads = state.thread_worktrees();
     blocking(move || {
         let dir = review_root(root, &project, &threads)?;
-        edit_line(&git, &dir, &path, &shown, line, &text)
+        edit_lines(&git, &dir, &path, &shown, (first, count), &lines)
     })
     .await
 }
 
-/// All of [`git_edit_line`] after the confinement, so a test drives real repositories.
-pub fn edit_line(
+/// All of [`git_edit_lines`] after the confinement, so a test drives real repositories.
+pub fn edit_lines(
     git: &GitService,
     dir: &Path,
     path: &str,
     shown: &str,
-    line: usize,
-    text: &str,
+    run: (usize, usize),
+    lines: &[String],
 ) -> Result<()> {
     let Some((repo, within)) = review_scope(git, dir)? else {
         return Err(CommandError::new("no_repo", "Not a git repository."));
     };
     within_scope(&within, path)?;
-    Ok(git.edit_line(&repo, path, shown, line, text)?)
+    Ok(git.edit_lines(&repo, path, shown, run, lines)?)
 }
