@@ -2187,6 +2187,266 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.read":
     "{n, plural, one {Pročitana je # datoteka.} few {Pročitane su # datoteke.} other {Pročitano je # datoteka.}}",
   "search.text.scope": "Datoteke koje git zanemaruje i skrivene datoteke, poput .env, ne pretražuju se.",
+  "search.text.matches": "Stalo je na {n} podudaranja. Odaberite samo Tekst u datotekama za do {most}.",
+  "search.text.matches.all": "Stalo je na {n} podudaranja, pa ih možda ima još.",
+  "search.text.time": "Vrijeme je isteklo nakon 20 sekundi, pa ostalo nije pročitano.",
+  "search.text.cut":
+    "{n, plural, one {# datoteka ima} few {# datoteke imaju} other {# datoteka ima}} više podudarnih redaka nego što je prikazano.",
+  "search.text.left": "Izostavljeno: {left}.",
+  "search.text.left.large": "{n, plural, one {# datoteka} few {# datoteke} other {# datoteka}} preko 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# datoteka koja nije} few {# datoteke koje nisu} other {# datoteka koje nisu}} UTF-8 tekst",
+  "search.text.left.unreadable":
+    "{n, plural, one {# datoteka ili mapa koja se nije mogla} few {# datoteke ili mape koje se nisu mogle} other {# datoteka ili mapa koje se nisu mogle}} pročitati",
+  "search.text.left.deep":
+    "ono što je unutar {n, plural, one {# mape} few {# mape} other {# mapa}} 24 razine dublje",
+  "search.text.left.lines": "{n, plural, one {# redak} few {# retka} other {# redaka}} preko 64 KB",
+  "search.text.filtered":
+    "Nije pretraženo: tekst datoteke ne govori ništa o tome tko ju je napisao, gdje i kada. Postavljeno: {named} ({n}). {n, plural, one {Očistite ga} few {Očistite ih} other {Očistite ih}} da ponovno pretražujete datoteke.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# okno pretraženo} few {# okna pretražena} other {# okana pretraženo}}, od najnovijeg retka, s najviše {rows} podudarnih redaka po oknu. Kartica koju niste otvorili nema terminal za pretraživanje. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# okno čita unos koji ne prikazuje, poput lozinke, i nije} few {# okna čitaju unos koji ne prikazuju, poput lozinke, i nisu} other {# okana čita unos koji ne prikazuje, poput lozinke, i nije}} pretraženo.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# dugačka naredba pretražena je} few {# dugačke naredbe pretražene su} other {# dugačkih naredbi pretraženo je}} djelomično. Blockovi pretražuju ono što su ispisale.",
+  "search.scrollback.regex":
+    "Nije pretraženo: otvoreni terminali pretražuju se samo običnim tekstom, jer bi regularni izraz mogao zaustaviti prozor. {find}",
+  "search.scrollback.filtered":
+    "Nije pretraženo: okno sadrži tekst i ništa o tome odakle je došao (ni granu, ni računalo, ni izlazni status, ni agenta). Postavljeno: {named} ({n}). {n, plural, one {Očistite ga} few {Očistite ih} other {Očistite ih}} da ponovno pretražujete otvorena okna.",
+  "search.scrollback.heading": "Scrollback kroz okna",
+  "search.scrollback.none":
+    "Nijedno okno još nema terminal, pa nema scrollbacka za pretraživanje. Kartica koja nikad nije bila na zaslonu nije pokrenula shell.",
+  "search.scrollback.empty":
+    "Nijedan redak pročitan u otvorenim terminalima ne odgovara „{query}“. Ono što je naredba ispisala u zatvorenom oknu nalazi se pod Blockovima.",
+  "search.scrollback.covered":
+    "Taj je redak na kartici dovršene naredbe, koja je izvan vida dok ono što radi zauzima cijelo okno.",
+  "search.scrollback.closed": "To je okno zatvoreno, pa njegova scrollbacka više nema.",
+  "search.scrollback.gone": "Tog retka više nema u oknu: očišćen je ili je izašao iz onoga što okno čuva.",
+  "search.scrollback.find": "{chord} pretražuje okno ispred vas, i to cijelo.",
+  "search.scrollback.findUnbound": "Pronađi u terminalu pretražuje okno ispred vas, i to cijelo.",
+  "search.prompt.noThread": "Ovo je zabilježeno bez Threada, pa nema što otvoriti.",
+  "keys.label": "Pregled tipkovnice",
+  "keys.title": "Tipke",
+  "keys.filter": "Filtriraj po radnji ili tipkama",
+  "keys.filter.label": "Filtriraj tipkovne prečace",
+  "keys.line": "Gdje ništa ne odgovara na pritisak, redak kaže zašto.",
+  "keys.notBound": "Nije vezano",
+  "keys.unbound": "Odvezano u Postavkama, pod Tipkovnica. Ondje vratite redak na zadano.",
+  "keys.unreadable":
+    "Spremljeno s tipkama koje ova verzija ne može pročitati. Navodi ga Postavke, pod Tipkovnica.",
+  "keys.footer":
+    "Kombinacije koje vrijede za vas, uključujući zadane. Kombinacija na koju Tervin ne odgovara stiže do programa u oknu netaknuta.",
+  "keys.settings": "Otvori Postavke",
+  "keys.close": "Zatvori",
+  "explorer.label": "Datoteke",
+  "explorer.root.none": "Nema mape",
+  "explorer.dotfiles.show": "Skrivene datoteke",
+  "explorer.dotfiles.hide": "Sakrij skrivene datoteke",
+  "explorer.dotfiles.show.why": "Prikaži datoteke s točkom",
+  "explorer.dotfiles.hide.why": "Sakrij datoteke s točkom",
+  "explorer.ignored.show": "Zanemarene",
+  "explorer.ignored.hide": "Sakrij zanemarene",
+  "explorer.ignored.show.why": "Prikaži stavke koje git zanemaruje",
+  "explorer.ignored.hide.why": "Sakrij stavke koje git zanemaruje",
+  "explorer.ignored.mark": "zanemareno",
+  "explorer.reveal": "Otkrij",
+  "explorer.reveal.why": "Prikaži {name} u Finderu",
+  "explorer.reveal.outside": "{reason} Pritisnite ponovno da ga ipak otkrijete.",
+  "explorer.refresh": "Osvježi",
+  "explorer.refresh.why": "Ponovno pročitaj svaku otvorenu mapu",
+  "explorer.refresh.notice":
+    "Ponovno su pročitane sve otvorene mape. Nema promatrača, pa se ponovno čita i kod fokusa.",
+  "explorer.reading": "Čitam…",
+  "explorer.symlink": "{path} (simbolička poveznica)",
+  "explorer.search.placeholder": "Pretraži datoteke",
+  "explorer.search.label": "Pretraži datoteke po nazivu, a otvorene datoteke po sadržaju",
+  "explorer.search.clear": "Očisti",
+  "explorer.search.clear.why": "Očisti pretragu i ponovno prikaži stablo",
+  "explorer.search.searching": "Pretražujem…",
+  "explorer.search.paths": "Putanje",
+  "explorer.search.content": "U otvorenim datotekama",
+  "explorer.search.paths.none":
+    "Nijedna putanja ne odgovara, u indeksiranim datotekama: {count} {n, plural, one {datoteka} few {datoteke} other {datoteka}}.",
+  "explorer.search.paths.unindexed":
+    "Nijedna putanja ne odgovara. Za ovu mapu nije izgrađen indeks datoteka.",
+  "explorer.search.truncated":
+    "Indeks je ograničen na {count} stavki i nije obuhvatio svaku datoteku. Ponovno ga izgradite iz Taskova.",
+  "explorer.search.content.none":
+    "Nijedan tekst ne odgovara, u {n, plural, one {# otvorenoj datoteci} few {# otvorene datoteke} other {# otvorenih datoteka}}.",
+  "explorer.search.content.empty":
+    "Nijedna datoteka nije otvorena, pa nema teksta za pretraživanje. Otvaranje datoteke dodaje je ovdje.",
+  "explorer.search.content.refused": "{name} nije pretražen. {reason}",
+  "explorer.search.content.line": "redak {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {Još # podudaranje u ovoj datoteci} few {Još # podudaranja u ovoj datoteci} other {Još # podudaranja u ovoj datoteci}}",
+  "pane.copy.refused":
+    "Međuspremnik je odbio upis, pa ništa nije kopirano. Odabir je još tu, a Command-C ga kopira.",
+  "pane.paste.elsewhere":
+    "Ništa nije zalijepljeno: okno je bilo na drugom mjestu kad je međuspremnik pročitan.",
+  "pane.paste.refused":
+    "Međuspremnik se nije mogao pročitati, pa ništa nije zalijepljeno. Command-V ga lijepi.",
+  "pane.copy.joined": "Kopiraj sa spojenim retcima",
+  "pane.copy.joined.done":
+    "{n, plural, one {Kopirano, uz uklonjen # prijelom retka.} few {Kopirano, uz uklonjena # prijeloma retka.} other {Kopirano, uz uklonjeno # prijeloma retka.}}",
+  "pane.copy.joined.none":
+    "Ništa nije kopirano: nijedan odabrani redak nije bio prelomljen na rubu okna. Command-C kopira odabir onakav kakav je.",
+  "cover.word": "[prekriveno]",
+  "cover.spoken": "prekriveno",
+  "cover.press": "Prekrivena vrijednost. Pritisnite da je prikažete 10 sekundi.",
+  "cover.none": "Na zaslonu ovog okna nema prekrivene vrijednosti.",
+  "cover.copy.title": "Kopirati prekrivenu vrijednost?",
+  "cover.copy.body":
+    "Ono što kopirate ili spremate sadrži vrijednost prekrivenu na zaslonu ili redak koji vaši uzorci nisu pročitali. Zapisuje se onako kako ju je program ispisao, gdje je drugi programi mogu pročitati.",
+  "cover.copy.yes": "Kopiraj",
+  "cover.copy.no": "Nemoj kopirati",
+  "cover.pattern.invalid":
+    "Uzorak {pattern} nije regularni izraz koji Tervin može pročitati, pa se njime ništa ne prekriva.",
+  "cover.pattern.stopped":
+    "Uzorak {pattern} trajao je dulje od 2 sekunde i zaustavljen je. Njime se ništa ne prekriva dok ga ne promijenite ili ponovno pokrenete Tervin.",
+  "cover.pattern.unavailable":
+    "Uzorak {pattern} nije se mogao izvršiti, pa se njime ništa ne prekriva dok ga ne promijenite ili ponovno pokrenete Tervin.",
+  "cover.settings.switch": "Prekrij ključeve, tokene i lozinke",
+  "cover.settings.switch.hint":
+    "U terminalu, programima preko cijelog zaslona, karticama naredbi, Povijesti, pretrazi i kopiranom tekstu. Pritisak pokazuje jednu 10 sekundi, a kopiranje najprije pita.",
+  "cover.settings.hint":
+    "Ovo mijenja ono što se crta i ništa drugo. Program je ispisao vrijednost, ona je i dalje zabilježena u Povijesti, a agenti i skripte čitaju je kao prije. Vrijednost se nalazi po obliku, pa uzorak može koju propustiti. Odobrenja, Threadovi agenata, Review i uređivač datoteka nisu prekriveni.",
+  "cover.settings.patterns":
+    "Vaši uzorci · jedan regularni izraz po retku, čuva se kao običan tekst, pa zapišite oblik vrijednosti, a ne vrijednost",
+  "dictation.off":
+    "Diktiranje je isključeno, pa mikrofon nije otvoren. Uključite ga u Postavke, Izgled, Diktiranje.",
+  "dictation.nowhere": "Diktirajte s površine Terminal, u polju za poruku ili na promptu okna.",
+  "dictation.noPrompt":
+    "Ovo okno nije na promptu koji Tervin vidi, a program riječi čita kao tipke, pa ništa nije upisano. Diktirajte u polje za poruku, pročitajte, pa pritisnite Upiši.",
+  "dictation.password":
+    "Ovo okno čita nešto što ne prikazuje, poput lozinke. Mikrofon je isključen i ništa nije upisano.",
+  "dictation.gone": "Ondje nema ničega u što bi se diktiralo, pa ništa nije upisano.",
+  "dictation.paneGone":
+    "Okno u koje ste diktirali završilo je. Mikrofon je isključen i riječi nisu sačuvane.",
+  "dictation.limit": "Mikrofon se zatvara nakon dvije minute. Pritisnite ponovno za nastavak.",
+  "dictation.microphone": "Mikrofon se sam zaustavio, kao kad se skinu slušalice.",
+  "dictation.failed": "macOS je prestao slušati: {reason}",
+  "dictation.nothing": "Nijedna riječ nije se čula.",
+  "dictation.unheard": "Ovaj prozor nije mogao čuti odgovore prepoznavanja, pa mikrofon nije otvoren.",
+  "dictation.stillOn":
+    "Tervin nije mogao zatvoriti mikrofon: {reason}. Zatvara se sam dvije minute nakon otvaranja.",
+  "dictation.mark.asking": "Otvaram mikrofon",
+  "dictation.mark.on": "Mikrofon uključen",
+  "dictation.mark.closing": "Mikrofon isključen, posljednje riječi",
+  "dictation.mark.composer": "za polje za poruku",
+  "dictation.mark.pane": "za prompt ovog okna",
+  "dictation.mark.stop": "Zaustavi",
+  "dictation.mark.discard": "Odbaci",
+  "dictation.mark.cancel": "Odustani",
+  "dictation.button": "Diktiraj",
+  "dictation.button.stop": "Zaustavi diktiranje",
+  "dictation.settings": "Diktiranje",
+  "dictation.settings.hint":
+    "macOS pretvara vaš govor u tekst na ovom Macu. Jezik koji može prepoznati samo slanjem zvuka Appleu odbija se. Tervin ne čuva zvuk i ništa ne preuzima.",
+  "dictation.settings.programs":
+    "macOS vas prvi put pita dvaput. Kad dopusti da Tervin koristi mikrofon, može ga koristiti i program u oknu, uključujući agenta, a macOS ne pita ponovno.",
+  "dictation.settings.switch": "Ponudi diktiranje",
+  "dictation.settings.switch.hint":
+    "Pritisak otvara mikrofon, a drugi pritisak, Escape ili dvije minute zatvaraju ga. Riječi čekaju u polju za poruku ili na promptu i ne šalju se.",
+  "dictation.settings.language": "Jezik diktiranja",
+  "dictation.settings.language.why":
+    "Samo jezici koje macOS prepoznaje na ovom Macu. Dodajte jedan u System Settings, Keyboard, Dictation.",
+  "dictation.settings.own": "Jezik ovog Maca",
+  "dictation.settings.absent": "{language} (nije na ovom Macu)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Izostavljen je još # jezik} few {Izostavljena su još # jezika} other {Izostavljeno je još # jezika}}, jer bi macOS poslao zvuk Appleu.",
+  "pane.mouse.keep": "Ne dopusti programima ovdje da koriste miša",
+  "pane.mouse.give": "Dopusti programima ovdje da koriste miša",
+  "pane.mouse.kept": "Programi u ovom oknu više ne dobivaju miša: povlačenje odabire tekst.",
+  "pane.mouse.given": "Programi u ovom oknu opet dobivaju miša kad ga zatraže.",
+  "pane.mouse.none": "Ovdje nema terminala čiji bi se miš mogao promijeniti.",
+  "pane.duplicate.noCommand":
+    "Ništa nije duplicirano. Tervin više nema naredbu koja doseže host ovog okna, a shell ovdje bio bi na ovom računalu.",
+  "pane.link.remoteFile":
+    "Ta je datoteka na hostu okna. Tervin ništa nije otvorio, jer je ista putanja na ovom računalu druga datoteka.",
+  "pane.attachScreen": "Dopusti agentu da jednom pročita ili prati ovaj zaslon",
+  "pane.attachScreen.noTerminal": "Ovo okno nema živi terminal za čitanje.",
+  "pane.attachScreen.done":
+    "U roku od pet minuta agent može jednom dobiti ovaj zaslon naredbom tervin ctl read-screen ili jednom pratiti okno za tekst naredbom wait-text, kojoj se kaže samo da ili ne.",
+  "pane.watchScreen.began":
+    "Agent prati okno koje ste priložili tražeći neki tekst. U njegovu izborniku nalazi se Povuci ovaj zaslon.",
+  "pane.takeScreenBack": "Povuci ovaj zaslon",
+  "pane.takeScreenBack.done": "Nijedan agent sada ne može čitati ni pratiti taj zaslon.",
+  "pane.takeScreenBack.late":
+    "Nije bilo ničega za povući: agent ga je već iskoristio ili je prošlo pet minuta.",
+  "explorer.copyPath": "Kopiraj putanju",
+  "explorer.menu.label": "Radnje za {name}",
+  "explorer.menu.open": "Otvori",
+  "explorer.menu.insert": "Umetni putanju u terminal",
+  "explorer.menu.agent": "Priloži promptu agenta",
+  "explorer.menu.file": "Nova datoteka",
+  "explorer.menu.folder": "Nova mapa",
+  "explorer.menu.rename": "Preimenuj",
+  "explorer.menu.trash": "Premjesti u Smeće",
+  "explorer.new": "Novo",
+  "explorer.new.why": "Napravite datoteku ili mapu u {name}.",
+  "explorer.change.name": "Naziv",
+  "explorer.change.cancel": "Odustani",
+  "explorer.change.keep": "Zadrži",
+  "explorer.change.file.title": "Nova datoteka u",
+  "explorer.change.file.go": "Napravi datoteku",
+  "explorer.change.folder.title": "Nova mapa u",
+  "explorer.change.folder.go": "Napravi mapu",
+  "explorer.change.rename.title": "Preimenuj",
+  "explorer.change.rename.go": "Preimenuj",
+  "explorer.change.trash.title": "Premjesti u Smeće:",
+  "explorer.change.trash.go": "Premjesti u Smeće",
+  "explorer.change.trash.folder": "i sve u njoj.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Ovdje postoji nespremljena izmjena, i ona ide s tim. Nije ni u jednoj datoteci, pa je Tervin ne može vratiti.} few {Ovdje postoje # nespremljene izmjene, i one idu s tim. Nisu ni u jednoj datoteci, pa ih Tervin ne može vratiti.} other {Ovdje postoji # nespremljenih izmjena, i one idu s tim. Nisu ni u jednoj datoteci, pa ih Tervin ne može vratiti.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Ovdje postoji nespremljena izmjena. Ide s datotekom na novi naziv i i dalje nije spremljena.} few {Ovdje postoje # nespremljene izmjene. Idu s datotekama na novi naziv i i dalje nisu spremljene.} other {Ovdje postoji # nespremljenih izmjena. Idu s datotekama na novi naziv i i dalje nisu spremljene.}}",
+  "explorer.change.busy": "Zatraženo, čeka se odgovor.",
+  "explorer.change.needsName": "Najprije upišite novi naziv.",
+  "explorer.change.reads": "Naziv sadrži skriveni znak:",
+  "explorer.change.editLeft":
+    "Tervin još drži nespremljenu izmjenu pod {path}, gdje sada nema datoteke. Napravite datoteku tog naziva i otvorite je da vratite izmjenu.",
+  "explorer.change.editThere":
+    "Ništa nije preimenovano. Tervin još drži nespremljenu izmjenu pod tim nazivom, a ova bi je zamijenila.",
+  "explorer.menu.insert.nopane": "Nijedno okno nije otvoreno, pa nema kamo upisati putanju.",
+  "explorer.copyPath.why": "Kopiraj putanju do {name}.",
+  "explorer.copyPath.done": "Kopirano {path}.",
+  "explorer.copyPath.refused":
+    "Međuspremnik je odbio upis, pa ništa nije kopirano. Putanja je u opisu ovog retka.",
+  "explorer.footer.click":
+    "Klik otvara datoteku u ploči: markdown prikazan, slika ili PDF prikazani, sve ostalo kao vlastiti tekst, uređiv ondje gdje ga Tervin može zapisati.",
+  "explorer.footer.menu":
+    "Desni klik na redak ili Shift-F10 otvara izbornik za otvaranje, kopiranje, umetanje, otkrivanje, stvaranje, preimenovanje ili premještanje u Smeće. Umetanje upisuje putanju u prompt bez Returna.",
+  "viewer.document": "Dokument",
+  "viewer.file": "Datoteka",
+  "viewer.picture": "Slika",
+  "viewer.bytes": " · {n} bajtova",
+  "viewer.back": "Natrag",
+  "viewer.split": "Otvori u podjeli",
+  "viewer.split.why": "Prikaži ovu datoteku u oknu pokraj onog u fokusu. Nespremljena izmjena ide s njom.",
+  "viewer.save.otherView": "ovdje je otvorena dvaput, a jezični poslužitelj radi s drugom",
+  "threadPane.name": "Razgovor",
+  "threadPane.reading": "Čitam ovaj Thread…",
+  "threadPane.missing":
+    "Ovaj Thread nije ovdje. Zaboravljen je, istekao je iz povijesti ili ga je zabilježila druga kopija Tervina. Okno se zadržava: zatvorite ga kad završite s njim.",
+  "threadPane.unread": "Ovaj Thread nije se mogao pročitati: {reason}",
+  "threadPane.again": "Pročitaj ponovno",
+  "threadPane.deaf":
+    "Ovaj Thread sada ne prima poruku: njegov agent ne radi. Ono što upišete ostaje ovdje i ništa se ne šalje.",
+  "threadPane.astray":
+    "Ovo je upućeno Threadu „{title}“, a ovo okno šalje samo vlastitom Threadu. Pošaljite iz polja ispod terminala ili uklonite @naziv.",
+  "threadPane.notTerminal":
+    "Ovo okno prikazuje razgovor agenta, a ne terminal. Najprije fokusirajte terminal.",
+  "threadPane.noFind": "Pronalaženje radi u terminalu ili datoteci, a ovo okno prikazuje razgovor.",
+  "pagePane.name": "Web-stranica",
+  "pagePane.bar": "Ova stranica",
+  "pagePane.back": "Natrag",
+  "pagePane.forward": "Naprijed",
+  "pagePane.reload": "Ponovno učitaj",
+  "pagePane.stop": "Zaustavi učitavanje",
+  "pagePane.opening": "Otvaram…",
+  "pagePane.local": "Web-stranica na ovom Macu",
+  "pagePane.internet": "Internetska stranica",
+  "pagePane.keys": "Tipke idu stranici. ⌘L ih vraća",
 };
 
 export const READ: LanguageFile["READ"] = {};
