@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Refuse a waiting agent from your phone
+
+- Settings, Approvals, Phone opens a page your own phone can reach over your own Tailscale. It lists the agents that wait and can refuse
+  them, with your face or fingerprint each time. It can never allow one, and never shows the command, the title or the project (#929).
+- It is off until you turn it on. Tervin shows the `tailscale serve` line and you run it. One phone at a time, paired again after 30
+  days. It works while Tervin is open and the Mac is awake. No real phone has been tried with it yet, and it cannot stop an agent yet.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it

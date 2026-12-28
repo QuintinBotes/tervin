@@ -633,6 +633,17 @@ place that decides which address an outsider's metadata may name, by `preview_gu
 `mcp_servers.rs` is the commands, the list to choose from and the only writer of `mcp.json`, which keeps the person's order
 and refuses a file it cannot read.
 
+A phone may refuse a held request (#929, `specs/060-answer-from-phone`) through three files. `tervin-app/src/phone.rs` holds
+what it may do. `Act` is every act there is, and none of them allows: `Hands::refuse` makes the denial itself and is handed no
+outcome, so a mistake in the page or the door has nothing to carry a grant in. `Waiting` is the narrow row as a type, so a
+command or a title is left out by there being no field for it, and the ids it does hold are swapped for numbers. A
+challenge is filed with what it is for, and what is refused is read from that and never from the answer. The switch, the
+port and the phone are one `kv` row read again at every act, so another window or another Tervin that forgets the phone has
+forgotten it for a page already open. `tervin-app/src/phone_door.rs` is the listener on `127.0.0.1` and checks `Host` and `Origin`;
+who is calling is never read from the network. `tervin-app/src/phone_passkey.rs` is the WebAuthn check, for ES256 alone: the standard
+fixes that key's encoding to the byte, so it is compared and there is no CBOR reader. The port is kept between launches because
+the person's `tailscale serve` names it, and one that is taken is said and not replaced quietly.
+
 `tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
 values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
 is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
@@ -3374,7 +3385,7 @@ arrived would still be the very names that were read. It arrives under a name of
 `get` writes over a file that is there. The list is bytes, not text, because `sftp` splits words at bytes that are
 inside a letter.
 
-`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press, and reads this Mac's own name from the same answer for the phone's page. A
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
 not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
 

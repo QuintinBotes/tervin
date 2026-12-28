@@ -100,6 +100,9 @@ pub mod pane_move;
 pub mod partner;
 pub mod past_notices;
 pub mod peer;
+pub mod phone;
+pub mod phone_door;
+pub mod phone_passkey;
 pub mod ports;
 pub mod preview;
 pub mod preview_control;
@@ -1539,6 +1542,7 @@ pub fn run() -> anyhow::Result<()> {
             // After the project is known and the window is there: a fire's Threads are drawn in it.
             routines::watch(Arc::clone(&ctl_state), handle.clone());
             newer_version::watch(Arc::clone(&ctl_state.store));
+            phone::start(&ctl_state, handle.clone());
 
             config_watch::spawn(
                 watch_state,
@@ -1762,6 +1766,11 @@ pub fn run() -> anyhow::Result<()> {
             newer_version::newer_version_read,
             newer_version::newer_version_switch,
             newer_version::newer_version_check,
+            phone::phone_status,
+            phone::phone_switch,
+            phone::phone_pair,
+            phone::phone_pair_answer,
+            phone::phone_forget,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,

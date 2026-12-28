@@ -15031,6 +15031,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
     (crate::newer_version::KEY, "newer_version_switch"),
+    (crate::phone::KEY, "phone_switch"),
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
     (crate::web_links::KEY, "web_link_rule_choose"),
@@ -23200,6 +23201,7 @@ mod tests {
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
             crate::newer_version::KEY.to_string(),
+            crate::phone::KEY.to_string(),
             crate::past_notices::MUTED_PROJECTS_KEY.to_string(),
             crate::notice_sound::KEY.to_string(),
         ]

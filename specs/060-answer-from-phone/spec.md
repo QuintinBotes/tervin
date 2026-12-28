@@ -2,7 +2,7 @@
 
 **Feature Branch**: `designs-1228` (cut from `origin/v3-p4-models` at `d7773235`)
 **Created**: 2026-12-28
-**Status**: Draft for the owner. A security design; nothing is built.
+**Status**: Accepted by the owner on 2026-12-28, every recommended answer. T001 to T006 are built (`plan.md`); T007 waits, and T008 is by hand (`seen.md`).
 **Input**: issue #929.
 
 ## In short

@@ -188,6 +188,7 @@ one before it.
 - External control, `tervin ctl` and AppleScript (Settings › Bridge)
 - `tervin mcp`, and project files over MCP, each by a switch of its own (Settings › Bridge)
 - Touch ID in front of High and Critical approvals
+- A page your own phone can refuse a waiting agent from, and never allow one (Settings › Approvals › Phone)
 - Banners raised by a program in a pane (Settings › Notifications)
 - Dictation, which also lets programs in panes use the microphone once macOS lets Tervin (Settings › Appearance)
 - Saving files by themselves, and formatting on save (Settings › Appearance)

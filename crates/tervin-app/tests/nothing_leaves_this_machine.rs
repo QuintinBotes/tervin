@@ -95,7 +95,7 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
         "TcpListener",
         "a listening port. Inbound rather than outbound, and here because SECURITY.md \
          claims a downloadable build opens none but the browser preview's guard, the \
-         address that adds a secret, and an MCP server's sign-in and door.",
+         address that adds a secret, an MCP server's sign-in and door, and the phone's page.",
     ),
     ("UdpSocket", "UDP, which needs no connection to send"),
     ("connect_timeout", "the bounded form of a TCP connect"),
@@ -297,6 +297,7 @@ enum Logs {
 /// The thirtieth is #954's fetch of an extension: the person's own `git`, asked for one commit at
 /// the address they typed, on the press that names it, and since #958 GitHub's number for a
 /// github.com repository, on the same press.
+/// #929's page for the person's own phone listens and connects to nothing.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/listed.rs",
@@ -478,7 +479,8 @@ const OUTBOUND: &[Site] = &[
         logs: Logs::Nothing("it asks a service on this machine, and Tervin sends nothing"),
         constructs: &["locate(\"tailscale\")"],
         reaches: "nowhere. The person's own `tailscale status --json`, once per press of List \
-                  machines in Connections, which asks the Tailscale service on this machine. \
+                  machines in Connections and each time the phone's page is switched on, which \
+                  asks the Tailscale service on this machine. \
                   Never at startup and never on a timer, and no other of its commands is run.",
         carries: "nothing. The names and addresses in the answer are drawn in the window and \
                   kept nowhere. Opening one is the pane `lib.rs` describes.",
@@ -759,6 +761,18 @@ const OUTBOUND: &[Site] = &[
                   while that agent runs, and a caller without its stand-in is refused.",
         carries: "the agent's message, five headers by name (`PASSED_ON`) and its `mcp-` ones, \
                   what `mcp.json` gives that server, and the person's token.",
+    },
+    Site {
+        path: "crates/tervin-app/src/phone_door.rs",
+        logs: Logs::Nothing("it only answers, and Tervin sends no request of its own"),
+        constructs: &["TcpListener", "TcpStream"],
+        reaches: "nothing by itself. It listens on `127.0.0.1` while Settings, Approvals, Phone is \
+                  on, which it is not until a person turns it on, and answers one page's address. \
+                  The person's own `tailscale serve`, which Tervin shows and never runs, is what \
+                  carries it to their phone.",
+        carries: "to a phone signed in with the paired passkey: for each request an agent is \
+                  blocked on, a number, the agent program's name, the kind of action, the risk and \
+                  two times. Never the command, its reason, a title, a path, a project or a branch.",
     },
     Site {
         path: "crates/tervin-app/src/confine.rs",
@@ -1342,6 +1356,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty-seven",
         "Thirty-eight",
         "Thirty-nine",
+        "Forty",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

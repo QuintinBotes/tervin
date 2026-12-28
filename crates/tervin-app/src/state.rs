@@ -1303,6 +1303,8 @@ pub struct AppState {
     pub secret_address: Arc<crate::secret_address::Desk>,
     /// The person's sign-ins to MCP servers (#1018).
     pub mcp_sign_ins: Arc<crate::mcp_sign_in::SignIns>,
+    /// The person's own phone, which may refuse and not allow (#929).
+    pub phone: Arc<crate::phone::Phone>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1877,6 +1879,7 @@ impl AppState {
                 },
             )),
             secret_address: Arc::new(crate::secret_address::Desk::new(Arc::clone(&store))),
+            phone: Arc::new(crate::phone::Phone::new(Arc::clone(&store))),
             mcp_sign_ins: Arc::new(crate::mcp_sign_in::SignIns::new(
                 tervin_core::paths::config_dir().join("mcp-sign-ins.json"),
                 Arc::new(crate::variable_sets::Login("Tervin MCP sign-in")),
