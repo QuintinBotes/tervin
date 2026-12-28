@@ -21,6 +21,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
 
+### Model endpoints
+
+- A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.
+- A letter that arrived in two halves is no longer garbled, and an answer ends when the server says so, not when it hangs up.
+
 ### Hide the tab strip, and type in several tabs at once
 
 - Settings, Appearance, or "Hide or show tab strip" in the command palette, hides the strip. The sidebar then says how many tabs

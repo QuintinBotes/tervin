@@ -1276,9 +1276,14 @@ async fn stream_turn(
         request = request.bearer_auth(key);
     }
 
+    // By its origin and without `reqwest`'s own URL: a configured address can hold a key.
+    let shown = identify::display_origin(url);
+    let failed = |e: reqwest::Error| {
+        RuntimeError::Protocol(describe_transport_error(&e.without_url(), &shown))
+    };
     let mut response = listed::send_as_the_environment_says(Feature::ModelEndpoint, request)
         .await
-        .map_err(|e| RuntimeError::Protocol(describe_transport_error(&e, url)))?;
+        .map_err(failed)?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -1297,23 +1302,24 @@ async fn stream_turn(
 
     shared.transition(ThreadState::Understanding);
 
-    let mut buffer = String::new();
+    // Bytes and not text: a chunk can end inside a letter.
+    let mut buffer: Vec<u8> = Vec::new();
     let mut reply = String::new();
     let mut truncated = false;
 
-    while let Some(chunk) = listed::chunk(&mut response).await.transpose() {
+    'answer: while let Some(chunk) = listed::chunk(&mut response).await.transpose() {
         if shared.cancelled.load(Ordering::SeqCst) {
             return Err(RuntimeError::Protocol("cancelled".into()));
         }
-        let chunk = chunk.map_err(|e| RuntimeError::Protocol(e.to_string()))?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        buffer.extend_from_slice(&chunk.map_err(failed)?);
 
         // Server-sent events: one event per blank-line-terminated block, but every
         // implementation here emits exactly one `data:` line per event, so splitting
         // on newlines is enough and avoids buffering a whole event.
-        while let Some(newline) = buffer.find('\n') {
-            let line = buffer[..newline].trim().to_string();
-            buffer.drain(..=newline);
+        while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = buffer.drain(..=newline).collect();
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim();
             if line.is_empty() {
                 continue;
             }
@@ -1321,8 +1327,9 @@ async fn stream_turn(
                 continue;
             };
             let payload = payload.trim();
+            // The answer is whole, and a server may keep the connection open after it.
             if payload == "[DONE]" {
-                continue;
+                break 'answer;
             }
             let Ok(value) = serde_json::from_str::<Value>(payload) else {
                 continue;
