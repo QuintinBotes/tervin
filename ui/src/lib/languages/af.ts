@@ -30,7 +30,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tmux.host.attached": "gekoppel",
   "tmux.host.ours": "Deur Tervin gehou: maak dit oop vanaf die Task se kaart of die shell se ry",
   "tmux.host.live": "{session} op {host}, as tabs oopmaak",
-  "tmux.host.lost": "Koppel weer vanuit Verbindings, met die tmux-knoppie langs die host.",
+  "tmux.host.lost": "Verbind weer vanuit Verbindings, met die tmux-knoppie langs die host.",
   "tmux.notTyped":
     "Tervin kan nie bevestig dat wat jy by 'n versteekte prompt in {session} getik het, aangekom het nie: {reason}. Dit is nie weer gestuur nie, en wat jy direk daarna getik het, is nie gestuur nie. Druk Control-U om die reël skoon te maak, en tik dit dan weer.",
   "tmux.ended":
@@ -220,7 +220,7 @@ export const LINES: LanguageFile["LINES"] = {
   "farshell.title": "Wys wat die shell hier binne laat loop, as kaarte",
   "farshell.sends": "Tervin tik hierdie reël, alles soos jy dit sien, en een Return in die shell binne-in",
   "farshell.changes":
-    "Dit verander daardie shell totdat die shell eindig, en skep geen lêer daar nie. Dit werk in bash 5.1 of later en in zsh. Die tweede helfte bind 'n toets daar, wat Tervin slegs druk wanneer jy voltooiings oopmaak.",
+    "Dit verander daardie shell totdat die shell eindig, en skep geen lêer daar nie. Dit werk in bash 5.1 of later en in zsh. Die tweede helfte bind 'n toets daar, wat Tervin slegs druk wanneer jy aanvullings oopmaak.",
   "farshell.history.bash": "bash word gesê om die reël uit sy geskiedenis te laat.",
   "farshell.history.zsh":
     "zsh hou die reël in sy geskiedenis, wat hy in sy geskiedenislêer daar kan stoor, tensy HIST_IGNORE_SPACE gestel is.",
@@ -277,7 +277,7 @@ export const LINES: LanguageFile["LINES"] = {
   "checks.sends":
     "Begin Claude Code onder {profile}, met daardie profiel se eie argumente en rekening, en stuur hierdie boodskap daaraan. Veranderde lêers daarin: {count}. Dit is 'n betaalde agent-run.",
   "checks.held":
-    "In {cwd}, begin sonder Claude Code se eie nutsgoed om te wysig, 'n opdrag te laat loop of 'n ander agent te begin. Dit kan lêers lees, en 'n MCP-bediener se nutsgoed word nie uitgelaat nie: Tervin Rules besluit daaroor slegs terwyl sy hook in plek is, wat die Thread sê.",
+    "In {cwd}, begin sonder Claude Code se eie nutsdinge om te wysig, 'n opdrag te laat loop of 'n ander agent te begin. Dit kan lêers lees, en 'n MCP-bediener se nutsdinge word nie uitgelaat nie: Tervin Rules besluit daaroor slegs terwyl sy hook in plek is, wat die Thread sê.",
   "checks.held.ponytail":
     "Ponytail is gevind in die pluginlys wat `claude` gee, en is nie onder 'n profiel met eie instellings gesoek nie.",
   "checks.held.tool":
@@ -299,20 +299,20 @@ export const LINES: LanguageFile["LINES"] = {
   "clarify.raw": "die res van die Clarify se antwoord, soos geskryf",
   "judge.ask": "Vra 'n beoordelaar",
   "judge.asking": "Lees tans wat aan 'n beoordelaar gestuur sou word",
-  "judge.title": "Vra 'n beoordelaar oor die lanes",
+  "judge.title": "Vra 'n beoordelaar oor die bane",
   "judge.sends":
     "Begin Claude Code onder {profile}, model {model}, met daardie profiel se eie rekening en instellings en sonder sy ekstra argumente, en stuur die boodskap hieronder daaraan. Dit is 'n betaalde agent-run.",
   "judge.model.own": "die een wat die profiel self gebruik",
   "judge.held":
-    "Dit kry geen nutsgoed nie: Tervin bied dit niks aan nie en weier enige oproep wat dit maak. Dit begin in 'n leë gids, nie in hierdie projek of 'n lane nie.",
+    "Dit kry geen nutsdinge nie: Tervin bied dit niks aan nie en weier enige oproep wat dit maak. Dit begin in 'n leë gids, nie in hierdie projek of 'n baan nie.",
   "judge.beside":
     "Claude Code voeg sy eie stelselprompt by, en wat jou instellings daarvoor byvoeg: jou CLAUDE.md op gebruikersvlak en die uitvoer van jou hooks. Tervin lees dit nie en wys dit nie hier nie.",
-  "judge.opinion": "Sy antwoord is 'n mening. Dit kies geen lane nie en teken geen uitspraak aan nie.",
+  "judge.opinion": "Sy antwoord is 'n mening. Dit kies geen baan nie en teken geen uitspraak aan nie.",
   "judge.profile": "Beoordelaar se profiel",
-  "judge.lanes": "Lanes wat gestuur word",
+  "judge.lanes": "Bane wat gestuur word",
   "judge.lane.files":
-    "Lane {letter} by {tip}: {n, plural, one {# gecommitte lêer} other {# gecommitte lêers}}, {files}",
-  "judge.lane.out": "Lane {letter}: nie gestuur nie, omdat {why}",
+    "Baan {letter} by {tip}: {n, plural, one {# gecommitte lêer} other {# gecommitte lêers}}, {files}",
+  "judge.lane.out": "Baan {letter}: nie gestuur nie, omdat {why}",
   "judge.lane.uncommitted":
     "{n, plural, one {# lêer wat nie daar gecommit is nie, word nie gestuur nie} other {# lêers wat nie daar gecommit is nie, word nie gestuur nie}}",
   "judge.lane.unread": "of enigiets daar nie gecommit is nie, kon nie gelees word nie",
@@ -325,10 +325,10 @@ export const LINES: LanguageFile["LINES"] = {
   "judge.notStarted": "Die beoordelaar het nie begin nie: {reason}",
   "judge.by": "Mening van {profile}, model {model}",
   "judge.shown": "{lanes} is daaraan gestuur. 'n Mening kies niks nie en teken geen uitspraak aan nie.",
-  "judge.shown.lane": "Lane {letter} by {tip}",
-  "judge.moved": "Lane {letter} het nou ander commits as dié wat aan hom gestuur is.",
+  "judge.shown.lane": "Baan {letter} by {tip}",
+  "judge.moved": "Baan {letter} het nou ander commits as dié wat aan hom gestuur is.",
   "judge.unread":
-    "Lane {letter} se branch kon nie gelees word nie, dus is dit nie bekend of dit sedertdien verander het nie.",
+    "Baan {letter} se branch kon nie gelees word nie, dus is dit nie bekend of dit sedertdien verander het nie.",
   "criterion.passed":
     "{text}: test {test} is hier sien slaag, in {command} om {time}. Latere veranderings word nie daarteen nagegaan nie.",
   "criterion.failed":
@@ -372,7 +372,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.stack.title": "Die stack",
   "settings.stack.reading": "Lees tans die stack…",
   "settings.stack.graph": "Kodegrafiek, volgens stack-graph",
-  "settings.stack.tools": "Nutsgoed wat die stack gebruik",
+  "settings.stack.tools": "Nutsdinge wat die stack gebruik",
   "settings.stack.health": "Gesondheid van die stack",
   "settings.stack.doctor": "Laat stack-doctor loop",
   "settings.stack.doctoring": "stack-doctor loop…",
@@ -461,7 +461,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.close": "Maak toe",
   "scf.card": "SCF-run {id} op {server}, gevra {at}. Dit is SCF s'n, nie hierdie Task se toestand nie.",
   "scf.card.unseen": "'n Begin is {at} aan SCF gestuur, en sy antwoord is nie gesien nie.",
-  "scf.steer": "Hierdie run is SCF s'n. Stuur dit in SCF.",
+  "scf.steer": "Hierdie run is SCF s'n. Lei dit in SCF.",
   "scf.runner.label": "Laat dit op hierdie Mac loop",
   "scf.runner.what":
     "SCF kan 'n run wat nog nie begin het nie, aan 'n runner gee. Tervin neem slegs een wanneer jy daarvoor druk, een op 'n slag, en slegs van 'n repository wat hierdie projek as remote het.",
@@ -490,7 +490,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.result.summary": "Opsomming",
   "scf.result.model": "Model",
   "scf.result.isolation": "Isolasie",
-  "scf.result.tools": "Nutsgoed gebruik",
+  "scf.result.tools": "Nutsdinge gebruik",
   "scf.result.notObserved": "Nie waargeneem nie, dus nie beweer nie",
   "scf.result.notText": "Nie teks nie.",
   "scf.result.ask": "Vra SCF",
@@ -568,12 +568,12 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit het {n, plural, one {# kriterium} other {# kriteria}} van sy eie bygevoeg",
   "orbit.range": "Veranderings volgens reeks {range}",
   "orbit.cut":
-    "Keur goed en merge sny branch {branch} by Orbit se kandidaat {candidate}, druk dit saam in {target} en skrap daardie branch. Waar 'n ander goedkeuring wag, of {target} aanbeweeg het, wag dit in die merge-tou in 'n checkout van sy eie.",
+    "Keur goed en merge sny branch {branch} by Orbit se kandidaat {candidate}, squash dit in {target} en skrap daardie branch. Waar 'n ander goedkeuring wag, of {target} aanbeweeg het, wag dit in die merge-tou in 'n checkout van sy eie.",
   "orbit.cut.delivered":
     "Orbit het dieselfde lêers op branch {branch} gelaat. Daardie branch is Orbit s'n en word gehou.",
   "orbit.cut.kept": "Die Task se vroeëre worktree {path} is nie wat gemerge word nie, en word gehou.",
   "orbit.cut.done":
-    "Orbit se kandidaat {candidate} is as een saamgedrukte commit gemerge; branch {branch} is geskrap.",
+    "Orbit se kandidaat {candidate} is as een squash-commit gemerge; branch {branch} is geskrap.",
   "orbit.report.loading": "Wag tans vir Orbit se verslag van hierdie run",
   "orbit.diff.title": "Orbit se kandidaat",
   "orbit.diff.loading": "Wag tans vir die diff van Orbit se kandidaat",
@@ -617,7 +617,7 @@ export const LINES: LanguageFile["LINES"] = {
     "'n Plan is gereed vir jou besluit. Dit is bo-aan die kantbalk gelys en onder Specs op die Board.",
   "app.waiting.title": "Maak die Agents-oppervlak oop.",
   "app.trigger.suppressed":
-    "'n Trigger pas vinniger by uitvoer as wat Tervin treffers aanmeld. Sommige treffers is nie gewys nie.",
+    "'n Trigger pas vinniger by uitvoer as wat Tervin passings aanmeld. Sommige passings is nie gewys nie.",
   "app.rail.agents":
     "Threads wat werk, en Threads wat stilstaan en vir jou wag. Die Agents-oppervlak lys hulle.",
   "app.rail.tasks": "Agtergrondwerk wat Tervin begin het, insluitend wat klaar is.",
@@ -625,7 +625,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Die modus waarin hierdie sessie rapporteer dat dit is. Dit het geen beskrywing daarvoor gelys nie.",
   "app.rail.back": "Gaan terug na die oppervlak, die Thread en die paneel waarvandaan jy gekom het.",
   "app.rail.decisions": "{n, plural, one {# besluit} other {# besluite}}",
-  "app.remote.ended": "Die sessie op hierdie host het geëindig. Koppel weer in die paneel begin 'n nuwe een.",
+  "app.remote.ended":
+    "Die sessie op hierdie host het geëindig. Verbind weer in die paneel begin 'n nuwe een.",
   "app.remote.pending": "Tervin het vir 'n sessie op hierdie host gevra en is nog nie geantwoord nie.",
   "app.remote.other": "Hierdie paneel loop op 'n ander masjien.",
   "app.remote.noHost":
@@ -663,7 +664,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.controlCharacter":
     "Die teks bevat 'n beheerkarakter, wat 'n shell as 'n toetsdruk lees en waarvan sommige die reël laat loop, dus is niks getik nie en niks het geloop nie.",
   "app.notice.completionDoesNotExtend":
-    "Hierdie voltooiing begin nie met die woord by die prompt nie, dus sou dit beteken dat daardie woord eers uitgevee moet word, en wat Backspace uitvee, word deur jou shell se sleutelbindings besluit, wat Tervin nie kan sien nie. Niks is getik nie en niks het geloop nie.",
+    "Hierdie aanvulling begin nie met die woord by die prompt nie, dus sou dit beteken dat daardie woord eers uitgevee moet word, en wat Backspace uitvee, word deur jou shell se sleutelbindings besluit, wat Tervin nie kan sien nie. Niks is getik nie en niks het geloop nie.",
   "app.notice.dropNoShell":
     "Die paneel waarop die lêers laat val is, het geen shell wat hierdie venster kan bereik nie, dus is niks getik nie.",
   "app.notice.storedCommandNoShell":
@@ -693,7 +694,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.noBlockBoundaries":
     "Geen opdraggrense is nog in hierdie paneel aangeteken nie, dus is daar niks om tussen te beweeg nie.",
   "menu.label": "Toepassingskieslys",
-  "menu.title": "Tervin: hierdie weergawe, en waar sy instellings, sleutelbord, log en dokumentasie is.",
+  "menu.title": "Tervin: hierdie bou, en waar sy instellings, sleutelbord, log en dokumentasie is.",
   "menu.heading": "Tervin",
   "menu.version": "Weergawe {version}",
   "menu.newer": "Tervin {latest} is gepubliseer",
@@ -712,7 +713,7 @@ export const LINES: LanguageFile["LINES"] = {
   "menu.issues": "Rapporteer 'n probleem",
   "menu.external.title": "Maak {url} in jou blaaier oop, of in die toep wat jy daarvoor gekies het.",
   "menu.external.none":
-    "Hierdie weergawe het geen opener nie, dus kan 'n skakel nie aan jou blaaier gegee word nie.",
+    "Hierdie bou het geen opener nie, dus kan 'n skakel nie aan jou blaaier gegee word nie.",
   "inspector.label": "Konteksinspekteur",
   "inspector.noThread": "Geen Thread nie",
   "inspector.tierUnknown": "Vlak onbekend",
@@ -1030,7 +1031,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.action.notify": "Sê so",
   "workspace.action.capture": "Noteer dit op die Block",
   "workspace.active.highlight":
-    "Nie uitgevoer nie: niks in hierdie weergawe merk 'n reël binne 'n paneel nie. Die merk wat 'n treffer laat, is die nota op sy Block.",
+    "Nie uitgevoer nie: niks in hierdie bou merk 'n reël binne 'n paneel nie. Die merk wat 'n passing laat, is die nota op sy Block.",
   "workspace.active.notify":
     "Reeds aktief: een reël in jou kennisgewingstrook met hierdie trigger se naam uit hierdie lêer. Dit laat niks loop nie en stuur niks nie.",
   "workspace.active.capture": "Reeds aktief: dit laat niks loop nie en stuur niks nie.",
@@ -1092,7 +1093,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.scope.approval.hint":
     "'n Paneel wie se agent wag op 'n versoek wat Tervin nog kan stop. Die terminaal se toetse werk ook hier. Slegs 'n weiering is gebind: om toe te laat, verg 'n druk op die kaart.",
   "keymap.none.searchNext":
-    "Niks voer dit uit nie. Deur treffers te stap, bestaan slegs binne die soekoorleg, op Enter en ⇧Enter.",
+    "Niks voer dit uit nie. Deur passings te stap, bestaan slegs binne die soekoorleg, op Enter en ⇧Enter.",
   "keymap.none.searchPrev": "Niks voer dit uit nie. ⇧Enter stap terug binne die soekoorleg.",
   "keymap.none.agentMode":
     "Niks voer dit uit nie, en daar is geen agentmodus om deur te wissel nie: 'n Thread loop onder 'n agentprofiel, wat ⇧⌘P oopmaak.",
@@ -1140,9 +1141,9 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.unresolved":
     "Tervin kon nie sê wie dit laat loop het nie. Dit het in 'n paneel geloop wat vir 'n Thread oopgemaak is, en geen versending wat Tervin gesien het, is daaraan gekoppel nie.",
   "ledger.actor.unreadable":
-    "'n Akteur wat hierdie weergawe nie kan lees nie. Wie dit laat loop het, is nie hier bekend nie.",
+    "'n Akteur wat hierdie bou nie kan lees nie. Wie dit laat loop het, is nie hier bekend nie.",
   "ledger.gate.unreadable":
-    "'n Gate wat hierdie weergawe nie kan lees nie. Niks hier sê of dit dit kon gestop het nie.",
+    "'n Gate wat hierdie bou nie kan lees nie. Niks hier sê of dit dit kon gestop het nie.",
   "ledger.gate.held": "Tervin het dit teruggehou voordat dit geloop het en vir 'n antwoord gewag.",
   "ledger.gate.observed":
     "Tervin het dit gesien en kon dit nie stop nie. Dit is aangeteken, nie goedgekeur nie.",
@@ -1193,7 +1194,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.state.unreadable": "seël onleesbaar",
   "ledger.seal.detail.unreadable": "ry {seq} kan nie gelees word nie",
   "ledger.seal.why.unreadable":
-    "Een ry bevat 'n gate, uitkoms of akteur wat hierdie weergawe nie kan lees nie, dus kan sy seël nie hier gekontroleer word nie.",
+    "Een ry bevat 'n gate, uitkoms of akteur wat hierdie bou nie kan lees nie, dus kan sy seël nie hier gekontroleer word nie.",
   "ledger.unreadable": "onleesbaar",
   "ledger.seal.state.endMismatch": "einde stem nie ooreen nie",
   "ledger.seal.detail.endMismatch": "die laaste ry is nie die aangetekende einde nie",
@@ -1226,14 +1227,14 @@ export const LINES: LanguageFile["LINES"] = {
   "history.list.commands": "Geskiedenis",
   "history.list.prompts": "Prompts",
   "history.controls.label": "Soek en vernou geskiedenis",
-  "history.count.noMatches": "Geen treffers nie",
+  "history.count.noMatches": "Geen passings nie",
   "history.count.nothingCaptured": "Nog niks vasgelê nie",
   "history.count.blocks": "{n, plural, one {# Block} other {# Blocks}}",
   "history.count.shownOf": "{shown} van {matched} Blocks",
   "history.count.running": "{n} loop",
   "history.count.searches": "soek in opdragteks, uitvoer en notas",
   "history.count.capped":
-    "die nuutste {n} treffers; die navraag stop daar, dus kan daar ouer treffers verby hulle wees",
+    "die nuutste {n} passings; die navraag stop daar, dus kan daar ouer passings verby hulle wees",
   "history.filter.all": "Alles",
   "history.filter.all.hint":
     "Elke opdrag wat hierdie navraag teruggegee het, met geen skyfie wat dit vernou nie",
@@ -1450,7 +1451,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Hierdie Thread is nie vanuit 'n Task met 'n Role begin nie, dus word geeneen genoem nie. 'n Profiel noem 'n konfigurasie en 'n runtime-id 'n program, en geeneen is 'n Role nie.",
   "agents.spec.none": "geen spec nie",
   "agents.spec.none.why":
-    "Niks in hierdie weergawe skryf 'n spec nie, dus het geen Thread een om na te skakel nie. Die Specs-oppervlak vul dit in fase 3 in.",
+    "Niks in hierdie bou skryf 'n spec nie, dus het geen Thread een om na te skakel nie. Die Specs-oppervlak vul dit in fase 3 in.",
   "agents.duration.why":
     "Tussen die eerste ding wat hierdie Thread gesien is doen en die laaste. 'n Lopende Thread se laaste ding is nie klaar nie, dus tel dit op.",
   "agents.duration.none.why":
@@ -1579,7 +1580,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.composer.terminal":
     "Skryf een reël. ⌘⏎ tik dit by die paneel se prompt sonder Return; jou shell se sleutelbindings geld.",
   "thread.composer.reply": "Antwoord die agent… @ heg 'n lêer aan of rig tot 'n lewendige Thread",
-  "thread.composer.steer": "Stuur die lopende beurt. ⌘⏎ stuur dit daarin.",
+  "thread.composer.steer": "Lei die lopende beurt. ⌘⏎ stuur dit daarin.",
   "thread.composer.joins": "Die agent werk. ⌘⏎ stuur dit in dieselfde gesprek sonder om die beurt te stop.",
   "thread.composer.start": "Beskryf 'n taak. @ heg 'n lêer aan of rig tot 'n lewendige Thread, ⌘⏎ stuur.",
   "thread.composer.label": "Prompt",
@@ -1708,7 +1709,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mention.lead": "Rig tot 'n lewendige Thread",
   "thread.mention.label": "Lewendige Threads",
   "thread.subagent.noun": "subagent",
-  "thread.subagent.tools": "{n, plural, one {# nutsding} other {# nutsgoed}}",
+  "thread.subagent.tools": "{n, plural, one {# nutsding} other {# nutsdinge}}",
   "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
   "thread.subagent.tokensK": "{n}k tokens",
   "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
@@ -1892,7 +1893,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.export.copy": "Kopieer as Markdown",
   "thread.export.save": "Stoor as Markdown",
   "thread.export.why":
-    "Wat Tervin van hierdie gesprek aangeteken het. Laat redenering, wat opdragte en nutsgoed teruggegee het, en aangehegte teks uit; die eerste reëls sê so.",
+    "Wat Tervin van hierdie gesprek aangeteken het. Laat redenering, wat opdragte en nutsdinge teruggegee het, en aangehegte teks uit; die eerste reëls sê so.",
   "thread.export.copied": "{n} grepe gekopieer. Die eerste reëls sê wat uitgelaat is.",
   "thread.export.saved": "{n} grepe na {path} geskryf. Die eerste reëls sê wat uitgelaat is.",
   "thread.export.refused": "Die knipbord het die teks geweier, dus is niks gekopieer nie.",
@@ -2168,12 +2169,12 @@ export const LINES: LanguageFile["LINES"] = {
   "search.stopped": "Jy het hierdie soektog gestop, dus is die res nie gelees nie.",
   "search.text.heading": "Teks in lêers",
   "search.text.none": "Geen reël van die lêers wat gelees is, pas by “{query}” nie.",
-  "search.text.none.yet": "Nog geen treffer nie.",
+  "search.text.none.yet": "Nog geen passing nie.",
   "search.text.reading": "{n, plural, one {# lêer} other {# lêers}} tot dusver gelees.",
   "search.text.read": "{n, plural, one {# lêer} other {# lêers}} gelees.",
   "search.text.scope": "Lêers wat git ignoreer en versteekte lêers, soos .env, word nie gesoek nie.",
-  "search.text.matches": "Dit het by {n} treffers gestop. Kies slegs Teks in lêers vir tot {most}.",
-  "search.text.matches.all": "Dit het by {n} treffers gestop, dus kan daar meer wees.",
+  "search.text.matches": "Dit het by {n} passings gestop. Kies slegs Teks in lêers vir tot {most}.",
+  "search.text.matches.all": "Dit het by {n} passings gestop, dus kan daar meer wees.",
   "search.text.time": "Sy tyd het ná 20 sekondes verstryk, dus is die res nie gelees nie.",
   "search.text.cut":
     "{n, plural, one {# lêer het} other {# lêers het}} meer passende reëls as wat gewys word.",
@@ -2218,7 +2219,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keys.unbound":
     "In Instellings ontbind, onder Sleutelbord. Stel die ry daar terug om die verstek weer te kry.",
   "keys.unreadable":
-    "Gestoor met toetse wat hierdie weergawe nie kan lees nie. Instellings, onder Sleutelbord, lys dit.",
+    "Gestoor met toetse wat hierdie bou nie kan lees nie. Instellings, onder Sleutelbord, lys dit.",
   "keys.footer":
     "Die kombinasies wat vir jou geld, verstekke ingesluit. 'n Kombinasie wat Tervin nie beantwoord nie, bereik die program in die paneel onaangeraak.",
   "keys.settings": "Maak Instellings oop",
@@ -2261,7 +2262,7 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.search.content.refused": "{name} is nie gesoek nie. {reason}",
   "explorer.search.content.line": "reël {line}",
   "explorer.search.content.more":
-    "{n, plural, one {Nog # treffer in hierdie lêer} other {Nog # treffers in hierdie lêer}}",
+    "{n, plural, one {Nog # passing in hierdie lêer} other {Nog # passings in hierdie lêer}}",
   "pane.copy.refused":
     "Die knipbord het die skryf geweier, dus is niks gekopieer nie. Die seleksie is nog daar, en Command-C kopieer dit.",
   "pane.paste.refused": "Die knipbord kon nie gelees word nie, dus is niks geplak nie. Command-V plak dit.",
@@ -2603,7 +2604,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.link.external": "Maak {url} in jou blaaier oop, of in die toep wat jy daarvoor gekies het",
   "viewer.link.here": "Maak {path} hier oop",
   "viewer.link.anchor": "Skuif na daardie plek in hierdie dokument",
-  "viewer.link.noOpener": "{url} kon nie oopgemaak word nie: hierdie weergawe het geen opener nie.",
+  "viewer.link.noOpener": "{url} kon nie oopgemaak word nie: hierdie bou het geen opener nie.",
   "review.count": "{n, plural, one {# veranderingstel} other {# veranderingstelle}}",
   "review.files": "{n, plural, one {# lêer} other {# lêers}}",
   "review.filesChanged": "{n, plural, one {# lêer verander} other {# lêers verander}}",
@@ -2753,7 +2754,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.consent.stale":
     "Hierdie projek se .tervin/ is goedgekeur en het sedertdien verander, dus dek die antwoord dit nie meer nie.",
   "triggers.notOffered.highlight":
-    "Om die gepaste reël binne die paneel te merk, word nêrens in hierdie weergawe uitgevoer nie. Die merk wat 'n treffer laat, is die haarlyn oor die nota op die Block, wat die aksie hierbo is.",
+    "Om die gepaste reël binne die paneel te merk, word nêrens in hierdie bou uitgevoer nie. Die merk wat 'n passing laat, is die haarlyn oor die nota op die Block, wat die aksie hierbo is.",
   "connections.field.arrangementName": "Naam van rangskikking",
   "connections.field.connectionName": "Naam van verbinding",
   "connections.field.workingDirectory": "Werkgids",
@@ -2785,7 +2786,7 @@ export const LINES: LanguageFile["LINES"] = {
   "host.lost": "Nie aan {host} gekoppel nie. Tervin kan daardie shell nie nou sien nie.",
   "host.lost.heard":
     "Nie aan {host} gekoppel nie. Laas gehoor om {at}. Tervin kan daardie shell nie nou sien nie.",
-  "host.lost.task": "Koppel weer is op die Task se kaart, op die Board.",
+  "host.lost.task": "Verbind weer is op die Task se kaart, op die Board.",
   "host.here.files": "Dit is lêers op hierdie Mac. Hierdie paneel is op {host}.",
   "host.here.git": "Dit is Git op hierdie Mac. Die gefokusde paneel is op {host}.",
   "host.here.review": "Review lees hierdie Mac se checkout. Haal 'n branch van {host} om dit hier te review.",
@@ -2827,11 +2828,11 @@ export const LINES: LanguageFile["LINES"] = {
   "hostRead.unmerged": "{path} is in 'n merge-konflik. Los dit in die shell daar op.",
   "host.link.localhost":
     "In hierdie paneel is localhost {host}, nie hierdie Mac nie, dus is niks oopgemaak nie. Stuur die poort aan in Verbindings.",
-  "host.reconnect": "Koppel weer",
+  "host.reconnect": "Verbind weer",
   "host.reconnecting": "Koppel tans…",
   "keptShell.label": "Shells wat op 'n host bly",
   "keptShell.hint":
-    "Deur die host se eie tmux gehou, sodat hulle die verbinding en Tervin oorleef. Niks word bereik totdat jy Koppel weer of Beëindig druk nie. Daardie tmux hou wat jy tik 'n rukkie in sy boodskaplog, ook 'n wagwoord.",
+    "Deur die host se eie tmux gehou, sodat hulle die verbinding en Tervin oorleef. Niks word bereik totdat jy Verbind weer of Beëindig druk nie. Daardie tmux hou wat jy tik 'n rukkie in sy boodskaplog, ook 'n wagwoord.",
   "connections.mosh": "Maak oop met mosh",
   "tailscale.label": "Tailscale",
   "tailscale.hint":
@@ -2883,7 +2884,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keptShell.options": "ssh-opsies",
   "keptShell.runs": "Loop daar",
   "keptShell.script": "Wat lees",
-  "keptShell.attach": "Dan, en by elke Koppel weer",
+  "keptShell.attach": "Dan, en by elke Verbind weer",
   "keptShell.agree": "Deur Maak oop te druk, stem jy in dat dit op {host} gesit word.",
   "keptShell.press": "Maak oop op {host}",
   "keptShell.opening": "Maak tans oop…",
@@ -2998,12 +2999,11 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.reading": "Lees tans die verskaffers van Tervin.",
   "providers.error": "Kon nie die verskaffers lees nie: {error}",
   "providers.runtimes": "Bedien {ids}.",
-  "providers.runtimes.none":
-    "Geen runtime wat in hierdie weergawe geregistreer is, word deur {name} bedien nie.",
+  "providers.runtimes.none": "Geen runtime wat in hierdie bou geregistreer is, word deur {name} bedien nie.",
   "providers.ownConfiguration": "{names}: verskaffer in hulle eie konfigurasie gekies; Tervin lees dit nie.",
   "providers.local.notRun": "Ontdekking het nog nie in hierdie venster geloop nie.",
   "providers.local.checked": "Nagegaan {time}.",
-  "providers.local.none": "Geen modelendpoint is in hierdie weergawe geregistreer nie.",
+  "providers.local.none": "Geen modelendpoint is in hierdie bou geregistreer nie.",
   "providers.local.answeredNamed":
     "{product} by {address} het geantwoord met {models, plural, one {# model} other {# modelle}}.",
   "providers.local.answered":
@@ -3118,12 +3118,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.nav.readouts": "Aflesings",
   "settings.nav.readouts.line":
     "Versteek tensy jy hulle aanskakel. Elkeen is ook vanuit die opdragpalet beskikbaar. Probleme en hangende besluite word altyd gewys.",
-  "settings.nav.agentTools": "Agentnutsgoed",
+  "settings.nav.agentTools": "Agentnutsdinge",
   "settings.nav.agentTools.line":
     "Die agente wat Tervin op hierdie masjien gevind het, en die profiele wat hulle begin.",
   "settings.nav.advanced": "Gevorderd",
   "settings.nav.advanced.line":
-    "Die sleutelbord, die shell-hook, rolle, hosts, die Ledger, macOS, en wat hierdie weergawe is. Voorkoms, toetse en hoe kennisgewings klink, word ook in settings.toml in Tervin se konfigurasiegids gehou.",
+    "Die sleutelbord, die shell-hook, rolle, hosts, die Ledger, macOS, en wat hierdie bou is. Voorkoms, toetse en hoe kennisgewings klink, word ook in settings.toml in Tervin se konfigurasiegids gehou.",
   "settings.other": "Instellings van 'n ander terminaal",
   "settings.other.line":
     "Waarop iTerm2, Terminal of Alacritty gestel is, gewys voordat jy enigiets daarvan neem.",
@@ -3278,7 +3278,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.form.reason": "Rede wat aan die agent gegee word",
   "settings.rules.form.reasonDefault": "Reël “name” het gepas.",
   "settings.rules.form.effect":
-    "Weier altyd. Reëls wat hier bygevoeg word, weier slegs; om te vra en toe te laat, word nie in hierdie weergawe vanuit die venster bygevoeg nie.",
+    "Weier altyd. Reëls wat hier bygevoeg word, weier slegs; om te vra en toe te laat, word nie in hierdie bou vanuit die venster bygevoeg nie.",
   "settings.rules.kind.prefix": "Begin met",
   "settings.rules.kind.exact": "Presies",
   "settings.rules.kind.program": "Program",
@@ -3328,7 +3328,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.readout.cost.line":
     "Wys geld wat 'n runtime rapporteer in die terminaal-aflesing. Gebruik wys ook gedateerde ramings vir tokenverslae wat daarvoor in aanmerking kom.",
   "settings.readout.load": "Masjienlas",
-  "settings.readout.versions": "Nutsgoedweergawes",
+  "settings.readout.versions": "Nutsdingweergawes",
   "settings.readout.python": "Python-omgewing",
   "settings.readout.python.line":
     "Langs elke paneel se branch: die virtuele omgewing of conda-omgewing wat sy shell aktief het.",
@@ -3338,9 +3338,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.readout.kube": "Kubernetes-konteks",
   "settings.readout.kube.line":
     "Langs elke paneel se branch: die huidige konteks in die lêer wat sy shell aan kubectl gee. Tervin maak daardie lêer slegs vir hierdie naam oop.",
-  "settings.tools.unread": "Tervin kon nie nagaan watter agentnutsgoed geïnstalleer is nie. {reason}",
-  "settings.tools.checking": "Gaan tans na watter agentnutsgoed geïnstalleer is.",
-  "settings.tools.none": "Tervin weet van geen agentnutsgoed om na te soek nie.",
+  "settings.tools.unread": "Tervin kon nie nagaan watter agentnutsdinge geïnstalleer is nie. {reason}",
+  "settings.tools.checking": "Gaan tans na watter agentnutsdinge geïnstalleer is.",
+  "settings.tools.none": "Tervin weet van geen agentnutsdinge om na te soek nie.",
   "settings.hostPlugins.reading": "Vra tans claude, codex en muse watter plugins hulle het.",
   "settings.hostPlugins.unknotPane": "'n Host wat in 'n paneel begin is, dra geen TERVIN_AGENT nie.",
   "settings.hostPlugins.unread": "Tervin kon nie die hosts vra watter plugins hulle het nie. {reason}",
@@ -3378,7 +3378,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.cancel": "Kanselleer",
   "settings.hostPlugins.noPane": "Daar is geen paneel om dit in te laat loop nie.",
   "settings.diagnostics": "Diagnostiek",
-  "settings.diagnostics.line": "Logs, die daemon, die padindeks en nutsgoedweergawes.",
+  "settings.diagnostics.line": "Logs, die daemon, die padindeks en nutsdingweergawes.",
   "settings.diagnostics.open": "Maak diagnostiek oop",
   "settings.skills": "Projek-skills",
   "settings.skills.none":
@@ -3535,7 +3535,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.bypasspermissions": "bypassPermissions",
   "settings.label.chrome": "Chrome",
   "settings.label.clipboardWritesFromPrograms": "Knipbordskryfwerk van programme",
-  "settings.label.completion": "Voltooiing",
+  "settings.label.completion": "Aanvulling",
   "settings.label.copyOnSelect": "Kopieer by kies",
   "settings.label.cursor": "Wyser",
   "settings.label.discoveredRuntimes": "Ontdekte runtimes",
@@ -3550,7 +3550,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.ctlMode": "Wie eksterne beheer beantwoord",
   "settings.ctlMode.spawned": "Programme wat in 'n Tervin-paneel begin is",
   "settings.ctlMode.sameUser": "Enige program wat as jy loop",
-  "settings.label.flagCompletionFromHelp": "Vlagvoltooiing uit --help",
+  "settings.label.flagCompletionFromHelp": "Vlagaanvulling uit --help",
   "settings.label.followTheSystemLight": "Volg die stelsel se lig/donker-instelling",
   "settings.label.foundOnThisMachine": "Op hierdie masjien gevind",
   "settings.label.globalHotkey": "Globale sneltoets",
@@ -3743,8 +3743,8 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.name.inlineSuggestions": "Inlynvoorstelle",
   "settings.changes.name.commandColours": "Opdragkleure",
   "settings.changes.name.hideSecrets": "Sleutels en wagwoorde op die skerm",
-  "settings.changes.name.shellSuggestions": "Voorstelle uit die shell se voltooiings",
-  "settings.changes.name.completions": "Wanneer voltooiings gewys word",
+  "settings.changes.name.shellSuggestions": "Voorstelle uit die shell se aanvullings",
+  "settings.changes.name.completions": "Wanneer aanvullings gewys word",
   "settings.changes.name.suggestionAcceptKey": "Toets wat 'n voorstel aanvaar",
   "settings.changes.name.graphemes": "Emoji volgens grafeemtros gemeet",
   "settings.changes.name.blocksEnabled": "Blocks",
@@ -3755,7 +3755,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.changes.name.explorerShowHidden": "Versteekte lêers in die verkenner",
   "settings.changes.name.explorerShowIgnored": "Geïgnoreerde lêers in die verkenner",
   "settings.changes.name.newButtonAction": "Wat Nuwe terminaal en die +-knoppie oopmaak",
-  "settings.section.about": "Wat hierdie weergawe is, waar dit jou data hou, en waar dit die netwerk bereik.",
+  "settings.section.about": "Wat hierdie bou is, waar dit jou data hou, en waar dit die netwerk bereik.",
   "settings.group.show": "Wys {name}",
   "settings.group.hide": "Versteek {name}",
   "settings.group.showLabel": "Wys",
@@ -3795,20 +3795,20 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.newer.check": "Kyk nou",
   "settings.newer.checking": "Kyk tans…",
   "settings.newer.notChecked": "Nog nie nagegaan nie.",
-  "settings.newer.newer": "Tervin {latest} is gepubliseer. Hierdie weergawe sê {build}.",
+  "settings.newer.newer": "Tervin {latest} is gepubliseer. Hierdie bou sê {build}.",
   "settings.newer.same":
-    "Geen nuwer vrystelling nie. Die jongste is {latest}, wat is wat hierdie weergawe sê dit is.",
+    "Geen nuwer vrystelling nie. Die jongste is {latest}, wat is wat hierdie bou sê dit is.",
   "settings.newer.ahead":
-    "Geen nuwer vrystelling nie. Hierdie weergawe sê {build}, wat voor die jongste vrystelling, {latest}, is.",
+    "Geen nuwer vrystelling nie. Hierdie bou sê {build}, wat voor die jongste vrystelling, {latest}, is.",
   "settings.newer.failed": "Kon nie nagaan nie. {reason}",
   "settings.newer.asked": "{time} gevra.",
   "settings.newer.numbers":
-    "Slegs die weergawenommers word vergelyk. 'n Build uit bronkode kan ander kode bevat as wat sy nommer sê.",
+    "Slegs die weergawenommers word vergelyk. 'n Bou uit bronkode kan ander kode bevat as wat sy nommer sê.",
   "settings.newer.steps": "Tervin installeer dit nie. Om dit te bou, in jou checkout van Tervin:",
   "settings.newer.releases":
     "Sluit dan Tervin af en maak die nuwe build oop. Die vrystellings is by https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Threads gaan nie aan wanneer Tervin afsluit nie: die agente wat dit op hierdie Mac begin het, verloor hulle verbinding daarmee, en een wat dit ignoreer, loop dalk aan. Die poortaanstuurders, gates, sidecars, reviews en vennoot-runs wat dit begin het, word gestop, en die shells in sy panele gaan aan, tensy om terminale aan die loop te hou af is. 'n Nuwe build kan dalk nie die proses gebruik wat hulle hou nie. Dit noem hulle dan en vra voordat dit enige beëindig.",
+    "Threads gaan nie aan wanneer Tervin afsluit nie: die agente wat dit op hierdie Mac begin het, verloor hulle verbinding daarmee, en een wat dit ignoreer, loop dalk aan. Die poortaanstuurders, gates, sidecars, reviews en vennoot-runs wat dit begin het, word gestop, en die shells in sy panele gaan aan, tensy om terminale aan die loop te hou af is. 'n Nuwe bou kan dalk nie die proses gebruik wat hulle hou nie. Dit noem hulle dan en vra voordat dit enige beëindig.",
   "settings.localFirst.hint":
     "Tervin stuur slegs jou prompt en die aanhangsels wat jy kies as die inhoud van 'n beurt.",
   "settings.auditLog.hint":
@@ -3920,9 +3920,9 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.completions.key":
     "Tervin vra 'n shell wat die reël voltooi wanneer jy ⌘E druk, en op geen ander tyd nie. Elke Tab is jou shell s'n.",
   "settings.completions.tab":
-    "Tab wag tot 'n sekonde terwyl Tervin 'n shell vra wat dit in hierdie gids begin, sonder netwerk. Twee of meer antwoorde maak die kieslys oop; andersins kry jou shell die Tab. Tab weer in die kieslys gee dit aan jou shell, wie se eie konfigurasie meer kan weet. Jou voltooiingskripte loop by elke sulke Tab, en weer een keer wanneer jou shell dit kry.",
+    "Tab wag tot 'n sekonde terwyl Tervin 'n shell vra wat dit in hierdie gids begin, sonder netwerk. Twee of meer antwoorde maak die kieslys oop; andersins kry jou shell die Tab. Tab weer in die kieslys gee dit aan jou shell, wie se eie konfigurasie meer kan weet. Jou aanvullingskripte loop by elke sulke Tab, en weer een keer wanneer jou shell dit kry.",
   "settings.completions.typing":
-    "Wanneer jy ophou tik binne 'n woord, vra Tervin 'n shell wat dit in hierdie gids begin, sonder netwerk, en lys die antwoorde onder die reël. Jou voltooiingskripte loop sonder 'n toetsdruk, en kan programme daar laat loop. ↓ gaan in die lys in en Escape maak dit toe; Return laat jou reël loop tensy jy 'n ry gemerk het.",
+    "Wanneer jy ophou tik binne 'n woord, vra Tervin 'n shell wat dit in hierdie gids begin, sonder netwerk, en lys die antwoorde onder die reël. Jou aanvullingskripte loop sonder 'n toetsdruk, en kan programme daar laat loop. ↓ gaan in die lys in en Escape maak dit toe; Return laat jou reël loop tensy jy 'n ry gemerk het.",
   "settings.completions.where":
     "Tab en tik word met rus gelaat in volskermprogramme, by wagwoordvrae, op 'n ander masjien, en waar teks ná die wyser volg of jou shell iets onder die reël geteken het.",
   "settings.completion.hint": "Waarvoor Tervin nie jou shell kon vra nie.",
@@ -3947,7 +3947,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepRunning.hint":
     "Af totdat jy dit aanskakel. 'n Nuwe Codex-Thread wat jy in 'n worktree van sy eie begin, gaan dan aan nadat jy Tervin afgesluit het, totdat jy dit weer oopmaak of 'n dag verby is. Enige ander Thread eindig met Tervin, soos nou.",
   "settings.keepRunning.asks":
-    "Terwyl Tervin toe is, antwoord dit niks: wat die agent vra, wag, en word aan jou voorgelê wanneer jy Tervin oopmaak. Wat Codex doen sonder om te vra, gaan aan sonder dat iemand kyk: opdragte wat sy sandbox toelaat, en nutsgoed van jou eie MCP-bedieners, wat buite daardie sandbox loop.",
+    "Terwyl Tervin toe is, antwoord dit niks: wat die agent vra, wag, en word aan jou voorgelê wanneer jy Tervin oopmaak. Wat Codex doen sonder om te vra, gaan aan sonder dat iemand kyk: opdragte wat sy sandbox toelaat, en nutsdinge van jou eie MCP-bedieners, wat buite daardie sandbox loop.",
   "settings.keepRunning.risk":
     "Die risiko: enige program wat as jy loop, kan dalk die agent bereik terwyl Tervin toe is, en goedkeur wat dit vra. Tervin se kontroles maak dit moeiliker en verhoed dit nie.",
   "settings.keepRunning.limits":
@@ -4057,8 +4057,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Niemand by Tervin het enige van hierdie bedieners nagegaan nie. Gebruik vul die vorm in, en niks word bygevoeg totdat jy daar Voeg by druk nie.",
   "settings.mcp.from.app": "In Tervin ingeskryf, elkeen van sy uitgewer se eie bladsy:",
   "settings.mcp.from.files":
-    "In jou ander nutsgoed se lêers genoem. Gebruik wys daardie een inskrywing, sonder die waardes van sy veranderlikes en kopreëls:",
-  "settings.mcp.from.noFiles": "Jou ander nutsgoed se lêers noem geen bedieners nie.",
+    "In jou ander nutsdinge se lêers genoem. Gebruik wys daardie een inskrywing, sonder die waardes van sy veranderlikes en kopreëls:",
+  "settings.mcp.from.noFiles": "Jou ander nutsdinge se lêers noem geen bedieners nie.",
   "settings.mcp.from.registry":
     "Uit 'n register wie se adres jy tik. Tervin stel geeneen voor nie. Om te lees, stuur die versoek en die woorde waarvoor jy soek, en niks anders nie.",
   "settings.mcp.publisher": "Van {name}:",
@@ -4085,7 +4085,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.terminalProfiles.hint":
     "Een profiel per benoemde terminaal: program, argumente, gids, omgewing, voorkoms. 'n Tema wat hier gestel word, verf slegs daardie paneel en los die venster se chrome uit.",
   "settings.helpCompletion.hint":
-    "Ontleed --help vir opdragte waarvoor jou shell geen voltooiings het nie. By verstek af, omdat dit die program laat loop om sy vlae te lees.",
+    "Ontleed --help vir opdragte waarvoor jou shell geen aanvullings het nie. By verstek af, omdat dit die program laat loop om sy vlae te lees.",
   "settings.aliases.hint":
     "Uit jou shell gelees sodat 'n alias uitgebrei word voordat sy risiko geklassifiseer word, en jy sien wat werklik sal loop.",
   "settings.supervisor.hint":
@@ -4130,7 +4130,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.quickHotkey.hint":
     "'n Tweede kombinasie wat een shell aan 'n rand van die skerm oopmaak, oor enige toepassing, en dit weer wegsit. Die werkruimtevenster word nie geraak nie.",
   "settings.renderer.hint":
-    "WebGL is wat 'n stromende build-log teen raamtempo hou; die DOM-renderer is stadiger en net so korrek.",
+    "WebGL is wat 'n stromende bou-log teen raamtempo hou; die DOM-renderer is stadiger en net so korrek.",
   "settings.promptEditing.hint":
     "Slegs die boodskapveld; 'n terminaalpaneel kry altyd elke toetsaanslag onaangeraak. ⌘⏎ stuur in elke modus, gewone ⏎ is 'n nuwe reël.",
   "settings.layout.hint": "Waar die tabstrook en die lêerverkenner woon.",
@@ -4174,7 +4174,7 @@ export const LINES: LanguageFile["LINES"] = {
     "In .tervin/triggers.toml in die repository gecommit en daaruit gelees. Tervin skryf nie .tervin/ nie, dus word hulle hier gelys en daar verander. Hulle pas reeds by hierdie projek se uitvoer, omdat om te pas niks laat loop nie; wat vir die antwoord oor daardie gids wag, is die opdrag wat 'n trigger laat loop en die Thread wat dit begin.",
   "triggers.editing.hint": "Niks hier geld totdat die stel gestoor is nie.",
   "triggers.own.hint":
-    "'n Gewone uitdrukking oor die uitvoer van elke oop paneel, een reël op 'n slag gepas. Om te pas, laat self niks loop nie en stuur niks nie: wat 'n treffer doen, word hieronder per trigger gekies.",
+    "'n Gewone uitdrukking oor die uitvoer van elke oop paneel, een reël op 'n slag gepas. Om te pas, laat self niks loop nie en stuur niks nie: wat 'n passing doen, word hieronder per trigger gekies.",
   "connections.layouts.hint":
     "Benoemde paneelrangskikkings wat jy weer kan oopmaak. 'n Gestoorde opdrag word aangebied en Return is joune, tensy die rangskikking jou iets vra: dan sien jy elke opdrag, en Maak oop laat hulle loop.",
   "connections.wsl.hint": "Windows Subsystem for Linux-verspreidings.",
@@ -4261,7 +4261,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.run": "Laat loop",
   "tasks.cancel": "Kanselleer",
   "tasks.unused.keys":
-    "{keys} {n, plural, one {is 'n sleutel} other {is sleutels}} waarop hierdie weergawe nie reageer nie",
+    "{keys} {n, plural, one {is 'n sleutel} other {is sleutels}} waarop hierdie bou nie reageer nie",
   "tasks.unused.arguments":
     "{names} {n, plural, one {is verklaar} other {is verklaar}} en deur geen opdrag gebruik nie",
   "tasks.unused.adoptedByNothing": ". Gelees en gelys, en deur niks aangeneem nie.",
@@ -4300,7 +4300,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.trigger.lastMatched": "Laas gepas {at}",
   "tasks.background.count": "{n} hierdie sessie",
   "tasks.background.running": "{n} loop",
-  "tasks.reindex.why": "Vervang die indeks wat @path-voltooiing en lêersoek lees.",
+  "tasks.reindex.why": "Vervang die indeks wat @path-aanvulling en lêersoek lees.",
   "tasks.reindex.failed": "Die lêerindeks kon nie herbou word nie: {error}",
   "impact.dependents":
     "{n, plural, one {# plek hang} other {# plekke hang}} van {what} af, binne drie stappe.",
@@ -4518,12 +4518,12 @@ export const LINES: LanguageFile["LINES"] = {
   "card.filter.stopped": "Hierdie patroon het 2 sekondes lank geloop en is gestop. Elke reël word gewys.",
   "card.filter.failed": "Die uitvoer kon nie deursoek word nie: {detail}",
   "card.filter.count": "{n, plural, one {# reël pas} other {# reëls pas}} van {total}, {hidden} versteek",
-  "card.filter.at": "Treffer {at}:",
+  "card.filter.at": "Passing {at}:",
   "card.filter.unread":
     "{n, plural, one {Die eerste reël is} other {Die eerste # reëls is}} nie gelees nie, dus nie getel nie.",
   "card.filter.more": "{n, plural, one {Wys nog # passende reël} other {Wys nog # passende reëls}}",
   "card.filter.window":
-    "Reëls {from} tot {to} van {total} word geteken. Gaan na 'n treffer om die ander te sien.",
+    "Reëls {from} tot {to} van {total} word geteken. Gaan na 'n passing om die ander te sien.",
   "card.menu.save": "Stoor in 'n lêer…",
   "card.menu.agent": "Heg aan 'n agentprompt",
   "card.menu.select": "Kies",
@@ -4571,7 +4571,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.agent.excerpt": "Soos die agent dit gerapporteer het. Dit kan onvolledig wees.",
   "card.group":
     "Opdragte wat {agent} in hierdie paneel laat loop het, buite 'n opdrag wat Tervin vasgelê het",
-  "typedCompletions.name": "Voltooiings vir die woord wat getik word",
+  "typedCompletions.name": "Aanvullings vir die woord wat getik word",
   "typedCompletions.keys": "↓ om te kies, esc om toe te maak",
   "typedCompletions.keysMarked": "↵ tik dit sonder Return, esc om toe te maak",
   "typedCompletions.count": "{count} altesaam",
@@ -4601,8 +4601,8 @@ export const LINES: LanguageFile["LINES"] = {
   "optionHelp.notRun":
     "Geen program is laat loop nie: Tervin laat --help slegs loop vir 'n naam op jou PATH wie se opsies jou shell nie voltooi nie.",
   "optionHelp.rest": "Wat ná 'n aanhalingsteken of 'n operator is, word nie gelees nie.",
-  "completionMenu.filter": "Filtreer voltooiings",
-  "completionMenu.noMatch": "Geeneen van die {count} voltooiings pas by wat jy hier getik het nie.",
+  "completionMenu.filter": "Filtreer aanvullings",
+  "completionMenu.noMatch": "Geeneen van die {count} aanvullings pas by wat jy hier getik het nie.",
   "completionMenu.tab": "Tab weer laat dit aan jou shell oor.",
   "card.correction": "Het jy bedoel",
   "card.correction.title":
@@ -4666,7 +4666,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Merge volgende probeer dit weer. Keur goed en merge in die uitspraak begin weer van Orbit se kandidaat, en hierdie kontroles loop weer.",
   "mergeQueue.breaker": "circuit-breaker, voor die merge gevra: {words}.",
   "mergeQueue.voice": "review-voice: {words}.",
-  "mergeQueue.lane": "Arena-lane {lane}, deur jou gekies. {then}",
+  "mergeQueue.lane": "Arena-baan {lane}, deur jou gekies. {then}",
   "mergeQueue.check": "{name}: {said}, soos Tervin dit waargeneem het.",
   "mergeQueue.with": "Merge saam met {key}, alles of niks.",
   "mergeQueue.waits": "Goedgekeur. Wag vir {keys} van sy stel.",
@@ -4740,7 +4740,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.index.unread": "Die lêerindeks kon nie gelees word nie: {detail}",
   "diagnostics.index.rebuild": "Herbou indeks",
   "diagnostics.index.rebuilding": "Loop tans weer deur die projek…",
-  "diagnostics.tools": "Nutsgoedweergawes",
+  "diagnostics.tools": "Nutsdingweergawes",
   "diagnostics.tools.reading": "Vra tans die aanmeld-shell…",
   "diagnostics.tools.unread": "Die weergawes kon nie gelees word nie: {detail}",
   "diagnostics.tasks": "Agtergrondwerk",
@@ -5077,7 +5077,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Die nuutste {n} runs in hierdie masjien se ledger, volgens wat tussen elkeen en die uitvoering daarvan gestaan het. Enige ouer runs is in Geskiedenis.",
   "usage.gates.count": "{count} van {n}",
   "usage.gates.unknown":
-    "'n Gate-woord wat hierdie weergawe nie ken nie, word as onleesbaar getel, nooit as een van die gates hierbo nie.",
+    "'n Gate-woord wat hierdie bou nie ken nie, word as onleesbaar getel, nooit as een van die gates hierbo nie.",
   "usage.gates.reading": "Lees tans die ledger…",
   "usage.board": "Op hierdie projek se bord",
   "usage.board.about":
@@ -5246,7 +5246,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin het dit nie uitgewerk nie: hierdie versoek is nie 'n opdragreël nie.",
   "approvalSheet.tervinCouldNotTellThe":
     "Tervin kon nie sê nie. Die reël bestaan uit substitusies, dus word besluit waarheen dit wys wanneer dit loop.",
-  "approvalSheet.nothingThisBuildCouldName": "Niks in die reël wat hierdie weergawe kon benoem nie.",
+  "approvalSheet.nothingThisBuildCouldName": "Niks in die reël wat hierdie bou kon benoem nie.",
   "approvalSheet.pathsOutsideTheCopyOf":
     "Paaie buite die kopie van die repo wat aan hierdie Thread gegee is.",
   "approvalSheet.pathsInsideTheCopyOf": "Paaie binne die kopie van die repo wat aan hierdie Thread gegee is.",
@@ -5990,7 +5990,7 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.noMatch": "geen passing nie{inPart}",
   "searchOverlay.inCommands": "in {commands} opdragte",
   "searchOverlay.andOnScreen": "{commands} en op die skerm",
-  "searchOverlay.regularExpression": "Reguliere uitdrukking",
+  "searchOverlay.regularExpression": "Gewone uitdrukking",
   "searchOverlay.findInScrollback": "Soek in scrollback",
   "searchOverlay.findInTerminal": "Soek in terminaal",
   "searchOverlay.noPane": "geen paneel nie",
@@ -7200,9 +7200,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Werk in sy eie worktree op {branch}. Nie-gecommitte veranderings word gehou wanneer hierdie Thread stop.",
   "placement.itWasCheckedOutAt":
     "Dit is by HEAD uitgecheck, dus is werk wat jy nie gecommit het nie, nie daarin nie.",
-  "renderer.rendererPinnedToInSettings": "Weergaweprogram vasgespeld op {forced} in instellings.",
+  "renderer.rendererPinnedToInSettings": "Renderer vasgespeld op {forced} in instellings.",
   "renderer.thePreviousRunStoppedResponding":
-    "Die vorige lopie het opgehou reageer terwyl die {attempted}-weergaweprogram gebruik is, dus het Tervin na {next} oorgeskakel. Instellings → Voorkoms kan 'n weergaweprogram vasspeld.",
+    "Die vorige lopie het opgehou reageer terwyl die {attempted}-renderer gebruik is, dus het Tervin na {next} oorgeskakel. Instellings → Voorkoms kan 'n renderer vasspeld.",
   "reviewvoice.reviewVoiceWasStoppedAfter":
     "review-voice is ná {stoppedAfterSecs} s gestop; of dit sy stoor verander het, is nie bekend nie.",
   "reviewvoice.reviewVoiceWasEndedBy": "review-voice is deur 'n sein beëindig.",
@@ -7412,7 +7412,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadstate.tervinCanSeeWhatThis":
     "Tervin kan sien wat hierdie Thread doen, maar kan dit nie stop nie, dus is dit 'n rekord eerder as 'n gate.",
   "threadstate.scfsGatesDecideThisRun":
-    "SCF se gates besluit hierdie run. Beantwoord een in SCF, of vanaf Board, SCF, Approvals; stuur dit in SCF.",
+    "SCF se gates besluit hierdie run. Beantwoord een in SCF, of vanaf Board, SCF, Approvals; lei dit in SCF.",
   "threadstate.structured": "Gestruktureerd",
   "threadstate.enhancedCli": "Verbeterde CLI",
   "threadstate.genericTerminal": "Generiese terminaal",
@@ -8455,12 +8455,12 @@ export const LINES: LanguageFile["LINES"] = {
   "appearance.besideTheNameTypesThe":
     "langs die naam tik die shell-aangehaalde pad by die gefokusde paneel se prompt met geen Return nie.",
   "appearance.theFallbackRecordHasBeen":
-    "Die terugvalrekord is skoongemaak, maar die weergaweprogram is steeds op {renderer} vasgespeld. Kies Outomaties hieronder om Tervin weer WebGL te laat probeer.",
-  "appearance.tryTheFastRendererAgain": "Probeer die vinnige weergaweprogram weer",
+    "Die terugvalrekord is skoongemaak, maar die renderer is steeds op {renderer} vasgespeld. Kies Outomaties hieronder om Tervin weer WebGL te laat probeer.",
+  "appearance.tryTheFastRendererAgain": "Probeer die vinnige renderer weer",
   "appearance.use": "Gebruik",
   "appearance.untilTheyHaveBeenOut": "totdat hulle 'n minuut uit sig was",
   "appearance.rendererPinnedToPanesOpened":
-    "Weergaweprogram vasgespeld op {renderer}. Panele wat van nou af oopgemaak word, gebruik dit; die wat reeds oop is, hou die weergaweprogram wat hulle aangeheg het{mode}.",
+    "Renderer vasgespeld op {renderer}. Panele wat van nou af oopgemaak word, gebruik dit; die wat reeds oop is, hou die renderer wat hulle aangeheg het{mode}.",
   "boardrules.tervinCouldNotReadThis":
     "Tervin kon nie hierdie projek se bordreëls lees nie, dus word geeneen gelys nie. {unread}",
   "boardrules.noBoardRulesInThis": "Geen bordreëls in hierdie projek nie",
@@ -8847,11 +8847,11 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.theSystemIsCurrently": "Die stelsel is tans {system}.",
   "settings.drawingWith": "Teken met {renderer}.",
   "settings.panesAreDrawingWithA":
-    "Panele teken met {inUse}. 'n Paneel val self terug na die DOM-weergaweprogram wanneer sy WebGL-konteks verlore raak.",
+    "Panele teken met {inUse}. 'n Paneel val self terug na die DOM-renderer wanneer sy WebGL-konteks verlore raak.",
   "settings.aPreviousRunStoppedResponding":
     "'n Vorige lopie het opgehou reageer terwyl {renderer} gebruik is, dus het Tervin afgetree na {renderer2} en sedertdien daar gebly.",
   "settings.aPreviousRunStoppedResponding2":
-    "'n Vorige lopie het opgehou reageer, dus het Tervin afgetree na {renderer} en sedertdien daar gebly. Van watter weergaweprogram dit afgetree het, is nie aangeteken nie.",
+    "'n Vorige lopie het opgehou reageer, dus het Tervin afgetree na {renderer} en sedertdien daar gebly. Van watter renderer dit afgetree het, is nie aangeteken nie.",
   "settings.asTheRulesSay": "Soos die reëls sê",
   "settings.yourRulesDecideAsThey": "Jou reëls besluit, soos hulle doen vir 'n Thread sonder 'n Role.",
   "settings.ask": "Vra",
