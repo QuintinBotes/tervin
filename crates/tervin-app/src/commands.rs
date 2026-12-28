@@ -3440,12 +3440,20 @@ pub async fn git_log(
     .await
 }
 
+/// A press on what was drawn of a project that is no longer the open one.
+pub(crate) fn another_project() -> CommandError {
+    CommandError::new(
+        "another_project",
+        "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",
+    )
+}
+
 /// The open project's repository, where it is still the one whose status was drawn. The open project
 /// is the process's, and another window can have moved it to one with a file of the same name.
 fn drawn_repo(git: &git_service::GitService, project: &Path, drawn: &Path) -> Result<PathBuf> {
     match git.repo_root(project) {
         Some(repo) if repo == drawn => Ok(repo),
-        Some(_) => Err(crate::review_commit::another_project()),
+        Some(_) => Err(another_project()),
         None => Err(CommandError::new("no_repo", "Not a git repository.")),
     }
 }

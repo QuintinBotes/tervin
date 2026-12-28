@@ -236,14 +236,7 @@ pub fn still_at(checkout: &Checkout, at: &Path) -> Result<()> {
     if checkout.path == at {
         return Ok(());
     }
-    Err(another_project())
-}
-
-pub(crate) fn another_project() -> CommandError {
-    CommandError::new(
-        "another_project",
-        "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",
-    )
+    Err(crate::commands::another_project())
 }
 
 fn joined(a: Option<String>, b: Option<String>) -> Option<String> {
@@ -364,7 +357,7 @@ pub async fn git_edit_lines(
     let git = state.git.clone();
     let project = state.project_root();
     if project_key(&project) != project_key(&drawn_in) {
-        return Err(another_project());
+        return Err(crate::commands::another_project());
     }
     let threads = state.thread_worktrees();
     blocking(move || {
