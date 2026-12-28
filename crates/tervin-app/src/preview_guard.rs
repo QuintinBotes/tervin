@@ -23,6 +23,7 @@ use std::thread;
 use std::time::Duration;
 
 use base64::Engine;
+use tervin_core::requests::{start as list, By, Ended, Feature, To};
 
 use crate::preview::{public_name, Site};
 
@@ -151,9 +152,18 @@ fn answer(mut caller: TcpStream, door: &Door) -> io::Result<()> {
             Lets::Sites(sites) if !sites.contains(&site) => return caller.write_all(REFUSED),
             Lets::Sites(_) => connect(&site),
             Lets::Internet(internet) => match public_addresses(&site, internet) {
-                Some(found) => found
-                    .into_iter()
-                    .find_map(|ip| (internet.dial)(SocketAddr::new(ip, site.port)).ok()),
+                Some(found) => {
+                    let to = To::At("https", &site.host, site.port);
+                    let listed = list(Feature::Preview, By::Page, to, None);
+                    let server = found
+                        .into_iter()
+                        .find_map(|ip| (internet.dial)(SocketAddr::new(ip, site.port)).ok());
+                    listed.ended(match server {
+                        Some(_) => Ended::Answered,
+                        None => Ended::NoConnection,
+                    });
+                    server
+                }
                 None => return caller.write_all(REFUSED),
             },
         };
@@ -570,6 +580,19 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 403"), "{host}: {head}");
         }
         assert!(server.accept().is_err(), "the guard connected to something");
+        // One row, for the page's one connection: a refused host was never reached.
+        let mut rows = tervin_core::requests::read().requests;
+        rows.retain(|row| row.feature == Feature::Preview);
+        let to = |host: &str| {
+            rows.iter()
+                .filter(|r| r.to.as_deref() == Some(host))
+                .count()
+        };
+        assert_eq!(to("https://good.test:443"), 1);
+        assert_eq!(to("https://mixed.test:443"), 0);
+        assert!(rows
+            .iter()
+            .all(|row| row.by == By::Page && row.sent.is_none()));
     }
 
     #[test]

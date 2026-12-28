@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tervin_core::binaries::LoginVar;
 use tervin_core::events::{DecisionAuthority, EventPayload};
+use tervin_core::requests::Feature;
 use tervin_core::work::Isolation;
 use tervin_core::{EventId, RunId, TaskId, TervinEvent, ThreadId, Timestamp};
 use tokio::sync::Notify;
@@ -650,7 +651,16 @@ impl Runner {
             }
             let post = reqwest::Method::POST;
             let path = held.path("renew");
-            let answer = request(post, &held.server, &path, &token, None, &[&token]).await;
+            let answer = request(
+                Feature::ScfRunner,
+                post,
+                &held.server,
+                &path,
+                &token,
+                None,
+                &[&token],
+            )
+            .await;
             let until = |body: &Value| Timestamp::parse_rfc3339(body["expires_at"].as_str()?).ok();
             let silent = match answer {
                 Answer::Said { status, body } if (200..300).contains(&status) => {
@@ -864,7 +874,16 @@ async fn flush(window: &Kept, held: &Held) -> bool {
         let post = reqwest::Method::POST;
         let body = json!({ "events": batch });
         let path = held.path("events");
-        let answer = request(post, &held.server, &path, &token, Some(&body), &[&token]).await;
+        let answer = request(
+            Feature::ScfRunner,
+            post,
+            &held.server,
+            &path,
+            &token,
+            Some(&body),
+            &[&token],
+        )
+        .await;
         let Answer::Said { status, .. } = answer else {
             return false;
         };

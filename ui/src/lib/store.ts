@@ -2459,6 +2459,8 @@ interface WorkspaceState {
    * the Specs view, which then reads this once its list has answered and clears it.
    */
   wantedSpec: string | null;
+  /** The palette asked for the Requests group, which clears this once it is in view. */
+  wantedRequests: boolean;
   /** What New task opens filled with, or null: a Block's (spec 012 US5). Taken once it opens. */
   newTaskFrom: NewTaskFrom | null;
   /** The Block each trigger's notice is about, by the notice's sentence. */
@@ -3687,6 +3689,9 @@ interface WorkspaceActions {
   showSpec: (specId: string) => void;
   /** Said by the Specs view once it has selected the Spec a card asked for. */
   specShown: () => void;
+  /** Show Diagnostics at its Requests group. */
+  showRequests: () => void;
+  requestsShown: () => void;
   /** Show the Board with New task open and filled in. Files nothing. */
   showNewTask: (from: NewTaskFrom) => void;
   newTaskShown: () => void;
@@ -6028,6 +6033,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   agentsPanelForceClosed: false,
   boardView: "tasks",
   wantedSpec: null,
+  wantedRequests: false,
   newTaskFrom: null,
   noticeBlocks: {},
   historyView: "commands",
@@ -6243,6 +6249,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   specShown: () => set({ wantedSpec: null }),
+
+  showRequests: () => {
+    get().setSurface("diagnostics");
+    set({ wantedRequests: true });
+  },
+  requestsShown: () => set({ wantedRequests: false }),
 
   showNewTask: (newTaskFrom) => {
     get().showBoard("tasks");

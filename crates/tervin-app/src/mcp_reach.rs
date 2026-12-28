@@ -11,10 +11,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent_runtime::mcp::is_loopback;
+use agent_runtime::{listed, mcp::is_loopback};
 pub use reqwest::Url;
 use reqwest::{Client, Response, StatusCode};
 use serde_json::Value;
+use tervin_core::requests::Feature;
 
 use crate::commands::blocking;
 use crate::preview::Site;
@@ -125,10 +126,8 @@ impl Reach {
     /// The JSON document at `url`, or `None` where there is none.
     pub async fn document(&self, url: &Url, server: &Url) -> Said<Option<Value>> {
         let client = self.client(url, server).await?;
-        let answer = client
-            .get(url.clone())
-            .header("accept", "application/json")
-            .send()
+        let request = client.get(url.clone()).header("accept", "application/json");
+        let answer = listed::send(Feature::McpReach, request)
             .await
             .map_err(|e| no_answer(&e, url))?;
         match answer.status() {
@@ -163,10 +162,8 @@ impl Reach {
         }
         // Typed by the person, so it stands for itself, as the server's own origin does.
         let client = self.client(&url, &url).await?;
-        let answer = client
-            .get(url.clone())
-            .header("accept", "application/json")
-            .send()
+        let request = client.get(url.clone()).header("accept", "application/json");
+        let answer = listed::send(Feature::McpReach, request)
             .await
             .map_err(|e| no_answer(&e, &url))?;
         if answer.status() != StatusCode::OK {
@@ -205,7 +202,10 @@ pub fn no_answer(e: &reqwest::Error, url: &Url) -> String {
 /// The body as JSON, read up to `most` and never quoted.
 pub async fn json(mut answer: Response, most: usize, url: &Url) -> Said<Value> {
     let mut body = Vec::new();
-    while let Some(chunk) = answer.chunk().await.map_err(|e| no_answer(&e, url))? {
+    while let Some(chunk) = listed::chunk(&mut answer)
+        .await
+        .map_err(|e| no_answer(&e, url))?
+    {
         if body.len() + chunk.len() > most {
             return Err(format!("{} sent more than Tervin reads.", shown(url)));
         }

@@ -17,12 +17,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use agent_runtime::listed;
 use agent_runtime::mcp::{Door, DoorAsk, McpDoors};
 use parking_lot::Mutex;
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Method, Response, StatusCode, Url};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tervin_core::requests::Feature;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -430,8 +432,7 @@ impl Room {
             if method == Method::POST {
                 request = request.body(body.to_vec());
             }
-            let answer = request
-                .send()
+            let answer = listed::send(Feature::McpDoor, request)
                 .await
                 .map_err(|e| (StatusCode::BAD_GATEWAY, no_answer(&e, url)))?;
             let status = answer.status();
@@ -551,7 +552,7 @@ async fn stream(caller: &mut TcpStream, mut answer: Response, url: &Url) -> Resu
     let mut rest = [0u8; 1];
     loop {
         tokio::select! {
-            chunk = answer.chunk() => match chunk {
+            chunk = listed::chunk(&mut answer) => match chunk {
                 Ok(Some(chunk)) if chunk.is_empty() => {}
                 Ok(Some(chunk)) => {
                     if !piece(caller, &chunk).await {
@@ -634,12 +635,17 @@ pub struct Stream {
 }
 
 /// Open the older transport's stream at `url` and read its first event.
-pub async fn open_older(client: &Client, url: &Url, headers: HeaderMap) -> Result<Stream, Refusal> {
-    let answer = client
+pub async fn open_older(
+    feature: Feature,
+    client: &Client,
+    url: &Url,
+    headers: HeaderMap,
+) -> Result<Stream, Refusal> {
+    let request = client
         .get(url.clone())
         .headers(headers)
-        .header(header::ACCEPT, "text/event-stream")
-        .send()
+        .header(header::ACCEPT, "text/event-stream");
+    let answer = listed::send(feature, request)
         .await
         .map_err(|e| Refusal::Said(no_answer(&e, url)))?;
     first_event(answer, url).await
@@ -665,8 +671,7 @@ async fn first_event(mut answer: Response, url: &Url) -> Result<Stream, Refusal>
     }
     let mut reader = SseReader::default();
     loop {
-        let chunk = answer
-            .chunk()
+        let chunk = listed::chunk(&mut answer)
             .await
             .map_err(|e| Refusal::Said(no_answer(&e, url)))?
             .ok_or_else(not_one)?;
@@ -870,7 +875,7 @@ async fn begin(room: &Arc<Room>, passed: &HeaderMap) -> Result<Begun, No> {
             if over {
                 break;
             }
-            let chunk = answer.chunk();
+            let chunk = listed::chunk(&mut answer);
             // Not held across the wait, or an idle session would never be let go.
             drop(session);
             let Ok(Some(chunk)) = chunk.await else { break };

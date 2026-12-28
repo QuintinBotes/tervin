@@ -31,6 +31,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use tervin_core::requests::{asked, Feature, To};
 
 /// The settings key the array is stored under.
 ///
@@ -352,6 +353,8 @@ fn forward_start_with(program: &Path, alias: &str) -> Result<ForwardRun, String>
         .take()
         .map(|pipe| drain_stderr(pipe, Arc::clone(&stderr)));
 
+    asked(Feature::SshForward, "ssh", To::Alias(alias));
+
     let pid = child.id();
     held.insert(
         alias.to_string(),
@@ -612,6 +615,10 @@ mod forward_tests {
         assert!(matches!(first.state, ForwardState::Running { .. }));
 
         let second = forward_start_with(&script, alias);
+        // The refused one asked `ssh` for nothing.
+        let listed = tervin_core::requests::read().requests;
+        let to = Some(format!("ssh://{alias}"));
+        assert_eq!(listed.iter().filter(|row| row.to == to).count(), 1);
         let refusal = second.expect_err("a second start was not refused");
         assert!(
             refusal.contains("already running"),

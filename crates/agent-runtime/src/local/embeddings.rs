@@ -6,8 +6,9 @@
 //! no path, no project name. Which project's text may go, and to whom, is the caller's to
 //! decide (`tervin-app/src/knowledge.rs`), since only it knows what the person consented to.
 
-use futures_util::StreamExt;
+use crate::listed;
 use serde_json::{json, Value};
+use tervin_core::requests::Feature;
 
 /// Most passages in one request. Every OpenAI-compatible server takes a list, and one request
 /// per passage would be thousands for a mid-sized project; a few dozen of at most 4 KiB each
@@ -89,15 +90,15 @@ impl Embeddings {
         // in the address's path is never kept in a message.
         let origin = &self.origin;
         let failed = |e: reqwest::Error| super::describe_transport_error(&e.without_url(), origin);
-        let response = request.send().await.map_err(failed)?;
+        let mut response = listed::send(Feature::ProjectSearch, request)
+            .await
+            .map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("{origin} answered {status}."));
         }
         let mut body = Vec::new();
-        let mut stream = response.bytes_stream();
-        while let Some(piece) = stream.next().await {
-            let piece = piece.map_err(failed)?;
+        while let Some(piece) = listed::chunk(&mut response).await.map_err(failed)? {
             if body.len() + piece.len() > MOST_ANSWER_BYTES {
                 return Err(format!("{origin} answered with more than Tervin reads."));
             }

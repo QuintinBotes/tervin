@@ -29,12 +29,14 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use agent_runtime::listed;
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tervin_connect::Variable;
 use tervin_core::binaries::{Located, LoginVar};
 use tervin_core::events::{DecisionAuthority, EventPayload, RawRef};
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::thread::{AgentIdentity, Thread};
 use tervin_core::{RunId, TaskId, TervinEvent, ThreadId, ThreadState, Tier};
 use tervin_work::{Criterion, Task};
@@ -803,6 +805,7 @@ pub enum Answer {
 /// [`READ_BOUND`] and [`READ_LIMIT`]. It is sent once: nothing here or in the client repeats it.
 /// `secrets` are taken out of everything SCF said.
 pub async fn request(
+    feature: Feature,
     method: reqwest::Method,
     base: &str,
     path: &str,
@@ -842,7 +845,7 @@ pub async fn request(
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body);
     }
-    let mut response = match request.send().await {
+    let mut response = match listed::send(feature, request).await {
         Ok(response) => response,
         Err(e) if e.is_connect() || e.is_builder() => {
             return Answer::NotSent(format!("Tervin could not connect to {host}."))
@@ -858,7 +861,7 @@ pub async fn request(
     let status = response.status();
     let mut bytes = Vec::new();
     let cut = loop {
-        match response.chunk().await {
+        match listed::chunk(&mut response).await {
             Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
             Ok(None) => break None,
             Err(_) => break Some(format!("{host}'s answer was cut off.")),
@@ -1007,7 +1010,17 @@ pub(crate) async fn get(
     token: &str,
     secrets: &[&str],
 ) -> Result<Value, (Outcome, String)> {
-    match request(reqwest::Method::GET, base, path, token, None, secrets).await {
+    match request(
+        Feature::Scf,
+        reqwest::Method::GET,
+        base,
+        path,
+        token,
+        None,
+        secrets,
+    )
+    .await
+    {
         Answer::Said { status, body } if (200..300).contains(&status) => Ok(body),
         Answer::Said { status, body } => Err((Outcome::Failed, said_no(status, &body))),
         Answer::NotSent(why) | Answer::Unseen(why) => Err((Outcome::Unobserved, why)),
@@ -1177,6 +1190,7 @@ pub(crate) async fn act(
     };
     let post = reqwest::Method::POST;
     let answer = request(
+        Feature::Scf,
         post,
         act.base,
         &act.path,
@@ -1635,7 +1649,7 @@ pub async fn read_with(
     ]);
 
     let started_at = tervin_core::now();
-    let answer = spawn(&path, &argv, &name, &secret).await;
+    let answer = spawn(&path, &argv, &name, &secret, &cli, &url).await;
     let host = host_of(&url);
     let intent = format!("{cli} {command} to {host}");
     let (outcome, result) = match answer {
@@ -1696,6 +1710,8 @@ async fn spawn(
     argv: &[String],
     name: &str,
     secret: &str,
+    cli: &str,
+    url: &str,
 ) -> Result<(Option<i32>, Vec<u8>, Vec<u8>), String> {
     let mut command = tokio::process::Command::new(path);
     command
@@ -1714,6 +1730,12 @@ async fn spawn(
     let mut child = command
         .spawn()
         .map_err(|e| format!("{} could not be started: {e}", path.display()))?;
+    let cli = CLI_NAMES.iter().find(|name| **name == cli);
+    asked(
+        Feature::Scf,
+        cli.copied().unwrap_or("scf-cli"),
+        To::Url(url),
+    );
     let mut stdout = child.stdout.take().ok_or("no stdout")?;
     let mut stderr = child.stderr.take().ok_or("no stderr")?;
     let work = async {
@@ -1858,7 +1880,7 @@ pub async fn follow_with(
         }
         let sent = tokio::select! {
             _ = stop.notified() => return End::Stopped,
-            sent = request.send() => sent,
+            sent = listed::send(Feature::Scf, request) => sent,
         };
         // A server error is SCF restarting or overloaded, and is waited out like a lost
         // connection; anything else it refuses ends the follow.
@@ -1909,7 +1931,7 @@ pub async fn follow_with(
                 loop {
                     let chunk = tokio::select! {
                         _ = stop.notified() => return End::Stopped,
-                        chunk = tokio::time::timeout(timing.silence, response.chunk()) => chunk,
+                        chunk = tokio::time::timeout(timing.silence, listed::chunk(&mut response)) => chunk,
                     };
                     let bytes = match chunk {
                         Err(_) => {

@@ -57,6 +57,7 @@ pub mod hold;
 pub mod holder;
 pub mod instructions;
 pub mod isolation;
+pub mod listed;
 pub mod local;
 pub mod mcp;
 pub mod models;

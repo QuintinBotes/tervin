@@ -26,6 +26,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
+use tervin_core::requests::{start, By, Ended, Feature, To};
 
 /// How long to wait for a TCP connection before giving up.
 ///
@@ -140,6 +141,18 @@ fn control_master_open(alias: &str) -> bool {
 /// Exposed for testing against a real listener, which is the only way to know the timing
 /// path works rather than that it compiles.
 pub fn probe_tcp(host: &str, port: u16, timeout: Duration) -> Reachability {
+    let to = To::At("tcp", host, port);
+    let listed = start(Feature::HostProbe, By::Tervin, to, Some(0));
+    let found = connect(host, port, timeout);
+    listed.ended(match &found {
+        Reachability::Open { .. } => Ended::Answered,
+        Reachability::Timeout => Ended::TimedOut,
+        _ => Ended::NoConnection,
+    });
+    found
+}
+
+fn connect(host: &str, port: u16, timeout: Duration) -> Reachability {
     let started = Instant::now();
 
     // Resolution is part of the measurement, because it is part of what a user waits for.

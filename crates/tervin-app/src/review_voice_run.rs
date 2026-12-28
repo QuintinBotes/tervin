@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::Emitter;
 use tervin_core::binaries::{self, Located};
+use tervin_core::requests::{asked, Feature, To};
 use tervin_core::{RunId, TaskId, Timestamp};
 use tervin_work::findings::{read_findings, FindingsRead};
 use tervin_work::{KeptFinding, QueuedMerge};
@@ -586,9 +587,11 @@ pub fn review(
         .arg(&prepared.bundle.path)
         .args(&prepared.argv)
         .env("REVIEW_VOICE_DATA_DIR", &prepared.data_dir);
+    let listed = asked(Feature::ReviewVoice, "review-voice", To::Unknown);
     let output = review_voice::run(command, bound, Some(stop));
 
     if output.ended == Ended::NotStarted {
+        listed.ended(tervin_core::requests::Ended::NoConnection);
         let _ = store.kv_delete(&marker);
         return Err(format!(
             "review-voice {}",
