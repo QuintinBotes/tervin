@@ -1508,6 +1508,330 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.route.good": "Hea",
   "thread.route.wrongAgent": "Vale agent",
   "thread.route.failed": "Ebaõnnestus",
+  "thread.route.rateFailed": "Hinnangut ei salvestatud: {reason}",
+  "thread.none": "Ühtegi Thread'i ei tööta",
+  "thread.timeline.label": "Thread'i ajajoon",
+  "thread.earlier.count.one": "1 varasemat sündmust ei näidata.",
+  "thread.earlier.count": "{n} varasemat sündmust ei näidata.",
+  "thread.earlier.show": "Näita varasemaid sündmusi",
+  "thread.earlier.asking": "Loen varasemaid sündmusi",
+  "thread.earlier.none": "Varasemaid sündmusi pole.",
+  "thread.earlier.unreadable.one": "1 salvestatud sündmust ei õnnestunud lugeda.",
+  "thread.earlier.unreadable": "{n} salvestatud sündmust ei õnnestunud lugeda.",
+  "thread.perms.tervin": "Tervin Rules kontrollib seda Thread'i gate'iga",
+  "thread.perms.provider": "Teenusepakkuja enda heakskiidud",
+  "thread.protocol.acp": "Räägib ACP v{version}, nagu agent selle seansi alguses vastas.",
+  "thread.route.label": "Saada",
+  "thread.route.agent": "Agendile",
+  "thread.route.terminal": "Terminali",
+  "thread.route.agent.why": "Saatke tekst agendile prompt'ina. ⌘I vahetab marsruudi.",
+  "thread.route.terminal.why":
+    "Tipib teksti fookuses paani viibale. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed. ⌘I vahetab marsruudi.",
+  "thread.profile.label": "Agendi profiil",
+  "thread.profile.why": "Millist agenti ja kontot kasutada",
+  "thread.profile.shadowedTag": " · teine profiil selle id all",
+  "thread.profile.sensitive": "See profiil kasutab töö- või ühiskontot",
+  "thread.profile.badge": "{badge} konto",
+  "thread.profile.badge.shared": "ühine",
+  "thread.profile.none": "Ühtegi agendiprofiili pole seadistatud",
+  "thread.share": "Jaga projekti kataloogi",
+  "thread.share.why":
+    "Thread saab vaikimisi oma git'i worktree, mis hoiab agendid üksteise failidest eemal. Jagamine suunab selle kataloogile, milles töötate ja kus asub commit'imata töö.",
+  "thread.appliesToNext": " Kehtib järgmisele Thread'ile, mitte töötavale.",
+  "thread.vim.why": "Escape tavarežiimiks, i lisamiseks",
+  "thread.vim.normal": "TAVA",
+  "thread.vim.insert": "LISAMINE",
+  "thread.reasoning.show": "Näita arutluskäiku",
+  "thread.reasoning.hide": "Peida arutluskäik",
+  "thread.reasoning.why": "Arutluskäik on vaikimisi kokku pandud",
+  "thread.reasoning.measured":
+    "Selles Thread'is pole veel arutluskäigu teksti. Selle loendus on saabunud ja seda näidatakse sõnumivälja kohal, kuni voor käib.",
+  "thread.reasoning.absent": "Selles Thread'is arutluskäiku pole: ei teksti ega loendust pole saabunud.",
+  "thread.reasoning.meter": "Arutluskäik · ",
+  "thread.reasoning.tokens": "~{n} token'it",
+  "thread.composer.terminal":
+    "Kirjutage üks rida. ⌘⏎ tipib selle paani viibale ilma Return'ita; kehtivad teie shelli klahviseosed.",
+  "thread.composer.reply": "Vastake agendile… @ lisab faili või pöördub töötava Thread'i poole",
+  "thread.composer.steer": "Juhtige käimasolevat vooru. ⌘⏎ saadab selle sinna sisse.",
+  "thread.composer.joins": "Agent töötab. ⌘⏎ saadab selle samasse vestlusse vooru peatamata.",
+  "thread.composer.start":
+    "Kirjeldage ülesannet. @ lisab faili või pöördub töötava Thread'i poole, ⌘⏎ saadab.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Sõnum: {handle}",
+  "thread.composer.restStart": "Kirjeldage uue agendi ülesannet",
+  "thread.composer.restTerminal": "Kirjutage rida selle paani viibale",
+  "thread.composer.sends": "saatmiseks",
+  "thread.composer.interrupts": "katkestamiseks",
+  "thread.attachments.clear": "Tühjenda",
+  "thread.attachments.lead":
+    "{n, plural, one {# manus läheb selle prompt'iga kaasa} other {# manust läheb selle prompt'iga kaasa}}",
+  "thread.attachments.remove": "Eemalda",
+  "thread.held":
+    "{n, plural, one {Tervin hoiab seda. Saadetakse, kui see voor lõpeb.} other {Tervin hoiab neid. Saadetakse järjekorras, üks vooru kohta, alates selle vooru lõpust. Ootel # tk.}}",
+  "thread.held.attachments": "{n, plural, one {# manus} other {# manust}}",
+  "thread.held.cancel": "Tühista",
+  "thread.held.cancel.why": "Jätke see prompt kõrvale. Midagi ei saadetud, seega midagi ei katkestata.",
+  "thread.held.stopped":
+    "Tervin hoiab neid. Esimest ei saadetud ja siit ei lähe midagi, enne kui saadate selle uuesti või tühistate.",
+  "thread.held.unsent": "Saatmine ebaõnnestus: {reason}",
+  "thread.held.ended": "Seanss lõppes enne, kui selle sai saata.",
+  "thread.held.again": "Saada uuesti",
+  "thread.held.drop.why": "Eemaldage see prompt ja sellele lisatu.",
+  "thread.send.type": "Tipi paanile",
+  "thread.send.working": "Töötan…",
+  "thread.send.hold": "Hoia",
+  "thread.send.send": "Saada",
+  "thread.send.start": "Alusta Thread'i",
+  "thread.send.stop": "Peata",
+  "threads.column.label": "Thread'id",
+  "threads.feedLost": "See aken ei kuule Thread'ide uuendusi, seega võib näidatav olla aegunud.",
+  "threads.feedLost.reload": "Laadi uuesti",
+  "threads.rate": "{rate} token'it/s",
+  "threads.rate.why":
+    "Mõõdetud kahe viimase kasutuse hetktõmmise vahel, mille see runtime saatis. Mitte kogu run'i keskmine.",
+  "threads.deadline.open": "ootab teie vastust",
+  "threads.deadline.open.why": "Agent ootab nii kaua, kui teil kulub.",
+  "threads.deadline.hook": "hoitakse umbes {n} sekundit",
+  "threads.deadline.hook.why":
+    "Claude Code'i hook: hoitakse umbes {n} sekundit, seejärel tööriista väljakutsest keeldutakse. Taotlus jääb siia ja teie vastus salvestatakse ikkagi.",
+  "threads.deadline.passed": "õigel ajal ei vastatud",
+  "threads.kebab.pause": "Peata ajutiselt",
+  "threads.kebab.kill": "Lõpeta sunniviisiliselt",
+  "threads.kebab.cleanup": "Korista worktree",
+  "threads.kebab.bundle": "Kopeeri kontekstipakett",
+  "threads.kebab.window": "Ava uues aknas",
+  "threads.kebab.split": "Ava poolituses",
+  "threads.kebab.resume": "Jätka",
+  "threads.kept.back":
+    "{n, plural, one {# agent töötas} other {# agenti töötasid}} edasi, kuni Tervin oli suletud. Sel ajal küsitule ei vastatud ja seda küsitakse nüüd.",
+  "threads.kept.unread":
+    "Tervin ei saanud otsida agente, keda hoiti töös, kuni ta oli suletud, seega võib mõni veel töötada: {reason}",
+  "threads.resume.offer":
+    "„Jätka“ selle menüüs käivitab selle uuesti runtime'i enda jätkamisega, seal, kus see töötas, selle kirjes oleva profiili, režiimi, rolli ja token'ite piiri all. Tervin ei saada sellele prompt'i ja pooleli jäänud vooru Tervin ei jätka.",
+  "threads.resume.unrecorded":
+    "Tervinil pole kirjet selle kohta, kuidas see Thread käivitati, seega ei saa ta seda jätkata: see käivitati enne, kui Tervin seda hoidma hakkas, seda nähti paanil, see töötas konteineris või see peatati.",
+  "threads.resume.noSession":
+    "{runtime} ei teatanud selle Thread'i jaoks seansi id-d, seega pole midagi jätkata.",
+  "threads.resume.done":
+    "Tervin käivitas „{title}“ uuesti selle salvestatud seansi id-ga ega saatnud sellele prompt'i. Kas runtime võttis seansi tagasi, selgub, kui see vastab.",
+  "threads.kebab.fork": "Hargne uude worktree'sse",
+  "threads.fork.ask":
+    "Kas hargneda? Uus Thread saab vestluse koopia ja oma worktree, mis lõigatakse siinse viimase commit'i juurest. Commit'imata muudatusi üle ei kanta. Prompt'i ei saadeta ja Tervin ei muuda selles Thread'is midagi.",
+  "threads.fork.confirm": "Hargne",
+  "threads.fork.done":
+    "Alustati Thread'i „{title}“ haru selle oma worktree's. Commit'imata muudatusi üle ei kantud ja prompt'i ei saadetud.",
+  "threads.fork.from": "Hargnetud: „{title}“",
+  "threads.fork.fromForgotten": "Hargnetud Thread'ist, mida see aken ei loetle",
+  "threads.fork.off": "Hargnemine pole saadaval: {why}",
+  "threads.fork.busy": "voor on pooleli. Hargnege selle Thread'i pealt, kui see lõpeb.",
+  "threads.fork.task":
+    "see Thread töötab Task'i kallal ja Task'i hoiab korraga üks agent. Kasutage „Kopeeri kontekstipakett“ ja kleepige see uude Thread'i.",
+  "threads.fork.unrecorded":
+    "Tervinil pole selle Thread'i kohta kirjet vestlusest, mida ta saaks kopeerida. Kasutage „Kopeeri kontekstipakett“ ja kleepige see uude Thread'i.",
+  "threads.fork.unseen":
+    "Tervin pole näinud seda runtime'i vestlust kopeerimas. Kasutage „Kopeeri kontekstipakett“ ja kleepige see uude Thread'i.",
+  "threads.kebab.compact": "Lühenda vestlust",
+  "threads.compact.ask":
+    "Kas paluda agendil seda lühendada? Ta asendab mäletatu varasema osa enda kirjutatud kokkuvõttega. Üksikasju võib kaduma minna, seda ei saa siin tagasi võtta ja see kasutab token'eid. See ajajoon jääb terveks.",
+  "threads.compact.confirm": "Lühenda",
+  "threads.compact.off": "Lühendamine pole saadaval: {why}",
+  "threads.compact.busy": "voor on pooleli. Lühendage vestlust, kui see lõpeb.",
+  "threads.compact.none": "Tervin ei hoia selle Thread'i seanssi, millelt küsida.",
+  "threads.compact.unseen": "Tervin ei tea, et sellel runtime'il oleks võimalust seda teha.",
+  "threads.kebab.reason.record":
+    "Tervin ei hoia selle Thread'i seanssi, seega pole midagi ajutiselt peatada ega lõpetada. Tervinil pole ka käsku, mis avaks Thread'i teises aknas.",
+  "threads.kebab.reason.window":
+    "Tervinil pole käsku, mis avaks Thread'i teises aknas, seega „Ava uues aknas“ ei tee veel midagi.",
+  "threads.pause.none":
+    "„Peata ajutiselt“ vajutamise ajaks ei olnud enam ühtegi vooru pooleli, seega midagi ei peatatud.",
+  "threads.kebab.reason.idle":
+    "Ühtegi vooru pole pooleli, seega pole midagi peatada. Tervinil pole ka käsku, mis avaks Thread'i teises aknas.",
+  "threads.kebab.reason.both":
+    "See runtime pole teatanud, et vooru saab katkestada, ja Tervinil pole käsku, mis avaks Thread'i teises aknas.",
+  "threads.bundle.copied":
+    "Ülevaade on lõikelaual. Midagi ei saadetud: kleepige see sinna, kus soovite seda lugeda lasta.",
+  "threads.bundle.refused": "Ülevaade koostati ja lõikelaud keeldus sellest, seega midagi ei kopeeritud.",
+  "thread.model.label": "Mudel",
+  "thread.model.why": "Millise mudeliga Thread alustab.{scope}",
+  "thread.effort.label": "Pingutus",
+  "thread.effort.why": "Kui palju arutlemisele kulutada.{scope}",
+  "thread.effort.perModel":
+    "See runtime avaldab arutlustasemed mudeli kaupa. Valige mudel, et näha, milliseid see vastu võtab.",
+  "thread.startMode.label": "Algrežiim",
+  "thread.startMode.why": "Millises režiimis Thread alustab.{scope}",
+  "thread.startMode.default": "Algrežiim: vaikimisi",
+  "thread.nextThread": "järgmine Thread",
+  "thread.nextThread.why": "Need rakenduvad, kui järgmine Thread alustab",
+  "thread.cwd.pinned.why": "Kinnitatud. Järgmine Thread alustab siin.",
+  "thread.cwd.following.why": "Järgib fookuses paani. Teise kataloogi tippimiseks klõpsake.",
+  "thread.cwd.pinnedPrefix": "kinnitatud · ",
+  "thread.cwd.unpin": "vabasta",
+  "thread.cwd.unpin.why": "Jälgige jälle fookuses paani",
+  "thread.cwd.label": "Järgmise Thread'i kataloog",
+  "thread.destination.running": "See prompt läheb Thread'ile, mis töötab asukohas {cwd}.",
+  "thread.destination.runningUnknown":
+    "See prompt läheb töötavale Thread'ile, mis pole teatanud, millises kataloogis ta töötab.",
+  "thread.destination.projectRoot":
+    "Järgmine Thread suunatakse projekti juurkataloogi. Tervin pole veel lugenud, milline kataloog see on.",
+  "thread.destination.shared": "Järgmine Thread suunatakse asukohta {cwd} ja muudab seda kataloogi ennast.",
+  "thread.destination.own":
+    "Järgmine Thread suunatakse asukohta {cwd}. Kas see muudab seda kataloogi või omaenda koopiat, öeldakse käivitumisel.",
+  "thread.destination.addressed":
+    "{handle} pöördub Thread'i „{name}“ poole. See prompt läheb sinna, mitte valitud Thread'ile, ja Tervin lülitub sellele.",
+  "thread.mention.lead": "Pöörduge töötava Thread'i poole",
+  "thread.mention.label": "Töötavad Thread'id",
+  "thread.subagent.noun": "alamagent",
+  "thread.subagent.tools": "{n, plural, one {# tööriist} other {# tööriista}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# token'it}}",
+  "thread.subagent.tokensK": "{n}k token'it",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Režiim",
+  "thread.mode.unnamed": "Režiim",
+  "thread.mode.busy": "Ootan, kuni agent uue režiimi vastu võtab.",
+  "thread.mode.noProcess":
+    "Töötavat protsessi, millel režiimi määrata, pole. Selle kõrval olev valija määrab, millises režiimis järgmine Thread alustab.",
+  "thread.mode.why": "Kuidas see agent lube käsitleb",
+  "thread.mode.inert": "pole töötavat protsessi, millel seda määrata",
+  "thread.mode.refused": "{modes} pole pakutud",
+  "thread.mode.refused.why":
+    "Tervin ei paku režiimi, mis lülitab korraga kõik loakontrollid välja, sest toode, mis ütleb teile, et teie toimingud on üle vaadatavad, ei saa ühtlasi anda teile üht klõpsu, mis nende ülevaatamise lõpetab.",
+  "thread.end": "Lõpeta Thread",
+  "thread.end.why": "Sulgege see seanss ja otsustage, mis selle worktree'ga juhtub",
+  "thread.end.confirm": "Kas lõpetada? Selle worktree commit'imata töö jääb alles.",
+  "thread.end.ending": "Lõpetan…",
+  "thread.end.cancel": "Tühista",
+  "thread.worktree.none": "Thread lõppes. Sellel polnud oma worktree'd, seega midagi ei eemaldatud.",
+  "thread.worktree.removed":
+    "Thread lõppes. Selle worktree oli puhas, seega {path} ja haru {branch} on kadunud.",
+  "thread.worktree.branchKept":
+    "Thread lõppes. {path} eemaldati; haru {branch} jäeti alles, sest git ei kustutanud seda ({reason}).",
+  "thread.worktree.kept":
+    "Thread lõppes. Selle worktree {path} jäeti tervikuna alles harul {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread lõppes. Selle worktree {path} jäeti tervikuna alles harul {branch}, {n, plural, one {# commit'imata failiga} other {# commit'imata failiga}}: {reason}",
+  "thread.refusedBy.rules": "peatas Tervin Rules",
+  "thread.refusedBy.role": "keelduti rolli alusel, mille all see töötas",
+  "thread.refusedBy.runtime": "keeldus runtime, mis selle kallal töötas",
+  "thread.refusedBy.unattributed": "peatas gate, mida ülevaade ei nimetanud",
+  "thread.briefing.chip": "ülevaade",
+  "thread.briefing.chip.why":
+    "Allolev tekst on ülevaade, mis on koostatud teise Thread'i kirje põhjal. Veel pole midagi jagatud.",
+  "thread.briefing.source": "Allikas „{title}“ · {origin}",
+  "thread.briefing.source.why": "Võetud Thread'ist „{title}“, mis töötas päritoluga {origin}.",
+  "thread.briefing.hop": ", millel see oli allikast {who}",
+  "thread.briefing.edited": "muudetud",
+  "thread.briefing.edited.why":
+    "Ülevaadet on pärast selle koostamist muudetud. Kõik, mida see riba ütleb, käib kirje kohta, mille põhjal see koostati, ja see pole muutunud.",
+  "thread.briefing.summary":
+    "See {summary}, kopeeritud selle Thread'i enda kirjest, mitte kokku võetud. Veel pole midagi jagatud.",
+  "thread.briefing.tests":
+    "Testikäivitused: {observed} Tervini täheldatud, {reported} nii, nagu agent neist teatas.",
+  "thread.briefing.testsForeign":
+    "Testikäivitused: {observed} Tervini täheldatud, {reported} nii, nagu agent neist teatas, {foreign} teise tööriista käivitatud ja selle paketis kaasas.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Üks toiming peatati ja see liigub ülevaatega kaasa:} other {# toimingut peatati ja need liiguvad ülevaatega kaasa:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Ühest toimingust keelduti ja see liigub ülevaatega kaasa:} other {# toimingust keelduti ja need liiguvad ülevaatega kaasa:}}",
+  "thread.briefing.refusalTo": ", agendile {who} enne seda Thread'i",
+  "thread.briefing.undrawn": "veel {n}, loetletud allolevas ülevaates.",
+  "thread.briefing.notPredictive":
+    "Ükski neist ei tähenda, et ka järgmine agent peatatakse; ülevaade palub tal neid mitte uuesti proovida ilma teilt küsimata.",
+  "thread.briefing.omissions": "Ei ole kaasas: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Üks keeldumine} other {# keeldumist}} selles tuli allikalt {who}, enne seda Thread'i.",
+  "thread.briefing.carriedAgents": "{n} seda varem hoidnud agenti",
+  "thread.handoff": "Anna üle",
+  "thread.handoff.preparing": "Koostan…",
+  "thread.handoff.why":
+    "Avage selle Thread'i kirje teisele agendile mõeldud paketina, et seda lugeda, muuta ja saata. Midagi ei saadeta, enne kui vajutate „Saada“ või „Käivita“.",
+  "thread.hook.failed": "ebaõnnestus (väljumiskood {code})",
+  "thread.hook.failedWith": "ebaõnnestus (väljumiskood {code}): {message}",
+  "thread.hook.times": "{n} korda",
+  "thread.hook.ran": "{n, plural, one {# hook'i käivitus lõpetatud} other {# hook'i käivitust lõpetatud}}",
+  "thread.hook.events": "Tervini hook",
+  "thread.hook.event.fired": "rakendus",
+  "thread.hook.event.registered": "registreeritud, veel pole temalt küsitud",
+  "thread.hook.blocked": "{n} blokeeris toimingu",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# veel probleem, millest see runtime teatas.} other {# veel probleemi, millest see runtime teatas.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# muu rida sellelt runtime'ilt} other {# muud rida sellelt runtime'ilt}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "See juhtus {n} korda järjest. Näidatud ajatempel on esimese oma.",
+  "thread.event.receipt.unedited": "pakett, mille Tervin koostas ja muutmata üle andis",
+  "handoff.title": "Anna üle",
+  "handoff.text": "Pakett, täpselt nii nagu see saadetakse",
+  "handoff.target": "Saada see",
+  "handoff.target.launch": "Uus Thread agendil {name}",
+  "handoff.target.thread": "{title}, juba töötab",
+  "handoff.ask": "Palve järgmisele",
+  "handoff.askBlank": "Kirjutage järgmisele agendile üks juhis.",
+  "handoff.leftOut":
+    "Välja jäetud: üks rida igaühe kohta, pärast iga sammu, mille Tervin leidis veel pooleli olevat",
+  "handoff.preparing": "Koostan paketti uuesti teie muudatustega.",
+  "handoff.rebuildFailed": "Pakett ei sisalda teie muudatusi, seega ei saa seda saata.",
+  "handoff.prepareAgain": "Koosta uuesti",
+  "handoff.lockedByEdit": "Teksti on muudetud, seega muutke palvet ja väljajäetut tekstis endas.",
+  "handoff.launch": "Käivita",
+  "handoff.send": "Saada",
+  "handoff.cancel": "Tühista",
+  "handoff.close": "Sulge",
+  "handoff.sendingTo": "Saadan sihtkohta {where}",
+  "handoff.destinationGone":
+    "Teie valitud Thread ei võta enam prompt'e vastu. Valige uuesti, kuhu see saata.",
+  "handoff.prepareSuperseded":
+    "Pakett Thread'ist {title} sai valmis pärast teise üleandmisakna avamist, seega seda selle kohal ei näidatud. Selle avamiseks vajutage Thread'il {title} uuesti „Anna üle“.",
+  "handoff.sendingNote": "Saadan. Selle akna sulgemine ei peata saatmist; vastus ilmub teatena.",
+  "handoff.sending": "Saatmine pole veel naasnud.",
+  "handoff.empty": "Kast on tühi, seega pole midagi saata. Sulgege see, et pakett saatmata jätta.",
+  "handoff.usedUp":
+    "See pakett on ära kasutatud. Sulgege see ja vajutage uue koostamiseks uuesti „Anna üle“.",
+  "handoff.noDestination":
+    "Ühtegi agendiprofiili pole seadistatud ja ükski töötav Thread ei saa prompt'i vastu võtta.",
+  "handoff.estimate": "umbes {n} token'it 2000-st",
+  "handoff.estimate.cut": "umbes {n} token'it 2000-st; kärbitud: {cuts}",
+  "handoff.over":
+    "ületab lage umbes {n} token'i võrra; keeldumisi, teste, kaasas olevat ajalugu, väljajäetut ja palvet järgmisele ei kärbita kunagi",
+  "handoff.newThread": "uus Thread",
+  "handoff.thatThread": "see Thread",
+  "handoff.sent.unedited": "Pakett anti sihtkohta {where}, muutmata. Kas ta seda luges, saab teatada agent.",
+  "handoff.sent.edited":
+    "Pakett anti sihtkohta {where}, enne saatmist muudetuna. Kas ta seda luges, saab teatada agent.",
+  "handoff.sent.queued":
+    "Pakett pandi sihtkoha {where} jaoks järjekorda. Tervin ei saa kinnitada, et see kohale jõudis.",
+  "thread.event.receipt.edited": "pakett, mille Tervin koostas ja mida enne saatmist muudeti",
+  "thread.event.risk.why": "Miks see märgiti",
+  "thread.event.observed": "Tervin täheldas seda toimingut, kuid ei saanud seda ära hoida.",
+  "thread.attachment.selection": "valik · {n} märki",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind} pilt",
+  "staged.selection": "Valitud terminali väljund",
+  "staged.secrets":
+    "{n, plural, one {# väärtus selles tekstis näeb} other {# väärtust selles tekstis näevad}} välja nagu võti, token või parool. See saadetakse nagu on. Tervin leiab ainult tuttavaid kujusid.",
+  "staged.path":
+    "Saadetakse ainult faili tee ja agent avab selle ise, kui suudab. Oma projektikoopiaga Thread'ile saadetakse sealse faili tee.",
+  "staged.picture": "Pilt saadetakse tervikuna koos kõige sellel loetavaga.",
+  "picture.alt": "Pilt, {size}",
+  "picture.kind": "Tervin lisab PNG või JPEG-i ja see pilt pole kumbki.",
+  "picture.large": "Pilt on suurem kui {most} MB.",
+  "picture.refused": "Sellele agendile pilti ei saadeta: {reason}",
+  "picture.unknown": "Tervin ei tea, et see agent pilte vastu võtab, seega ei saada ta talle ühtegi.",
+  "picture.pathInstead": "Selle asemel kirjutati tee.",
+  "picture.terminal": "Terminali marsruut tipib teksti viibale. Pildi lisamiseks valige „Agendile“.",
+  "picture.noPane": "Sellel paanil ei tööta shelli, seega midagi ei tipitud.",
+  "picture.unseen":
+    "Pilt on fail selles Macis. Kui selle paani programm töötab teises masinas, ei saa see seda teed avada.",
+  "picture.title": "Kas kopeerida see pilt hosti {alias}?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Hosti võti",
+  "picture.file": "Uus fail",
+  "picture.size": "Suurus",
+  "picture.runs": "Käivitatakse seal",
+  "picture.host.known":
+    "See paan läks oma hosti ssh ja nimega {alias} ning ülaltoodud host on see, mille teie ssh config selle nime kohta praegu annab. Kui config on vahepeal muutunud, on see teine masin. Samuti ei näe Tervin, kas programm töötab veel kaugemal, kolmandas masinas või konteineris.",
+  "picture.then":
+    "Seejärel tipitakse tee sellele paanile. Sellega ei saadeta Return'i; kehtivad teie shelli klahviseosed.",
 };
 
 export const READ: LanguageFile["READ"] = {};
