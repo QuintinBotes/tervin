@@ -13,3 +13,12 @@ pub async fn host_copy_plan(request: CopyRequest) -> Result<CopyPlan> {
     })
     .await
 }
+
+/// The machines on the person's tailnet, once per press.
+#[tauri::command]
+pub async fn tailscale_machines() -> Result<session_manager::tailscale::Machines> {
+    blocking(move || {
+        session_manager::tailscale::machines().map_err(|why| CommandError::new("tailscale", why))
+    })
+    .await
+}

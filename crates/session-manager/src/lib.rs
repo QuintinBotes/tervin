@@ -43,6 +43,7 @@ pub mod ssh;
 // normal build carries none of it. See the module for why it lives in `src`.
 #[cfg(feature = "sshd-fixture")]
 pub mod sshd_fixture;
+pub mod tailscale;
 pub mod terminal_profile;
 pub mod tmux_control;
 pub mod tmux_layout;

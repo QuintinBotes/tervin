@@ -3146,6 +3146,10 @@ SFTP protocol by name, because under the old one a remote path is a line for the
 a pattern to `scp`, so `a[1].txt` is escaped. A name that exists on this Mac is refused rather than warned about, since
 `scp` has no way to refuse it itself.
 
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
+name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
+not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
+
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is committed to the

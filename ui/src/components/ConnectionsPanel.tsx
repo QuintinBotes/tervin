@@ -125,6 +125,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   const [keeping, setKeeping] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [tried, setTried] = useState(0);
+  // Null until a press, and the reason where there is no list.
+  const [tailnet, setTailnet] = useState<Awaited<ReturnType<typeof api.tailscaleMachines>> | string | null>(null);
+  const [askingTailnet, setAskingTailnet] = useState(false);
   const [copying, setCopying] = useState<string | null>(null);
 
   async function refreshForwards() {
@@ -199,6 +202,12 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
     } finally {
       setChecking(null);
     }
+  }
+
+  async function askTailscale() {
+    setAskingTailnet(true);
+    setTailnet(await api.tailscaleMachines().catch(describeError));
+    setAskingTailnet(false);
   }
 
   useEffect(() => {
@@ -663,6 +672,37 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             writes it, so add one there and <strong>Rescan</strong> below.
           </div>
         )}
+      </Group>
+
+      <Group label={t("tailscale.label")} hint={t("tailscale.hint")}>
+        {typeof tailnet === "string" && (
+          <div role="alert" className={WARN}>
+            {tailnet}
+          </div>
+        )}
+        {tailnet && typeof tailnet !== "string" && (
+          <>
+            {tailnet.machines.map(({ address, online }) => (
+              <Row
+                key={address}
+                title={address}
+                detail={t(online === null ? "tailscale.unsaid" : online ? "tailscale.online" : "tailscale.offline")}
+                onOpen={() => void open({ kind: "ssh", alias: address }, address)}
+                onName={() => void startNaming({ kind: "ssh", alias: address }, address)}
+                disabled={busy}
+              />
+            ))}
+            {tailnet.machines.length === 0 && <div className={NOTE}>{t("tailscale.none")}</div>}
+            {tailnet.unreadable > 0 && (
+              <div className={WARN}>{t("tailscale.unreadable", { n: tailnet.unreadable })}</div>
+            )}
+          </>
+        )}
+        <div className="px-4 py-2">
+          <Button variant="outline" disabled={askingTailnet} onClick={() => void askTailscale()}>
+            {t(askingTailnet ? "tailscale.asking" : "tailscale.ask")}
+          </Button>
+        </div>
       </Group>
 
       <KeptShells

@@ -141,6 +141,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          and scanned for so that a second place that starts it has to say what for.",
     ),
     (
+        "locate(\"tailscale\")",
+        "resolving tailscale in order to ask it, which is asking a program that can reach a \
+         network. The spawn itself is `Command::new` on this answer.",
+    ),
+    (
         "locate(\"gh\")",
         "resolving gh in order to ask it, which is asking a program to reach GitHub. The \
          spawn itself is `Command::new` on this answer.",
@@ -433,6 +438,15 @@ const OUTBOUND: &[Site] = &[
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
+    },
+    Site {
+        path: "crates/session-manager/src/tailscale.rs",
+        constructs: &["locate(\"tailscale\")"],
+        reaches: "nowhere. The person's own `tailscale status --json`, once per press of List \
+                  machines in Connections, which asks the Tailscale service on this machine. \
+                  Never at startup and never on a timer, and no other of its commands is run.",
+        carries: "nothing. The names and addresses in the answer are drawn in the window and \
+                  kept nowhere. Opening one is the pane `lib.rs` describes.",
     },
     Site {
         path: "crates/session-manager/src/tmux_control.rs",
@@ -1164,7 +1178,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 33] = [
+    const NUMERAL: [&str; 34] = [
         "Zero",
         "One",
         "Two",
@@ -1198,6 +1212,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty",
         "Thirty-one",
         "Thirty-two",
+        "Thirty-three",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

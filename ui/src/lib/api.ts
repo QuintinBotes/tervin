@@ -7042,6 +7042,16 @@ export interface CopyRequest {
 export const hostCopyPlan = (request: CopyRequest) =>
   invoke<{ argv: string[]; notes: string[] }>("host_copy_plan", { request });
 
+/** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
+export interface TailscaleMachine {
+  address: string;
+  online: boolean | null;
+}
+
+/** Runs `tailscale status --json` once. Refused with the reason where there is no list. */
+export const tailscaleMachines = () =>
+  invoke<{ machines: TailscaleMachine[]; unreadable: number }>("tailscale_machines");
+
 export interface Connections {
   shells: ShellProfile[];
   ssh_hosts: SshHostInfo[];
