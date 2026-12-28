@@ -5179,7 +5179,8 @@ its close back, and one whose pane came back stays open. Until the take, the rec
 provisional: taking it down ends no process, it is not saved, and typing at it is not broadcast. `pty_close`
 refuses a window that does not have the pane. Terminal bytes are in the raw part of the body. The JSON beside them is
 the tab, the pane records, the finished commands as they are already drawn, and line numbers.
-`ui/src/lib/windowmove.ts` is both windows' half.
+`ui/src/lib/windowmove.ts` is both windows' half. A window opened for a move that then failed closes again only if
+nothing was opened in it meanwhile: no terminal, and by what it told `window_files.rs`, no other pane and no unsaved text.
 
 Not moved: tmux tabs, whose panes belong to a control-mode connection; a pane its supervisor lost; one that has
 not started; the quick terminal's. Left behind on a move: images on the screen, a shifted-in line-drawing

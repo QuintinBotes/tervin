@@ -745,10 +745,18 @@ pub async fn pane_move_begin(
         let state = Arc::clone(state.inner());
         let target = target.clone();
         tauri::async_runtime::spawn(async move {
-            let kept = outcome.wait_for(Option::is_some).await;
-            let failed = !matches!(kept.as_deref(), Ok(Some(Ok(()))));
-            drop(kept);
+            let failed = {
+                let kept = outcome.wait_for(Option::is_some).await;
+                !matches!(kept.as_deref(), Ok(Some(Ok(()))))
+            };
             if failed {
+                // Its page takes down what it had drawn of the move a moment after the host hears.
+                for _ in 0..20 {
+                    if !state.window_files.holds_any(&target) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
                 close_if_empty(&app, &state, &target, true);
             }
         });
@@ -773,27 +781,31 @@ pub async fn pane_move_emptied(
 /// A window opened for a move that did not happen has nothing in it, and goes.
 fn close_if_empty(app: &AppHandle, state: &AppState, label: &str, opened: bool) {
     state.moves.awaited.lock().remove(label);
-    if !opened {
+    if !opened || !closed_as_empty(state, label) {
         return;
-    }
-    {
-        // Marked closed under the lock a move is taken under, so none arrives after the look.
-        let mut closed = state.closed_windows.lock();
-        let coming = state
-            .moves
-            .under_way
-            .lock()
-            .values()
-            .any(|m| m.target == label && !m.ending);
-        if coming || state.panes.read().values().any(|p| p.window == label) {
-            return;
-        }
-        closed.insert(label.to_string());
     }
     if let Some(window) = app.get_webview_window(label) {
         crate::window::closed(app, label);
         let _ = window.destroy();
     }
+}
+
+/// Mark `label` closed if nothing is in it or on its way there. False where something is.
+pub fn closed_as_empty(state: &AppState, label: &str) -> bool {
+    // Marked closed under the lock a move is taken under, so none arrives after the look.
+    let mut closed = state.closed_windows.lock();
+    let coming = state
+        .moves
+        .under_way
+        .lock()
+        .values()
+        .any(|m| m.target == label && !m.ending);
+    let shell = || state.panes.read().values().any(|p| p.window == label);
+    if coming || shell() || state.window_files.holds_any(label) {
+        return false;
+    }
+    closed.insert(label.to_string());
+    true
 }
 
 /// Send the parcel of move `Tervin-Move`, and wait for how it ends. The body is the parcel's own
