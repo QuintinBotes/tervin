@@ -2148,6 +2148,344 @@ export const LINES: LanguageFile["LINES"] = {
     "Ainult ühe agendi Thread'ide toodetu. Tavalisel paanil tipitud käsul pole Thread'i ja seda siin pole.",
   "search.filter.host": "Host",
   "search.filter.host.all": "Mis tahes host",
+  "search.filter.host.hint":
+    "Ainult ühes masinas salvestatud käsud. Block'i host on see, mida OSC 7 selle paanil viimati teatas.",
+  "search.filter.tag": "Silt",
+  "search.filter.tag.all": "Mis tahes silt",
+  "search.filter.tag.hint": "Ainult ühe sildiga Block'id",
+  "search.filter.within": "Ajavahemikus",
+  "search.filter.within.hint":
+    "Kui kaugele tagasi vaadata. Block'e ja prompt'e filtreeritakse salvestamise aja järgi, commit'i selle tegemise aja järgi.",
+  "search.row.search": "Otsi",
+  "search.row.narrow": "Kitsenda",
+  "search.kind.suffix": "{hint}. Kui midagi pole valitud, otsitakse kõiki liike.",
+  "search.mode.case": "Tõstutundlik",
+  "search.mode.case.hint": "Arvesta suur- ja väiketähti failide ja terminalide tekstis",
+  "search.mode.regex": "Regulaaravaldis",
+  "search.mode.regex.hint": "Otsi failide tekstist regulaaravaldisega",
+  "search.mode.stores":
+    "Kui „Tõstutundlik“ või „Regulaaravaldis“ on sees, ei otsita Block'e, prompt'e, failinimesid ega commit'e.",
+  "search.stop": "Peata",
+  "search.stop.hint": "Lõpetage see otsing ja jätke leitu alles",
+  "search.stopped": "Peatasite selle otsingu, seega ülejäänut ei loetud.",
+  "search.text.heading": "Tekst failides",
+  "search.text.none": "Ükski loetud failide rida ei vasta otsingule „{query}“.",
+  "search.text.none.yet": "Veel vasteid pole.",
+  "search.text.reading": "Seni loetud {n, plural, one {# fail} other {# faili}}.",
+  "search.text.read": "Loetud {n, plural, one {# fail} other {# faili}}.",
+  "search.text.scope": "Faile, mida git eirab, ja peidetud faile, näiteks .env, ei otsita.",
+  "search.text.matches":
+    "See peatus {n} vaste juures. Kuni {most} vaste saamiseks valige ainult „Tekst failides“.",
+  "search.text.matches.all": "See peatus {n} vaste juures, seega võib neid olla rohkem.",
+  "search.text.time": "Aeg sai 20 sekundi pärast otsa, seega ülejäänut ei loetud.",
+  "search.text.cut":
+    "{n, plural, one {# failil on} other {# failil on}} rohkem vastavaid ridu, kui näidatakse.",
+  "search.text.left": "Välja jäetud: {left}.",
+  "search.text.left.large": "{n, plural, one {# fail} other {# faili}} üle 4 MB",
+  "search.text.left.binary": "{n, plural, one {# fail, mis pole} other {# faili, mis pole}} UTF-8 tekst",
+  "search.text.left.unreadable":
+    "{n, plural, one {# fail või kaust} other {# faili või kausta}}, mida ei õnnestunud lugeda",
+  "search.text.left.deep": "see, mis on {n, plural, one {# kausta} other {# kausta}} sees 24 taset allpool",
+  "search.text.left.lines": "{n, plural, one {# rida} other {# rida}} üle 64 KB",
+  "search.text.filtered":
+    "Ei otsitud: faili tekst ei ütle midagi selle kohta, kes selle kirjutas, kus või millal. {named} {n, plural, one {on määratud} other {on määratud}}. Failide uuesti otsimiseks tühjendage see.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# paan otsitud} other {# paani otsitud}}, uusim rida ees, kuni {rows} vastavat rida paani kohta. Vahelehel, mida pole avatud, pole terminali, kust otsida. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# paan loeb sisendit, mida ei näita, näiteks parooli, ja seda} other {# paani loevad sisendit, mida ei näita, näiteks parooli, ja neid}} ei otsitud.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# pikka käsku} other {# pikka käsku}} otsiti osaliselt. „Block'id“ otsib sellest, mida need väljastasid.",
+  "search.scrollback.regex":
+    "Ei otsitud: avatud terminalidest otsitakse ainult lihtteksti, sest regulaaravaldis võiks akna kinni hoida. {find}",
+  "search.scrollback.filtered":
+    "Ei otsitud: paan sisaldab teksti ega midagi selle päritolu kohta (ei haru, masinat, väljumisolekut ega agenti). {named} {n, plural, one {on määratud} other {on määratud}}. Avatud paanide uuesti otsimiseks tühjendage see.",
+  "search.scrollback.heading": "Scrollback paanide lõikes",
+  "search.scrollback.none":
+    "Ühelgi paanil pole veel terminali, seega pole scrollback'i, millest otsida. Vaheleht, mis pole kunagi ekraanil olnud, pole shelli käivitanud.",
+  "search.scrollback.empty":
+    "Ükski avatud terminalides loetud rida ei vasta otsingule „{query}“. Mida käsk suletud paanil väljastas, on jaotises „Block'id“.",
+  "search.scrollback.covered":
+    "See rida on lõpetatud käsu kaardis, mis pole nähtaval, kuni töötav täidab kogu paani.",
+  "search.scrollback.closed": "See paan on suletud, seega selle scrollback'i enam pole.",
+  "search.scrollback.gone": "Seda rida paanil enam pole: see tühjendati või keris paani hoitavast välja.",
+  "search.scrollback.find": "{chord} otsib teie ees olevalt paanilt ja kogu selle sisust.",
+  "search.scrollback.findUnbound": "„Otsi terminalist“ otsib teie ees olevalt paanilt ja kogu selle sisust.",
+  "search.prompt.noThread": "See salvestati ilma Thread'ita, seega pole midagi avada.",
+  "keys.label": "Klaviatuuri teatmik",
+  "keys.title": "Klahvid",
+  "keys.filter": "Filtreeri toimingu või klahvide järgi",
+  "keys.filter.label": "Filtreeri kiirklahve",
+  "keys.line": "Kui ükski klahvivajutus ei vasta, ütleb rida miks.",
+  "keys.notBound": "Sidumata",
+  "keys.unbound":
+    "Seos eemaldati seadetes, jaotises Klaviatuur. Vaikeväärtuse tagasi saamiseks lähtestage seal rida.",
+  "keys.unreadable":
+    "Salvestatud klahvidega, mida see järk ei suuda lugeda. Seaded loetlevad selle jaotises Klaviatuur.",
+  "keys.footer":
+    "Teile kehtivad klahvikombinatsioonid, ka vaikimisi omad. Kombinatsioon, millele Tervin ei vasta, jõuab paani programmini puutumata.",
+  "keys.settings": "Ava Seaded",
+  "keys.close": "Sulge",
+  "explorer.label": "Failid",
+  "explorer.root.none": "Kataloogi pole",
+  "explorer.dotfiles.show": "Punktfailid",
+  "explorer.dotfiles.hide": "Peida punktfailid",
+  "explorer.dotfiles.show.why": "Näita punktfaile",
+  "explorer.dotfiles.hide.why": "Peida punktfailid",
+  "explorer.ignored.show": "Eiratud",
+  "explorer.ignored.hide": "Peida eiratud",
+  "explorer.ignored.show.why": "Näita gitignore'i eiratud kirjeid",
+  "explorer.ignored.hide.why": "Peida gitignore'i eiratud kirjed",
+  "explorer.ignored.mark": "eiratud",
+  "explorer.reveal": "Näita",
+  "explorer.reveal.why": "Näita {name} Finderis",
+  "explorer.reveal.outside": "{reason} Sellegipoolest näitamiseks vajutage uuesti.",
+  "explorer.refresh": "Värskenda",
+  "explorer.refresh.why": "Loe kõik avatud kataloogid uuesti",
+  "explorer.refresh.notice":
+    "Loeb kõik avatud kataloogid uuesti. Jälgijat pole, seega loeb ka fookusesse tulles uuesti.",
+  "explorer.reading": "Loen…",
+  "explorer.symlink": "{path} (nimeviit)",
+  "explorer.search.placeholder": "Otsi faile",
+  "explorer.search.label": "Otsi faile nime järgi ja avatud faile sisu järgi",
+  "explorer.search.clear": "Tühjenda",
+  "explorer.search.clear.why": "Tühjendage otsing ja näidake jälle puud",
+  "explorer.search.searching": "Otsin…",
+  "explorer.search.paths": "Teed",
+  "explorer.search.content": "Avatud failides",
+  "explorer.search.paths.none":
+    "Ükski tee ei vasta, indekseeritud on {count} {n, plural, one {fail} other {faili}}.",
+  "explorer.search.paths.unindexed": "Ükski tee ei vasta. Selle kataloogi failiindeksit pole koostatud.",
+  "explorer.search.truncated":
+    "Indeks piirati {count} kirjega ega jõudnud kõigi failideni. Ehitage see uuesti jaotisest „Task'id“.",
+  "explorer.search.content.none":
+    "Ükski tekst ei vasta, {n, plural, one {# avatud failis} other {# avatud failis}}.",
+  "explorer.search.content.empty":
+    "Ühtegi faili pole avatud, seega pole teksti, millest otsida. Faili avamine lisab selle siia.",
+  "explorer.search.content.refused": "Faili {name} ei otsitud. {reason}",
+  "explorer.search.content.line": "rida {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# veel vaste selles failis} other {# veel vastet selles failis}}",
+  "pane.copy.refused":
+    "Lõikelaud keeldus kirjutamisest, seega midagi ei kopeeritud. Valik on endiselt alles ja Command-C kopeerib selle.",
+  "pane.paste.elsewhere": "Midagi ei kleebitud: lõikelaua lugemise ajaks oli paan teises kohas.",
+  "pane.paste.refused":
+    "Lõikelauda ei õnnestunud lugeda, seega midagi ei kleebitud. Command-V kleebib selle.",
+  "pane.copy.joined": "Kopeeri ühendatud ridadega",
+  "pane.copy.joined.done":
+    "{n, plural, one {Kopeeritud, # reavahetus eemaldatud.} other {Kopeeritud, # reavahetust eemaldatud.}}",
+  "pane.copy.joined.none":
+    "Midagi ei kopeeritud: ükski valitud rida polnud paani servas katkestatud. Command-C kopeerib valiku nagu on.",
+  "cover.word": "[kaetud]",
+  "cover.spoken": "kaetud",
+  "cover.press": "Kaetud väärtus. Vajutage, et seda 10 sekundiks näidata.",
+  "cover.none": "Selle paani ekraanil pole kaetud väärtust.",
+  "cover.copy.title": "Kas kopeerida kaetud väärtus?",
+  "cover.copy.body":
+    "See, mida kopeerite või salvestate, sisaldab ekraanil kaetud väärtust või rida, mida teie enda mustrid pole lugenud. See kirjutatakse nii, nagu programm selle väljastas, kohta, kus teised programmid saavad seda lugeda.",
+  "cover.copy.yes": "Kopeeri",
+  "cover.copy.no": "Ära kopeeri",
+  "cover.pattern.invalid":
+    "Muster {pattern} pole regulaaravaldis, mida Tervin lugeda suudab, seega see ei kata midagi.",
+  "cover.pattern.stopped":
+    "Muster {pattern} võttis üle 2 sekundi ja peatati. See ei kata midagi, kuni seda muudate või Tervini taaskäivitate.",
+  "cover.pattern.unavailable":
+    "Mustrit {pattern} ei õnnestunud käivitada, seega see ei kata midagi, kuni seda muudate või Tervini taaskäivitate.",
+  "cover.settings.switch": "Kata võtmed, token'id ja paroolid",
+  "cover.settings.switch.hint":
+    "Terminalis, täisekraani programmides, käsukaartidel, Ajaloos, otsingus ja kopeeritud tekstis. Vajutus näitab ühte 10 sekundit ja kopeerimine küsib enne.",
+  "cover.settings.hint":
+    "See muudab seda, mida joonistatakse, ja mitte midagi muud. Programm väljastas väärtuse, see salvestatakse endiselt Ajalukku ning agendid ja skriptid loevad seda nagu enne. Väärtus leitakse selle kuju järgi, seega võib muster mõnest mööda minna. Heakskiite, agentide Thread'e, Review'd ja failiredaktorit ei kaeta.",
+  "cover.settings.patterns":
+    "Teie enda mustrid · üks regulaaravaldis rea kohta, hoitakse lihttekstina, seega kirjutage väärtuse kuju, mitte väärtus",
+  "dictation.off":
+    "Dikteerimine on väljas, seega mikrofoni ei avatud. Lülitage see sisse: Seaded, Välimus, Dikteerimine.",
+  "dictation.nowhere": "Dikteerige vaatest „Terminal“, sõnumiväljale või paani viibale.",
+  "dictation.noPrompt":
+    "See paan pole viibal, mida Tervin näeb, ja programm loeb sõnu klahvidena, seega midagi ei tipitud. Dikteerige sõnumiväljale, lugege üle ja vajutage „Tipi“.",
+  "dictation.password":
+    "See paan loeb midagi, mida ta ei näita, näiteks parooli. Mikrofon on väljas ja midagi ei tipitud.",
+  "dictation.gone": "Pole kuhugi dikteerida, seega midagi ei tipitud.",
+  "dictation.paneGone":
+    "Paan, millesse dikteerisite, on lõppenud. Mikrofon on väljas ja sõnu alles ei hoitud.",
+  "dictation.limit": "Mikrofon sulgub kahe minuti pärast. Jätkamiseks vajutage uuesti.",
+  "dictation.microphone": "Mikrofon peatus iseenesest, näiteks kui peakomplekt peast võetakse.",
+  "dictation.failed": "macOS lõpetas kuulamise: {reason}",
+  "dictation.nothing": "Ühtegi sõna ei kuuldud.",
+  "dictation.unheard": "See aken ei kuulnud tuvastaja vastuseid, seega mikrofoni ei avatud.",
+  "dictation.stillOn":
+    "Tervin ei saanud mikrofoni sulgeda: {reason}. See sulgub ise kaks minutit pärast avamist.",
+  "dictation.mark.asking": "Avan mikrofoni",
+  "dictation.mark.on": "Mikrofon sees",
+  "dictation.mark.closing": "Mikrofon väljas, viimased sõnad",
+  "dictation.mark.composer": "sõnumiväljale",
+  "dictation.mark.pane": "selle paani viibale",
+  "dictation.mark.stop": "Peata",
+  "dictation.mark.discard": "Hülga",
+  "dictation.mark.cancel": "Tühista",
+  "dictation.button": "Dikteeri",
+  "dictation.button.stop": "Lõpeta dikteerimine",
+  "dictation.settings": "Dikteerimine",
+  "dictation.settings.hint":
+    "macOS muudab teie kõne tekstiks selles Macis. Keelest, mida ta suudab tuvastada ainult heli Apple'ile saates, keeldutakse. Tervin ei hoia heli ega laadi midagi alla.",
+  "dictation.settings.programs":
+    "Esimesel korral küsib macOS teilt kaks korda. Kui ta lubab Tervinil mikrofoni kasutada, saab seda kasutada ka paani programm, sealhulgas agent, ja macOS ei küsi uuesti.",
+  "dictation.settings.switch": "Paku dikteerimist",
+  "dictation.settings.switch.hint":
+    "Vajutus avab mikrofoni ja teine vajutus, Escape või kaks minutit sulgeb selle. Sõnad ootavad sõnumiväljal või viibal ja neid ei saadeta.",
+  "dictation.settings.language": "Dikteerimise keel",
+  "dictation.settings.language.why":
+    "Ainult keeled, mida macOS selles Macis tuvastab. Lisage keel: Süsteemiseaded, Klaviatuur, Dikteerimine.",
+  "dictation.settings.own": "Selle Maci keel",
+  "dictation.settings.absent": "{language} (selles Macis puudub)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Veel üks keel on} other {Veel # keelt on}} välja jäetud, sest macOS saadaks heli Apple'ile.",
+  "pane.mouse.keep": "Hoia hiir siinsetest programmidest eemal",
+  "pane.mouse.give": "Lase siinsetel programmidel hiirt kasutada",
+  "pane.mouse.kept": "Selle paani programmid ei saa enam hiirt: lohistamine valib teksti.",
+  "pane.mouse.given": "Selle paani programmid saavad hiire jälle, kui nad seda küsivad.",
+  "pane.mouse.none": "Siin pole terminali, mille hiirt saaks muuta.",
+  "pane.duplicate.noCommand":
+    "Midagi ei dubleeritud. Tervinil pole enam käsku, mis jõuaks selle paani hostini, ja siinne shell oleks selles masinas.",
+  "pane.link.remoteFile":
+    "See fail on paani hostis. Tervin ei avanud midagi, sest sama tee selles masinas on teine fail.",
+  "pane.attachScreen": "Lase agendil seda ekraani üks kord lugeda või jälgida",
+  "pane.attachScreen.noTerminal": "Sellel paanil pole aktiivset terminali, mida lugeda.",
+  "pane.attachScreen.done":
+    "Viie minuti jooksul saab agent selle ekraani üks kord käsuga tervin ctl read-screen või jälgida paani üks kord teksti järele käsuga wait-text, millele öeldakse ainult jah või ei.",
+  "pane.watchScreen.began":
+    "Agent jälgib teie lisatud paani mingi teksti järele. Selle menüüs on „Võta see ekraan tagasi“.",
+  "pane.takeScreenBack": "Võta see ekraan tagasi",
+  "pane.takeScreenBack.done": "Ükski agent ei saa nüüd seda ekraani lugeda ega jälgida.",
+  "pane.takeScreenBack.late":
+    "Polnud midagi tagasi võtta: agent oli seda juba kasutanud või viis minutit oli möödas.",
+  "explorer.copyPath": "Kopeeri tee",
+  "explorer.menu.label": "Toimingud: {name}",
+  "explorer.menu.open": "Ava",
+  "explorer.menu.insert": "Lisa tee terminali",
+  "explorer.menu.agent": "Lisa agendi prompt'ile",
+  "explorer.menu.file": "Uus fail",
+  "explorer.menu.folder": "Uus kaust",
+  "explorer.menu.rename": "Nimeta ümber",
+  "explorer.menu.trash": "Vii prügikasti",
+  "explorer.new": "Uus",
+  "explorer.new.why": "Looge fail või kaust asukohas {name}.",
+  "explorer.change.name": "Nimi",
+  "explorer.change.cancel": "Tühista",
+  "explorer.change.keep": "Jäta alles",
+  "explorer.change.file.title": "Uus fail asukohas",
+  "explorer.change.file.go": "Loo fail",
+  "explorer.change.folder.title": "Uus kaust asukohas",
+  "explorer.change.folder.go": "Loo kaust",
+  "explorer.change.rename.title": "Nimeta ümber",
+  "explorer.change.rename.go": "Nimeta ümber",
+  "explorer.change.trash.title": "Vii prügikasti:",
+  "explorer.change.trash.go": "Vii prügikasti",
+  "explorer.change.trash.folder": "ja kõik selle sees.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Siin on salvestamata muudatus ja ka see läheb. Seda pole üheski failis, seega ei saa Tervin seda tagasi tuua.} other {Siin on # salvestamata muudatust ja ka need lähevad. Neid pole üheski failis, seega ei saa Tervin neid tagasi tuua.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Siin on salvestamata muudatus. See läheb koos failiga uue nime alla ja on endiselt salvestamata.} other {Siin on # salvestamata muudatust. Need lähevad koos failidega uue nime alla ja on endiselt salvestamata.}}",
+  "explorer.change.busy": "Küsitud, ootan vastust.",
+  "explorer.change.needsName": "Tippige enne uus nimi.",
+  "explorer.change.reads": "Nimes on peidetud märk:",
+  "explorer.change.editLeft":
+    "Tervin hoiab endiselt salvestamata muudatust tee {path} all, kus praegu faili pole. Muudatuse tagasi saamiseks looge selle nimega fail ja avage see.",
+  "explorer.change.editThere":
+    "Midagi ei nimetatud ümber. Tervin hoiab selle nime all endiselt salvestamata muudatust ja see asendaks selle.",
+  "explorer.menu.insert.nopane": "Ühtegi paani pole avatud, seega pole teed kuhugi kirjutada.",
+  "explorer.copyPath.why": "Kopeerige {name} tee.",
+  "explorer.copyPath.done": "Kopeeritud {path}.",
+  "explorer.copyPath.refused":
+    "Lõikelaud keeldus kirjutamisest, seega midagi ei kopeeritud. Tee on selle rea kohtspikris.",
+  "explorer.footer.click":
+    "Klõps avab faili paneelil: Markdown kujundatuna, pilt või PDF näidatuna, kõik muu enda tekstina, muudetav, kus Tervin saab seda kirjutada.",
+  "explorer.footer.menu":
+    "Avamiseks, kopeerimiseks, lisamiseks, näitamiseks, loomiseks, ümbernimetamiseks või prügikasti viimiseks paremklõpsake rida või vajutage Shift-F10. „Lisa“ tipib tee viibale ilma Return'ita.",
+  "viewer.document": "Dokument",
+  "viewer.file": "Fail",
+  "viewer.picture": "Pilt",
+  "viewer.bytes": " · {n} baiti",
+  "viewer.back": "Tagasi",
+  "viewer.split": "Ava poolituses",
+  "viewer.split.why": "Näidake seda faili paanil fookuses oleva kõrval. Salvestamata muudatus läheb kaasa.",
+  "viewer.save.otherView": "see on siin kaks korda avatud ja keeleserver töötab teisega",
+  "threadPane.name": "Vestlus",
+  "threadPane.reading": "Loen seda Thread'i…",
+  "threadPane.missing":
+    "Seda Thread'i siin pole. See unustati, aegus ajaloost või salvestati teise Tervini koopia poolt. Paan jäetakse alles: sulgege see, kui olete lõpetanud.",
+  "threadPane.unread": "Seda Thread'i ei õnnestunud lugeda: {reason}",
+  "threadPane.again": "Loe uuesti",
+  "threadPane.deaf":
+    "See Thread ei võta praegu sõnumit vastu: selle agent ei tööta. Tipitu hoitakse siin ja midagi ei saadeta.",
+  "threadPane.astray":
+    "See on adresseeritud Thread'ile „{title}“, kuid see paan saadab ainult oma Thread'ile. Saatke see terminalide all olevast kastist või eemaldage @nimi.",
+  "threadPane.notTerminal": "See paan näitab agendi vestlust, mitte terminali. Fookustage enne terminal.",
+  "threadPane.noFind": "Leidmine töötab terminalis või failis, aga see paan näitab vestlust.",
+  "pagePane.name": "Veebileht",
+  "pagePane.bar": "See leht",
+  "pagePane.back": "Tagasi",
+  "pagePane.forward": "Edasi",
+  "pagePane.reload": "Laadi uuesti",
+  "pagePane.stop": "Peata laadimine",
+  "pagePane.opening": "Avan…",
+  "pagePane.local": "Veebileht selles Macis",
+  "pagePane.internet": "Interneti leht",
+  "pagePane.keys": "Klahvid lähevad lehele. ⌘L toob need tagasi",
+  "pagePane.hidden":
+    "Leht on peidus, kuni selle kohal on midagi või osa sellest paanist pole nähtaval. Kui see on tagasi, vajutage siin Return, et sellesse tippida.",
+  "pagePane.gone": "Leht on sulgunud. Sellest ei hoitud midagi.",
+  "pagePane.again": "Ava uuesti",
+  "pagePane.notKept":
+    "Tervin ei pane kirja, kus te internetis käisite, seega pole selle lehe aadressi siin enam. Lehe uuesti avamiseks sisestage see.",
+  "pagePane.address": "Aadress",
+  "pagePane.open": "Ava",
+  "pagePane.notTerminal": "See paan näitab veebilehte, mitte terminali. Fookustage enne terminal.",
+  "pagePane.noFind": "Leidmine töötab terminalis või failis, aga see paan näitab veebilehte.",
+  "previews.split": "Ava poolituses",
+  "previews.split.why": "Avage see aadress uuesti paanil fookuses oleva kõrval. See aken jääb.",
+  "filePane.unsaved": "Salvestamata",
+  "filePane.kept":
+    "Faili {path} salvestamata teksti hoitakse selles aknas, kuni Tervin sulgetakse. Salvestamiseks avage fail uuesti.",
+  "filePane.notTerminal": "See paan näitab faili, mitte terminali. Fookustage enne terminal.",
+  "filePane.noFind": "See fail pole redaktoris avatud, seega pole siin millestki otsida.",
+  "viewer.closeAll": "{n, plural, one {Sulge} other {Sulge kõik #}}",
+  "viewer.tabs.label": "Sellel paneelil avatud failid",
+  "viewer.tabs.close": "Sulge {name}",
+  "viewer.changed.reloaded": "See fail muutus kettal ja paneel laadis selle uuesti.",
+  "viewer.changed.goneClean": "Seda faili kettal enam pole. Selles oli see.",
+  "viewer.changed.gone": "Seda faili kettal enam pole. Teie muudatus on endiselt siin.",
+  "viewer.changed.conflict": "See fail muutus kettal, kui te seda muutsite.",
+  "viewer.changed.counts":
+    "Kettal {added, plural, one {# rida} other {# rida}} lisatud ja {removed, plural, one {# eemaldatud} other {# eemaldatud}}.",
+  "viewer.changed.reading": "Loen versiooni kettalt…",
+  "viewer.changed.others":
+    "{n, plural, one {# muu avatud fail on kettal muutunud} other {# muud avatud faili on kettal muutunud}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin ei jälgi seda faili, seega ei saa ta öelda, kas see muutub: {reason} Salvestamine võrdleb endiselt kogu faili ja keeldub endiselt kellegi teise muudatust üle kirjutamast.",
+  "viewer.keepMine": "Jäta minu oma",
+  "viewer.keepMine.why":
+    "Hoiab teie muudatuse alles ja teeb kettal oleva versiooni selleks, mille salvestamine asendaks. Midagi ei kirjutata, enne kui vajutate „Salvesta“.",
+  "viewer.takeTheirs": "Võta nende oma",
+  "viewer.takeTheirs.why": "Asendab teie muudatuse kettal oleva versiooniga; teilt küsitakse kinnitust",
+  "viewer.takeTheirs.ask":
+    "Kas võtta kettal olev versioon? Teie muudatus kaob ja Tervin ei saa seda tagasi tuua.",
+  "viewer.takeTheirs.confirm": "Võta nende oma",
+  "viewer.takeTheirs.cancel": "Jäta minu oma",
+  "viewer.compare": "Võrdle",
+  "viewer.compare.close": "Tagasi faili juurde",
+  "viewer.compare.why": "Näitab teie muudatust ja kettal olevat versiooni kõrvuti. Kumbagi ei kirjutata.",
+  "viewer.compare.mine": "Teie muudatus",
+  "viewer.compare.theirs": "Kettal",
+  "viewer.reading": "Loen…",
+  "viewer.mode.label": "Kuidas seda faili näidatakse",
+  "viewer.mode.edit": "Muuda",
+  "viewer.mode.edit.why": "Faili märgid kastis, millesse saate tippida",
+  "viewer.mode.preview": "Eelvaade",
+  "viewer.mode.preview.why": "Dokument, mille need märgid moodustavad, koos teie salvestamata muudatusega",
+  "viewer.discard.ask": "Kas hüljata see muudatus? Tervin ei saa seda tagasi tuua.",
+  "viewer.discard.confirm": "Hülga",
+  "viewer.discard.cancel": "Jäta alles",
+  "viewer.discard": "Hülga muudatus",
 };
 
 export const READ: LanguageFile["READ"] = {};
