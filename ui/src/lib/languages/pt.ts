@@ -2222,6 +2222,514 @@ export const LINES: LanguageFile["LINES"] = {
   "explorer.ignored.mark": "ignorado",
   "explorer.reveal": "Revelar",
   "explorer.reveal.why": "Mostrar {name} no Finder",
+  "explorer.reveal.outside": "{reason} Premir novamente para revelar mesmo assim.",
+  "explorer.refresh": "Atualizar",
+  "explorer.refresh.why": "Voltar a ler todas as pastas abertas",
+  "explorer.refresh.notice":
+    "Todas as pastas abertas foram lidas novamente. Não há vigilância, por isso também volta a ler ao receber o foco.",
+  "explorer.reading": "A ler…",
+  "explorer.symlink": "{path} (ligação simbólica)",
+  "explorer.search.placeholder": "Pesquisar ficheiros",
+  "explorer.search.label": "Pesquisar ficheiros por nome, e ficheiros abertos por conteúdo",
+  "explorer.search.clear": "Limpar",
+  "explorer.search.clear.why": "Limpar a pesquisa e voltar a mostrar a árvore",
+  "explorer.search.searching": "A pesquisar…",
+  "explorer.search.paths": "Caminhos",
+  "explorer.search.content": "Nos ficheiros abertos",
+  "explorer.search.paths.none":
+    "Nenhum caminho corresponde, em {count} {n, plural, one {ficheiro indexado} other {ficheiros indexados}}.",
+  "explorer.search.paths.unindexed":
+    "Nenhum caminho corresponde. O índice de ficheiros não foi construído para esta pasta.",
+  "explorer.search.truncated":
+    "O índice foi limitado a {count} entradas e não chegou a todos os ficheiros. Reconstruí-lo a partir de Tasks.",
+  "explorer.search.content.none":
+    "Nenhum texto corresponde, em {n, plural, one {# ficheiro aberto} other {# ficheiros abertos}}.",
+  "explorer.search.content.empty":
+    "Não há ficheiros abertos, por isso não há texto para pesquisar. Abrir um ficheiro acrescenta-o aqui.",
+  "explorer.search.content.refused": "{name} não foi pesquisado. {reason}",
+  "explorer.search.content.line": "linha {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {mais # correspondência neste ficheiro} other {mais # correspondências neste ficheiro}}",
+  "pane.copy.refused":
+    "A área de transferência recusou a escrita, por isso nada foi copiado. A seleção continua lá, e Command-C copia-a.",
+  "pane.paste.refused":
+    "Não foi possível ler a área de transferência, por isso nada foi colado. Command-V cola-a.",
+  "pane.copy.joined": "Copiar com as linhas unidas",
+  "pane.copy.joined.done":
+    "{n, plural, one {Copiado, com # quebra de linha retirada.} other {Copiado, com # quebras de linha retiradas.}}",
+  "pane.copy.joined.none":
+    "Nada foi copiado: nenhuma linha selecionada foi quebrada no limite do painel. Command-C copia a seleção tal como está.",
+  "cover.word": "[oculto]",
+  "cover.spoken": "oculto",
+  "cover.press": "Valor oculto. Premir para o mostrar durante 10 segundos.",
+  "cover.none": "Não há nenhum valor oculto no ecrã deste painel.",
+  "cover.copy.title": "Copiar um valor oculto?",
+  "cover.copy.body":
+    "O que se está a copiar ou guardar contém um valor que está oculto no ecrã, ou uma linha que os padrões próprios não leram. É escrito tal como o programa o imprimiu, onde outros programas o podem ler.",
+  "cover.copy.yes": "Copiar",
+  "cover.copy.no": "Não copiar",
+  "cover.pattern.invalid":
+    "O padrão {pattern} não é uma expressão regular que o Tervin consiga ler, por isso nada é oculto por ele.",
+  "cover.pattern.stopped":
+    "O padrão {pattern} demorou mais de 2 segundos e foi parado. Nada é oculto por ele até ser alterado ou o Tervin ser reiniciado.",
+  "cover.pattern.unavailable":
+    "Não foi possível executar o padrão {pattern}, por isso nada é oculto por ele até ser alterado ou o Tervin ser reiniciado.",
+  "cover.settings.switch": "Ocultar chaves, tokens e palavras-passe",
+  "cover.settings.switch.hint":
+    "No terminal, programas em ecrã inteiro, cartões de comandos, Histórico, pesquisa e texto copiado. Um clique mostra um durante 10 segundos, e copiá-lo pede confirmação primeiro.",
+  "cover.settings.hint":
+    "Isto altera o que é desenhado e mais nada. O programa imprimiu o valor, ele continua registado no Histórico, e os agentes e scripts leem-no como antes. Um valor é encontrado pelo seu formato, por isso um padrão pode deixar escapar algum. Aprovações, Threads de agentes, Review e o editor de ficheiros não são abrangidos.",
+  "cover.settings.patterns":
+    "Padrões próprios · uma expressão regular por linha, guardados como texto simples, por isso escrever o formato de um valor e não o valor",
+  "dictation.off":
+    "O ditado está desligado, por isso o microfone não foi aberto. Ligá-lo em Definições, Aspeto, Ditado.",
+  "dictation.nowhere":
+    "Ditar a partir da superfície Terminal, na caixa de mensagem ou no prompt de um painel.",
+  "dictation.noPrompt":
+    "Este painel não está num prompt que o Tervin consiga ver, e um programa lê palavras como teclas, por isso nada foi escrito. Ditar na caixa de mensagem, ler e depois premir Escrever.",
+  "dictation.password":
+    "Este painel está a ler algo que não mostra, como uma palavra-passe. O microfone está desligado e nada foi escrito.",
+  "dictation.gone": "Não há nada onde ditar, por isso nada foi escrito.",
+  "dictation.paneGone":
+    "O painel onde se estava a ditar terminou. O microfone está desligado e as palavras não foram guardadas.",
+  "dictation.limit": "O microfone fecha ao fim de dois minutos. Premir novamente para continuar.",
+  "dictation.microphone": "O microfone parou sozinho, como quando se tiram os auscultadores.",
+  "dictation.failed": "O macOS deixou de ouvir: {reason}",
+  "dictation.nothing": "Não foram ouvidas palavras.",
+  "dictation.unheard":
+    "Esta janela não conseguiu ouvir as respostas do reconhecedor, por isso o microfone não foi aberto.",
+  "dictation.stillOn":
+    "O Tervin não conseguiu fechar o microfone: {reason}. Fecha sozinho dois minutos depois de ter sido aberto.",
+  "dictation.mark.asking": "A abrir o microfone",
+  "dictation.mark.on": "Microfone ligado",
+  "dictation.mark.closing": "Microfone desligado, últimas palavras",
+  "dictation.mark.composer": "para a caixa de mensagem",
+  "dictation.mark.pane": "para o prompt deste painel",
+  "dictation.mark.stop": "Parar",
+  "dictation.mark.discard": "Descartar",
+  "dictation.mark.cancel": "Cancelar",
+  "dictation.button": "Ditar",
+  "dictation.button.stop": "Parar de ditar",
+  "dictation.settings": "Ditado",
+  "dictation.settings.hint":
+    "O macOS transforma a fala em texto neste Mac. Um idioma que só possa reconhecer enviando o som à Apple é recusado. O Tervin não guarda som nem transfere nada.",
+  "dictation.settings.programs":
+    "O macOS pergunta duas vezes da primeira vez. Depois de permitir ao Tervin usar o microfone, um programa num painel, incluindo um agente, também o pode usar, e o macOS não volta a perguntar.",
+  "dictation.settings.switch": "Oferecer ditado",
+  "dictation.settings.switch.hint":
+    "Um clique abre o microfone, e um segundo clique, Escape ou dois minutos fecham-no. As palavras ficam na caixa de mensagem ou no prompt e não são enviadas.",
+  "dictation.settings.language": "Idioma de ditado",
+  "dictation.settings.language.why":
+    "Só os idiomas que o macOS reconhece neste Mac. Adicionar um em Definições do Sistema, Teclado, Ditado.",
+  "dictation.settings.own": "O idioma deste Mac",
+  "dictation.settings.absent": "{language} (não está neste Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Outro idioma fica} other {Outros # idiomas ficam}} de fora, porque o macOS enviaria o som à Apple.",
+  "pane.mouse.keep": "Impedir os programas de usar o rato aqui",
+  "pane.mouse.give": "Permitir que os programas usem o rato aqui",
+  "pane.mouse.kept": "Os programas neste painel já não recebem o rato: arrastar seleciona texto.",
+  "pane.mouse.given": "Os programas neste painel voltam a receber o rato quando o pedirem.",
+  "pane.mouse.none": "Não há aqui nenhum terminal cujo rato pudesse ser alterado.",
+  "pane.duplicate.noCommand":
+    "Nada foi duplicado. O Tervin já não tem um comando que chegue ao host deste painel, e uma shell aqui seria nesta máquina.",
+  "pane.link.remoteFile":
+    "Esse ficheiro está no host do painel. O Tervin não abriu nada, pois o mesmo caminho nesta máquina é outro ficheiro.",
+  "pane.attachScreen": "Deixar um agente ler ou observar este ecrã uma vez",
+  "pane.attachScreen.noTerminal": "Este painel não tem um terminal ativo para ler.",
+  "pane.attachScreen.done":
+    "Durante cinco minutos, um agente pode obter este ecrã uma vez com tervin ctl read-screen, ou observar o painel uma vez à espera de texto com wait-text, ao qual só se responde sim ou não.",
+  "pane.watchScreen.began":
+    "Um agente está a observar um painel anexado à espera de um texto. O seu menu tem Retirar este ecrã.",
+  "pane.takeScreenBack": "Retirar este ecrã",
+  "pane.takeScreenBack.done": "Nenhum agente pode agora ler nem observar esse ecrã.",
+  "pane.takeScreenBack.late":
+    "Não havia nada a retirar: um agente já o tinha usado, ou tinham passado cinco minutos.",
+  "explorer.copyPath": "Copiar caminho",
+  "explorer.menu.label": "Ações para {name}",
+  "explorer.menu.open": "Abrir",
+  "explorer.menu.insert": "Inserir caminho no terminal",
+  "explorer.menu.agent": "Anexar a um prompt de agente",
+  "explorer.menu.file": "Novo ficheiro",
+  "explorer.menu.folder": "Nova pasta",
+  "explorer.menu.rename": "Mudar o nome",
+  "explorer.menu.trash": "Mover para o Lixo",
+  "explorer.new": "Novo",
+  "explorer.new.why": "Criar um ficheiro ou uma pasta em {name}.",
+  "explorer.change.name": "Nome",
+  "explorer.change.cancel": "Cancelar",
+  "explorer.change.keep": "Manter",
+  "explorer.change.file.title": "Novo ficheiro em",
+  "explorer.change.file.go": "Criar o ficheiro",
+  "explorer.change.folder.title": "Nova pasta em",
+  "explorer.change.folder.go": "Criar a pasta",
+  "explorer.change.rename.title": "Mudar o nome",
+  "explorer.change.rename.go": "Mudar o nome",
+  "explorer.change.trash.title": "Mover para o Lixo:",
+  "explorer.change.trash.go": "Mover para o Lixo",
+  "explorer.change.trash.folder": "e tudo o que contém.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Há aqui uma edição por guardar, que também vai. Não está em nenhum ficheiro, por isso o Tervin não a pode recuperar.} other {Há aqui # edições por guardar, que também vão. Não estão em nenhum ficheiro, por isso o Tervin não as pode recuperar.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Há aqui uma edição por guardar. Passa para o novo nome com o ficheiro e continua por guardar.} other {Há aqui # edições por guardar. Passam para o novo nome com os seus ficheiros e continuam por guardar.}}",
+  "explorer.change.busy": "Pedido, e a aguardar resposta.",
+  "explorer.change.needsName": "Escrever primeiro um novo nome.",
+  "explorer.change.reads": "O nome contém um carácter oculto:",
+  "explorer.change.editLeft":
+    "O Tervin ainda tem uma edição por guardar em {path}, onde agora não há ficheiro. Criar um ficheiro com esse nome e abri-lo para recuperar a edição.",
+  "explorer.change.editThere":
+    "Nada teve o nome alterado. O Tervin ainda tem uma edição por guardar com esse nome, e esta substituí-la-ia.",
+  "explorer.menu.insert.nopane": "Não há nenhum painel aberto, por isso não há onde escrever o caminho.",
+  "explorer.copyPath.why": "Copiar o caminho de {name}.",
+  "explorer.copyPath.done": "{path} copiado.",
+  "explorer.copyPath.refused":
+    "A área de transferência recusou a escrita, por isso nada foi copiado. O caminho está na dica desta linha.",
+  "explorer.footer.click":
+    "Um clique abre o ficheiro num painel: markdown apresentado, uma imagem ou um PDF mostrados, qualquer outra coisa como o seu próprio texto, editável quando o Tervin o pode escrever.",
+  "explorer.footer.menu":
+    "Clicar com o botão direito numa linha, ou premir Shift-F10, para abrir, copiar, inserir, revelar, criar, mudar o nome ou mover para o lixo. Inserir escreve o caminho no prompt sem Return.",
+  "viewer.document": "Documento",
+  "viewer.file": "Ficheiro",
+  "viewer.picture": "Imagem",
+  "viewer.bytes": " · {n} bytes",
+  "viewer.back": "Voltar",
+  "viewer.split": "Abrir numa divisão",
+  "viewer.split.why":
+    "Mostrar este ficheiro num painel ao lado do que tem o foco. Uma edição por guardar vai junto.",
+  "viewer.save.otherView": "está aberto duas vezes aqui, e o servidor de linguagem trabalha com o outro",
+  "threadPane.name": "Conversa",
+  "threadPane.reading": "A ler este Thread…",
+  "threadPane.missing":
+    "Este Thread não está aqui. Foi esquecido, saiu do histórico por antiguidade, ou foi registado por outra cópia do Tervin. O painel é mantido: fechá-lo quando já não for preciso.",
+  "threadPane.unread": "Não foi possível ler este Thread: {reason}",
+  "threadPane.again": "Ler novamente",
+  "threadPane.deaf":
+    "Este Thread não aceita mensagens agora: o seu agente não está a correr. O que se escreve é guardado aqui, e nada é enviado.",
+  "threadPane.astray":
+    "Isto é dirigido a “{title}”, e este painel só envia para o seu próprio Thread. Enviá-lo a partir da caixa por baixo dos terminais, ou retirar o @nome.",
+  "threadPane.notTerminal":
+    "Este painel mostra a conversa de um agente, não um terminal. Pôr primeiro o foco num terminal.",
+  "threadPane.noFind": "A procura funciona num terminal ou num ficheiro, e este painel mostra uma conversa.",
+  "pagePane.name": "Página web",
+  "pagePane.bar": "Esta página",
+  "pagePane.back": "Voltar",
+  "pagePane.forward": "Avançar",
+  "pagePane.reload": "Recarregar",
+  "pagePane.stop": "Parar de carregar",
+  "pagePane.opening": "A abrir…",
+  "pagePane.local": "Página web neste Mac",
+  "pagePane.internet": "Página de internet",
+  "pagePane.keys": "As teclas vão para a página. ⌘L trá-las de volta",
+  "pagePane.hidden":
+    "A página fica oculta enquanto algo está por cima dela, ou enquanto parte deste painel está fora de vista. Premir Return aqui para escrever nela quando voltar.",
+  "pagePane.gone": "A página fechou. Nada dela foi guardado.",
+  "pagePane.again": "Abrir novamente",
+  "pagePane.notKept":
+    "O Tervin não anota onde se foi na internet, por isso o endereço desta página já não está aqui. Introduzi-lo para abrir a página novamente.",
+  "pagePane.address": "Endereço",
+  "pagePane.open": "Abrir",
+  "pagePane.notTerminal":
+    "Este painel mostra uma página web, não um terminal. Pôr primeiro o foco num terminal.",
+  "pagePane.noFind": "A procura funciona num terminal ou num ficheiro, e este painel mostra uma página web.",
+  "previews.split": "Abrir numa divisão",
+  "previews.split.why":
+    "Abrir este endereço novamente num painel ao lado do que tem o foco. Esta janela fica.",
+  "filePane.unsaved": "Por guardar",
+  "filePane.kept":
+    "O texto por guardar de {path} é mantido nesta janela até o Tervin fechar. Abrir o ficheiro novamente para o guardar.",
+  "filePane.notTerminal":
+    "Este painel mostra um ficheiro, não um terminal. Pôr primeiro o foco num terminal.",
+  "filePane.noFind": "Este ficheiro não está aberto num editor, por isso não há nada para pesquisar aqui.",
+  "viewer.closeAll": "{n, plural, one {Fechar} other {Fechar todos (#)}}",
+  "viewer.tabs.label": "Ficheiros abertos neste painel",
+  "viewer.tabs.close": "Fechar {name}",
+  "viewer.changed.reloaded": "Este ficheiro mudou em disco e o painel recarregou-o.",
+  "viewer.changed.goneClean": "Este ficheiro já não está em disco. Isto é o que continha.",
+  "viewer.changed.gone": "Este ficheiro já não está em disco. A edição continua aqui.",
+  "viewer.changed.conflict": "Este ficheiro mudou em disco enquanto estava a ser editado.",
+  "viewer.changed.counts":
+    "{added, plural, one {# linha} other {# linhas}} adicionadas e {removed, plural, one {# removida} other {# removidas}} em disco.",
+  "viewer.changed.reading": "A ler a versão em disco…",
+  "viewer.changed.others":
+    "{n, plural, one {# outro ficheiro aberto mudou em disco} other {# outros ficheiros abertos mudaram em disco}}: {names}.",
+  "viewer.changed.notWatched":
+    "O Tervin não está a vigiar este ficheiro, por isso não consegue avisar se mudar: {reason} Guardar continua a comparar o ficheiro inteiro e continua a recusar escrever por cima da edição de outra pessoa.",
+  "viewer.keepMine": "Manter a minha",
+  "viewer.keepMine.why":
+    "Mantém a edição e passa a considerar a versão em disco a que Guardar substituiria. Nada é escrito até se premir Guardar.",
+  "viewer.takeTheirs": "Usar a do disco",
+  "viewer.takeTheirs.why": "Substitui a edição pela versão em disco; será pedida confirmação",
+  "viewer.takeTheirs.ask": "Usar a versão em disco? A edição perde-se, e o Tervin não a pode recuperar.",
+  "viewer.takeTheirs.confirm": "Usar a do disco",
+  "viewer.takeTheirs.cancel": "Manter a minha",
+  "viewer.compare": "Comparar",
+  "viewer.compare.close": "Voltar ao ficheiro",
+  "viewer.compare.why": "Mostra a edição e a versão em disco lado a lado. Nenhuma é escrita.",
+  "viewer.compare.mine": "A minha edição",
+  "viewer.compare.theirs": "Em disco",
+  "viewer.reading": "A ler…",
+  "viewer.mode.label": "Como este ficheiro é mostrado",
+  "viewer.mode.edit": "Editar",
+  "viewer.mode.edit.why": "Os caracteres do ficheiro, numa caixa onde se pode escrever",
+  "viewer.mode.preview": "Pré-visualização",
+  "viewer.mode.preview.why": "O documento que esses caracteres formam, incluindo a edição por guardar",
+  "viewer.discard.ask": "Descartar esta edição? O Tervin não a pode recuperar.",
+  "viewer.discard.confirm": "Descartar",
+  "viewer.discard.cancel": "Manter",
+  "viewer.discard": "Descartar a edição",
+  "viewer.discard.why": "Deita fora esta edição; será pedida confirmação",
+  "viewer.state.edited": "Esta edição ainda não está no ficheiro.",
+  "viewer.state.saved": "O ficheiro corresponde ao que está no ecrã.",
+  "viewer.save": "Guardar",
+  "viewer.saving": "A guardar…",
+  "viewer.save.why": "Escrever isto em {path}, substituindo o que lá está",
+  "viewer.save.nothing": "Ainda nada foi alterado",
+  "viewer.save.unformatted": "Não foi formatado: {why}",
+  "viewer.autosave.done": "Guardado automaticamente.",
+  "viewer.autosave.held":
+    "Não é guardado automaticamente, porque o ficheiro não é aquele de que esta edição partiu ou o último guardar foi recusado. Premir Guardar para tentar.",
+  "viewer.picture.damaged": "A imagem está danificada ou é de um tipo que esta janela não consegue desenhar.",
+  "viewer.pdf.page": "Página {page} de {pages}",
+  "viewer.pdf.previous": "Página anterior",
+  "viewer.pdf.next": "Página seguinte",
+  "viewer.code.prompt": "Colocar no prompt",
+  "viewer.code.prompt.why":
+    "Escreve isto no prompt do painel com o foco e fecha este painel. Não é enviado nenhum Return com ele; aplicam-se as associações de teclas da shell.",
+  "viewer.code.noPane": "Não há painel onde escrever isto.",
+  "viewer.code.password":
+    "O painel com o foco está a ler entrada que não ecoa, como uma palavra-passe, por isso nada foi lá escrito.",
+  "viewer.code.noPrompt":
+    "O Tervin não vê nenhum prompt no painel com o foco: um programa pode estar lá a ler, ou a sua shell não diz onde está o prompt. Nada foi escrito.",
+  "viewer.code.lines":
+    "Este bloco tem mais de uma linha, e uma shell executa cada linha terminada por uma quebra de linha, por isso nada foi escrito. Selecionar a linha pretendida e copiá-la.",
+  "viewer.diagram.alt": "Um diagrama desenhado a partir do texto Mermaid neste ficheiro, que Editar mostra",
+  "viewer.diagram.broken": "Não desenhado, por isso o seu texto é mostrado. {why}",
+  "viewer.editable.label": "{name}, editável",
+  "viewer.refused.copyPath": "Copiar caminho",
+  "viewer.refused.copyPath.why": "Copia {path} para o abrir noutro sítio",
+  "viewer.find": "Procurar",
+  "viewer.vim.missing":
+    "As teclas vim estão ligadas nas Definições e não carregaram, por isso este editor não as tem.",
+  "viewer.find.why": "Procurar e substituir neste ficheiro",
+  "viewer.language.none": "Texto simples",
+  "viewer.language.none.why":
+    "O Tervin não tem gramática para este tipo de ficheiro, por isso não é colorido. O ficheiro não muda em nenhum caso.",
+  "viewer.language.why":
+    "Analisado como {name}, escolhido pelo nome deste ficheiro. A cor é essa análise e nada mais foi verificado.",
+  "viewer.footer.editor":
+    "Uma edição por guardar é mantida enquanto se veem outros ficheiros e enquanto este painel está fechado, e volta quando o ficheiro voltar. A cor é uma análise: o nome do ficheiro escolhe uma gramática numa tabela fixa, um nome sem entrada não é colorido, e o Tervin não verifica se o ficheiro compila. O que um servidor de linguagem ligado diz está na barra acima.",
+  "viewer.footer.editor.press": "Nada é escrito até se premir Guardar.",
+  "viewer.footer.editor.autosave":
+    "Uma edição é escrita um segundo depois de se parar de escrever, enquanto este ficheiro está no ecrã. Não é quando o ficheiro mudou em disco.",
+  "viewer.footer.picture":
+    "Lido quando foi aberto. Uma alteração ao ficheiro é mostrada quando for aberto novamente.",
+  "viewer.footer.svg":
+    "A imagem que este texto desenha. Nenhum script nela corre, e nada do que nomeia é obtido.",
+  "viewer.footer.pdf":
+    "Cada página é desenhada como uma imagem. Ligações, notas e campos de formulário não são desenhados, nada no ficheiro corre, e o seu texto não pode ser selecionado aqui.",
+  "viewer.footer.rendered.edit": "a edição por guardar",
+  "viewer.footer.rendered.file": "o próprio texto do ficheiro",
+  "viewer.footer.rendered":
+    "Apresentado a partir de {from}. O HTML é mostrado tal como escrito e não desenhado, as imagens são nomeadas e não obtidas, e uma ligação abre através do Tervin (no navegador, no editor ou aqui) e nunca nesta janela.",
+  "viewer.footer.plain":
+    "Nada é colorido por linguagem: em que linguagem está um ficheiro seria um palpite a partir do nome, e o Tervin não colore um palpite.",
+  "viewer.footer.noEditor":
+    " Não há editor aqui: não foi possível escrever neste ficheiro, e o motivo está acima.",
+  "viewer.noNewline": "Sem nova linha no fim do ficheiro.",
+  "lsp.label": "Servidor de linguagem",
+  "lsp.off":
+    "Os erros, a descrição ao passar o rato e ir para a definição de {server} estão desligados neste projeto.",
+  "lsp.absent": "Sem erros, descrições ou definições aqui: {why}",
+  "lsp.idle": "{server} está ligado para este projeto e não está a correr.",
+  "lsp.starting": "{server} está a arrancar.",
+  "lsp.stopped": "{server} parou, por isso nada verifica este ficheiro: {why}",
+  "lsp.waiting": "{server} está a correr e ainda não respondeu sobre este texto.",
+  "lsp.busy": "Ainda está a trabalhar: {what}.",
+  "lsp.nothing": "{server} não comunicou nada sobre este texto.",
+  "lsp.nothingYet": "{server} não comunicou nada sobre este texto até agora.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# erro} other {# erros}}, {warnings, plural, one {# aviso} other {# avisos}}, {notes, plural, one {# nota} other {# notas}} neste texto.",
+  "lsp.unnumbered": "Não diz a que edição se referem os seus relatos, por isso podem ser sobre uma anterior.",
+  "lsp.notRead": "O servidor de linguagem ainda não leu este texto. Tentar novamente daqui a pouco.",
+  "lsp.moved": "O texto mudou enquanto o servidor de linguagem respondia.",
+  "lsp.said": "{server} diz: {words}",
+  "lsp.refused": "{server} pediu ao Tervin para {what}. O Tervin recusou.",
+  "lsp.severity.error": "Erro",
+  "lsp.severity.warning": "Aviso",
+  "lsp.severity.information": "Nota",
+  "lsp.severity.hint": "Sugestão",
+  "lsp.list.show": "Mostrar a lista",
+  "lsp.list.hide": "Ocultar a lista",
+  "lsp.list.more": "{n, plural, one {mais # não é listado} other {mais # não são listados}}.",
+  "lsp.describe": "Descrever",
+  "lsp.describe.why": "O que o servidor de linguagem diz sobre o nome no cursor",
+  "lsp.describe.none": "O servidor de linguagem não tem nada a dizer sobre este local.",
+  "lsp.define": "Ir para a definição",
+  "lsp.define.why": "Abre onde o nome no cursor é definido ({key} no editor)",
+  "lsp.define.none": "O servidor de linguagem não encontrou nenhuma definição para este local.",
+  "lsp.define.closed": "Não aberto: {why}",
+  "lsp.format.none": "O Tervin não tem servidor de linguagem para este tipo de ficheiro.",
+  "lsp.format.notRunning": "{server} não está a correr para este projeto.",
+  "lsp.format.cannot": "{server} diz que não formata.",
+  "lsp.format.notYet": "O Tervin ainda não procurou o servidor de linguagem deste ficheiro.",
+  "lsp.format.outside": "{server} pediu para alterar linhas que este ficheiro não tem.",
+  "lsp.format.large": "Formatado, seria maior do que este painel guarda.",
+  "lsp.format.slow": "{server} não respondeu a tempo.",
+  "lsp.look": "Verificar novamente",
+  "lsp.turnOn": "Ligar…",
+  "lsp.turnOff": "Desligar",
+  "lsp.turnOff.why": "Para-o e esquece o sim dado para este projeto",
+  "lsp.again": "Iniciar novamente",
+  "lsp.consent.what":
+    "Iniciar {server} para este projeto? O Tervin inicia-o agora, e sempre que for aberto um ficheiro que ele lê aqui, até ser desligado.",
+  "lsp.consent.program": "Programa",
+  "lsp.consent.real": "Que é",
+  "lsp.consent.args": "Argumentos",
+  "lsp.consent.noArgs": "nenhum",
+  "lsp.consent.folder": "Pasta",
+  "lsp.consent.can":
+    "Corre com os direitos do utilizador: pode executar o código deste projeto e usar a rede, e o Tervin não observa nem impede isso. Recebe o texto dos ficheiros abertos aqui, incluindo edições por guardar.",
+  "lsp.consent.yes": "Iniciá-lo neste projeto",
+  "lsp.consent.no": "Agora não",
+  "viewer.link.external": "Abre {url} no navegador, ou na aplicação escolhida para isso",
+  "viewer.link.here": "Abre {path} aqui",
+  "viewer.link.anchor": "Vai para esse local neste documento",
+  "viewer.link.noOpener": "Não foi possível abrir {url}: esta build não tem como abrir ligações.",
+  "review.count": "{n, plural, one {# conjunto de alterações} other {# conjuntos de alterações}}",
+  "review.files": "{n, plural, one {# ficheiro} other {# ficheiros}}",
+  "review.filesChanged": "{n, plural, one {# ficheiro alterado} other {# ficheiros alterados}}",
+  "review.position": "Ficheiro {i} de {n}",
+  "review.more": "{n, plural, one {Mostrar mais # ficheiro} other {Mostrar mais # ficheiros}}",
+  "review.scopeWord.uncommitted": "Sem commit",
+  "review.refresh": "Atualizar",
+  "review.refresh.busy": "A atualizar",
+  "review.checkout.project": "A pasta do projeto",
+  "review.notice.noChangeInScope": "{path} não tem alterações sem commit. O Review está a mostrar o que tem.",
+  "review.notice.worktreeGone":
+    "A cópia do repositório desse agente já não está aberta. O Review está a mostrar a pasta do projeto.",
+  "review.changedBy": "alterado por {who}",
+  "review.changedBy.none": "nenhum agente comunicou tê-lo alterado",
+  "review.empty.worktree":
+    "Sem alterações sem commit em {branch}. O trabalho que o agente fez commit no branch não é mostrado aqui.",
+  "review.empty.committed":
+    "Sem alterações sem commit em {branch}. O que o seu branch fez commit está acima.",
+  "review.empty.project":
+    "Nenhuma cópia do repositório listada aqui tem alterações. A cópia de uma Task não está nesta lista: é mostrada quando a Task está em revisão e é escolhida acima. O Tervin nunca faz commit por si.",
+  "review.acceptFile": "Aceitar ficheiro",
+  "review.rejectFile": "Rejeitar ficheiro",
+  "review.acceptHunk": "Aceitar hunk",
+  "review.rejectHunk": "Rejeitar hunk",
+  "review.reject.hunk.confirm":
+    "Descartar este hunk de {path}? Não está em nenhum commit nem no index, por isso o Tervin não o pode recuperar.",
+  "review.acceptAll": "{n, plural, one {Aceitar # ficheiro} other {Aceitar os # ficheiros}}",
+  "review.rejectAll": "Rejeitar tudo",
+  "review.reject.file.confirm":
+    "Descartar as alterações a {path} que não foram aceites? Não estão em nenhum commit nem no index, por isso o Tervin não as pode recuperar.",
+  "review.reject.all.confirm":
+    "Descartar as alterações não aceites em {n, plural, one {# ficheiro} other {# ficheiros}}? Não estão em nenhum commit nem no index, por isso o Tervin não as pode recuperar.",
+  "review.reject.do": "Descartar",
+  "review.reject.cancel": "Cancelar",
+  "review.applying": "A aplicar",
+  "review.applied": "{done} de {n, plural, one {# ficheiro} other {# ficheiros}} aplicados.",
+  "review.failed": "{path} não foi aplicado: {reason}",
+  "review.changedSince":
+    "mudou depois de o Review o ter lido. Vê-lo novamente antes de o aceitar ou rejeitar.",
+  "review.nothingToAccept":
+    "Nada aqui pode ser aceite: todas as alterações estão em stage, ou num ficheiro que o Tervin não pode pôr em stage.",
+  "review.accepted": "Todas as alterações a este ficheiro estão em stage.",
+  "review.cannot.untracked":
+    "O git ainda não segue este ficheiro, por isso o Tervin não o pode pôr em stage nem descartar. Usar git add, ou eliminá-lo, numa shell.",
+  "review.cannot.outside":
+    "O Tervin não criou esta cópia do repositório, por isso não faz stage nem descarta nada nela. Usar o git numa shell.",
+  "review.cannot.binary":
+    "O Tervin não pode fazer stage nem descartar um ficheiro binário. Usar o git numa shell.",
+  "review.cannot.unmerged": "Este ficheiro tem um conflito de merge. Resolvê-lo em Conflitos, acima.",
+  "review.binary": "{path} é um ficheiro binário. O Tervin mostra que mudou, não como.",
+  "review.tests": "Testes: {passed} passaram, {failed} falharam",
+  "review.tests.skipped": ", {n} ignorados",
+  "review.tests.from": "última execução que este agente registou: {command}",
+  "review.tests.show": "Mostrar o teste falhado",
+  "review.attribution.noMerge": "O Tervin não faz merge destes.",
+  "review.attribution.fileLevel":
+    "A atribuição é ao nível do ficheiro: os eventos nomeiam o ficheiro que mudou, não as linhas.",
+  "review.attribution.fileLevel.overlap":
+    "A atribuição é ao nível do ficheiro: os eventos nomeiam o ficheiro que mudou, não as linhas, por isso este é o mesmo ficheiro e não necessariamente a mesma zona.",
+  "connections.forwards.idle":
+    "Iniciar abre uma ligação ssh com todos os reencaminhamentos declarados acima.",
+  "connections.shortcut.palette": "Ligações na paleta de comandos",
+  "palette.id.fixed": "Fixo: é o nome do ficheiro e o que o espaço de trabalho guarda.",
+  "palette.id.new": "O nome de ficheiro que uma exportação escreve e o que o espaço de trabalho guarda.",
+  "settings.acp.addedRunner":
+    "{name} adicionado. {runner} foi encontrado; adicionar este perfil não executou {package}.",
+  "settings.acp.replaces":
+    "Já existe um perfil a que este nome pertence, {name}. Adicionar substitui-o, com o seu comando, ambiente e definições.",
+  "settings.acp.thePackage": "o pacote que nomeia",
+  "settings.acp.unconfirmed": "O Tervin não conseguiu confirmar que o comando corre.",
+  "settings.binding.noChord":
+    "Gravar primeiro um atalho ou uma sequência: a associação não tem com que disparar.",
+  "settings.binding.pressChord": "Premir o atalho. Escape cancela.",
+  "settings.binding.pressFirst": "Premir o primeiro atalho da sequência. Escape cancela.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "As teclas não reconhecidas continuam a chegar à plataforma, por isso as teclas mortas e a entrada IME continuam a funcionar.",
+  "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: o que a shell faz.",
+  "settings.composer.native": "Nativo",
+  "settings.composer.native.note": "Não são reclamadas associações. Escolher um modo se as mãos esperam um.",
+  "settings.composer.native.why": "Exatamente o que faz qualquer outro campo de texto neste sistema.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Escape sai do modo de inserção. A caixa de mensagem mostra NORMAL ou INSERÇÃO, porque um estado modal invisível é pior do que não ter edição modal.",
+  "settings.composer.vim.why": "Modos normal e de inserção, com os movimentos e operadores que mais contam.",
+  "settings.discovered.found": "Encontrado",
+  "settings.discovered.runnerFound": "{runner} encontrado",
+  "settings.discovered.runnerFound.why":
+    "O Tervin encontrou {runner}, que obtém e executa {name}. Não verificou que o consegue.",
+  "settings.discovered.runnerAbsent.why":
+    "O Tervin não encontrou {runner}, que obtém e executa {name}. A nota abaixo diz o que foi procurado.",
+  "settings.tools.runner": "{runner}, para {name}",
+  "settings.discovered.foundNotReady": "Encontrado, não pronto",
+  "settings.discovered.notFound": "Não encontrado",
+  "settings.discovered.unproven": "Não foi possível verificar",
+  "settings.discovered.checked": "Verificado às {time}",
+  "settings.label.announcing": "A anunciar a saída do terminal",
+  "settings.label.notAnnouncing": "A saída do terminal não é anunciada",
+  "settings.notice.fallbackCleared":
+    "O registo de recurso foi limpo. Os painéis abertos a partir de agora tentam o WebGL novamente; os já abertos mantêm o renderizador que anexaram.",
+  "settings.notice.pasteHistoryEmptied": "O histórico de colagens foi esvaziado. Nada mais será guardado.",
+  "settings.notice.rendererAutomatic":
+    "A escolha do renderizador voltou a automático, e qualquer registo de um recuo anterior foi limpo.",
+  "session.unread":
+    "O Tervin não conseguiu ler a última sessão. É mantida como está, e os separadores desta janela não são guardados por cima dela. Para desistir dela e voltar a guardar, desligar Reabrir a última sessão nas Definições, o que elimina a sessão guardada de todas as janelas, e depois ligar.",
+  "settings.notice.sessionDeleted": "A disposição e a saída do terminal guardadas foram eliminadas.",
+  "settings.notice.sessionNotDeleted":
+    "A disposição e a saída do terminal guardadas não foram todas eliminadas, por isso algumas podem ainda estar neste Mac. O Tervin tenta novamente sempre que teria guardado. Motivo: {reason}",
+  "settings.notice.reopenNotStored":
+    "Não foi possível guardar Reabrir a última sessão, por isso o próximo arranque pode seguir a definição anterior. Se estava desligada, o arranque elimina a disposição e a saída do terminal guardadas. Alterá-la novamente para repetir. Motivo: {reason}",
+  "settings.profile.loginShell": "a shell de início de sessão",
+  "settings.profile.needsName": "Um perfil de terminal precisa de um nome. É o que o seletor mostra.",
+  "settings.profile.unreadable":
+    "O Tervin não conseguiu ler os perfis de terminal. O motivo está na barra de avisos; nada aqui foi alterado.",
+  "settings.renderer.auto": "Automático",
+  "settings.renderer.auto.why": "WebGL, recuando sozinho se uma execução não sobreviver.",
+  "settings.renderer.dom.why":
+    "O renderizador incorporado do xterm. O mais lento dos dois e o que não passa por nenhuma GPU.",
+  "settings.renderer.none": "Nenhum painel anexou ainda um renderizador, por isso não há nada a comunicar.",
+  "settings.renderer.webgl.why": "O mais rápido, e o que pode arrastar a janela consigo.",
+  "settings.newTab.terminal": "Terminal",
+  "settings.newTab.worktree": "Worktree git",
+  "settings.newTab.gone": "uma disposição que já não existe",
+  "settings.newTab.why":
+    "O que Novo separador abre. Novo terminal e o botão + abrem sempre um terminal. Uma disposição desta lista é uma guardada por si; os seus comandos são escritos ou mostrados primeiro, como quando é aberta à mão.",
+  "settings.folder.default": "Predefinida",
+  "settings.folder.focused": "Onde se está a trabalhar",
+  "settings.folder.project": "O projeto aberto",
+  "settings.folder.home": "A pasta pessoal",
+  "settings.folder.choose": "Escolher uma pasta…",
+  "settings.folder.why":
+    "Predefinida é a pasta do perfil de terminal predefinido. Sem um, um separador e um painel começam onde se está a trabalhar, e uma janela no projeto aberto. Se uma pasta escolhida aqui já não existir, o terminal começa no projeto aberto.",
+  "settings.label.newTabOpens": "Novo separador abre",
+  "settings.label.newWindowFolder": "Nova janela começa em",
+  "settings.label.newTabFolder": "Novo separador começa em",
+  "settings.label.newPaneFolder": "Novo painel começa em",
 };
 
 export const READ: LanguageFile["READ"] = {};
