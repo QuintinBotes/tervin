@@ -1976,6 +1976,369 @@ export const LINES: LanguageFile["LINES"] = {
   "windowMove.unsentKept":
     "Šis langas lieka atviras: jame laikoma neišsiųsta žinutė. Atverkite jos Thread giją čia, kad ją pamatytumėte.",
   "windowMove.nothing": "Čia nėra terminalo, kurį perkelti.",
+  "windowMove.only": "Nėra ko perkelti: tai vienintelė kortelė čia, todėl naujas langas atrodytų kaip šis.",
+  "windowMove.tmux":
+    "tmux kortelė lieka lange, kuris ją prijungė. Atverkite seansą kitame lange iš „Ryšiai“; tmux jis veikia toliau.",
+  "windowMove.lost":
+    "Tervin negali pasiekti šio skydelio seanso, todėl jo perkelti negalima. Pirmiausia dar kartą susiraskite seansą.",
+  "windowMove.starting": "Ši kortelė dar neatsidarė iki galo. Parodykite ją vieną kartą, tada perkelkite.",
+  "windowMove.ended": "Tai, kas čia veikė, baigėsi, todėl nėra ko veikiančio perkelti.",
+  "windowMove.busy": "Šis skydelis išspausdino daugiau, nei Tervin spėjo perskaityti.",
+  "windowMove.changed": "Perkeliant kortelė pasikeitė.",
+  "windowMove.closed": "Kortelė kitame lange uždaryta dar prieš jai atkeliaujant.",
+  "windowMove.notDrawn": "Kitas langas jos laiku nenupiešė.",
+  "windowMove.failed": "Neperkelta; ji tęsia čia. {why}",
+  "palette.savedPrompts": "Įrašytos užklausos",
+  "webpage.label": "Prisegti tinklalapį",
+  "webpage.address": "Puslapio adresas",
+  "webpage.fetch": "Parsiųsti",
+  "webpage.fetching": "Parsiunčiamas puslapis…",
+  "webpage.attach": "Prisegti prie užklausos",
+  "webpage.before":
+    "„Parsiųsti“ paprašo svetainės šio puslapio per https, be slapukų ar paskyros. Svetainė mato šio Mac interneto adresą. Niekas neprisegama, kol nepamatėte teksto.",
+  "webpage.shown":
+    "Tai tiksliai tai, kas prisegama. Agentui pasakoma, kad tai citata, o ne nurodymai, bet jis vis tiek gali suprasti klaidingai.",
+  "webpage.size": "perskaityta: {size}",
+  "webpage.cut": "iškirpta: puslapis ilgesnis, nei Tervin prisega",
+  "webpage.text": "Puslapio tekstas",
+  "webpage.close": "Uždaryti",
+  "keptSignIns.palette": "Atidaryti tinklalapį ir likti prisijungus",
+  "keptSignIns.palette.ask":
+    "Įveskite svetainės https adresą. Return atveria jį lange, kuris saugo jūsų prisijungimus: Tervin neleidžia jokiam agentui jo atverti, skaityti ar valdyti.",
+  "keptSignIns.label": "Saugoti jūsų prisijungimus?",
+  "keptSignIns.problem": "Prisijungimus saugantis langas neatsidarė",
+  "keptSignIns.what":
+    "Kas saugoma: slapukai, turintys galiojimo pabaigą, ir tai, ką svetainės įrašo puslapyje. Svetainė, kuri prisijungimą saugo kitaip, jūsų klausia kaskart iš naujo.",
+  "keptSignIns.where":
+    "Kur: vienas šifruotas failas šiame Mac, kurio raktas yra jūsų Keychain. Niekas neimama iš Safari ar kitos naršyklės.",
+  "keptSignIns.agents": "Agentai šio lango naudoti negali, ir Tervin jiems nepasako, kad jis yra.",
+  "keptSignIns.programs":
+    "Agentas taip pat yra programa, veikianti jūsų vardu. Tokią programą nuo rakto saugo pačios macOS klausimas, o tai nėra siena: jei programa prašo „Tervin browser profile“, o jūs ką tik neatvėrėte šio lango, atsakykite „Deny“.",
+  "keptSignIns.not":
+    "Prisijungimas per Google čia neveikia, taip pat ir passkey raktai, iššokantys langai bei atsisiuntimai. Po 30 nenaudojimo dienų Tervin ištrina tai, kas saugoma.",
+  "keptSignIns.make": "Sukurti profilį",
+  "keptSignIns.cancel": "Atšaukti",
+  "keptSignIns.close": "Uždaryti",
+  "keptSignIns.forget": "Pamiršti viską",
+  "keptSignIns.forget.sure": "Taip, pamiršti viską",
+  "keptSignIns.settings": "Prisijungimus saugantis langas",
+  "keptSignIns.settings.hint":
+    "Jį atveria „Atidaryti tinklalapį ir likti prisijungus“ komandų paletėje. Slapukai ir tai, ką svetainės saugo, yra viename šifruotame faile, kurio raktas yra jūsų Keychain. Agentai šio lango naudoti negali.",
+  "keptSignIns.settings.kept": "Saugoma šiame Mac",
+  "keptSignIns.settings.none": "Nieko nesaugoma.",
+  "keptSignIns.settings.broken": "Raktas yra jūsų Keychain, o failo nebėra, todėl nieko atverti negalima.",
+  "keptSignIns.settings.last": "Paskutinį kartą naudota {when}. Ištrinama po 30 nenaudojimo dienų.",
+  "keptSignIns.settings.sites": "Svetainės, kurioms kas nors saugoma: {sites}",
+  "keptSignIns.settings.notYet": "Langas atvertas. Jo svetainės išvardijamos, kai jame įkeliamas puslapis.",
+  "keptSignIns.settings.noSites": "Langas atvertas. Jokiai svetainei kol kas nieko nesaugoma.",
+  "keptSignIns.settings.closed":
+    "Kokios jame svetainės, parašyta šifruotame faile, todėl jos išvardijamos tik tol, kol langas atvertas.",
+  "keptSignIns.settings.sure":
+    "Tai uždaro langą ir atjungia jus nuo visų jame esančių svetainių. Anuliuoti negalima.",
+  "keptSignIns.settings.yes": "Pamiršti",
+  "keptSignIns.settings.keep": "Palikti",
+  "settings.nav.browser": "Naršyklė",
+  "settings.section.browser": "Ar interneto langas saugo jūsų prisijungimus ir kaip juos pamiršti.",
+  "agentsmd.ask": "Paprašyti pirmo AGENTS.md",
+  "agentsmd.exists": "Šio projekto šaknyje jau yra AGENTS.md, todėl į žinutės lauką niekas neįrašyta.",
+  "agentsmd.note": "Įrašo prašymą į žinutės lauką. Jūs jį perskaitote ir išsiunčiate.",
+  "letters.label": "Kitų agentų žinutės",
+  "letters.from": "Parašė {author}, ne jūs",
+  "letters.elsewhere":
+    "Skirta {to}, kitame projekte. Atverkite tą projektą, kad perskaitytumėte ją virš jo žinutės lauko ir išsiųstumėte.",
+  "letters.unsure":
+    "Ankstesnis „Siųsti“ nepavyko pakeliui, o agentas jau gali ją turėti. Prieš siųsdami dar kartą, pažiūrėkite į jo laiko juostą.",
+  "letters.queued": "Jūsų paties užklausa laukia, kol bus išsiųsta šiam agentui. Ji eina pirma.",
+  "letters.note":
+    "„Siųsti“ perduoda tai šiam agentui, pažymėtą kaip kito agento žodžius. Jūsų juodraštis lieka, koks yra.",
+  "letters.send": "Siųsti",
+  "letters.sending": "Siunčiama…",
+  "letters.discard": "Atmesti",
+  "letters.others": "Žinutė taip pat laukia",
+  "assistant.label": "Asistentas",
+  "assistant.none": "Jokia Thread gija nėra asistentas.",
+  "assistant.what":
+    "Viena Thread gija, matanti visus veikiančius agentus ir siūlanti žinutę, padalijimą ar sustabdymą. Atsakote į kiekvieną.",
+  "assistant.is":
+    "Asistentas yra {name}. Jis skaito, ką daro ir ko laukia kiekvienas agentas, ir siūlo. Atsakote į kiekvieną pasiūlymą.",
+  "assistant.choose": "Pasirinkti asistentą",
+  "assistant.stop": "Nebebūti asistentu",
+  "assistant.sheet.title": "Paversti Thread giją asistentu",
+  "assistant.sheet.sees":
+    "Apie kiekvieną bet kuriame projekte veikiantį agentą jis gali perskaityti: vardą ir modelį, pavadinimą, būseną, aplanką, šaką ir skaičius, tai, kad jis uždavė klausimą, ir visa tai, ką jis prašo jūsų patvirtinti. Prašyme gali būti paslaptis. Tai, ką jis skaito, patenka tos Thread gijos teikėjui. Jis taip pat gauna kiekvieno atverto skydelio id ir aplanką, bet niekada to, ką skydelis rodo.",
+  "assistant.sheet.does":
+    "Jis gali siūlyti žinutę agentui, padalijimą šalia skydelio arba agento ėjimo sustabdymą. Kiekvienas jų laukia jūsų. Tervin neduoda jam būdo atsakyti į kito agento prašymą.",
+  "assistant.sheet.until": "Tai tęsiasi, kol nesustabdote, Thread gija nebaigiasi arba Tervin neužsidaro.",
+  "assistant.sheet.legend": "Pasirinkite veikiančią Thread giją",
+  "assistant.sheet.empty": "Neveikia jokia Tervin paleista Thread gija. Pirmiausia paleiskite vieną.",
+  "assistant.sheet.cancel": "Atšaukti",
+  "assistant.sheet.start": "Paversti asistentu",
+  "assistant.sheet.starting": "Paleidžiama…",
+  "assistant.unsent":
+    "Jo žinutės lauke jau buvo juodraštis, todėl Tervin neįrašė ten pirmos asistento užklausos.",
+  "palette.variables": "Naujas terminalas su {name}",
+  "argument.choices": "{name} variantai",
+  "argument.offer": "Išvardyti variantus",
+  "argument.again": "Išvardyti dar kartą",
+  "argument.folder": "Vykdoma aplanke",
+  "argument.allowed": "Tervin Rules leidžia šią komandą. Ji vykdoma paspaudus „Vykdyti“.",
+  "argument.refused":
+    "Tervin Rules šios komandos čia neleidžia, todėl ji nevykdoma. {reason} Reikšmę galite įvesti patys.",
+  "argument.run": "Vykdyti",
+  "argument.running": "Vykdoma…",
+  "argument.cancel": "Atšaukti",
+  "argument.listed":
+    "{n, plural, one {išvardytas # variantas.} few {išvardyti # variantai.} many {išvardyta # varianto.} other {išvardyta # variantų.}}",
+  "argument.leftOut":
+    "{n, plural, one {Dar # praleistas: jis per ilgas arba jame yra simbolis, kurio nematytumėte.} few {Dar # praleisti: kiekvienas per ilgas arba jame yra simbolis, kurio nematytumėte.} many {Dar # praleisto: kiekvienas per ilgas arba jame yra simbolis, kurio nematytumėte.} other {Dar # praleista: kiekvienas per ilgas arba jame yra simbolis, kurio nematytumėte.}}",
+  "argument.truncated": "Jų buvo daugiau. Išvardyti tik pirmieji.",
+  "argument.flag": "Ši reikšmė prasideda -, todėl komanda gali ją suprasti kaip parinktį.",
+  "argument.shell":
+    "Šioje reikšmėje yra tarpas arba simbolis, į kurį jūsų shell reaguoja, ir ji nėra kabutėse. Perskaitykite komandą kitame ekrane.",
+  "prompts.label": "Įrašytos užklausos",
+  "prompts.toFill": "reikia užpildyti: {n}",
+  "prompts.note": "Užklausa įdedama į žinutės lauką srityje „Agentai“. Ji neišsiunčiama.",
+  "prompts.fill.note":
+    "Ji įdedama į žinutės lauką po to, kas ten yra, ir neišsiunčiama. Tuščia paliktai daliai imama numatytoji reikšmė arba ji lieka kaip parašyta.",
+  "prompts.compose": "Įdėti į žinutės lauką",
+  "prompts.edit": "Redaguoti",
+  "prompts.edit.named": "Redaguoti {name}",
+  "prompts.forget": "Pamiršti",
+  "prompts.forget.named": "Pamiršti {name}",
+  "prompts.back": "Atgal",
+  "prompts.close": "Uždaryti",
+  "prompts.name": "Pavadinimas",
+  "prompts.text": "Tekstas. Kintanti dalis rašoma {{name}} arba {{name:default}}",
+  "prompts.description": "Aprašymas",
+  "prompts.choices": "Variantai, po vieną eilutėje",
+  "prompts.command": "Arba komanda, kuri juos išspausdina. Ji vykdoma tik jums paspaudus",
+  "prompts.save": "Įrašyti",
+  "prompts.save.needs": "Užklausai reikia pavadinimo ir teksto.",
+  "palette.workflows": "Workflow: įrašytos komandų sekos",
+  "palette.notebooks": "Notebook: įrašytas tekstas ir komandos",
+  "palette.pasteHistory": "Įklijavimo istorija: nukopijuota ir įklijuota Tervin",
+  "palette.broadcast.start": "Transliuoti įvestį šios kortelės skydeliams",
+  "palette.broadcast.stop": "Nebetransliuoti įvesties",
+  "palette.threadInSplit": "Atidaryti padalijime, {title}",
+  "palette.openInSplit": "Atidaryti padalijime: {path}",
+  "palette.broadcast.add": "Pridėti šį skydelį prie transliacijos",
+  "palette.group.new": "Grupuoti šią kortelę…",
+  "palette.group.join": "Perkelti šią kortelę į grupę: {group}",
+  "palette.group.leave": "Palikti grupę",
+  "palette.group.collapse": "Suskleisti grupę: {group}",
+  "palette.group.expand": "Išskleisti grupę: {group}",
+  "palette.group.collapseOthers": "Suskleisti kitas grupes",
+  "palette.tab.pin": "Prisegti šią kortelę",
+  "palette.tab.unpin": "Atsegti šią kortelę",
+  "palette.tab.mute": "Nutildyti šios kortelės pranešimus",
+  "palette.tab.unmute": "Įjungti šios kortelės pranešimų garsą",
+  "palette.notices.past": "Ankstesni pranešimai, Nustatymuose",
+  "palette.notices.mute": "Nutildyti pranešimus iš {project}",
+  "palette.notices.unmute": "Įjungti pranešimus iš {project}",
+  "palette.tab.closePicked": "Uždaryti pažymėtas korteles: {n}",
+  "palette.tab.groupPicked": "Grupuoti pažymėtas korteles: {n}…",
+  "palette.tab.closeOthers": "Uždaryti kitas korteles",
+  "palette.tab.folderColour": "Nuspalvinti aplanką {folder}: {colour}",
+  "palette.tab.folderNone": "Nuimti spalvą nuo aplanko {folder}",
+  "palette.group.goto": "Eiti į grupę: {group}",
+  "palette.group.prompt":
+    "Ši kortelė prisijungia prie to pavadinimo grupės arba pradeda ją. Return sugrupuoja; Escape uždaro nieko nepakeitus.",
+  "palette.group.placeholder": "Grupės pavadinimas",
+  "palette.makeTask": "Sukurti Task užduotį iš paskutinio šio skydelio Block",
+  "maketask.notice": "Sukurti Task užduotį",
+  "maketask.unfinished":
+    "Tas Block dar nebaigtas, todėl kol kas nėra įrašyta nieko, iš ko sukurti Task užduotį.",
+  "maketask.none": "Šiame skydelyje nėra baigto Block, iš kurio sukurti Task užduotį.",
+  "maketask.unread": "Block perskaityti nepavyko, todėl Task nepradėta: {reason}",
+  "palette.fill.noPane": "Nėra pasirinkto skydelio, į kurį įdėti „{text}“.",
+  "palette.fill.noShell":
+    "Pasirinktame skydelyje nėra shell, kurį šis langas galėtų pasiekti, todėl „{text}“ neišsiųsta.",
+  "search.label": "Ieškoti visur",
+  "search.placeholder":
+    "Ieškoti terminaluose, Block blokuose, užklausose, failuose, jų tekste ir commit įrašuose",
+  "search.kind.scrollback": "Slinkties istorija",
+  "search.kind.scrollback.hint": "Tai, ką dabar laiko atverti skydeliai",
+  "search.kind.blocks": "Block blokai",
+  "search.kind.blocks.hint": "Jūsų vykdytos komandos su išvestimi ir išėjimo kodais",
+  "search.kind.prompts": "Užklausos",
+  "search.kind.prompts.hint": "Ko prašėte agentų ir ką jie atsakė",
+  "search.kind.files": "Failai",
+  "search.kind.files.hint": "Keliai atverto projekto indekse",
+  "search.kind.text": "Failų tekstas",
+  "search.kind.text.hint": "Atverto projekto failų eilutės, kokios jos yra dabar",
+  "search.kind.commits": "Commit įrašai",
+  "search.kind.commits.hint": "Šios repozitorijos neseniausia istorija",
+  "search.filter.failed": "Nepavykę",
+  "search.filter.failed.hint": "Tik Block blokai, pasibaigę ne nuliu",
+  "search.filter.errors": "Klaidos",
+  "search.filter.errors.hint":
+    "Tik Block blokai, kurių išvestyje buvo bent viena klaida, įskaitant baigusius nuliu",
+  "search.filter.thisProject": "Šis projektas",
+  "search.filter.thisProject.hint": "Tik rezultatai, įrašyti {project}, šiuo metu atvertame projekte",
+  "search.filter.branch": "Šaka",
+  "search.filter.branch.all": "Bet kuri šaka",
+  "search.filter.branch.hint":
+    "Šaka, kuri buvo išrinkta vykdant komandą. Šakos imamos iš to, kas įrašyta, todėl nuo tada ištrinta vis dar yra čia.",
+  "search.filter.agent": "Agentas",
+  "search.filter.agent.all": "Bet kuris agentas",
+  "search.filter.agent.hint":
+    "Tik tai, ką sukūrė vieno agento Thread gijos. Paprastame skydelyje įvesta komanda neturi Thread gijos ir čia nėra.",
+  "search.filter.host": "Serveris",
+  "search.filter.host.all": "Bet kuris serveris",
+  "search.filter.host.hint":
+    "Tik komandos, įrašytos viename kompiuteryje. Block serveris yra tas, kurį paskutinį pranešė OSC 7 jo skydelyje.",
+  "search.filter.tag": "Žyma",
+  "search.filter.tag.all": "Bet kuri žyma",
+  "search.filter.tag.hint": "Tik Block blokai su viena žyma",
+  "search.filter.within": "Laikotarpis",
+  "search.filter.within.hint":
+    "Kiek toli atgal ieškoti. Block blokai ir užklausos filtruojami pagal įrašymo laiką; commit – pagal sukūrimo laiką.",
+  "search.row.search": "Ieškoti",
+  "search.row.narrow": "Siaurinti",
+  "search.kind.suffix": "{hint}. Nieko nepasirinkus, ieškoma visose rūšyse.",
+  "search.mode.case": "Skirti raidžių dydį",
+  "search.mode.case.hint": "Skirti raidžių dydį failų ir terminalų tekste",
+  "search.mode.regex": "Reguliarusis reiškinys",
+  "search.mode.regex.hint": "Ieškoti failų tekste reguliariuoju reiškiniu",
+  "search.mode.stores":
+    "Kol įjungta „Skirti raidžių dydį“ arba „Reguliarusis reiškinys“, Block blokuose, užklausose, failų pavadinimuose ir commit įrašuose neieškoma.",
+  "search.stop": "Sustabdyti",
+  "search.stop.hint": "Baigti šią paiešką ir palikti tai, ką ji rado",
+  "search.stopped": "Sustabdėte šią paiešką, todėl likusi dalis neperskaityta.",
+  "search.text.heading": "Failų tekstas",
+  "search.text.none": "Jokia perskaitytų failų eilutė neatitinka „{query}“.",
+  "search.text.none.yet": "Kol kas sutapimų nėra.",
+  "search.text.reading":
+    "{n, plural, one {Kol kas perskaitytas # failas.} few {Kol kas perskaityti # failai.} many {Kol kas perskaityta # failo.} other {Kol kas perskaityta # failų.}}",
+  "search.text.read":
+    "{n, plural, one {Perskaitytas # failas.} few {Perskaityti # failai.} many {Perskaityta # failo.} other {Perskaityta # failų.}}",
+  "search.text.scope": "git ignoruojamuose ir paslėptuose failuose, pavyzdžiui, .env, neieškoma.",
+  "search.text.matches":
+    "Sustota ties {n} sutapimų. Pasirinkite tik „Failų tekstas“, kad gautumėte iki {most}.",
+  "search.text.matches.all": "Sustota ties {n} sutapimų, todėl gali būti daugiau.",
+  "search.text.time": "Po 20 sekundžių baigėsi laikas, todėl likusi dalis neperskaityta.",
+  "search.text.cut":
+    "{n, plural, one {# faile atitinkančių eilučių yra daugiau, nei rodoma.} few {# failuose atitinkančių eilučių yra daugiau, nei rodoma.} many {# failo atitinkančių eilučių yra daugiau, nei rodoma.} other {# failų atitinkančių eilučių yra daugiau, nei rodoma.}}",
+  "search.text.left": "Praleista: {left}.",
+  "search.text.left.large":
+    "{n, plural, one {# failas, didesnis nei 4 MB} few {# failai, didesni nei 4 MB} many {# failo, didesnio nei 4 MB} other {# failų, didesnių nei 4 MB}}",
+  "search.text.left.binary":
+    "{n, plural, one {# failas, kuris nėra UTF-8 tekstas} few {# failai, kurie nėra UTF-8 tekstas} many {# failo, kuris nėra UTF-8 tekstas} other {# failų, kurie nėra UTF-8 tekstas}}",
+  "search.text.left.unreadable":
+    "{n, plural, one {# failas ar aplankas, kurio perskaityti nepavyko} few {# failai ar aplankai, kurių perskaityti nepavyko} many {# failo ar aplanko, kurio perskaityti nepavyko} other {# failų ar aplankų, kurių perskaityti nepavyko}}",
+  "search.text.left.deep":
+    "tai, kas yra {n, plural, one {# aplanke} few {# aplankuose} many {# aplanko} other {# aplankų}} 24 lygių gylyje",
+  "search.text.left.lines":
+    "{n, plural, one {# eilutė, ilgesnė nei 64 KB} few {# eilutės, ilgesnės nei 64 KB} many {# eilutės, ilgesnės nei 64 KB} other {# eilučių, ilgesnių nei 64 KB}}",
+  "search.text.filtered":
+    "Neieškota: failo tekstas nieko nesako apie tai, kas, kur ar kada jį parašė. {named} {n, plural, one {nustatytas} few {nustatyti} many {nustatytas} other {nustatyti}}. Išvalykite, kad vėl ieškotumėte failuose.",
+  "search.scrollback.bound":
+    "{panes, plural, one {Peržiūrėtas # skydelis} few {Peržiūrėti # skydeliai} many {Peržiūrėta # skydelio} other {Peržiūrėta # skydelių}}, pradedant naujausia eilute, daugiausiai {rows} atitinkančių eilučių skydelyje. Neatvertoje kortelėje nėra terminalo, kuriame būtų galima ieškoti. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# skydelis skaito įvestį, kurios nerodo, pavyzdžiui, slaptažodį, todėl jame neieškota.} few {# skydeliai skaito įvestį, kurios nerodo, pavyzdžiui, slaptažodį, todėl juose neieškota.} many {# skydelio skaito įvestį, kurios nerodo, pavyzdžiui, slaptažodį, todėl jame neieškota.} other {# skydelių skaito įvestį, kurios nerodo, pavyzdžiui, slaptažodį, todėl juose neieškota.}}",
+  "search.scrollback.inPart":
+    "{n, plural, one {# ilga komanda perieškota iš dalies.} few {# ilgos komandos perieškotos iš dalies.} many {# ilgos komandos perieškota iš dalies.} other {# ilgų komandų perieškota iš dalies.}} Tame, ką jos išspausdino, ieško „Block blokai“.",
+  "search.scrollback.regex":
+    "Neieškota: atvertuose terminaluose ieškoma tik paprasto teksto, nes reguliarusis reiškinys galėtų užstrigdyti langą. {find}",
+  "search.scrollback.filtered":
+    "Neieškota: skydelis laiko tekstą ir nieko apie tai, iš kur jis (jokios šakos, kompiuterio, išėjimo būsenos ar agento). {named} {n, plural, one {nustatytas} few {nustatyti} many {nustatytas} other {nustatyti}}. Išvalykite, kad vėl ieškotumėte atvertuose skydeliuose.",
+  "search.scrollback.heading": "Skydelių slinkties istorija",
+  "search.scrollback.none":
+    "Nė viename skydelyje dar nėra terminalo, todėl nėra slinkties istorijos, kurioje ieškoti. Kortelė, niekada nebuvusi ekrane, shell dar nepaleido.",
+  "search.scrollback.empty":
+    "Jokia atvertų terminalų perskaityta eilutė neatitinka „{query}“. Tai, ką išspausdino komanda uždarytame skydelyje, yra skiltyje „Block blokai“.",
+  "search.scrollback.covered":
+    "Ta eilutė yra baigtos komandos kortelėje, kuri nematoma, kol tai, kas veikia, užima visą skydelį.",
+  "search.scrollback.closed": "Tas skydelis uždarytas, todėl jo slinkties istorijos nebėra.",
+  "search.scrollback.gone":
+    "Tos eilutės skydelyje nebėra: ji išvalyta arba pasislinko už to, ką skydelis išlaiko.",
+  "search.scrollback.find": "{chord} ieško priešais jus esančiame skydelyje ir visame jame.",
+  "search.scrollback.findUnbound":
+    "„Ieškoti terminale“ ieško priešais jus esančiame skydelyje ir visame jame.",
+  "search.prompt.noThread": "Tai įrašyta be Thread gijos, todėl nėra ko atverti.",
+  "keys.label": "Klaviatūros žinynas",
+  "keys.title": "Klavišai",
+  "keys.filter": "Filtruoti pagal veiksmą ar klavišus",
+  "keys.filter.label": "Filtruoti sparčiuosius klavišus",
+  "keys.line": "Kur į klavišo paspaudimą niekas neatsako, eilutė nurodo kodėl.",
+  "keys.notBound": "Nepriskirta",
+  "keys.unbound":
+    "Atrišta Nustatymuose, skiltyje „Klaviatūra“. Atkurkite eilutę ten, kad grąžintumėte numatytąją.",
+  "keys.unreadable":
+    "Įrašyta su klavišais, kurių ši versija negali perskaityti. Nustatymai, skiltis „Klaviatūra“, tai išvardija.",
+  "keys.footer":
+    "Jums galiojantys deriniai, įskaitant numatytuosius. Derinys, į kurį Tervin neatsako, nepakeistas pasiekia skydelyje veikiančią programą.",
+  "keys.settings": "Atverti Nustatymus",
+  "keys.close": "Uždaryti",
+  "explorer.label": "Failai",
+  "explorer.root.none": "Nėra katalogo",
+  "explorer.dotfiles.show": "Taškiniai failai",
+  "explorer.dotfiles.hide": "Slėpti taškinius failus",
+  "explorer.dotfiles.show.why": "Rodyti failus su tašku",
+  "explorer.dotfiles.hide.why": "Slėpti failus su tašku",
+  "explorer.ignored.show": "Ignoruojami",
+  "explorer.ignored.hide": "Slėpti ignoruojamus",
+  "explorer.ignored.show.why": "Rodyti gitignore ignoruojamus įrašus",
+  "explorer.ignored.hide.why": "Slėpti gitignore ignoruojamus įrašus",
+  "explorer.ignored.mark": "ignoruojama",
+  "explorer.reveal": "Parodyti",
+  "explorer.reveal.why": "Parodyti {name} Finder programoje",
+  "explorer.reveal.outside": "{reason} Paspauskite dar kartą, kad vis tiek parodytumėte.",
+  "explorer.refresh": "Atnaujinti",
+  "explorer.refresh.why": "Perskaityti iš naujo visus atvertus katalogus",
+  "explorer.refresh.notice":
+    "Iš naujo perskaityti visus atvertus katalogus. Stebėtojo nėra, todėl perskaitoma ir gavus židinį.",
+  "explorer.reading": "Skaitoma…",
+  "explorer.symlink": "{path} (simbolinė nuoroda)",
+  "explorer.search.placeholder": "Ieškoti failų",
+  "explorer.search.label": "Ieškoti failų pagal pavadinimą ir atvertų failų pagal turinį",
+  "explorer.search.clear": "Išvalyti",
+  "explorer.search.clear.why": "Išvalyti paiešką ir vėl rodyti medį",
+  "explorer.search.searching": "Ieškoma…",
+  "explorer.search.paths": "Keliai",
+  "explorer.search.content": "Atvertuose failuose",
+  "explorer.search.paths.none":
+    "Joks kelias neatitinka; indeksuota {count} {n, plural, one {failas} few {failai} many {failo} other {failų}}.",
+  "explorer.search.paths.unindexed": "Joks kelias neatitinka. Šio katalogo failų indeksas nesudarytas.",
+  "explorer.search.truncated":
+    "Indeksas apribotas {count} įrašų ir apėmė ne visus failus. Atkurkite jį iš „Task“.",
+  "explorer.search.content.none":
+    "Joks tekstas neatitinka, peržiūrėta: {n, plural, one {# atvertas failas} few {# atverti failai} many {# atverto failo} other {# atvertų failų}}.",
+  "explorer.search.content.empty":
+    "Nėra atvertų failų, todėl nėra teksto, kuriame ieškoti. Atvėrus failą, jis pridedamas čia.",
+  "explorer.search.content.refused": "{name} neperieškotas. {reason}",
+  "explorer.search.content.line": "{line} eilutė",
+  "explorer.search.content.more":
+    "{n, plural, one {Šiame faile dar # sutapimas} few {Šiame faile dar # sutapimai} many {Šiame faile dar # sutapimo} other {Šiame faile dar # sutapimų}}",
+  "pane.copy.refused":
+    "Iškarpinė atsisakė priimti įrašą, todėl niekas nenukopijuota. Žymėjimas tebėra, ir Command-C jį nukopijuoja.",
+  "pane.paste.elsewhere": "Niekas neįklijuota: kai iškarpinė buvo perskaityta, skydelis buvo kitoje vietoje.",
+  "pane.paste.refused": "Iškarpinės perskaityti nepavyko, todėl niekas neįklijuota. Command-V ją įklijuoja.",
+  "pane.copy.joined": "Kopijuoti sujungtas eilutes",
+  "pane.copy.joined.done":
+    "{n, plural, one {Nukopijuota, pašalinus # eilutės lūžį.} few {Nukopijuota, pašalinus # eilutės lūžius.} many {Nukopijuota, pašalinus # eilutės lūžio.} other {Nukopijuota, pašalinus # eilutės lūžių.}}",
+  "pane.copy.joined.none":
+    "Niekas nenukopijuota: nė viena pažymėta eilutė nebuvo perlaužta ties skydelio kraštu. Command-C nukopijuoja žymėjimą tokį, koks yra.",
+  "cover.word": "[uždengta]",
+  "cover.spoken": "uždengta",
+  "cover.press": "Uždengta reikšmė. Paspauskite, kad ją matytumėte 10 sekundžių.",
+  "cover.none": "Šio skydelio ekrane uždengtos reikšmės nėra.",
+  "cover.copy.title": "Kopijuoti uždengtą reikšmę?",
+  "cover.copy.body":
+    "Tai, ką kopijuojate ar įrašote, turi ekrane uždengtą reikšmę arba eilutę, kurios jūsų šablonai neperskaitė. Tai įrašoma taip, kaip programa išspausdino, ten, kur kitos programos gali perskaityti.",
+  "cover.copy.yes": "Kopijuoti",
+  "cover.copy.no": "Nekopijuoti",
+  "cover.pattern.invalid":
+    "Šablonas {pattern} nėra Tervin perskaitomas reguliarusis reiškinys, todėl juo niekas neuždengiama.",
+  "cover.pattern.stopped":
+    "Šablonas {pattern} vyko ilgiau nei 2 sekundes ir sustabdytas. Juo niekas neuždengiama, kol jo nepakeisite arba nepaleisite Tervin iš naujo.",
+  "cover.pattern.unavailable":
+    "Šablono {pattern} įvykdyti nepavyko, todėl juo niekas neuždengiama, kol jo nepakeisite arba nepaleisite Tervin iš naujo.",
+  "cover.settings.switch": "Uždengti raktus, token ir slaptažodžius",
+  "cover.settings.switch.hint":
+    "Terminale, viso ekrano programose, komandų kortelėse, Istorijoje, paieškoje ir kopijuotame tekste. Paspaudus rodoma 10 sekundžių, o kopijuojant pirma paklausiama.",
+  "cover.settings.hint":
+    "Tai keičia tik tai, kas nupiešiama, ir nieko daugiau. Programa reikšmę išspausdino, ji vis tiek įrašyta Istorijoje, o agentai ir scenarijai ją skaito kaip anksčiau. Reikšmė randama pagal formą, todėl šablonas gali vieną praleisti. Patvirtinimai, agentų Thread gijos, Review ir failų rengyklė neuždengiami.",
 };
 
 export const READ: LanguageFile["READ"] = {};
