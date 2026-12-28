@@ -2123,6 +2123,326 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.fill.noPane": "Nu există niciun panou cu focus în care să se pună „{text}”.",
   "palette.fill.noShell":
     "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci „{text}” nu a fost trimis.",
+  "search.label": "Căutați peste tot",
+  "search.placeholder": "Căutați în terminale, Block-uri, prompturi, fișiere, textul lor și commit-uri",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "Ce țin acum panourile deschise",
+  "search.kind.blocks": "Block-uri",
+  "search.kind.blocks.hint": "Comenzile pe care le-ați rulat, cu output-ul și codurile lor de ieșire",
+  "search.kind.prompts": "Prompturi",
+  "search.kind.prompts.hint": "Ce ați cerut agenților și ce au răspuns",
+  "search.kind.files": "Fișiere",
+  "search.kind.files.hint": "Căi din indexul proiectului deschis",
+  "search.kind.text": "Text în fișiere",
+  "search.kind.text.hint": "Linii din fișierele proiectului deschis, așa cum sunt acum",
+  "search.kind.commits": "Commit-uri",
+  "search.kind.commits.hint": "Istoricul recent al acestui repository",
+  "search.filter.failed": "Eșuate",
+  "search.filter.failed.hint": "Doar Block-urile încheiate cu cod nenul",
+  "search.filter.errors": "Erori",
+  "search.filter.errors.hint":
+    "Doar Block-urile al căror output conținea cel puțin o eroare, inclusiv cele încheiate totuși cu zero",
+  "search.filter.thisProject": "Acest proiect",
+  "search.filter.thisProject.hint": "Doar rezultatele înregistrate în {project}, proiectul deschis acum",
+  "search.filter.branch": "Branch",
+  "search.filter.branch.all": "Orice branch",
+  "search.filter.branch.hint":
+    "Branch-ul activ când a rulat comanda. Branch-urile vin din ce s-a înregistrat, deci unul șters între timp este încă aici.",
+  "search.filter.agent": "Agent",
+  "search.filter.agent.all": "Orice agent",
+  "search.filter.agent.hint":
+    "Doar ce au produs Thread-urile unui agent. O comandă tastată într-un panou simplu nu are Thread și nu este aici.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Orice host",
+  "search.filter.host.hint":
+    "Doar comenzile înregistrate pe o mașină. Host-ul unui Block este ce a raportat ultima dată OSC 7 în panoul lui.",
+  "search.filter.tag": "Etichetă",
+  "search.filter.tag.all": "Orice etichetă",
+  "search.filter.tag.hint": "Doar Block-urile cu o anumită etichetă",
+  "search.filter.within": "În ultimele",
+  "search.filter.within.hint":
+    "Cât de departe în urmă să se caute. Block-urile și prompturile sunt filtrate după momentul înregistrării; un commit după momentul în care a fost făcut.",
+  "search.row.search": "Căutare",
+  "search.row.narrow": "Restrângeți",
+  "search.kind.suffix": "{hint}. Fără nimic ales, se caută în fiecare tip.",
+  "search.mode.case": "Potrivire majuscule",
+  "search.mode.case.hint": "Potriviți majusculele, în textul fișierelor și al terminalelor",
+  "search.mode.regex": "Expresie regulată",
+  "search.mode.regex.hint": "Căutați în textul fișierelor cu o expresie regulată",
+  "search.mode.stores":
+    "Block-urile, prompturile, numele de fișiere și commit-urile nu sunt căutate cât timp „Potrivire majuscule” sau „Expresie regulată” este activă.",
+  "search.stop": "Opriți",
+  "search.stop.hint": "Încheiați această căutare și păstrați ce a găsit",
+  "search.stopped": "Ați oprit această căutare, deci restul nu a fost citit.",
+  "search.text.heading": "Text în fișiere",
+  "search.text.none": "Nicio linie din fișierele citite nu se potrivește cu „{query}”.",
+  "search.text.none.yet": "Încă nicio potrivire.",
+  "search.text.reading":
+    "{n, plural, one {# fișier citit} few {# fișiere citite} other {# de fișiere citite}} până acum.",
+  "search.text.read": "{n, plural, one {# fișier citit} few {# fișiere citite} other {# de fișiere citite}}.",
+  "search.text.scope": "Fișierele ignorate de git și fișierele ascunse, cum ar fi .env, nu sunt căutate.",
+  "search.text.matches": "S-a oprit la {n} potriviri. Alegeți doar „Text în fișiere” pentru până la {most}.",
+  "search.text.matches.all": "S-a oprit la {n} potriviri, deci pot exista mai multe.",
+  "search.text.time": "I s-a terminat timpul după 20 de secunde, deci restul nu a fost citit.",
+  "search.text.cut":
+    "{n, plural, one {# fișier are} few {# fișiere au} other {# de fișiere au}} mai multe linii potrivite decât sunt afișate.",
+  "search.text.left": "Lăsate pe dinafară: {left}.",
+  "search.text.left.large": "{n, plural, one {# fișier} few {# fișiere} other {# de fișiere}} peste 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# fișier care nu este} few {# fișiere care nu sunt} other {# de fișiere care nu sunt}} text UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# fișier sau folder care nu a putut fi citit} few {# fișiere sau foldere care nu au putut fi citite} other {# de fișiere sau foldere care nu au putut fi citite}}",
+  "search.text.left.deep":
+    "ce este în {n, plural, one {# folder} few {# foldere} other {# de foldere}} aflate la 24 de niveluri adâncime",
+  "search.text.left.lines": "{n, plural, one {# linie} few {# linii} other {# de linii}} peste 64 KB",
+  "search.text.filtered":
+    "Necăutat: textul unui fișier nu spune nimic despre cine l-a scris, unde sau când. {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți ca să căutați din nou în fișiere.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# panou căutat} few {# panouri căutate} other {# de panouri căutate}}, linia cea mai nouă prima, cu cel mult {rows} linii potrivite pe panou. O filă pe care nu ați deschis-o nu are un terminal de căutat. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# panou citește o intrare pe care nu o arată, cum ar fi o parolă, și nu a fost căutat} few {# panouri citesc intrări pe care nu le arată, cum ar fi o parolă, și nu au fost căutate} other {# de panouri citesc intrări pe care nu le arată, cum ar fi o parolă, și nu au fost căutate}}.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# comandă lungă a fost căutată} few {# comenzi lungi au fost căutate} other {# de comenzi lungi au fost căutate}} parțial. Block-urile caută în ce au afișat.",
+  "search.scrollback.regex":
+    "Necăutat: în terminalele deschise se caută doar text simplu, pentru că o expresie regulată ar putea bloca fereastra. {find}",
+  "search.scrollback.filtered":
+    "Necăutat: un panou ține text și nimic despre proveniența lui (niciun branch, nicio mașină, niciun cod de ieșire, niciun agent). {named} {n, plural, one {este setat} few {sunt setate} other {sunt setate}}. Scoateți ca să căutați din nou în panourile deschise.",
+  "search.scrollback.heading": "Scrollback din toate panourile",
+  "search.scrollback.none":
+    "Niciun panou nu are încă un terminal, deci nu există scrollback de căutat. O filă care nu a fost niciodată pe ecran nu a pornit un shell.",
+  "search.scrollback.empty":
+    "Nicio linie citită în terminalele deschise nu se potrivește cu „{query}”. Ce a afișat o comandă într-un panou închis se află la Block-uri.",
+  "search.scrollback.covered":
+    "Linia aceea este în cardul unei comenzi terminate, care nu se vede cât timp ce rulează ocupă tot panoul.",
+  "search.scrollback.closed": "Panoul acela s-a închis, deci scrollback-ul lui nu mai este acolo.",
+  "search.scrollback.gone":
+    "Linia aceea nu mai este în panou: a fost ștearsă sau a ieșit din ce păstrează panoul.",
+  "search.scrollback.find": "{chord} caută în panoul din fața dumneavoastră și în tot ce are.",
+  "search.scrollback.findUnbound":
+    "„Căutare în terminal” caută în panoul din fața dumneavoastră și în tot ce are.",
+  "search.prompt.noThread": "Aceasta a fost înregistrată fără un Thread, deci nu există niciunul de deschis.",
+  "keys.label": "Referința de tastatură",
+  "keys.title": "Taste",
+  "keys.filter": "Filtrați după acțiune sau taste",
+  "keys.filter.label": "Filtrați scurtăturile de tastatură",
+  "keys.line": "Unde nimic nu răspunde la o apăsare, rândul spune de ce.",
+  "keys.notBound": "Nelegată",
+  "keys.unbound": "Dezlegată în Setări, la Tastatură. Resetați rândul acolo ca să reveniți la implicit.",
+  "keys.unreadable":
+    "Stocată cu taste pe care această versiune nu le poate citi. Setări, la Tastatură, o listează.",
+  "keys.footer":
+    "Combinațiile în vigoare pentru dumneavoastră, inclusiv cele implicite. O combinație la care Tervin nu răspunde ajunge neatinsă la programul din panou.",
+  "keys.settings": "Deschideți Setări",
+  "keys.close": "Închideți",
+  "explorer.label": "Fișiere",
+  "explorer.root.none": "Niciun director",
+  "explorer.dotfiles.show": "Fișiere cu punct",
+  "explorer.dotfiles.hide": "Ascundeți fișierele cu punct",
+  "explorer.dotfiles.show.why": "Arătați fișierele cu punct",
+  "explorer.dotfiles.hide.why": "Ascundeți fișierele cu punct",
+  "explorer.ignored.show": "Ignorate",
+  "explorer.ignored.hide": "Ascundeți ignoratele",
+  "explorer.ignored.show.why": "Arătați intrările ignorate de git",
+  "explorer.ignored.hide.why": "Ascundeți intrările ignorate de git",
+  "explorer.ignored.mark": "ignorat",
+  "explorer.reveal": "Arătați în Finder",
+  "explorer.reveal.why": "Arătați {name} în Finder",
+  "explorer.reveal.outside": "{reason} Apăsați din nou ca să îl arătați oricum.",
+  "explorer.refresh": "Reîmprospătați",
+  "explorer.refresh.why": "Recitiți fiecare director deschis",
+  "explorer.refresh.notice":
+    "Fiecare director deschis a fost recitit. Fără un urmăritor, deci recitește și la focus.",
+  "explorer.reading": "Se citește…",
+  "explorer.symlink": "{path} (link simbolic)",
+  "explorer.search.placeholder": "Căutați fișiere",
+  "explorer.search.label": "Căutați fișiere după nume și fișierele deschise după conținut",
+  "explorer.search.clear": "Goliți",
+  "explorer.search.clear.why": "Goliți căutarea și arătați din nou arborele",
+  "explorer.search.searching": "Se caută…",
+  "explorer.search.paths": "Căi",
+  "explorer.search.content": "În fișierele deschise",
+  "explorer.search.paths.none":
+    "Nicio cale nu se potrivește, în {count} {n, plural, one {fișier indexat} few {fișiere indexate} other {de fișiere indexate}}.",
+  "explorer.search.paths.unindexed":
+    "Nicio cale nu se potrivește. Indexul de fișiere nu a fost construit pentru acest director.",
+  "explorer.search.truncated":
+    "Indexul a fost limitat la {count} intrări și nu a ajuns la fiecare fișier. Reconstruiți-l din Task-uri.",
+  "explorer.search.content.none":
+    "Niciun text nu se potrivește, în {n, plural, one {# fișier deschis} few {# fișiere deschise} other {# de fișiere deschise}}.",
+  "explorer.search.content.empty":
+    "Niciun fișier nu este deschis, deci nu există text de căutat. Deschiderea unui fișier îl adaugă aici.",
+  "explorer.search.content.refused": "{name} nu a fost căutat. {reason}",
+  "explorer.search.content.line": "linia {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {încă # potrivire în acest fișier} few {încă # potriviri în acest fișier} other {încă # de potriviri în acest fișier}}",
+  "pane.copy.refused":
+    "Clipboardul a refuzat scrierea, deci nu s-a copiat nimic. Selecția este încă acolo, iar Command-C o copiază.",
+  "pane.paste.elsewhere": "Nu s-a lipit nimic: panoul era în alt loc când s-a citit clipboardul.",
+  "pane.paste.refused": "Clipboardul nu a putut fi citit, deci nu s-a lipit nimic. Command-V îl lipește.",
+  "pane.copy.joined": "Copiați cu liniile unite",
+  "pane.copy.joined.done":
+    "{n, plural, one {S-a copiat, cu # salt de linie scos.} few {S-a copiat, cu # salturi de linie scoase.} other {S-a copiat, cu # de salturi de linie scoase.}}",
+  "pane.copy.joined.none":
+    "Nu s-a copiat nimic: nicio linie selectată nu era ruptă la marginea panoului. Command-C copiază selecția așa cum este.",
+  "cover.word": "[acoperit]",
+  "cover.spoken": "acoperit",
+  "cover.press": "Valoare acoperită. Apăsați ca să o arătați 10 secunde.",
+  "cover.none": "Nu există nicio valoare acoperită pe ecranul acestui panou.",
+  "cover.copy.title": "Copiați o valoare acoperită?",
+  "cover.copy.body":
+    "Ce copiați sau salvați conține o valoare acoperită pe ecran sau o linie pe care tiparele dumneavoastră nu au citit-o. Este scrisă așa cum a afișat-o programul, unde alte programe o pot citi.",
+  "cover.copy.yes": "Copiați",
+  "cover.copy.no": "Nu copiați",
+  "cover.pattern.invalid":
+    "Tiparul {pattern} nu este o expresie regulată pe care Tervin să o poată citi, deci nu acoperă nimic.",
+  "cover.pattern.stopped":
+    "Tiparul {pattern} a durat mai mult de 2 secunde și a fost oprit. Nu acoperă nimic până nu îl schimbați sau nu reporniți Tervin.",
+  "cover.pattern.unavailable":
+    "Tiparul {pattern} nu a putut fi rulat, deci nu acoperă nimic până nu îl schimbați sau nu reporniți Tervin.",
+  "cover.settings.switch": "Acoperiți cheile, tokenii și parolele",
+  "cover.settings.switch.hint":
+    "În terminal, programe pe ecran complet, carduri de comandă, Istoric, căutare și text copiat. O apăsare arată una 10 secunde, iar copierea uneia întreabă mai întâi.",
+  "cover.settings.hint":
+    "Aceasta schimbă ce este desenat și nimic altceva. Programul chiar a afișat valoarea, ea este în continuare înregistrată în Istoric, iar agenții și scripturile o citesc ca înainte. O valoare este găsită după forma ei, deci un tipar poate rata una. Aprobările, Thread-urile de agent, Review și editorul de fișiere nu sunt acoperite.",
+  "cover.settings.patterns":
+    "Tiparele dumneavoastră · o expresie regulată pe linie, păstrată ca text simplu, deci scrieți forma unei valori, nu valoarea",
+  "dictation.off":
+    "Dictarea este dezactivată, deci microfonul nu a fost deschis. Activați-o în Setări, Aspect, Dictare.",
+  "dictation.nowhere": "Dictați de pe suprafața Terminal, în caseta de mesaj sau la promptul unui panou.",
+  "dictation.noPrompt":
+    "Acest panou nu este la un prompt pe care Tervin să îl vadă, iar un program citește cuvintele ca taste, deci nu s-a tastat nimic. Dictați în caseta de mesaj, citiți, apoi apăsați „Tastați”.",
+  "dictation.password":
+    "Acest panou citește ceva ce nu arată, cum ar fi o parolă. Microfonul este oprit și nu s-a tastat nimic.",
+  "dictation.gone": "Nu este nimic acolo în care să dictați, deci nu s-a tastat nimic.",
+  "dictation.paneGone":
+    "Panoul în care ați dictat s-a încheiat. Microfonul este oprit, iar cuvintele nu au fost păstrate.",
+  "dictation.limit": "Microfonul se închide după două minute. Apăsați din nou ca să continuați.",
+  "dictation.microphone": "Microfonul s-a oprit singur, ca atunci când se scoate o cască.",
+  "dictation.failed": "macOS a încetat să asculte: {reason}",
+  "dictation.nothing": "Nu s-a auzit niciun cuvânt.",
+  "dictation.unheard":
+    "Această fereastră nu a putut auzi răspunsurile recunoașterii, deci microfonul nu a fost deschis.",
+  "dictation.stillOn":
+    "Tervin nu a putut închide microfonul: {reason}. Se închide singur la două minute după deschidere.",
+  "dictation.mark.asking": "Se deschide microfonul",
+  "dictation.mark.on": "Microfon pornit",
+  "dictation.mark.closing": "Microfon oprit, ultimele cuvinte",
+  "dictation.mark.composer": "pentru caseta de mesaj",
+  "dictation.mark.pane": "pentru promptul acestui panou",
+  "dictation.mark.stop": "Opriți",
+  "dictation.mark.discard": "Renunțați",
+  "dictation.mark.cancel": "Anulați",
+  "dictation.button": "Dictați",
+  "dictation.button.stop": "Opriți dictarea",
+  "dictation.settings": "Dictare",
+  "dictation.settings.hint":
+    "macOS vă transformă vorbirea în text pe acest Mac. O limbă pe care o poate recunoaște doar trimițând sunetul la Apple este refuzată. Tervin nu păstrează niciun sunet și nu descarcă nimic.",
+  "dictation.settings.programs":
+    "macOS vă întreabă de două ori prima dată. După ce îi permite lui Tervin să folosească microfonul, și un program dintr-un panou, inclusiv un agent, îl poate folosi, iar macOS nu mai întreabă.",
+  "dictation.settings.switch": "Oferiți dictarea",
+  "dictation.settings.switch.hint":
+    "O apăsare deschide microfonul, iar o a doua apăsare, Escape sau două minute îl închid. Cuvintele așteaptă în caseta de mesaj sau la prompt și nu sunt trimise.",
+  "dictation.settings.language": "Limba de dictare",
+  "dictation.settings.language.why":
+    "Doar limbile pe care macOS le recunoaște pe acest Mac. Adăugați una în Configurări sistem, Tastatură, Dictare.",
+  "dictation.settings.own": "Limba acestui Mac",
+  "dictation.settings.absent": "{language} (nu este pe acest Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Încă o limbă este lăsată pe dinafară, pentru că macOS ar trimite sunetul la Apple.} few {Încă # limbi sunt lăsate pe dinafară, pentru că macOS ar trimite sunetul la Apple.} other {Încă # de limbi sunt lăsate pe dinafară, pentru că macOS ar trimite sunetul la Apple.}}",
+  "pane.mouse.keep": "Țineți mausul departe de programele de aici",
+  "pane.mouse.give": "Lăsați programele de aici să folosească mausul",
+  "pane.mouse.kept": "Programele din acest panou nu mai primesc mausul: o tragere selectează text.",
+  "pane.mouse.given": "Programele din acest panou primesc din nou mausul când îl cer.",
+  "pane.mouse.none": "Nu există aici un terminal al cărui maus să poată fi schimbat.",
+  "pane.duplicate.noCommand":
+    "Nu s-a duplicat nimic. Tervin nu mai are o comandă care să ajungă la host-ul acestui panou, iar un shell de aici ar fi pe această mașină.",
+  "pane.link.remoteFile":
+    "Fișierul acela este pe host-ul panoului. Tervin nu a deschis nimic, pentru că aceeași cale pe această mașină este alt fișier.",
+  "pane.attachScreen": "Lăsați un agent să citească sau să urmărească ecranul o dată",
+  "pane.attachScreen.noTerminal": "Acest panou nu are un terminal activ de citit.",
+  "pane.attachScreen.done":
+    "În cinci minute, un agent poate lua acest ecran o dată cu tervin ctl read-screen sau poate urmări panoul o dată după un text cu wait-text, căruia i se spune doar da sau nu.",
+  "pane.watchScreen.began":
+    "Un agent urmărește un panou pe care l-ați atașat, după un text. Meniul lui are „Luați înapoi acest ecran”.",
+  "pane.takeScreenBack": "Luați înapoi acest ecran",
+  "pane.takeScreenBack.done": "Niciun agent nu mai poate citi sau urmări acel ecran acum.",
+  "pane.takeScreenBack.late":
+    "Nu era nimic de luat înapoi: un agent îl folosise deja sau trecuseră cinci minute.",
+  "explorer.copyPath": "Copiați calea",
+  "explorer.menu.label": "Acțiuni pentru {name}",
+  "explorer.menu.open": "Deschideți",
+  "explorer.menu.insert": "Inserați calea în terminal",
+  "explorer.menu.agent": "Atașați la un prompt de agent",
+  "explorer.menu.file": "Fișier nou",
+  "explorer.menu.folder": "Folder nou",
+  "explorer.menu.rename": "Redenumiți",
+  "explorer.menu.trash": "Mutați în Coș",
+  "explorer.new": "Nou",
+  "explorer.new.why": "Creați un fișier sau un folder în {name}.",
+  "explorer.change.name": "Nume",
+  "explorer.change.cancel": "Anulați",
+  "explorer.change.keep": "Păstrați-l",
+  "explorer.change.file.title": "Fișier nou în",
+  "explorer.change.file.go": "Creați fișierul",
+  "explorer.change.folder.title": "Folder nou în",
+  "explorer.change.folder.go": "Creați folderul",
+  "explorer.change.rename.title": "Redenumiți",
+  "explorer.change.rename.go": "Redenumiți",
+  "explorer.change.trash.title": "Mutați în Coș:",
+  "explorer.change.trash.go": "Mutați în Coș",
+  "explorer.change.trash.folder": "și tot ce este în el.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Există o editare nesalvată aici, și dispare și ea. Nu este în niciun fișier, deci Tervin nu o poate aduce înapoi.} few {Există # editări nesalvate aici, și dispar și ele. Nu sunt în niciun fișier, deci Tervin nu le poate aduce înapoi.} other {Există # de editări nesalvate aici, și dispar și ele. Nu sunt în niciun fișier, deci Tervin nu le poate aduce înapoi.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Există o editare nesalvată aici. Trece la numele nou odată cu fișierul și tot nu este salvată.} few {Există # editări nesalvate aici. Trec la numele nou odată cu fișierele lor și tot nu sunt salvate.} other {Există # de editări nesalvate aici. Trec la numele nou odată cu fișierele lor și tot nu sunt salvate.}}",
+  "explorer.change.busy": "Cerut, se așteaptă răspunsul.",
+  "explorer.change.needsName": "Tastați mai întâi un nume nou.",
+  "explorer.change.reads": "Numele conține un caracter ascuns:",
+  "explorer.change.editLeft":
+    "Tervin încă ține o editare nesalvată sub {path}, unde acum nu există niciun fișier. Creați un fișier cu acel nume și deschideți-l ca să recuperați editarea.",
+  "explorer.change.editThere":
+    "Nu s-a redenumit nimic. Tervin încă ține o editare nesalvată sub acel nume, iar aceasta ar înlocui-o.",
+  "explorer.menu.insert.nopane": "Niciun panou nu este deschis, deci nu există unde să se scrie calea.",
+  "explorer.copyPath.why": "Copiați calea către {name}.",
+  "explorer.copyPath.done": "S-a copiat {path}.",
+  "explorer.copyPath.refused":
+    "Clipboardul a refuzat scrierea, deci nu s-a copiat nimic. Calea este în indiciul acestui rând.",
+  "explorer.footer.click":
+    "Un clic deschide fișierul într-un panou: markdown redat, o imagine sau un PDF afișat, orice altceva ca text propriu, editabil unde Tervin îl poate scrie.",
+  "explorer.footer.menu":
+    "Clic dreapta pe un rând sau apăsați Shift-F10 ca să deschideți, copiați, inserați, arătați în Finder, creați, redenumiți sau mutați în Coș. Inserarea tastează calea la prompt fără Return.",
+  "viewer.document": "Document",
+  "viewer.file": "Fișier",
+  "viewer.picture": "Imagine",
+  "viewer.bytes": " · {n} octeți",
+  "viewer.back": "Înapoi",
+  "viewer.split": "Deschideți într-o divizare",
+  "viewer.split.why":
+    "Arătați acest fișier într-un panou lângă cel cu focus. O editare nesalvată merge cu el.",
+  "viewer.save.otherView": "este deschis de două ori aici, iar serverul de limbaj lucrează cu celălalt",
+  "threadPane.name": "Conversație",
+  "threadPane.reading": "Se citește acest Thread…",
+  "threadPane.missing":
+    "Acest Thread nu este aici. A fost uitat, a ieșit din istoric din cauza vechimii sau a fost înregistrat de altă copie a Tervin. Panoul este păstrat: închideți-l când ați terminat cu el.",
+  "threadPane.unread": "Acest Thread nu a putut fi citit: {reason}",
+  "threadPane.again": "Citiți din nou",
+  "threadPane.deaf":
+    "Acest Thread nu primește acum mesaje: agentul lui nu rulează. Ce tastați este păstrat aici și nu se trimite nimic.",
+  "threadPane.astray":
+    "Aceasta se adresează lui „{title}”, iar acest panou trimite doar la propriul Thread. Trimiteți-o din caseta de sub terminale sau scoateți @numele.",
+  "threadPane.notTerminal":
+    "Acest panou arată conversația unui agent, nu un terminal. Puneți mai întâi focusul pe un terminal.",
+  "threadPane.noFind":
+    "Căutarea funcționează într-un terminal sau într-un fișier, iar acest panou arată o conversație.",
+  "pagePane.name": "Pagină web",
+  "pagePane.bar": "Această pagină",
+  "pagePane.back": "Înapoi",
+  "pagePane.forward": "Înainte",
+  "pagePane.reload": "Reîncărcați",
+  "pagePane.stop": "Opriți încărcarea",
+  "pagePane.opening": "Se deschide…",
+  "pagePane.local": "Pagină web pe acest Mac",
+  "pagePane.internet": "Pagină de internet",
 };
 
 export const READ: LanguageFile["READ"] = {};
