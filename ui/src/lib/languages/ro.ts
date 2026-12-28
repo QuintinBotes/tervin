@@ -1502,6 +1502,326 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.outside": "Nepornit de Tervin",
   "agents.outside.note":
     "Tervin poate vedea comenzile acestui agent, dar nu le poate pune pe pauză sau opri.",
+  "agents.observedAt": "observat {time}",
+  "agents.question.absent":
+    "Tervin nu are nicio întrebare deschisă de la acest agent, deci nu poate desena răspunsurile aici. Dacă întreabă, întrebarea este în terminalul lui.",
+  "agents.question.mayEnd": "Până începeți o întrebare, {agent} o poate închide fără răspuns.",
+  "agents.question.pickSeveral": "Se pot alege mai multe și se trimit împreună.",
+  "agents.question.send": "Trimiteți răspunsul",
+  "agents.question.sent": "Ales: {answer}. {agent} nu a confirmat încă.",
+  "agents.question.together": "Întrebările puse împreună primesc răspuns împreună, după ce fiecare are unul.",
+  "agents.question.timedOut": "expirată, fără răspuns",
+  "agents.approval.elsewhere":
+    "Tervin nu ține această cerere, deci nu i se poate răspunde aici. Agentul întreabă în terminalul său.",
+  "agents.review.elsewhere": "Agentul a cerut un review. Terminalul lui spune al cui.",
+  "agents.rebuild": "Reconstruiți indexul",
+  "agents.rebuild.why":
+    "Parcurgeți din nou proiectul. Rândul adăugat dedesubt spune ce a găsit parcurgerea sau de ce s-a oprit.",
+  "thread.profile.shadowed":
+    "Două profiluri sunt salvate sub ID-ul „{id}”, iar tot ce rezolvă un profil îl ia pe primul, deci acest rând nu poate fi selectat sau pornit. Dați unuia alt ID.",
+  "thread.profile.shadowedIn":
+    "Două profiluri sunt salvate sub ID-ul „{id}”, iar tot ce rezolvă un profil îl ia pe primul, deci acest rând nu poate fi selectat sau pornit. Dați unuia alt ID în {path}.",
+  "thread.fill.multiline":
+    "Textul are mai multe linii, iar un panou rulează fiecare linie încheiată de un salt de linie, deci nu s-a umplut nimic și nu s-a rulat nimic. Trimiteți-l în schimb unui agent: ⌘I comută ruta.",
+  "thread.fill.noPane": "Niciun panou nu are focusul, deci nu există unde să se umple.",
+  "thread.fill.noShell":
+    "Panoul cu focus nu are un shell la care această fereastră să ajungă, deci nu s-a umplut nimic.",
+  "thread.turnLimit.unstated":
+    "Acest runtime raportează o tură deja în desfășurare. Nu a spus de ce o a doua este refuzată.",
+  "thread.turnLimit.held":
+    "{reason} Tervin ține următorul dumneavoastră prompt și îl trimite când se termină această tură.",
+  "thread.held.overCap":
+    "Tervin nu a putut păstra {count, plural, one {# eveniment care a sosit} few {# evenimente care au sosit} other {# de evenimente care au sosit}} pentru „{title}” înainte ca această fereastră să fi înregistrat Thread-ul. Din cronologia lui de aici lipsesc.",
+  "thread.held.evicted":
+    "Au sosit evenimente pentru mai mult de {max} Thread-uri pe care această fereastră nu le înregistrase încă, iar cel mai vechi a fost aruncat ca să facă loc. Din cronologia acelui Thread de aici lipsesc.",
+  "thread.return.why": "Revine la suprafața, Thread-ul și panoul de unde ați venit.",
+  "thread.interrupt": "Întrerupeți",
+  "thread.interrupt.why": "Opriți tura în desfășurare. Sesiunea rămâne deschisă și poate primi alt prompt.",
+  "thread.interrupt.failed": "Tura nu a fost întreruptă, deci rulează în continuare: {reason}",
+  "thread.route.line": "Rută: {rule} · {runtime} · profil {profile}",
+  "thread.route.good": "Bine",
+  "thread.route.wrongAgent": "Agent greșit",
+  "thread.route.failed": "Eșuat",
+  "thread.route.rateFailed": "Evaluarea nu a fost salvată: {reason}",
+  "thread.none": "Niciun Thread în rulare",
+  "thread.timeline.label": "Cronologia Thread-ului",
+  "thread.earlier.count.one": "1 eveniment mai vechi nu este afișat.",
+  "thread.earlier.count": "{n} evenimente mai vechi nu sunt afișate.",
+  "thread.earlier.show": "Arătați evenimentele mai vechi",
+  "thread.earlier.asking": "Se citesc evenimentele mai vechi",
+  "thread.earlier.none": "Nu există evenimente mai vechi.",
+  "thread.earlier.unreadable.one": "1 eveniment stocat nu a putut fi citit.",
+  "thread.earlier.unreadable": "{n} evenimente stocate nu au putut fi citite.",
+  "thread.perms.tervin": "Tervin Rules controlează acest Thread",
+  "thread.perms.provider": "Aprobări native ale furnizorului",
+  "thread.protocol.acp": "Vorbește ACP v{version}, cum a răspuns agentul la pornirea acestei sesiuni.",
+  "thread.route.label": "Trimiteți către",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminal",
+  "thread.route.agent.why": "Trimiteți textul agentului ca prompt. ⌘I comută ruta.",
+  "thread.route.terminal.why":
+    "Tastează textul la promptul panoului cu focus. Nu se trimite niciun Return odată cu el; se aplică legăturile de taste ale shell-ului. ⌘I comută ruta.",
+  "thread.profile.label": "Profilul agentului",
+  "thread.profile.why": "Ce agent și ce cont să folosiți",
+  "thread.profile.shadowedTag": " · al doilea profil sub acest ID",
+  "thread.profile.sensitive": "Acest profil folosește un cont de serviciu sau partajat",
+  "thread.profile.badge": "cont {badge}",
+  "thread.profile.badge.shared": "partajat",
+  "thread.profile.none": "Niciun profil de agent configurat",
+  "thread.share": "Partajați directorul proiectului",
+  "thread.share.why":
+    "Un Thread primește implicit un git worktree propriu, care ține agenții departe de fișierele celorlalți. Partajarea îl îndreaptă spre directorul în care lucrați, unde se află lucrul fără commit.",
+  "thread.appliesToNext": " Se aplică următorului Thread, nu celui în rulare.",
+  "thread.vim.why": "Escape pentru modul normal, i ca să inserați",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "INSERARE",
+  "thread.reasoning.show": "Arătați raționamentul",
+  "thread.reasoning.hide": "Ascundeți raționamentul",
+  "thread.reasoning.why": "Raționamentul este ținut implicit restrâns",
+  "thread.reasoning.measured":
+    "Încă niciun text de raționament în acest Thread. A sosit un număr al lui, afișat deasupra casetei de mesaj cât timp rulează o tură.",
+  "thread.reasoning.absent": "Niciun raționament în acest Thread: nu a sosit nici textul, nici un număr.",
+  "thread.reasoning.meter": "Raționament · ",
+  "thread.reasoning.tokens": "~{n} tokeni",
+  "thread.composer.terminal":
+    "Scrieți o linie. ⌘⏎ o tastează la promptul panoului fără Return; se aplică legăturile de taste ale shell-ului.",
+  "thread.composer.reply": "Răspundeți agentului… @ atașează un fișier sau se adresează unui Thread activ",
+  "thread.composer.steer": "Ghidați tura în desfășurare. ⌘⏎ trimite asta în ea.",
+  "thread.composer.joins": "Agentul lucrează. ⌘⏎ trimite asta în aceeași conversație fără să oprească tura.",
+  "thread.composer.start":
+    "Descrieți o sarcină. @ atașează un fișier sau se adresează unui Thread activ, ⌘⏎ trimite.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Scrieți lui {handle}",
+  "thread.composer.restStart": "Descrieți o sarcină pentru un agent nou",
+  "thread.composer.restTerminal": "Scrieți o linie pentru promptul acestui panou",
+  "thread.composer.sends": "ca să trimiteți",
+  "thread.composer.interrupts": "ca să întrerupeți",
+  "thread.attachments.clear": "Goliți",
+  "thread.attachments.lead":
+    "{n, plural, one {# atașament pleacă odată cu acest prompt} few {# atașamente pleacă odată cu acest prompt} other {# de atașamente pleacă odată cu acest prompt}}",
+  "thread.attachments.remove": "Eliminați",
+  "thread.held":
+    "{n, plural, one {Ținut de Tervin. Se trimite când se termină această tură.} few {Ținute de Tervin. Se trimit în ordine, câte unul pe tură, începând când se termină această tură. # în așteptare.} other {Ținute de Tervin. Se trimit în ordine, câte unul pe tură, începând când se termină această tură. # în așteptare.}}",
+  "thread.held.attachments": "{n, plural, one {# atașament} few {# atașamente} other {# de atașamente}}",
+  "thread.held.cancel": "Anulați",
+  "thread.held.cancel.why": "Renunțați la acest prompt. Nu s-a trimis nimic, deci nu se întrerupe nimic.",
+  "thread.held.stopped":
+    "Ținute de Tervin. Primul nu a fost trimis și nimic de aici nu pleacă până nu îl trimiteți din nou sau îl anulați.",
+  "thread.held.unsent": "Trimiterea a eșuat: {reason}",
+  "thread.held.ended": "Sesiunea s-a încheiat înainte să poată fi trimis.",
+  "thread.held.again": "Trimiteți din nou",
+  "thread.held.drop.why": "Eliminați acest prompt și ce este atașat la el.",
+  "thread.send.type": "Tastați în panou",
+  "thread.send.working": "Lucrează…",
+  "thread.send.hold": "Țineți",
+  "thread.send.send": "Trimiteți",
+  "thread.send.start": "Porniți Thread-ul",
+  "thread.send.stop": "Opriți",
+  "threads.column.label": "Thread-uri",
+  "threads.feedLost":
+    "Această fereastră nu primește actualizări despre Thread-uri, deci ce arată poate fi învechit.",
+  "threads.feedLost.reload": "Reîncărcați",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Măsurată între ultimele două capturi de utilizare trimise de acest runtime. Nu este o medie a rulării.",
+  "threads.deadline.open": "așteaptă răspunsul dumneavoastră",
+  "threads.deadline.open.why": "Agentul așteaptă cât vă ia.",
+  "threads.deadline.hook": "ținut circa {n} secunde",
+  "threads.deadline.hook.why":
+    "Un hook Claude Code: ținut circa {n} secunde, apoi apelul instrumentului este refuzat. Cererea rămâne aici, iar răspunsul dumneavoastră este în continuare înregistrat.",
+  "threads.deadline.passed": "fără răspuns la timp",
+  "threads.kebab.pause": "Puneți pe pauză",
+  "threads.kebab.kill": "Terminați forțat",
+  "threads.kebab.cleanup": "Curățați worktree-ul",
+  "threads.kebab.bundle": "Copiați pachetul de context",
+  "threads.kebab.window": "Deschideți într-o fereastră nouă",
+  "threads.kebab.split": "Deschideți într-o divizare",
+  "threads.kebab.resume": "Reluați",
+  "threads.kept.back":
+    "{n, plural, one {# agent a continuat cât Tervin a fost închis. Ce a întrebat între timp nu a primit răspuns și este întrebat acum.} few {# agenți au continuat cât Tervin a fost închis. Ce au întrebat între timp nu a primit răspuns și este întrebat acum.} other {# de agenți au continuat cât Tervin a fost închis. Ce au întrebat între timp nu a primit răspuns și este întrebat acum.}}",
+  "threads.kept.unread":
+    "Tervin nu a putut căuta agenții lăsați să ruleze cât era închis, deci unul poate încă rula: {reason}",
+  "threads.resume.offer":
+    "„Reluați” din meniul lui îl pornește din nou cu reluarea proprie a runtime-ului, unde a rulat, sub profilul, modul, Role-ul și limita de tokeni din înregistrarea lui. Tervin nu îi trimite niciun prompt, iar tura în care era nu este continuată de Tervin.",
+  "threads.resume.unrecorded":
+    "Tervin nu are nicio înregistrare a modului în care a fost lansat acest Thread, deci nu îl poate relua: a fost pornit înainte ca Tervin să păstreze una, văzut într-un panou, rulat într-un container sau oprit.",
+  "threads.resume.noSession":
+    "{runtime} nu a raportat niciun ID de sesiune pentru acest Thread, deci nu este nimic de reluat.",
+  "threads.resume.done":
+    "Tervin a pornit „{title}” din nou cu ID-ul de sesiune salvat și nu i-a trimis niciun prompt. Dacă runtime-ul a preluat sesiunea se vede când răspunde.",
+  "threads.kebab.fork": "Ramificați într-un worktree nou",
+  "threads.fork.ask":
+    "Îl ramificați? Un Thread nou primește o copie a conversației și un worktree propriu, tăiat de la ultimul commit de aici. Modificările fără commit nu sunt preluate. Nu se trimite niciun prompt, iar Tervin nu schimbă nimic în acest Thread.",
+  "threads.fork.confirm": "Ramificați",
+  "threads.fork.done":
+    "S-a pornit o ramificație a lui „{title}” în propriul worktree. Modificările fără commit nu au fost preluate și nu s-a trimis niciun prompt.",
+  "threads.fork.from": "Ramificat din „{title}”",
+  "threads.fork.fromForgotten": "Ramificat dintr-un Thread pe care această fereastră nu îl listează",
+  "threads.fork.off": "Ramificarea este indisponibilă: {why}",
+  "threads.fork.busy": "o tură este în desfășurare. Ramificați acest Thread când se termină.",
+  "threads.fork.task":
+    "acest Thread lucrează la un Task, iar un singur agent ține un Task la un moment dat. „Copiați pachetul de context”, apoi lipiți-l într-un Thread nou.",
+  "threads.fork.unrecorded":
+    "Tervin nu are nicio înregistrare a unei conversații pe care să o poată copia pentru acest Thread. „Copiați pachetul de context”, apoi lipiți-l într-un Thread nou.",
+  "threads.fork.unseen":
+    "Tervin nu a văzut acest runtime copiind o conversație. „Copiați pachetul de context”, apoi lipiți-l într-un Thread nou.",
+  "threads.kebab.compact": "Scurtați conversația",
+  "threads.compact.ask":
+    "Cereți agentului să o scurteze? Înlocuiește partea mai veche din ce își amintește cu un rezumat scris de el. Se pot pierde detalii, nu se poate anula aici și consumă tokeni. Această cronologie rămâne întreagă.",
+  "threads.compact.confirm": "Scurtați",
+  "threads.compact.off": "Scurtarea este indisponibilă: {why}",
+  "threads.compact.busy": "o tură este în desfășurare. Scurtați conversația când se termină.",
+  "threads.compact.none": "Tervin nu ține nicio sesiune a acestui Thread pe care să o întrebe.",
+  "threads.compact.unseen": "Tervin nu știe nicio cale prin care acest runtime să facă asta.",
+  "threads.kebab.reason.record":
+    "Tervin nu ține nicio sesiune pentru acest Thread, deci nu este nimic de pus pe pauză sau de încheiat. Tervin nu are nici o comandă care deschide o a doua fereastră pe un Thread.",
+  "threads.kebab.reason.window":
+    "Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread, deci „Deschideți într-o fereastră nouă” nu face încă nimic.",
+  "threads.pause.none":
+    "Nicio tură nu mai era în desfășurare când s-a apăsat „Puneți pe pauză”, deci nu s-a pus nimic pe pauză.",
+  "threads.kebab.reason.idle":
+    "Nicio tură nu este în desfășurare, deci nu este nimic de pus pe pauză. Tervin nu are nici o comandă care deschide o a doua fereastră pe un Thread.",
+  "threads.kebab.reason.both":
+    "Acest runtime nu a raportat că o tură poate fi întreruptă, iar Tervin nu are nicio comandă care deschide o a doua fereastră pe un Thread.",
+  "threads.bundle.copied":
+    "Briefing-ul este în clipboard. Nu s-a trimis nimic: lipiți-l unde vreți să fie citit.",
+  "threads.bundle.refused":
+    "Briefing-ul a fost construit, iar clipboardul l-a refuzat, deci nu s-a copiat nimic.",
+  "thread.model.label": "Model",
+  "thread.model.why": "Cu ce model pornește un Thread.{scope}",
+  "thread.effort.label": "Efort",
+  "thread.effort.why": "Cât raționament să se folosească.{scope}",
+  "thread.effort.perModel":
+    "Acest runtime publică niveluri de raționament pe model. Alegeți un model ca să vedeți ce acceptă.",
+  "thread.startMode.label": "Mod de pornire",
+  "thread.startMode.why": "În ce mod pornește un Thread.{scope}",
+  "thread.startMode.default": "Mod de pornire: implicit",
+  "thread.nextThread": "următorul Thread",
+  "thread.nextThread.why": "Acestea se aplică la pornirea următorului Thread",
+  "thread.cwd.pinned.why": "Fixat. Următorul Thread pornește aici.",
+  "thread.cwd.following.why": "Urmează panoul cu focus. Clic ca să tastați alt director.",
+  "thread.cwd.pinnedPrefix": "fixat · ",
+  "thread.cwd.unpin": "anulați fixarea",
+  "thread.cwd.unpin.why": "Reveniți la urmărirea panoului cu focus",
+  "thread.cwd.label": "Directorul pentru următorul Thread",
+  "thread.destination.running": "Acest prompt ajunge la Thread-ul care lucrează în {cwd}.",
+  "thread.destination.runningUnknown":
+    "Acest prompt ajunge la Thread-ul în rulare, care nu a raportat în ce director lucrează.",
+  "thread.destination.projectRoot":
+    "Următorul Thread este îndreptat spre rădăcina proiectului. Tervin nu a citit încă ce director este acela.",
+  "thread.destination.shared": "Următorul Thread este îndreptat spre {cwd} și editează chiar acel director.",
+  "thread.destination.own":
+    "Următorul Thread este îndreptat spre {cwd}. Dacă editează acel director sau propria copie se spune la pornire.",
+  "thread.destination.addressed":
+    "{handle} se adresează Thread-ului „{name}”. Acest prompt ajunge acolo, nu la Thread-ul selectat, iar Tervin comută la el.",
+  "thread.mention.lead": "Adresați-vă unui Thread activ",
+  "thread.mention.label": "Thread-uri active",
+  "thread.subagent.noun": "subagent",
+  "thread.subagent.tools": "{n, plural, one {# instrument} few {# instrumente} other {# de instrumente}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} few {# tokeni} other {# de tokeni}}",
+  "thread.subagent.tokensK": "{n}k tokeni",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Mod",
+  "thread.mode.unnamed": "Mod",
+  "thread.mode.busy": "Se așteaptă ca agentul să accepte modul nou.",
+  "thread.mode.noProcess":
+    "Nu există un proces în rulare pe care să se seteze un mod. Selectorul de lângă acesta setează modul în care pornește următorul Thread.",
+  "thread.mode.why": "Cum gestionează acest agent permisiunile",
+  "thread.mode.inert": "niciun proces în rulare pe care să se seteze",
+  "thread.mode.refused": "{modes} nu se oferă",
+  "thread.mode.refused.why":
+    "Tervin nu oferă un mod care oprește dintr-odată toate verificările de permisiune, pentru că un produs care vă spune că acțiunile dumneavoastră pot fi verificate nu vă poate da și un clic care oprește verificarea lor.",
+  "thread.end": "Încheiați Thread-ul",
+  "thread.end.why": "Opriți această sesiune și decideți ce se întâmplă cu worktree-ul ei",
+  "thread.end.confirm": "Îl încheiați? Lucrul fără commit din worktree-ul lui se păstrează.",
+  "thread.end.ending": "Se încheie…",
+  "thread.end.cancel": "Anulați",
+  "thread.worktree.none": "Thread încheiat. Nu avea un worktree propriu, deci nu s-a eliminat nimic.",
+  "thread.worktree.removed":
+    "Thread încheiat. Worktree-ul lui era curat, deci {path} și branch-ul {branch} au dispărut.",
+  "thread.worktree.branchKept":
+    "Thread încheiat. {path} a fost eliminat; branch-ul {branch} a fost păstrat pentru că git nu a vrut să îl șteargă ({reason}).",
+  "thread.worktree.kept":
+    "Thread încheiat. Worktree-ul lui, {path}, a fost păstrat întreg pe branch-ul {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread încheiat. Worktree-ul lui, {path}, a fost păstrat întreg pe branch-ul {branch} cu {n, plural, one {# fișier fără commit} few {# fișiere fără commit} other {# de fișiere fără commit}}: {reason}",
+  "thread.refusedBy.rules": "oprită de Tervin Rules",
+  "thread.refusedBy.role": "refuzată sub Role-ul sub care lucra",
+  "thread.refusedBy.runtime": "refuzată de runtime-ul care lucra la ea",
+  "thread.refusedBy.unattributed": "oprită de un gate pe care briefing-ul nu l-a numit",
+  "thread.briefing.chip": "briefing",
+  "thread.briefing.chip.why":
+    "Textul de mai jos este un briefing construit din înregistrarea altui Thread. Încă nu s-a partajat nimic.",
+  "thread.briefing.source": "Din „{title}” · {origin}",
+  "thread.briefing.source.why": "Luat din Thread-ul „{title}”, care rula sub {origin}.",
+  "thread.briefing.hop": ", care îl avea de la {who}",
+  "thread.briefing.edited": "editat",
+  "thread.briefing.edited.why":
+    "Briefing-ul a fost modificat de când a fost pregătit. Tot ce spune această bandă se referă la înregistrarea din care a fost construit, care nu s-a schimbat.",
+  "thread.briefing.summary":
+    "{summary}, copiat din înregistrarea proprie a acelui Thread, nu rezumat. Încă nu s-a partajat nimic.",
+  "thread.briefing.tests":
+    "Rulări de teste: {observed} observate de Tervin, {reported} așa cum le-a raportat agentul.",
+  "thread.briefing.testsForeign":
+    "Rulări de teste: {observed} observate de Tervin, {reported} așa cum le-a raportat agentul, {foreign} rulate de alt instrument și aduse în pachetul lui.",
+  "thread.briefing.refusals":
+    "{n, plural, one {O acțiune a fost oprită și călătorește cu briefing-ul:} few {# acțiuni au fost oprite și călătoresc cu briefing-ul:} other {# de acțiuni au fost oprite și călătoresc cu briefing-ul:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {O acțiune a fost refuzată și călătorește cu briefing-ul:} few {# acțiuni au fost refuzate și călătoresc cu briefing-ul:} other {# de acțiuni au fost refuzate și călătoresc cu briefing-ul:}}",
+  "thread.briefing.refusalTo": ", pentru {who} înaintea acestui Thread",
+  "thread.briefing.undrawn": "încă {n}, listate în briefing-ul de mai jos.",
+  "thread.briefing.notPredictive":
+    "Nimic din acestea nu spune că și următorul agent va fi oprit; briefing-ul îi cere să nu le reîncerce fără să vă întrebe.",
+  "thread.briefing.omissions": "Neincluse: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Un refuz} few {# refuzuri} other {# de refuzuri}} din el au venit de la {who}, înaintea acestui Thread.",
+  "thread.briefing.carriedAgents": "{n} agenți care l-au ținut înainte",
+  "thread.handoff": "Predați",
+  "thread.handoff.preparing": "Se pregătește…",
+  "thread.handoff.why":
+    "Deschideți înregistrarea acestui Thread ca pachet pentru alt agent, ca să îl citiți, să îl editați și să îl trimiteți. Nu se trimite nimic până nu apăsați „Trimiteți” sau „Lansați”.",
+  "thread.hook.failed": "eșuat (cod {code})",
+  "thread.hook.failedWith": "eșuat (cod {code}): {message}",
+  "thread.hook.times": "de {n} ori",
+  "thread.hook.ran":
+    "{n, plural, one {# rulare de hook încheiată} few {# rulări de hook încheiate} other {# de rulări de hook încheiate}}",
+  "thread.hook.events": "Hook-ul Tervin",
+  "thread.hook.event.fired": "declanșat",
+  "thread.hook.event.registered": "înregistrat, încă neconsultat",
+  "thread.hook.blocked": "{n} au blocat o acțiune",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {Încă # problemă raportată de acest runtime.} few {Încă # probleme raportate de acest runtime.} other {Încă # de probleme raportate de acest runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# altă linie de la acest runtime} few {# alte linii de la acest runtime} other {# de alte linii de la acest runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated":
+    "Asta s-a întâmplat de {n} ori la rând. Marcajul de timp afișat este cel al primei dăți.",
+  "thread.event.receipt.unedited": "un pachet construit de Tervin și predat needitat",
+  "handoff.title": "Predare",
+  "handoff.text": "Pachetul, exact cum va fi trimis",
+  "handoff.target": "Trimiteți-l către",
+  "handoff.target.launch": "Un Thread nou pe {name}",
+  "handoff.target.thread": "{title}, deja în rulare",
+  "handoff.ask": "Ce i se cere următorului",
+  "handoff.askBlank": "Scrieți o instrucțiune pentru următorul agent.",
+  "handoff.leftOut":
+    "Lăsate pe dinafară: câte unul pe linie, după orice pas găsit de Tervin încă în desfășurare",
+  "handoff.preparing": "Se pregătește pachetul din nou cu modificările dumneavoastră.",
+  "handoff.rebuildFailed": "Pachetul nu conține modificările dumneavoastră, deci nu poate fi trimis.",
+  "handoff.prepareAgain": "Pregătiți din nou",
+  "handoff.lockedByEdit":
+    "Textul a fost editat, deci schimbați cererea și ce a fost lăsat pe dinafară chiar în text.",
+  "handoff.launch": "Lansați",
+  "handoff.send": "Trimiteți",
+  "handoff.cancel": "Anulați",
+  "handoff.close": "Închideți",
+  "handoff.sendingTo": "Se trimite către {where}",
+  "handoff.destinationGone": "Thread-ul ales nu mai acceptă prompturi. Alegeți din nou unde să îl trimiteți.",
+  "handoff.prepareSuperseded":
+    "Pachetul de la {title} a fost gata după ce se deschisese altă fereastră de predare, deci nu a fost afișat peste ea. Apăsați din nou „Predați” pe {title} ca să îl deschideți.",
+  "handoff.sendingNote":
+    "Se trimite. Închiderea acestei ferestre nu oprește trimiterea; răspunsul va apărea ca notificare.",
 };
 
 export const READ: LanguageFile["READ"] = {};
