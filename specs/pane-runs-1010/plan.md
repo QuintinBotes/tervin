@@ -4,7 +4,8 @@
 
 1. **The hooks** write one more signed mark at each prompt, `7373;venv=…;conda=…;node=…;kube=…`, each value
    percent-encoded: `VIRTUAL_ENV`, `CONDA_DEFAULT_ENV`, the first `node` file on PATH, and the files `kubectl` would
-   read. No process and no subshell. A value over 1,024 characters is left out whole. `node` is empty behind a function
+   read. No process; bash before 5 takes one subshell for each new value of `KUBECONFIG`. bash says it after every
+   other `PROMPT_COMMAND` and PowerShell after your own prompt, because direnv sets the environment there. A value over 1,024 characters is left out whole. `node` is empty behind a function
    or an alias of that name. An empty value means "nothing to say", so leaving an environment takes its name away.
 2. **`terminal-core`** reads it into `CommandMeta::runs_in`. The daemon's protocol number does not move: an older
    daemon leaves the field out, and the pane then has no label.
@@ -29,12 +30,15 @@
   at most 1 MiB, is parsed for one field, and no parse error is logged. `/dev/fd/N` is refused: here it would be a handle of Tervin's.
   It is read again only when the file's identity, change time or size moved.
 - **`kubectl`'s rule for several files**: the first that sets a context, passing over one that is not there. One that
-  cannot be read stops it, and nothing is said.
-- **Another shell or machine at the prompt has no labels**, a container and a nested shell included.
+  cannot be read is an error to `kubectl` wherever it is in the list, and nothing is said.
+- **Another shell or machine at the prompt has no labels**, a container and a nested shell included. A line that only
+  might open one (`docker build`, `sudo`, `bash script.sh`) takes them away until it ends. PowerShell names a command only
+  after it ended and says so (`late=1`), so there every command does.
 - **Not given to Tervin Rules**, not stored, not in `tervin ctl`, not sent to an agent.
 
 ## What it does not do
 
 - A context changed outside Tervin shows at the next prompt in any pane, not at once.
-- bash before 5 cannot say without a subshell whether `KUBECONFIG` is exported, so there it is taken as it is.
+- In bash before 5 a `KUBECONFIG` that is not exported gives no context, where `kubectl` would use the default file.
+- The hooks work the values out at every prompt whether or not a switch is on.
 - `kubectl --context`, `KUBECONFIG=x kubectl …` and `pyenv` are not seen.

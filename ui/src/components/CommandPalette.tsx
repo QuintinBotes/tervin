@@ -746,7 +746,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         const paneId = focusedPane();
         const backendId = paneId ? s.panes[paneId]?.backendId : null;
         void (backendId ? api.paneRunsIn(backendId, true) : Promise.resolve(null)).then(
-          (seen) => s.pushNotice(runsInNotice(seen)),
+          // The notice names no pane, so it is dropped where the focus moved on meanwhile.
+          (seen) => focusedPane() === paneId && s.pushNotice(runsInNotice(seen)),
           (error: unknown) => s.pushNotice(`Tervin could not ask what this pane runs in: ${describeError(error)}`),
         );
       },

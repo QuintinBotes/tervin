@@ -99,23 +99,23 @@ __tervin_b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 # bytes is copied whole. `printf -v` is bash 3.1's, so 3.2 has it.
 __tervin_url_encode() {
   local LC_ALL=C
-  local rest="$1" safe="" n=""
+  local __tervin_rest="$1" __tervin_safe="" __tervin_n=""
   __tervin_encoded=""
-  case "$rest" in
+  case "$__tervin_rest" in
     *[!A-Za-z0-9/._~-]*) ;;
-    *) __tervin_encoded="$rest"; return 0 ;;
+    *) __tervin_encoded="$__tervin_rest"; return 0 ;;
   esac
-  while [[ -n "$rest" ]]; do
-    safe="${rest%%[!A-Za-z0-9/._~-]*}"
-    rest="${rest#"$safe"}"
-    __tervin_encoded="$__tervin_encoded$safe"
-    [[ -z "$rest" ]] && break
-    printf -v n '%d' "'${rest:0:1}"
+  while [[ -n "$__tervin_rest" ]]; do
+    __tervin_safe="${__tervin_rest%%[!A-Za-z0-9/._~-]*}"
+    __tervin_rest="${__tervin_rest#"$__tervin_safe"}"
+    __tervin_encoded="$__tervin_encoded$__tervin_safe"
+    [[ -z "$__tervin_rest" ]] && break
+    printf -v __tervin_n '%d' "'${__tervin_rest:0:1}"
     # Masked, because bash 3.2 gives a byte above 0x7F sign-extended: %02X of it
     # printed FFFFFFFFFFFFFFC3.
-    printf -v n '%%%02X' $(( n & 255 ))
-    __tervin_encoded="$__tervin_encoded$n"
-    rest="${rest:1}"
+    printf -v __tervin_n '%%%02X' "$(( __tervin_n & 255 ))"
+    __tervin_encoded="$__tervin_encoded$__tervin_n"
+    __tervin_rest="${__tervin_rest:1}"
   done
 }
 
@@ -141,7 +141,8 @@ __tervin_report_git() {
 
 # Say what this shell's programs run in (#1010): the Python environment, the `node` a line would
 # start, and the files `kubectl` would read. Only names and paths, for a label: Tervin looks at the
-# files, off the prompt. It starts no process and no subshell, because it runs at every prompt.
+# files, off the prompt. It starts no process, because it runs at every prompt.
+__tervin_kube_asked="" __tervin_kube_is=""
 __tervin_report_env() {
   local __tervin_rest="${PATH:-}:" __tervin_dir __tervin_node="" __tervin_kube="" __tervin_all="7373" __tervin_pair
   # A function or an alias of yours comes before any file, and nothing here can say what it starts.
@@ -156,10 +157,22 @@ __tervin_report_env() {
       break
     fi
   done
-  # Not one you set without `export`, which `kubectl` is not given. bash before 5 can say that only
-  # from a subshell, so there it is taken as it is.
-  if [[ ${BASH_VERSINFO[0]} -lt 5 || "${KUBECONFIG@a}" == *x* ]]; then __tervin_kube="${KUBECONFIG:-}"; fi
-  : "${__tervin_kube:=${HOME:+$HOME/.kube/config}}"
+  __tervin_kube="${HOME:+$HOME/.kube/config}"
+  # Not one you set without `export`, which `kubectl` is not given. bash before 5 says that only from
+  # a subshell, so there it is asked once for each value, and one that is not exported gives no answer.
+  if [[ -n "${KUBECONFIG:-}" ]]; then
+    if [[ ${BASH_VERSINFO[0]} -ge 5 ]]; then
+      if [[ "${KUBECONFIG@a}" == *x* ]]; then __tervin_kube="$KUBECONFIG"; fi
+    else
+      if [[ "$KUBECONFIG" != "$__tervin_kube_asked" ]]; then
+        __tervin_kube_asked="$KUBECONFIG"
+        __tervin_kube_is="$(declare -p KUBECONFIG 2>/dev/null)"
+        __tervin_kube_is="${__tervin_kube_is%%KUBECONFIG=*}"
+      fi
+      __tervin_kube=""
+      if [[ "$__tervin_kube_is" == *x* ]]; then __tervin_kube="$KUBECONFIG"; fi
+    fi
+  fi
   for __tervin_pair in "venv=${VIRTUAL_ENV:-}" "conda=${CONDA_DEFAULT_ENV:-}" "node=$__tervin_node" "kube=$__tervin_kube"; do
     # Left out rather than cut: the encoder below is slow on a long value, and half a path is
     # another path.
@@ -168,6 +181,10 @@ __tervin_report_env() {
     __tervin_all="$__tervin_all;${__tervin_pair%%=*}=$__tervin_encoded"
   done
   __tervin_mark "$__tervin_all" 77
+  # The end of the prompt is drawn after this, and a mark with a lower number than the last is not
+  # believed.
+  __tervin_sign 66
+  __tervin_prompt_sig="$__tervin_sig"
 }
 
 # Whether the keys below are still ours: the first empties the line in every keymap, and nothing of
@@ -481,7 +498,6 @@ __tervin_precmd() {
   __tervin_give_back
   __tervin_report_cwd
   __tervin_report_git
-  __tervin_report_env
   __tervin_report_clear
   __tervin_mark "133;A" 65
   __tervin_sign 66
@@ -510,9 +526,19 @@ __tervin_prompt_entry='__tervin_precmd;[ -n "$__tervin_debug_settled" ] || __ter
 case ";${PROMPT_COMMAND:-};" in
   *";__tervin_precmd;"*) ;;
   *)
+    # What the shell runs in is said after yours, because direnv and others like it set that there.
     if [[ -z "${PROMPT_COMMAND:-}" ]]; then
-      PROMPT_COMMAND="$__tervin_prompt_entry"
+      PROMPT_COMMAND="$__tervin_prompt_entry;__tervin_report_env"
+    elif [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+      PROMPT_COMMAND="${__tervin_prompt_entry};${PROMPT_COMMAND}"
+      PROMPT_COMMAND+=(__tervin_report_env)
     else
+      # After a line break, a `;` or a `&` another `;` would be an error in yours.
+      PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[![:space:]]}"}"
+      case "$PROMPT_COMMAND" in
+        *[\;\&]) PROMPT_COMMAND="$PROMPT_COMMAND"$'\n'__tervin_report_env ;;
+        *) PROMPT_COMMAND="$PROMPT_COMMAND;__tervin_report_env" ;;
+      esac
       PROMPT_COMMAND="${__tervin_prompt_entry};${PROMPT_COMMAND}"
     fi
     ;;

@@ -87,22 +87,22 @@ __tervin_b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 __tervin_url_encode() {
   emulate -L zsh
   local LC_ALL=C
-  local rest="$1" safe="" n=""
+  local __tervin_rest="$1" __tervin_safe="" __tervin_n=""
   __tervin_encoded=""
-  case "$rest" in
+  case "$__tervin_rest" in
     *[!A-Za-z0-9/._~-]*) ;;
-    *) __tervin_encoded="$rest"; return 0 ;;
+    *) __tervin_encoded="$__tervin_rest"; return 0 ;;
   esac
-  while [[ -n "$rest" ]]; do
-    safe="${rest%%[!A-Za-z0-9/._~-]*}"
-    rest="${rest#"$safe"}"
-    __tervin_encoded="$__tervin_encoded$safe"
-    [[ -z "$rest" ]] && break
-    printf -v n '%d' "'${rest:0:1}"
+  while [[ -n "$__tervin_rest" ]]; do
+    __tervin_safe="${__tervin_rest%%[!A-Za-z0-9/._~-]*}"
+    __tervin_rest="${__tervin_rest#"$__tervin_safe"}"
+    __tervin_encoded="$__tervin_encoded$__tervin_safe"
+    [[ -z "$__tervin_rest" ]] && break
+    printf -v __tervin_n '%d' "'${__tervin_rest:0:1}"
     # Masked, because a byte above 0x7F can come back sign-extended.
-    printf -v n '%%%02X' $(( n & 255 ))
-    __tervin_encoded="$__tervin_encoded$n"
-    rest="${rest:1}"
+    printf -v __tervin_n '%%%02X' "$(( __tervin_n & 255 ))"
+    __tervin_encoded="$__tervin_encoded$__tervin_n"
+    __tervin_rest="${__tervin_rest:1}"
   done
 }
 

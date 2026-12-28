@@ -1989,6 +1989,8 @@ fn a_directory_name_a_prompt_prints_opens_no_block() {
     let prompt: Vec<&ShellSignal> = after[start + 1..]
         .iter()
         .filter(|s| counts(s) || matches!(s, ShellSignal::UnsignedMark { .. }))
+        // The hook's own, which bash says after the prompt start (#1010).
+        .filter(|s| !matches!(s, ShellSignal::Meta { meta } if meta.runs_in.is_some()))
         .collect();
     let name = ShellSignal::UnsignedMark {
         prompt_start: false,
@@ -2499,6 +2501,55 @@ fn a_bash_command_kept_out_of_history_is_not_recorded_as_the_one_before_it() {
     }
 }
 
+#[test]
+fn a_bash_prompt_hook_that_changes_the_environment_is_run_before_it_is_said() {
+    // direnv is one. How the person's own ends decides how another command can follow it.
+    for bash in every_bash() {
+        for end in ["", ";", " ; ", "\n"] {
+            let config = Scratch::new("bash-prompt-hook");
+            std::fs::write(
+                config.0.join(".bash_profile"),
+                format!("PS1='$ '\nhook() {{ export CONDA_DEFAULT_ENV=${{PWD##*/}}; }}\nPROMPT_COMMAND='hook; true{end}'\n"),
+            )
+            .unwrap();
+            let mut live = Live::open(&Probe {
+                shell: Shell::Bash,
+                program: bash.clone(),
+                args: &["-l"],
+                env: vec![("HOME", config.0.display().to_string())],
+                _config: config,
+            });
+            let after = live.run("cd /usr/bin").to_vec();
+            assert_eq!(
+                recorded(&after),
+                (vec![Some(0)], vec!["cd /usr/bin".into()]),
+                "{end:?}"
+            );
+            assert_eq!(runs_in(&after).conda, "bin", "{end:?}: {after:?}");
+            // And the marks still count.
+            assert_eq!(recorded(live.run("false")).0, vec![Some(1)], "{end:?}");
+        }
+    }
+}
+
+#[test]
+fn fish_is_not_made_to_load_a_function_of_the_persons_to_say_which_node_it_has() {
+    for probe in posix_and_fish_probes() {
+        if probe.shell != Shell::Fish {
+            continue;
+        }
+        let ran = probe._config.0.join("ran");
+        std::fs::write(
+            probe._config.0.join("fish/functions/node.fish"),
+            format!("touch '{}'\nfunction node\nend\n", ran.display()),
+        )
+        .unwrap();
+        let mut live = Live::open(&probe);
+        assert_eq!(runs_in(live.run("true")).node, "");
+        assert!(!ran.exists(), "a prompt ran the person's file");
+    }
+}
+
 /// What the shell last said its programs run in.
 fn runs_in(signals: &[ShellSignal]) -> RunsIn {
     signals
@@ -2596,20 +2647,15 @@ fn a_shell_says_which_python_node_and_kubeconfig_it_has_and_when_they_change() {
 fn a_kubeconfig_that_was_not_exported_is_not_said_to_be_kubectls() {
     for probe in posix_and_fish_probes() {
         let mut live = Live::open(&probe);
-        let line = match probe.shell {
+        let said = runs_in(live.run(match probe.shell {
             Shell::Fish => "set -e KUBECONFIG; set -g KUBECONFIG /not/exported",
-            _ => "unset KUBECONFIG; KUBECONFIG=/not/exported; echo v${BASH_VERSINFO:-9}",
-        };
-        let said = runs_in(live.run(line)).kube;
-        // bash before 5 can only be asked from a subshell, which is a process at every prompt.
-        let old = String::from_utf8_lossy(&live.raw).contains("\nv3")
-            || String::from_utf8_lossy(&live.raw).contains("\nv4");
-        if probe.shell == Shell::Bash && old {
-            continue;
-        }
+            _ => "unset KUBECONFIG; KUBECONFIG=/not/exported",
+        }));
+        // bash before 5 is asked once for each value, and then says nothing.
         assert!(
-            said.ends_with("/.kube/config"),
-            "{}: {said}",
+            said.kube.ends_with("/.kube/config")
+                || (probe.shell == Shell::Bash && said.kube.is_empty()),
+            "{}: {said:?}",
             probe.program.display()
         );
     }
@@ -2622,14 +2668,18 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
     // and the prompt was then left with a signature that no longer counted.
     for probe in posix_and_fish_probes() {
         let mut live = Live::open(&probe);
+        // One that has to be encoded, which a path without a space is not (#1010).
+        if probe.shell != Shell::Fish {
+            live.run("export KUBECONFIG=/a:/b IFS=3");
+        }
         for setting in match probe.shell {
             Shell::Zsh => &[
                 "setopt nounset",
-                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1 rest=1 safe=1 n=1",
             ][..],
             Shell::Bash => &[
                 "set -u",
-                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1",
+                "readonly r=100 m=1 a=2 map=1 found=1 clear=1 code=1 rest=1 safe=1 n=1",
                 "set -T",
             ][..],
             _ => continue,
@@ -2639,7 +2689,14 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
                 let from = live.raw.len();
                 let after = live.run("false").to_vec();
                 let printed = String::from_utf8_lossy(&live.raw[from..]).into_owned();
-                let marks: Vec<_> = after.iter().filter(|s| counts(s)).collect();
+                assert_eq!(
+                    runs_in(&after).kube,
+                    "/a:/b",
+                    "after `{setting}`: {printed:?}"
+                );
+                // Which each shell says at a place of its own (#1010).
+                let env = |s: &&ShellSignal| matches!(s, ShellSignal::Meta { meta } if meta.runs_in.is_some());
+                let marks: Vec<_> = after.iter().filter(|s| counts(s) && !env(s)).collect();
                 assert!(
                     matches!(
                         marks[..],
@@ -2647,9 +2704,7 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
                             ShellSignal::Meta { .. },
                             ShellSignal::CommandExecuted,
                             ShellSignal::CommandFinished { exit_code: Some(1) },
-                            // What the shell runs in (#1010), and whether the line can be
-                            // emptied (#936).
-                            ShellSignal::Meta { .. },
+                            // Whether the line can be emptied (#936).
                             ShellSignal::Meta { .. },
                             ShellSignal::PromptStart,
                             ShellSignal::PromptEnd,

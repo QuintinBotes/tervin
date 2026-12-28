@@ -144,3 +144,20 @@ it("a_label_goes_when_the_host_stops_answering_and_when_the_shell_ends", async (
   );
   expect(drawn("one")).toEqual([null, null, null]);
 });
+
+it("a_label_goes_when_the_supervisor_does_and_a_late_answer_does_not_replace_a_newer_one", async () => {
+  await turn({ node: true });
+  const slow: ((seen: api.PaneRunsIn) => void)[] = [];
+  vi.spyOn(api, "paneRunsIn").mockImplementation(() => new Promise((done) => slow.push(done)));
+  await reported("backend_one");
+  await reported("backend_one");
+  const node = (text: string) => ({ ...NOTHING, node: { text, from: "" } });
+  await act(async () => slow[1]!(node("v24.0.0")));
+  await act(async () => slow[0]!(node("v18.0.0")));
+  expect(drawn("one")).toEqual([null, "node v24.0.0", null]);
+
+  await act(async () =>
+    useWorkspace.setState((s) => ({ panes: { ...s.panes, one: { ...s.panes.one!, supervisorLost: "gone" } } })),
+  );
+  expect(drawn("one")).toEqual([null, null, null]);
+});

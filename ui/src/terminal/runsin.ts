@@ -15,16 +15,17 @@ import type { PaneHeaderRunsIn } from "../design/tervin/PaneHeader";
 const KINDS = ["python", "node", "kube"] as const;
 const NOTHING: PaneRunsIn = { python: null, node: null, kube: null };
 
-const listeners = new Set<(paneId: string) => void>();
+const listeners = new Set<(paneId: string | null) => void>();
 let listening = false;
 
 /** One listener for the window, because a pane is mounted again whenever it moves. */
-function subscribe(tell: (paneId: string) => void): () => void {
+function subscribe(tell: (paneId: string | null) => void): () => void {
   if (!listening) {
     listening = true;
     void on<{ paneId: string }>("pane://runs-in", ({ paneId }) => {
       for (const each of listeners) each(paneId);
-    });
+      // What was reported before the host knew of this listener was not heard.
+    }).then(() => listeners.forEach((each) => each(null)));
   }
   listeners.add(tell);
   return () => void listeners.delete(tell);
@@ -63,7 +64,7 @@ export function useRunsIn(backendId: string | null | undefined): PaneHeaderRunsI
     ask();
     const leave = subscribe((paneId) => {
       // `kubectl config use-context` in one pane changes the file every other pane's name is from.
-      if (kube || paneId === backendId) ask();
+      if (kube || paneId === backendId || paneId === null) ask();
     });
     return () => {
       live = false;

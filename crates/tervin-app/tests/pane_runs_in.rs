@@ -125,7 +125,7 @@ fn a_pane_shows_what_its_own_shell_runs_in_and_nothing_while_another_shell_has_t
         });
 
         // A second shell has the same variables, and did not say so.
-        write("/bin/bash --norc --noprofile");
+        write("env bash --norc --noprofile");
         until("answer that went", &|seen| *seen == PaneRunsIn::default());
         write("exit");
         until("answer that came back", &|seen| seen.python.is_some());
@@ -134,7 +134,8 @@ fn a_pane_shows_what_its_own_shell_runs_in_and_nothing_while_another_shell_has_t
         until("environment that was left", &|seen| {
             seen.kube.is_some() && seen.python.is_none()
         });
-        state.pane_close(&id).unwrap();
+        state.panes.write().get_mut(&id).unwrap().exited = true;
         assert_eq!(of(&state, &id, true), PaneRunsIn::default());
+        state.pane_close(&id).unwrap();
     }
 }

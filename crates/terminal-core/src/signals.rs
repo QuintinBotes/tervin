@@ -306,6 +306,8 @@ pub struct RunsIn {
     pub node: String,
     /// The files `kubectl` would read, joined with `:`.
     pub kube: String,
+    /// This shell names a command only once it has ended, as PowerShell does.
+    pub late: bool,
 }
 
 impl CommandMeta {
@@ -914,6 +916,7 @@ fn parse_tervin(rest: &[u8]) -> Option<ShellSignal> {
             "conda" => runs_in(&mut meta).conda = percent_decode(value),
             "node" => runs_in(&mut meta).node = percent_decode(value),
             "kube" => runs_in(&mut meta).kube = percent_decode(value),
+            "late" => runs_in(&mut meta).late = value == "1",
             _ => {}
         }
     }
@@ -1166,6 +1169,7 @@ mod tests {
                 conda: String::new(),
                 node: "/n/bin/node".into(),
                 kube: "/k/a:/k/b".into(),
+                late: false,
             })
         );
         // Which is how leaving an environment takes its name away.

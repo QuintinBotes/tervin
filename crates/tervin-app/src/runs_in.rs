@@ -167,29 +167,27 @@ fn node_version(real: &Path) -> Option<String> {
     let whole = |n: &&str| !n.is_empty() && n.len() < 6 && n.bytes().all(|b| b.is_ascii_digit());
     let owner = above.iter().find(|name| **name != "versions")?;
     let owner = owner.strip_prefix('.').unwrap_or(owner);
-    (numbers.len() == 3
-        && numbers.iter().all(whole)
-        && (owner.starts_with("node") || owner == "nvm"))
-        .then(|| format!("v{version}"))
+    // `node@22` is Homebrew's. Not every name that begins so: `node-red` has versions of its own.
+    let owner = owner.split('@').next()?;
+    let nodes = ["node", "nodejs", "node-versions", "nodenv", "nvm"].contains(&owner);
+    (numbers.len() == 3 && numbers.iter().all(whole) && nodes).then(|| format!("v{version}"))
 }
 
 /// The context `kubectl` would use with `files`: the first that sets one, passing over a file that is
-/// not there. Nothing where one of them cannot be read, because it could be the one that sets it.
+/// not there. Nothing where any of them cannot be read: `kubectl` then uses none.
 fn kube_context(files: &str, cwd: &Path) -> Option<Seen> {
+    let mut first = None;
     for file in files.split(':').filter(|file| !file.is_empty()) {
         let path = cwd.join(file);
-        match current_context(&path) {
-            Ok(Some(context)) => {
-                return Some(Seen {
-                    text: label(&context),
-                    from: label(&path.display().to_string()),
-                })
-            }
-            Ok(None) => {}
-            Err(Unread) => return None,
-        }
+        let context = current_context(&path).ok()?;
+        first = first.or_else(|| {
+            Some(Seen {
+                text: label(&context?),
+                from: label(&path.display().to_string()),
+            })
+        });
     }
-    None
+    first
 }
 
 /// Why is not said: an error about this file can quote it.
@@ -205,10 +203,10 @@ struct Kubeconfig {
 
 /// What tells a file from the one that was read: another file under the name, or a write to it.
 type Stamp = (u64, u64, i64, i64, u64);
+type Remembered = HashMap<PathBuf, (Stamp, Option<String>)>;
 
 /// So that a file that has not changed is not read again at every prompt.
-static READ: LazyLock<Mutex<HashMap<PathBuf, (Stamp, Option<String>)>>> =
-    LazyLock::new(Default::default);
+static READ: LazyLock<Mutex<Remembered>> = LazyLock::new(Default::default);
 
 fn current_context(path: &Path) -> std::result::Result<Option<String>, Unread> {
     // `<(…)` names a handle of the shell's, and that number here is one of Tervin's own.
@@ -303,6 +301,7 @@ mod tests {
             ("/h/.asdf/shims/node", None),
             // Another program's version, and a name that is not a version.
             ("/opt/editor/3.1.4/bin/node", None),
+            ("/opt/node-red/3.1.4/bin/node", None),
             ("/h/.nvm/versions/node/latest/bin/node", None),
             ("/h/.nvm/versions/node/v22.3/bin/node", None),
             ("/node", None),
@@ -363,8 +362,9 @@ mod tests {
         assert_eq!(read("json").as_deref(), Some("from-json"));
         assert_eq!(read("missing"), None);
         assert_eq!(read(""), None);
-        // It could have been the one that decides, so the next one is not said in its place.
+        // `kubectl` reads every one of them, and stops at an error in any.
         assert_eq!(read("broken:b"), None);
+        assert_eq!(read("b:broken"), None);
     }
 
     #[test]

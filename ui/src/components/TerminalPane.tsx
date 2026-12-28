@@ -7700,7 +7700,9 @@ function PaneHead({
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
   const far = useFarShell(backendId);
-  const runsIn = useRunsIn(exited ? null : backendId);
+  // No session, or none in sight: what its shell said last is not said of it now.
+  const gone = useWorkspace((s) => Boolean(s.panes[paneId]?.exited || s.panes[paneId]?.supervisorLost));
+  const runsIn = useRunsIn(gone ? null : backendId);
   const [settingUp, setSettingUp] = useState(false);
   // The offer goes with the shell it was made for, and does not come back with the next one.
   useEffect(() => {
