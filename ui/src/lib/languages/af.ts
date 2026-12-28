@@ -6192,6 +6192,453 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.nothingWasSaved3": "Niks is gestoor nie. {aboutTrigger}",
   "triggers.savedTriggersMatchingOutputNow":
     "Gestoor. {n, plural, one {# trigger pas} other {# triggers pas}} nou by uitvoer.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Die lys wys nou hulle s'n met jou veranderings daaroor; gaan dit na, en Stoor dan.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} pas nou by uitvoer, van {n} wat hier gestoor is en {n2} in hierdie projek. Tot {maxEnabled} aangeskakelde triggers kompileer op een slag; tot {maxStored} word gestoor.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} hiervan is aangeskakel en {maxEnabled} kompileer op een slag. Om hierdie lys te stoor, laat die res benoem en by niks pas nie.",
+  "triggers.youHaveNoTriggers": "Jy het geen triggers nie.",
+  "triggers.addATrigger": "Voeg 'n trigger by",
+  "triggers.belowWritesAPatternAnd":
+    "hieronder skryf 'n patroon en niks anders nie: niks loop nie en niks word gestuur totdat 'n aksie daarvoor vra nie.",
+  "triggers.save": "Stoor",
+  "triggers.changesHereAreNotSaved":
+    "Veranderings hier is nie gestoor nie, en pas by niks totdat hulle gestoor is nie.",
+  "triggers.isSwitchedOn": "{name} is aangeskakel",
+  "triggers.close": "Maak toe",
+  "triggers.edit": "Redigeer",
+  "triggers.remove": "Verwyder",
+  "triggers.tervinCouldNotPutThis": "Tervin kon nie hierdie patroon aan die enjin voorlê nie: {reason}",
+  "triggers.editing": "Redigeer “{name}”",
+  "triggers.name": "Naam",
+  "triggers.patternMatchedOneLineAt":
+    "Patroon. Een reël op 'n slag gepas, met escape-reekse reeds verwyder, dus is",
+  "triggers.and": "en",
+  "triggers.areTheEndsOfThe": "die punte van die reël.",
+  "triggers.sampleOutputPasteWhatA":
+    "Voorbeelduitvoer. Plak wat 'n paneel gedruk het: hierdie teks word deur die enjin wat 'n paneel laat loop, geskandeer, met geen paneel, geen lêer en geen proses daaragter nie.",
+  "triggers.whatAMatchDoesChosen":
+    "Wat 'n passing doen, word hier gekies. 'n Trigger wat vir niks daarvan vra nie, pas in stilte.",
+  "triggers.saySoInTheNotice": "Sê so in die kennisgewingstrook",
+  "triggers.oneLineNamingThisTrigger":
+    "Een reël wat hierdie trigger en die reël waarby dit gepas het noem, opgetel eerder as herhaal terwyl dit aanhou pas.",
+  "triggers.noteTheMatchOnThe": "Noteer die passing op die Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Skryf die gepaste reël op die Block waarin die opdrag geloop het. Dit benodig 'n Block: 'n paneel sonder shell-integrasie, of een wat reguit na 'n ander masjien oopgemaak is, word gepas en het niks om 'n nota op te skryf nie.",
+  "triggers.noOpenPaneIsForming":
+    "Geen oop paneel vorm nou Blocks nie, dus het 'n nota niks om op te land nie.",
+  "triggers.runACommand": "Laat 'n opdrag loop",
+  "triggers.waitsForTheMatchedCommand":
+    "Wag vir die gepaste opdrag om klaar te maak, en lê dit dan voor aan Tervin Rules as 'n onbewaakte akteur: slegs by die prompt getik as 'n reël of 'n persoon dit toelaat. 'n Trigger wat reeds iets laat loop, begin dit nie weer nie, en 'n passing in 'n paneel sonder opdraggrense word by name geweier.",
+  "triggers.startAThreadAboutThe": "Begin 'n Thread oor die passing",
+  "triggers.waitsForTheMatchedCommand2":
+    "Wag vir die gepaste opdrag om klaar te maak, en begin dan een Thread met jou prompt en daardie opdrag se uitvoer aangeheg.",
+  "triggers.attachTheOutputOfThe": "Heg die uitvoer van die opdrag wat gepas het aan",
+  "triggers.theOnlyThingOnThis":
+    "Die enigste ding op hierdie bladsy wat enigiets van hierdie masjien af stuur, en die enigste toestemming daarvoor. Daarsonder word geen Thread hoegenaamd begin nie.",
+  "triggers.thisTriggerAlsoAsksTo": "Hierdie trigger vra ook om te {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Plak uitvoer hierbo om te sien by watter van sy reëls hierdie patroon pas.",
+  "triggers.thePatternCompiledAndMatched":
+    "Die patroon het gekompileer en by geen reël van hierdie voorbeeld gepas nie, wat 'n ander antwoord is as 'n patroon wat nie gekompileer kon word nie.",
+  "triggers.matchingLines": "{n, plural, one {# passende reël} other {# passende reëls}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Die nommers is die wat 'n Block nommer, getel van die eerste reël uitvoer af.",
+  "triggers.lineCutToWhatThe": "reël afgesny tot wat die skandeerder lees",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} verdere passings is gevind en nie gelys nie. 'n Patroon wat dit in 'n geplakte voorbeeld bereik, bereik dit ook teen werklike uitvoer.",
+  "triggers.onlyTheHeadOfThis":
+    "Slegs die begin van hierdie voorbeeld is geskandeer. Die res is langer as wat Tervin op een slag toets, dus word niks in enige rigting daaroor beweer nie.",
+  "triggers.thisProjectHasNoCommitted": "Hierdie projek het geen gecommitte triggers nie. Hulle is 'n",
+  "triggers.inTheRepositoryWhichTervin": "in die repository, wat Tervin lees en nooit skryf nie.",
+  "triggers.openTheProjectDirectory": "Maak die projekgids oop",
+  "triggers.showsWhereItGoes": "wys waarheen dit gaan.",
+  "triggers.offInTheFile": "af in die lêer",
+  "triggers.runs": "Loop: {command}",
+  "triggers.startsAThread": "Begin 'n Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(gepaste opdrag se uitvoer aangeheg)",
+  "triggers.noOutputAttachedSoNothing": "(geen uitvoer aangeheg nie, dus begin niks nie)",
+  "triggers.asksToRunACommand":
+    "“{name}” vra om 'n opdrag te laat loop en sy opdragreël is leeg. 'n Leë opdragreël druk Return by die prompt van watter paneel ook al gepas het.",
+  "triggers.asksToStartAThread":
+    "“{name}” vra om 'n Thread te begin en sy prompt is leeg. Die prompt is die hele van wat gestuur sou word.",
+  "triggers.theNoteOnTheBlock": "die nota op die Block",
+  "triggers.theOutputItAttachesTo": "die uitvoer wat dit aan 'n Thread heg",
+  "triggers.thePromptItWouldType": "die prompt waarby dit sy opdrag sou tik",
+  "triggers.noOpenPaneIsForming2":
+    "Geen oop paneel vorm Blocks nie, dus het {what} {n, plural, one {niks om aan te anker nie} other {niks om aan te anker nie}}. 'n Passing word steeds gerapporteer.",
+  "universalSearch.anyTime": "enige tyd",
+  "universalSearch.pastDay": "Afgelope dag",
+  "universalSearch.pastWeek": "Afgelope week",
+  "universalSearch.pastMonth": "Afgelope maand",
+  "universalSearch.and": "{controls} en {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Die {named}-{n, plural, one {filter} other {filters}} kon nie gebou word nie: {reasons} {n, plural, one {Dit} other {Hulle}} ontbreek hier omdat 'n lesing misluk het, nie omdat daar niks is om van te kies nie.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Geen Block pas by “{query}” nie. Blocks benodig shell-integrasie: laat 'n opdrag in 'n terminaal loop en sy teks, sy uitvoer en sy afsluitkode is hier deursoekbaar.",
+  "universalSearch.prompts": "Prompts",
+  "universalSearch.noPromptOrReplyMatches":
+    "Geen prompt of antwoord pas by “{query}” nie. 'n Agent se redenasie word doelbewus uit die indeks gelaat, dus kan 'n frase wat slegs daar verskyn het, nie gevind word nie.",
+  "universalSearch.files": "Lêers",
+  "universalSearch.noFileMatchesTheIndex":
+    "Geen lêer pas by “{query}” nie. Die indeks loop deur die oop projek en eerbiedig .gitignore, dus word 'n lêer buite die projekwortel, of een wat git ignoreer, nie deursoek nie.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Geen commit pas by “{query}” nie. Onderwerpe, outeursname en die begin van 'n sha word deursoek, oor hierdie repository se onlangse geskiedenis.",
+  "universalSearch.sessions": "Sessies",
+  "universalSearch.noSessionMatches": "Geen sessie pas by “{query}” nie.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Etiket",
+  "universalSearch.thereIsNoFocusedPane": "Daar is geen gefokusde paneel om “{command}” in te sit nie.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Hierdie bou weet nie wat die “{source}”-bron deursoek nie, dus kan dit nie sê wat hier sou pas nie. Die host is nuwer as hierdie koppelvlak.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tik om te deursoek wat die oop panele hou, die opdragte wat jy laat loop het, die prompts en antwoorde van elke Thread, die name en die teks van die lêers in hierdie projek, en hierdie repository se commits.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, prompts, lêername en commits is nie deursoek nie.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter tik 'n opdrag by die gefokusde paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld. 'n Prompt maak sy Thread oop; 'n reël van scrollback maak die paneel oop waarin dit is, en 'n reël van 'n lêer maak die lêer daar oop.",
+  "universalSearch.searching": "Soek tans…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Slegs wat {agent} se Threads laat loop het. 'n Opdrag wat jy in 'n gewone paneel getik het, het geen Thread nie, dus is dit nie hier nie, al pas dit.",
+  "universalSearch.thereIsNoTableBehind":
+    "Daar is geen tabel hieragter nie, dus is dit nie dieselfde antwoord as “niks het gepas nie”.",
+  "universalSearch.thisSourceReportedMatches":
+    "{n, plural, one {Hierdie bron het # passing gerapporteer} other {Hierdie bron het # passings gerapporteer}}",
+  "universalSearch.andThisBuildCouldNot": "en hierdie bou kon nie teken nie",
+  "universalSearch.notSearched": "nie deursoek nie",
+  "universalSearch.matches": "{n, plural, one {# passing} other {# passings}}",
+  "universalSearch.soFar": "{counted} tot dusver",
+  "universalSearch.theMostAskedFor": "{counted} · die meeste wat gevra is",
+  "universalSearch.aPaneThatHasClosed": "'n paneel wat toegemaak het",
+  "universalSearch.and2": "{set} en {last}",
+  "universalSearch.open": "oop",
+  "webPage.webPage": "webbladsy: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "'n Terminaal eerste. Agente loop langs jou shell, en Tervin hou 'n rekord van wat elkeen van hulle gedoen het.",
+  "welcome.whereAgentsAreStarted": "Waar agente begin word",
+  "welcome.from": "Van",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) of 'n kaart op",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). 'n Agent wat daar begin is, loop onder Tervin Rules, in sy eie git-worktree tensy jy die projekgids kies.",
+  "welcome.anAgentYouTypeInto": "'n Agent wat jy self in 'n paneel tik, soos",
+  "welcome.isRecordedAsAThread":
+    ", word as 'n Thread aangeteken maar nie beheer nie: Tervin sien wat dit doen en kan dit nie stop nie.",
+  "welcome.whatObservedMeans": "Wat “waargeneem” beteken",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin het die aksie gesien en kon dit nie stop nie. Waar 'n runtime vir Tervin se antwoord wag, sê die koppelvlak goedgekeur of geweier; waar dit nie wag nie, sê dit waargeneem, nooit goedgekeur nie.",
+  "welcome.offUntilYouTurnThem": "Af totdat jy hulle aanskakel",
+  "welcome.externalControl": "Eksterne beheer:",
+  "welcome.andApplescriptSettingsBridge": "en AppleScript (Instellings › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    ", en projeklêers oor MCP, elk deur sy eie skakelaar (Instellings › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID voor High- en Critical-goedkeurings",
+  "welcome.bannersRaisedByAProgram":
+    "Baniere wat deur 'n program in 'n paneel opgewek word (Instellings › Kennisgewings)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokengebruik, koste, masjienlas, nutsdingweergawes, en elke paneel se Python-omgewing, Node-weergawe en Kubernetes-konteks (Instellings › Uitlesings)",
+  "welcome.nothingLeavesThisMachineThat": "Niks verlaat hierdie masjien wat jy nie aangeheg het nie.",
+  "workflows.isNotInAnExtension":
+    "{path} is nie meer in 'n uitbreiding wat in gebruik is nie. Hierdie lys is pas gelees.",
+  "workflows.isNotInThisProjects":
+    "{path} is nie meer in hierdie projek se .tervin/ nie. Hierdie lys is pas gelees.",
+  "workflows.wroteBytesTo": "{bytes} grepe na {path} geskryf.",
+  "workflows.thereIsNoPaneTo": "Daar is geen paneel om 'n workflow in te laat loop nie.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ in {projectRoot}",
+  "workflows.close": "Maak toe",
+  "workflows.readingThisProjectsWorkflows": "Lees tans hierdie projek se workflows…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Hierdie projek het geen workflows nie. Een is 'n YAML-lêer wat jy commit na",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin lees daardie gids en skryf dit nooit nie.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Hierdie projek se .tervin/ het verander sedert dit geaktiveer is, dus kan niks daarin begin word totdat dit weer gelees is nie.",
+  "workflows.thisProjectsTervinIsNot":
+    "Hierdie projek se .tervin/ is nie geaktiveer nie, dus kan niks daarin begin word totdat die opdragreëls gelees is nie.",
+  "workflows.openProjectDirectory": "Maak Projekgids oop",
+  "workflows.discoveryStoppedAtItsCap":
+    "Die soektog het by sy limiet gestop, dus is dit 'n deel van wat daarin is eerder as alles.",
+  "workflows.aWorkflowRunsInThe":
+    "'n Workflow loop in die gefokusde paneel, een stap op 'n slag. Elke stap gaan eers deur Tervin Rules, en die run stop by die eerste een wat nie slaag nie. Uitvoer skryf die lêer waarheen jy dit wys op hierdie masjien.",
+  "workflows.warpFormatOneCommand": "Warp-formaat · een opdrag",
+  "workflows.steps": "{n, plural, one {# stap} other {# stappe}}",
+  "workflows.toFill": "{n} om in te vul",
+  "workflows.exportToAFile": "Voer uit na 'n lêer",
+  "workflows.foundNotEnabledItsCommand":
+    "Gevind · nie geaktiveer nie. Sy opdragreëls kan nie voorberei word totdat hierdie projek se .tervin/ geaktiveer is nie.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} onder arguments: verklaar en deur geen opdrag gebruik nie.",
+  "workflows.keysThisBuildDoesNot": "Sleutels waarop hierdie bou nie optree nie: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Waardes word vervang soos geskryf en word nie vir die shell aangehaal nie. Die volgende skerm is die opdragte self, voordat enigeen daarvan ingedien word.",
+  "workflows.back": "Terug",
+  "workflows.showTheCommands": "Wys die opdragte",
+  "workflows.warpFormatOneCommandWhich": "Warp-formaat: een opdrag, wat óf slaag óf nie.",
+  "workflows.stepsInThisOrderThe":
+    "{n} stappe, in hierdie volgorde. Die run stop by die eerste een wat nie slaag nie.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} nie ingevul nie. Hulle bly in die opdragte, dus misluk 'n stap by die prompt in plaas daarvan om met 'n ontbrekende argument te loop.",
+  "workflows.hasNotFinishedTervinFollows":
+    "“{name}” is nog nie klaar nie. Tervin volg een reeks op 'n slag, dus kan hierdie een nie begin word totdat daardie een verby is nie.",
+  "workflows.theFocusedPaneHasNo":
+    "Die gefokusde paneel het geen shell wat loop nie, dus is daar niks om 'n reeks aan in te dien nie.",
+  "workflows.eachStepIsPutTo":
+    "Elke stap word aan Tervin Rules voorgelê, by die gefokusde paneel se prompt getik, en gestuur. Die run stop by die eerste stap wat nie slaag nie.",
+  "workflows.nothingWillBeSubmittedWhile":
+    "Niks sal ingedien word terwyl 'n ander reeks nog aan die gang is nie.",
+  "workflows.thisPaneCannotReportWhat":
+    "Hierdie paneel kan nie rapporteer wat 'n stap gedoen het nie, dus sal niks daaraan ingedien word nie.",
+  "workflows.hasNotFinished": "“{name}” is nog nie klaar nie.",
+  "workflows.thisPaneCannotReportWhat2": "Hierdie paneel kan nie rapporteer wat 'n stap gedoen het nie.",
+  "workflows.run": "Laat loop",
+  "workflows.exit": "{status} · afsluitkode {exitCode}",
+  "workflows.inFlight": "onderweg",
+  "workflows.notSubmitted": "nie ingedien nie",
+  "workflows.waitingItsTurn": "wag sy beurt",
+  "workflows.everyStepThatRanLeft":
+    "Elke stap wat geloop het, het 'n Block in hierdie paneel gelaat, met sy uitvoer en afsluitkode.",
+  "workflows.cancellingStopsTheNextStep":
+    "Kanselleer keer dat die volgende stap ingedien word. 'n Stap wat reeds in die paneel loop, word nie doodgemaak nie.",
+  "workflows.backToWorkflows": "Terug na workflows",
+  "workflows.cancel": "Kanselleer",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Lees tans hierdie projek se .tervin/-gids…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Hierdie projek het geen .tervin/-gids nie. Een is 'n gewone gids wat na die repository gecommit is, met workflows, notebooks, gestoorde opdragte en beginkonfigurasies wat almal wat aan die repository werk, kry.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Hierdie projek het 'n .tervin/-gids en nog niks daarin nie. Workflows en triggers is lêers wat jy daarheen commit; notebooks word geskryf deur",
+  "workspaceDirectory.newNotebook": "Nuwe notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "op die Notebooks-paneel. Tervin lees hierdie gids en skryf dit nooit nie.",
+  "workspaceDirectory.noProject": "geen projek nie",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Bevat karakters buite drukbare ASCII; die getekende volgorde kan van die getikte volgorde verskil.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Bevat karakters buite drukbare ASCII; die getekende volgorde kan verskil van die volgorde waarin die pad gebruik word.",
+  "workspaceDirectory.itsCodePointsInOrder": "Sy kodepunte, in volgorde",
+  "workspaceDirectory.pane": "paneel",
+  "workspaceDirectory.writtenAs": "Geskryf as",
+  "workspaceDirectory.opensIn": "Maak oop in",
+  "workspaceDirectory.waitingForTheHostTo": "Wag vir die host om te sê waarheen hierdie gids lei.",
+  "workspaceDirectory.theRepository": "die repository",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Binne {root} opgelos by die laaste kontrole voordat die shell begin, wat hierdie venster is wat die host weer vra wanneer Maak oop gedruk word. 'n Gids wat ná daardie kontrole geskuif, vervang of verwyder is, word nie weer nagegaan nie.",
+  "workspaceDirectory.theRootOf": "die wortel van {root}",
+  "workspaceDirectory.theRepositoryRoot": "die repository-wortel",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Nie by daardie kontrole opgelos nie, dus word hierdie paneel eerder by {root} begin, 'n pad wat eweneens nie weer ná Maak oop se kontrole nagegaan word nie.",
+  "workspaceDirectory.notTyped": "Nie getik nie",
+  "workspaceDirectory.runs": "Loop",
+  "workspaceDirectory.typedNotRun": "Getik, nie laat loop nie",
+  "workspaceDirectory.aCommandWithACode":
+    "'n Opdrag met 'n kodepunt wat as U+XXXX geteken is, word nie laat loop nie. Dit word in sy terminaal aangebied, met die karakter self.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Elke kodepunt wat hier as U+XXXX geteken is, word as die karakter self getik.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Uit die lêer laat val: {dropped}. 'n Gecommitte uitleg mag nie kies wat loop of waarmee dit loop nie, dus maak hierdie paneel as 'n login-shell oop.",
+  "workspaceDirectory.theNewWorktree": "die nuwe worktree",
+  "workspaceDirectory.theFolderYouChose": "die gids wat jy gekies het",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Die lees van die uitleg is geweier:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Die vraag waarheen sy gidse lei, is geweier:",
+  "workspaceDirectory.nothingWasOpened": "Niks is oopgemaak nie.",
+  "workspaceDirectory.theLayoutFileChanged": "die uitleglêer het verander",
+  "workspaceDirectory.theRepositoryRootChanged": "die repository-wortel het verander",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "waarheen 'n gids lei, het verander",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Niks is oopgemaak nie: sedert hierdie oorsig geteken is, het die projek of waarheen die antwoorde lei, verander. Dit word hieronder weer gevra.",
+  "workspaceDirectory.nothingWasOpened2": "Niks is oopgemaak nie:",
+  "workspaceDirectory.theProjectChangedFrom": "Die projek het verander van",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "sedert hierdie oorsig geteken is, dus is niks oopgemaak nie. Die oorsig hieronder word weer gelees vir die projek waarin die venster is.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "terwyl Maak oop nagegaan het, dus is niks oopgemaak nie. Die oorsig hieronder word weer gelees vir die projek waarin die venster is.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Niks is oopgemaak nie: sedert hierdie oorsig geteken is, {changed}. Die oorsig hieronder word weer gelees uit wat nou daar is.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Oorsig van 'n gecommitte uitleg",
+  "workspaceDirectory.layout": "Uitleg",
+  "workspaceDirectory.repositoryRoot": "Repository-wortel",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Lees tans die uitleg en vra die host waarheen sy gidse lei…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Maak oop vra die host weer, en maak hierdie slegs oop as niks hierbo verander het nie. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Maak oop vra die host weer, en maak hierdie panele slegs oop as niks hierbo verander het nie. Opdragte word getik en wag vir Return.",
+  "workspaceDirectory.askingTheHostAgain": "Vra weer die host…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Die host het nie gesê waarheen elke gids lei nie, dus kan niks oopgemaak word nie.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Die twee antwoorde het verskillende repository-wortels genoem, dus kan niks oopgemaak word nie.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Niks in hierdie uitleg kan oopgemaak word nie.",
+  "workspaceDirectory.back": "Terug",
+  "workspaceDirectory.open": "Maak oop",
+  "panehead.pane": "paneel {ordinal}",
+  "panehead.paneName": "Paneelnaam",
+  "command.esc": "esc",
+  "dialog.close": "Maak toe",
+  "sidebar.toggleSidebar": "Wissel kantbalk",
+  "contrast.aaLarge": "AA groot",
+  "contrast.belowAaLarge": "onder AA groot",
+  "ground.dark": "Donker",
+  "ground.light": "Lig",
+  "board.noAgent": "Geen agent nie",
+  "board.assignAgent": "Ken agent toe",
+  "board.anAgentIsOnThis": "'n Agent is met hierdie Task besig in 'n Thread wat hierdie venster nie hou nie.",
+  "board.taskActions": "Task-aksies",
+  "board.role": "Role: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Verbind weer",
+  "board.fetchBranch": "Haal branch",
+  "board.checksRunning": "Kontroles loop",
+  "board.stoppedAt": "Gestop by {stoppedAt}",
+  "board.sendBack": "Stuur terug",
+  "board.runChecksAgain": "Laat kontroles weer loop",
+  "board.openReview": "Maak review oop",
+  "board.openTerminal": "Maak terminaal oop",
+  "chart.noDataYetThisSeries": "Nog geen data nie. Hierdie reeks begin sodra 'n runtime dit rapporteer.",
+  "codeMap.noCargoTomlPackageJson":
+    "Geen Cargo.toml, package.json, pnpm-workspace.yaml of graphify-out/graph.json by hierdie projek se wortel nie. Dit is die lêers waaruit 'n kaart gelees word, en Tervin ontleed self geen bronkode nie, dus is daar niks om te teken sonder een nie.",
+  "codeMap.noMapReadYetNothing":
+    "Nog geen kaart gelees nie. Niks is gelees of laat loop nie: elke bron hierbo sê wat dit doen om daarop te druk.",
+  "diagnostics.diagnostics": "Diagnostiek",
+  "diffView.saveLine": "Stoor reël",
+  "diffView.saveLines": "Stoor reëls",
+  "diffView.removeLine": "Verwyder reël",
+  "diffView.removeLines": "Verwyder reëls",
+  "diffView.cancel": "Kanselleer",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return stoor, Escape gee terug. Redigeer tot hier, op 'n ander reël, maak die reëls tot daar oop.",
+  "diffView.commentOnLine": "Lewer kommentaar op {side} reël {n}",
+  "diffView.whatYouTyped": "Wat jy getik het",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} het verander sedert jy dit oopgemaak het. Niks is gestoor nie. Dit is wat jy getik het:",
+  "diffView.discardIt": "Gooi dit weg",
+  "diffView.editLinesTo": "Redigeer reëls {min} tot {max}",
+  "diffView.editLine": "Redigeer reël {n}",
+  "diffView.editToHere": "Redigeer tot hier",
+  "diffView.edit": "Redigeer",
+  "graph.running": "Loop",
+  "graph.waiting": "Wag",
+  "graph.noPackagesOnThisMap": "Geen pakkette op hierdie kaart nie",
+  "graph.noAgentsRunning": "Geen agente loop nie",
+  "graph.threads": "Threads",
+  "graph.recordedHandoffs": "{laid} {view}, {laid2} aangetekende oorhandigings",
+  "history.history": "Geskiedenis",
+  "history.aboutTheseResults": "Oor hierdie resultate",
+  "history.slowestHere": "Stadigste hier",
+  "history.searchRunsOverCommandText": "Soek in runs oor opdragteks",
+  "history.and": "en",
+  "history.outputAShellsHistoryHolds":
+    "uitvoer. 'n Shell se geskiedenis hou slegs wat jy getik het, dus is die vlag wat ses maande gelede 'n bou reggemaak het, hier te vinde en nêrens anders nie.",
+  "lanes.arenaLanes": "Arena-bane",
+  "lanes.picked": "Gekies",
+  "literal.codePoint": "kodepunt {code}",
+  "picker.filterModels": "Filtreer modelle",
+  "previewGrantSheet.letAnAgentDriveThis": "Laat 'n agent hierdie voorskou bestuur",
+  "previewGrantSheet.startOpensANewWindow":
+    "Begin maak 'n nuwe venster op hierdie bladsy oop vir die Thread wat jy kies. Dit hou niks en is nêrens aangemeld nie. Die agent kan klik, tik en na ander bladsye gaan by",
+  "previewGrantSheet.thePageCanSendWhat":
+    ". Die bladsy kan stuur wat die agent tik na daardie adres. Stop hier of in daardie venster se eie balk beëindig die sessie en maak dit toe.",
+  "previewGrantSheet.chooseARunningThread": "Kies 'n lopende Thread",
+  "previewGrantSheet.noThreadIsRunning": "Geen Thread loop nie.",
+  "previewGrantSheet.refuse": "Weier",
+  "previewGrantSheet.starting": "Begin tans…",
+  "previewGrantSheet.start": "Begin",
+  "review.changeSet": "Veranderingstel",
+  "review.per": "Volgens {reviewer}, {where}{severity}: {text} {cut}{state}.",
+  "review.changeSets": "Veranderingstelle",
+  "review.confirm": "Bevestig",
+  "review.blame": "Blame",
+  "review.fromReviewers": "Van reviewers",
+  "review.arguments": "Argumente",
+  "review.in": "In {cwd}",
+  "review.filesSent": "Lêers gestuur",
+  "review.run": "Laat loop",
+  "review.cancel": "Kanselleer",
+  "review.stop": "Stop",
+  "review.failingCase": "Mislukkende geval: {failingCase}",
+  "review.evidence": "Bewys: {evidence}",
+  "review.verify": "Verifieer",
+  "review.fillAPaneWithThe": "Vul 'n paneel met die mislukkende geval",
+  "review.commentWithIt": "Lewer kommentaar daarmee",
+  "review.drop": "Laat val",
+  "review.comments": "Kommentare",
+  "review.writeTheCommentFirst": "Skryf eers die kommentaar",
+  "review.addComment": "Voeg kommentaar by",
+  "review.remove": "Verwyder",
+  "review.includeItWhenSending": "Sluit dit in wanneer gestuur word",
+  "reviewCommit.whatGitPrinted": "Wat git gedruk het",
+  "reviewCommit.copyOfTheRepo": "Kopie van die repo",
+  "reviewCommit.copiesOfTheRepo": "Kopieë van die repo",
+  "reviewCommit.commit": "Commit",
+  "reviewCommit.commitMessage": "Commit-boodskap",
+  "reviewCommit.writeAMessageFirst": "Skryf eers 'n boodskap.",
+  "reviewCommit.push": "Push",
+  "reviewCommit.commitsThatGo": "Commits wat gaan",
+  "reviewCommit.staged": "Gestage",
+  "reviewCommit.compareWithABranch": "Vergelyk met 'n branch",
+  "reviewCommit.branches": "Branches",
+  "reviewCommit.branchTagOrCommit": "Branch, tag of commit",
+  "reviewCommit.compare": "Vergelyk",
+  "reviewCommit.committedHere": "Hier gecommit",
+  "reviewGit.overlap": "Oorvleueling",
+  "reviewGit.reach": "Reikwydte",
+  "reviewGit.confirm": "Bevestig",
+  "reviewGit.cancel": "Kanselleer",
+  "reviewGit.circuitBreaker": "Stroombreker",
+  "reviewGit.hypotheses": "Hipoteses",
+  "reviewGit.experiments": "Eksperimente",
+  "reviewGit.gates": "Gates",
+  "reviewGit.conflicts": "Konflikte",
+  "reviewGit.discardIt": "Gooi dit weg",
+  "reviewGit.noLines": "Geen reëls nie",
+  "reviewGit.useThis": "Gebruik hierdie",
+  "reviewHistory.checkout": "Checkout",
+  "reviewHistory.checkouts": "Checkouts",
+  "reviewHistory.file": "Lêer",
+  "reviewHistory.read": "Lees",
+  "reviewPull.branchesOnOrigin": "Branches op origin",
+  "reviewPull.copyOfTheRepo": "Kopie van die repo",
+  "reviewPull.copiesOfTheRepo": "Kopieë van die repo",
+  "reviewPull.from": "Van",
+  "reviewPull.branchToOpenItFrom": "Branch om dit van af oop te maak",
+  "reviewPull.chooseAPushedBranch": "Kies 'n gepushde branch",
+  "reviewPull.into": "in",
+  "reviewPull.branchItGoesInto": "Branch waarin dit gaan",
+  "reviewPull.chooseABranch": "Kies 'n branch",
+  "reviewPull.pullRequest": "Pull request",
+  "reviewPull.commitsItHolds": "Commits wat dit bevat",
+  "reviewPull.commitAndPush": "Commit en push",
+  "reviewPull.newPullRequest": "Nuwe pull request",
+  "reviewPull.title": "Titel",
+  "reviewPull.text": "Teks",
+  "reviewPull.createRunsThisOnceWith":
+    "Skep laat dit een keer loop, met die titel en teks hierbo. Dit push niks, en nie-gecommitte werk is nie daarin nie.",
+  "reviewPull.writeATitleFirst": "Skryf eers 'n titel.",
+  "reviewRewrite.applyTo": "Pas toe op",
+  "reviewRewrite.notText": "Nie teks nie.",
+  "reviewRewrite.copyOfTheRepo": "Kopie van die repo",
+  "reviewRewrite.copiesOfTheRepo": "Kopieë van die repo",
+  "reviewRewrite.whatBecomesOf": "Wat van {subject} word",
+  "reviewRewrite.newMessageFor": "Nuwe boodskap vir {subject}",
+  "reviewVoice.reviewVoice": "Review Voice",
+  "reviewVoice.against": "Teen",
+  "reviewVoice.stop": "Stop",
+  "reviewVoice.stopping": "Stop tans…",
+  "reviewVoice.filesInTheDiff": "Lêers in die diff",
+  "reviewVoice.changedAndLeftOutOf": "Verander, en deur review-voice uit die diff gelaat",
+  "reviewVoice.sentAsThisRepositorysConventions": "{path}, gestuur as hierdie repository se konvensies",
+  "reviewVoice.cutByReviewVoiceAs": ", deur review-voice afgesny soos gewys",
+  "reviewVoice.run": "Laat loop",
+  "reviewVoice.cancel": "Kanselleer",
+  "reviewVoice.dismiss": "Wys af",
+  "reviewVoice.whyItIsNotA": "Waarom dit nie 'n bevinding is nie, opsioneel",
+  "reviewVoice.neverFlag": "Vlag nooit",
+  "reviewVoice.whyItShouldNotBe": "Waarom dit nie weer geopper moet word nie, opsioneel",
 };
 
 export const READ: LanguageFile["READ"] = {};
