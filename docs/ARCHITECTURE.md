@@ -2725,7 +2725,7 @@ or change what an agent may do, quiet hours and the switches that turn a notice 
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
-**The app around the terminal** (#985) is four modules, each holding one decision and its commands.
+**The app around the terminal** (#985) is five modules, each holding one decision and its commands.
 
 - `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
   for with `tervin_core::binaries`, then inside the application, and "not found" is said only of
@@ -2734,6 +2734,10 @@ file does not reset its setting; the row keeps what it last held.
   command is split once, before a file is put in it; one that names a shell, or puts the file in a
   word with a space, is refused, because the name would be parsed again. `settings.toml` may choose
   among the known editors and cannot name a program.
+- `tervin-app/src/web_links.rs` (#1003) opens a web address in the application a rule of the person's names.
+  The address is parsed once, and that parsed text is both matched and handed over, as one argument. With no
+  rule it answers false and the window opens the default browser. An application that is gone is a macOS
+  alert and not a sheet, because the quick terminal's window has no overlays.
 - `tervin-app/src/login_item.rs` asks `SMAppService`. Nothing is stored: macOS's own status is the
   setting, read again after every change, so a refusal is never drawn as on.
 - `tervin-app/src/dock_icon.rs` hides the Dock icon only while the menu bar item exists, because the
@@ -4611,11 +4615,15 @@ writes no Run.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not
-say where it goes. That is true by construction: `Navigation` has two variants, a directory and a
-Thread already on record, and no variant carries a command, a prompt, a program, a setting or bytes
-for a pane. What the parser adds is that everything else is refused *by name*, so a link that did
+say where it goes. That is true by construction: every variant of `Navigation` names something already
+there, a directory for a project or a tab, a Thread on record, a layout the person saved or a page of
+Settings, and no variant carries a command, a prompt, a program, a setting's value or bytes
+for a pane. A saved layout holds commands, so `ui/src/components/openedlink.ts` only ever puts one in the
+sheet of #982, which shows them and asks. All but a project link are held in
+`tervin-app/src/opened_links.rs` until the window asks, because the link that launches Tervin
+arrives before the window listens. What the parser adds is that everything else is refused *by name*, so a link that did
 something surprising can be found in the log. `nothing_on_the_link_path_can_run_a_command` scans for
-the second half and `the_allowlist_is_two_verbs_and_neither_of_them_is_a_thing_to_do` for the first.
+the second half and `the_allowlist_is_five_verbs_and_none_of_them_is_a_thing_to_do` for the first.
 
 ### The global hotkey is registered by the host, never by the webview
 

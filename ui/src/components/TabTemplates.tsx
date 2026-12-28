@@ -18,6 +18,7 @@ import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import {
   answered,
+  asksFirst,
   asksNewBranch,
   byWindow,
   commandsOf,
@@ -180,6 +181,14 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
 
   const review = () => hold(async () => setFilled(await fillTemplate(template, commandsOf(template), values)));
 
+  // Only a link brings a layout with no question here (#1003): there is nothing to fill in, so what
+  // it would open is shown at once, and there is no step to go back to.
+  const asks = asksFirst(template);
+  useEffect(() => {
+    if (!asks) void review();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const place = filled?.worktree ?? null;
   const root = filled?.folder?.root ?? place?.path ?? null;
   const config = filled && answered(template, filled.commands, root, project);
@@ -270,11 +279,11 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
             variant="outline"
             onClick={() => {
               setProblem(null);
-              if (filled) setFilled(null);
+              if (filled && asks) setFilled(null);
               else close();
             }}
           >
-            {t(filled ? "template.back" : "template.cancel")}
+            {t(filled && asks ? "template.back" : "template.cancel")}
           </Button>
           <Button data-testid="template-go" onClick={() => void (filled ? open() : review())}>
             {filled ? openLabel(commands) : t("template.review")}

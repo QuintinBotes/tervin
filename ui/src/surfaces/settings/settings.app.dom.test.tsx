@@ -11,6 +11,9 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { AppRows } from "./app";
 
+const pickApp = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pickApp }));
+
 const row = (id: string, over: Partial<api.EditorRow> = {}): api.EditorRow => ({ id, name: id, path: null, unproven: null, ...over });
 const editors = (over: Partial<api.Editors> = {}): api.Editors => ({
   choice: "tervin",
@@ -21,6 +24,7 @@ const editors = (over: Partial<api.Editors> = {}): api.Editors => ({
 
 beforeEach(() => {
   vi.spyOn(api, "editorsList").mockResolvedValue(editors());
+  vi.spyOn(api, "webLinkRules").mockResolvedValue([]);
   vi.spyOn(api, "loginItem").mockResolvedValue({ on: false, said: null, available: true });
   vi.spyOn(api, "dockIcon").mockResolvedValue({ hidden: false, wanted: false, refused: null });
 });
@@ -65,6 +69,32 @@ describe("the app's own rows in Settings", () => {
     await waitFor(() => expect(api.editorsList).toHaveBeenCalledTimes(2));
     expect(field.value).toBe("new {file}");
     expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("a_site_opens_in_the_app_a_person_picked_and_one_that_is_gone_is_said", async () => {
+    const rule = { site: "github.com", name: "Firefox", app: "/Applications/Firefox.app", found: false };
+    vi.mocked(api.webLinkRules).mockResolvedValue([rule]);
+    const set = vi.spyOn(api, "webLinkRuleSet").mockResolvedValue([{ ...rule, found: true }]);
+    const view = render(<AppRows />);
+    expect((await view.findByTestId("settings-web-rule")).textContent).toContain("Firefox is not at /Applications/Firefox.app");
+
+    fireEvent.click(view.getByTestId("settings-web-add"));
+    await view.findByText("Type a site first, such as github.com.");
+    expect(pickApp).not.toHaveBeenCalled();
+
+    fireEvent.change(view.getByTestId("settings-web-site"), { target: { value: "github.com" } });
+    pickApp.mockResolvedValueOnce(null);
+    fireEvent.click(view.getByTestId("settings-web-add"));
+    await waitFor(() => expect(pickApp).toHaveBeenCalledTimes(1));
+    expect(set).not.toHaveBeenCalled();
+
+    pickApp.mockResolvedValueOnce("/Applications/Firefox.app");
+    fireEvent.click(view.getByTestId("settings-web-add"));
+    await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith("github.com", "/Applications/Firefox.app"));
+    await view.findByText("Opens in Firefox.");
+
+    fireEvent.click(view.getByRole("button", { name: "Remove the rule for github.com" }));
+    expect(set).toHaveBeenLastCalledWith("github.com", null);
   });
 
   it("the_login_switch_shows_what_macos_answered_and_not_what_was_pressed", async () => {

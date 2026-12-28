@@ -1432,7 +1432,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/app.tsx": {
     sites: false,
-    because: "Three settings. The editors not found are named in a note, and one that could not be looked for in another.",
+    because: "Four settings. The editors not found are named in a note, one that could not be looked for in another, and with no rule for web addresses the row says where they open.",
   },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/integrations.tsx": {

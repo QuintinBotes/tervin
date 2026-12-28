@@ -2642,6 +2642,8 @@ interface WorkspaceState {
   commandFile: api.CommandFile | null;
   /** The template whose questions are on screen; nothing of it is open yet (#982). */
   tabTemplate: LaunchConfiguration | null;
+  /** The section or group of Settings a link asked for, until the page has shown it (#1003). */
+  settingsPage: string | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -6011,6 +6013,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   describeCommandOpen: false,
   commandFile: null,
   tabTemplate: null,
+  settingsPage: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,

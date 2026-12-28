@@ -1,10 +1,11 @@
 /**
- * The app around the terminal (#985): which editor a file opens in, starting at login, and the
- * Dock icon. Each row draws what the host answered and never what was asked for: macOS can
+ * The app around the terminal (#985): which editor a file opens in, which app a web address opens in
+ * (#1003), starting at login, and the Dock icon. Each row draws what the host answered and never what was asked for: macOS can
  * refuse the second, and Tervin refuses the third while there is no other way back.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { open as chooseFile } from "@tauri-apps/plugin-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -146,6 +147,63 @@ function EditorRows() {
   );
 }
 
+function WebLinkRows() {
+  const { value, problem, take } = useHostAnswer(api.webLinkRules);
+  const [site, setSite] = useState("");
+  const add = async () => {
+    // Before the dialog: a person should not pick an app for nothing.
+    if (!site.trim()) return take(Promise.reject(new Error(t("settings.app.web.noSite"))));
+    let app: string | null;
+    try {
+      app = await chooseFile({
+        title: t("settings.app.web.pick", { site: site.trim() }),
+        defaultPath: "/Applications",
+        filters: [{ name: t("settings.app.web.apps"), extensions: ["app"] }],
+      });
+    } catch (e) {
+      return take(Promise.reject(e));
+    }
+    if (app !== null) take(api.webLinkRuleSet(site, app).then((now) => (setSite(""), now)));
+  };
+  return (
+    <>
+      <SettingRow label={t("settings.app.web")} why={t("settings.app.web.line")} testId="settings-web">
+        <Input
+          aria-label={t("settings.app.web.site")}
+          data-testid="settings-web-site"
+          spellCheck={false}
+          placeholder="github.com"
+          className="w-64 font-mono"
+          value={site}
+          onChange={(event) => setSite(event.target.value)}
+        />
+        <SettingsButton variant="ghost" size="inline" testId="settings-web-add" onClick={() => void add()}>
+          {t("settings.app.web.add")}
+        </SettingsButton>
+      </SettingRow>
+      {value?.map((rule) => (
+        <SettingRow
+          key={rule.site}
+          label={rule.site}
+          why={t(rule.found ? "settings.app.web.opens" : "settings.app.web.gone", { name: rule.name, app: rule.app })}
+          testId="settings-web-rule"
+        >
+          <SettingsButton
+            variant="ghost"
+            size="inline"
+            testId="settings-web-remove"
+            label={t("settings.app.web.removeWhat", { site: rule.site })}
+            onClick={() => take(api.webLinkRuleSet(rule.site, null))}
+          >
+            {t("settings.app.web.remove")}
+          </SettingsButton>
+        </SettingRow>
+      ))}
+      {problem && <Problem>{problem}</Problem>}
+    </>
+  );
+}
+
 function LoginRow() {
   const { value, problem, take } = useHostAnswer(api.loginItem);
   return (
@@ -199,6 +257,7 @@ export function AppRows() {
   return (
     <>
       <EditorRows />
+      <WebLinkRows />
       <LoginRow />
       <DockRow />
     </>

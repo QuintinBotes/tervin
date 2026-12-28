@@ -258,6 +258,7 @@ const KEPT_OUT: &[&str] = &[
     "isolation",
     "triggers",
     "editor_command",
+    "web_links",
     "start_at_login",
 ];
 
