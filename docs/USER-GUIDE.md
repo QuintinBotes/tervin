@@ -24,21 +24,43 @@ first if something is running there. In a tab that follows a tmux session, tmux 
 
 **If tmux's keys are in your hands**, Settings › Keyboard › tmux keys puts tmux's defaults behind Ctrl-b
 in a pane. It is off until you turn it on, and Ctrl-b twice sends one to the program. Your own bindings
-come first. The keys Tervin has no action for are listed there; after Ctrl-b they go to the program. In
+come first. The keys Tervin has no action for are listed there; after Ctrl-b they go to the program, with the Ctrl-b. In
 `settings.toml` the switch is `tmuxKeys` under `[appearance]`.
 
 **If you use Ghostty**, Settings › Appearance › Ghostty config takes your font, your
-theme's sixteen colours, cursor, scrollback in lines and keys from its files. What you set in Tervin wins, and the lines it does not use are
+theme's sixteen colours, cursor, scrollback in lines, padding, font weights, copy on select, right-click paste,
+Option as Alt, dimming of the other panes and keys from its files. What you set in Tervin wins, and the lines it does not use are
 listed there with the reason. In `settings.toml` the switch is `ghosttyConfig` under `[appearance]`.
+A key can be a sequence of any length, and can do several things in turn. The pane's header shows the keys held so
+far. Escape lets go of them; a key that is not part of the sequence sends them all to the program. Ghostty's key
+tables are not used, nor any key that would type.
 
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
 
+**Space around the text.** Settings › Appearance sets the space between a pane's edge and its text, at the sides and
+above and below. In `settings.toml` these are `terminalPaddingX` and `terminalPaddingY` under `[appearance]`, 0 to 40.
+Margin around full-screen programs, `fullScreenPadding`, takes it away while a program such as vim is open.
+
 **Completions.** ⌘E lists what your shell completes the line with; type there to narrow the list.
 Settings › Keyboard › Completions can open it on Tab as well, or list the answers under the line while
 you type. Both ask a shell Tervin starts in the pane's folder, so your completion scripts run then too.
 In `settings.toml` it is `completions` under `[appearance]`: `"key"`, `"tab"` or `"typing"`.
+
+In zsh the same list says what an alias at the start of the line stands for, and puts that in its place
+when you press it, without running anything. ⌘E also gives each option on the line its line from the
+program's own `--help`. That needs the switch under Settings › Shell integration › Flag completion from
+--help, and works only for options your shell does not complete; otherwise it says that no help was found.
+
+**New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
+worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
+pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,
+`newTabFolder` and `newPaneFolder` (`"default"`, `"focused"`, `"project"`, `"home"` or a whole path) under `[appearance]`.
+
+**Layouts and tab templates.** Connections › Save this arrangement keeps your tabs and panes, of this window or of every one,
+and a command for each pane. Write `{{name}}` in a command and the layout asks for it each time. It then shows every
+command with your answers in it, and runs them when you press Open. Without a question the commands are only typed.
 
 **Terminal profiles** are kept in `terminals.toml` in Tervin's configuration directory: a program,
 its arguments, a starting directory, environment and a theme. A new pane opens with the default
@@ -49,6 +71,20 @@ Advanced › Open files in picks an editor found on this Mac, or a command of yo
 `code --goto {file}:{line}:{column}`, and the press opens it at that line. In `settings.toml` this is
 `editor`, for the known ones only: `editor = "zed"`.
 
+**Web addresses open where you choose.** Settings › Advanced › Open web addresses in takes a site and an app:
+`github.com`, `*.example.com` for every site under it, or `github.com/acme` for one part of it. The most exact rule is used,
+and an address with no rule opens in your default browser. The rules are not in `settings.toml`, because a program can write that file.
+
+**Links to Tervin.** In the built app, a `tervin://` link opens a place and never runs or types anything. While a sheet or a dialog is open it opens nothing and a notice says so. Write a space as `%20`.
+
+| Link | What it opens |
+|---|---|
+| `tervin://project/Users/you/code/thing` | That folder as the project |
+| `tervin://tab/Users/you/code/thing` | A plain shell in a new tab in that folder, inside the project or your home folder |
+| `tervin://layout/Work%20day` | The saved layout of that name: its folders and commands are shown first, and it opens when you press Open |
+| `tervin://settings/keys` | A page of Settings: `appearance`, `approvals`, `notifications`, `readouts`, `agentTools`, `advanced`, or a group such as `keys`, `terminals` or `hosts` |
+| `tervin://thread/thr_…` | A Thread |
+
 **Opening a `.command` file.** In Finder, choose Open With › Tervin. Tervin shows the whole file and
 where it is, and runs it in a new tab only when you press Run.
 
@@ -56,6 +92,12 @@ where it is, and runs it in a new tab only when you press Run.
 Dock icon hidden, the menu bar item brings the window back, and so does opening Tervin again. In
 `settings.toml` the icon is `dock_icon = "hide"` or `"show"`; starting at login is macOS's own record
 and is not in the file.
+
+**Pause idle agents.** Settings › Advanced › Shell integration, off by default. An agent you started in a pane is paused when its turn has
+ended and nobody has used the pane for the time you choose. The pane says so, and the agent goes on when you go to the
+pane or type in it. Paused, it and the MCP servers it started do nothing at all, timers and connections included: a
+server that does work of its own between turns stops too, because Tervin cannot tell it from one that waits. Only an agent that tells Tervin when its turn
+ends is paused, as Claude Code does. In `settings.toml` it is `pauseAgentsAfter` under `[appearance]`, in minutes; `0` is never.
 
 **Finding things.** ⌘F in Settings searches every setting's name and explanation. In the command
 palette (⌘K), `branch:` or any other kind's name and a colon lists only that kind; the kinds are also

@@ -238,9 +238,10 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   it("a_recorded_thread_opens_on_its_newest_events_in_its_latest_state", async () => {
     // Spec 037 T112, #357. The read holds the newest events and the opening ones, so the state
     // is the record's own last, with its title and its pane from its first events.
+    // The title is what was typed, and not the output attached before it (#1001).
     const events = [
       { id: "e1", payload: { type: "thread.started" }, links: [{ pane_id: "p9" }], agent: { runtime_id: "codex" } },
-      { id: "e2", payload: { type: "user.prompted", text: "Fix the parser" }, links: [] },
+      { id: "e2", payload: { type: "user.prompted", text: "🦀 printed\n\nFix the parser", attached: 11 }, links: [] },
       { id: "e3", payload: { type: "thread.state", state: "working" }, links: [] },
       { id: "e6001", payload: { type: "thread.failed" }, links: [] },
     ] as unknown as api.TervinEvent[];

@@ -113,4 +113,20 @@ describe("the New tab binding", () => {
     expect(count()).toEqual({ tabs: was.tabs + 1, panes: was.panes + 2, windows: 2 });
     opened.mockRestore();
   });
+
+  it("opens_what_settings_says_on_command_t_and_a_terminal_on_command_n_whatever_it_says", async () => {
+    // #982: the owner's rule stands until it is changed, and then one key still gives a terminal.
+    const { container } = await mountApp();
+    const tabs = () => useWorkspace.getState().tabs.length;
+    const was = tabs();
+    act(() => useWorkspace.getState().setAppearance({ newTabOpens: "worktree" }));
+
+    pressKey(paneInput(container), "n", { meta: true });
+    expect(tabs()).toBe(was + 1);
+    expect(useWorkspace.getState().tabTemplate).toBeNull();
+
+    pressKey(paneInput(container), "t", { meta: true });
+    expect(tabs(), "a worktree tab opened before its branch was named").toBe(was + 1);
+    expect(useWorkspace.getState().tabTemplate?.opensIn).toBe("worktree");
+  });
 });

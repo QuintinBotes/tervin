@@ -106,6 +106,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
+import { handOver } from "../lib/attach";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
@@ -1141,6 +1142,10 @@ function RowMenu({
         if (where === "agents") s.setSurface("terminal");
       },
     },
+    // A runtime is told a file's path and opens it itself, and a folder's is nothing it can open.
+    ...(isDir
+      ? []
+      : [{ label: t("explorer.menu.agent"), testid: "explorer-menu-agent", run: () => handOver({ kind: "file", path }) }]),
     {
       label: t("explorer.reveal"),
       testid: "explorer-menu-reveal",

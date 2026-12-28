@@ -1256,7 +1256,7 @@ fn transcripts(store: &block_engine::Store, root: &Path) -> Vec<Transcript> {
             {
                 use tervin_core::EventPayload;
                 let said = match &event.payload {
-                    EventPayload::UserPrompted { text } => text,
+                    EventPayload::UserPrompted { text, .. } => text,
                     EventPayload::AgentMessage {
                         text,
                         is_reasoning: false,

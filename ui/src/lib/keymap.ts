@@ -28,10 +28,10 @@
  * must otherwise reach the shell, where it is a real keystroke that programs
  * depend on.
  *
- * A binding's `keys` may also be a two-chord sequence (`mod+k mod+b`), and a binding
+ * A binding's `keys` may also be a sequence of chords (`mod+k mod+b`), and a binding
  * may be user-authored whole rather than an override of a stock row — carrying an
  * action, an argument, and a fall-through flag of its own. Both extend the table
- * format, not the dispatch idiom: a sequence is two `Chord`s where a binding had one,
+ * format, not the dispatch idiom: a sequence is several `Chord`s where a binding had one,
  * and a `CustomBinding` becomes an ordinary `KeyBinding` in `mergeBindings`.
  */
 
@@ -57,7 +57,7 @@ export interface KeyBinding {
   id: string;
   /** Human label, shown in the reference sheet. */
   label: string;
-  /** Chord, e.g. `mod+shift+p` — or a two-chord sequence, e.g. `mod+k mod+b`. */
+  /** Chord, e.g. `mod+shift+p` — or a sequence of them, e.g. `mod+k mod+b`. */
   keys: string;
   /** Where the binding applies. `global` matches everywhere. */
   when: KeyContext;
@@ -76,6 +76,13 @@ export interface KeyBinding {
    * `PERFORMABLE_ACTIONS`.
    */
   performable?: boolean;
+  /** What the key does after `action`, in order. Only a Ghostty config writes one (`lib/ghostty`). */
+  also?: ChainedAction[];
+}
+
+export interface ChainedAction {
+  action: string;
+  arg?: string;
 }
 
 /**
@@ -92,7 +99,7 @@ export interface CustomBinding {
   action: string;
   /** The parameterized action's argument, as typed. Absent for a stock action. */
   arg?: string;
-  /** A chord or a two-chord sequence, in the form `parseSequence` reads. */
+  /** A chord or a sequence of them, in the form `parseSequence` reads. */
   keys: string;
   when: KeyContext;
   /**
@@ -106,6 +113,7 @@ export interface CustomBinding {
    * action it changes nothing, and the editor offers it only where it works.
    */
   performable?: boolean;
+  also?: ChainedAction[];
 }
 
 /**
@@ -193,7 +201,12 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // ⌥⌘T beside ⌥⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
+  // No default chord for either: ⌥⌘T and ⇧⌘N, the two they are nearest to, are taken (#980).
+  { id: "pane.window", label: "Move pane to new window", keys: "", when: "global" },
+  { id: "tab.window", label: "Move tab to new window", keys: "", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
+  // No default chord: `tab.new` can be set to open the same thing, and it asks before it opens.
+  { id: "tab.worktree", label: "New tab in a Git worktree", keys: "", when: "global" },
   // A terminal where Settings, Layout says: a tab unless it was changed. ⌘N opened a window
   // until the owner asked that new mean a terminal (#951).
   { id: "terminal.new", label: "New terminal", keys: "mod+n", when: "global" },
@@ -566,7 +579,10 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
+  "pane.window": { where: "window" },
+  "tab.window": { where: "window" },
   "tab.new": { where: "window" },
+  "tab.worktree": { where: "window" },
   "terminal.new": { where: "window" },
   "window.new": { where: "window" },
   "tab.close": { where: "window" },
@@ -881,7 +897,11 @@ export const TMUX_ROW = "tmux:";
 export const isLaidUnder = (id: string): boolean => id.startsWith(GHOSTTY_ROW) || id.startsWith(TMUX_ROW);
 
 /** A user-authored binding's label, from the catalog or the stock table. */
-export function customBindingLabel(binding: CustomBinding): string {
+export function customBindingLabel(binding: ChainedAction & { also?: ChainedAction[] }): string {
+  if (binding.also) {
+    const [first, ...rest] = [binding, ...binding.also].map(({ action, arg }) => customBindingLabel({ action, arg }));
+    return [first, ...rest.map((label) => `then ${label}`)].join(", ");
+  }
   const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === binding.action);
   if (parameterized) return parameterized.label(binding.arg ?? "");
   // The raw action id as the last resort, which is what a row whose action this build
@@ -948,6 +968,7 @@ export function mergeBindings(
       action: row.action,
       arg: row.arg,
       performable: row.performable === true,
+      ...(row.also ? { also: row.also } : {}),
     });
   }
 
@@ -1041,24 +1062,21 @@ function normaliseKey(key: string): string {
 }
 
 /**
- * Parse a binding's `keys` into the chords it fires on: one, or two in order.
+ * Parse a binding's `keys` into the chords it fires on: one, or several in order.
  *
  * Space-separated, because `+` joins a chord's own parts and a chord's key can never
  * be a space (`parseChord` writes the space bar as the word `space`), so whitespace is
  * the one separator no chord can contain.
  *
- * Two is the ceiling rather than an arbitrary start. The pending prefix is one visible
- * unit of state — the status rail shows it, Escape cancels it — and every further
- * chord would be another position in a state machine with nothing on screen to say
- * where it stands. Ghostty's key tables go deeper; nothing here needs to until
- * someone does, and then this is the function that learns to count.
+ * As many as are written, as in Ghostty (#1004). The chords held so far are one string, which
+ * the pane's header shows as it grows, so every position in a long sequence is on screen.
  *
- * Returns `null` for anything else — three chords, a part that does not parse — for
- * the reason `parseChord` does: a typo should disable one binding, not break startup.
+ * Returns `null` where a part does not parse, for the reason `parseChord` does: a typo
+ * should disable one binding, not break startup.
  */
 export function parseSequence(keys: string): Chord[] | null {
   const parts = keys.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0 || parts.length > 2) return null;
+  if (parts.length === 0) return null;
   const chords: Chord[] = [];
   for (const part of parts) {
     const chord = parseChord(part);
@@ -1539,7 +1557,7 @@ function meet(a: KeyContext, b: KeyContext): boolean {
   return scopesOf(a).includes(b) || scopesOf(b).includes(a);
 }
 
-/** A compiled binding: `chords` holds one entry for a plain chord, two for a sequence. */
+/** A compiled binding: `chords` holds one entry for a plain chord, more for a sequence. */
 interface Compiled {
   binding: KeyBinding;
   chords: Chord[];
@@ -1567,7 +1585,7 @@ export class Keymap {
       if (!chords) {
         this.invalid.push({
           binding,
-          reason: `“${binding.keys}” is not a valid chord or two-chord sequence.`,
+          reason: `“${binding.keys}” is not a valid chord or sequence of chords.`,
         });
         continue;
       }
@@ -1593,7 +1611,7 @@ export class Keymap {
    * so the two cannot disagree about which binding a keystroke is.
    *
    * Sequences are deliberately not matched here. Their first chord is a question
-   * (`prefixFor`), and their second means something only while a prefix is pending
+   * (`prefixFor`), and the others mean something only while a prefix is pending
    * (`resolveWithPrefix`) — a sequence answering a lone keystroke would be a sequence
    * firing on half of itself.
    */
@@ -1603,37 +1621,48 @@ export class Keymap {
   }
 
   /**
-   * The sequence prefix this event begins, or null when it begins none.
+   * The sequence prefix this event begins, or goes on with where `held` is pending, or null
+   * when no sequence has it there.
    *
-   * Asked only after `resolveBinding` found nothing, and that order is a decision: a
-   * single-chord binding outranks a sequence sharing its chord, because the
-   * alternative holds every such keystroke hostage to a second key that may never
+   * Asked only after `resolveBinding`, or `resolveWithPrefix`, found nothing, and that order
+   * is a decision: a shorter binding outranks a sequence starting with it, because the
+   * alternative holds every such keystroke hostage to a further key that may never
    * come. The pair is reported by `conflicts()` rather than left to the order alone.
    *
    * The prefix comes back as it is written (`mod+k`), because it is about to become
-   * visible state: the status rail formats it for the eye, and `resolveWithPrefix`
+   * visible state: the pane's header formats it for the eye, and `resolveWithPrefix`
    * parses it back for the match.
    */
-  prefixFor(event: KeyboardEvent, context: KeyContext): string | null {
-    const begins = (c: Compiled) => c.chords.length === 2 && matchesChord(event, c.chords[0]!);
-    const hit = this.first(context, begins);
-    return hit ? hit.binding.keys.trim().split(/\s+/)[0]! : null;
+  prefixFor(event: KeyboardEvent, context: KeyContext, held = ""): string | null {
+    const before = parseSequence(held) ?? [];
+    const hit = this.first(
+      context,
+      (c) => c.chords.length > before.length + 1 && this.goesOn(c, before, event),
+    );
+    return hit ? hit.binding.keys.trim().split(/\s+/).slice(0, before.length + 1).join(" ") : null;
   }
 
   /**
-   * The binding a second keystroke completes, or null for a broken sequence.
+   * The binding a further keystroke completes, or null where it completes none.
    *
-   * Null is an answer the caller acts on, not a failure: the keystroke reaches the
-   * program, which is the load-bearing invariant kept on the second key as much as the
-   * first. The prefix consumed one keystroke on the possibility of a sequence, and the
-   * possibility is now settled either way.
+   * Null is an answer the caller acts on, not a failure: `prefixFor` says whether a longer
+   * sequence goes on, and where none does the keystroke and the ones held before it reach the
+   * program, which is the load-bearing invariant kept on every key of a sequence.
    */
   resolveWithPrefix(prefix: string, event: KeyboardEvent, context: KeyContext): KeyBinding | null {
-    const first = parseChord(prefix);
-    if (!first) return null;
+    const before = parseSequence(prefix);
+    if (!before) return null;
     const completes = (c: Compiled) =>
-      c.chords.length === 2 && sameChord(c.chords[0]!, first) && matchesChord(event, c.chords[1]!);
+      c.chords.length === before.length + 1 && this.goesOn(c, before, event);
     return this.first(context, completes)?.binding ?? null;
+  }
+
+  /** Whether a sequence starts with the chords held and has this keystroke next. */
+  private goesOn({ chords }: Compiled, before: Chord[], event: KeyboardEvent): boolean {
+    return (
+      before.every((chord, at) => sameChord(chord, chords[at]!)) &&
+      matchesChord(event, chords[before.length]!)
+    );
   }
 
   /**
@@ -1721,9 +1750,9 @@ export class Keymap {
    * resolved, because which one wins would otherwise depend on list order, which a
    * user cannot see.
    *
-   * `prefix`: a single-chord binding equal to a sequence's first chord, anywhere the
+   * `prefix`: a binding equal to the start of a longer sequence, anywhere the
    * two can meet — the same context, or either side global. The dispatcher answers
-   * lone chords before it considers prefixes (`prefixFor` says why), so the sequence
+   * the shorter one before it considers prefixes (`prefixFor` says why), so the sequence
    * can never start where both apply; unreported, that would be resolution order
    * deciding in silence, which is the same defect the first kind is reported for. Two
    * sequences sharing a prefix are not a conflict — that is what a prefix is for — and
@@ -1751,11 +1780,10 @@ export class Keymap {
           kind: "chord" as const,
         }));
 
-    const singles = this.compiled.filter((c) => c.chords.length === 1);
-    const sequences = this.compiled.filter((c) => c.chords.length === 2);
-    for (const seq of sequences) {
-      for (const single of singles) {
-        if (!meet(single.binding.when, seq.binding.when) || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
+    for (const seq of this.compiled) {
+      for (const single of this.compiled) {
+        if (single.chords.length >= seq.chords.length || !meet(single.binding.when, seq.binding.when)) continue;
+        if (!single.chords.every((chord, at) => sameChord(chord, seq.chords[at]!))) continue;
         out.push({
           // The sequence's keys, because the sequence is the half that dies: the row
           // reporting this has to name the thing that will never fire.
@@ -1810,7 +1838,7 @@ export function keymapFor(overrides: BindingOverrides, custom: CustomBinding[] =
 }
 
 /**
- * Render a chord for display: `mod+shift+p` becomes `⇧⌘P` on macOS. A two-chord
+ * Render a chord for display: `mod+shift+p` becomes `⇧⌘P` on macOS. A
  * sequence is its chords formatted one at a time — `mod+k mod+b` is `⌘K ⌘B` — because
  * that is how the sequence is pressed, and a joined `⌘K⌘B` reads as one impossible
  * chord.

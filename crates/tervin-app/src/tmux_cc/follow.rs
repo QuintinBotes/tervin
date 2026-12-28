@@ -5,15 +5,22 @@
 //! tmux again, and what differs goes to the window whole ([`CcEvent::Arranged`]). The window answers only with the
 //! grid each pane is drawn at, and [`Follow::settle`] turns those into the window size and layout
 //! tmux is told. What was told is not reported back, or the two would answer each other for ever.
+//!
+//! **Whose size a window has** (#1005). A size stated for a window in control mode caps it for every
+//! client, whatever `window-size` says, so a small split here would shrink somebody's terminal.
+//! `ignore-size` is what tmux has against that: a client with it counts only while every client
+//! attached to the server has it. So Tervin has it while a terminal shows one of these windows, and
+//! while nobody else is attached, for the terminal that comes next ([`Follow::share`]).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use session_manager::tmux_control::{
-    arranged, capture_pane_command, panes, Arranged, ControlError, PaneRef, Reply,
-    ARRANGED_COMMAND, PANES_COMMAND,
+    arranged, capture_pane_command, clients, panes, tmux_id, Arranged, Client, ControlError,
+    ControlMode, PaneRef, Reply, ARRANGED_COMMAND, CLIENTS_COMMAND, ORDER_SUBSCRIPTION,
+    PANES_COMMAND,
 };
 use session_manager::tmux_layout::{Cell, Layout};
 use tervin_core::PaneId;
@@ -32,8 +39,9 @@ pub const HISTORY_ROWS: u32 = 9_900;
 /// neighbours, one report each, and half of such a pair is an arrangement nobody asked for.
 const SETTLE: Duration = Duration::from_millis(50);
 
-/// How long an action waits for tmux's answer, as `tmux_control` does for any command.
-const ANSWER: Duration = Duration::from_secs(10);
+/// How long until something the queue to tmux refused is tried again. Nothing else would bring the
+/// tabs back in step, and a second is soon enough for a client that was not reading at all.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// What a tab drawn from tmux can ask of it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -44,10 +52,11 @@ pub enum Act {
     SplitDown,
     /// Ends what runs in the pane.
     KillPane,
-    /// Ends what runs in every pane of the window. Named by the question that was answered: the
-    /// pane it was pressed in may have moved to another window since.
+    /// Ends what runs in these panes of the window. Both are named by the question that was answered:
+    /// a pane may have left the window since, or come to it.
     KillWindow {
         window: String,
+        panes: Vec<String>,
     },
     Zoom,
     Unzoom,
@@ -55,6 +64,20 @@ pub enum Act {
     Swap {
         with_pane: String,
     },
+    /// Move a window along the session's, to one side of another.
+    MoveWindow {
+        window: String,
+        beside: String,
+        after: bool,
+    },
+    /// Move the pane beside one of another window. A window left without panes goes; the
+    /// program runs on.
+    #[serde(rename_all = "camelCase")]
+    MovePane {
+        with_pane: String,
+    },
+    /// Move the pane to a window of its own, after the one it was in.
+    BreakPane,
 }
 
 /// A window's splits as the UI draws them, with sizes in cells.
@@ -83,6 +106,8 @@ pub(super) struct Follow {
     /// Weak, because closures waiting in the client's reply queue hold this: see
     /// [`Connection::panes`] for the cycle.
     conn: OnceLock<Weak<Connection>>,
+    /// tmux's name for this client.
+    client: OnceLock<String>,
 }
 
 #[derive(Default)]
@@ -96,6 +121,16 @@ struct State {
     ask_again: bool,
     /// An arrangement was dropped because a size drawn here was not told yet.
     missed: bool,
+    /// The windows' order as the UI last heard it.
+    order: Vec<String>,
+    /// The size last stated for the client as a whole.
+    client_size: (u16, u16),
+    /// Whether this client has `ignore-size`. `None` before tmux 3.2, which has no such flag.
+    ignoring: Option<bool>,
+    /// A terminal shows these windows, so their size is that terminal's.
+    theirs: bool,
+    /// Another client shows them and is held to the size drawn here.
+    shared: bool,
 }
 
 struct Win {
@@ -109,6 +144,11 @@ struct Win {
     telling: bool,
     /// A report of drawn sizes waits for [`SETTLE`].
     waiting: bool,
+    /// [`CcWindow::held`] and [`CcWindow::shared`], as the UI last heard them.
+    held: bool,
+    shared: bool,
+    /// Not held any more, and the layout drawn here not stated since.
+    let_go: bool,
 }
 
 impl Follow {
@@ -129,6 +169,7 @@ impl Follow {
             events,
             state: Mutex::default(),
             conn: OnceLock::new(),
+            client: OnceLock::new(),
         })
     }
 
@@ -140,6 +181,63 @@ impl Follow {
         self.conn.get()?.upgrade()
     }
 
+    /// Learn who else is attached, before this client states a size.
+    pub(super) fn meet(&self, control: &ControlMode, size: (u16, u16)) -> Result<(), ControlError> {
+        // A tmux without one of these refuses it, and what it cannot do is said where it shows.
+        let known = |command: &str| match control.command(command) {
+            Ok(_) => Ok(true),
+            Err(ControlError::Refused(_)) => Ok(false),
+            Err(e) => Err(e),
+        };
+        {
+            let ignoring = known(&ignore_size(true))?.then_some(true);
+            let mut state = lock(&self.state);
+            state.client_size = size;
+            state.ignoring = ignoring;
+        }
+        known(ORDER_SUBSCRIPTION)?;
+        let name = control.command("display-message -p '#{client_name}'")?;
+        let _ = self.client.set(name.text().trim().to_string());
+        let clients = clients(&control.command(CLIENTS_COMMAND)?)?;
+        self.share(control, &clients);
+        Ok(())
+    }
+
+    /// Decide from who is attached whether the sizes drawn here count, and tell tmux where that
+    /// changed.
+    fn share(&self, control: &ControlMode, clients: &[Client]) {
+        let Some(me) = clients.iter().find(|c| Some(&c.name) == self.client.get()) else {
+            return;
+        };
+        let others: Vec<&Client> = clients.iter().filter(|c| c.name != me.name).collect();
+        let with_us = |c: &&&Client| c.windows.iter().any(|w| me.windows.contains(w));
+        let terminal = others
+            .iter()
+            .filter(with_us)
+            .any(|c| !c.control && !c.uncounted);
+        let control_too = others.iter().filter(with_us).any(|c| c.control);
+        let (ignore, (cols, rows)) = {
+            let mut state = lock(&self.state);
+            state.theirs = terminal && state.ignoring.is_some();
+            // Another control client is not given way to: one that states no size, as a script
+            // does, looks the same from here, and giving way to it leaves nobody to size the window.
+            state.shared = !state.theirs && (terminal || control_too);
+            let ignore = state.theirs || others.is_empty();
+            if state.ignoring.is_none_or(|now| now == ignore) {
+                return;
+            }
+            (ignore, state.client_size)
+        };
+        // The flag alone resizes nothing; a size stated after it makes tmux work them all out.
+        let sent = control.command_pair(
+            (&ignore_size(ignore), |_| {}),
+            (&format!("refresh-client -C {cols}x{rows}"), |_| {}),
+        );
+        if sent.is_ok() {
+            lock(&self.state).ignoring = Some(ignore);
+        }
+    }
+
     pub(super) fn renamed(&self, session: String) {
         *lock(&self.session) = session;
     }
@@ -147,8 +245,8 @@ impl Follow {
     /// Ask tmux how the session stands. One question at a time: a drag in another client is a line
     /// for every step of it.
     ///
-    /// Sent from a thread of its own. Most callers are the connection's reader, and one that waits
-    /// for tmux to take a line cannot read what tmux must say first.
+    /// Sent from a thread of its own: most callers are the connection's reader, and a question the
+    /// queue refuses is asked again until it is taken.
     pub(super) fn ask(self: &Arc<Self>) {
         {
             let mut state = lock(&self.state);
@@ -160,14 +258,29 @@ impl Follow {
             state.ask_again = false;
         }
         let me = Arc::clone(self);
-        std::thread::spawn(move || me.question());
+        std::thread::spawn(move || {
+            while let Some(Err(e)) = me.question() {
+                if !matches!(e, ControlError::NotSent) {
+                    break;
+                }
+                std::thread::sleep(AGAIN);
+            }
+        });
     }
 
-    fn question(self: &Arc<Self>) {
+    fn question(self: &Arc<Self>) -> Option<Result<(), ControlError>> {
         let windows = Arc::new(Mutex::new(None));
         let heard = Arc::clone(&windows);
         let me = Arc::clone(self);
         let sent = self.conn().map(|conn| {
+            let attached = Arc::clone(self);
+            conn.control
+                .command_with(CLIENTS_COMMAND, move |reply: Result<Reply, _>| {
+                    let clients = reply.and_then(|r| clients(&r));
+                    if let (Ok(clients), Some(conn)) = (clients, attached.conn()) {
+                        attached.share(&conn.control, &clients);
+                    }
+                })?;
             conn.control.command_pair(
                 (ARRANGED_COMMAND, move |reply: Result<Reply, _>| {
                     *lock(&heard) = reply.and_then(|r| arranged(&r)).ok();
@@ -179,6 +292,7 @@ impl Follow {
                         if let Some(session) = me.merge(windows, panes) {
                             (me.events)(CcEvent::Arranged(session));
                         }
+                        me.resettle();
                     }
                     let again = {
                         let mut state = lock(&me.state);
@@ -191,9 +305,10 @@ impl Follow {
                 }),
             )
         });
-        if !matches!(sent, Some(Ok(()))) {
+        if !matches!(sent, Some(Ok(()) | Err(ControlError::NotSent))) {
             lock(&self.state).asking = false;
         }
+        sent
     }
 
     /// Take in what tmux listed. `None` where the window already shows it, or where a size drawn here
@@ -275,6 +390,7 @@ impl Follow {
             }
         }
 
+        let (theirs, shared) = (state.theirs, state.shared);
         let mut changed = false;
         let mut next = HashMap::new();
         let mut out_windows = Vec::with_capacity(windows.len());
@@ -292,15 +408,23 @@ impl Follow {
                 .map(|p| p.id.clone());
             let line = layout.line();
             let before = state.windows.remove(&window.id);
-            changed |= before
-                .as_ref()
-                .is_none_or(|w| w.line != line || w.zoomed != zoomed);
+            let size = (layout.width, layout.height);
+            // Or `window-size` is `manual`, or a tmux that cannot be told apart from one.
+            let held = theirs
+                || before
+                    .as_ref()
+                    .is_some_and(|w| w.asked.is_some_and(|asked| asked != size));
+            changed |= before.as_ref().is_none_or(|w| {
+                w.line != line || w.zoomed != zoomed || w.held != held || w.shared != shared
+            });
             out_windows.push(CcWindow {
                 id: window.id.clone(),
                 name: window.name.clone(),
                 active: window.active,
                 zoomed: zoomed.as_ref().and_then(|id| names.get(id).cloned()),
                 layout: Some(node),
+                held: held.then_some(size),
+                shared,
             });
             next.insert(
                 window.id.clone(),
@@ -309,14 +433,21 @@ impl Follow {
                     line,
                     zoomed,
                     asked: before.as_ref().and_then(|w| w.asked),
+                    // Let go, so the layout drawn here is stated again ([`Follow::resettle`]).
+                    let_go: !held && before.is_some_and(|w| w.held),
                     telling: false,
-                    waiting: before.is_some_and(|w| w.waiting),
+                    waiting: false,
+                    held,
+                    shared,
                 },
             );
         }
         // What is left was not listed.
         changed |= !state.windows.is_empty();
         state.windows = next;
+        let order: Vec<String> = out_windows.iter().map(|w| w.id.clone()).collect();
+        changed |= state.order != order;
+        state.order = order;
         state.drawn.retain(|id, _| names.contains_key(id));
         changed.then(|| AttachedSession {
             connection_id: self.id.clone(),
@@ -324,6 +455,23 @@ impl Follow {
             windows: out_windows,
             panes: out_panes,
         })
+    }
+
+    /// State the layout of each window that is this one's to size again: tmux has scaled what the
+    /// other client had.
+    fn resettle(self: &Arc<Self>) {
+        let windows: Vec<String> = lock(&self.state)
+            .windows
+            .iter_mut()
+            .filter(|(_, win)| win.let_go && !win.waiting)
+            .map(|(id, win)| {
+                (win.let_go, win.waiting) = (false, true);
+                id.clone()
+            })
+            .collect();
+        for window in windows {
+            self.settle_after(SETTLE, window);
+        }
     }
 
     /// A pane is drawn at this grid now.
@@ -341,9 +489,14 @@ impl Follow {
                 _ => return,
             }
         }
+        self.settle_after(SETTLE, window);
+    }
+
+    /// [`Self::settle`] a window that is marked as waiting, once `wait` is over.
+    fn settle_after(self: &Arc<Self>, wait: Duration, window: String) {
         let me = Arc::clone(self);
         std::thread::spawn(move || {
-            std::thread::sleep(SETTLE);
+            std::thread::sleep(wait);
             if let Some(win) = lock(&me.state).windows.get_mut(&window) {
                 win.waiting = false;
             }
@@ -365,9 +518,14 @@ impl Follow {
     /// Tell tmux the size and layout the window is drawn at, once every pane of it is drawn.
     fn settle(self: &Arc<Self>, window: &str) {
         let Some(conn) = self.conn() else { return };
-        let (size, layout) = {
+        let (size, layout, before) = {
             let mut state = lock(&self.state);
-            let State { windows, drawn, .. } = &mut *state;
+            let State {
+                windows,
+                drawn,
+                theirs,
+                ..
+            } = &mut *state;
             let Some(win) = windows.get_mut(window) else {
                 return;
             };
@@ -389,55 +547,63 @@ impl Follow {
             };
             // Another client holds the window at its own size, so an arrangement for this size
             // would be cut to that one: only the size is stated, for when it lets go.
-            let held = win
-                .asked
-                .is_some_and(|asked| asked != (win.layout.width, win.layout.height));
+            let held = *theirs
+                || win
+                    .asked
+                    .is_some_and(|asked| asked != (win.layout.width, win.layout.height));
             let layout = layout.filter(|fitted| !held && fitted.line() != win.line);
             if layout.is_none() && win.asked == Some(size) {
                 return;
             }
+            let before = (win.asked, win.line.clone(), win.layout.clone());
             win.asked = Some(size);
             win.telling = true;
             if let Some(fitted) = &layout {
                 win.line = fitted.line();
                 win.layout = fitted.clone();
             }
-            (size, layout.map(|fitted| fitted.line()))
+            (size, layout.map(|fitted| fitted.line()), before)
         };
 
         let (cols, rows) = size;
+        // A question where there is no layout to give, so that both have an answer to end on.
+        let arrange = match &layout {
+            Some(line) => format!("select-layout -t {window} '{line}'"),
+            None => "display-message -p ''".to_string(),
+        };
         let me = Arc::clone(self);
+        let after = Arc::clone(self);
+        let told = window.to_string();
         // Per window, since a tab that is split has more pane heads than one that is not. tmux before
-        // 3.3 has one size per client and refuses this form.
-        let sent = conn
-            .control
-            .command_with(
+        // 3.3 has one size per client and refuses this form. As a pair, so that a size is never
+        // told without its layout.
+        let sent = conn.control.command_pair(
+            (
                 &format!("refresh-client -C {window}:{cols}x{rows}"),
                 move |reply| {
                     if let (Err(ControlError::Refused(_)), Some(conn)) = (reply, me.conn()) {
+                        lock(&me.state).client_size = size;
                         std::thread::spawn(move || {
                             let _ = conn.control.refresh_client_size(cols, rows);
                         });
                     }
                 },
-            )
-            .and_then(|()| {
-                let me = Arc::clone(self);
-                let told = window.to_string();
-                // A question where there is no layout to give, so that both have an answer to end on.
-                let arrange = match &layout {
-                    Some(line) => format!("select-layout -t {window} '{line}'"),
-                    None => "display-message -p ''".to_string(),
-                };
-                conn.control.command_with(&arrange, move |_| {
-                    // Off the reader, as in [`Follow::ask`].
-                    std::thread::spawn(move || me.told(&told));
-                })
-            });
-        if sent.is_err() {
-            if let Some(win) = lock(&self.state).windows.get_mut(window) {
-                win.telling = false;
-            }
+            ),
+            (&arrange, move |_| {
+                // Off the reader, as in [`Follow::ask`].
+                std::thread::spawn(move || after.told(&told));
+            }),
+        );
+        let Err(e) = sent else { return };
+        let again = matches!(e, ControlError::NotSent);
+        if let Some(win) = lock(&self.state).windows.get_mut(window) {
+            // tmux heard none of it, so it stands as it did.
+            (win.asked, win.line, win.layout) = before;
+            win.telling = false;
+            win.waiting |= again;
+        }
+        if again {
+            self.settle_after(AGAIN, window.to_string());
         }
     }
 
@@ -468,6 +634,28 @@ impl Follow {
         let window = self.window_of(tmux_pane).ok_or_else(gone)?;
         // The pane's own directory, as a new pane here opens in the focused one's.
         let made = "-P -F '#{pane_id}' -c '#{pane_current_path}'";
+        let known = |window: &String| {
+            if lock(&self.state).windows.contains_key(window) {
+                return Ok(());
+            }
+            Err(ControlError::Ended(
+                "this window is no longer in the tmux session".to_string(),
+            ))
+        };
+        let pane_of = |pane: &String| {
+            let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
+            routes
+                .get(pane)
+                .filter(|r| r.connection == self.id)
+                .map(|r| r.tmux_pane.clone())
+                .ok_or_else(gone)
+        };
+        // tmux finds a pane or a window by its bare name on the whole server, and in whichever session
+        // was used last where it is in two. Named in full, it is found here or not at all.
+        let session = || -> Result<String, ControlError> {
+            let id = conn.control.command("display-message -p '#{session_id}'")?;
+            Ok(tmux_id('$', id.text().trim()).ok_or_else(gone)?.to_string())
+        };
         let command = match act {
             Act::NewWindow => {
                 // `new-window` takes no pane, so its directory is asked of the pane first.
@@ -479,38 +667,81 @@ impl Follow {
                     .text()
                     .into_owned();
                 format!(
-                    "new-window -a -t {window} -P -F '#{{pane_id}}' -c {}",
+                    "new-window -a -t '{}:{window}' -P -F '#{{pane_id}}' -c {}",
+                    session()?,
                     tmux_quote(&path)
                 )
             }
             Act::SplitRight => format!("split-window -h -t {tmux_pane} {made}"),
             Act::SplitDown => format!("split-window -v -t {tmux_pane} {made}"),
             Act::KillPane => format!("kill-pane -t {tmux_pane}"),
-            Act::KillWindow { window } => {
-                if !lock(&self.state).windows.contains_key(window) {
-                    return Err(ControlError::Ended(
-                        "this window is no longer in the tmux session".to_string(),
-                    ));
+            // Pane by pane, and not `kill-window`, which would end one that came to it unseen.
+            Act::KillWindow { window, panes } => {
+                known(window)?;
+                let session = session()?;
+                let mut done = Err(gone());
+                for pane in panes.iter().filter_map(|pane| pane_of(pane).ok()) {
+                    let me = Arc::clone(self);
+                    let command = format!("kill-pane -t '{session}:{window}.{pane}'");
+                    let killed = conn
+                        .control
+                        .command_first(&command, move |_| me.forget(&[pane]));
+                    if done.is_err() {
+                        done = killed.map(|_| None);
+                    }
                 }
-                format!("kill-window -t {window}")
+                return done;
             }
-            // `resize-pane -Z` turns it over, so tmux is asked which way it stands.
-            Act::Zoom => format!(
-                "if-shell -F -t {tmux_pane} '#{{window_zoomed_flag}}' '' 'resize-pane -Z -t {tmux_pane}'"
-            ),
-            Act::Unzoom => format!(
-                "if-shell -F -t {tmux_pane} '#{{window_zoomed_flag}}' 'resize-pane -Z -t {tmux_pane}'"
-            ),
+            // `resize-pane -Z` turns it over, so tmux looks which way it stands first. The pane is
+            // compared too: for one that is gone tmux would answer for the window in front.
+            Act::Zoom | Act::Unzoom => {
+                let already = if *act == Act::Zoom { "1" } else { "0" };
+                conn.control.command_if(
+                    tmux_pane,
+                    &format!(
+                        "#{{&&:#{{==:#{{pane_id}},{tmux_pane}}},#{{==:#{{window_zoomed_flag}},{already}}}}}"
+                    ),
+                    "display-message -p \"\"",
+                    &format!("resize-pane -Z -t {tmux_pane}"),
+                )?;
+                return Ok(None);
+            }
             Act::Swap { with_pane } => {
-                let other = {
-                    let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
-                    routes
-                        .get(with_pane)
-                        .filter(|r| r.connection == self.id)
-                        .map(|r| r.tmux_pane.clone())
-                }
-                .ok_or_else(gone)?;
-                format!("swap-pane -d -s {tmux_pane} -t {other}")
+                format!("swap-pane -d -s {tmux_pane} -t {}", pane_of(with_pane)?)
+            }
+            Act::MoveWindow {
+                window,
+                beside,
+                after,
+            } => {
+                known(window)?;
+                known(beside)?;
+                // In this session, since a window can be linked into another. And the session's current
+                // window stays so: with `-d` tmux goes to another one when that is what moves.
+                let here = conn
+                    .control
+                    .command("display-message -p '#{session_id} #{window_id}'")?;
+                let here = here.text();
+                let (session, current) = here.trim().split_once(' ').ok_or_else(gone)?;
+                let session = tmux_id('$', session).ok_or_else(gone)?;
+                let side = if *after { "-a" } else { "-b" };
+                let stay = if current == window { "" } else { "-d " };
+                format!("move-window {stay}{side} -s '{session}:{window}' -t '{session}:{beside}'")
+            }
+            Act::MovePane { with_pane } => {
+                let beside = pane_of(with_pane)?;
+                let there = self.window_of(&beside).ok_or_else(gone)?;
+                let session = session()?;
+                format!(
+                    "join-pane -d -h -s '{session}:{window}.{tmux_pane}' -t '{session}:{there}.{beside}'"
+                )
+            }
+            Act::BreakPane => {
+                let session = session()?;
+                format!(
+                    "break-pane -d -a -s '{session}:{window}.{tmux_pane}' -t '{session}:{window}' \
+                     -P -F '#{{pane_id}}'"
+                )
             }
         };
 
@@ -518,24 +749,12 @@ impl Follow {
         // session's end, which would otherwise say of a pane just ended here that it runs on.
         let ended: Vec<String> = match act {
             Act::KillPane => vec![tmux_pane.to_string()],
-            Act::KillWindow { window } => lock(&self.panes)
-                .iter()
-                .filter(|(_, b)| &b.window == window)
-                .map(|(id, _)| id.clone())
-                .collect(),
             _ => Vec::new(),
         };
         let me = Arc::clone(self);
-        let (send, answer) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
-        conn.control.command_with(&command, move |reply| {
-            if reply.is_ok() {
-                me.forget(&ended);
-            }
-            let _ = send.send(reply);
-        })?;
-        let reply = answer
-            .recv_timeout(ANSWER)
-            .map_err(|_| ControlError::TimedOut)??;
+        let reply = conn
+            .control
+            .command_first(&command, move |_| me.forget(&ended))?;
         let made = reply.text().trim().to_string();
         Ok((!made.is_empty()).then_some(made))
     }
@@ -632,6 +851,13 @@ fn node(layout: &Layout, names: &HashMap<String, String>) -> Option<CcNode> {
             sizes,
         }),
     }
+}
+
+fn ignore_size(on: bool) -> String {
+    format!(
+        "refresh-client -f '{}ignore-size'",
+        if on { "" } else { "!" }
+    )
 }
 
 /// One word for tmux's own command parser: in single quotes it reads nothing, and a quote is

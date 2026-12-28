@@ -1016,6 +1016,12 @@ impl Terminals {
         }
     }
 
+    /// The process `pane` was started with, whoever holds the pane. It asks the daemon.
+    pub fn pane_child(&self, pane: &PaneId) -> Option<terminal_core::process::ChildProcess> {
+        let panes = self.pane_children().ok()?;
+        panes.into_iter().find(|(id, _)| id == pane.as_str())?.1
+    }
+
     /// Be told whenever this window loses its connection to the daemon.
     ///
     /// A no-op for the in-process arm, and not because it is unimplemented there: a
@@ -1241,6 +1247,9 @@ pub struct AppState {
     /// Workspace windows the person closed in this run (#330). Their webview's last save
     /// is dropped, so a closed window is not offered again at the next launch.
     pub closed_windows: Mutex<HashSet<String>>,
+    /// What a window that is being built is to open in place of its saved session (#982), by its
+    /// label: taken once by that window, so a reload restores what it holds by then.
+    pub window_openings: Mutex<HashMap<String, String>>,
     /// The pane keys each workspace window last asked `scrollback_retain` to keep (#330).
     /// Saved output is kept for the union, so one window's save cannot delete another's.
     pub retained_scrollback: Mutex<HashMap<String, Vec<String>>>,
@@ -1261,6 +1270,8 @@ pub struct AppState {
     pub proofmesh_watch: crate::proofmesh_watch::Watch,
     /// The open project's sidecars (spec 041).
     pub sidecars: crate::sidecar::Sidecars,
+    /// The file panel's language servers (#989).
+    pub language_servers: crate::language_server::Servers,
     /// The programs of the person's extensions (spec 058), which no project change touches.
     pub programs: crate::sidecar::Sidecars,
     /// The previews the person opened from the window, and who is driving each (spec 044).
@@ -1391,6 +1402,8 @@ pub struct AppState {
     /// Agents the user started themselves in a pane, which Tervin observes but
     /// cannot drive.
     pub pane_agents: crate::pane_agents::PaneAgents,
+    /// Agents in panes paused while nobody uses them (#1006).
+    pub agent_pause: crate::agent_pause::AgentPause,
     /// Whether the active theme's background is dark, and which panes asked to be told
     /// when that changes (DEC mode 2031).
     ///
@@ -1499,6 +1512,8 @@ pub struct AppState {
     /// here before the PTY registry, which is what lets a control-mode pane share the
     /// UI's ordinary write path. See [`crate::tmux_cc`].
     pub tmux_cc: crate::tmux_cc::TmuxCc,
+    /// Which window each pane's output goes to, and the panes on their way to another (#980).
+    pub moves: crate::pane_move::Moves,
     /// The external control socket's listener, while one is running.
     ///
     /// `None` is the shipped default and the whole of the off state: no listener, no
@@ -1762,6 +1777,7 @@ impl AppState {
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
             closed_windows: Mutex::new(HashSet::new()),
+            window_openings: Mutex::new(HashMap::new()),
             retained_scrollback: Mutex::new(HashMap::new()),
             program_notices: Mutex::new(HashMap::new()),
             keep_awake: Mutex::new(None),
@@ -1770,6 +1786,7 @@ impl AppState {
             proofmesh: crate::proofmesh::Proofmesh::default(),
             proofmesh_watch: crate::proofmesh_watch::Watch::default(),
             sidecars: crate::sidecar::Sidecars::default(),
+            language_servers: crate::language_server::Servers::default(),
             programs: crate::sidecar::Sidecars::of_extensions(),
             // This binary, which answers `tervin preview` before it starts the app.
             previews: Arc::new(crate::drive::Previews::new(
@@ -1811,6 +1828,7 @@ impl AppState {
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
+            agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
@@ -1835,6 +1853,7 @@ impl AppState {
             screens: Arc::default(),
             ctl_splits: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
+            moves: crate::pane_move::Moves::default(),
             // Off until something reads the stored setting and starts one — which is
             // `crate::run` and the Settings toggle, never this constructor. A test
             // building state must not open a socket another process could write to.
@@ -2404,6 +2423,21 @@ impl AppState {
         self.pane_order.lock()
     }
 
+    /// [`Self::pane_write_in`], for a line that was let through because of where the pane stands:
+    /// refused while the pane is on its way to another window, when that was read from output
+    /// older than what the pane has printed (#980).
+    pub fn pane_write_now(
+        &self,
+        order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        data: &[u8],
+    ) -> anyhow::Result<()> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
+        }
+        self.pane_write_in(order, pane_id, data)
+    }
+
     /// [`Self::pane_write`], for a caller that holds the order.
     pub fn pane_write_in(
         &self,
@@ -2411,6 +2445,9 @@ impl AppState {
         pane_id: &PaneId,
         data: &[u8],
     ) -> anyhow::Result<()> {
+        if self.moves.keep_typed(pane_id, data) {
+            return Ok(());
+        }
         // Before the write, so that the prompt or command it brings is seen after it.
         let runs =
             data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
@@ -2422,6 +2459,11 @@ impl AppState {
         }
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
+        }
+        // It has to be running to read it (#1006).
+        self.agent_pause.go_on(pane_id);
+        if runs {
+            self.agent_pause.given_a_line(pane_id);
         }
         Ok(self.terminals.write(pane_id, data)?)
     }
@@ -2441,6 +2483,7 @@ impl AppState {
         if self.tmux_cc.close(pane_id.as_str()) {
             return Ok(());
         }
+        self.agent_pause.forget(pane_id);
         Ok(self.terminals.close(pane_id)?)
     }
 
@@ -2819,6 +2862,8 @@ impl AppState {
     /// Drop a pane's record, and what programs put on it.
     pub fn forget_pane(&self, pane_id: &PaneId) {
         self.panes.write().remove(pane_id);
+        crate::past_notices::pane_gone(pane_id);
+        self.moves.forget(pane_id);
         self.screens.pane_gone(pane_id.as_str());
         crate::sidecar::target_gone(self, pane_id.as_str());
         // A notice still held for quiet hours would open a pane that is not there.
@@ -5581,6 +5626,7 @@ impl TervinArbiter {
                             crate::notices::Kind::Approval,
                             &prefs,
                             &notify::approval::banner(&asked),
+                            &crate::past_notices::Source::request(&asked),
                         );
                     }
                     // Slack has its own cell, read inside; a request answered already
@@ -8284,6 +8330,7 @@ mod tests {
                     .collect(),
                 support: tervin_core::CapabilityLevel::Supported,
                 help_program: None,
+                options: Vec::new(),
             }
         }
 

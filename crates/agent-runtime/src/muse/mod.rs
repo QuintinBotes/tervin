@@ -17,7 +17,7 @@ pub mod protocol;
 
 use crate::path::Located;
 use crate::runtime::{
-    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
+    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession, OneText,
     PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
     SessionMetadata,
 };
@@ -172,7 +172,9 @@ pub fn capabilities() -> Capabilities {
         ),
         subagents: unobserved("Muse reports a subagent as an item with its own session."),
         reasoning_text: unobserved("Muse streams reasoning as items."),
-        image_input: unobserved("A prompt can carry an image."),
+        image_input: CapabilityLevel::unsupported(
+            "Tervin does not send Muse an image yet. Name the file's path in the prompt instead.",
+        ),
         cost_reporting: unobserved(
             "Muse reports tokens for each model call. Every model in this install's catalogue \
              has no price, so Tervin would show tokens and never derive money.",
@@ -421,9 +423,12 @@ impl MuseRuntime {
             .ok_or_else(|| Self::refuse(NO_GATING_PROFILE))?;
         // The first prompt takes the path every later one does, the image refusal
         // included, and is refused before anything is spawned; its effort is kept below.
-        if let Some(prompt) = config.prompt.take().filter(|p| !p.trim().is_empty()) {
-            config.prompt = Some(with_attachments(prompt, &config.attachments)?);
-        }
+        let first = config
+            .prompt
+            .take()
+            .filter(|p| !p.trim().is_empty())
+            .map(|prompt| with_attachments(prompt, &config.attachments))
+            .transpose()?;
         let binary = config.binary.clone().unwrap_or_else(|| BINARY.to_string());
         let program = crate::path::spawn_name_for(&binary, &config.env);
 
@@ -569,7 +574,7 @@ impl MuseRuntime {
             raws: Mutex::new(Some(raws_rx)),
             first_effort: Mutex::new(config.effort.clone()),
         };
-        let started = session.start(&config, mode, &profile, resume).await;
+        let started = session.start(&config, first, mode, &profile, resume).await;
         // Only from "not known": a mode already confirmed stays confirmed.
         shared.asks.send_if_modified(|asks| {
             let unknown = asks.is_none();
@@ -1391,8 +1396,8 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
 }
 
 /// A prompt with its attachments before it as their text. An image is refused, not sent,
-/// until a Muse image turn has been seen (`image_input` is Partial).
-fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
+/// until a Muse image turn has been seen (`image_input` is Unsupported).
+fn with_attachments(content: String, attachments: &[Attachment]) -> Result<OneText> {
     crate::runtime::with_attachments(content, attachments).ok_or_else(|| {
         RuntimeError::not_sent(MuseRuntime::refuse(
             "an image attachment in a Muse Thread yet",
@@ -1414,6 +1419,7 @@ impl MuseSession {
     async fn start(
         &self,
         config: &LaunchConfig,
+        first: Option<OneText>,
         mode: &str,
         profile: &str,
         resume: Option<&str>,
@@ -1575,24 +1581,23 @@ impl MuseSession {
             shared.emit(vec![event]);
         }
 
-        if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
+        if let Some(prompt) = first {
             self.turn(prompt).await?;
         }
         Ok(())
     }
 
     /// The one `user.prompted` for a prompt, emitted before its write so no reply precedes it.
-    fn prompted(&self, text: &str) -> tervin_core::EventId {
+    fn prompted(&self, turn: &OneText) -> tervin_core::EventId {
         let prompted = self.shared.normalizer.lock().event(
-            text.lines()
+            turn.text
+                .lines()
                 .next()
                 .unwrap_or("")
                 .chars()
                 .take(120)
                 .collect::<String>(),
-            EventPayload::UserPrompted {
-                text: text.to_string(),
-            },
+            turn.prompted(),
         );
         let prompt_event = prompted.id.clone();
         self.shared.emit(vec![prompted]);
@@ -1600,14 +1605,14 @@ impl MuseSession {
     }
 
     /// One prompt. While a turn runs Muse queues it for the next (`ifBusy: queue`).
-    async fn turn(&self, text: String) -> Result<Sent> {
+    async fn turn(&self, text: OneText) -> Result<Sent> {
         let shared = &self.shared;
         let session = shared.session().map_err(RuntimeError::not_sent)?;
         let prompt_event = self.prompted(&text);
         let mut params = json!({
             "commandId": uuid7(),
             "sessionId": session,
-            "input": [{"type": "text", "text": text}],
+            "input": [{"type": "text", "text": text.text}],
             "ifBusy": "queue",
         });
         let effort = self.first_effort.lock().take();
@@ -1650,7 +1655,7 @@ impl AgentSession for MuseSession {
                     "commandId": uuid7(),
                     "sessionId": session,
                     "expectedTurnId": turn,
-                    "input": [{"type": "text", "text": text}],
+                    "input": [{"type": "text", "text": text.text}],
                 }),
                 REQUEST_TIMEOUT,
             )

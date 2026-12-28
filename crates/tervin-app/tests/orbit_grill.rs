@@ -843,6 +843,7 @@ fn a_later_turn_that_was_stopped_adds_nothing_to_the_answer_before_it() {
             "You",
             EventPayload::UserPrompted {
                 text: "Go on".into(),
+                attached: None,
             },
         ),
         ("Said", say(more.to_string())),

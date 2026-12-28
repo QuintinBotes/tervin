@@ -32,6 +32,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
 import { overlayOpen, useWorkspace } from "./lib/store";
+import { WORKTREE_TAB } from "./lib/templates";
 
 /**
  * Where a keystroke in a pane actually lands.
@@ -82,6 +83,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
         },
       }),
   },
+  { field: "tabTemplate", open: () => useWorkspace.getState().openLayout(WORKTREE_TAB) },
   { field: "directoryJumpOpen", open: () => useWorkspace.getState().setDirectoryJump(true) },
   { field: "pasteHistoryOpen", open: () => useWorkspace.getState().setPasteHistory(true) },
   { field: "referenceOpen", open: () => useWorkspace.getState().setReference(true) },

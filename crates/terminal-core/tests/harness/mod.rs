@@ -530,7 +530,8 @@ pub mod claims {
             "{}: the accepted marks were not passed on: {told:?}",
             pane.transport
         );
-        for mark in told {
+        // zsh's list of aliases is on it too, whole.
+        for mark in told.into_iter().filter(|mark| !mark.starts_with("7373;")) {
             assert!(
                 pane.text.contains(&format!("\x1b]133;{mark}\x07")),
                 "{}: {mark:?} is not in the bytes",

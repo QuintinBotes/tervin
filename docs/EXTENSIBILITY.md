@@ -135,6 +135,9 @@ already arrives from outside the binary along five routes:
 }
 ```
 
+[`catalogue/`](../catalogue/README.md) is a repository to start from: rules, a check for pull requests, and
+[the maintainer's steps](../catalogue/OWNER.md). There `tervin extension catalogue` writes `index.json` from one file for each extension.
+
 Every field is needed, `revoked` too when it is empty. A field Tervin does not know is ignored, so a list may say
 more; what must not be ignored would need another `format`, which this Tervin refuses. `format` is 0 and may
 change without notice. A list with one unusable entry is refused whole, and the row names the entry. The number goes up

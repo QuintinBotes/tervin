@@ -8,6 +8,7 @@
 
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
+import { handOver, readCommand } from "../lib/attach";
 import { copyText, covering, masked, mayCopy } from "../lib/cover";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -72,6 +73,15 @@ async function saveBlock(block: api.BlockSummary): Promise<void> {
     if (covering() && !(await mayCopy(`${block.command}\n${await api.blockOutput(block.id)}`))) return;
     const { bytes, path } = await api.blockExport(block.id, destination);
     say(t("card.saved", { bytes: bytes.toLocaleString(), path }));
+  } catch (e) {
+    say(describeError(e));
+  }
+}
+
+/** Stage the command and its output for a prompt, where all of it is shown before it is sent. */
+async function attachBlock(block: api.BlockSummary): Promise<void> {
+  try {
+    handOver(await readCommand(block));
   } catch (e) {
     say(describeError(e));
   }
@@ -153,7 +163,13 @@ export function cardMenuItems({ paneId, block, insert, canSave, selected, onSele
     { label: t("card.menu.find"), onSelect: () => onFilter(false) },
     { label: t("card.menu.filter"), onSelect: () => onFilter(true) },
     { label: t(selected ? "card.menu.deselect" : "card.menu.select"), onSelect },
-    ...(canSave ? [{ label: t("card.menu.save"), onSelect: () => void saveBlock(block) }] : []),
+    // Nor has the quick window an agent's composer to show it in.
+    ...(canSave
+      ? [
+          { label: t("card.menu.save"), onSelect: () => void saveBlock(block) },
+          { label: t("card.menu.agent"), onSelect: () => void attachBlock(block) },
+        ]
+      : []),
     { label: t("card.menu.put"), onSelect: put(block.command) },
     // Last, because it arrives a moment after the menu opens and must not move another entry.
     ...(sudo ? [{ label: t("card.menu.putSudo"), onSelect: put(sudo) }] : []),

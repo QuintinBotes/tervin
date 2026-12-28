@@ -57,7 +57,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LivePill } from "../../design/tervin/LivePill";
 import { RoleTile } from "../../design/tervin/roles";
 import { PathComplete } from "../../components/PathComplete";
-import { StagedText } from "../../components/PromptMenus";
+import { StagedAttachment, StagedNotes } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
 import { useComposer, type PickerGroup } from "./useComposer";
 
@@ -285,6 +285,9 @@ export function Composer() {
             composer.onCaret(event.currentTarget.value, event.currentTarget.selectionStart ?? 0)
           }
           onBlur={composer.onBlur}
+          onPaste={(event) => {
+            if (composer.onPaste(event.clipboardData)) event.preventDefault();
+          }}
           onKeyDown={(event) => {
             const answer = composer.onKey({
               key: event.key,
@@ -500,13 +503,7 @@ export function Composer() {
                 {/* `key` and not a filter: an attachment is a label in machine
                     vocabulary rather than something to press, and the chip type is what
                     keeps it out of the tab order. The control beside it is the removal. */}
-                {attachment.attachment.kind === "text" ? (
-                  <StagedText attachment={attachment.attachment} />
-                ) : (
-                  <Badge variant="outline" className="font-mono">
-                    {attachment.label}
-                  </Badge>
-                )}
+                <StagedAttachment attachment={attachment.attachment} />
                 <Button
                   variant="ghost"
                   size="xs"
@@ -527,6 +524,7 @@ export function Composer() {
               {composer.attachmentsClear}
             </Button>
           </div>
+          {composer.stagedFor && <StagedNotes image={composer.stagedFor.image} />}
         </div>
       )}
 

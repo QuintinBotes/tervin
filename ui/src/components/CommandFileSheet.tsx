@@ -58,7 +58,7 @@ export function dismissCommandFile(): void {
 }
 
 /** Wait for the tab's first prompt, or say why its shell cannot be given a line. */
-async function readyForLine(paneId: string): Promise<string | null> {
+export async function readyForLine(paneId: string): Promise<string | null> {
   let empty = false;
   for (const end = Date.now() + FIRST_PROMPT_MS; Date.now() < end; ) {
     const pane = useWorkspace.getState().panes[paneId];

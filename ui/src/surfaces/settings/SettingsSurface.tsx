@@ -69,6 +69,8 @@ import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
 import { NoticeOptions } from "./notices";
+import { NoticeSoundRows } from "./noticesound";
+import { MutedProjects, PastNotices } from "./pastnotices";
 import { NotificationContext, NotificationMatrix, useNotificationSettings } from "./notifications";
 import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
@@ -611,8 +613,11 @@ function SectionBody({ id, onOpenIntegrations }: { id: SettingsSectionId; onOpen
     case "notifications":
       return (
         <>
+          <PastNotices />
           <MacosSection only="notifications" onOpenAppearance={showAppearance} />
           <NoticeOptions />
+          <NoticeSoundRows />
+          <MutedProjects />
           <NotificationMatrix onOpenIntegrations={onOpenIntegrations} />
         </>
       );
@@ -751,17 +756,30 @@ export function SettingsSurface() {
   const [open, setOpen] = useState<string | null>(null);
   const search = useSettingsSearch(setOpen);
   const notifications = useNotificationSettings();
-  function showIntegrations() {
-    const target = document.querySelector<HTMLElement>('[data-testid="settings-nav-integrations"]');
+  /** Bring a section, or a group of one with the group open, to the top of the page. */
+  function show(id: string) {
+    const section = SETTINGS_SECTIONS.some((each) => each.id === id);
+    const target = document.querySelector<HTMLElement>(
+      `[data-testid="settings-${section ? "section" : "nav"}-${CSS.escape(id)}"]`,
+    );
     const fold = target?.closest("details");
     if (fold) fold.open = true;
-    setOpen("integrations");
+    if (!section) setOpen(id);
     // After the group opens: opening it can move the row before the next paint.
     requestAnimationFrame(() => {
       target?.focus({ preventScroll: true });
       target?.scrollIntoView?.({ block: "start" });
     });
   }
+  const asked = useWorkspace((s) => s.settingsPage);
+  useEffect(() => {
+    if (asked === null) return;
+    useWorkspace.setState({ settingsPage: null });
+    // What is searched for hides the page.
+    search.setQuery("");
+    show(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   return (
     <NotificationContext value={notifications}>
@@ -771,7 +789,7 @@ export function SettingsSurface() {
       >
         {SETTINGS_SECTIONS.map((section) => (
           <SettingsSection key={section.id} id={section.id} title={section.name} line={section.line}>
-            <SectionBody id={section.id} onOpenIntegrations={showIntegrations} />
+            <SectionBody id={section.id} onOpenIntegrations={() => show("integrations")} />
             <Groups id={section.id} open={open} searching={search.searching} setOpen={setOpen} />
           </SettingsSection>
         ))}

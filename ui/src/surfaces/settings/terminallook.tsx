@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { FOUND_LABEL, FOUND_ROW } from "../../design/tervin/Settings";
 import { ChoiceRow, Group, SwitchRow } from "./controls";
+import { FromGhostty } from "./ghostty";
 
 const RANGE = "w-full max-w-xs accent-primary";
 
@@ -91,6 +92,8 @@ export function TerminalLook() {
             onChange={(fontWeightBold) => s.setAppearance({ fontWeightBold })}
           />
         </div>
+        <FromGhostty field="fontWeight" />
+        <FromGhostty field="fontWeightBold" />
       </Group>
       <Group label={`Letter spacing · ${a.letterSpacing} screen px`}>
         <input
@@ -117,6 +120,7 @@ export function TerminalLook() {
           aria-label={t("settings.field.minimumContrast")}
           onChange={(e) => s.setAppearance({ minimumContrast: Number(e.target.value) })}
         />
+        <FromGhostty field="minimumContrast" />
       </Group>
       <Group label={t("settings.field.interfaceZoom")} hint={t("settings.interfaceZoom.hint")}>
         <NumberSelect
@@ -126,6 +130,30 @@ export function TerminalLook() {
           other={`${Math.round(a.interfaceZoom * 100)}%`}
           onChange={(interfaceZoom) => s.setAppearance({ interfaceZoom })}
         />
+      </Group>
+      <Group label={`Space beside text · ${a.terminalPaddingX} px`}>
+        <input
+          type="range"
+          className={RANGE}
+          min={LOOK_BOUNDS.terminalPaddingX[0]}
+          max={LOOK_BOUNDS.terminalPaddingX[1]}
+          value={a.terminalPaddingX}
+          aria-label={t("settings.field.terminalPaddingX")}
+          onChange={(e) => s.setAppearance({ terminalPaddingX: Number(e.target.value) })}
+        />
+        <FromGhostty field="terminalPaddingX" />
+      </Group>
+      <Group label={`Space above and below text · ${a.terminalPaddingY} px`} hint={t("settings.terminalPadding.hint")}>
+        <input
+          type="range"
+          className={RANGE}
+          min={LOOK_BOUNDS.terminalPaddingY[0]}
+          max={LOOK_BOUNDS.terminalPaddingY[1]}
+          value={a.terminalPaddingY}
+          aria-label={t("settings.field.terminalPaddingY")}
+          onChange={(e) => s.setAppearance({ terminalPaddingY: Number(e.target.value) })}
+        />
+        <FromGhostty field="terminalPaddingY" />
       </Group>
       <div className="flex flex-col gap-3 border-t py-3">
         <SwitchRow
@@ -156,6 +184,7 @@ export function TerminalMouse() {
         label={t("settings.label.focusFollowsMouse")}
         hint={t("settings.focusFollowsMouse.hint")}
       />
+      <FromGhostty field="focusFollowsMouse" />
       <div {...FOUND_ROW} className="flex min-w-0 flex-wrap items-start gap-2">
         <span {...FOUND_LABEL}>{t("settings.label.pasteOnClick")}</span>
         <ChoiceRow
@@ -170,6 +199,7 @@ export function TerminalMouse() {
           why={t(`settings.pasteOnClick.${a.pasteOnClick}`)}
         />
       </div>
+      <FromGhostty field="pasteOnClick" />
     </>
   );
 }

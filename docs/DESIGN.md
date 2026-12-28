@@ -645,6 +645,13 @@ Weight, bold weight, letter spacing and the smallest contrast are settings as we
 xterm.js's own values until somebody changes one. `lib/terminallook.ts` sets them on the grid and on
 the finished commands' cards together.
 
+So is the space around the text (#991): `terminalPaddingX`, 16 until changed, and `terminalPaddingY`, 14,
+each 0 to 40. The left has 3px more, where a running command's frame is drawn, and the foot 2px more.
+`terminalSpace` in the same file writes it on the box the grid is fitted in, and the frames and the
+finished commands in `tervin/cards.css` place themselves by it. A finished command's text stands 6px
+right of the grid's at every setting from 4 up; under that its card stops at the pane's edge. The
+full-screen switch is separate: off, a full-screen program has the whole pane whatever is set.
+
 ## What that does not cover
 
 `design-doc.test.ts` reads the numbers this page prints. It cannot read the prose, and most of

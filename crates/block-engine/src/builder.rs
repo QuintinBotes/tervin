@@ -607,6 +607,11 @@ impl BlockBuilder {
         self.far.as_ref().map(|far| far.command.as_str())
     }
 
+    /// What kind of shell took the prompt.
+    pub fn far_kind(&self) -> Option<crate::NestedKind> {
+        self.far.as_ref().map(|far| far.env.kind)
+    }
+
     /// The person is being shown the line with `token`.
     pub fn offer_far(&mut self, token: String) {
         if let Some(far) = &mut self.far {

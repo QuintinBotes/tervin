@@ -38,7 +38,7 @@ pub const CATALOGUE_PREFIX: &str = "extension.catalogue:";
 pub const REVOKED_PREFIX: &str = "extension.revoked:";
 
 /// The shape of `index.json` this Tervin reads. 0 may change, as the extensions' own contract may.
-const FORMAT: u32 = 0;
+pub(crate) const FORMAT: u32 = 0;
 
 /// What a signature is made for, so one made for a Git commit or a mail is not a catalogue's.
 pub const NAMESPACE: &str = "tervin-catalogue";
@@ -81,15 +81,15 @@ pub struct Entry {
     pub licence: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Revoked {
-    sha256: String,
-    reason: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Revoked {
+    pub(crate) sha256: String,
+    pub(crate) reason: String,
 }
 
 /// `index.json`. No field has a default: a misspelt `revoked` is refused and not read as none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Index {
+pub(crate) struct Index {
     number: u32,
     entries: Vec<Entry>,
     revoked: Vec<Revoked>,
@@ -214,7 +214,7 @@ fn is_digest(text: &str) -> bool {
 }
 
 impl Entry {
-    fn check(&mut self) -> std::result::Result<(), String> {
+    pub(crate) fn check(&mut self) -> std::result::Result<(), String> {
         if !is_id(&self.id) {
             return Err("its id is not a publisher and a name in lowercase".into());
         }
@@ -238,7 +238,7 @@ impl Entry {
 }
 
 /// Read `text` as an `index.json`, or say in one sentence why it cannot be used.
-fn parse(text: &[u8]) -> std::result::Result<Index, String> {
+pub(crate) fn parse(text: &[u8]) -> std::result::Result<Index, String> {
     let bad = |why: &dyn std::fmt::Display| format!("{INDEX} cannot be used: {why}.");
     // First and alone: another format can hold what this one has no name for.
     let Envelope { format } = serde_json::from_slice(text).map_err(|e| bad(&e))?;
@@ -285,18 +285,18 @@ fn parse(text: &[u8]) -> std::result::Result<Index, String> {
     Ok(index)
 }
 
-/// The fingerprint of the key that signed `signed`'s list, or why the signature does not hold.
+/// The fingerprint of the key that made `signature` over `index`, or why it does not hold.
 ///
 /// `check-novalidate` checks the signature over these bytes with the key the signature file
 /// carries, and leaves whose key it is to the caller: here, to the fingerprint that was pinned.
-fn signer(signed: &Signed) -> Result<String> {
+pub(crate) fn signer(index: &[u8], signature: &[u8]) -> Result<String> {
     let unchecked = |why: &dyn std::fmt::Display| {
         refused(format!(
             "Tervin could not check the signature, so it did not use the list: {why}."
         ))
     };
     let scratch = Scratch::new(&std::env::temp_dir()).map_err(|e| unchecked(&e))?;
-    for (name, bytes) in [(INDEX, &signed.index), (SIGNATURE, &signed.signature)] {
+    for (name, bytes) in [(INDEX, index), (SIGNATURE, signature)] {
         std::fs::write(scratch.0.join(name), bytes).map_err(|e| unchecked(&e))?;
     }
     let mut command = Command::new(CHECKER);
@@ -346,7 +346,7 @@ fn signer(signed: &Signed) -> Result<String> {
 
 fn check(signed: Signed) -> Result<Checked> {
     Ok(Checked {
-        key: signer(&signed)?,
+        key: signer(&signed.index, &signed.signature)?,
         at: tervin_core::now().to_rfc3339(),
         signed,
     })
@@ -649,7 +649,7 @@ fn entry(store: &Store, address: &str, id: &str, sha256: &str) -> Result<Entry> 
 }
 
 /// `got`, if it is what `entry` lists.
-fn listed(entry: &Entry, got: Fetched) -> Result<Fetched> {
+pub(crate) fn listed(entry: &Entry, got: Fetched) -> Result<Fetched> {
     let found = &got.extension;
     if found.digest != entry.sha256 {
         return Err(refused(format!(

@@ -5,6 +5,9 @@
  * built. What they look like is a drawn frame's question, which jsdom cannot answer.
  */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { Terminal } from "@xterm/xterm";
@@ -58,6 +61,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   window.localStorage.clear();
 });
 
@@ -102,11 +107,82 @@ describe("the terminal's look", () => {
   });
 
   it("keeps_the_margin_at_a_prompt_with_the_setting_off", async () => {
-    // Its own mount: jsdom refuses the margin's `calc()`, so going back to it cannot be read there.
     await set({ fullScreenPadding: false });
     const { view } = await open();
     const box = view.container.querySelector<HTMLElement>(".xterm")!.parentElement!.parentElement!;
-    expect(box.style.padding).not.toBe("0px");
+    expect(box.style.padding).toBe("14px 16px 16px 19px");
+  });
+
+  it("the_space_around_the_text_is_what_it_was_until_it_is_changed_and_then_the_cards_follow", async () => {
+    const { view } = await open();
+    const box = view.container.querySelector<HTMLElement>(".xterm")!.parentElement!.parentElement!;
+    expect(box.style.padding).toBe("14px 16px 16px 19px");
+    await set({ terminalPaddingX: 30, terminalPaddingY: 0 });
+    expect(box.style.padding).toBe("0px 30px 2px 33px");
+    // The cards are inside the same box and `cards.css` places them by these, 6px of text right
+    // of the grid's: 12 of padding and 1 of border, less the 7 the column starts left of it.
+    expect(box.querySelector(".history-column")).not.toBeNull();
+    expect(box.style.getPropertyValue("--pane-space-x")).toBe("30px");
+    expect(box.style.getPropertyValue("--pane-space-y")).toBe("0px");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../design/tervin/cards.css"), "utf8");
+    const column = /\n {2}\.history-column \{([^}]*)\}/.exec(css)![1]!;
+    expect(column).toContain("top: var(--pane-space-y);");
+    expect(column).toContain("left: max(0px, var(--pane-space-x) - 4px);");
+    expect(column).toContain("right: max(0px, var(--pane-space-x) - 4px);");
+  });
+
+  it("the_program_is_told_the_columns_and_rows_the_space_leaves", async () => {
+    // jsdom lays nothing out, so the pane is given a size and the grid's host what the padding
+    // leaves of it, and the observer's callback is fired where a browser would. The fit is real.
+    const observers: { run: () => void; on: Set<Element> }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        on = new Set<Element>();
+        constructor(public run: () => void) {
+          observers.push(this);
+        }
+        observe(el: Element) {
+          this.on.add(el);
+        }
+        unobserve(el: Element) {
+          this.on.delete(el);
+        }
+        disconnect() {
+          this.on.clear();
+        }
+      },
+    );
+    const { view, term } = await open();
+    const host = view.container.querySelector<HTMLElement>(".xterm")!.parentElement!;
+    const left = () => {
+      const [top, right, bottom, start] = host.parentElement!.style.padding.split(" ").map(parseFloat) as number[];
+      return { width: 1000 - right! - start!, height: 600 - top! - bottom! };
+    };
+    Object.defineProperty(host, "clientWidth", { get: () => left().width });
+    Object.defineProperty(host, "clientHeight", { get: () => left().height });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      if (el === host)
+        return { getPropertyValue: (name: string) => `${left()[name as "width" | "height"]}px` } as CSSStyleDeclaration;
+      if (el === term.element) return { getPropertyValue: () => "0px" } as unknown as CSSStyleDeclaration;
+      return real(el, pseudo);
+    });
+    const render = (term as unknown as { _core: { _renderService: { dimensions: unknown } } })._core._renderService;
+    const drawn = render.dimensions as { css: { cell: object } };
+    vi.spyOn(render, "dimensions", "get").mockReturnValue({
+      ...drawn,
+      css: { ...drawn.css, cell: { width: 10, height: 20 } },
+    });
+    const laidOut = () => act(async () => observers.filter((o) => o.on.has(host)).forEach((o) => o.run()));
+
+    await laidOut();
+    // 1000 less 35 of space and the 14 of the scrollbar; 600 less 30.
+    expect([term.cols, term.rows]).toEqual([95, 28]);
+    await set({ terminalPaddingX: 40, terminalPaddingY: 40 });
+    await laidOut();
+    expect([term.cols, term.rows]).toEqual([90, 25]);
+    await waitFor(() => expect(vi.mocked(api.ptyResize).mock.lastCall?.slice(1, 3)).toEqual([90, 25]));
   });
 
   it("sets_the_finished_commands_as_the_grid_is_set", async () => {

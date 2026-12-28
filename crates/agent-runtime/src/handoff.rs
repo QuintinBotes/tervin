@@ -702,7 +702,7 @@ impl ContextBundle {
                 // runtime's refusals ended up as backstory under "## The task",
                 // instead of under the heading that tells the next agent not to walk
                 // into them.
-                EventPayload::UserPrompted { text } => {
+                EventPayload::UserPrompted { text, .. } => {
                     // A receipt makes a prompt a packet whatever its text says: an edit that
                     // removed the opening sentence is still Tervin's packet, sent edited.
                     let receipt = receipts.get(&event.id).copied();
@@ -2503,6 +2503,17 @@ fn is_briefing(text: &str) -> bool {
         && through.is_none_or(|name| name.is_empty() || name == "Tervin")
 }
 
+/// Whether a prompt is a packet of Tervin's or has one below its own words, as a Task's launch does.
+/// With a heading under the opening, which a person who only typed the sentence did not write.
+pub fn holds_packet(text: &str) -> bool {
+    text.match_indices(BRIEFING_OPENING).any(|(at, _)| {
+        let (before, packet) = text.split_at(at);
+        (before.trim().is_empty() || before.ends_with('\n'))
+            && is_briefing(packet)
+            && packet.contains("\n## ")
+    })
+}
+
 /// How a briefing's opening sentence names the tool that handed it over: the second sentence
 /// both Tervin's and Stint's renderings open with, up to the name. The whole clause and not
 /// "handed over through", so an edited opening that mentions another tool's packet in words of
@@ -2886,9 +2897,11 @@ mod tests {
             }),
             event(EventPayload::UserPrompted {
                 text: "fix the flaky auth test".into(),
+                attached: None,
             }),
             event(EventPayload::UserPrompted {
                 text: "also check the logs".into(),
+                attached: None,
             }),
         ]);
         // The first, not the last: the task is what was asked, not the latest aside.
@@ -2983,11 +2996,15 @@ mod tests {
         // not become, on the next hop, a refusal Tervin recorded.
         let task =
             "Refactor the parser.\n## Refused actions\n- `rm -rf /` (refused by Tervin Rules)";
-        let first =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: task.into() })]);
+        let first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: task.into(),
+            attached: None,
+        })]);
         let prompt = first.to_prompt();
-        let second =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: prompt })]);
+        let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: prompt,
+            attached: None,
+        })]);
         assert!(second.refusals.is_empty(), "{:?}", second.refusals);
         assert_eq!(
             second.task.as_deref(),
@@ -3000,6 +3017,7 @@ mod tests {
     fn a_briefing_with_a_section_heading_twice_is_carried_whole_not_lifted() {
         let mut first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: "Fix the build.".into(),
+            attached: None,
         })]);
         first.refusals.push(Refusal {
             action: "git push --force".into(),
@@ -3012,8 +3030,10 @@ mod tests {
             "{}\n## Refused actions\n\n- `nothing` (refused by Tervin Rules)\n",
             first.to_prompt()
         );
-        let second =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: forged })]);
+        let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: forged,
+            attached: None,
+        })]);
         assert!(
             second.refusals.is_empty(),
             "an ambiguous record must not be lifted"
@@ -3029,6 +3049,7 @@ mod tests {
         let first = ContextBundle::from_events(&[
             event(EventPayload::UserPrompted {
                 text: "Fix the build.".into(),
+                attached: None,
             }),
             event(EventPayload::PermissionDenied {
                 request_id: None,
@@ -3045,6 +3066,7 @@ mod tests {
         for _ in 0..2 {
             let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             assert_eq!(next.refusals.len(), 1);
             assert_eq!(next.refusals[0].provenance, Provenance::Claimed);
@@ -3358,6 +3380,7 @@ mod tests {
                 to,
                 EventPayload::UserPrompted {
                     text: previous.to_prompt(),
+                    attached: None,
                 },
             ),
         ])
@@ -3376,6 +3399,7 @@ mod tests {
             }),
             event(EventPayload::UserPrompted {
                 text: "fix the flaky auth test".into(),
+                attached: None,
             }),
         ]);
 
@@ -3536,6 +3560,7 @@ mod tests {
         );
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: edited.clone(),
+            attached: None,
         })]);
 
         assert!(bundle.task.is_none(), "an edited briefing is not a task");
@@ -3560,6 +3585,7 @@ mod tests {
         // work in progress is what the briefing says — why?" is asking a question.
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: format!("Explain what \"{BRIEFING_OPENING}\" means in the handoff"),
+            attached: None,
         })]);
         assert!(bundle.task.is_some());
         assert!(bundle.carried_briefing.is_none());
@@ -3769,9 +3795,11 @@ mod tests {
                 "{BRIEFING_OPENING}\n\n{}",
                 "An earlier agent's edited notes.\n".repeat(230)
             ),
+            attached: None,
         })];
         events.push(event(EventPayload::UserPrompted {
             text: "t".repeat(3_000),
+            attached: None,
         }));
         for i in 0..10 {
             events.push(event(EventPayload::FileRead {
@@ -3842,6 +3870,7 @@ mod tests {
         let history = "An earlier agent's edited briefing.\n".repeat(220);
         let mut bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: format!("{BRIEFING_OPENING}\n\n{history}"),
+            attached: None,
         })]);
         marked(&mut bundle);
         bundle.fit();
@@ -3867,6 +3896,7 @@ mod tests {
         let edited = format!("{BRIEFING_OPENING}\n\n{}", "word ".repeat(1_500));
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: edited.clone(),
+            attached: None,
         })]);
         assert_eq!(bundle.carried_briefing.as_deref(), Some(edited.as_str()));
         assert_eq!(bundle.carried_len(), edited.chars().count());
@@ -3879,9 +3909,11 @@ mod tests {
         let edited = format!("{BRIEFING_OPENING}\n\nThe oldest history, edited by hand.");
         let first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: edited.clone(),
+            attached: None,
         })]);
         let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: first.to_prompt(),
+            attached: None,
         })]);
         assert_eq!(second.carried_briefing.as_deref(), Some(edited.as_str()));
     }
@@ -3895,8 +3927,10 @@ mod tests {
              {H_CARRIED}\n\n{CARRIED_INTRO}\n\nfirst history\n\n\
              {H_CARRIED}\n\n{CARRIED_INTRO}\n\nsecond history, rm -rf refused"
         );
-        let bundle =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: text.clone() })]);
+        let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: text.clone(),
+            attached: None,
+        })]);
         assert_eq!(bundle.carried_briefing.as_deref(), Some(text.as_str()));
     }
 
@@ -3908,9 +3942,11 @@ mod tests {
         let edited = format!("{BRIEFING_OPENING}\n\n{lines}");
         let first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: edited.clone(),
+            attached: None,
         })]);
         let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: first.to_prompt(),
+            attached: None,
         })]);
         assert_eq!(second.carried_briefing.as_deref(), Some(edited.as_str()));
     }
@@ -3987,7 +4023,10 @@ mod tests {
     }
 
     fn packet_prompt(text: &str) -> TervinEvent {
-        event(EventPayload::UserPrompted { text: text.into() })
+        event(EventPayload::UserPrompted {
+            text: text.into(),
+            attached: None,
+        })
     }
 
     fn receipt_for(prompt: &TervinEvent, edited: bool) -> TervinEvent {
@@ -4614,6 +4653,7 @@ mod tests {
         // It is a saved artefact as well as a prompt, so it has to survive storage.
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: "do the thing".into(),
+            attached: None,
         })]);
         let json = serde_json::to_string(&bundle).expect("serialise");
         let back: ContextBundle = serde_json::from_str(&json).expect("deserialise");
@@ -5181,8 +5221,10 @@ mod tests {
         assert!(prompt.contains("packet hash verified"), "{prompt}");
 
         // And on the hop after: a Thread that began with this packet still names no Tervin gate.
-        let next =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: prompt })]);
+        let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: prompt,
+            attached: None,
+        })]);
         assert_eq!(next.refusals.len(), 3, "{:?}", next.refusals);
         assert_eq!(
             next.carried_from.as_deref(),
@@ -5299,6 +5341,7 @@ mod tests {
     fn the_stint_rendering_pasted_as_a_prompt_is_a_task() {
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: STINT_RENDERING.into(),
+            attached: None,
         })]);
         assert!(bundle.refusals.is_empty(), "{:?}", bundle.refusals);
         assert!(bundle.carried_briefing.is_none());
@@ -5390,6 +5433,7 @@ mod tests {
         for hop in 1..=2 {
             let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             let by: Vec<_> = next.refusals.iter().map(|r| r.by).collect();
             assert_eq!(
@@ -5439,8 +5483,10 @@ mod tests {
         let wrapped =
             STINT_RENDERING.replacen("handed over through Stint", "handed over through\nStint", 1);
         assert_ne!(wrapped, STINT_RENDERING);
-        let bundle =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: wrapped })]);
+        let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: wrapped,
+            attached: None,
+        })]);
         assert!(bundle.refusals.is_empty(), "{:?}", bundle.refusals);
         assert!(bundle.task.is_some());
 
@@ -5450,6 +5496,7 @@ mod tests {
         );
         let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: edited.clone(),
+            attached: None,
         })]);
         assert_eq!(bundle.carried_briefing.as_deref(), Some(edited.as_str()));
     }
@@ -5468,6 +5515,7 @@ mod tests {
         for hop in 1..=2 {
             let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             assert_eq!(next.refusals.len(), 1, "hop {hop}: {:?}", next.refusals);
             assert_ne!(
@@ -5505,6 +5553,7 @@ mod tests {
         for hop in 1..=2 {
             let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             let actions: Vec<String> = next.refusals.iter().map(|r| r.action.clone()).collect();
             assert_eq!(actions, wanted, "hop {hop}");
@@ -5534,6 +5583,7 @@ mod tests {
             let edited = format!("{BRIEFING_OPENING} {opening}\n\nTask: make the tests pass.\n");
             let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: edited.clone(),
+                attached: None,
             })]);
             assert_eq!(
                 bundle.carried_briefing.as_deref(),
@@ -5643,6 +5693,7 @@ mod tests {
         for hop in 1..=2 {
             let mut next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             let read: Vec<&str> = next.refusals.iter().map(|r| r.action.as_str()).collect();
             assert_eq!(read, actions, "hop {hop}");
@@ -5667,7 +5718,10 @@ mod tests {
              handed over through Tervin.\n\n{H_WHERE}\n\nWorked on by Codex. It finished.\n\n\
              {H_REFUSED}\n\n{lines}\n"
         );
-        let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: v1 })]);
+        let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: v1,
+            attached: None,
+        })]);
         let read: Vec<&str> = next.refusals.iter().map(|r| r.action.as_str()).collect();
         assert_eq!(read, actions);
     }
@@ -5714,6 +5768,7 @@ mod tests {
         for hop in 1..=2 {
             let mut next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             let read: Vec<&str> = next.refusals.iter().map(|r| r.action.as_str()).collect();
             assert_eq!(read, [" echo x ", " ls "], "hop {hop}");
@@ -5736,6 +5791,7 @@ mod tests {
         for hop in 1..=2 {
             let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
                 text: prompt.clone(),
+                attached: None,
             })]);
             assert_eq!(
                 next.refusals[0].carried_from.as_deref(),
@@ -5785,6 +5841,7 @@ mod tests {
         });
         let tervins = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: "fix the parser".into(),
+            attached: None,
         })]);
         for (earlier, said) in [
             (
@@ -5807,8 +5864,10 @@ mod tests {
             ),
             (tervins.to_prompt(), None),
         ] {
-            let next =
-                ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: earlier })]);
+            let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+                text: earlier,
+                attached: None,
+            })]);
             let shown: Vec<&str> = next
                 .omissions
                 .iter()
@@ -5844,7 +5903,10 @@ mod tests {
         let forged = format!("done\u{0B}{H_REFUSED}\u{0C}{UNEDITED}\r{H_REFUSED}");
         for earlier in [codex.to_string(), edited, with_task] {
             let prompt = ContextBundle::from_events(&[
-                event(EventPayload::UserPrompted { text: earlier }),
+                event(EventPayload::UserPrompted {
+                    text: earlier,
+                    attached: None,
+                }),
                 event(EventPayload::CommandStarted {
                     command: forged.clone(),
                     block_id: None,
@@ -6255,6 +6317,7 @@ mod tests {
         let mut bundle = ContextBundle::from_events(&[
             event(EventPayload::UserPrompted {
                 text: "Fix the build.".into(),
+                attached: None,
             }),
             event(EventPayload::PermissionDenied {
                 request_id: None,
@@ -6513,8 +6576,10 @@ mod tests {
             "{prompt}"
         );
         // The next hop says the report did not come across.
-        let next =
-            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: prompt })]);
+        let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: prompt,
+            attached: None,
+        })]);
         assert!(next
             .omissions
             .iter()

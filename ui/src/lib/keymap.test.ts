@@ -54,16 +54,20 @@ function chorded(): KeyBinding[] {
  * The actions with no default chord: the five places under More, which have no digit
  * (spec 048 left three, spec 010 added Graph, spec 011 built Usage), New pane and Swap pane
  * with next, whose chords spec 051 gave to New tab and Next tab, and the two of #978 that a
- * pane's menu already offers.
+ * pane's menu already offers. The Git worktree tab (#982) asks before it opens, and New tab can be
+ * set to it.
  */
 const NO_DEFAULT_CHORD = [
   "pane.new",
   "pane.swap",
+  "pane.window",
   "surface.diagnostics",
   "surface.graph",
   "surface.history",
   "surface.settings",
   "surface.usage",
+  "tab.window",
+  "tab.worktree",
   "terminal.copyJoined",
   "terminal.mouse",
   "terminal.showCovered",
@@ -123,9 +127,10 @@ describe("parseSequence", () => {
     expect(parseSequence("mod+k")).toEqual([parseChord("mod+k")]);
   });
 
-  it("three_chords_are_refused_rather_than_truncated", () => {
+  it("a_sequence_is_as_long_as_it_is_written_and_never_truncated", () => {
     // Truncation would fire a binding on two thirds of what the user wrote.
-    expect(parseSequence("mod+k mod+b mod+c")).toBeNull();
+    expect(parseSequence("mod+k mod+b c d")).toHaveLength(4);
+    expect(parseSequence("mod+k mod+b mod")).toBeNull();
   });
 
   it("a_sequence_with_a_broken_half_is_refused_whole", () => {
@@ -219,7 +224,7 @@ describe("Keymap", () => {
 
   // Was `mod_k_is_the_one_chord_bound_twice_and_every_other_one_is_bound_once`. The sweep
   // and the enumerated exceptions are the same; what changed is that the list is empty.
-  it("no_chord_is_bound_twice_and_nine_actions_have_no_default_chord", () => {
+  it("no_chord_is_bound_twice_and_twelve_actions_have_no_default_chord", () => {
     // The fact the test above stopped depending on, asserted on its own so that it is
     // recorded rather than merely true. A chord that does one thing in a pane and
     // another everywhere else is a decision worth making deliberately, so the whole
@@ -242,7 +247,7 @@ describe("Keymap", () => {
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
-      // An empty `keys` is not a chord, so nine rows sharing it share nothing. They are
+      // An empty `keys` is not a chord, so twelve rows sharing it share nothing. They are
       // enumerated rather than skipped, because a tenth is an action nobody can reach
       // from the keyboard and should be a decision too.
       if (binding.keys === "") {
@@ -501,6 +506,22 @@ describe("two-chord sequences in the keymap", () => {
     expect(map.prefixFor(key("j", { meta: true }), "global")).toBeNull();
   });
 
+  it("a_sequence_of_three_goes_on_from_the_keys_held_and_a_shorter_one_on_its_way_is_reported", () => {
+    onApple();
+    const long = { id: "long", label: "L", keys: "mod+y b c", when: "global" as const };
+    const map = new Keymap([...table, long]);
+    expect(map.invalid).toEqual([]);
+    const b = key("b", {});
+    expect(map.prefixFor(key("y", { meta: true }), "global")).toBe("mod+y");
+    expect(map.resolveWithPrefix("mod+y", b, "global")).toBeNull();
+    expect(map.prefixFor(b, "global", "mod+y")).toBe("mod+y b");
+    expect(map.prefixFor(key("x", {}), "global", "mod+y")).toBeNull();
+    expect(map.resolveWithPrefix("mod+y b", key("c", {}), "global")?.id).toBe("long");
+    expect(map.conflicts()).toEqual([]);
+    const short = { id: "short", label: "S", keys: "mod+y b", when: "terminal" as const };
+    expect(new Keymap([long, short]).conflicts()).toMatchObject([{ ids: ["short", "long"], kind: "prefix" }]);
+  });
+
   it("a_scoped_sequence_shadows_a_global_one_on_the_same_keys", () => {
     // The same precedence `resolve` gives lone chords, so a sequence behaves like the
     // binding it is rather than a special case.
@@ -592,7 +613,7 @@ describe("formatChord", () => {
     // A bare second chord is a bare key cap.
     expect(formatChord("mod+y p")).toBe("⌘Y P");
     // Unreadable sequences pass through unchanged, like unreadable chords.
-    expect(formatChord("mod+k mod+b mod+c")).toBe("mod+k mod+b mod+c");
+    expect(formatChord("mod+k mod+b mod")).toBe("mod+k mod+b mod");
   });
 });
 

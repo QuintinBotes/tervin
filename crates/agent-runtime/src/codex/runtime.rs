@@ -34,7 +34,7 @@
 use super::normalize::CodexNormalizer;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, FormAsker, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
+    OneText, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -522,7 +522,7 @@ pub const EXEC_MODE: &str = "exec";
 
 /// A Codex prompt with its attachments before it as their text; neither way of running Codex is
 /// sent an image.
-pub(super) fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
+pub(super) fn with_attachments(content: String, attachments: &[Attachment]) -> Result<OneText> {
     crate::runtime::with_attachments(content, attachments).ok_or_else(|| {
         RuntimeError::not_sent(RuntimeError::Unsupported {
             runtime: "codex".to_string(),
@@ -531,6 +531,13 @@ pub(super) fn with_attachments(content: String, attachments: &[Attachment]) -> R
                 .to_string(),
         })
     })
+}
+
+/// The launch's first turn, or `None` where the Thread starts with nothing to send.
+pub(super) fn first_turn(config: &LaunchConfig) -> Result<Option<OneText>> {
+    let prompt = config.prompt.clone().unwrap_or_default();
+    let turn = with_attachments(prompt, &config.attachments)?;
+    Ok((!turn.text.trim().is_empty()).then_some(turn))
 }
 
 /// Spawn one turn, and hand back the session that owns the rest of them.
@@ -547,11 +554,8 @@ async fn start(
         cwd: absolute_cwd(&config.cwd)?,
         ..config
     };
-    // Into the prompt before anything is spawned, so both ways of running Codex send it.
-    if !config.attachments.is_empty() {
-        let prompt = config.prompt.take().unwrap_or_default();
-        config.prompt = Some(with_attachments(prompt, &config.attachments)?);
-    }
+    // Before anything is spawned, so an attachment Codex is not sent refuses the launch.
+    let first = first_turn(&config)?;
     if let Some(server) = &config.offered_mcp {
         config.extra_args.extend(server.codex_args());
     }
@@ -662,7 +666,7 @@ async fn start(
     }
 
     // A Thread may start without a prompt — the composer is where the first one is typed.
-    if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
+    if let Some(prompt) = first {
         session
             .clone()
             .run_turn(prompt, resume.map_or(Resume::Fresh, Resume::Thread))
@@ -819,7 +823,7 @@ impl CodexSession {
     }
 
     /// Run one turn to completion, streaming its events.
-    async fn run_turn(self: Arc<Self>, prompt: String, resume: Resume) -> Result<Sent> {
+    async fn run_turn(self: Arc<Self>, prompt: OneText, resume: Resume) -> Result<Sent> {
         let mut turn = self.turn.lock().await;
         if self.stopped.load(Ordering::SeqCst) {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
@@ -884,7 +888,7 @@ impl CodexSession {
             resume.as_deref(),
             self.model.as_deref(),
             self.effort.as_deref(),
-            &prompt,
+            &prompt.text,
         )
         .map_err(RuntimeError::not_sent)?
         {
@@ -921,15 +925,14 @@ impl CodexSession {
             state.started = true;
             state.normalizer.event(
                 prompt
+                    .text
                     .lines()
                     .next()
                     .unwrap_or("")
                     .chars()
                     .take(120)
                     .collect::<String>(),
-                tervin_core::EventPayload::UserPrompted {
-                    text: prompt.clone(),
-                },
+                prompt.prompted(),
             )
         };
         let prompt_event = prompted.id.clone();

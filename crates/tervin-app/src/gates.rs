@@ -199,6 +199,7 @@ pub(crate) fn host(state: &Arc<AppState>, changed: impl Fn() + Send + 'static) -
                         crate::notices::Kind::Approval,
                         &prefs,
                         &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source::request(request),
                     );
                 }
                 // A check's line is a shell command, so it is command text.

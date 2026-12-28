@@ -44,6 +44,7 @@ import {
   keyedApproval,
   paneHoldsApproval,
   newPaneCwd,
+  paneLookedAt,
   panePlaces,
   passwordWaits,
   profileAppearance,
@@ -55,6 +56,7 @@ import {
   useKeymap,
   useWorkspace,
   zoomHides,
+  DEFAULT_APPEARANCE,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
@@ -76,6 +78,7 @@ import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
+import { giveBack } from "./terminal/heldkeys";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
@@ -110,12 +113,17 @@ import {
   toggleHints,
   togglePaneMouse,
   selectAllInPane,
+  dropOutside,
+  sendToWindow,
   serialisePane,
   stepPaneAccess,
+  paneTerminal,
   submitToPane,
   toggleScrollback,
   useAltScreen,
 } from "./components/TerminalPane";
+import { useOtherWindows } from "./components/otherwindows";
+import { listenForMoves, takeMoves } from "./lib/windowmove";
 import { livePorts } from "./lib/steprunner";
 import {
   recordTriggerFire,
@@ -130,6 +138,8 @@ import {
 } from "./lib/triggers";
 // `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
 // the window is: the sidebar, the surface area beside it and the toast host.
+import { useNoticeMuteReads } from "./lib/noticemutes";
+import { MutedMark } from "./surfaces/terminal/MutedMark";
 import { folderColourAt, folderName, loadFolderColours, setFolderColour, useFolderColours } from "./lib/foldercolours";
 import { rangeTo, toggled } from "./lib/taborder";
 import { actingOn, pickTabs, usePickedTabs } from "./surfaces/terminal/pickedtabs";
@@ -184,6 +194,11 @@ import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
+import { TabTemplates } from "./components/TabTemplates";
+import { openLinked, showWaitingLinks } from "./components/openedlink";
+import { newWindow, openChosenTab, openWindowOpening, openWorktreeTab } from "./components/templatestart";
+import { arrangementOf, asksFirst } from "./lib/templates";
+import type { NewPlace } from "./lib/startfolder";
 import { CommandFileSheet, dismissCommandFile, showNextCommandFile } from "./components/CommandFileSheet";
 import { DescribeCommand } from "./components/DescribeCommand";
 import { PasteHistory } from "./components/PasteHistory";
@@ -530,7 +545,9 @@ function inspectorMinWidth(
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
   const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
-  return Math.ceil(fixedChrome + well + tabs + explorer + sidebar);
+  // The fixed chrome counts the pane's own space as it is by default.
+  const space = 2 * (appearance.terminalPaddingX - DEFAULT_APPEARANCE.terminalPaddingX);
+  return Math.ceil(fixedChrome + well + space + tabs + explorer + sidebar);
 }
 
 /**
@@ -721,8 +738,12 @@ export default function App() {
       void s.refreshGit();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
-      const restored = await s.restoreSession(paneFromSaved);
-      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
+      // A window opened to be given a tab has that one, and no session or shell of its own (#980).
+      const given = await listenForMoves();
+      // One opened for a layout holds that and no older session under its label (#982).
+      const opening = given ? { opened: true, cwd: undefined } : await openWindowOpening();
+      const restored = opening.opened || (!opening.cwd && (await s.restoreSession(paneFromSaved)));
+      if (!restored) s.ensureFirstPane(await heldIfAgent(makePane(opening.cwd, "window")));
 
       // The window now holds what it is going to hold, so it may start saving. Before
       // this line the store's `tabs` describe a window that has not opened yet, and the
@@ -730,8 +751,10 @@ export default function App() {
       // wrote an empty session over the one this restore was about to read. See
       // `saveSession`.
       s.markBootstrapped();
+      takeMoves();
       // One that Tervin was opened with has waited for the tabs of the last session.
       void showNextCommandFile();
+      void showWaitingLinks();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -880,34 +903,13 @@ export default function App() {
       // the reason it is there: a link can land Tervin in a project whose shell
       // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
-        void (async () => {
-          const s = store();
-          try {
-            if (link.kind === "project") {
-              // First, and the gap here is wider than the picker's: the payload is a
-              // report of a move the host has already made, so the window has been
-              // behind since before this event was delivered.
-              s.beginProjectSwitch();
-              await s.refreshEnvironment();
-              // The host's own path, already opened and already contained — the payload
-              // is a report of what it did, not a request to do it.
-              await s.adoptProject(link.path);
-              return;
-            }
-            // Loaded from the event store rather than looked up in memory: a link can
-            // name a Thread that ended weeks ago, which is exactly the reason to have a
-            // link to one. The same route the prompt history's Open Thread takes.
-            await s.openStoredThread(link.threadId);
-            s.setSurface("agents");
-          } catch (e) {
-            // The one thing a link may put on the rail, and only because this half is
-            // Tervin's own failure rather than the link's: the host already validated the
-            // id, so a refusal here is a read that did not work. A refusal of the *link*
-            // is logged and never shown — a sentence chosen by whatever sent it would be
-            // a web page writing into the workspace.
-            s.pushNotice(describeError(e));
-          }
-        })();
+        void openLinked(link);
+      }),
+      // The links that are for one window (#1003), asked for once listening as well, because the one
+      // Tervin was launched with was held before this window could hear of it.
+      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks()).then((unlisten) => {
+        void showWaitingLinks();
+        return unlisten;
       }),
       // `tervin ctl open-tab`, validated before it was emitted: the host held the
       // directory to the same containment rule a `tervin://project` link passes, and
@@ -918,8 +920,15 @@ export default function App() {
       api.on<{ cwd: string | null }>(api.CTL_OPEN_TAB_EVENT, (p) => {
         const s = store();
         s.setSurface("terminal");
+        // The tab first: a script that names no directory starts in the project, not beside a person.
         s.addTab();
-        s.addPane(makePane(p.cwd ?? undefined));
+        s.addPane(makePane(p.cwd ?? undefined, "tab"));
+      }),
+      // Another window is saving a layout of every window, and asks what this one holds (#982).
+      api.on<{ id: string }>(api.ARRANGEMENT_ASK_EVENT, ({ id }) => {
+        void api
+          .arrangementAnswer({ id, window: api.windowLabel(), arrangement: arrangementOf(store()) })
+          .catch((e: unknown) => store().pushNotice(describeError(e)));
       }),
       // `tervin ctl focus-pane` and its five siblings (#557). The host put each to Tervin
       // Rules, wrote its audit rows and checked a close against what it saw running before
@@ -1068,6 +1077,7 @@ export default function App() {
       api.on<string>("checkpoint://refused", (why) => store().pushNotice(why)),
       // #976: its pane is in another window, which marks its own tab.
       api.on<string>("pane://password-elsewhere", (said) => store().pushNotice(said)),
+      api.on<string>(api.NOTICE_SOUND_FALLBACK_EVENT, (said) => store().pushNotice(said)),
       api.on<string>("checkpoint://forgotten", (threadId) => store().dropCheckpoints(threadId)),
       api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
@@ -1158,6 +1168,7 @@ export default function App() {
         t.group,
         t.groupCollapsed,
         t.pinned,
+        t.muted,
       ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
@@ -1260,8 +1271,13 @@ export default function App() {
   // its repeats must not deny the request drawn next, nor interrupt the agent once none is.
   const denyHeld = useRef(false);
 
+  // The keystrokes of the pending prefix, for the program where the sequence comes to nothing (#1004).
+  const heldKeys = useRef<KeyboardEvent[]>([]);
+  const givingBack = useRef(false);
+
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (givingBack.current) return;
       const store = useWorkspace.getState();
       // A modifier pressed again between repeats is not a fresh press of the chord.
       if (!e.repeat && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) denyHeld.current = false;
@@ -1326,13 +1342,12 @@ export default function App() {
       // actually resolve in.
       const context = keyContextFor(e.target as Element | null, store);
 
-      // The second half of a two-chord sequence, when a first half is pending. The
-      // prefix keystroke was consumed on the possibility of a sequence; this key
-      // settles it one way or the other, and the rail slot holding the prefix goes
-      // away with the answer.
+      // The next key of a sequence, when the keys before it are pending. They were consumed
+      // on the possibility of a sequence; this key completes one, goes on with a longer
+      // one, or settles that there is none.
       const pending = store.pendingKeyPrefix;
       if (pending !== null) {
-        // A modifier alone is the prefix still being held down, not the second chord:
+        // A modifier alone is the prefix still being held down, not the next chord:
         // ⌘K then ⌘B arrives as `k`, `Meta`, `b` when the hand re-presses Command
         // between them, and spending the prefix on the `Meta` would break every
         // sequence typed at normal speed.
@@ -1346,12 +1361,14 @@ export default function App() {
         // shell — keystrokes the first press was consumed on the promise of. Consumed
         // rather than merely ignored for that second reason: the press this belongs to
         // already called `preventDefault`, and half a press cannot reach the program.
-        const held = parseChord(pending);
+        const held = parseChord(pending.split(" ").at(-1)!);
         if (e.repeat && held && matchesChord(e, held)) {
           e.preventDefault();
           e.stopPropagation();
           return;
         }
+        const before = heldKeys.current;
+        heldKeys.current = [];
         store.setPendingKeyPrefix(null);
         // Bare Escape is the deliberate way out, so it is consumed rather than sent
         // on: a cancel that also reached the program would type an Escape nobody
@@ -1370,11 +1387,26 @@ export default function App() {
         if (denial || (completed && dispatchBinding(completed, pane))) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        const longer = completed ? null : keymap.prefixFor(e, context, pending);
+        if (longer !== null) {
+          heldKeys.current = [...before, e];
+          store.setPendingKeyPrefix(longer);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
         }
         // A key that completes no sequence falls through to the program — the
-        // load-bearing invariant, kept on the second key as much as the first — and
+        // load-bearing invariant, kept on every key of it, so the ones held go first — and
         // is deliberately not re-offered to `resolveBinding`: a broken sequence
         // aborting into some other action would fire a binding nobody meant to press.
+        givingBack.current = true;
+        try {
+          giveBack(e.target, pane ? paneTerminal(pane) : null, before);
+        } finally {
+          givingBack.current = false;
+        }
         return;
       }
 
@@ -1411,6 +1443,7 @@ export default function App() {
       // about its pending `g`).
       const prefix = keymap.prefixFor(e, context);
       if (prefix !== null) {
+        heldKeys.current = [e];
         store.setPendingKeyPrefix(prefix);
         e.preventDefault();
         e.stopPropagation();
@@ -1449,6 +1482,21 @@ export default function App() {
   useEffect(() => {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
+  useNoticeMuteReads();
+
+  // Which pane the keyboard is in, for the host: an agent paused there goes on (#1006).
+  const lookedAt = paneLookedAt(s);
+  useEffect(() => {
+    const tell = () =>
+      void api.paneLookedAt(document.hasFocus() ? lookedAt : null).catch(() => {});
+    tell();
+    window.addEventListener("focus", tell);
+    window.addEventListener("blur", tell);
+    return () => {
+      window.removeEventListener("focus", tell);
+      window.removeEventListener("blur", tell);
+    };
+  }, [lookedAt]);
 
   return (
     <>
@@ -1561,6 +1609,7 @@ export default function App() {
           }}
         />
       )}
+      {s.tabTemplate && <TabTemplates key={s.tabTemplate.id} template={s.tabTemplate} />}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
@@ -2300,6 +2349,7 @@ export function TabStrip({
   // Which tab was right-clicked, and where. Local for the same reason: a menu is a
   // gesture in progress, not something the workspace has a state about.
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const windows = useOtherWindows(menu !== null);
   // Escape has to un-commit a rename that blur is about to commit, and blur fires after
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
@@ -2765,6 +2815,7 @@ export function TabStrip({
                   dragging.current = null;
                   setDropAt(null);
                 },
+                onOutside: () => void dropOutside(actingOn(tab.id).map((tabId) => ({ tabId }))),
               });
             }}
             // The single click underneath still runs, and should: double-clicking a
@@ -2935,6 +2986,7 @@ export function TabStrip({
                 named
               </span>
             )}
+            <MutedMark tab={tab} />
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
             {/* The program's own progress, via OSC 9;4, worded by the same function
@@ -2948,6 +3000,12 @@ export function TabStrip({
             )}
             {/* What a program in this tab says about itself, with whose words they are
                 written out on the tab and not left to a tooltip. */}
+            {/* Here as well as on the pane's head, which a pane alone in its tab does not draw. */}
+            {panes.some((id) => s.panes[id]?.agentPaused) && (
+              <span className="text-muted-foreground" title={t("pane.agentPaused.title")}>
+                {t("pane.agentPaused")}
+              </span>
+            )}
             {programStatus && (
               <span className="text-muted-foreground" data-program-status={programStatus.state}>
                 {programStatusLabel(programStatus.state)}
@@ -3025,7 +3083,7 @@ export function TabStrip({
       <button
         className="tv-tab"
         onClick={() => runAction("terminal.new", null)}
-        title={withChord(keymap, opens.label, opens.action)}
+        title={withChord(keymap, opens.label, "terminal.new")}
         aria-label={opens.label}
         style={{ padding: "0 6px" }}
       >
@@ -3042,6 +3100,16 @@ export function TabStrip({
           y={menu.y}
           count={acting.length}
           pinned={acting.every((id) => s.tabs.find((t) => t.id === id)?.pinned)}
+          muted={acting.every((id) => s.tabs.find((t) => t.id === id)?.muted)}
+          onMute={() => {
+            s.setTabsMuted(acting, !acting.every((id) => s.tabs.find((t) => t.id === id)?.muted));
+            setMenu(null);
+          }}
+          windows={windows}
+          onWindow={(to) => {
+            void sendToWindow(acting.map((tabId) => ({ tabId })), to);
+            setMenu(null);
+          }}
           onRename={() => {
             beginRename(menuTab.id, tabDisplayTitle(menuTab, s.panes));
             setMenu(null);
@@ -3693,16 +3761,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
  * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
  * before `addTab`, while the pane it came from is still the focused one.
  */
-function makePane(cwd?: string): Pane {
+function makePane(cwd?: string, place: NewPlace = "pane"): Pane {
   const state = useWorkspace.getState();
   const profile = defaultPaneFields(state);
+  const folder = cwd ?? newPaneCwd(state, place);
   return {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? newPaneCwd(state),
+    cwd: folder,
     // Not under a directory the caller or the profile chose: that one was asked for by name.
-    fallbackCwd: cwd || profile.cwd ? undefined : state.environment?.project_root,
+    fallbackCwd: cwd || profile.cwd === folder ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3906,7 +3975,8 @@ function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
 export function requestReplaceTab(config: LaunchConfiguration): void {
   const s = useWorkspace.getState();
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
-  if (!tab?.root) {
+  // A template opens after its questions, which may be answered with Cancel: it opens beside.
+  if (!tab?.root || asksFirst(config)) {
     s.openLayout(config);
     return;
   }
@@ -3981,6 +4051,15 @@ export function stepPaneLayout(forward: boolean): void {
   });
 }
 
+/** A tab with one new terminal in it, or a tmux window where the pane in front mirrors one. */
+function openTerminalTab(): void {
+  if (newTmuxTab(useWorkspace)) return;
+  const s = useWorkspace.getState();
+  const fresh = makePane(undefined, "tab");
+  s.addTab();
+  s.addPane(fresh);
+}
+
 /** What a new terminal opens in, by the setting that `+` and `terminal.new` share (#951). */
 const NEW_TERMINAL = {
   tab: { action: "tab.new", label: "New tab" },
@@ -4025,12 +4104,20 @@ export function runAction(action: string, pane: string | null, arg?: string): bo
  * Dispatch a resolved binding and say whether its keystroke is consumed.
  *
  * A stock binding consumes whenever the action is handled at all — `runAction`'s
- * contract, unchanged. A performable one consumes only when something happened.
+ * contract, unchanged. A performable one consumes only when something happened. One with
+ * several actions does each in turn, in the pane that has the keyboard by then, and consumes
+ * when any of them would.
  */
 function dispatchBinding(binding: KeyBinding, pane: string | null): boolean {
   const performable = binding.performable === true;
-  const outcome = dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable);
-  return performable ? outcome === "done" : outcome !== "unhandled";
+  const consumed = (outcome: ActionOutcome) => (performable ? outcome === "done" : outcome !== "unhandled");
+  let any = consumed(dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable));
+  for (const { action, arg } of binding.also ?? []) {
+    const { tabs, activeTabId } = useWorkspace.getState();
+    const now = tabs.find((tab) => tab.id === activeTabId)?.activePaneId ?? null;
+    any = consumed(dispatchAction(action, now, arg, performable)) || any;
+  }
+  return any;
 }
 
 /**
@@ -4062,9 +4149,15 @@ export function dispatchAction(
 
   switch (action) {
     case "terminal.new":
+      // Not `tab.new`, which opens what Settings says: this one is always a terminal (#982).
+      if (s.appearance.newButtonAction === "tab") {
+        s.setSurface("terminal");
+        openTerminalTab();
+        return "done";
+      }
       return dispatchAction(NEW_TERMINAL[s.appearance.newButtonAction].action, pane, arg, performable);
     case "window.new":
-      void api.windowNew().catch((e: unknown) => s.pushNotice(describeError(e)));
+      newWindow();
       return "done";
     case "pane.new":
       s.setSurface("terminal");
@@ -4083,11 +4176,10 @@ export function dispatchAction(
       //
       // `newButtonAction` is not read here: this is the binding named "New tab", so it
       // makes a tab whatever `terminal.new` above is set to open.
-      if (!newTmuxTab(useWorkspace)) {
-        const fresh = makePane();
-        s.addTab();
-        s.addPane(fresh);
-      }
+      if (!openChosenTab(openTerminalTab)) openTerminalTab();
+      return "done";
+    case "tab.worktree":
+      openWorktreeTab();
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");
@@ -4307,6 +4399,12 @@ export function dispatchAction(
     case "pane.detach":
       if (pane) s.detachPane(pane);
       return "done";
+    case "pane.window":
+      if (pane) void sendToWindow([{ paneId: pane }], null);
+      return "done";
+    case "tab.window":
+      if (s.activeTabId) void sendToWindow([{ tabId: s.activeTabId }], null);
+      return "done";
 
     // Deselects rather than creating anything. A Thread exists once it is started
     // with a prompt, so this puts the composer back into the state where sending
@@ -4395,6 +4493,8 @@ export function dispatchAction(
       s.setCommandHistory(false);
       s.setDescribeCommand(false);
       dismissCommandFile();
+      // A template whose questions are open: nothing of it is there yet, so there is nothing to undo.
+      useWorkspace.setState({ tabTemplate: null });
       // Saved commands, and connections, which have no text field of their own and so
       // had nothing else Escape could have reached even in principle.
       s.setSavedCommands(false);

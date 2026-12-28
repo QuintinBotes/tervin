@@ -39,7 +39,7 @@ import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
-import { TerminalPane } from "./TerminalPane";
+import { TerminalPane, dropOutside } from "./TerminalPane";
 
 interface Props {
   node: PaneNode;
@@ -175,6 +175,7 @@ function PaneLeaf({
   // What the program here says about itself (OSC 7501). Part of the pane's name whether
   // or not it has the keyboard: it is what the pane is, not a call for someone.
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  const agentPaused = useWorkspace((s) => s.panes[paneId]?.agentPaused);
   // How many panes a zoom on this one hides, said in its name as the header says it.
   const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
   // Null once the action has been unbound, and the notice then stops at "Process
@@ -203,6 +204,7 @@ function PaneLeaf({
       aria-labelledby={[
         paneNameId(paneId),
         programStatus && `${paneNameId(paneId)}-status`,
+        agentPaused && `${paneNameId(paneId)}-paused`,
         wantsYou && `${paneNameId(paneId)}-waiting`,
         zoomHidden > 0 && `${paneNameId(paneId)}-zoom`,
       ]
@@ -235,6 +237,11 @@ function PaneLeaf({
       {programStatus && (
         <span id={`${paneNameId(paneId)}-status`} hidden>
           {programStatusWords(programStatus)}
+        </span>
+      )}
+      {agentPaused && (
+        <span id={`${paneNameId(paneId)}-paused`} hidden>
+          {t("pane.agentPaused.title")}
         </span>
       )}
       {zoomHidden > 0 && (
@@ -562,5 +569,6 @@ export function beginPaneDrag(
       else store.movePaneToTab(paneId, target.tabId);
     },
     onCancel: end,
+    onOutside: () => void dropOutside([{ paneId }]),
   });
 }

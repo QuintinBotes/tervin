@@ -66,6 +66,8 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   minimumContrast: "settings.field.minimumContrast",
   terminalImage: "settings.label.terminalImage",
   terminalImageStrength: "settings.field.terminalImageStrength",
+  terminalPaddingX: "settings.field.terminalPaddingX",
+  terminalPaddingY: "settings.field.terminalPaddingY",
   fullScreenPadding: "settings.label.fullScreenPadding",
   compactCommands: "settings.label.compactCommands",
   interfaceZoom: "settings.field.interfaceZoom",
@@ -104,9 +106,14 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   explorerShowHidden: "settings.changes.name.explorerShowHidden",
   explorerShowIgnored: "settings.changes.name.explorerShowIgnored",
   newButtonAction: "settings.changes.name.newButtonAction",
+  newTabOpens: "settings.label.newTabOpens",
+  newWindowFolder: "settings.label.newWindowFolder",
+  newTabFolder: "settings.label.newTabFolder",
+  newPaneFolder: "settings.label.newPaneFolder",
   keyHints: "settings.label.keyboardHintBar",
   inactivePaneDim: "settings.field.dimInactivePanes",
   keepTerminals: "settings.keepTerminals",
+  pauseAgentsAfter: "settings.pauseAgents",
 };
 
 export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {

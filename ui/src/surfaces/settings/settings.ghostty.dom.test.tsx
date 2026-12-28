@@ -34,7 +34,7 @@ beforeEach(() => {
     lines: [
       line(1, "font-size", "18"),
       line(2, "keybind", "cmd+k", "new_tab"),
-      line(3, "window-padding-x", null),
+      line(3, "window-padding-color", null),
       line(4, "keybind", "cmd+u", "text"),
     ],
     themes: [],
@@ -60,7 +60,7 @@ it("the_switch_shows_where_each_value_and_key_came_from_and_every_line_not_used"
 
   const unused = view.getAllByTestId("ghostty-unused").map((row) => row.textContent);
   expect(unused).toHaveLength(2);
-  expect(unused[0]).toContain("Tervin has no setting for padding");
+  expect(unused[0]).toContain("the terminal's own background");
   expect(unused[1]).toContain("send something to the terminal");
 
   fireEvent.click(view.getByRole("switch", { name: "Use my Ghostty config" }));
@@ -98,9 +98,9 @@ it("the_shortcut_sheet_lists_a_key_from_ghostty", async () => {
   useWorkspace.getState().setAppearance({ ghosttyConfig: true });
   await waitFor(() => expect(useWorkspace.getState().ghostty.read).not.toBeNull());
   render(<KeyReference />);
-  // Tervin's own row for a new tab, and Ghostty's with the key it took.
+  // Tervin's own row for a new tab, the one in a Git worktree, and Ghostty's with the key it took.
   const text = document.body.textContent!;
-  expect(text.split("New tab").length - 1).toBe(2);
+  expect(text.split("New tab").length - 1).toBe(3);
   expect(text).toContain(formatChord("mod+k"));
 });
 

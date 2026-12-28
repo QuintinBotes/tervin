@@ -462,7 +462,9 @@ const OUTBOUND: &[Site] = &[
                   And for `remote/shell.rs` (spec 057), from a host's row in Connections, once \
                   per press of Open, Reconnect or End on a shell kept there, on a connection \
                   of its own with every forwarding off. And for `remote/sessions.rs` (#967), \
-                  on that kind of connection, once per press of Ask on such a row. \
+                  on that kind of connection, once per press of Ask on such a row. And for \
+                  `remote/picture.rs` (#979), on that kind of connection, to the host a pane's \
+                  own `ssh` went to, once per press of Copy on the sheet for a pasted picture. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
                   machine's known-hosts files.",
@@ -478,10 +480,11 @@ const OUTBOUND: &[Site] = &[
                   worktree. For a kept shell: at Open, `'sh' '-s'` and the script its sheet \
                   showed, holding the folder and session name; then, and at Reconnect, the \
                   control-mode attach; at End, `tmux kill-session` on that name. At Ask, \
-                  `tmux list-sessions`. \
+                  `tmux list-sessions`. For a pasted picture: the script its sheet showed, and \
+                  on standard input that one PNG or JPEG, of at most 20 MB. \
                   Before every connection after a launch or an Open, the host keys held here \
                   are compared with those recorded, which is local. \
-                  No key, no environment variable, no file from this machine.",
+                  No key, no environment variable, no other file from this machine.",
     },
     Site {
         path: "crates/tervin-app/src/connection_profiles.rs",
@@ -658,7 +661,8 @@ const OUTBOUND: &[Site] = &[
                   443, on the press of Install from a Git address; a catalogue's address, on the \
                   press that reads it; and the address its entry names, on the press of that \
                   entry's Install; and an installed extension's own address, on the press \
-                  of Check for an update. Never otherwise. Tervin \
+                  of Check for an update. `tervin extension catalogue`, typed in a terminal, does \
+                  what an entry's Install does for each new entry of its folder. Never otherwise. Tervin \
                   looks the name up once, refuses it if any answer is not public, and holds the \
                   person's own `git` to those answers. No redirect is followed, no proxy is used \
                   and no submodule is fetched. For a github.com repository the same press then sends \

@@ -2,8 +2,9 @@
  * Tabs kept in step with a tmux session (#967).
  *
  * tmux decides how such a tab stands. What happens there arrives as `arranged`, the whole session,
- * and is drawn; what is pressed here (new tab, split, zoom, swap, close) runs there and is drawn
- * when tmux says so. A resize needs nothing of its own: each pane already reports the grid it is
+ * and is drawn; what is pressed here (new tab, split, zoom, swap, close, a tab moved along the strip,
+ * a pane moved to another tab) runs there and is drawn when tmux says so, so what tmux refuses stays
+ * where it was. A resize needs nothing of its own: each pane already reports the grid it is
  * drawn at, and the backend turns those into tmux's layout.
  *
  * A Task's run and a kept shell are tmux sessions too and are not followed: their panes carry no
@@ -23,6 +24,7 @@ import {
   type useWorkspace,
 } from "./store";
 import { t } from "./strings";
+import { movedTogether, pinnedFirst } from "./taborder";
 
 type Store = typeof useWorkspace;
 type State = ReturnType<Store["getState"]>;
@@ -100,8 +102,16 @@ export function endTab(store: Store, tabId: string): void {
   const tab = s.tabs.find((one) => one.id === tabId);
   const pane = tab?.root ? listPanes(tab.root).find((id) => followed(s, id)) : undefined;
   if (!pane) return s.closeTab(tabId);
-  void run(store, pane, { do: "killWindow", window: tab!.tmuxCc!.window }).then((done) => {
-    if (done) store.getState().closeTab(tabId);
+  // What the person was asked about. A pane that comes to the window meanwhile keeps its tab.
+  const panes = listPanes(tab!.root!);
+  void run(store, pane, { do: "killWindow", window: tab!.tmuxCc!.window, panes }).then((done) => {
+    if (!done) return;
+    const now = store.getState();
+    const root = now.tabs.find((one) => one.id === tabId)?.root;
+    if (root && listPanes(root).some((id) => !panes.includes(id))) {
+      const gone = panes.filter((id) => listPanes(root).includes(id));
+      gone.forEach((id) => store.getState().removePane(id));
+    } else now.closeTab(tabId);
   });
 }
 
@@ -118,8 +128,11 @@ async function run(
   }
 }
 
-/** Panes asked for here, by connection, that tmux made and has not drawn yet, and from which tab. */
-const wanted = new Map<string, { tmuxId: string; from: string | null }>();
+/**
+ * Panes asked for here, by connection, that tmux made or moved and has not drawn yet, and from which
+ * tab. A moved one is there already, in the tab it is `leaving`.
+ */
+const wanted = new Map<string, { tmuxId: string; from: string | null; leaving?: string }>();
 
 /** Ask tmux for a pane, and go to it once it is drawn: one made in another client is not gone to. */
 async function make(store: Store, from: Pane, act: api.TmuxCcAct): Promise<void> {
@@ -130,17 +143,96 @@ async function make(store: Store, from: Pane, act: api.TmuxCcAct): Promise<void>
   goToWanted(store, from.tmuxCc!.connectionId);
 }
 
-function goToWanted(store: Store, connectionId: string): void {
+/** Move a pane to another window of its session, and go with it. */
+async function carry(store: Store, pane: Pane, leaving: Tab, act: api.TmuxCcAct): Promise<void> {
+  const { connectionId, tmuxId } = pane.tmuxCc!;
+  // Before tmux is asked: the tab it leaves can be gone by the time tmux has answered.
+  wanted.set(connectionId, {
+    tmuxId: tmuxId!,
+    from: store.getState().activeTabId,
+    leaving: leaving.id,
+  });
+  if (await run(store, pane.id, act)) store.getState().setSurface("terminal");
+  else wanted.delete(connectionId);
+}
+
+/** `front` is the tab that was in front before the last drawing, which may have taken it away. */
+function goToWanted(
+  store: Store,
+  connectionId: string,
+  front = store.getState().activeTabId,
+): void {
   const want = wanted.get(connectionId);
   if (!want) return;
   const s = store.getState();
   const pane = Object.values(s.panes).find(
     (one) => one.tmuxCc?.connectionId === connectionId && one.tmuxCc.tmuxId === want.tmuxId,
   );
-  if (!pane) return;
+  if (!pane || (want.leaving && tabOf(s, pane.id)?.id === want.leaving)) return;
   wanted.delete(connectionId);
   // Somebody who has gone to another tab since is typing there.
-  if (s.activeTabId === want.from) s.setActivePane(pane.id);
+  if (front === want.from) s.setActivePane(pane.id);
+}
+
+/** The order tmux last said each session's windows are in, by connection. */
+const orders = new Map<string, string[]>();
+
+/**
+ * A run of tabs that tmux orders. tmux knows no pins and no groups, so each keeps its place in the
+ * strip and tmux's order is that of the tabs within it.
+ */
+const runOf = (tab: Tab) =>
+  `${tab.tmuxCc?.connectionId} ${tab.pinned ? "pinned" : `in ${tab.group ?? ""}`}`;
+
+/** `tabs` with one session's in tmux's order, in the places they hold among the others. */
+function inTmuxOrder(tabs: Tab[], connectionId: string): Tab[] {
+  const order = orders.get(connectionId) ?? [];
+  const mine = tabs.filter((tab) => tab.tmuxCc?.connectionId === connectionId);
+  mine.sort((a, b) => order.indexOf(a.tmuxCc!.window) - order.indexOf(b.tmuxCc!.window));
+  return tabs.map((tab) => {
+    if (tab.tmuxCc?.connectionId !== connectionId) return tab;
+    return mine.splice(mine.findIndex((one) => runOf(one) === runOf(tab)), 1)[0]!;
+  });
+}
+
+/** Every session's tabs in tmux's order. */
+const allInTmuxOrder = (tabs: Tab[]): Tab[] =>
+  [...new Set(tabs.flatMap((tab) => tab.tmuxCc?.connectionId ?? []))].reduce(inTmuxOrder, tabs);
+
+/** What tmux has to be asked for `strip` to become `wants`, where `ids` are what is moved. */
+function windowMoves(s: State, wants: Tab[], ids: string[]): { pane: string; act: api.TmuxCcAct }[] {
+  return wants.flatMap((tab) => {
+    const pane = tab.root ? listPanes(tab.root).find((id) => followed(s, id)) : undefined;
+    if (!pane || !ids.includes(tab.id)) return [];
+    const run = wants.filter((one) => runOf(one) === runOf(tab));
+    if (run.every((one, i) => one === s.tabs.filter((x) => runOf(x) === runOf(tab))[i])) return [];
+    const after = run[run.indexOf(tab) - 1];
+    const beside = after ?? run.find((one) => !ids.includes(one.id))!;
+    const act = {
+      do: "moveWindow",
+      window: tab.tmuxCc!.window,
+      beside: beside.tmuxCc!.window,
+      after: !!after,
+    } as const;
+    return [{ pane, act }];
+  });
+}
+
+/** The pane with what tmux says of its size, and the same record where that is what it had. */
+function sized(pane: Pane, member: api.TmuxCcPane, window: api.TmuxCcWindow): Pane {
+  const { held: was, shared: wasShared, ...rest } = pane.tmuxCc!;
+  const held = window.held && {
+    cols: member.width,
+    rows: member.height,
+    window: window.held.join("×"),
+  };
+  const same =
+    was?.cols === held?.cols && was?.rows === held?.rows && was?.window === held?.window;
+  if (same && !!wasShared === !!window.shared) return pane;
+  return {
+    ...pane,
+    tmuxCc: { ...rest, ...(held ? { held } : {}), ...(window.shared ? { shared: true } : {}) },
+  };
 }
 
 /** The last word on a session this window does not hold, or is still being handed. */
@@ -151,6 +243,8 @@ let drawnTabs = 0;
 /** Draw a session as tmux says it stands. */
 function draw(store: Store, session: api.TmuxCcAttached, host: string | undefined): void {
   const id = session.connectionId;
+  const front = store.getState().activeTabId;
+  orders.set(id, session.windows.map((window) => window.id));
   const listed = new Map(session.panes.map((pane) => [pane.paneId, pane]));
   for (const pane of Object.values(store.getState().panes)) {
     if (pane.tmuxCc?.connectionId === id && !listed.has(pane.id)) {
@@ -174,7 +268,9 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
       }
       for (const paneId of ids) {
         const member = listed.get(paneId);
-        if (member) panes[paneId] ??= tmuxPane(session, window.name, member, host);
+        if (!member) continue;
+        const pane = panes[paneId] ?? tmuxPane(session, window.name, member, host);
+        panes[paneId] = sized(pane, member, window);
       }
       const kept = was?.activePaneId && ids.includes(was.activePaneId) ? was.activePaneId : null;
       const activePaneId = window.zoomed ?? kept ?? ids.find((p) => listed.get(p)?.active) ?? ids[0]!;
@@ -192,14 +288,15 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
         },
       ];
     });
-    // A tab stays where the person put it; a new one goes after the session's last.
-    const next = s.tabs.flatMap((tab) => {
+    // The tabs of other places stay where they are, and so do the places this session's are in.
+    const kept = s.tabs.flatMap((tab) => {
       if (!mine(tab)) return [tab];
       const now = drawn.find((one) => one.id === tab.id);
       return now ? [now] : [];
     });
     const fresh = drawn.filter((one) => !s.tabs.some((tab) => tab.id === one.id));
-    next.splice(next.map(mine).lastIndexOf(true) + 1 || next.length, 0, ...fresh);
+    kept.splice(kept.map(mine).lastIndexOf(true) + 1 || kept.length, 0, ...fresh);
+    const next = inTmuxOrder(pinnedFirst(kept), id);
     const asked = s.pendingClose;
     const askedOf = (tab: Tab) =>
       asked?.paneId ? !!tab.root && listPanes(tab.root).includes(asked.paneId) : tab.id === asked?.tabId;
@@ -219,7 +316,7 @@ function draw(store: Store, session: api.TmuxCcAttached, host: string | undefine
     };
   });
   withdrawBroadcastNotices(store.getState(), before);
-  goToWanted(store, id);
+  goToWanted(store, id, front);
 }
 
 /**
@@ -239,6 +336,30 @@ export function routeToTmux(store: Store): void {
   };
   const swapped = (paneId: string, withPane: string | null) => {
     if (withPane && withPane !== paneId) void run(store, paneId, { do: "swap", withPane });
+  };
+  /** Says that a divider here moves nothing while the size is another's. */
+  const heldHere = (): boolean => {
+    const size = front().pane?.tmuxCc?.held?.window;
+    if (size) store.getState().pushNotice(t("tmux.held.divider", { size }));
+    return !!size;
+  };
+  /** Move tabs in tmux, one after the other, and here once it has. False where tmux has no part. */
+  const moved = (ids: string[], gap: number): boolean => {
+    const s = store.getState();
+    const wants = movedTogether(s.tabs, ids, gap);
+    const moves = windowMoves(s, wants, ids);
+    if (moves.length === 0) return false;
+    void (async () => {
+      for (const { pane, act } of moves) if (!(await run(store, pane, act))) return;
+      const at = new Map(wants.map((tab, i) => [tab.id, i]));
+      const place = (tab: Tab) => at.get(tab.id) ?? at.size;
+      store.setState((now) => {
+        const tabs = pinnedFirst([...now.tabs].sort((a, b) => place(a) - place(b)));
+        // tmux's last word on the order, which is not yet this one where its answer came first.
+        return { tabs: allInTmuxOrder(tabs) };
+      });
+    })();
+    return true;
   };
   const front = () => {
     const s = store.getState();
@@ -292,11 +413,45 @@ export function routeToTmux(store: Store): void {
     arrangeTab: (preset) => {
       if (!refused(front().pane?.id)) own.arrangeTab(preset);
     },
+    resizeFocusedSplit: (...to) => void (heldHere() || own.resizeFocusedSplit(...to)),
+    moveFocusedDivider: (...to) => void (heldHere() || own.moveFocusedDivider(...to)),
+    resizeFocusedToward: (dir) => void (heldHere() || own.resizeFocusedToward(dir)),
+    equalizeTab: () => void (heldHere() || own.equalizeTab()),
+    moveTab: (tabId, toIndex) => {
+      const from = store.getState().tabs.findIndex((tab) => tab.id === tabId);
+      if (from < 0 || !moved([tabId], toIndex > from ? toIndex + 1 : toIndex)) {
+        own.moveTab(tabId, toIndex);
+      }
+    },
+    // tmux says nothing of a pin or a group, so its order is taken again among the tabs each leaves.
+    setTabsPinned: (...to) => {
+      own.setTabsPinned(...to);
+      store.setState((s) => ({ tabs: allInTmuxOrder(s.tabs) }));
+    },
+    setTabGroup: (...to) => {
+      own.setTabGroup(...to);
+      store.setState((s) => ({ tabs: allInTmuxOrder(s.tabs) }));
+    },
+    moveTabs: (tabIds, gap) => void (moved(tabIds, gap) || own.moveTabs(tabIds, gap)),
     movePaneToTab: (paneId, tabId) => {
-      const target = store.getState().tabs.find((tab) => tab.id === tabId)?.activePaneId;
+      const s = store.getState();
+      const target = s.tabs.find((tab) => tab.id === tabId)?.activePaneId;
+      const [pane, beside] = [followed(s, paneId), followed(s, target)];
+      const from = tabOf(s, paneId);
+      if (pane && beside && from && pane.tmuxCc!.connectionId === beside.tmuxCc!.connectionId) {
+        if (from.id !== tabId) void carry(store, pane, from, { do: "movePane", withPane: beside.id });
+        return;
+      }
       if (!refused(paneId) && !refused(target)) own.movePaneToTab(paneId, tabId);
     },
-    detachPane: (paneId) => !refused(paneId) && own.detachPane(paneId),
+    detachPane: (paneId) => {
+      const s = store.getState();
+      const [pane, from] = [followed(s, paneId), tabOf(s, paneId)];
+      // The only one in its tab is not moved, and the store's own action says so.
+      if (!pane || !from?.root || listPanes(from.root).length < 2) return own.detachPane(paneId);
+      void carry(store, pane, from, { do: "breakPane" });
+      return true;
+    },
 
     attachTmuxAsTabs: (attached, alias, kept) => {
       if (!attached.windows.some((window) => window.layout)) {
@@ -328,6 +483,7 @@ export function routeToTmux(store: Store): void {
       if (event.kind === "ended") {
         unheld.delete(event.connectionId);
         wanted.delete(event.connectionId);
+        orders.delete(event.connectionId);
       }
       own.handleTmuxCcEvent(event);
     },

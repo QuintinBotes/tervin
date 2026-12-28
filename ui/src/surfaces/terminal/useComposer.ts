@@ -42,6 +42,8 @@ import { registerFileDropTarget, shellLineForPaths } from "../../lib/filedrop";
 import { isSubmit } from "../../lib/editing";
 import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
+import { describeAttachment } from "../../lib/attach";
+import { dropImages, imageLevel, imageRefusal, pasteImage } from "../../lib/images";
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import { usePromptMenus } from "../../components/PromptMenus";
@@ -138,26 +140,6 @@ export function describeOutcome(outcome: api.WorktreeOutcome): string {
             reason: outcome.reason,
           });
   }
-}
-
-/**
- * What one staged attachment is, in the words the chip carries.
- *
- * The same table `ThreadPanel` draws, because it is the same staging area read twice: a
- * second vocabulary for one list would let the two disagree about what is about to leave
- * the machine. It goes with the panel when the panel goes.
- */
-export function describeAttachment(attachment: Record<string, unknown>): string {
-  const kind = String(attachment.kind ?? "context");
-  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
-  if (kind === "selection") {
-    const text = String(attachment.text ?? "");
-    return t("thread.attachment.selection", { n: text.length });
-  }
-  if (kind === "text") return String(attachment.name);
-  if (kind === "block")
-    return t("thread.attachment.block", { command: String(attachment.command ?? "") });
-  return kind;
 }
 
 /**
@@ -412,6 +394,8 @@ export function useComposer() {
   /** How many file rows the completer found, which only the completer knows. */
   const [pathCount, setPathCount] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  /** Why the agent this prompt goes to is sent no picture, for a drop, which outlives a render. */
+  const noImagesNow = useRef<string | null>(null);
   /** The slash menu's reading of the draft, from the hook below, which needs the addressee. */
   const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
@@ -470,7 +454,7 @@ export function useComposer() {
   useEffect(() => {
     const field = inputRef.current;
     if (!field) return;
-    return registerFileDropTarget(field, (paths) => {
+    const insertPaths = (paths: string[]) => {
       // Quoted on the terminal route, because that draft becomes a shell line and a path
       // holding a space written bare there is two arguments. Bare on the agent route,
       // because that draft is prose a runtime reads.
@@ -489,6 +473,10 @@ export function useComposer() {
         field.focus();
         field.setSelectionRange(cursor, cursor);
       });
+    };
+    return registerFileDropTarget(field, (paths) => {
+      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths);
+      else insertPaths(paths);
     });
   }, [route, setPrompt, syncPathQuery]);
 
@@ -690,6 +678,11 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
+  const takesImages = imageLevel(elsewhere ?? (continuesThread ? thread : null), profile?.runtime_id);
+  const noImages = imageRefusal(takesImages);
+  noImagesNow.current = noImages;
+
   // The agent's own commands belong to the Thread this prompt goes to, and to no launch: what
   // the next agent will offer is not known before it says.
   const menus = usePromptMenus({
@@ -773,6 +766,12 @@ export function useComposer() {
     }
 
     if (busy) return;
+
+    // The host refuses it as well, but after a new Thread's agent has been started for it.
+    if (noImages !== null && s.stagedAttachments.some((one) => one.kind === "image")) {
+      s.pushNotice(noImages);
+      return;
+    }
 
     /**
      * The mention is an address, so this is where it becomes one.
@@ -1030,6 +1029,11 @@ export function useComposer() {
       syncPathQuery(value, cursor);
     },
     onCaret: (value: string, cursor: number) => syncPathQuery(value, cursor),
+    /** Whether the paste was a picture, which is staged or refused here and never the text box's. */
+    onPaste: (data: DataTransfer | null) =>
+      pasteImage(data, route === "agent" ? noImages : t("picture.terminal")),
+    /** What the agent this prompt goes to says of pictures, for the staged list; null off the agent route. */
+    stagedFor: route === "agent" ? { image: takesImages } : null,
     onBlur: () => {
       setPathQuery(null);
       menus.closeSlash();

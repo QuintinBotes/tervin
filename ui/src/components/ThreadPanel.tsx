@@ -43,12 +43,13 @@ import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { overlapLines } from "../lib/overlap";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
+import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images";
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
-import { StagedText, usePromptMenus } from "./PromptMenus";
+import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
 import { ThreadRecord } from "./ThreadRecord";
 import { Shortcut } from "./Shortcut";
 import { VerificationRecipe } from "./VerificationRecipe";
@@ -307,6 +308,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   const [pathQuery, setPathQuery] = useState<{ at: number; query: string } | null>(null);
   const [pathSelected, setPathSelected] = useState(0);
   const [pathCount, setPathCount] = useState(0);
+  /** Why the agent this prompt goes to is sent no picture, for a drop, which outlives a render. */
+  const noImagesNow = useRef<string | null>(null);
   /** Reads the draft for the slash menu; the hook that owns it is below, with the Thread's facts. */
   const syncSlash = useRef<(value: string, cursor: number, on: boolean) => void>(() => {});
 
@@ -351,7 +354,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   useEffect(() => {
     const field = inputRef.current;
     if (!field) return;
-    return registerFileDropTarget(field, (paths) => {
+    const insertPaths = (paths: string[]) => {
       // Quoted on the terminal route, because that draft becomes a shell line and
       // `/Users/q/My Notes.md` written bare there is two arguments. Bare on the agent
       // route, because that draft is prose a runtime reads, where a shell's quotes are not
@@ -383,6 +386,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         field.focus();
         field.setSelectionRange(cursor, cursor);
       });
+    };
+    return registerFileDropTarget(field, (paths) => {
+      if (route === "agent") void dropImages(paths, noImagesNow.current, insertPaths);
+      else insertPaths(paths);
     });
     // `showComposer` because the element this registers does not exist without it, and a
     // ref populating is not something an effect is re-run for.
@@ -720,6 +727,11 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    */
   const continuesThread = thread?.info?.accepts_input === true;
 
+  /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
+  const takesImages = imageLevel(continuesThread ? thread : null, profile?.runtime_id);
+  const noImages = imageRefusal(takesImages);
+  noImagesNow.current = noImages;
+
   const menus = usePromptMenus({
     prompt,
     setPrompt,
@@ -813,6 +825,12 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     }
 
     if (busy) return;
+
+    // The host refuses it as well, but after a new Thread's agent has been started for it.
+    if (noImages !== null && s.stagedAttachments.some((one) => one.kind === "image")) {
+      s.pushNotice(noImages);
+      return;
+    }
 
     // A turn in flight, on a runtime that says it would refuse a second one. The prompt
     // is held here — by Tervin, where both the holding and the release can be seen —
@@ -1501,6 +1519,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 e.currentTarget.selectionStart ?? 0,
               )
             }
+            onPaste={(e) => {
+              if (pasteImage(e.clipboardData, route === "agent" ? noImages : t("picture.terminal"))) e.preventDefault();
+            }}
             onBlur={() => {
               setPathQuery(null);
               menus.closeSlash();
@@ -1665,20 +1686,15 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         {s.stagedAttachments.length > 0 && (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1">
             {/* Shown before sending, because this is what will leave the machine. */}
-            {s.stagedAttachments.map((attachment, i) =>
-              attachment.kind === "text" ? (
-                <StagedText key={i} attachment={attachment} />
-              ) : (
-                <Badge key={i} variant="secondary">
-                  {describeAttachment(attachment)}
-                </Badge>
-              ),
-            )}
+            {s.stagedAttachments.map((attachment, i) => (
+              <StagedAttachment key={i} attachment={attachment} />
+            ))}
             <Button variant="outline" size="xs" onClick={s.clearAttachments}>
               {t("thread.attachments.clear")}
             </Button>
           </div>
         )}
+        {route === "agent" && <StagedNotes image={takesImages} />}
 
         {/* The refusal is shown next to the control it applies to, before the control is
             reached. A disabled button on its own is a silent no, and so is a Send button
@@ -3796,19 +3812,6 @@ function TimelineRow({
       )}
     </div>
   );
-}
-
-/** A one-line label for a staged attachment. */
-function describeAttachment(attachment: Record<string, unknown>): string {
-  const kind = String(attachment.kind ?? "context");
-  if (kind === "file" || kind === "diff") return String(attachment.path ?? kind);
-  if (kind === "selection") {
-    const text = String(attachment.text ?? "");
-    return t("thread.attachment.selection", { n: text.length });
-  }
-  if (kind === "block")
-    return t("thread.attachment.block", { command: String(attachment.command ?? "") });
-  return kind;
 }
 
 /**

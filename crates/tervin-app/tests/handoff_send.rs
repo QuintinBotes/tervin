@@ -42,6 +42,7 @@ impl World {
             "row",
             EventPayload::UserPrompted {
                 text: "fix the parser".into(),
+                attached: None,
             },
         )
         .with_thread(thread.id.clone());
@@ -224,7 +225,7 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
         .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
         .collect();
     assert_eq!(prompted.len(), 1, "one send, one prompt event");
-    let EventPayload::UserPrompted { text } = &prompted[0].payload else {
+    let EventPayload::UserPrompted { text, .. } = &prompted[0].payload else {
         unreachable!()
     };
     assert_eq!(text, &prompt);

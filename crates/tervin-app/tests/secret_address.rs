@@ -1239,6 +1239,7 @@ async fn the_value_is_in_no_file_audit_row_log_or_answer_to_the_window() {
         format!("env printed {}", agent.env),
         tervin_core::EventPayload::UserPrompted {
             text: agent.env.clone(),
+            attached: None,
         },
     );
     store.append_event(&event, Some(&agent.env)).unwrap();

@@ -927,6 +927,8 @@ export interface AgentsOverview {
   model_selection: Record<string, CapabilityLevel>;
   /** Whether each runtime can fork a Thread, as {@link model_selection} is. Absent is "not known". */
   forks?: Record<string, CapabilityLevel>;
+  /** Whether each runtime takes a picture with a prompt, as {@link model_selection} is. Absent is "not known". */
+  image_input?: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
    * (#434). Absent is "not known", never "none".
@@ -1570,6 +1572,32 @@ export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shel
 export const farShellSetUp = (paneId: string, line: string) =>
   invoke<void>("far_shell_set_up", { paneId, line });
 
+/** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
+export interface PictureSheet {
+  alias: string;
+  resolved: string;
+  hostKeys: string[];
+  path: string;
+  bytes: number;
+  sha256: string;
+  commandLine: string;
+  crosses: string[];
+}
+
+/** A PNG or JPEG the last drop on this window carried, in base64. Rejects for any other path. */
+export const droppedImage = (path: string) => invoke<{ media_type: string; data: string }>("dropped_image", { path });
+
+/** Make a pasted picture a file on this Mac, or say what copying it to the pane's host would do. */
+export const paneImageOffer = (paneId: string, data: string) =>
+  invoke<{ kind: "here"; path: string; unseen: boolean } | { kind: "host"; sheet: PictureSheet }>("pane_image_offer", {
+    paneId,
+    data,
+  });
+
+/** Copy the picture as the sheet said, which the host composes again. False where the pane has left that host since. */
+export const paneImageCopy = (paneId: string, sheet: PictureSheet, data: string) =>
+  invoke<boolean>("pane_image_copy", { paneId, sheet, data });
+
 export interface SpawnRequest {
   /** A {@link VariableSet} to start it with, by id. */
   variable_set?: string;
@@ -1584,6 +1612,8 @@ export interface SpawnRequest {
   thread_id?: string | null;
   /** The place `tervin ctl split-pane` holds for this pane; see {@link CtlWindowAct.split}. */
   split_token?: string | null;
+  /** Measure emoji and joined characters by grapheme cluster; see `lib/graphemes`. */
+  graphemes?: boolean;
 }
 
 export interface SpawnResponse {
@@ -1620,9 +1650,22 @@ interface SignedMarks {
  */
 export type OnOutput = (bytes: Uint8Array, signedMarks?: string[]) => void;
 
+/** The last byte this window gets of a pane, unless the pane comes back: it is moving (#980). */
+interface Held {
+  kind: "held";
+  /** Which move: one said for a move that is over can be read during the next. */
+  move: number;
+}
+
+export type OutputChannel = Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary | Held>;
+
 /** One pane's output, told apart from the statements about it by shape: bytes are bytes. */
-function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundary) => void) {
-  const channel = new Channel<ArrayBuffer | number[] | SignedMarks | ReplayBoundary>();
+export function outputChannel(
+  onOutput: OnOutput,
+  onReplayed?: (boundary: ReplayBoundary) => void,
+  onHeld?: (move: number) => void,
+): OutputChannel {
+  const channel: OutputChannel = new Channel();
   let signed: string[] | undefined;
   channel.onmessage = (message) => {
     if (message instanceof ArrayBuffer || Array.isArray(message)) {
@@ -1634,6 +1677,8 @@ function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundar
       );
     } else if (message.kind === "marks") {
       signed = message.marks;
+    } else if (message.kind === "held") {
+      onHeld?.(message.move);
     } else {
       onReplayed?.(message);
     }
@@ -1648,8 +1693,15 @@ function outputChannel(onOutput: OnOutput, onReplayed?: (boundary: ReplayBoundar
  * is bytes, and decoding it to UTF-16 and back on every frame would both cost
  * time and corrupt a multi-byte character split across two reads.
  */
-export async function ptySpawn(request: SpawnRequest, onOutput: OnOutput): Promise<SpawnResponse> {
-  return invoke<SpawnResponse>("pty_spawn", { request, onOutput: outputChannel(onOutput) });
+export async function ptySpawn(
+  request: SpawnRequest,
+  onOutput: OnOutput,
+  onHeld?: (move: number) => void,
+): Promise<SpawnResponse> {
+  return invoke<SpawnResponse>("pty_spawn", {
+    request,
+    onOutput: outputChannel(onOutput, undefined, onHeld),
+  });
 }
 
 /**
@@ -1663,10 +1715,77 @@ export interface PanePlace {
   tab: number;
   pane: number;
   sshProfile?: string;
+  /** The person muted this pane's tab (#1011). */
+  muted?: boolean;
 }
 
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/** One notice given since Tervin opened, in its own words. Mirrors `past_notices::Past`. */
+export interface PastNotice {
+  id: number;
+  kind: "approval" | "password" | "threadEnd" | "longCommand" | "program";
+  title: string;
+  body: string;
+  at: string;
+  /** Its tab or project was muted, so macOS was given nothing. */
+  muted: boolean;
+}
+
+/** Newest first. In the host's memory only, so it is empty at each launch. */
+export const noticesPast = () => invoke<PastNotice[]>("notices_past");
+
+/** Go to what a past notice was about. The host has moved to a pane; a Thread is this window's to open. */
+export const noticeOpen = (id: number) =>
+  invoke<{ to: "pane" | "gone" | "nowhere" } | { to: "thread"; id: string }>("notice_open", { id });
+
+/** The projects whose notices macOS is not given. Kept on this Mac, never in the project. */
+export interface NoticeMutes {
+  open: string;
+  openMuted: boolean;
+  muted: string[];
+}
+
+export const noticeMutes = () => invoke<NoticeMutes>("notice_mutes");
+/** Mutes the open project. Refused where `project`, the one that was drawn, is not the open one any more. */
+export const noticeProjectMute = (project: string) => invoke<NoticeMutes>("notice_project_mute", { project });
+export const noticeProjectUnmute = (project: string) =>
+  invoke<NoticeMutes>("notice_project_unmute", { project });
+/** The host's ids of the panes that are in a muted project. */
+export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
+export const NOTICE_MUTES_EVENT = "notice://mutes";
+export const NOTICE_LISTED_EVENT = "notice://listed";
+
+/** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
+export interface NoticeSound {
+  /** `default` is macOS's own notification sound, `own` the copy of the person's file. */
+  name: string;
+  /** 10 to 100. Not used for `default`, whose volume Tervin cannot set. */
+  volume: number;
+  system: string[];
+  own: boolean;
+  /** Why the chosen one cannot be played, and what is heard in its place. */
+  problem: string | null;
+}
+
+export const noticeSound = () => invoke<NoticeSound>("notice_sound");
+/** Changes only what is named. */
+export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
+  invoke<NoticeSound>("notice_sound_save", change);
+/** The host opens the dialog and copies the file; no path crosses. */
+export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
+export const noticeSoundPlay = () => invoke<void>("notice_sound_play");
+export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
+
+/** The backend id of the pane this window's keyboard is in, or null for none (#1006). */
+export const paneLookedAt = (paneId: string | null) => invoke<void>("pane_looked_at", { paneId });
+
+/** `pane://agent-paused`: Tervin paused the idle agent in a pane, or let it go on. */
+export interface PaneAgentPausedEvent {
+  paneId: string;
+  paused: boolean;
+}
 
 /**
  * Where a reattached pane's replay stopped and its live stream started.
@@ -1732,12 +1851,13 @@ export async function ptyAttach(
   size: { cols: number; rows: number },
   onOutput: OnOutput,
   onReplayed: (boundary: ReplayBoundary) => void,
+  onHeld?: (move: number) => void,
 ): Promise<AttachResponse> {
   return invoke<AttachResponse>("pty_attach", {
     paneId,
     cwd,
     size: [size.cols, size.rows],
-    onOutput: outputChannel(onOutput, onReplayed),
+    onOutput: outputChannel(onOutput, onReplayed, onHeld),
   });
 }
 
@@ -2100,7 +2220,7 @@ export interface NotificationPrefs {
   program: boolean;
   /** A command asking for a password in a pane you are away from. */
   password: boolean;
-  /** Which kinds make macOS's own notification sound. All off until switched on. */
+  /** Which kinds make a sound. All off until switched on. */
   sounds: Record<"approval" | "password" | "threadEnd" | "longCommand" | "program", boolean>;
   /** The Dock icon bounces once with a notice. */
   dockBounce: boolean;
@@ -3290,6 +3410,70 @@ export const proofmeshFreshness = () => invoke<ProofmeshFreshness>("proofmesh_fr
 export const proofmeshWatchStart = (expected: string) =>
   invoke<ProofmeshFreshness>("proofmesh_watch_start", { expected });
 export const proofmeshWatchStop = () => invoke<ProofmeshFreshness>("proofmesh_watch_stop");
+
+/** A place in a text, counted from zero, in UTF-16 units. */
+export interface LanguagePosition {
+  line: number;
+  character: number;
+}
+export interface LanguageProblem {
+  from: LanguagePosition;
+  to: LanguagePosition;
+  severity: "error" | "warning" | "information" | "hint";
+  message: string;
+  source: string | null;
+}
+export interface LanguageReport {
+  problems: LanguageProblem[];
+  more: number;
+  /** The server did not say which text this is about. */
+  unnumbered: boolean;
+}
+/** Exactly what a start would run. */
+export interface LanguageOffer {
+  program: string;
+  real: string | null;
+  args: string[];
+  folder: string;
+  does: string;
+}
+/** Mirrors `language_server::Row`: the bar under the file panel's editor (#989). */
+export interface LanguageRow {
+  server: string | null;
+  state: "none" | "absent" | "unproven" | "off" | "idle" | "starting" | "running" | "stopped";
+  why: string | null;
+  offer: LanguageOffer | null;
+  on: boolean;
+  version: number | null;
+  report: LanguageReport | null;
+  busy: string | null;
+  said: string | null;
+  refused: string | null;
+  hover: boolean;
+  definition: boolean;
+}
+export interface LanguagePart {
+  markdown: boolean;
+  text: string;
+}
+export interface LanguagePlace {
+  path: string;
+  at: LanguagePosition;
+  /** Why the panel does not open it. */
+  closed: string | null;
+}
+/** Starts no server. `look` is a press, and may start the login shell to find one. */
+export const lspState = (path: string, look: boolean) => invoke<LanguageRow>("lsp_state", { path, look });
+/** The person's yes to exactly what they were shown, or with null their no. */
+export const lspSwitch = (path: string, shown: Pick<LanguageOffer, "program" | "args" | "folder"> | null) =>
+  invoke<LanguageRow>("lsp_switch", { path, shown });
+/** Hand over the text on screen, or with null say the panel left the file. */
+export const lspSync = (path: string, text: string | null, saved: boolean) =>
+  invoke<LanguageRow>("lsp_sync", { path, text, saved });
+export const lspAsk = (path: string, version: number, what: "hover" | "definition", at: LanguagePosition) =>
+  invoke<{ parts: LanguagePart[]; places: LanguagePlace[] }>("lsp_ask", { path, version, what, at });
+export const onLanguageServerChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("lsp://changed", () => handler());
 
 /** Mirrors `sidecar::BoundFile`: a repository file a sidecar's command line names, and its hash. */
 export interface SidecarFile {
@@ -5006,6 +5190,8 @@ export interface ShellCompletions {
    * program's account of itself as something the user's completion system knew.
    */
   help_program: string | null;
+  /** The options on the line, each with its line of that program's help, or null for none (#1008). */
+  options: { option: string; help: string | null }[];
 }
 
 /**
@@ -5645,9 +5831,16 @@ export const followProjectRoot = (cwd: string) =>
  */
 export type LinkOpened =
   | { kind: "project"; path: string }
-  | { kind: "thread"; threadId: string };
+  | { kind: "thread"; threadId: string }
+  | { kind: "tab"; path: string }
+  | { kind: "layout"; layoutId: string }
+  | { kind: "settings"; page: string };
 
 export const LINK_OPENED_EVENT = "link://opened";
+
+/** Every link but a project's is held in the host until this window asks for it (#1003). */
+export const LINK_WAITING_EVENT = "link://waiting";
+export const linkNext = () => invoke<LinkOpened | null>("link_next");
 
 // --------------------------------------------------- the project's .tervin/
 
@@ -6604,6 +6797,24 @@ export const editorChoose = (choice: string, command: string | null) =>
 export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
   invoke<OpenOutcome>("open_in_editor", { path, line, column, confirmed });
 
+/** One rule for web addresses: `site` opens in the application at `app`, if it is still `found`. */
+export interface WebLinkRule {
+  site: string;
+  name: string;
+  app: string;
+  found: boolean;
+}
+
+export const webLinkRules = () => invoke<WebLinkRule[]>("web_link_rules");
+/** The host asks for the application and stores it. Null: the person chose none. */
+export const webLinkRuleChoose = (site: string) => invoke<WebLinkRule[] | null>("web_link_rule_choose", { site });
+export const webLinkRuleRemove = (site: string) => invoke<WebLinkRule[]>("web_link_rule_remove", { site });
+/**
+ * Open an address by its rule. False is the default browser's. The host says itself what went wrong,
+ * so nothing but a page with no host behind it is caught here.
+ */
+export const webLinkOpen = (url: string) => invoke<boolean>("web_link_open", { url }).catch(() => false);
+
 /** macOS's answer about starting Tervin at login, changed first when `on` is given. */
 export interface LoginItem {
   on: boolean;
@@ -6859,6 +7070,10 @@ export interface TmuxCcWindow {
   active: boolean;
   /** How its panes stand, where the tab is kept in step with tmux (#967). */
   layout?: TmuxCcNode;
+  /** The size in cells tmux keeps the window at where that is not this window's to choose (#1005). */
+  held?: [cols: number, rows: number];
+  /** Another client shows it too, and tmux keeps it no larger than it is drawn here. */
+  shared?: boolean;
   /** The pane that fills the window, where tmux has it so. */
   zoomed?: string;
 }
@@ -6938,9 +7153,10 @@ export const tmuxCcAttach = (
 
 /** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
 export type TmuxCcAct =
-  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" }
-  | { do: "killWindow"; window: string }
-  | { do: "swap"; withPane: string };
+  | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" | "breakPane" }
+  | { do: "killWindow"; window: string; panes: string[] }
+  | { do: "swap" | "movePane"; withPane: string }
+  | { do: "moveWindow"; window: string; beside: string; after: boolean };
 
 /** Run what was pressed in a tmux tab in tmux. Answers tmux's name for a pane it made. */
 export const tmuxCcRun = (paneId: string, act: TmuxCcAct) =>
@@ -9907,8 +10123,103 @@ export function windowLabel(): string {
   return internals?.metadata?.currentWebview?.label ?? "main";
 }
 
-/** Open another workspace window, with its own tabs and panes (#330). */
-export const windowNew = () => invoke<void>("window_new");
+/** Open another workspace window, with its own tabs and panes (#330), or with `opening` (#982). */
+export const windowNew = (opening: string | null = null) => invoke<void>("window_new", { opening });
+
+/** What this window was built to open. Answered once, and null for every other window. */
+export const windowOpeningTake = () => invoke<string | null>("window_opening_take");
+
+/** The labels of the workspace windows on screen. */
+export const workspaceWindows = () => invoke<string[]>("workspace_windows");
+
+/** One window asks the others what they hold, to save a layout of them all (#982). */
+export const ARRANGEMENT_ASK_EVENT = "layout://ask";
+export const ARRANGEMENT_ANSWER_EVENT = "layout://answer";
+export interface ArrangementAnswer {
+  id: string;
+  window: string;
+  arrangement: unknown;
+}
+export const arrangementAsk = (id: string) => emit(ARRANGEMENT_ASK_EVENT, { id });
+export const arrangementAnswer = (answer: ArrangementAnswer) => emit(ARRANGEMENT_ANSWER_EVENT, answer);
+
+/** A person's answer to one of a template's questions (`tab_templates::Answer`). */
+export interface TemplateAnswer {
+  name: string;
+  kind: "text" | "folder" | "branch" | "host";
+  value: string;
+}
+
+/** Where a template opens, by the names of the questions that say so. */
+export type TemplateOpensIn =
+  | { kind: "folder"; question: string }
+  | { kind: "worktree"; branch: string; base: string | null };
+
+/** A worktree a press would cut, as the host would cut it. */
+export interface WorktreePlace {
+  repo: string;
+  path: string;
+  branch: string;
+  base: string | null;
+  /** The commit it starts from, in full. */
+  commit: string;
+}
+
+export interface TemplateFilled {
+  commands: string[];
+  folder: DirectoryAnswers | null;
+  worktree: WorktreePlace | null;
+}
+
+/** The names of the places for an answer in these commands, by the scanner that fills them. */
+export const templateQuestions = (commands: string[]) => invoke<string[]>("template_questions", { commands });
+
+/** Put answers into a template's commands. Rejects with the first answer that cannot be used. */
+export const templateFill = (
+  commands: string[],
+  answers: TemplateAnswer[],
+  opensIn: TemplateOpensIn | null,
+  dirs: string[],
+) => invoke<TemplateFilled>("template_fill", { commands, answers, opensIn, dirs });
+
+/** Cut the worktree that was shown, and say where `dirs` lead in it. */
+export const templateWorktreeCut = (place: WorktreePlace, dirs: string[]) =>
+  invoke<DirectoryAnswers>("template_worktree_cut", { place, dirs });
+
+/** Another workspace window on screen. Mirrors `pane_move::OtherWindow`. */
+export interface OtherWindow {
+  label: string;
+  number: number;
+  /** The folders its panes are in, at most three. */
+  folders: string[];
+  under_pointer: boolean;
+}
+
+/** The windows a tab or a pane can be moved to (#980). */
+export const paneMoveWindows = () => invoke<OtherWindow[]>("pane_move_windows");
+
+/** Hold these sessions on their way to the window `to`, or to a new one. Answers which. */
+export const paneMoveBegin = (panes: string[], to: string | null) =>
+  invoke<{ id: number; window: string }>("pane_move_begin", { panes, to });
+
+/** Send what the panes had drawn. Resolves once they are the other window's, or rejects. */
+export const paneMoveSend = (move: number, parcel: Uint8Array<ArrayBuffer>) =>
+  invoke<void>("pane_move_send", parcel, { headers: { "Tervin-Move": String(move) } });
+
+/** The panes go on in the window they came from. */
+export const paneMoveGiveUp = (id: number, why: string) => invoke<void>("pane_move_give_up", { id, why });
+
+/** This window takes parcels. Answers whether it was opened for one. */
+export const paneMoveListening = () => invoke<boolean>("pane_move_listening");
+
+export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_parcel", { id });
+
+/** The panes are this window's from here on. Answers the ones reading a password. */
+export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
+  invoke<string[]>("pane_move_take", { id, panes });
+
+/** This window's last tab went to another one. */
+export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");
 
 /** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
 export interface LaunchDraft {
