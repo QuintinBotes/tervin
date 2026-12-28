@@ -4938,6 +4938,15 @@ are native `NSEvent`s handed to the web view, and what finds an element, focuses
 field's declared type runs in a `WKContentWorld` of Tervin's own, which page script cannot see;
 the console rows come from a page-world wrapper and are the page's word, as everything read is.
 
+**One agent and another** (#1034). `tervin ctl message-agent` keeps a message in
+`tervin-app/src/letters.rs`, in memory, and `agent_letter_send`, the person's press, is the one way on. The
+host writes the sentence that names the author, so no window can leave it out, and the text never enters a
+draft. `tervin-app/src/assistant.rs` holds the one Thread the person let see the others, bound to the
+token of that launch. `tervin-app/src/ctl/agents.rs` answers the four verbs: they are admitted by the
+launch token as `browser-act` is, `list-agents` is made of `disclosure.rs`'s rows and no others, and the two
+proposals go through `ctl/ask.rs` as `Answering::HumanOnce` under a session number no drive takes, which is
+how they are all withdrawn when the grant ends.
+
 **A read the person attaches goes outside every session** (spec 034 US3, `browse::read` and
 `browse::attach`). `tervin ctl browser-read` is admitted by the same token, and needs no session.
 `Previews::read` sends the read under session number 0, which no drive session takes and which the
@@ -5099,7 +5108,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify|message-agent|list-agents|propose-split|propose-stop`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own

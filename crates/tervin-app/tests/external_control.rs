@@ -21,6 +21,9 @@
 //! this suite does not have — the verb's own containment refusal and audit rows are
 //! asserted, and its reply claims only that the request was handed on.
 
+/// One agent and another (#1034), over the same socket.
+#[path = "external_control/agents.rs"]
+mod agents;
 #[path = "support/contract.rs"]
 mod contract;
 #[path = "support/marks.rs"]
@@ -9270,6 +9273,7 @@ fn no_ctl_answer_loses_or_retypes_a_field_while_the_contract_number_stands() {
     );
     window_answers(&mut answers);
     browser_answers(&mut answers);
+    agents::answers(&mut answers);
 
     for verb in cli::CTL.verbs.iter().map(|v| v.verb) {
         assert!(

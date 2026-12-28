@@ -133,6 +133,7 @@ use crate::commands::Unplaced;
 use crate::state::{AppState, CTL_KEY};
 
 mod acting;
+pub mod agents;
 mod ask;
 mod browse;
 pub use ask::{Asks, News, Notify, Withdraw};
@@ -751,6 +752,8 @@ pub struct CtlDeps {
     pub previews: Arc<crate::drive::Previews>,
     /// How a Thread's `browser-act` is judged while it runs; `None` once it is not.
     pub driver: Driver,
+    /// What one agent leaves for another, and the person's assistant (#1034).
+    pub agents: agents::Agents,
 }
 
 /// Every live pane's child, or why they could not be listed.
@@ -921,6 +924,7 @@ impl CtlDeps {
                 let state = Arc::clone(state);
                 Arc::new(move |thread, actor| state.drive_context(thread, actor))
             },
+            agents: agents::Agents::for_state(state),
             nonces: {
                 let sidecars = Arc::clone(state);
                 let mut nonces =
@@ -1009,6 +1013,9 @@ impl CtlDeps {
 /// person or ends unanswered: `{ "notice": string | null }`.
 pub const REQUESTS_EVENT: &str = "ctl://requests";
 
+/// The event the window reads the messages agents left again on (#1034). It carries nothing.
+pub const LETTERS_EVENT: &str = "agent://letters";
+
 /// The event a `wait-text` beginning or ending on a pane reaches the window on (#986):
 /// `{ "paneId": string, "wait": number, "watching": boolean }`.
 pub const SCREEN_WATCH_EVENT: &str = "ctl://screen-watch";
@@ -1036,6 +1043,13 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
                 None
             }
             News::Ended(sentence) => Some(sentence.to_string()),
+            News::Letter { from, to } => {
+                let _ = app.emit(LETTERS_EVENT, ());
+                Some(format!(
+                    "A message from {from} waits above the message box of {to}. It is sent only if \
+                     you send it."
+                ))
+            }
             News::Watching {
                 pane_id,
                 wait,
@@ -1394,6 +1408,10 @@ enum Request {
     Contribute(Map<String, Value>),
     // The same, so a text, a submit or a pane id in one is refused by name rather than ignored.
     SplitPane(Map<String, Value>),
+    MessageAgent(Map<String, Value>),
+    ListAgents(Map<String, Value>),
+    ProposeSplit(Map<String, Value>),
+    ProposeStop(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1442,6 +1460,16 @@ impl CtlServer {
                 }
             }
             Ok(())
+        }));
+        // So does what the assistant proposed, when the person ends it (#1034).
+        let (asks, told) = (Arc::downgrade(&deps.asks), Arc::clone(&deps.notify));
+        deps.agents.assistant.watch(Arc::new(move || {
+            if let Some(sentence) = asks
+                .upgrade()
+                .and_then(|asks| asks.end_session(agents::SESSION, "the person"))
+            {
+                told(News::Ended(&sentence));
+            }
         }));
 
         // One worker: this is a control surface for scripts, not a byte pump, and a
@@ -1809,6 +1837,7 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
             server.stop();
         }
         state.screens.take_all_back();
+        crate::assistant::stop(state, "External control was switched off.");
         let written = state.store.kv_set(CTL_KEY, "off");
         // Here and not at a program's next check, which could find the switch on again.
         state.programs.end_all(&format!(
@@ -1955,7 +1984,10 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
                 .filter(|token| !token.is_empty())?;
             match fields.get("verb").and_then(Value::as_str) {
                 Some(crate::cli::VERB_BROWSER_ACT | crate::cli::VERB_BROWSER_READ) => Some(token),
-                Some(crate::cli::VERB_REQUEST_STATUS) => {
+                // What one agent leaves for another, and the assistant's verbs, too (#1034).
+                Some(verb)
+                    if verb == crate::cli::VERB_REQUEST_STATUS || agents::VERBS.contains(&verb) =>
+                {
                     crate::drive::thread_holding(token).map(|_| token)
                 }
                 _ => None,
@@ -1963,7 +1995,7 @@ async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps, keys: A
         });
         let origin = match &attributed {
             None if drive_token.is_some() => {
-                let said = "origin: a drive token, judged by `browser-act`".to_string();
+                let said = "origin: a drive token, judged by the verb it was sent with".to_string();
                 Ok((said, None))
             }
             Some(theirs) => {
@@ -2147,6 +2179,16 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
         Request::SplitPane(fields) => splits::split(deps, &fields),
+        Request::MessageAgent(fields) => {
+            agents::answer(deps, crate::cli::VERB_MESSAGE_AGENT, &fields)
+        }
+        Request::ListAgents(fields) => agents::answer(deps, crate::cli::VERB_LIST_AGENTS, &fields),
+        Request::ProposeSplit(fields) => {
+            agents::answer(deps, crate::cli::VERB_PROPOSE_SPLIT, &fields)
+        }
+        Request::ProposeStop(fields) => {
+            agents::answer(deps, crate::cli::VERB_PROPOSE_STOP, &fields)
+        }
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -3562,6 +3604,15 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
             Ok(request) => request,
             Err(problem) => return Some(refused(&problem)),
         },
+        Some(verb) if agents::VERBS.contains(&verb) => match agents::request(rest) {
+            Ok(mut request) => {
+                if let Ok(token) = std::env::var(crate::drive::TOKEN_VAR) {
+                    request["drive_token"] = json!(token);
+                }
+                request
+            }
+            Err(problem) => return Some(refused(&problem)),
+        },
         Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
             json!({ "verb": crate::cli::VERB_LIST_THREADS })
         }
@@ -4588,6 +4639,7 @@ mod tests {
             stopped: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| Launched::NotStarted(String::new())),
+            agents: Default::default(),
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 PathBuf::new(),

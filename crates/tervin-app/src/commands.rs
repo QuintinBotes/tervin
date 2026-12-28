@@ -10974,7 +10974,17 @@ pub async fn thread_send(
     content: String,
     attachments: Vec<Attachment>,
 ) -> Result<Vec<String>> {
-    let session = session_for(&state, &thread_id)?;
+    send_prompt(state.inner(), thread_id, content, attachments).await
+}
+
+/// [`thread_send`]'s body, which the person's Send on another agent's message runs too (#1034).
+pub(crate) async fn send_prompt(
+    state: &Arc<AppState>,
+    thread_id: String,
+    content: String,
+    attachments: Vec<Attachment>,
+) -> Result<Vec<String>> {
+    let session = session_for(state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     crate::work::judge::refuse_more(&id)?;
     crate::clarify::refuse_more(&id)?;
@@ -10992,7 +11002,7 @@ pub async fn thread_send(
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
-    crate::gates::thread_sent(&state, &id);
+    crate::gates::thread_sent(state, &id);
     Ok(notices)
 }
 

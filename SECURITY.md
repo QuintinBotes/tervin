@@ -835,6 +835,25 @@ serves what a command printed: `read-block` reports a Block's command, directory
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
 start times.
 
+**What an agent can cause at another agent** (#1034). `message-agent` leaves text beside another Thread's
+message box, and the only thing that sends it is your press on Send, an IPC command no `ctl` verb, MCP tool
+or other command reaches (`only_a_press_in_the_window_sends_a_message_or_makes_an_assistant`). What you
+send is framed by the host as another program's words with every line quoted. That is a label and not a
+boundary: an agent can still obey it, so read it before you send it. The author shown is the Thread whose
+launch token the caller held, or the pane it was started in; the `tool` it states is never shown as that.
+Anything that can read a Thread's environment holds its token. A deny rule stops it, its two audit rows
+hold no text, and Tervin attaches no file it names; whether an agent then reads one is that agent's doing.
+
+**The assistant** is a running Thread you name in Agents, and none exists until you do. Its launch token
+then also reaches `list-agents`, `propose-split` and `propose-stop`. `list-agents` hands it the title, state,
+folder and branch of every running agent in every project and the text of each request that waits for you.
+**A request can hold a secret, and what the assistant reads goes to its own provider.** A pane is its id and
+folder: no title, no output. Each proposal is put to you every time; no rule and no earlier approval answers
+it, and nothing is done if the grant ended first. In the default access mode its token reaches no `answer`,
+`send-text` or `read-screen`. Under *Any program running as you* it would be any program and could refuse
+another agent's request, so no assistant stands in that mode. An assistant is an agent with a shell of its
+own, bounded by its own runtime's permissions and not by this list.
+
 **`send-text` fills a prompt, and a payload that could run itself is refused whole.** Every
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`

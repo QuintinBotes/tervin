@@ -76,6 +76,8 @@ pub enum News<'a> {
     Asked(&'a ApprovalRequest, &'a str),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
+    /// One agent left a message for another, and it waits for the person (#1034).
+    Letter { from: &'a str, to: &'a str },
     /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
     /// `wait` tells one from the next on the same pane, whose messages can cross.
     Watching {
@@ -496,6 +498,11 @@ pub(super) enum What {
         site: String,
         taken: crate::drive::Answered,
     },
+    /// What the person's assistant proposed (#1034), done only while it is still that.
+    Proposed {
+        assistant: tervin_core::ThreadId,
+        proposal: super::agents::Proposal,
+    },
 }
 
 /// Refuse a request the rules have just put in the pending set, through the one decision path,
@@ -531,6 +538,7 @@ pub(super) fn put_to_person(
     };
     let session = match &delivery.what {
         What::Browse { session, .. } => Some(*session),
+        What::Proposed { .. } => Some(super::agents::SESSION),
         _ => None,
     };
     let attach = match &delivery.what {
@@ -702,6 +710,19 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
                 return not_sent("Tervin could not write it to the audit log".to_string());
             }
             match super::browse::deliver(deps, thread, *preview, *session, *document, message) {
+                Ok(said) => {
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
+        What::Proposed {
+            assistant,
+            proposal,
+        } => {
+            match super::agents::deliver(deps, d, assistant, proposal) {
                 Ok(said) => {
                     deps.asks
                         .settle(id, State::Sending, State::Sent, Some(said));
@@ -911,6 +932,7 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            agents: Default::default(),
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 std::path::PathBuf::new(),

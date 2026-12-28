@@ -72,7 +72,7 @@ const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_
  * `mcp_servers.rs` holds #1018's eleven, beside the one writer of `mcp.json`.
  * `hosts.rs` holds #1012's.
  */
-const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|opened_links|past_notices|notice_sound|web_page|runs_in|mcp_servers|hosts)::([a-z_0-9]+)/g;
+const REGISTRATION = /(?:commands|work::arena|work::judge|work::merge_queue|work|knowledge|connect|scf|scf_runner|review_voice|review_voice_run|reviewers|lane_findings|routines|grill|clarify|newer_version|secret_address|text_search|far_shell|pull_request::branch|pull_request|review_commit|variable_sets|saved_prompts|argument_choices|thread_export|editor|login_item|dock_icon|command_file|hand_over|tab_templates|pane_move|web_links|letters|assistant|opened_links|past_notices|notice_sound|web_page|runs_in|mcp_servers|hosts)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

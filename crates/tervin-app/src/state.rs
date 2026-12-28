@@ -1509,6 +1509,10 @@ pub struct AppState {
     pub screens: Arc<crate::ctl::screen::Screens>,
     /// The panes scripts made with `tervin ctl split-pane`, for the most one may have.
     pub ctl_splits: Arc<crate::ctl::splits::Splits>,
+    /// Messages one agent wrote for another, waiting for the person's Send (#1034).
+    pub letters: Arc<crate::letters::Letters>,
+    /// The Thread the person let see every agent, if there is one (#1034).
+    pub assistant: Arc<crate::assistant::Assistant>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1859,6 +1863,8 @@ impl AppState {
             thread_watch: Arc::default(),
             screens: Arc::default(),
             ctl_splits: Arc::default(),
+            letters: Arc::default(),
+            assistant: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             moves: crate::pane_move::Moves::default(),
             // Off until something reads the stored setting and starts one — which is

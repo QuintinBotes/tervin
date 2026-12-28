@@ -1951,7 +1951,8 @@ carrying a live sidecar nonce is the one other caller admitted by default, and o
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
 for it), which *Any program running as you* does not widen; the audit row says so. Keep that connection open until
 the reply: a caller that has gone cannot be placed, and is refused. `browser-act` and `browser-read` are admitted by the token Tervin gave
-the Thread, from wherever its agent runs (see "Driving a preview"). A script run
+the Thread, from wherever its agent runs (see "Driving a preview"), and so are `message-agent` and the
+assistant's `list-agents`, `propose-split` and `propose-stop`. A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged
@@ -1985,6 +1986,10 @@ tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
 tervin ctl set-status [--pane <pane-id>] <text>
 tervin ctl launch-task <task>
+tervin ctl message-agent <thread-id> <text>
+tervin ctl list-agents
+tervin ctl propose-split --pane <pane-id> <right|down> [<directory>]
+tervin ctl propose-stop <thread-id>
 tervin ctl browser-act click <selector> --document <n>
 tervin ctl browser-read screenshot [--preview <n>]
 
@@ -2478,6 +2483,29 @@ is not recorded as refused: look in Tervin before asking again.
 ```sh
 $ tervin ctl launch-task task_0123456789abcdef0123456789abcdef
 {"ok":true,"done":true,"thread_id":"thr_…","detail":"Launched task … as Thread …."}
+```
+
+`message-agent <thread-id> <text>` leaves a message for an agent Tervin runs. It waits above that
+Thread's message box, in the Terminal and in Agents, and never in what you are typing. It names who wrote
+it as Tervin found them: a Thread by the token its agent was given, or the pane the program was started in.
+**Send** gives it to the agent with a sentence saying that another program wrote it and that you passed it
+on, and with every line quoted; **Discard** throws it away. Nothing else sends one, Tervin attaches no
+file it names, and it is gone when Tervin closes. A program in a pane can be any program there, your own shell
+included, so the name says the pane and no more. An agent that ignores the sentence can still take the
+message for yours.
+
+**The assistant** is one Thread you let see the others. Start a Thread as any other, then in Agents press
+**Choose an assistant**. Until you do there is none. It can then use `list-agents`, which gives every
+running agent in any project with its name, title, state, folder and branch and the text of what it asks
+you, and `propose-split` and `propose-stop`, each of which you approve or deny every time, whatever your
+rules allow. Its first prompt is put in its message box for you to read and send. What it reads goes to
+that agent's own provider. It ends when you stop it, when its Thread ends or when Tervin closes. It needs
+external control on, and is refused while *Any program running as you* is chosen, because an assistant
+could then use the socket as any program does.
+
+```sh
+$ tervin ctl message-agent thr_… "The tests pass on my branch"
+{"ok":true,"message_id":1,"sent":false,"detail":"Waits for the person above the message box of …"}
 ```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs

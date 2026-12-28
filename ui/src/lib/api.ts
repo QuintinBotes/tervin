@@ -5294,6 +5294,33 @@ export const driveGrant = (previewId: number, threadId: string) =>
 export const driveStop = (previewId: number) =>
   invoke<void>("drive_stop", { previewId });
 
+/** A message one agent wrote for another, waiting for the person's Send (#1034). */
+export interface AgentLetter {
+  id: number;
+  thread_id: string;
+  /** Who Tervin found wrote it, never what the caller called itself. */
+  author: string;
+  text: string;
+  at: string;
+}
+
+/** The waiting messages changed. It carries nothing: read them again. */
+export const AGENT_LETTERS_EVENT = "agent://letters";
+
+export const agentLetters = () => invoke<AgentLetter[]>("agent_letters");
+
+/** The person's Send. The host frames it as another agent's words, and keeps one it could not send. */
+export const agentLetterSend = (id: number) => invoke<string[]>("agent_letter_send", { id });
+
+export const agentLetterDiscard = (id: number) => invoke<boolean>("agent_letter_discard", { id });
+
+/** The Thread that may read every agent and propose, or null. */
+export const assistantStatus = () => invoke<string | null>("assistant_status");
+
+export const assistantStart = (threadId: string) => invoke<void>("assistant_start", { threadId });
+
+export const assistantStop = () => invoke<void>("assistant_stop");
+
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");

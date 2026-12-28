@@ -47,6 +47,7 @@ import { dropImages, imageLevel, imageRefusal, pasteImage } from "../lib/images"
 // The profile list is `lib/profiles.ts` now: four places draw it, and three of them were
 // importing a component module to reach a pure function.
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
+import { AgentLetters } from "./AgentLetters";
 import { ToneGlyph } from "./ContextInspector";
 import { PathComplete } from "./PathComplete";
 import { StagedAttachment, StagedNotes, usePromptMenus } from "./PromptMenus";
@@ -1286,6 +1287,9 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       )}
         </>
       )}
+
+      {/* What other agents wrote waits above the box, whichever of the three is drawn. */}
+      {showComposer && <AgentLetters threadId={threadId} />}
 
       {/* Composer — replaced by an explanation when the session is not ours to drive. */}
       {showComposer && (thread?.runtimeId === "scf" ? (

@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Agents that write to each other, and one assistant over all
+
+- An agent can leave a message for another with `tervin ctl message-agent`. It waits above that agent's message box and says
+  who wrote it. Only you send it, and your own draft stays as it is.
+- In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
+  message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

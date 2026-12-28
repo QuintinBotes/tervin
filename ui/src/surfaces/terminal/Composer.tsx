@@ -56,6 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LivePill } from "../../design/tervin/LivePill";
 import { RoleTile } from "../../design/tervin/roles";
+import { AgentLetters } from "../../components/AgentLetters";
 import { PathComplete } from "../../components/PathComplete";
 import { StagedAttachment, StagedNotes } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
@@ -135,6 +136,7 @@ export function Composer() {
   const composer = useComposer();
   const keymap = useKeymap();
   const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
+  const activeThreadId = useWorkspace((s) => s.activeThreadId);
   const reasonId = useId();
   const reason = composer.primary.reason;
   const stopNoteId = useId();
@@ -164,6 +166,9 @@ export function Composer() {
   ) : null;
 
   return (
+    <>
+    {/* A sibling, so a press on one of these does not unfold the box under it. */}
+    <AgentLetters threadId={activeThreadId} />
     <div
       className={`tv flex flex-none flex-col gap-2 border-t ${expanded ? "bg-card p-2" : "bg-background px-3 py-1.5"}`}
       data-testid="composer"
@@ -620,5 +625,6 @@ export function Composer() {
       </>
       )}
     </div>
+    </>
   );
 }

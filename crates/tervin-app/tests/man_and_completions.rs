@@ -143,7 +143,7 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // nothing, which is the whole of what they have in common here: no
             // argument to get wrong, so recognition is proven by reaching the connect.
             "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure"
-            | "list-approvals" | "list-windows" | "list-settings" => {
+            | "list-approvals" | "list-windows" | "list-settings" | "list-agents" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -183,6 +183,16 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 let ran = run(home.path(), &["ctl", "split-pane", "left"]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("right or down"), "{}", ran.stderr);
+            }
+            "message-agent" | "propose-stop" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
+            }
+            "propose-split" => {
+                let ran = run(home.path(), &["ctl", "propose-split", "right"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
             }
             "wait-block" => {
                 let ran = run(home.path(), &["ctl", "wait-block"]);
