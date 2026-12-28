@@ -7268,6 +7268,434 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.stepsRanAndEachOne":
     "{name}: виконано {n, plural, one {# крок} few {# кроки} many {# кроків} other {# кроку}}, і кожен вдався.",
   "steprunner.wasNotStarted": "{name} не запущено. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} зупинено, перш ніж почався {where}: {reason} Для нього нічого не надіслано.{rest}",
+  "steprunner.stoppedAt": "{name} зупинено, {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} припинено чекати, {where}: жоден Block для нього не надійшов за {n, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}}. Можливо, він досі виконується в панелі. Нічого не завершено, і нічого далі не надіслано.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} зупинено, {where}: `{command}` завершилася в цій панелі, а запуск її не надсилав, тож те, що робить панель, уже не ця послідовність.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} зупинено, перш ніж почався {where}: у ньому {n, plural, one {# командний рядок} few {# командні рядки} many {# командних рядків} other {# командного рядка}}, а програма в цій панелі не увімкнула bracketed paste, тож вони прийшли б як {n, plural, one {# окрема команда} few {# окремі команди} many {# окремих команд} other {# окремої команди}}, а не як один крок. Для нього нічого не надіслано.{rest}",
+  "steprunner.stoppedAt2": "{name} зупинено, {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} скасовано, {where}. Нічого після нього не надіслано; те, що вже виконується в панелі, виконується далі.{rest}",
+  "steprunner.exit": "{status} · код {exitCode}",
+  "steprunner.beingChecked": "перевіряється",
+  "steprunner.waitingForPermission": "чекає на дозвіл",
+  "steprunner.waitingItsTurn": "чекає своєї черги",
+  "steprunner.notSubmitted": "не надіслано",
+  "steprunner.theSequence": "послідовність",
+  "steprunner.stepOf": "крок {what} з {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "чекаємо на дозвіл для",
+  "steprunner.finishedAt": "завершився на",
+  "steprunner.itFailed": "він зазнав невдачі.",
+  "steprunner.itExited": "він завершився з кодом {exitCode}.",
+  "steprunner.itWasInterrupted": "його перервано.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin не зміг визначити, чи він вдався, тож послідовність зупинилася там.",
+  "steprunner.thisPaneHasNoShell": "У цій панелі не запущено оболонку, тож послідовність надсилати нікуди.",
+  "steprunner.aSequenceStopsOnThe":
+    "Послідовність зупиняється на першому кроці, що не вдався, а ця панель не може повідомити, що зробив крок. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} містить керівний символ {control}, на який термінал реагує як на клавішу, а не набирає як текст, тож він не надійшов би як одна перелічена команда.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} містить {unseen}, яке не малюється як саме себе там, де перелічено крок, тож виконалося б не те, що показано.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} — це {n, plural, one {# командний рядок} few {# командні рядки} many {# командних рядків} other {# командного рядка}}, а Tervin надсилає крок як один рядок: кожен їхній перенос був би Return або його прочитав би як клавіші редактор, якого Tervin не бачить. Виконайте вручну або розбийте на кроки.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} порожній, тож його Return виконав би те, що набрано в запрошенні.",
+  "steprunner.thisSequenceHasNoSteps": "У цій послідовності немає кроків.",
+  "steprunner.stepOf2": "Крок {what} з {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin більше не має способу писати в цю панель.",
+  "steprunner.theSequenceEndedBeforeThis": "Послідовність “{name}” завершилася, перш ніж на це відповіли.",
+  "steprunner.tervinRulesCouldNotBe": "Не вдалося запитати Tervin Rules про цей крок: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Запит на дозвіл відхилено.",
+  "steprunner.thisStepWasEditedTimes": "Цей крок редагували {mAXEDITSPERSTEP} разів без схвалення.",
+  "steprunner.theEditedCommand": "Змінена команда",
+  "steprunner.thePermissionRequestCameBack":
+    "Запит на дозвіл повернувся як “{result}”, а це не відповідь, на яку ця збірка може діяти.",
+  "store.terminalFirst": "Спершу термінал",
+  "store.terminalInspectorClosed": "Термінал, інспектор закрито",
+  "store.missionControl": "Центр керування",
+  "store.agentsNoInspectorBesideIt": "Агенти, поруч без інспектора",
+  "store.reviewDesk": "Стіл рев'ю",
+  "store.reviewInspectorOpen": "Review, інспектор відкрито",
+  "store.debugBench": "Стенд налагодження",
+  "store.diagnosticsInspectorOpen": "Діагностика, інспектор відкрито",
+  "store.panesInTabs": "панелей у вкладках: {tabs}",
+  "store.broadcast": "Трансляція · {total} {panes}",
+  "store.oneShellHasExited": "одна оболонка завершилася",
+  "store.shellsHaveExited": "завершилося оболонок: {exited}",
+  "store.oneHasNoSessionYet": "одна ще не має сеансу",
+  "store.haveNoSessionYet": "ще не мають сеансу: {starting}",
+  "store.oneHasLostItsSupervisor": "одна втратила супервізора",
+  "store.haveLostTheirSupervisor": "втратили супервізора: {lost}",
+  "store.broadcastOf": "Трансляція · {reachable} з {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Трансляцію увімкнено: те, що ви набираєте в охопленій нею панелі, потрапляє відразу в усі охоплені панелі. Ніщо це не стримує на гейті, а вставлення, підтверджене один раз, надсилається в усі. Нові панелі не приєднуються; вимкніть і увімкніть знову, щоб включити їх.",
+  "store.broadcastIsHoldingAPane":
+    "Трансляція тримається: охоплена нею панель читає введення без відлуння (запит пароля), тож ніщо, що ви набираєте, не доходить до інших. Вона відновиться, коли на цей запит відповідять.",
+  "store.aShell": "оболонка",
+  "store.n1PaneRunningAnAgent": "1 панель з агентом пропущено: {agents}.",
+  "store.panesRunningAnAgentWere": "Пропущено панелей з агентами: {n}. {agents}.",
+  "store.n1PaneOnTheAlternate": "1 панель на альтернативному екрані пропущено: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Пропущено панелей на альтернативному екрані: {n}. {fullScreen}.",
+  "store.thisMachine": "ця машина",
+  "store.theWindowIsTooNarrow":
+    "Вікно завузьке, щоб поставити інспектор поруч із терміналом і не зменшити термінал менше ніж до 80 стовпців. Розширте вікно, і інспектор повернеться, якщо був відкритий.",
+  "store.theAgentsSurfaceIsThe":
+    "Поверхня «Агенти» — це Thread, тож інспектору нічого додати поруч. Він відкривається на кожній іншій поверхні.",
+  "store.sWorktreeIsNotOn":
+    "{title}: worktree {worktree} більше немає на диску, тож там не відкрито термінала. {reason}",
+  "store.nothingToDetachThisPane": "Нічого відчіплювати: ця панель єдина у своїй вкладці.",
+  "store.broadcastNeedsASecondPane":
+    "Трансляція потребує другої панелі в цій вкладці: вона охоплює панелі, відкриті, коли ви її вмикаєте, а відкриті потім не приєднуються.",
+  "store.broadcastWasNotSwitchedOn":
+    "Трансляцію не увімкнено: їй потрібні щонайменше дві панелі, яких вона не пропускає, а в цій вкладці їх {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Те, що ви набираєте в цій панелі, доходить лише до неї.",
+  "store.focusOneAndChooseIn": "Сфокусуйте її й виберіть «{add}» у палітрі, щоб додати.",
+  "store.moreWereAlsoRefused": "Ще відхилено: {n}.",
+  "store.customPalettesLoadedRefused":
+    "Завантажено {n, plural, one {# власну палітру} few {# власні палітри} many {# власних палітр} other {# власної палітри}}. Відхилено: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Ще перенесено вперед: {n}.",
+  "store.theStoredWindowThemeIs":
+    "Збереженої теми вікна {jSON} у цій збірці немає, тож вікно темне. Виберіть тему в «Налаштуваннях» → «Вигляд».",
+  "store.theStoredTerminalPaletteIs":
+    "Збережену палітру термінала {jSON} тут не встановлено, тож панелі малюються в {findPalette}. Виберіть іншу в «Налаштуваннях» → «Вигляд», щоб замінити її.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin не зміг прочитати, яку фонову роботу він виконав за цей сеанс, тож Deck не перелічує нічого з неї. {reason}",
+  "store.aProgramOnAskedTo":
+    "Програма на {where} просила записати в буфер обміну байтів: {bytes}. Для запису в буфер обміну задано «Відхилити», тож нічого не записано.",
+  "store.aProgramOnWroteTo":
+    "Програма на {where} записала в буфер обміну. Ви завжди дозволяєте цей хост; «Налаштування» → Tervin Rules скасовують це.",
+  "store.aProgramOnAskedTo2":
+    "Програма на {where} просила записати в буфер обміну байтів: {bytes}. Ви дозволяєте цей хост, але система відмовила в записі, тож буфер обміну не змінено. Щоб запис вдався, вікно має бути у фокусі.",
+  "store.theClipboardWriteFromWas":
+    "Запис у буфер обміну з {host} дозволено, але система відмовила в ньому, тож буфер обміну не змінено. Webview не може писати в нього, поки його вікно не у фокусі.",
+  "store.thereIsNoTerminalProfile": "Немає профілю термінала з назвою {id}.",
+  "store.couldNotBeRead": "{name} не вдалося прочитати: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} збережено як конфігурацію запуску, а воно нею вже не є. Забудьте його й збережіть розташування знову.",
+  "store.aLaunchConfigurationNeedsA": "Конфігурації запуску потрібна назва.",
+  "store.thereIsNothingHereThat":
+    "Тут немає нічого, що можна відкрити повторно, тож зберігати нічого. Панель з агентом не перезапускається; його Thread — в Історії.",
+  "store.describesNoPaneThatCan":
+    "«{name}» не описує жодної панелі, яку можна відкрити, тож нічого не відкрито.",
+  "store.tervinCouldNotReadIts":
+    "Tervin не зміг прочитати свої запити на дозвіл, що очікують, тож той, що чекає, може не бути на екрані, а той, на який відповіли деінде, може ще бути. {reason}",
+  "store.backTo": "Назад до {title}",
+  "store.thePane": "панель",
+  "store.backTo2": "Назад до {panes}",
+  "store.theSessionEndedBeforeA":
+    "Сеанс завершився, перш ніж вдалося надіслати затриманий промпт. Його збережено над полем повідомлення: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Сеанс завершився, перш ніж вдалося надіслати затримані промпти: {n}. Їх збережено над полем повідомлення.",
+  "store.sendingAHeldPromptFailed": "Не вдалося надіслати затриманий промпт: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach": "У “{session}” немає вікон для під'єднання, тож нічого не відкрито.",
+  "store.aTmuxSession": "сеанс tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux додав вікно в {session}, тут не показане. Від'єднайтеся й під'єднайтеся знову, щоб побачити його як вкладку.",
+  "store.tmuxControlModeEnded": "режим керування tmux завершився",
+  "store.controlModeToEnded": "Режим керування {session} завершився. {ended}",
+  "store.files": "{n, plural, one {# файл} few {# файли} many {# файлів} other {# файлу}}",
+  "store.commands": "{n, plural, one {# команда} few {# команди} many {# команд} other {# команди}}",
+  "store.openProjectDirectoryInThe": "Відкрийте «Теку проєкту» в палітрі команд, щоб прочитати це.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {# його тригер уже порівнює} few {# його тригери вже порівнюють} many {# його тригерів уже порівнюють} other {# його тригера вже порівнює}} вивід цього проєкту, що нічого не виконує; увімкнення охоплює там команди, які вони виконують, і Thread, які вони починають.",
+  "store.itsPolicyYamlHas1":
+    "У його policy.yaml є 1 правило, що відхиляє чи запитує, і воно не чекає увімкнення цієї теки. «Налаштування», «Схвалення» кажуть, чи воно діє.",
+  "store.itsPolicyYamlHasRules":
+    "У його policy.yaml є правила, що відхиляють чи запитують: {restricting}. Вони не чекають увімкнення цієї теки. «Налаштування», «Схвалення» кажуть, які діють.",
+  "store.theRestOfTheDirectory": "{rules} Решту теки не увімкнено, доки її не прочитано знову.",
+  "store.nothingFromItIsEnabled": "Нічого з неї не увімкнено, доки її не прочитано знову.",
+  "store.hasACommittedTervinDirectory":
+    "У {projectRoot} є закомічена тека .tervin/, яка змінилася, відколи ви її увімкнули: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Решту теки не увімкнено, і нічого не виконано.",
+  "store.nothingInItIsEnabled": "Нічого в ній не увімкнено, і нічого не виконано.",
+  "store.hasACommittedTervinDirectory2":
+    "У {projectRoot} є закомічена тека .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Корінь проєкту тепер {root}; {kept}, а переміщення застосовується до наступного запущеного Thread.",
+  "store.aFew": "кілька",
+  "tasklist.inProgress": "виконується",
+  "tasklist.toDo": "зробити",
+  "tasklist.withNoStateGiven": "без заданого стану",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` не є ні `folder`, ні `worktree`",
+  "templates.questionsIsNotAList": "`questions` не є списком щонайбільше з {mAXQUESTIONS} запитань",
+  "templates.question": "запитання {index} {why}",
+  "templates.isNotAQuestion": "не є запитанням",
+  "templates.hasNoUsableName": "не має придатного `name`",
+  "templates.hasTheNameOfAn": "має назву попереднього",
+  "templates.hasAKindTervinDoes": "має `kind`, якого Tervin не знає",
+  "templates.hasAChoicesCommandWhich": "має `choices_command`, якого запитання компонування мати не може",
+  "templates.hasAThatIsNot": "має `{key}`, що не є звичайним текстом",
+  "templates.hasChoicesThatAreNot": "має `choices`, що не є списком звичайного тексту",
+  "templates.didNotSayWhatIt": "{silent} не повідомив, що він тримає.",
+  "templates.aLayoutHoldsAtMost":
+    "Компонування тримає щонайбільше вікон: {mAXLAYOUTWINDOWS}, тож його не збережено.",
+  "templates.thisLayoutsSoItWas": "Це компонування: {problem}, тож його не збережено.",
+  "terminalimage.thePictureIsDamagedAnd": "Зображення пошкоджене, і намалювати його не можна.",
+  "terminalimage.thisWindowCouldNotDraw": "Це вікно не змогло намалювати зображення.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin бачить, що робить цей Thread, але не може його зупинити, тож це запис, а не гейт.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Цей запуск вирішують гейти SCF. Відповідайте на них у SCF або з Board, SCF, «Схвалення»; керуйте ним у SCF.",
+  "threadstate.structured": "Структурований",
+  "threadstate.enhancedCli": "Розширений CLI",
+  "threadstate.genericTerminal": "Звичайний термінал",
+  "threadstate.answers": "Відповідає",
+  "threadstate.cannotAct": "не може діяти",
+  "toastverbs.view": "Переглянути",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Термінал",
+  "toastverbs.auditLog": "Журнал аудиту",
+  "toastverbs.refusedRecordedInTheAudit": "Відмовлено. Записано в аудиті.",
+  "toastverbs.verdictRequestedOn": "Запитано вердикт щодо {title}",
+  "triggers.notEnabled": "не увімкнено",
+  "triggers.projectDirectoryShowsWhatIs": "«Тека проєкту» показує, що в ній є і що охоплює увімкнення.",
+  "triggers.enabledForFilesThatHave": "увімкнено для файлів, які відтоді змінилися",
+  "triggers.enabledButForOtherFiles": "увімкнено, але для інших файлів, ніж ті, з яких прочитано цей тригер",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin сам завантажує увімкнені за кілька секунд.",
+  "triggers.runACommand2": "виконати команду",
+  "triggers.runCommands": "виконати команди: {run}",
+  "triggers.startAThread": "почати Thread",
+  "triggers.startThreads": "почати Thread: {startThread}",
+  "triggers.triggerMatchedAndItComes":
+    "Тригер “{triggerName}” збігся, а він з теки .tervin/ цього проєкту, яка {because}. Він просив: {asked}. Tervin цього не зробив.",
+  "triggers.noOtherTriggerRunsA":
+    "Жоден інший тригер не виконує замість нього команду в тій панелі, доки команда, в якій він збігся, не завершиться.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Тригер “{triggerName}” знову збігся, поки ще чекав на завершення команди, в якій збігся, тож `{first}` двічі не надіслано. Для команди, що збіглася, виконується одна команда, а не по одній на кожен її рядок.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Тригер “{triggerName}” знову збігся, поки команда, яку він виконав минулого разу, ще виконувалася, тож `{first}` вдруге не виконано.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Тригер “{triggerName}” знову збігся протягом стількох секунд від власного запуску: {round}, тож `{first}` знову не виконано. Саме це не дає тригеру спрацьовувати на вивід команди, яку він виконав.",
+  "triggers.triggerMatchedInAPane":
+    "Тригер “{triggerName}” збігся в панелі, яка вже не відкрита, тож `{first}` не виконано.",
+  "triggers.triggerMatchedAndThatPane":
+    "Тригер “{triggerName}” збігся, а ту панель тримають для тригера з .tervin/ цього проєкту, чию команду стримано, доки команда, в якій він збігся, не завершиться, тож `{first}` не надіслано замість неї.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Тригер “{triggerName}” збігся, а Tervin уже щось виконує в запрошенні тієї панелі, тож `{first}` не надіслано.",
+  "triggers.triggerMatchedAndThePane":
+    "Тригер “{triggerName}” збігся, а панель, у якій він збігся, не повідомила меж команди: це панель усередині `ssh` або та, чия оболонка без інтеграції Tervin. Tervin не може визначити, чи ця панель у запрошенні, тож `{first}` у неї не набрано.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Тригер “{triggerName}” чекав стільки хвилин: {round}, і не бачив, щоб команда, в якій він збігся, дійшла до запрошення, тож `{first}` не надіслано. Tervin набирає команду тригера в запрошенні й ніде більше.",
+  "triggers.triggerCouldNotWatchFor":
+    "Тригер “{triggerName}” не зміг стежити за завершенням команди, в якій збігся, тож `{first}` не надіслано: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Тригер “{triggerName}” збігся в панелі, яку закрили до завершення команди, в якій він збігся, тож `{first}` не виконано.",
+  "triggers.triggerWaitedForTheCommand":
+    "Тригер “{triggerName}” чекав на завершення команди, в якій збігся, а на той час Tervin виконував щось інше в запрошенні тієї панелі, тож `{first}` не надіслано.",
+  "triggers.triggerCouldNotBeRun":
+    "Тригер “{triggerName}” не вдалося виконати: {reason} Чи дійшло `{first}` до панелі, невідомо.",
+  "triggers.triggerAsksToStartA":
+    "Тригер “{triggerName}” просить почати Thread і не просить прикріпити зіставлений вивід, тож нічого не почато й ніщо не залишило цю машину. Ця дія прикріплює вивід команди, в якій він збігся, і робить це лише для тригера, який так каже.",
+  "triggers.triggerAsksToStartA2":
+    "Тригер “{triggerName}” просить почати Thread з прикріпленим виводом зіставленої команди, а панель, у якій він збігся, не повідомила меж команди: це панель усередині `ssh` або та, чия оболонка без інтеграції Tervin. Збереженого виводу для прикріплення немає, тож Thread не почато.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Тригер “{triggerName}” знову збігся, поки вже чекав на завершення команди, в якій збігся. Для тієї команди починають один Thread, а не по одному на кожен зіставлений рядок.",
+  "triggers.triggerStartedAThreadLess":
+    "Тригер “{triggerName}” почав Thread менш ніж стільки секунд тому: {round}, тож не почав ще один для цієї команди. Саме це не дає петлі невдалих команд стати агентом для кожної.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Тригер “{triggerName}” чекав стільки хвилин: {round}, і не бачив, щоб команда, в якій він збігся, завершилася, тож Thread не почато й нічого не надіслано.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Тригер “{triggerName}” не зміг стежити за завершенням команди, в якій збігся, тож Thread не почато: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Тригер “{triggerName}” не зміг прочитати вивід `{command}`, тож Thread не почато: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Тригер “{triggerName}” почав Thread з прикріпленим виводом `{command}`.",
+  "triggers.triggerCouldNotStartA": "Тригер “{triggerName}” не зміг почати Thread для `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Тригер “{name}” зіставив рядків: {n}. Найновіший: {line}",
+  "triggers.markTheMatchedLine": "позначити зіставлений рядок",
+  "triggers.saySoInTheNotice2": "сказати в стрічці сповіщень",
+  "triggers.noteTheMatchOnThe2": "позначити збіг на Block",
+  "triggers.runACommand3": "виконати команду",
+  "triggers.startAThread2": "почати Thread",
+  "triggers.notPerformed": "{highlight} (не виконано)",
+  "triggers.withTheOutputAttached": "{startThread} з прикріпленим виводом",
+  "triggers.notStartedNoOutputAttached": "{startThread} (не почато: вивід не прикріплено)",
+  "triggers.nothingThisTriggerMatchesIn": "нічого: цей тригер збігається мовчки",
+  "triggers.whenOutputMatches": "коли вивід збігається з /{pattern}/ · {trigger}",
+  "triggers.waiting": "очікує",
+  "triggers.aCommandThisTriggerAsked":
+    "Команда, яку просив виконати цей тригер, чекає на рішення. Нічого не надсилається, доки на неї не відповідять, а відповісти на неї тригер сам не може.",
+  "triggers.off": "вимк.",
+  "triggers.theCommittedFileSwitchedThis": "Цей тригер вимкнув закомічений файл.",
+  "triggers.notRunning": "не виконується",
+  "triggers.inForce": "чинний",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# команда} few {# команди} many {# команд} other {# команди}}, які він виконує",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread} few {# Thread} many {# Thread} other {# Thread}}, які він починає",
+  "triggers.withheldThisProjectsTervinIs":
+    "Стримано: {held}. .tervin/ цього проєкту схвалено, а цей тригер прочитано з інших файлів, ніж схвалені, які Tervin сам завантажує за кілька секунд. Шаблон порівнюється зараз, що нічого не виконує.",
+  "triggers.offUntilThisProjectsTervin":
+    "Вимкнено, доки .tervin/ цього проєкту не схвалено{again}: {held}. Шаблон порівнюється зараз, що нічого не виконує.",
+  "viewport.linesBelow": "{n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}} нижче",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Сповіщення",
+  "toastHost.dismiss": "Відхилити",
+  "agents.answerTo": "Відповідь на: {question}",
+  "agents.howThisWasSettled": "Як це вирішилося",
+  "agents.resolve": "Вирішити",
+  "agents.nothingIsWaitingOnYou": "Ніщо не чекає на вас.",
+  "agents.readingTheThreadsThisProject": "Читаємо Thread, які виконував цей проєкт.",
+  "agents.theThreadsThisProjectHas":
+    "Thread, які виконував цей проєкт, не вдалося прочитати, тож цей порожній список їх не рахує.",
+  "agents.noAgentThreadsYet": "Ще немає Thread агентів.",
+  "previews.previews": "Попередні перегляди",
+  "previews.isDrivingThisPage": "{name} керує цією сторінкою",
+  "previews.noAgentIsDrivingThis": "Жоден агент не керує цією сторінкою",
+  "previews.lastAction": "Остання дія: {last}",
+  "previews.stopDrivingAndCloseThis": "Припинити керування й закрити цей перегляд",
+  "previews.stop": "Зупинити",
+  "previews.letAnAgentDrive": "Дозволити агенту керувати",
+  "agents.you": "Ви",
+  "agents.observed": "{label} · спостережено",
+  "agents.approved": "Схвалено.",
+  "agents.startAgentAbove": "Кнопка «Запустити агента» вгорі",
+  "agents.startsOne": "запускає його.",
+  "agents.historyUnderMoreInThe": "«Історія», у «Більше» на бічній панелі,",
+  "agents.holdsThemUnderDecisions": "тримає їх у «Рішеннях».",
+  "agents.agents": "Агенти",
+  "phases.circuitBreaker": "{state}, запобіжник",
+  "phases.sinceCircuitBreaker": "{state} з {day}{at}, запобіжник",
+  "phases.circuitBreakerSessionOpenCb": "сеанс запобіжника відкритий; `cb` не вдалося запитати",
+  "board.board": "Board",
+  "board.newTask": "Новий Task",
+  "board.theBoardCouldNotBe": "Не вдалося прочитати дошку",
+  "board.readTheBoardAgain": "Прочитати дошку знову",
+  "board.nothingOnTheBoardYet": "На дошці ще нічого немає.",
+  "board.openSpecs": "Відкрити Specs",
+  "board.aTaskIsOnePiece":
+    "Task — це один фрагмент дорученої роботи: кимось написаний spec, Role і гілка, на якій він виконується. Specs — це файли в .tervin/specs/ цього проєкту та файли spec-kit у specs/. Схвалення плану чи імпорт tasks.md у Specs подає сюди його Task, а «Новий Task» вгорі подає один.",
+  "board.deleteThisTask": "Видалити цей Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} зникне разом зі своїми переходами, вердиктами та будь-яким запитом гейта, що на ньому стоїть. Його рядки Ledger запечатані й залишаються. Тут ніщо не можна скасувати.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} зникне разом із критеріями приймання: {criteria}, переходами, вердиктами та будь-яким запитом гейта, що на ньому стоїть. Його рядки Ledger запечатані й залишаються. Тут ніщо не можна скасувати.",
+  "board.archiveKeepsTheCardAnd": "Архівування зберігає картку й усе, що вона записала, і знімає її з дошки.",
+  "board.keepIt": "Залишити",
+  "board.delete": "Видалити",
+  "newTask.theOpenProjectHasNot": "Відкритий проєкт ще не прочитано, тож подавати це нікуди.",
+  "newTask.filed": "Подано {key}.",
+  "newTask.newTask": "Новий Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Агент, запущений на ньому, отримує назву й критерії. Під Spec, який ніхто не схвалив, він чекає в беклозі, доки хтось не схвалить.",
+  "newTask.title": "Назва",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Без Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Без Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Критерії приймання, по одному на рядок",
+  "newTask.notesFromTheBlock": "Нотатки з Block",
+  "newTask.ranInKeptOnThe":
+    "Виконано в {cwd}. Зберігається на Task. Запуск не надсилає їх своєму агенту; Grill, запуск Orbit і чернетка pull request їх включають.",
+  "newTask.cancel": "Скасувати",
+  "newTask.filing": "Подаємо…",
+  "newTask.fileTask": "Подати Task",
+  "sendBack.sendBack": "Повернути {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Його агенту надсилають цю примітку. Де агента вже немає, Task чекає на іншого, якому її надішлють під час запуску.",
+  "sendBack.note": "Примітка",
+  "sendBack.cancel": "Скасувати",
+  "sendBack.sendBack2": "Повернути",
+  "lanes.lane": "Доріжка {lane}",
+  "lanes.port": "Порт {port}",
+  "lanes.tervinHasNoRecordThat": "У Tervin немає запису, що її агент запустився.",
+  "lanes.pickedByYou": "{title}: вибрано вами",
+  "lanes.ofLanesStillWorking": "{working} з {n} доріжок ще працюють",
+  "lanes.lanesNotAllObservedIn": "доріжок: {n}, не всі спостережені в цьому вікні",
+  "lanes.noLaneIsStillWorking": "Жодна доріжка вже не працює. Виберіть одну в Review",
+  "board.backlog2": "Беклог",
+  "board.held": "Затримано",
+  "board.blocked": "Заблоковано",
+  "board.aVerdictIsPendingAnswer":
+    "Вердикт очікується. Відповідайте на нього в смузі вердикту Review, перш ніж переміщати цю картку.",
+  "board.portIsAlsoRecordedOn": "Порт {port} також записано на {key}",
+  "board.portIsMentionedListeningIn": "Порт {port} згадано як такий, що слухає, у Block {id} з {key}",
+  "board.theProjectMovedWhileThat":
+    "Проєкт переключили, поки це меню було відкрите, тож з тією карткою нічого не зроблено.",
+  "board.theProjectMovedDuringThat":
+    "Проєкт переключили під час перетягування, тож з тією карткою нічого не зроблено.",
+  "board.openVerdictBar": "Відкрити смугу вердикту",
+  "board.startAgentRun": "Почати запуск агента",
+  "board.startArenaRun": "Почати запуск арени",
+  "board.moveToInProgress": "Перемістити в «У роботі»",
+  "board.runChecks": "Запустити перевірки",
+  "board.duplicate": "Дублювати",
+  "board.archive": "Архівувати",
+  "board.isArchivedEverythingItRecorded": "{key} архівовано. Усе, що він записав, збережено.",
+  "board.delete2": "Видалити",
+  "board.filedACopyOf": "Подано {key}, копію {key2}.",
+  "board.filedACopyOfWith": "Подано {key}, копію {key2} з критеріями приймання: {n}, жодного не виконано.",
+  "board.hasMovedOnSinceIts": "{key} змінився, відколи зупинилися його перевірки. Нічого не надіслано.",
+  "board.isSentBack": "{key} повернено.",
+  "board.clarifying": "Уточнення",
+  "board.ofCriteriaMet": "виконано критеріїв: {met} з {n}",
+  "board.openQuestionsOn":
+    "{n, plural, one {# відкрите питання} few {# відкриті питання} many {# відкритих питань} other {# відкритого питання}} щодо {spec}",
+  "board.onGithub": "#{number} {entry} на GitHub",
+  "board.port": "Порт {port}",
+  "board.on": "на {alias}",
+  "board.noAgentIsOnThis": "На цьому Task тут немає агента; клацання вибирає його.",
+  "board.clickToOpenItsThread": "Клацніть, щоб відкрити його Thread у Терміналі.",
+  "board.aVerdictIsPendingAnswer2":
+    "Вердикт очікується. Відповідайте на нього в смузі вердикту Review, перш ніж архівувати цей Task.",
+  "board.resolveOpenQuestionsInThis": "Спершу вирішіть відкриті питання в цьому spec",
+  "board.noReasonWasRecorded": "причину не записано",
+  "board.noDestinationColumnIsAvailable": "Зараз немає доступної колонки призначення.",
+  "board.youCanDropThisCard": "Цю картку можна перетягнути в: {availableColumns}.",
+  "board.cannotDropInto": "Не можна перетягнути в «{column}»: {reason}{punctuation}",
+  "board.startedWithAProblem": "почалася з проблемою",
+  "board.didNotStart": "не почалася",
+  "board.lane": "Доріжка {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn":
+    "Арену запущено: {n, plural, one {# доріжка} few {# доріжки} many {# доріжок} other {# доріжки}} на {title}",
+  "board.agentLaunchedOn": "Агента запущено: {agent} на {title}",
+  "board.agentLaunchedOn2": "Агента запущено на {title}",
+  "board.andItsCriteriaAreGone": "{key} і його критерії зникли. Його рядки Ledger — ні.",
+  "debug.opensInReview": "відкривається в Review",
+  "debug.noRoute": "немає маршруту",
+  "debug.noPathReported": "шляху не повідомлено",
+  "debug.numbers": "числа",
+  "debug.noLogLinesYet": "Ще немає рядків журналу.",
+  "debug.newThreadInTheCommand": "Новий Thread у палітрі команд",
+  "debug.startsAThreadWhoseEvents": "починає Thread, чиї події записуються тут.",
+  "debug.noLineMatchesThisFilter": "Жоден рядок не відповідає цьому фільтру.",
+  "debug.severityAndSourceMatchExactly":
+    "Важливість і джерело збігаються точно; текст збігається будь-де в рядку.",
+  "debug.all": "Усі",
+  "debug.noCommandInThisList": "Жодна команда в цьому списку не повідомила про помилку чи попередження.",
+  "debug.terminalInTheCommandPalette": "Термінал у палітрі команд",
+  "debug.isWhereACommandRuns": "— місце, де виконується команда; те, що називає її вивід, з'являється тут.",
+  "debug.tervinCouldNotReadThe":
+    "Tervin не зміг прочитати недавні команди, тож не може сказати, про що кожна з них повідомила.",
+  "debug.terminal": "Термінал",
+  "debug.commandsInThisListReported":
+    "{n, plural, one {# команда} few {# команди} many {# команд} other {# команди}} в цьому списку повідомили про помилку чи попередження, і Tervin не зміг {n, plural, one {її} few {їх} many {їх} other {їх}} прочитати назад.",
+  "debug.leavingThisSurfaceAndReturning": "Якщо залишити цю поверхню й повернутися, запитаємо знову.",
+  "debug.theLastLinesThisWindow":
+    "Останні {mAXLOGLINES} рядків, які бачило це вікно, тримаються в пам'яті; події — на диску.",
+  "debug.rawKept": "сирі дані збережено",
+  "debug.time": "Час",
+  "debug.event": "Подія",
+  "debug.severity": "Важливість",
+  "debug.message": "Повідомлення",
+  "debug.payload": "Вміст",
+  "debug.theProgramsOwnNumberTervin": "власне число програми; Tervin не малює з нього смуги",
+  "debug.diagnostics": "Діагностика",
+  "debug.path": "Шлях",
+  "debug.source": "Джерело",
+  "debug.route": "Маршрут",
+  "debug.readingCommands":
+    "Читаємо {n, plural, one {# команду} few {# команди} many {# команд} other {# команди}}…",
+  "agentGraph.live": "Наживо",
+  "graph.graph": "Graph",
+  "codemap.codexReportsChangesNotReads": "Codex повідомляє про зміни, а не про читання",
+  "codemap.thread": "Thread",
 };
 
 export const READ: LanguageFile["READ"] = {};
