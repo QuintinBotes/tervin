@@ -61,7 +61,7 @@ mod none {
     pub struct Screen;
 
     impl Screen {
-        pub fn new(_cols: u16, _rows: u16) -> Self {
+        pub fn new(_cols: u16, _rows: u16, _graphemes: bool) -> Self {
             Self
         }
         pub fn feed(&mut self, _bytes: &[u8]) {}
@@ -141,6 +141,8 @@ mod model {
         /// The model, or why this pane no longer has one.
         pub(super) terminal: Result<Terminal, String>,
         size: (u16, u16),
+        /// Whether a reset leaves the pane measuring by grapheme cluster.
+        graphemes: bool,
         /// Whether history has been seen reaching [`HISTORY_LINES`]. Remembered, because
         /// a wider window rejoins wrapped lines and can bring the count back under it.
         filled: bool,
@@ -148,15 +150,20 @@ mod model {
     }
 
     impl Screen {
-        pub fn new(cols: u16, rows: u16) -> Self {
+        /// `graphemes` is how the pane was opened to measure text ([`PtyConfig::graphemes`]).
+        ///
+        /// [`PtyConfig::graphemes`]: crate::pty::PtyConfig::graphemes
+        pub fn new(cols: u16, rows: u16, graphemes: bool) -> Self {
             let size = (cols.max(1), rows.max(1));
             let terminal = modelled(size).and_then(|()| {
                 Terminal::new(size.0, size.1, history_limit(size.0), MAX_UNFINISHED_BYTES)
+                    .and_then(|terminal| terminal.set_graphemes(graphemes).map(|()| terminal))
                     .map_err(|err| err.to_string())
             });
             Self {
                 terminal,
                 size,
+                graphemes,
                 filled: false,
                 watch: Watch::default(),
             }
@@ -226,8 +233,16 @@ mod model {
                 Some(shape) => format!("\x1b[{shape} q"),
                 None => String::new(),
             };
+            // Ahead of any text, because it decides the cells the text takes. The window keeps
+            // the first as what a reset goes back to.
+            let widths = match (self.graphemes, terminal.graphemes()?) {
+                (false, false) => String::new(),
+                (reset, now) => measuring(reset) + &measuring(now),
+            };
             // What the parts that are always sent leave for the rest.
-            let left = |used: usize| MAX_SCREEN_BYTES.saturating_sub(used + unfinished.len());
+            let left = |used: usize| {
+                MAX_SCREEN_BYTES.saturating_sub(used + widths.len() + unfinished.len())
+            };
 
             let alternate = terminal.alternate()?;
             let mut bytes;
@@ -258,6 +273,7 @@ mod model {
                 bytes = self.newest(terminal, left(shape.len()), &mut missing)?;
             }
             bytes.extend_from_slice(shape.as_bytes());
+            bytes.splice(0..0, widths.into_bytes());
 
             if self.watch.pictures {
                 missing.push(
@@ -326,6 +342,10 @@ mod model {
             ));
             Ok(newest)
         }
+    }
+
+    fn measuring(graphemes: bool) -> String {
+        format!("\x1b[?2027{}", if graphemes { 'h' } else { 'l' })
     }
 
     /// What the library is asked to keep, so that dropping a page leaves [`HISTORY_LINES`].

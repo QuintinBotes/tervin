@@ -118,8 +118,7 @@ export function GhosttySection() {
                   <span className="min-w-0 flex-1">
                     {label}
                     <span className={`${NOTE} block`}>
-                      {key.note.at}
-                      {key.note.why && `. ${key.note.why}`}
+                      {key.notes.map(({ at, why }) => (why ? `${at}. ${why}` : at)).join(" ")}
                       {took.length > 0 && `. ${t("settings.ghostty.took", { names: took.join(", ") })}`}
                     </span>
                   </span>

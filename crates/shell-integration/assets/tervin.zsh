@@ -250,6 +250,84 @@ __tervin_give_back_histchars() {
   __tervin_histchars=""
 }
 
+# Put what the line's first word is an alias for in its place, where Tervin showed it and it was
+# pressed (#1008). Only what the last report said: a widget of yours can have changed it since, and
+# then the line stays and Tervin is told what it is now.
+__tervin_expand() {
+  emulate -L zsh
+  [[ "$CONTEXT" == start ]] || return 0
+  __tervin_name_table
+  if [[ "$__tervin_table" != "$__tervin_names_said" ]]; then
+    __tervin_say_names
+    return 0
+  fi
+  local __tervin_lead="${BUFFER%%[^[:blank:]]*}"
+  local __tervin_rest="${BUFFER#"$__tervin_lead"}"
+  local __tervin_word="${__tervin_rest%%[[:space:]]*}"
+  [[ -n "$__tervin_table" && -n "${aliases[$__tervin_word]-}" ]] || return 0
+  local __tervin_value="${aliases[$__tervin_word]}"
+  local __tervin_at=$(( CURSOR - ${#__tervin_lead} - ${#__tervin_word} ))
+  BUFFER="$__tervin_lead$__tervin_value${__tervin_rest#"$__tervin_word"}"
+  CURSOR=$(( ${#__tervin_lead} + ${#__tervin_value} + (__tervin_at > 0 ? __tervin_at : 0) ))
+}
+
+# Bind it, and whether the key is ours whichever keymap is in use: a binding of yours is left alone,
+# in `visual` too, and so is a longer key that begins with this one, for which zsh would wait.
+__tervin_bind_expand() {
+  emulate -L zsh
+  [[ -o zle ]] || return 1
+  local __tervin_map __tervin_line __tervin_found
+  __tervin_found=$({ for __tervin_map in ${(f)"$(builtin bindkey -l)"}; do
+      builtin bindkey -M "$__tervin_map" $'\033[7375~'
+      builtin bindkey -M "$__tervin_map" -p $'\033[7375~'
+    done } 2>/dev/null)
+  for __tervin_line in ${(f)__tervin_found}; do
+    case "$__tervin_line" in
+      *'" undefined-key'|*'[7375~" __tervin_expand') ;;
+      *) return 1 ;;
+    esac
+  done
+  builtin zle -N __tervin_expand
+  for __tervin_map in main emacs viins vicmd; do
+    builtin bindkey -M $__tervin_map $'\033[7375~' __tervin_expand || return 1
+  done
+}
+
+# What this shell answers for itself, name and value in turn with a NUL between: its functions with
+# no value, less those whose name begins with `_`, and its aliases, with one only where the key can
+# type it. Not the global ones, which stand for any word of a line. Empty where it would not fit in
+# one mark: Tervin reads 64 KB, in base64.
+__tervin_name_table() {
+  emulate -L zsh
+  local __tervin_nul=$'\0'
+  local -a __tervin_names
+  __tervin_names=(${(k)functions[(I)[^_]*]})
+  [[ "$__tervin_aliases_on" != keys ]] || __tervin_names+=(${(k)aliases})
+  __tervin_names=("${(@)__tervin_names/%/$__tervin_nul$__tervin_nul}")
+  __tervin_table="${(j::)__tervin_names}"
+  [[ "$__tervin_aliases_on" != yes ]] || __tervin_table+="${(pj:\0:)${(@kv)aliases}}"
+  local LC_ALL=C
+  (( ${#__tervin_table} <= 45000 )) || __tervin_table=""
+}
+
+# Tell Tervin those names, when they are not what it was told.
+typeset -gH +x __tervin_table="" __tervin_names_said="" __tervin_aliases_on=""
+__tervin_report_names() {
+  if [[ ! -o aliases ]]; then
+    __tervin_aliases_on=""
+  elif __tervin_bind_expand; then
+    __tervin_aliases_on=yes
+  else
+    __tervin_aliases_on=keys
+  fi
+  __tervin_name_table
+  [[ "$__tervin_table" == "$__tervin_names_said" ]] || __tervin_say_names
+}
+__tervin_say_names() {
+  __tervin_names_said="$__tervin_table"
+  __tervin_mark "7373;aliases=$(__tervin_b64 "$__tervin_table")" 77
+}
+
 # Bind the keys for those two, and say at every prompt whether they are in place: a plugin can throw
 # them away, or make the vi command keymap `main`. A binding of yours is left alone.
 __tervin_report_clear() {
@@ -309,6 +387,7 @@ __tervin_precmd() {
   __tervin_report_git
   __tervin_report_env
   __tervin_report_clear
+  __tervin_report_names
   __tervin_mark "133;A" 65
   # Put the end-of-prompt marker back if the prompt no longer has one.
   #

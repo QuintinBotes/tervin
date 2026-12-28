@@ -280,6 +280,8 @@ export interface SavedTab {
   groupCollapsed?: true;
   /** The tab was pinned to the front of the strip (#975). Written only when set. */
   pinned?: true;
+  /** macOS gets no notice from the tab (#1011). Written only when set. */
+  muted?: true;
   /**
    * Which window of a layout the tab opens in (#982): absent for the one it is opened from. Only a
    * layout has it; a session is one window's. An older Tervin opens every tab in one window.
@@ -320,6 +322,7 @@ export interface SnapshotSource {
     group?: string;
     groupCollapsed?: boolean;
     pinned?: boolean;
+    muted?: boolean;
     /** Present on a tab drawn from a tmux window, whose name it has unless one was typed. */
     tmuxCc?: { connectionId: string; window: string };
   }>;
@@ -397,6 +400,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.group && tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       ...(tab.pinned ? { pinned: true as const } : {}),
+      ...(tab.muted ? { muted: true as const } : {}),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
       // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
@@ -543,6 +547,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
           ? { group: t.group.trim(), ...(t.groupCollapsed === true ? { groupCollapsed: true as const } : {}) }
           : {}),
         ...(t.pinned === true ? { pinned: true as const } : {}),
+        ...(t.muted === true ? { muted: true as const } : {}),
         ...(windowOf(t.window) ? { window: windowOf(t.window) } : {}),
         ...(t.front === true ? { front: true as const } : {}),
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
@@ -606,6 +611,7 @@ export interface RestoredTab {
   group?: string;
   groupCollapsed?: true;
   pinned?: true;
+  muted?: true;
   paneIds: string[];
 }
 
@@ -787,6 +793,7 @@ export function planRestore(
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true as const } : {}),
       ...(tab.pinned ? { pinned: true as const } : {}),
+      ...(tab.muted ? { muted: true as const } : {}),
       paneIds: idsInTab,
     });
   }

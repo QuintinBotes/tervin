@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod agent_pause;
 pub mod argument_choices;
 pub mod attach;
 pub mod block_watch;
@@ -48,6 +49,7 @@ pub mod editor;
 pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
+mod extension_listing;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
@@ -74,13 +76,16 @@ pub mod login_item;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
+pub mod notice_sound;
 pub mod notices;
 pub mod open_files;
+pub mod opened_links;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
 pub mod pane_move;
 pub mod partner;
+pub mod past_notices;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -132,6 +137,7 @@ pub mod usage_by_work;
 pub mod variable_sets;
 pub mod verification;
 pub mod warden;
+pub mod web_links;
 pub mod window;
 pub mod work;
 
@@ -774,7 +780,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
             }
         };
 
-        // Exhaustive on purpose. A third variant of `Navigation` would fail to compile
+        // Exhaustive on purpose. Another variant of `Navigation` would fail to compile
         // here, which is where a reader should be made to think about what a link is now
         // able to cause.
         let payload = match &navigation {
@@ -802,17 +808,28 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
                 );
                 serde_json::json!({ "kind": "thread", "threadId": id.as_str() })
             }
+            // Three more that are the window's, which has the tabs, the sheet that shows a
+            // layout's commands and asks, and the page (#1003).
+            commands::Navigation::Tab { path } => {
+                serde_json::json!({ "kind": "tab", "path": path })
+            }
+            commands::Navigation::Layout { id } => {
+                serde_json::json!({ "kind": "layout", "layoutId": id })
+            }
+            commands::Navigation::Settings { page } => {
+                serde_json::json!({ "kind": "settings", "page": page })
+            }
         };
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        // A Thread opens in one window (#330), the one brought forward; a project is the
-        // process's root, so every window adopts it.
+        // Anything else opens in one window (#330), the one brought forward, and is held until
+        // that window asks; a project is the process's root, so every window adopts it.
         let front = window::front_workspace(&app);
         if payload["kind"] == "project" {
             let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
         } else {
-            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+            opened_links::hold(&app, &state, &front, payload);
         }
         // Last, so the window comes forward to a workspace that has already been told.
         hotkey::summon_window(&app, &front);
@@ -1355,6 +1372,19 @@ pub fn run() -> anyhow::Result<()> {
                     commands::supervisor_lost(&lost_state, &lost_handle, lost);
                 }));
 
+            let pause_handle = handle.clone();
+            supervisor_state
+                .agent_pause
+                .announce_to(move |pane, paused| {
+                    let _ = pause_handle.emit(
+                        agent_pause::PAUSED_EVENT,
+                        serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
+                    );
+                });
+            if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
+                tracing::warn!("idle agents will not be paused: {e}");
+            }
+
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
             // both are in `tasks_list`, which is what the UI reads when it mounts, so
@@ -1504,6 +1534,17 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            past_notices::notices_past,
+            past_notices::notice_open,
+            past_notices::notice_mutes,
+            past_notices::notice_project_mute,
+            past_notices::notice_project_unmute,
+            past_notices::notice_muted_panes,
+            notice_sound::notice_sound,
+            notice_sound::notice_sound_save,
+            notice_sound::notice_sound_choose,
+            notice_sound::notice_sound_play,
+            commands::pane_looked_at,
             commands::window_new,
             commands::window_opening_take,
             commands::workspace_windows,
@@ -1933,6 +1974,11 @@ pub fn run() -> anyhow::Result<()> {
             editor::editors_list,
             editor::editor_choose,
             editor::open_in_editor,
+            web_links::web_link_rules,
+            web_links::web_link_rule_choose,
+            web_links::web_link_rule_remove,
+            web_links::web_link_open,
+            opened_links::link_next,
             login_item::login_item,
             dock_icon::dock_icon,
             command_file::command_file_next,
@@ -2017,6 +2063,8 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // Before anything is ended, so what is ended can clean up (#1006).
+            link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).
             quit::end_terminals(&link_state);
             let ended = connection_profiles::forwards_stop_all();

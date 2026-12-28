@@ -1353,7 +1353,7 @@ export async function followTarget(
         return;
       }
       try {
-        await opener.openUrl(target.url);
+        if (!(await api.webLinkOpen(target.url))) await opener.openUrl(target.url);
       } catch (e) {
         // Said rather than swallowed. A link that was pressed and did nothing is
         // indistinguishable from a link that is merely slow.

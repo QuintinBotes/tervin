@@ -18,11 +18,16 @@
  *   it, and passed on it would make the shell read the key after it as a Meta chord: Escape then
  *   Return adds a line instead of running one. In vi mode that costs one more Escape, once.
  *
+ * What an alias at the start of the line stands for is the last row, and in the list with none
+ * (#1008). It is under the same setting: who has completions drawn while typing asked for help
+ * under the line, and nobody else sees it here. ⌘E's menu has it for everyone.
+ *
  * Every other key is the shell's.
  */
 
 import type { Terminal } from "@xterm/xterm";
 import type { ShellCompletion } from "../lib/api";
+import { masked } from "../lib/cover";
 import { shellCandidates, typeable } from "../lib/shellsuggest";
 import { t } from "../lib/strings";
 import { MODIFIER_KEYS } from "./heldtab";
@@ -38,9 +43,13 @@ export interface PromptLine {
   line: string;
   cwd: string | null;
   prompt: object;
+  /** The alias the line starts with, and what it stands for. */
+  alias: { name: string; expansion: string } | null;
 }
 
 interface Drawn extends PromptLine {
+  /** What the alias stands for, as it is drawn: covered where a secret is, and then not. */
+  stands: string | null;
   candidates: readonly ShellCompletion[];
   rows: ShellCompletion[];
   needQuoting: number;
@@ -66,6 +75,7 @@ export class TypedMenu {
     private readonly term: Terminal,
     private readonly read: () => PromptLine | null,
     private readonly type: (text: string) => void,
+    private readonly expand: (line: string, alias: { name: string; expansion: string }) => void,
   ) {
     // Drawn again at the new cell size by the render a resize brings.
     term.onResize(() => this.hide());
@@ -92,11 +102,13 @@ export class TypedMenu {
       ready: () => this.term.refresh(0, this.term.rows - 1),
     });
     if (candidates === null) return this.hide();
-    if (this.element && this.drawn?.line === now.line && this.drawn.candidates === candidates) return;
+    const stands = now.alias && masked(now.alias.expansion);
+    const { line, stands: drawn, candidates: had } = this.drawn ?? {};
+    if (this.element && line === now.line && had === candidates && drawn === stands) return;
     const { rows, needQuoting } = typeable(now.line, candidates);
-    if (rows.length === 0) return this.hide();
+    if (rows.length === 0 && now.alias === null) return this.hide();
     this.marked = -1;
-    this.drawn = { ...now, candidates, rows, needQuoting };
+    this.drawn = { ...now, stands, candidates, rows, needQuoting };
     this.draw();
   }
 
@@ -126,8 +138,9 @@ export class TypedMenu {
 
   /** What `key` does to the drawn list, and whether it does anything. */
   private act(key: string): boolean {
-    const { rows, prompt } = this.drawn!;
-    if (key === "ArrowDown") this.mark(Math.min(this.marked + 1, rows.length - 1));
+    const { rows, prompt, alias } = this.drawn!;
+    const last = alias ? rows.length : rows.length - 1;
+    if (key === "ArrowDown") this.mark(Math.min(this.marked + 1, last));
     else if (key === "ArrowUp" && this.marked >= 0) this.mark(this.marked - 1);
     else if ((key === "Enter" || key === "Tab") && this.marked >= 0) this.choose(this.marked);
     else if (key === "Escape") {
@@ -138,7 +151,13 @@ export class TypedMenu {
   }
 
   private choose(row: number): void {
-    const { line, rows } = this.drawn!;
+    const { line, rows, alias } = this.drawn!;
+    if (alias && row === rows.length) {
+      this.behind = line;
+      this.hide();
+      this.expand(line, alias);
+      return;
+    }
     const rest = rows[row]!.value.slice(line.length - line.lastIndexOf(" ") - 1);
     this.filled = line + rest;
     this.behind = line;
@@ -166,7 +185,7 @@ export class TypedMenu {
   private draw(): void {
     const screen = this.term.element?.querySelector<HTMLElement>(".xterm-screen");
     if (!screen || !this.drawn) return;
-    const { line, rows, needQuoting } = this.drawn;
+    const { line, rows, needQuoting, alias, stands } = this.drawn;
     const rect = screen.getBoundingClientRect();
     const cellHeight = rect.height / this.term.rows;
     const cellWidth = rect.width / this.term.cols;
@@ -180,9 +199,7 @@ export class TypedMenu {
     list.id = this.id;
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", t("typedCompletions.name"));
-    const first = Math.max(0, this.marked - ROWS + 1);
-    rows.slice(first, first + ROWS).forEach((candidate, i) => {
-      const at = first + i;
+    const add = (at: number, text: string, description: string) => {
       const row = document.createElement("div");
       row.id = `${this.id}-${at}`;
       row.setAttribute("role", "option");
@@ -192,14 +209,17 @@ export class TypedMenu {
       // The mark is a character as well as a fill, so it does not rest on colour.
       const value = document.createElement("span");
       value.className = "flex-none font-mono";
-      value.textContent = `${at === this.marked ? "›" : " "} ${candidate.value}`;
+      value.textContent = `${at === this.marked ? "›" : " "} ${text}`;
       const about = document.createElement("span");
       about.className = "min-w-0 flex-1 truncate text-terminal-muted";
-      about.textContent = candidate.description ?? "";
+      about.textContent = description;
       row.append(value, about);
       row.addEventListener("mousedown", (event) => event.button === 0 && this.choose(at));
       list.append(row);
-    });
+    };
+    const first = Math.max(0, Math.min(this.marked, rows.length - 1) - ROWS + 1);
+    rows.slice(first, first + ROWS).forEach((row, i) => add(first + i, row.value, row.description ?? ""));
+    if (alias) add(rows.length, alias.name, t("aliasOffer.row", { expansion: stands ?? "" }));
     const foot = document.createElement("div");
     foot.className = "truncate border-t border-terminal-border px-2 text-terminal-muted";
     foot.textContent = [
@@ -215,7 +235,7 @@ export class TypedMenu {
     });
 
     // A line of the list is a row of the grid, so whether it fits below is a count.
-    const lines = Math.min(rows.length, ROWS) + 1;
+    const lines = Math.min(rows.length, ROWS) + (alias ? 2 : 1);
     const below = this.term.rows - cursorY - 1;
     const word = line.length - line.lastIndexOf(" ") - 1;
     const width = Math.min(WIDTH, rect.width);

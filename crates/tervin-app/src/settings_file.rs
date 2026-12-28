@@ -76,6 +76,9 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("minimumContrast", Kind::Num(1.0, 21.0)),
     ("terminalImage", Kind::Bool),
     ("terminalImageStrength", Kind::Int(1, 35)),
+    // At 40 above and below, the smallest quick terminal still has seven of its ten rows.
+    ("terminalPaddingX", Kind::Int(0, 40)),
+    ("terminalPaddingY", Kind::Int(0, 40)),
     ("fullScreenPadding", Kind::Bool),
     ("compactCommands", Kind::Bool),
     // The window is at least 900 points wide, which 1.5 leaves 600 of; the layout folds no further.
@@ -133,6 +136,8 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("keyHints", Kind::Bool),
     ("inactivePaneDim", Kind::Num(0.0, 0.5)),
     ("keepTerminals", Kind::Bool),
+    // Minutes, to a day; 0 is never.
+    ("pauseAgentsAfter", Kind::Int(0, 1_440)),
     ("theme", Kind::OneOf(&["system", "dark", "light"])),
     ("terminalColours", Kind::OneOf(&["follow", "dark"])),
     (
@@ -201,6 +206,18 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        table: "notice_sound",
+        key: crate::notice_sound::KEY,
+        fields: &[
+            ("name", Kind::Str),
+            (
+                "volume",
+                Kind::Int(crate::notice_sound::QUIETEST as i64, 100),
+            ),
+        ],
+        kept_out: &[],
+    },
+    Section {
         table: "quick_terminal",
         key: crate::quick::SETTING,
         fields: &[
@@ -260,6 +277,7 @@ const KEPT_OUT: &[&str] = &[
     "isolation",
     "triggers",
     "editor_command",
+    "web_links",
     "start_at_login",
 ];
 
@@ -899,6 +917,23 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             text.replace("90", "300")
         );
+    }
+
+    #[test]
+    fn the_notice_sound_is_read_and_no_mute_or_silence_is() {
+        let store = store();
+        let text = "[notice_sound]\nname = 'Ping'\nvolume = 40\n";
+        assert_eq!(apply(&store, text), Ok(true));
+        let sound = crate::notice_sound::chosen(&store);
+        assert_eq!((sound.name.as_str(), sound.volume), ("Ping", 40));
+        for refused in [
+            "[notice_sound]\nvolume = 0\n",
+            "[notice_sound]\nfile = '/tmp/x'\n",
+            "[notifications]\nmutedProjects = ['/']\n",
+            "muted_projects = ['/']\n",
+        ] {
+            assert!(read(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

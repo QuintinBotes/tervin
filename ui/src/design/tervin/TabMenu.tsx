@@ -31,8 +31,10 @@ export function TabMenu({
   y,
   count,
   pinned,
+  muted,
   onRename,
   onPin,
+  onMute,
   onClose,
   onCloseOthers,
   colour,
@@ -49,8 +51,11 @@ export function TabMenu({
   /** How many tabs the menu is about: the one pressed, or every one picked. */
   count: number;
   pinned: boolean;
+  /** Every one of them is muted. */
+  muted: boolean;
   onRename: () => void;
   onPin: () => void;
+  onMute: () => void;
   onClose: () => void;
   /** Null where nothing would close: every other tab is pinned, or there is none. */
   onCloseOthers: (() => void) | null;
@@ -77,6 +82,12 @@ export function TabMenu({
         ? t(pinned ? "tabMenu.unpinSeveral" : "tabMenu.pinSeveral", { n: count })
         : t(pinned ? "tabMenu.unpin" : "tabMenu.pin"),
       run: onPin,
+    },
+    {
+      label: several
+        ? t(muted ? "tabMenu.unmuteSeveral" : "tabMenu.muteSeveral", { n: count })
+        : t(muted ? "tabMenu.unmute" : "tabMenu.mute"),
+      run: onMute,
     },
     ...TAB_COLOURS.map((c) => ({ label: `Colour: ${c}`, run: () => onColour(c), checked: c === colour })),
     // "No colour" only on a tab that has one (#572).

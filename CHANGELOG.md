@@ -20,6 +20,37 @@ marked superseded. Each entry below says what a person who used one of them does
   Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
 - "What this pane runs in" in the command palette says all three once.
 
+### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
+
+- Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an
+  address opens in your default browser, as before. If the app is gone, Tervin says so and offers the default browser.
+- `tervin://tab/<path>` opens a new tab in a folder, `tervin://layout/<name>` shows a saved layout with its folders and commands
+  and asks before it opens, and `tervin://settings/<page>` shows a page of Settings. A link never runs or types anything.
+- A `tervin://` link that starts Tervin is now shown once the window is ready. A link to a Thread was lost there before.
+
+### Past notices, a sound of your own, and muting a tab or a project
+
+- Settings, Notifications lists the last twenty notices of each kind since Tervin opened. Press one to go to its pane or
+  Thread; Tervin says so when that is gone. "Past notices" in the command palette goes there.
+- Choose which sound a notice makes: macOS's default, one of the sounds your Mac has, or a file of your own, which Tervin
+  copies. Any but the default has a volume. Tervin plays those itself, so a Focus does not silence them.
+- Mute a tab from its menu, or a project from Settings or the palette: no macOS banner, sound or bounce from it. The tab says
+  that it is muted, and an agent that waits for you is shown and announced in the window as before.
+
+### Emoji and joined characters
+
+- A pane that comes back after Tervin restarts has every emoji and joined character as wide as it was, so the cursor and the
+  text after one are where they were. Emoji newer than 2018 now take two cells.
+- Settings, Appearance, Emoji widths draws a flag, a skin tone or a joined emoji as one character. It is still off, because zsh
+  and bash lose their place in a command that holds one; fish does better with it on. It now reaches the panes you open after
+  you change it, and an open pane keeps its widths. A program can also turn it on for itself (mode 2027).
+
+### Pause an agent nobody uses
+
+- Settings, Advanced, Shell integration, Pause idle agents: an agent you started in a pane is paused when its turn has ended and nobody has used
+  the pane for 10 minutes, or the time you choose. The pane says so, and it goes on when you go there or type. Off by
+  default. Never while it works, waits for an answer or runs a command, and it goes on if Tervin quits or crashes.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,
@@ -67,6 +98,16 @@ marked superseded. Each entry below says what a person who used one of them does
   as vim go along. Images already on the screen do not.
 - If the other window closes or does not answer, the tab stays where it was, and Tervin says so.
 - A tmux tab stays in the window that attached it.
+
+### What the line at the prompt says
+
+- In zsh, Tervin offers what an alias at the start of the line stands for, in ⌘E's menu, and under the line if you list
+  completions while you type. Press it and the text takes the alias's place. Nothing runs, and what you typed after it stays.
+  An alias that would run differently once typed, such as `ls='ls -G'`, is not offered.
+- ⌘E shows each option on the line with its line from the program's own `--help`, or says there is none. It runs a program only
+  under the switch and the rules that were there: never one whose options your shell completes.
+- Describe a command types only at a prompt your shell says it is at: no longer into a full-screen program, a pager or a password
+  question. Anywhere else, a shell without Tervin's integration among them, it says so and you can copy the line.
 
 ### Completions on Tab, or while you type
 
@@ -193,10 +234,14 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Tervin can use your Ghostty config
 
 - Settings, Appearance, Ghostty config has one switch. With it on, Tervin takes your font and size, your theme's
-  sixteen colours, cursor style and blink, scrollback lines, smallest contrast and whether the pane under the pointer
-  takes the keyboard from the files Ghostty reads, and the keys for actions Tervin has too.
+  sixteen colours, cursor style and blink, scrollback lines, smallest contrast, padding, font weights, copy on select,
+  right-click paste, Option as Alt, dimming of the other panes and whether the pane under the pointer takes the keyboard
+  from the files Ghostty reads, and the keys for actions Tervin has too.
+- Its keys can be sequences of any length, and one key can do several things in turn (#1004). Key tables are not used.
+- A key that ends a sequence without completing one now sends the keys before it to the program too. Before, those
+  were lost. This is so for every sequence, tmux's Ctrl-b included.
 - What you set in Tervin wins. Settings shows the line each value and key came from, and lists every line it does
-  not use with the reason. Padding is one: Tervin has no setting for it.
+  not use with the reason. Of a padding written as two numbers it uses the first for both sides, and says so.
 - A key that would type or send something to the terminal is never taken over. Tervin never writes Ghostty's files.
 - It is on at the first launch of Tervin on a Mac that has a Ghostty config. If you already use Tervin, you are told
   once that it is there, and nothing changes until you turn it on.
@@ -254,6 +299,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - Settings, Advanced, Extensions can read catalogues: signed lists of extensions, each at an address you add. Tervin
   comes with none. You see the key's fingerprint before you add one, and another key later stops the read.
 - An extension whose files a catalogue revoked is turned off when you next read that catalogue, and its row has the reason.
+- `tervin extension catalogue <folder>` checks the entries of a catalogue you run or want to be in, and writes its next list for
+  you to sign. `catalogue/` in Tervin's repository is a folder to start one from. There is no catalogue yet.
   You can remove it or turn it on again. Listed does not mean reviewed: nobody has read the code for you.
 - What a program says about a pane is in that pane's header, under the program's name, and goes when it stops.
   A project's sidecar can also put a badge and rows on a Task's card. Neither can say approved or waiting there.
@@ -264,6 +311,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - Settings, Appearance has the weight of terminal text and of its bold text, letter spacing, and a smallest contrast
   between text and what is behind it. They hold for the grid and for finished commands.
+- The space between a pane's edge and its text is yours to set, at the sides and above and below, from 0 to 40 px.
 - A full-screen program can have the whole pane, with no margin around it, and finished commands can be drawn closer.
 - Interface size draws the whole window from 80% to 150%. ⌘= and ⌘- change the terminal font alone, as before.
   The quick terminal's window keeps its own size.
@@ -332,6 +380,13 @@ marked superseded. Each entry below says what a person who used one of them does
   or closed here, and a split made, resized, zoomed or closed there changes the tab the same way.
 - In such a tab, New tab, split, zoom, swap, resize and close run in tmux. Closing one now ends what runs in it, and the
   question says so. Before, it only stopped showing it. Detach in Connections, and closing Tervin, leave everything running.
+- Drag such a tab along the strip and tmux moves its window; move a window in tmux and its tab moves. A pinned tab and a tab
+  group keep their places, which tmux does not have.
+- Move a pane to another tab of the session, or to a tab of its own, and what runs in it keeps running. What tmux
+  refuses stays where it was, and Tervin says why.
+- A terminal attached to the same session keeps its size: Tervin no longer shrinks it, except for a moment when it joins while
+  another tmux client is attached to another session. While it is attached the panes here have its size, in
+  smaller text where that is larger, and each pane's header says so. That needs tmux 3.2 or later.
 - Each pane opens with the last 9,900 lines above its screen, its cursor in place, and `vim` or `htop` still
   taking the mouse.
 - Connections, tmux: New session starts one on this Mac, in the folder of the pane in use.

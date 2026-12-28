@@ -8,9 +8,9 @@
 
 import type { OnOutput } from "./lib/api";
 
-/** Every OSC 133 payload in `text`, as `PtyChunk::signed_marks` lists them. */
+/** Every OSC 133 payload in `text`, and a list of aliases whole, as `PtyChunk::signed_marks` lists them. */
 export function signedMarksIn(text: string): string[] {
-  return [...text.matchAll(/\x1b\]133;([^\x07\x1b]*)(?:\x07|\x1b\\)/g)].map((m) => m[1]!);
+  return [...text.matchAll(/\x1b\](?:133;|(?=7373;aliases=))([^\x07\x1b]*)(?:\x07|\x1b\\)/g)].map((m) => m[1]!);
 }
 
 /** `onOutput`, for bytes every mark of which the pane's own shell signed. */

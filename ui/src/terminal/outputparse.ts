@@ -6,7 +6,7 @@
  */
 
 import { Terminal, type ITheme } from "@xterm/xterm";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { attachGraphemes, type GraphemeMode } from "../lib/graphemes";
 import { logicalLines, type CardRow } from "./wellc";
 
 /**
@@ -19,14 +19,13 @@ const SCROLLBACK = 100_000;
 const READ_ROWS = 500;
 
 let parser: Terminal | null = null;
+let mode: GraphemeMode | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
 function terminal(cols: number): Terminal {
   if (!parser) {
     parser = new Terminal({ cols, rows: 24, scrollback: SCROLLBACK, allowProposedApi: true });
-    // The widths the pane draws with, or a wide glyph would take one cell here and two there.
-    parser.loadAddon(new Unicode11Addon());
-    parser.unicode.activeVersion = "11";
+    mode = attachGraphemes(parser);
   }
   if (parser.cols !== cols) parser.resize(cols, parser.rows);
   return parser;
@@ -35,13 +34,20 @@ function terminal(cols: number): Terminal {
 /**
  * Parse one page of bytes at `cols`, the width the grid drew them at: output that returns the
  * cursor over a wrapped line draws differently at another width, and the store does not
- * record the width. `theme` is the pane's, for the sixteen colours it names. Calls run one at a
+ * record the width. `theme` is the pane's, for the sixteen colours it names, and `graphemes` is
+ * how it measures, or a wide glyph would take one cell here and two there. Calls run one at a
  * time, because they share one terminal.
  */
-export function parseOutput(bytes: Uint8Array, cols: number, theme?: ITheme): Promise<CardRow[]> {
+export function parseOutput(
+  bytes: Uint8Array,
+  cols: number,
+  theme?: ITheme,
+  graphemes = false,
+): Promise<CardRow[]> {
   const run = queue.then(async () => {
     const term = terminal(cols);
     term.reset();
+    mode!.set({ on: graphemes, reset: graphemes });
     term.options.theme = theme ?? {};
     await new Promise<void>((resolve) => term.write(bytes, resolve));
     const buffer = term.buffer.active;

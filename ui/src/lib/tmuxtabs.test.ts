@@ -16,7 +16,7 @@ import { endPane, endTab, newTmuxTab } from "./tmuxtabs";
 
 const get = useWorkspace.getState;
 
-type Windows = Record<string, { layout: api.TmuxCcNode; zoomed?: string }>;
+type Windows = Record<string, Pick<api.TmuxCcWindow, "held" | "shared" | "zoomed"> & { layout: api.TmuxCcNode }>;
 const leaf = (n: number): api.TmuxCcNode => ({ type: "leaf", paneId: `pane_${n}` });
 const row = (sizes: number[], ...children: api.TmuxCcNode[]): api.TmuxCcNode => ({
   type: "split",
@@ -141,6 +141,127 @@ describe("what tmux does is drawn", () => {
   });
 });
 
+describe("the order of the tabs is tmux's", () => {
+  /** Windows with one pane each, in the order given: `@N` holds `pane_N`. */
+  const strip = (...ns: number[]): Windows =>
+    Object.fromEntries(ns.map((n) => [`@${n}`, { layout: leaf(n) }]));
+  const shown = () => get().tabs.map((one) => one.tmuxCc?.window ?? "local");
+
+  /** `@0`, a tab of this Mac's, `@1`, `@2`. */
+  function mixed() {
+    get().attachTmuxAsTabs(session(strip(0, 1, 2)));
+    const id = get().addTab();
+    get().addPane(shell("local"), id);
+    get().moveTab(id, 1);
+    expect(shown()).toEqual(["@0", "local", "@1", "@2"]);
+    expect(run).not.toHaveBeenCalled();
+    return id;
+  }
+
+  it("a_reorder_made_in_tmux_moves_the_tabs_among_their_own_places", () => {
+    mixed();
+    const front = get().activeTabId;
+    const was = get().panes["pane_2"];
+    tell(strip(2, 0, 1));
+    expect(shown()).toEqual(["@2", "local", "@0", "@1"]);
+    // A window opened in the middle over there is in the middle here.
+    tell(strip(2, 3, 0, 1));
+    expect(shown()).toEqual(["@2", "local", "@3", "@0", "@1"]);
+    expect(get().panes["pane_2"]).toBe(was);
+    expect(get().activeTabId).toBe(front);
+  });
+
+  it("a_dragged_tab_is_asked_of_tmux_and_stands_where_it_was_until_tmux_has_done_it", async () => {
+    mixed();
+    let answer = (_: null) => {};
+    run.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    get().moveTab(tab("@0").id, 3);
+    expect(run.mock.calls).toEqual([
+      ["pane_0", { do: "moveWindow", window: "@0", beside: "@2", after: true }],
+    ]);
+    expect(shown()).toEqual(["@0", "local", "@1", "@2"]);
+    // tmux's word on it can come before its answer, and then after it, and ends the same.
+    tell(strip(1, 2, 0));
+    answer(null);
+    await vi.waitFor(() => expect(shown()).toEqual(["local", "@1", "@2", "@0"]));
+
+    get().moveTab(tab("@0").id, 0);
+    expect(run).toHaveBeenLastCalledWith("pane_0", {
+      do: "moveWindow",
+      window: "@0",
+      beside: "@1",
+      after: false,
+    });
+    tell(strip(0, 1, 2));
+    await vi.waitFor(() => expect(shown()).toEqual(["@0", "local", "@1", "@2"]));
+  });
+
+  it("a_drag_tmux_refuses_leaves_the_tab_where_it_was_and_says_why", async () => {
+    mixed();
+    run.mockRejectedValueOnce({ code: "tmux_cc_run", message: "tmux refused: can't find window: @2" });
+    get().moveTab(tab("@2").id, 0);
+    await vi.waitFor(() => expect(get().notices.join()).toMatch(/can't find window/));
+    expect(shown()).toEqual(["@0", "local", "@1", "@2"]);
+  });
+
+  it("several_tabs_are_moved_one_after_the_other_and_a_refusal_stops_there", async () => {
+    get().attachTmuxAsTabs(session(strip(0, 1, 2, 3)));
+    get().moveTabs([tab("@1").id, tab("@3").id], 0);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls.map(([, act]) => act)).toEqual([
+      { do: "moveWindow", window: "@1", beside: "@0", after: false },
+      { do: "moveWindow", window: "@3", beside: "@1", after: true },
+    ]);
+    run.mockClear();
+    run.mockRejectedValueOnce({ code: "tmux_cc_run", message: "no" });
+    get().moveTabs([tab("@0").id, tab("@1").id], 4);
+    await vi.waitFor(() => expect(get().notices).toHaveLength(1));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_pin_and_a_tab_of_this_mac_move_nothing_in_tmux", () => {
+    const local = mixed();
+    get().setTabsPinned([tab("@2").id], true);
+    expect(shown()).toEqual(["@2", "@0", "local", "@1"]);
+    get().moveTab(local, 3);
+    tell(strip(1, 0, 2));
+    expect(shown()).toEqual(["@2", "@1", "@0", "local"]);
+    expect(run).not.toHaveBeenCalled();
+    // Past the pin, tmux is asked in terms of a tab that is not pinned.
+    get().moveTab(tab("@0").id, 1);
+    expect(run).toHaveBeenLastCalledWith("pane_0", {
+      do: "moveWindow",
+      window: "@0",
+      beside: "@1",
+      after: false,
+    });
+  });
+});
+
+describe("a window whose size is another client's", () => {
+  it("its_panes_carry_tmuxs_grid_until_it_lets_go_and_a_divider_says_why_it_does_not_move", () => {
+    const two = { layout: row([40, 39], leaf(0), leaf(1)) };
+    get().attachTmuxAsTabs(session({ "@0": two }));
+    tell({ "@0": { ...two, held: [80, 23] } });
+    expect(get().panes["pane_1"]!.tmuxCc!.held).toEqual({ cols: 80, rows: 24, window: "80×23" });
+    const was = get().panes["pane_1"];
+    tell({ "@0": { ...two, held: [80, 23] } });
+    expect(get().panes["pane_1"]).toBe(was);
+
+    const root = tab("@0").root as Extract<PaneNode, { type: "split" }>;
+    get().moveFocusedDivider(root.id, 0, 0.8);
+    get().resizeFocusedToward("right");
+    get().equalizeTab();
+    expect(tab("@0").root).toBe(root);
+    expect(get().notices).toEqual([expect.stringMatching(/^Nothing was resized.*80×23/)]);
+
+    tell({ "@0": { ...two, shared: true } });
+    expect(get().panes["pane_1"]!.tmuxCc).toEqual({ connectionId: "cc_1", tmuxId: "%1", shared: true });
+    get().moveFocusedDivider(root.id, 0, 0.8);
+    expect(tab("@0").root).not.toBe(root);
+  });
+});
+
 describe("what is pressed runs in tmux", () => {
   const two = { "@0": { layout: row([1, 1], leaf(0), leaf(1)) } };
 
@@ -175,8 +296,36 @@ describe("what is pressed runs in tmux", () => {
     endPane(useWorkspace, "pane_1");
     await vi.waitFor(() => expect(get().panes["pane_1"]).toBeUndefined());
     endTab(useWorkspace, tab("@1").id);
-    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow", window: "@1" });
+    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow", window: "@1", panes: ["pane_2"] });
     await vi.waitFor(() => expect(tab("@1")).toBeUndefined());
+  });
+
+  it("a_pane_that_came_to_a_tab_while_it_was_closed_keeps_the_tab", async () => {
+    get().attachTmuxAsTabs(session(two));
+    run.mockImplementationOnce(async () => {
+      tell({ "@0": { layout: row([26, 26, 26], leaf(0), leaf(1), leaf(2)) } });
+      return null;
+    });
+    endTab(useWorkspace, tab("@0").id);
+    const sent = { do: "killWindow", window: "@0", panes: ["pane_0", "pane_1"] };
+    expect(run).toHaveBeenLastCalledWith("pane_0", sent);
+    await vi.waitFor(() => expect(get().panes["pane_1"]).toBeUndefined());
+    expect(listPanes(tab("@0").root!)).toEqual(["pane_2"]);
+  });
+
+  it("a_tab_that_is_unpinned_or_leaves_a_group_stands_in_tmuxs_order_again", () => {
+    get().attachTmuxAsTabs(session({ "@0": { layout: leaf(0) }, "@1": { layout: leaf(1) }, "@2": { layout: leaf(2) } }));
+    const stand = () => get().tabs.flatMap((one) => one.tmuxCc?.window ?? []);
+    get().setTabsPinned([tab("@2").id], true);
+    expect(stand()).toEqual(["@2", "@0", "@1"]);
+    get().setTabsPinned([tab("@2").id], false);
+    expect(stand()).toEqual(["@0", "@1", "@2"]);
+    get().setTabGroup(tab("@0").id, "g");
+    get().setTabGroup(tab("@2").id, "g");
+    expect(stand()).toEqual(["@0", "@2", "@1"]);
+    get().setTabGroup(tab("@2").id, "");
+    get().setTabGroup(tab("@0").id, "");
+    expect(stand()).toEqual(["@0", "@1", "@2"]);
   });
 
   it("a_pane_tmux_moves_to_another_window_leaves_the_broadcast_and_takes_no_question_with_it", () => {
@@ -221,6 +370,45 @@ describe("what is pressed runs in tmux", () => {
     expect(run).toHaveBeenLastCalledWith("pane_1", { do: "swap", withPane: "pane_0" });
   });
 
+  it("a_pane_moved_to_another_tab_or_to_its_own_is_moved_in_tmux_and_the_person_goes_with_it", async () => {
+    get().attachTmuxAsTabs(session({ ...two, "@1": { layout: leaf(2) } }));
+    get().movePaneToTab("pane_0", tab("@1").id);
+    expect(run).toHaveBeenLastCalledWith("pane_0", { do: "movePane", withPane: "pane_2" });
+    expect(listPanes(tab("@0").root!)).toEqual(["pane_0", "pane_1"]);
+    const was = get().panes["pane_0"];
+    tell({ "@0": { layout: leaf(1) }, "@1": { layout: row([1, 1], leaf(2), leaf(0)) } });
+    expect(get().activeTabId).toBe(tab("@1").id);
+    expect(tab("@1").activePaneId).toBe("pane_0");
+    expect(get().panes["pane_0"]).toBe(was);
+    expect(paneIsMoving("pane_0")).toBe(true);
+
+    // The last pane of a tab takes the tab with it, and nothing is closed.
+    const close = vi.spyOn(api, "ptyClose");
+    get().setActivePane("pane_1");
+    get().movePaneToTab("pane_1", tab("@1").id);
+    tell({ "@1": { layout: row([1, 1, 1], leaf(2), leaf(1), leaf(0)) } });
+    expect(tab("@1").activePaneId).toBe("pane_1");
+    expect(close).not.toHaveBeenCalled();
+
+    expect(get().detachPane("pane_1")).toBe(true);
+    expect(run).toHaveBeenLastCalledWith("pane_1", { do: "breakPane" });
+    tell({ "@1": { layout: row([1, 1], leaf(2), leaf(0)) }, "@2": { layout: leaf(1) } });
+    expect(get().activeTabId).toBe(tab("@2").id);
+    // The only pane of its tab has nowhere else to be.
+    run.mockClear();
+    expect(get().detachPane("pane_1")).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("a_pane_tmux_will_not_move_stays_and_the_reason_is_said", async () => {
+    get().attachTmuxAsTabs(session({ ...two, "@1": { layout: leaf(2) } }));
+    const before = get().tabs;
+    run.mockRejectedValueOnce({ code: "tmux_cc_run", message: "tmux refused: no space for a new pane" });
+    get().movePaneToTab("pane_0", tab("@1").id);
+    await vi.waitFor(() => expect(get().notices.join()).toMatch(/no space for a new pane/));
+    expect(get().tabs).toEqual(before);
+  });
+
   it("a_gesture_tmux_has_no_form_for_says_so_and_changes_nothing", () => {
     get().attachTmuxAsTabs(session(two));
     get().addPane(shell("local"), get().addTab());
@@ -228,7 +416,6 @@ describe("what is pressed runs in tmux", () => {
     get().movePaneToTab("local", tab("@0").id);
     get().movePaneToTab("pane_0", before.at(-1)!.id);
     get().dropPane("pane_0", "pane_1", "bottom");
-    expect(get().detachPane("pane_0")).toBe(false);
     expect(get().tabs).toEqual(before);
     expect(run).not.toHaveBeenCalled();
     expect(get().notices).toHaveLength(1);

@@ -140,6 +140,7 @@ fn every_control_message_survives_the_socket_unchanged() {
                 rows: 57,
                 term: "xterm-256color".to_string(),
                 mark_key_dir: None,
+                graphemes: false,
             },
         },
         ControlMessage::Attach {
@@ -687,4 +688,19 @@ fn chunks_from_a_real_pty_survive_the_socket_with_their_offsets_intact() {
         }),
         "expected the OSC 133;C the script wrote to arrive as a signal, got {signals:?}"
     );
+}
+
+/// An app from before the field sends a spawn without it, and one that asks for nothing sends
+/// what that app did.
+#[test]
+fn a_spawn_that_does_not_ask_for_joined_characters_is_the_one_an_older_build_sent() {
+    let config = PtyConfig::command(PaneId::from("pane_plain"), "/bin/sh", Vec::new(), None);
+    let mut asked = SpawnConfig::from(&config);
+    let wire = serde_json::to_value(&asked).unwrap();
+    assert!(wire.get("graphemes").is_none());
+    assert_eq!(serde_json::from_value::<SpawnConfig>(wire).unwrap(), asked);
+
+    asked.graphemes = true;
+    let wire = serde_json::to_value(&asked).unwrap();
+    assert!(PtyConfig::from(serde_json::from_value::<SpawnConfig>(wire).unwrap()).graphemes);
 }
