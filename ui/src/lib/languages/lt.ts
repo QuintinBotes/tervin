@@ -7156,6 +7156,427 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.nextBlock": "Kitas Block blokas",
   "keymap.previousBookmark": "Ankstesnė žymelė",
   "keymap.nextBookmark": "Kita žymelė",
+  "keymap.aSpaceAtEitherEnd":
+    "Tarpas kuriame nors gale būtų nematomas susiejimo žymoje. Kur turimas omenyje krašto tarpas, rašykite \\x20, kad eilutėje būtų matyti, ką ji siunčia.",
+  "keymap.xNeedsTwoHexDigits": "\\x reikia dviejų šešioliktainių skaitmenų, kaip \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} viršija vieno baito intervalą, kurį apima ši seka (00–7F). Didesnei kodo pozicijai rašykite \\uXXXX arba patį simbolį.",
+  "keymap.uNeedsFourHexDigits": "\\u reikia keturių šešioliktainių skaitmenų, kaip \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} yra pusė surogatinės poros, kurios jokia UTF-8 baitų seka viena perteikti negali. Įrašykite patį simbolį.",
+  "keymap.theTextEndsInA":
+    "Tekstas baigiasi vienišu pasviruoju brūkšniu atgal. Tikram brūkšniui rašykite \\\\.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} nėra seka, kurią šis laukas skaito. Visas sąrašas: \\\\, \\r, \\n, \\t, \\xHH ir \\uXXXX.",
+  "keymap.goToATabBy": "Pereiti į kortelę pagal jos vietą",
+  "keymap.goToTab": "Pereiti į {arg} kortelę",
+  "keymap.sendTextToThePane": "Siųsti tekstą skydeliui",
+  "keymap.theTextAsItWill":
+    "Tekstas toks, koks bus išsiųstas, matomas kiekvienas baitas: tiesioginiai simboliai ir \\\\, \\r, \\n, \\t, \\xHH (00-7F) bei \\uXXXX. Nieko nepridedama, todėl susiejimas, turintis paspausti Return, baigiasi \\r.",
+  "keymap.then": "tada {label}",
+  "keymap.movesToTheStartOf": "perkelia į eilutės pradžią",
+  "keymap.interruptsTheRunningCommand": "nutraukia vykdomą komandą",
+  "keymap.signalsEndOfFile": "praneša apie failo pabaigą",
+  "keymap.movesToTheEndOf": "perkelia į eilutės pabaigą",
+  "keymap.killsToTheEndOf": "ištrina iki eilutės pabaigos",
+  "keymap.searchesHistoryBackwards": "ieško istorijoje atgal",
+  "keymap.killsTheLine": "ištrina eilutę",
+  "keymap.deletesTheWordBeforeThe": "ištrina žodį prieš žymeklį",
+  "keymap.suspendsTheRunningCommand": "sustabdo vykdomą komandą",
+  "keymap.anOverlayIsAField": "iškilęs langas yra laukas su sąrašu po juo",
+  "keymap.theComposerIsABox": "rašymo langelis yra laukas, į kurį rašote užklausą",
+  "keymap.aChordWithNoModifier":
+    "Derinys be modifikatoriaus yra įprastas rašymas, o {field}: klavišas atsakytų į šį veiksmą, užuot pasiekęs lauką. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Susiejimas čia atimtų jį iš terminalo. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Derinys be modifikatoriaus yra įprastas rašymas, ir terminalas klavišo niekada negautų. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} prie shell raginimo. Susiejus čia, jis atimamas iš terminalo.",
+  "keymap.isNotAValidChord": "„{keys}“ nėra tinkamas derinys ar derinių seka.",
+  "layouts.theTerminalProfileIsNo":
+    "Terminalo profilio {profileId} faile terminals.toml nebėra, todėl {titles} konfigūracijoje „{name}“ atsiveria be jo temos ir šrifto. Tam, ką jie vykdo, tai neturi įtakos: komanda, katalogas ir aplinka buvo įrašyti su konfigūracija.",
+  "layouts.and": "{quoted} ir {quoted2}",
+  "layouts.aControlCharacterWhichA": "valdymo simbolį, kurį eilutės rengyklė skaito kaip klavišą",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "dvikrypčio formatavimo simbolį, keičiantį tvarką, kuria nupiešiama komanda",
+  "layouts.aLineOrParagraphSeparator":
+    "eilutės ar pastraipos skyriklį, kurį rodinys gali nupiešti kaip eilutės pabaigą",
+  "layouts.aLoneSurrogateHalfOf": "vienišą surogatą, pusę simbolio, kuris būtų įvestas kaip U+FFFD",
+  "layouts.notTypedItHoldsThe": "Neįvesta: joje yra {named}. Skydelis atsiveria nieko neįvedus.",
+  "layouts.tab": "{index} kortelė,",
+  "layouts.theRepositoryRoot": "repozitorijos šaknis",
+  "layouts.thisLayoutIsNotValid": "Šis išdėstymas nėra tinkamas JSON, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutDoesNotName":
+    "Šis išdėstymas nenurodo išdėstymo versijos, kurią ši programos versija skaito, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutsSoNothingIn": "Šio išdėstymo {problem}, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutHasNoList": "Šis išdėstymas neturi skydelių sąrašo, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Šiame išdėstyme apibrėžta daugiau nei {mAXCOMMITTEDPANES} skydelių ({n}), todėl nieko jame neatsiveria: peržiūroje išvardijamas kiekvienas skydelis, o tokio ilgo sąrašo niekas neskaito.",
+  "layouts.paneOfThisLayoutHas": "Šio išdėstymo {index} skydelis neturi id, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutDefinesThePane": "Šis išdėstymas apibrėžia skydelį",
+  "layouts.moreThanOnceSoNothing":
+    "daugiau nei vieną kartą, todėl nieko jame neatsiveria: peržiūra negalėtų pasakyti, kuris apibrėžimas būtų atvertas.",
+  "layouts.thisLayoutHasNoList2": "Šis išdėstymas neturi kortelių sąrašo, todėl nieko jame neatsiveria.",
+  "layouts.tabOfThisLayoutHas":
+    "Šio išdėstymo {index} kortelė neturi išanalizuojamo medžio, todėl nieko jame neatsiveria.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Šio išdėstymo medžiuose yra daugiau nei {mAXCOMMITTEDNODES} mazgų, todėl nieko jame neatsiveria.",
+  "layouts.tabSTreeIsNested":
+    "{index} kortelės medis įdėtas daugiau nei {mAXCOMMITTEDDEPTH} lygiais, todėl nieko šiame išdėstyme neatsiveria.",
+  "layouts.thisTabHoldsNoOther": "Šioje kortelėje nėra kito skydelio, todėl ji neatveriama.",
+  "layouts.names": "įvardija",
+  "layouts.andAnother": "; ir",
+  "layouts.which": ", kuris",
+  "layouts.holds": "talpina",
+  "layouts.aPaneOpensInOne": ". Skydelis atsiveria tik vienoje kortelėje, todėl ten ir atsiveria.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", kurio šis išdėstymas neapibrėžia, todėl ta jo medžio dalis praleidžiama.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "neturi skydelių, todėl neatveriama.",
+  "layouts.opensInAnotherWindowNumber": "atsiveria kitame lange, šio išdėstymo lange Nr. {number}.",
+  "layouts.putsPanesBehindOneAnother":
+    "vienoje padalijimo dalyje deda skydelius vieną už kito, todėl atvėrus matomi ne visi čia išvardyti skydeliai.",
+  "layouts.hasASplitWhoseWritten":
+    "turi padalijimą, kurio įrašytos dalys nėra po vieną teigiamą skaičių kiekvienai jo daliai, todėl tas padalijimas išdėstomas lygiomis dalimis.",
+  "layouts.hasATitleHoldingA":
+    "pavadinime yra kodo pozicija, čia rodoma kaip seka, todėl atsiveria pavadinimu Shell.",
+  "layouts.thePane": "Skydelis",
+  "layouts.isDefinedAndNoTab": "apibrėžtas, bet nė viena kortelė jo neįvardija, todėl jis neatsiveria.",
+  "layouts.andItsCommandIsTyped": ", o jo komanda ten įvedama.",
+  "layouts.climbsOutOfTheRepository":
+    "išeina iš repozitorijos, todėl šis skydelis atsiveria vietoje {place},",
+  "layouts.thisPaneOpensAt": "Šis skydelis atsiveria vietoje {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Jo varde ar pavadinime yra kodo pozicija, čia rodoma kaip seka, todėl jis atsiveria vardu Shell, o ne perkelia ją į savo antraštę ir kortelių juostą.",
+  "layouts.noTabInThisLayout":
+    "Nė vienoje šio išdėstymo kortelėje nėra skydelio, kurį būtų galima atverti, todėl niekas neatsiveria.",
+  "linediff.theseTwoDifferOverLines":
+    "Šios dvi versijos skiriasi {n} eilutėse vienoje pusėje ir {n2} kitoje, o tai daugiau, nei Tervin sulygiuoja. Abi versijos pateiktos žemiau, nesulygiuotos. Niekur niekas neįrašyta.",
+  "links.open": "Atverti {what}",
+  "links.composeTo": "Rašyti laišką adresu {what}",
+  "links.openAtLine": "Atverti {what}, {what2} eilutę",
+  "links.openAt": "Atverti {what} ties {what2}:{what3}",
+  "links.openAtLine2": "Atverti {path}, {what} eilutę",
+  "links.openHttpLocalhost": "Atverti http://localhost:{port}",
+  "links.searchFor": "Ieškoti {what}",
+  "links.openIssue": "Atverti problemą {what}",
+  "links.showCommit": "Rodyti commit {text}",
+  "links.commitHash": "commit hash",
+  "links.emailAddress": "el. pašto adresas",
+  "links.issueReference": "nuoroda į problemą",
+  "links.stackFrame": "dėklo kadras",
+  "links.thisPasteContainsLinesWithout":
+    "Šiame įklijavime yra eilučių: {lines}. Be aptvertojo įklijavimo shell vykdo kiekvieną, vos ji atkeliauja.",
+  "links.thisPasteIsCharacters": "Šio įklijavimo simbolių skaičius: {length}.",
+  "markdown.thisLinkHasNoDestination": "Ši nuoroda neturi paskirties.",
+  "markdown.thisLinksDestinationContainsControl": "Šios nuorodos paskirtyje yra valdymo simbolių.",
+  "markdown.thisLinkStartsWithAnd": "Ši nuoroda prasideda // ir įvardija serverį, o ne kelią.",
+  "markdown.isNotASchemeTervin": "{name}: nėra schema, kurią Tervin atveria.",
+  "overlap.youInYourProjectDirectory": "jūs, savo projekto kataloge",
+  "overlap.anAgent": "agentas",
+  "overlap.on": "{by}, Task užduotyje {taskKey}",
+  "overlap.yourProjectDirectory": "Jūsų projekto katalogas",
+  "overlap.anAgentsCopy": "Agento kopija",
+  "overlap.on2": "{who}, {runtimeName}",
+  "overlap.yourProjectDirectory2": "jūsų projekto katalogas",
+  "overlap.theCopyOfTheRepo": "repozitorijos kopija, kurioje dirba {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# failą} few {# failus} many {# failo} other {# failų}} taip pat pakeitė {who}",
+  "panes.sideBySide": "greta",
+  "panes.stacked": "vienas po kitu",
+  "panes.grid": "tinklelis",
+  "panes.columnsThatScroll": "slenkantys stulpeliai",
+  "panes.mainAndStack": "pagrindinis ir dėklas",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin pradėjo šią Thread giją kataloge {path}, o runtime praneša, kad dirba kataloge {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Šie duomenys nesutampa, todėl Tervin nesako, į kuriuos failus patenka jos pakeitimai.",
+  "placement.notWhereItStarted": "ne ten, kur pradėta",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Redaguojamas tiesiogiai projekto katalogas. Kita Thread gija, redaguojanti tuos pačius failus, sukels konfliktą.",
+  "placement.sharedTree": "bendras medis",
+  "placement.tervinCutThisThreadA":
+    "Tervin sukūrė šiai Thread gijai worktree šakoje {branch}, o runtime praneša, kad dirba kataloge {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Šie duomenys nesutampa, todėl Tervin netvirtina, kad šios Thread gijos pakeitimai atskirti nuo jūsų medžio.",
+  "placement.notInItsWorktree": "ne savo worktree",
+  "placement.workingInItsOwnWorktree":
+    "Dirba savo worktree šakoje {branch}. Šiai Thread gijai sustojus, neįtraukti į commit pakeitimai išsaugomi.",
+  "placement.itWasCheckedOutAt":
+    "Jis buvo išgautas ties HEAD, todėl į commit neįtraukto jūsų darbo jame nėra.",
+  "renderer.rendererPinnedToInSettings": "Nustatymuose atvaizdavimo variklis prisegtas: {forced}.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Ankstesnį kartą programa nustojo atsakyti naudodama {attempted} atvaizdavimo variklį, todėl Tervin perjungė į {next}. „Nustatymai“ → „Išvaizda“ leidžia prisegti variklį.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice buvo sustabdytas po {stoppedAfterSecs} s; ar jis pakeitė savo saugyklą, nežinoma.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice nutraukė signalas.",
+  "reviewvoice.reviewVoiceExited": "review-voice baigėsi su kodu {exit}.",
+  "runrecord.neverRunFromTervin": "Niekada nevykdyta iš Tervin",
+  "runrecord.atStepOf": "ties {what} žingsniu iš {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Atsisakyta prieš ką nors pateikiant",
+  "runrecord.failedExit": "Nepavyko{where}, išėjimo kodas {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Nustota laukti{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Atsisakyta{where}: kelios komandos eilutės",
+  "runrecord.paneStoppedReporting": "Skydelis nustojo pranešti{where} · {took}",
+  "scrollback.scrollbackViMode": "Slinkties istorijos vi režimas",
+  "scrollback.lineOf": "{line} eilutė iš {total}",
+  "scrollback.selectingLines": "žymimos eilutės",
+  "scrollback.pending": "laukia: {pending}",
+  "session.tabsSplitsEachPanesDirectory":
+    "Paleidus programą grįžta kortelės, padalijimai, kiekvieno skydelio katalogas ir naujausia išvestis.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Naujausia išvestis įrašoma nešifruota, kas 30 sekundžių, kol skydelis spausdina, į tą pačią vietinę duomenų bazę kaip ir Block blokai, ir pasensta pagal tą patį saugojimo terminą. Išjungus ji ištrinama ir pranešama, ar tai pavyko.",
+  "session.aPaneWhoseSessionThe":
+    "Skydelis, kurio seansą daemon tebelaiko, grįžta veikiantis po eilute, sakančia, kad viršuje esantis seansas gyvas; skydelis, kurio jis negali grąžinti, po sena išvestimi paleidžia naują shell po eilute, sakančia, kad viršuje niekas neveikia. Kiekvienas skydelis pasako, kuris iš dviejų jis yra.",
+  "session.theProcessesDoNotThey":
+    "Procesai neišlieka; jie baigėsi kartu su programa, todėl kiekvienas skydelis po sena išvestimi paleidžia naują shell ir tai pasako.",
+  "severity.refused": "Atsisakyta",
+  "severity.error": "Klaida",
+  "severity.warning": "Įspėjimas",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin nepasakė, kuriam katalogui buvo nuspręsta dėl šio žingsnio. Pradėkite iš naujo.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Po jo ėjęs # žingsnis nepateiktas} few {Po jo ėję # žingsniai nepateikti} many {Po jo ėjusio # žingsnio nepateikta} other {Po jo ėjusių # žingsnių nepateikta}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: įvykdyta {n, plural, one {# žingsnis} few {# žingsniai} many {# žingsnio} other {# žingsnių}}, ir kiekvienas pavyko.",
+  "steprunner.wasNotStarted": "{name} nepradėta. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} sustojo prieš {where}: {reason} Jam niekas nepateikta.{rest}",
+  "steprunner.stoppedAt": "{name} sustojo ties {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} nustojo laukti ties {where}: jo Block blokas neatsirado per {n, plural, one {# minutę} few {# minutes} many {# minutės} other {# minučių}}. Galbūt jis tebevykdomas skydelyje. Niekas nenutraukta ir niekas daugiau nepateikta.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} sustojo ties {where}: `{command}` baigėsi šiame skydelyje, o šis vykdymas jos nepateikė, todėl tai, ką daro skydelis, nebėra ši seka.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} sustojo prieš {where}: tai {n, plural, one {# komandos eilutė} few {# komandos eilutės} many {# komandos eilutės} other {# komandos eilučių}}, o šiame skydelyje veikianti programa neįjungė aptvertojo įklijavimo, todėl jos atkeliautų kaip {n, plural, one {# atskira komanda} few {# atskiros komandos} many {# atskiros komandos} other {# atskirų komandų}}, o ne kaip vienas žingsnis. Jam niekas nepateikta.{rest}",
+  "steprunner.stoppedAt2": "{name} sustojo ties {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} atšaukta ties {where}. Niekas po to nepateikta; tai, kas jau vykdoma skydelyje, tebevykdoma.{rest}",
+  "steprunner.exit": "{status} · išėjimo kodas {exitCode}",
+  "steprunner.beingChecked": "tikrinama",
+  "steprunner.waitingForPermission": "laukiama leidimo",
+  "steprunner.waitingItsTurn": "laukia savo eilės",
+  "steprunner.notSubmitted": "nepateikta",
+  "steprunner.theSequence": "seka",
+  "steprunner.stepOf": "{what} žingsnis iš {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "laukiama leidimo",
+  "steprunner.finishedAt": "baigta",
+  "steprunner.itFailed": "jis nepavyko.",
+  "steprunner.itExited": "jis baigėsi su kodu {exitCode}.",
+  "steprunner.itWasInterrupted": "jis buvo nutrauktas.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin negalėjo nustatyti, ar jis pavyko, todėl seka ties juo sustojo.",
+  "steprunner.thisPaneHasNoShell": "Šiame skydelyje neveikia joks shell, todėl nėra kam pateikti sekos.",
+  "steprunner.aSequenceStopsOnThe":
+    "Seka sustoja ties pirmu nepavykusiu žingsniu, o šis skydelis negali pranešti, ką padarė žingsnis. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} yra valdymo simbolis {control}, į kurį terminalas reaguoja kaip į klavišą, o ne įveda kaip tekstą, todėl ji neatkeliautų kaip ta viena nurodyta komanda.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} yra {unseen}, kuris žingsnių sąraše nepiešiamas toks, koks yra, todėl įvykdyta eilutė nebūtų rodoma eilutė.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} yra {n, plural, one {# komandos eilutė} few {# komandos eilutės} many {# komandos eilutės} other {# komandos eilučių}}, o Tervin žingsnį pateikia kaip vieną eilutę: kiekvienas eilučių lūžis būtų Return arba Tervin nematoma rengyklė jį perskaitytų kaip klavišą. Įvykdykite ranka arba padalykite į žingsnius.",
+  "steprunner.isBlankSoItsReturn": "{which} tuščias, todėl jo Return įvykdytų tai, kas įrašyta raginime.",
+  "steprunner.thisSequenceHasNoSteps": "Šioje sekoje nėra žingsnių.",
+  "steprunner.stepOf2": "{what} žingsnis iš {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin nebeturi būdo rašyti į šį skydelį.",
+  "steprunner.theSequenceEndedBeforeThis": "Seka „{name}“ baigėsi dar neatsakius į tai.",
+  "steprunner.tervinRulesCouldNotBe": "Apie šį žingsnį nepavyko paklausti Tervin Rules: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Leidimo prašymas atmestas.",
+  "steprunner.thisStepWasEditedTimes":
+    "Šis žingsnis redaguotas {mAXEDITSPERSTEP} kartų ir nebuvo patvirtintas.",
+  "steprunner.theEditedCommand": "Redaguota komanda",
+  "steprunner.thePermissionRequestCameBack":
+    "Leidimo prašymas grįžo kaip „{result}“, o ši versija pagal tokį atsakymą veikti negali.",
+  "store.terminalFirst": "Pirmiausia terminalas",
+  "store.terminalInspectorClosed": "Terminalas, inspektorius užvertas",
+  "store.missionControl": "Valdymo centras",
+  "store.agentsNoInspectorBesideIt": "Agentai, be inspektoriaus greta",
+  "store.reviewDesk": "Peržiūros stalas",
+  "store.reviewInspectorOpen": "Review, inspektorius atvertas",
+  "store.debugBench": "Derinimo stalas",
+  "store.diagnosticsInspectorOpen": "Diagnostika, inspektorius atvertas",
+  "store.panesInTabs": "skydelių {tabs} kortelėse",
+  "store.broadcast": "Transliavimas · {total} {panes}",
+  "store.oneShellHasExited": "vienas shell baigėsi",
+  "store.shellsHaveExited": "baigėsi shell: {exited}",
+  "store.oneHasNoSessionYet": "vienas dar neturi seanso",
+  "store.haveNoSessionYet": "dar neturi seanso: {starting}",
+  "store.oneHasLostItsSupervisor": "vienas neteko prižiūrėtojo",
+  "store.haveLostTheirSupervisor": "neteko prižiūrėtojo: {lost}",
+  "store.broadcastOf": "Transliavimas · {reachable} iš {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Transliavimas įjungtas: tai, ką rašote bet kuriame jo apimamame skydelyje, iš karto patenka į visus jo apimamus skydelius. Niekas to netikrina, o kartą patvirtintas įklijavimas nusiunčiamas į visus. Nauji skydeliai neprisijungia; išjunkite ir vėl įjunkite, kad juos įtrauktumėte.",
+  "store.broadcastIsHoldingAPane":
+    "Transliavimas sulaikytas: vienas jo apimamas skydelis skaito įvestį, kurios nerodo (slaptažodžio klausimas), todėl niekas, ką rašote, nepasiekia kitų. Atsakius į tą klausimą, jis tęsiamas.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "1 skydelis su veikiančiu agentu neįtrauktas: {agents}.",
+  "store.panesRunningAnAgentWere": "Neįtraukta skydelių su veikiančiu agentu: {n}: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 skydelis alternatyviajame ekrane neįtrauktas: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Neįtraukta skydelių alternatyviajame ekrane: {n}: {fullScreen}.",
+  "store.thisMachine": "šis kompiuteris",
+  "store.theWindowIsTooNarrow":
+    "Langas per siauras, kad inspektorius tilptų greta terminalo nesumažinus terminalo žemiau 80 stulpelių. Išplatinkite langą, ir inspektorius grįš, jei buvo atvertas.",
+  "store.theAgentsSurfaceIsThe":
+    "Agentų sritis yra pati Thread gija, todėl inspektorius greta nieko neprideda. Jis atsiveria visose kitose srityse.",
+  "store.sWorktreeIsNotOn":
+    "{title} worktree, {worktree}, diske nebėra, todėl terminalas ten neatvertas. {reason}",
+  "store.nothingToDetachThisPane": "Nėra ko atkabinti: šis skydelis yra vienintelis savo kortelėje.",
+  "store.broadcastNeedsASecondPane":
+    "Transliavimui šioje kortelėje reikia antro skydelio: jis apima skydelius, atvertus įjungimo metu, o vėliau atverti neprisijungia.",
+  "store.broadcastWasNotSwitchedOn":
+    "Transliavimas neįjungtas: jam reikia bent dviejų neatmetamų skydelių, o šioje kortelėje yra {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Tai, ką rašote šiame skydelyje, pasiekia tik jį.",
+  "store.focusOneAndChooseIn": "Pereikite į jį ir paletėje pasirinkite „{add}“, kad jį pridėtumėte.",
+  "store.moreWereAlsoRefused": "Dar atsisakyta: {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Įkelta # pasirinktinė paletė} few {Įkeltos # pasirinktinės paletės} many {Įkelta # pasirinktinės paletės} other {Įkelta # pasirinktinių palečių}}. Atsisakyta: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Dar perkelta į priekį: {n}.",
+  "store.theStoredWindowThemeIs":
+    "Įrašytos lango temos {jSON} ši versija neturi, todėl langas tamsus. Temą pasirinkite per „Nustatymai“ → „Išvaizda“.",
+  "store.theStoredTerminalPaletteIs":
+    "Įrašyta terminalo paletė {jSON} čia neįdiegta, todėl skydeliai piešiami {findPalette}. Pakeiskite ją per „Nustatymai“ → „Išvaizda“.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nepavyko perskaityti, kokį foninį darbą jis atliko šiame seanse, todėl Deck jo neišvardija. {reason}",
+  "store.aProgramOnAskedTo":
+    "Programa {where} paprašė įrašyti į iškarpinę baitų: {bytes}. Rašymas į iškarpinę nustatytas į „Drausti“, todėl niekas neįrašyta.",
+  "store.aProgramOnWroteTo":
+    "Programa {where} įrašė į iškarpinę. Šiam serveriui visada leidžiate; tai atšaukiama per „Nustatymai“ → „Tervin Rules“.",
+  "store.aProgramOnAskedTo2":
+    "Programa {where} paprašė įrašyti į iškarpinę baitų: {bytes}. Šiam serveriui leidžiate, bet sistema atsisakė įrašyti, todėl iškarpinė nepakeista. Kad įrašymas pavyktų, langas turi būti aktyvus.",
+  "store.theClipboardWriteFromWas":
+    "Įrašymas į iškarpinę iš {host} leistas, bet sistema jo atsisakė, todėl iškarpinė nepakeista. Žiniatinklio rodinys negali į ją rašyti, kol jo langas neaktyvus.",
+  "store.thereIsNoTerminalProfile": "Nėra terminalo profilio pavadinimu {id}.",
+  "store.couldNotBeRead": "Nepavyko perskaityti {name}: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} įrašyta kaip paleidimo konfigūracija, bet ja nebėra. Pamirškite ją ir įrašykite išdėstymą iš naujo.",
+  "store.aLaunchConfigurationNeedsA": "Paleidimo konfigūracijai reikia vardo.",
+  "store.thereIsNothingHereThat":
+    "Čia nėra nieko, ką būtų galima atverti iš naujo, todėl nėra ko įrašyti. Skydelio su veikiančiu agentu iš naujo paleisti negalima; jo Thread gija yra „Istorijoje“.",
+  "store.describesNoPaneThatCan":
+    "„{name}“ neaprašo jokio skydelio, kurį būtų galima atverti, todėl niekas neatverta.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nepavyko perskaityti laukiančių leidimo prašymų, todėl laukiančio prašymo gali nebūti ekrane, o kitur jau atsakytas gali tebebūti. {reason}",
+  "store.backTo": "Atgal į {title}",
+  "store.thePane": "skydelį",
+  "store.backTo2": "Atgal į {panes}",
+  "store.theSessionEndedBeforeA":
+    "Seansas baigėsi, kol sulaikyta užklausa dar nebuvo išsiųsta. Ji išsaugota virš pranešimo langelio: „{summarise}“",
+  "store.theSessionEndedBeforeHeld":
+    "Seansas baigėsi, kol nebuvo išsiųstos sulaikytos užklausos: {n}. Jos išsaugotos virš pranešimo langelio.",
+  "store.sendingAHeldPromptFailed": "Nepavyko išsiųsti sulaikytos užklausos: {unsent} („{summarise}“)",
+  "store.hasNoWindowsToAttach":
+    "„{session}“ neturi langų, kuriuos būtų galima prijungti, todėl niekas neatverta.",
+  "store.aTmuxSession": "tmux seansas",
+  "store.tmuxAddedAWindowTo":
+    "tmux pridėjo langą prie {session}, jis čia nerodomas. Atsijunkite ir prisijunkite iš naujo, kad matytumėte jį kaip kortelę.",
+  "store.tmuxControlModeEnded": "tmux valdymo režimas baigėsi",
+  "store.controlModeToEnded": "Valdymo režimas su {session} baigėsi. {ended}",
+  "store.files": "{n, plural, one {# failas} few {# failai} many {# failo} other {# failų}}",
+  "store.commands": "{n, plural, one {# komanda} few {# komandos} many {# komandos} other {# komandų}}",
+  "store.openProjectDirectoryInThe":
+    "Norėdami jį perskaityti, komandų paletėje atverkite „Projekto katalogas“.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Jo # trigger jau tikrina} few {Jo # trigger jau tikrina} many {Jo # trigger jau tikrina} other {Jo # trigger jau tikrina}} šio projekto išvestį, o tai nieko nevykdo; įjungimas ten apima jų vykdomas komandas ir pradedamas Thread gijas.",
+  "store.itsPolicyYamlHas1":
+    "Jo policy.yaml yra 1 taisyklė, kuri draudžia arba klausia, ir ji nelaukia, kol šis katalogas bus įjungtas. Ar ji galioja, nurodo „Nustatymai“, „Approvals“.",
+  "store.itsPolicyYamlHasRules":
+    "Jo policy.yaml taisyklių, kurios draudžia arba klausia ir nelaukia, kol šis katalogas bus įjungtas: {restricting}. Kurios galioja, nurodo „Nustatymai“, „Approvals“.",
+  "store.theRestOfTheDirectory": "{rules} Likusi katalogo dalis neįjungta, kol nebus perskaityta iš naujo.",
+  "store.nothingFromItIsEnabled": "Niekas iš jo neįjungta, kol nebus perskaityta iš naujo.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} yra į commit įtrauktas .tervin/ katalogas, pasikeitęs nuo tada, kai jį įjungėte: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Likusi katalogo dalis neįjungta, ir niekas nevykdyta.",
+  "store.nothingInItIsEnabled": "Niekas jame neįjungta, ir niekas nevykdyta.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} yra į commit įtrauktas .tervin/ katalogas: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Projekto šaknis dabar yra {root}; {kept}, o perkėlimas taikomas kitai pradėtai Thread gijai.",
+  "store.aFew": "keli",
+  "tasklist.inProgress": "vykdoma",
+  "tasklist.toDo": "atlikti",
+  "tasklist.withNoStateGiven": "būsena nenurodyta",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` nėra nei `folder`, nei `worktree`",
+  "templates.questionsIsNotAList": "`questions` nėra sąrašas, kuriame ne daugiau kaip {mAXQUESTIONS}",
+  "templates.question": "{index} klausimas {why}",
+  "templates.isNotAQuestion": "nėra klausimas",
+  "templates.hasNoUsableName": "neturi tinkamo `name`",
+  "templates.hasTheNameOfAn": "turi ankstesnio vardą",
+  "templates.hasAKindTervinDoes": "turi Tervin nežinomą `kind`",
+  "templates.hasAChoicesCommandWhich": "turi `choices_command`, kurio išdėstymo klausimas turėti negali",
+  "templates.hasAThatIsNot": "turi `{key}`, kuris nėra paprastas tekstas",
+  "templates.hasChoicesThatAreNot": "turi `choices`, kurie nėra paprasto teksto sąrašas",
+  "templates.didNotSayWhatIt": "{silent} nepasakė, ką talpina.",
+  "templates.aLayoutHoldsAtMost":
+    "Išdėstyme telpa ne daugiau kaip {mAXLAYOUTWINDOWS} langų, todėl jis neįrašytas.",
+  "templates.thisLayoutsSoItWas": "Šio išdėstymo {problem}, todėl jis neįrašytas.",
+  "terminalimage.thePictureIsDamagedAnd": "Paveikslas sugadintas, jo nupiešti negalima.",
+  "terminalimage.thisWindowCouldNotDraw": "Šis langas negalėjo nupiešti paveikslo.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin mato, ką daro ši Thread gija, bet negali jos sustabdyti, todėl tai įrašas, o ne gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Šį paleidimą sprendžia SCF gate taškai. Atsakykite SCF arba per Board, SCF, Approvals; vairuokite SCF.",
+  "threadstate.structured": "Struktūrinis",
+  "threadstate.enhancedCli": "Išplėstas CLI",
+  "threadstate.genericTerminal": "Bendrasis terminalas",
+  "threadstate.answers": "Atsako",
+  "threadstate.cannotAct": "negali veikti",
+  "toastverbs.view": "Peržiūrėti",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminalas",
+  "toastverbs.auditLog": "Audito žurnalas",
+  "toastverbs.refusedRecordedInTheAudit": "Atsisakyta. Įrašyta audito žurnale.",
+  "toastverbs.verdictRequestedOn": "Paprašyta sprendimo dėl {title}",
+  "triggers.notEnabled": "neįjungta",
+  "triggers.projectDirectoryShowsWhatIs": "„Projekto katalogas“ rodo, kas ten yra ir ką apima įjungimas.",
+  "triggers.enabledForFilesThatHave": "įjungta failams, kurie nuo tada pasikeitė",
+  "triggers.enabledButForOtherFiles":
+    "įjungta, bet kitiems failams nei tie, iš kurių perskaitytas šis trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin pats įkelia įjungtus per kelias sekundes.",
+  "triggers.runACommand2": "vykdyti komandą",
+  "triggers.runCommands": "vykdyti komandas: {run}",
+  "triggers.startAThread": "pradėti Thread giją",
+  "triggers.startThreads": "pradėti Thread gijas: {startThread}",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger „{triggerName}“ sutapo, o jis yra iš šio projekto .tervin/ katalogo, kuris yra {because}. Jis paprašė {asked}. Tervin to nepadarė.",
+  "triggers.noOtherTriggerRunsA":
+    "Joks kitas trigger vietoj jo nevykdo komandos tame skydelyje, kol komanda, kurioje sutapo, nebaigta.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger „{triggerName}“ vėl sutapo, kol dar laukė, kada baigsis komanda, kurioje sutapo, todėl `{first}` nepateikta du kartus. Sutapusiai komandai vykdoma viena komanda, o ne po vieną kiekvienai jos eilutei.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger „{triggerName}“ vėl sutapo, kol dar vykdyta praeitą kartą jo paleista komanda, todėl `{first}` neįvykdyta antrą kartą.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger „{triggerName}“ vėl sutapo per {round} sekundes nuo savo paties vykdymo, todėl `{first}` neįvykdyta dar kartą. Tai neleidžia trigger suveikti nuo paties paleistos komandos išvesties.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger „{triggerName}“ sutapo skydelyje, kuris nebeatvertas, todėl `{first}` neįvykdyta.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger „{triggerName}“ sutapo, o tas skydelis laikomas šio projekto .tervin/ trigger, kurio komanda sulaikyta, kol komanda, kurioje jis sutapo, nebaigta, todėl `{first}` vietoj jos nepateikta.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger „{triggerName}“ sutapo, o Tervin to skydelio raginime jau kažką vykdo, todėl `{first}` nepateikta.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger „{triggerName}“ sutapo, o skydelis, kuriame sutapo, nepranešė komandos ribos: tai skydelis `ssh` viduje arba kurio shell neturi Tervin integracijos. Tervin negali nustatyti, ar tas skydelis yra prie raginimo, todėl `{first}` į jį neįvesta.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger „{triggerName}“ laukė {round} minutes ir nepamatė, kad komanda, kurioje sutapo, pasiektų raginimą, todėl `{first}` nepateikta. Trigger komandą Tervin įveda tik raginime ir niekur kitur.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger „{triggerName}“ negalėjo stebėti, kada baigsis komanda, kurioje sutapo, todėl `{first}` nepateikta: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger „{triggerName}“ sutapo skydelyje, kuris buvo užvertas prieš baigiantis komandai, kurioje sutapo, todėl `{first}` neįvykdyta.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger „{triggerName}“ laukė, kol baigsis komanda, kurioje sutapo, o tuo metu Tervin to skydelio raginime vykdė kažką kita, todėl `{first}` nepateikta.",
+  "triggers.triggerCouldNotBeRun":
+    "Trigger „{triggerName}“ paleisti nepavyko: {reason} Ar `{first}` pasiekė skydelį, nežinoma.",
+  "triggers.triggerAsksToStartA":
+    "Trigger „{triggerName}“ prašo pradėti Thread giją ir neprašo pridėti sutapusios išvesties, todėl niekas nepradėta ir niekas neiškeliavo iš šio kompiuterio. Šis veiksmas prideda komandos, kurioje sutapo, išvestį ir tai daro tik tada, kai trigger tai nurodo.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger „{triggerName}“ prašo pradėti Thread giją su pridėta sutapusios komandos išvestimi, o skydelis, kuriame sutapo, nepranešė komandos ribos: tai skydelis `ssh` viduje arba kurio shell neturi Tervin integracijos. Saugomos išvesties, kurią būtų galima pridėti, nėra, todėl Thread gija nepradėta.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger „{triggerName}“ vėl sutapo, kol jau laukė, kada baigsis komanda, kurioje sutapo. Tai komandai pradedama viena Thread gija, o ne po vieną kiekvienai sutapusiai eilutei.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger „{triggerName}“ pradėjo Thread giją prieš mažiau nei {round} sekundžių, todėl šiai komandai kitos nepradėjo. Tai neleidžia nepavykstančių komandų ciklui virsti agentu kiekvienai.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger „{triggerName}“ laukė {round} minutes ir nepamatė, kad komanda, kurioje sutapo, baigtųsi, todėl Thread gija nepradėta ir niekas neišsiųsta.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger „{triggerName}“ negalėjo stebėti, kada baigsis komanda, kurioje sutapo, todėl Thread gija nepradėta: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger „{triggerName}“ nepavyko perskaityti `{command}` išvesties, todėl Thread gija nepradėta: {reason}",
 };
 
 export const READ: LanguageFile["READ"] = {};
