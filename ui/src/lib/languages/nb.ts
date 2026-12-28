@@ -706,6 +706,501 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.pin.unpin": "Følg Thread-en med fokus igjen",
   "inspector.pin.pinHeld":
     "Behold denne Thread-en i inspektøren etter at spørsmålet som er flyttet hit, er besvart",
+  "inspector.pin.pin": "Behold denne Thread-en i inspektøren mens fokuset flytter seg",
+  "inspector.pin.on": "Løsne",
+  "inspector.pin.off": "Fest",
+  "inspector.close": "Lukk inspektøren",
+  "inspector.close.label": "Lukk",
+  "inspector.risk": "{level} risiko",
+  "inspector.observed": "observert",
+  "inspector.observed.why":
+    "Tervin har klassifisert og registrert denne handlingen og kan stoppe hele Thread-en, men å velge Avslå her hindrer ikke akkurat denne handlingen.",
+  "inspector.deny": "Avslå",
+  "inspector.approve": "Godkjenn én gang",
+  "inspector.acknowledge": "Bekreft lest",
+  "inspector.deciding": "Registrerer avgjørelsen din…",
+  "inspector.allDecisions": "Alle avgjørelser",
+  "inspector.allDecisions.why": "Hele forespørselen: en redigerbar kommando og de videre omfangene.",
+  "inspector.activity": "Aktivitet",
+  "inspector.changedFiles": "Endrede filer",
+  "inspector.noGitStatus": "Ingen git-status.",
+  "inspector.noChanges": "Ingen ucommittede endringer.",
+  "inspector.openFile": "Åpne {path} i Review",
+  "inspector.openDirectory": "Alt usporet under {path}, i Review",
+  "inspector.moreFiles": "{n} til i Review",
+  "inspector.allFiles": "Hver endrede fil, med diffen",
+  "inspector.state.waitingForPermission":
+    "Venter på tillatelse. Tervin har ingen forespørsel for denne Thread-en, så spørsmålet er ikke et dette panelet kan vise.",
+  "inspector.state.awaitingInput":
+    "Agenten stilte et spørsmål. Det besvares i meldingsfeltet på flaten Agenter.",
+  "inspector.state.reviewRequired": "Ferdig og venter på en gjennomgang av det den endret.",
+  "inspector.state.completed": "Fullført. Ingenting venter på deg.",
+  "inspector.state.failed": "Mislyktes. Tidslinjen på flaten Agenter viser grunnen.",
+  "inspector.state.interrupted": "Stoppet. Ingenting venter på deg.",
+  "inspector.state.disconnected": "Tervin er ikke lenger koblet til denne økten. Ingenting venter på deg.",
+  "inspector.state.unknown": "Tervin har ikke hørt noe fra denne Thread-en.",
+  "inspector.state.idle": "Ledig. Ingenting venter på deg.",
+  "inspector.state.derived": "{label}. Ingenting venter på deg.",
+  "inspector.block.label": "Block",
+  "inspector.block.note": "Merknad",
+  "inspector.block.clear": "Fjern",
+  "inspector.block.clear.why": "Slutt å vise denne Block. Panelet går tilbake til Thread-en med fokus.",
+  "inspector.block.output": "Utdata",
+  "inspector.block.reading": "Den lagrede forhåndsvisningen, mens de fulle utdataene leses.",
+  "inspector.block.full": "Alle utdataene, slik de ble lagret da kommandoen sluttet.",
+  "inspector.block.unreadable":
+    "De fulle utdataene kunne ikke leses: {reason}. Det ovenfor er den lagrede forhåndsvisningen.",
+  "inspector.block.empty": "Denne kommandoen ga ingen utdata.",
+  "workspace.label": "Prosjektmappe",
+  "workspace.header.at": ".tervin/ i {root}",
+  "workspace.header.reading": "Leser .tervin/…",
+  "workspace.close": "Lukk",
+  "workspace.truncated":
+    "Gjennomsøkingen stoppet ved grensen sin, så dette er en del av det som ligger der, ikke alt.",
+  "workspace.member.workflow": "Arbeidsflyt",
+  "workspace.member.notebook": "Notatbok",
+  "workspace.member.savedCommands": "Lagrede kommandoer",
+  "workspace.member.layout": "Oppstartskonfigurasjon",
+  "workspace.member.triggers": "Triggere",
+  "workspace.member.sidecars": "Sidecars",
+  "workspace.member.routing": "Rutingregler",
+  "workspace.member.policy": "Regler for Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# regel} other {# regler}}",
+  "settings.section.sidecars": "Programmer dette prosjektets .tervin/sidecars.toml ber Tervin holde i gang.",
+  "settings.section.extensions":
+    "Paletter, arbeidsflyter, lagrede kommandoer og programmer du har installert fra en mappe eller en Git-adresse.",
+  "extensions.about":
+    "En utvidelse er en mappe med filer som Tervin kopierer og tar vare på for deg, uansett hvilket prosjekt som er åpent. En kan også kjøre et program, som bare starter når du trykker Start. En arbeidsflyt fra en startes av deg, og hvert steg går gjennom Tervin Rules.",
+  "extensions.heading.installed": "Installert",
+  "extensions.heading.notUsed": "Tervin bruker ikke disse",
+  "extensions.heading.add": "Legg til en utvidelse",
+  "extensions.loading": "Leser hvilke utvidelser som er installert.",
+  "extensions.none": "Ingen utvidelser er installert.",
+  "extensions.unread":
+    "Tervin kunne ikke lese hvilke utvidelser som er installert, så en liste her kan være eldre.",
+  "extensions.unread.again": "Les listen på nytt",
+  "extensions.switch": "Bruk {id}",
+  "extensions.switchedOff": "{id} er av. Ingenting av den tilbys eller startes.",
+  "extensions.stillNotUsed": "{id} er ikke i bruk. {why}",
+  "extensions.busy": "Tervin gjør fortsatt det du trykket før dette. Trykk igjen når det er ferdig.",
+  "extensions.switchedOn": "{id} er på. Ingenting ble startet.",
+  "extensions.pick": "Installer fra en mappe",
+  "extensions.git.address": "Git-adresse",
+  "extensions.git.revision": "Commit, branch eller tag",
+  "extensions.git.pick": "Installer fra en Git-adresse",
+  "extensions.git.about":
+    "Tervin kontakter den adressen bare når du trykker på knappen. Det sender ingen innlogging. For en github.com-adresse spør det også api.github.com om repoets nummer, ut fra eier og navn, slik at en senere sjekk kan se når navnet hører til et annet repo. Det ser ikke etter en nyere commit før du trykker Se etter oppdatering.",
+  "extensions.git.reading": "Leser {address}",
+  "extensions.fromUnknown": "Tervin har ingen registrering av hvor disse filene kommer fra.",
+  "extensions.fromSource": "Installert fra {source}, {when}.",
+  "extensions.update.check": "Se etter oppdatering",
+  "extensions.update.check.label": "Se etter oppdatering av {id}",
+  "extensions.update.revision": "Commit, branch eller tag for {id}",
+  "extensions.update.none": "{id}: ingen filer er ulike. Filene på {source} er dem du har.",
+  "extensions.update.title": "Oppdatere {id} fra {was} til {now}?",
+  "extensions.update.take": "Oppdater",
+  "extensions.update.leave": "La den være",
+  "extensions.update.until":
+    "Versjon {version} blir stående installert til du trykker Oppdater. Deretter beholder Tervin den, så du kan gå tilbake til den.",
+  "extensions.update.untilSame":
+    "Versjon {version} blir stående installert til du trykker Oppdater. Filene er de samme, så det endrer hvor Tervin sier de er fra, og beholder ingenting å gå tilbake til.",
+  "extensions.update.untilProgram":
+    "Programmet dens blir stående som det er inntil da. Oppdatering stopper det først og starter ingenting.",
+  "extensions.update.anotherRepository":
+    "Dette er et annet repo enn det du installerte fra. GitHubs nummer for det var {was} og er nå {now}, så behandle det som en ny utgiver: les alt i det som om det var første gang.",
+  "extensions.update.elsewhere":
+    "Disse filene er ikke fra samme sted som de installerte. De kom fra {source}. Behandle dette som en ny utgiver: les alt i det som om det var første gang.",
+  "extensions.update.sameRepository": "GitHubs nummer for repoet er fortsatt {now}.",
+  "extensions.update.notKnown": "Om dette fortsatt er samme utgiver, er ukjent.",
+  "extensions.update.wider": "Den ville nå lenger enn versjonen du har:",
+  "extensions.update.asks": "Den ber nå Tervin om noe nytt:",
+  "extensions.update.off": "Du har slått denne av før, og den forblir av.",
+  "extensions.update.dropped": "Den ber ikke lenger om:",
+  "extensions.update.program.new": "Versjon {version} hadde ikke noe program. Denne kjører et program:",
+  "extensions.update.program.gone": "Den kjører ikke lenger et program. Dette var kommandoen:",
+  "extensions.update.program.was": "Kommandoen er endret. Den var:",
+  "extensions.update.program.now": "Den ville bli:",
+  "extensions.update.nothingNew": "Den ber ikke Tervin om noe nytt, og kommandoen er den samme.",
+  "extensions.update.noFile": "Ingen filer er ulike fra versjon {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# fil er ulik} other {# filer er ulike}} fra versjon {version}.",
+  "extensions.update.everything": "Alt i versjon {version}",
+  "extensions.update.differs": "Det som er ulikt fra versjon {version}",
+  "extensions.update.added": "Ny fil.",
+  "extensions.update.gone": "Fjernet.",
+  "extensions.update.madeExecutable": "Den kan nå kjøres som et program.",
+  "extensions.update.notExecutable": "Den kan ikke lenger kjøres som et program.",
+  "extensions.update.sameBytes": "Innholdet er det samme.",
+  "extensions.update.notText": "Ikke tekst, så Tervin kan ikke vise hva som er endret i den.",
+  "extensions.update.tooLong": "Ikke vist: forskjellen er større enn det Tervin tegner på én side.",
+  "extensions.update.notCompared": "Ikke vist: Tervin kunne ikke sammenligne teksten.",
+  "extensions.update.failed": "Tervin kunne ikke sammenligne teksten i filene. {why}",
+  "extensions.update.hash.was": "SHA-256 før: {hash}",
+  "extensions.update.hash.now": "SHA-256 nå: {hash}",
+  "extensions.previous": "Tervin beholder versjonen før denne, {version}, fra {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Gå tilbake til {version}",
+  "extensions.previous.back.label": "Gå tilbake til versjon {version} av {id}",
+  "extensions.previous.done": "{id} er på {version} igjen. Ingenting ble startet.",
+  "extensions.source.git": "{address} ved commit {commit}",
+  "extensions.source.folder": "mappen {folder}",
+  "extensions.source.unknown": "et sted Tervin ikke har noen registrering av",
+  "extensions.dataOnly": "Bare data",
+  "extensions.runsProgram": "Kjører et program",
+  "extensions.kindUnknown": "Ukjent om den kjører et program",
+  "extensions.program.warning":
+    "Kjører et program som deg. Tervin stopper ikke det programmet gjør på egen hånd.",
+  "extensions.program.confined":
+    "macOS holder dette programmet unna filene dine og nettverket. Tervin sjekket det på denne Mac-en da det startet. Programmet kan lese sin egen mappe og mappene til macOS, Xcode og Homebrew, og skrive til en egen mappe.",
+  "extensions.program.confined.network":
+    "Det kan bruke nettverket, også tjenere på denne Mac-en. macOS holder det unna filene dine.",
+  "extensions.program.confined.unchecked":
+    "Kjører et program som macOS skal holde unna filene dine og nettverket. Tervin sjekker det på denne Mac-en før det starter programmet, og starter det ikke hvis sjekken mislykkes.",
+  "extensions.program.confined.network.unchecked":
+    "Kjører et program som kan bruke nettverket, også tjenere på denne Mac-en, og som macOS skal holde unna filene dine. Tervin sjekker det på denne Mac-en før det starter programmet, og starter det ikke hvis sjekken mislykkes.",
+  "extensions.program.network.asked": "Det ber om å få bruke nettverket, også tjenere på denne Mac-en.",
+  "extensions.program.starts":
+    "Installasjon starter det ikke. Du starter det her i Innstillinger, og Tervin Rules avgjør denne kommandoen hver gang. Å fjerne utvidelsen stopper det, men Tervin vet ikke hva det har skrevet andre steder.",
+  "extensions.program.asks": "Hva det kan be Tervin om:",
+  "extensions.program.asksNothing": "Det ber ikke Tervin om noe.",
+  "extensions.program.switches":
+    "Hva det kan be Tervin om. Det du slår av, avvises fra neste kall. En bryter endrer ikke hva programmet gjør på egen hånd.",
+  "extensions.program.switch": "{ask}, for {id}",
+  "extensions.program.reason": "Forfatterens begrunnelse:",
+  "extensions.program.start.label": "Start programmet til {id}",
+  "extensions.program.stop.label": "Stopp programmet til {id}",
+  "extensions.program.log.label": "Logg for {id}",
+  "extensions.program.loading": "Leser hvor programmet står.",
+  "extensions.program.unread": "Tervin kunne ikke lese hvor programmet står: {why}",
+  "extensions.executable": "Kan kjøres som et program",
+  "extensions.summary":
+    "{palettes, plural, one {# palett} other {# paletter}}, {workflows, plural, one {# arbeidsflyt} other {# arbeidsflyter}}, {commands, plural, one {# lagret kommando} other {# lagrede kommandoer}}.",
+  "extensions.notUsed": "Ikke i bruk.",
+  "extensions.again": "Les filene",
+  "extensions.again.label": "Les filene til {id} på nytt",
+  "extensions.remove": "Fjern",
+  "extensions.remove.label": "Fjern {id}",
+  "extensions.installed": "Installerte {id}.",
+  "extensions.removed":
+    "Fjernet {id}. Tervin slettet kopien sin, den eldre versjonen hvis det beholdt en, og eventuell privat mappe det hadde laget for den, og ingenting annet.",
+  "extensions.bytes": "{n, plural, one {# byte} other {# byte}}",
+  "extensions.adds.manifest": "Navngir utvidelsen.",
+  "extensions.adds.program": "Programmet den kjører.",
+  "extensions.adds.palette": "Terminalpalett:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Arbeidsflyt med # kommando:} other {Arbeidsflyt med # kommandoer:}}",
+  "extensions.adds.commands": "{n, plural, one {# lagret kommando.} other {# lagrede kommandoer.}}",
+  "extensions.adds.nothing": "Legger ikke til noe. Den kopieres sammen med resten.",
+  "extensions.sheet.title": "Installere {id} {version}?",
+  "extensions.sheet.adds": "Hva den legger til",
+  "extensions.sheet.program": "Programmet",
+  "extensions.sheet.noProgram": "Manifestet navngir ikke noe program.",
+  "extensions.sheet.files": "Filene",
+  "extensions.sheet.off": "Du har slått {id} av. Den forblir av til du slår den på.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Dette er # fil} other {Dette er alle # filene}} i mappen. Tervin kopierer dem, og ingen har gjennomgått dem for deg. Endres en av kopiene senere, slutter Tervin å bruke utvidelsen og spør deg på nytt.",
+  "extensions.sheet.from": "Fra {address} ved commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Dette er # fil} other {Dette er alle # filene}} ved den commiten. Tervin kopierer dem, og ingen har gjennomgått dem for deg. Endres en av kopiene senere, slutter Tervin å bruke utvidelsen og spør deg på nytt.",
+  "extensions.sheet.replaces":
+    "Du har allerede {id}, og den kopien er ikke i bruk, så Tervin sammenligner ikke disse filene med den. Å installere denne erstatter den.",
+  "extensions.sheet.digest": "SHA-256 over hvert navn, hver byte og hvilke filer som kan kjøres: {digest}",
+  "extensions.sheet.install": "Installer",
+  "extensions.sheet.cancel": "Avbryt",
+  "extensions.sheet.listed":
+    "Oppført av katalogen på {address}. Filene samsvarer med katalogens hasher. Ingen har gjennomgått koden for deg.",
+  "extensions.revoked":
+    "Katalogen på {by} trakk tilbake disse filene, slik Tervin leste den {when}. Grunnen den oppgir:",
+  "extensions.revoked.on": "Du slo den på igjen.",
+  "extensions.turnOn": "Slå på igjen",
+  "extensions.turnOn.label": "Slå {id} på igjen",
+  "extensions.turnedOn":
+    "Slo {id} på igjen. En ny grunn fra en katalog slår den av igjen. Programmet, hvis den har et, ble ikke startet.",
+  "catalogues.title": "Kataloger",
+  "catalogues.about":
+    "En katalog er en signert liste over utvidelser som noen har i et offentlig Git-repo. Tervin har ingen med. Det kontakter en adresse bare når du trykker på en knapp her, så det en katalog trekker tilbake, når deg bare når du leser den på nytt.",
+  "catalogues.loading": "Leser hvilke kataloger du har lagt til.",
+  "catalogues.none": "Ingen katalog er oppført.",
+  "catalogues.unread": "Tervin kunne ikke lese hvilke kataloger du har lagt til.",
+  "catalogues.address": "Katalogadresse",
+  "catalogues.look": "Les en katalog for å legge den til",
+  "catalogues.read": "Les på nytt",
+  "catalogues.read.label": "Les {address} på nytt",
+  "catalogues.read.when":
+    "Sist lest {when}. Listen er nummer {number}, med {n, plural, one {# utvidelse} other {# utvidelser}}.",
+  "catalogues.stopped": "Lesingen {when} ble stoppet, og det som ble lest før, beholdes.",
+  "catalogues.key": "Signert med {key}",
+  "catalogues.search": "Søk i navn og beskrivelser",
+  "catalogues.listed":
+    "Oppført er ikke gjennomgått: en katalog sier hvor filene til en utvidelse er, og ingen har gjennomgått koden for deg. Listen sier ikke hva som kjører et program; siden du ser før en installasjon, gjør det.",
+  "catalogues.found": "{n, plural, one {# utvidelse.} other {# utvidelser.}}",
+  "catalogues.found.first": "De første {n} tegnes.",
+  "catalogues.more": "Tegn {n} til",
+  "catalogues.entry.from": "Fra {repository}, oppført av {address}",
+  "catalogues.install": "Installer",
+  "catalogues.install.label": "Installer {id} {version} fra {address}",
+  "catalogues.sheet.title": "Legge til denne katalogen?",
+  "catalogues.sheet.key": "Listen er signert med nøkkelen med dette fingeravtrykket:",
+  "catalogues.sheet.means":
+    "Sammenlign det med det vedlikeholderen publiserer et annet sted. Tervin vet ikke hvem sin nøkkel det er. Fra nå av stopper det en lesing som finner en annen nøkkel.",
+  "catalogues.sheet.lists":
+    "Listen er nummer {number}, med {n, plural, one {# utvidelse} other {# utvidelser}}.",
+  "catalogues.sheet.add": "Legg til",
+  "extensions.from": "fra {id}",
+  "extensions.planChanged":
+    "Filene til {id} ble endret etter at disse linjene ble listet. Ingenting ble kjørt. Dette er linjene nå.",
+  "extensions.notice":
+    "Utvidelsen {id} er ikke i bruk. {why} Den står under Innstillinger, Avansert, Utvidelser.",
+  "sidecars.unread": "Tervin kunne ikke lese dette prosjektets sidecars: {why}",
+  "sidecars.none": "{project} erklærer ingen sidecars.",
+  "sidecars.held": "Tervin Rules spurte om å starte {name}. Svar på godkjenningsarket.",
+  "sidecars.cwd": "Kjører i {cwd}",
+  "sidecars.file": "{path}, en fil i dette repoet, SHA-256 {sha}…",
+  "sidecars.start": "Start",
+  "sidecars.stop": "Stopp",
+  "sidecars.log": "Logg",
+  "sidecars.log.whose": "{name}s egne ord, slik det skrev dem:",
+  "sidecars.log.none": "Tervin har ikke startet det.",
+  "contributions.title": "Fra sidecars",
+  "contributions.none": "Ingen sidecar har bidratt med noe.",
+  "contributions.from": "Fra sidecaren {name}",
+  "contributions.badge": "Fra sidecaren {name}, om {target}",
+  "contributions.extension.title": "Hva den viser",
+  "contributions.extension.from": "Fra utvidelsen {name}",
+  "contributions.extension.badge": "Fra utvidelsen {name}, om {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, som advarsel: {text}",
+  "contributions.more": "{n} til i Innstillinger, Sidecars",
+  "contributions.answer": "Svar på spørsmålet fra {name}: {title}",
+  "form.asks": "{name} spør",
+  "form.no_password": "Ikke skriv et passord her. Dette går til {name}.",
+  "form.send": "Send til {name}",
+  "form.decline": "Avslå",
+  "form.choose": "Ikke valgt",
+  "form.required": "{label} må besvares før dette kan sendes.",
+  "form.requiredMark": "(må besvares)",
+  "form.whole": "{label} tar et heltall.",
+  "form.number": "{label} tar et tall.",
+  "workspace.entry.panes": " · {n, plural, one {# panel} other {# paneler}}",
+  "workspace.tag.notRunning": "kjører ikke",
+  "workspace.tag.notRunning.why": "Denne triggeren kjører ikke, så den treffer ingenting.",
+  "workspace.tag.offInFile": "av i filen",
+  "workspace.tag.offInFile.why": "Den committede filen slo av denne triggeren. Den treffer ingenting.",
+  "workspace.tag.outputAttached": "utdata vedlagt",
+  "workspace.tag.outputAttached.why":
+    "Denne triggeren ber om at utdataene fra kommandoen den traff i, sendes med den prompten.",
+  "workspace.tag.noOutputAttached": "ingen utdata vedlagt",
+  "workspace.tag.noOutputAttached.why":
+    "Den ba ikke om å legge ved utdataene fra kommandoen den traff, og den handlingen gjør ingenting uten dem.",
+  "workspace.tag.enabled": "aktivert",
+  "workspace.tag.enabled.why": "Dekket av svaret som er registrert nedenfor.",
+  "workspace.tag.notEnabled": "ikke aktivert",
+  "workspace.tag.notEnabled.why":
+    "Tervin fant denne og har ikke fått beskjed om at den kan brukes. Triggeren treffer fortsatt; denne handlingen skjer ikke.",
+  "workspace.tag.found": "funnet · ikke aktivert",
+  "workspace.tag.found.why": "Tervin fant denne filen og har ikke fått beskjed om at den kan brukes.",
+  "workspace.tag.matchingNow": "treffer nå",
+  "workspace.tag.matchingNow.why":
+    "Kompilert da prosjektet ble åpnet, og treffer dette prosjektets utdata. Hva svaret nedenfor avgjør, gjelder per handling.",
+  "workspace.tag.unreadable": "kunne ikke leses",
+  "workspace.tag.unreadable.why": "Tervin kunne ikke lese denne filen, så det er ingenting å aktivere her.",
+  "workspace.action.runs": "Kjører",
+  "workspace.action.startsThread": "Starter en Thread",
+  "workspace.action.highlight": "Markerer linjen",
+  "workspace.action.notify": "Sier fra",
+  "workspace.action.capture": "Noterer det på Block",
+  "workspace.active.highlight":
+    "Utføres ikke: ingenting i denne utgaven markerer en linje inne i et panel. Merket et treff etterlater, er notatet på Block.",
+  "workspace.active.notify":
+    "Allerede aktiv: én linje i meldingsfeltet ditt med navnet på denne triggeren fra denne filen. Den kjører ingenting og sender ingenting.",
+  "workspace.active.capture": "Allerede aktiv: dette kjører ingenting og sender ingenting.",
+  "workspace.reach.notebook.prose": "Bare tekst: denne notatboken har ingen kommandoceller.",
+  "workspace.reach.notebook.cells": "Kommandoceller, kjørt én om gangen fra panelet Notatbøker.",
+  "workspace.reach.savedCommands":
+    "Listet her, og ikke tatt i bruk: Lagrede kommandoer tilbyr dem du har lagret på denne maskinen. Aktivering legger ikke disse til der.",
+  "workspace.reach.layout":
+    "Åpnes bare herfra, gjennom Gå gjennom: det lister hvert panels mappe og kommando og forkaster alt filen navngir å kjøre, før noe åpnes, og ingenting åpnes før du trykker Åpne der. Å lese den krever at denne mappen er aktivert. Tilkoblinger → Oppstartskonfigurasjoner tilbyr bare dem som er lagret på denne maskinen.",
+  "workspace.layout.review": "Gå gjennom",
+  "workspace.reach.sidecars":
+    "Programmer dette prosjektet ber Tervin holde i gang. Aktivering starter ingen av dem: hvert starter bare når du trykker Start i Innstillinger, Avansert, Sidecars, med ekstern styring på, og kommandolinjen går fortsatt til Tervin Rules. Det en sidecar sender over nettverket, er dens eget, og Tervin følger ikke med på det.",
+  "workspace.reach.routing":
+    "Regler som foreslår hvilken agent en Task går til. Aktivering lar reglene som er på, velge agenten foran din, blant dine egne profiler; en regel navngir en runtime og ingenting annet, og kjører ingenting.",
+  "workspace.reach.policy":
+    "Dekkes ikke av å aktivere denne mappen. Innstillinger, Godkjenninger sier hvilke av disse reglene som gjelder, og er der en regel som tillater, godkjennes.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# av dem tillater, og gjelder} other {# av dem tillater, og gjelder}} bare mens du har godkjent nøyaktig disse bytene i filen der.",
+  "workspace.routing.keywords": "når Task-en sier",
+  "workspace.routing.categories": "eller for kategorien",
+  "workspace.routing.off.why": "Den committede filen slo av denne regelen. Den velger ingenting.",
+  "workspace.routing.always": "aldri av seg selv: ingen nøkkelord eller kategori",
+  "workspace.decision.rules": "{lines} og {n, plural, one {# rutingregel} other {# rutingregler}}",
+  "workspace.reach.triggers":
+    "Disse treffer dette prosjektets utdata nå. Aktivering dekker bare de to handlingene som går utenfor panelet: å kjøre en kommando, og å starte en Thread med utdataene fra den trufne kommandoen vedlagt. En kommando en trigger kjører, går fortsatt til Tervin Rules, som en du skrev.",
+  "workspace.stale":
+    "Disse filene er endret siden du aktiverte dem {when}, så det svaret dekker ikke lenger det ovenfor. Ingenting herfra kjøres eller startes før det er lest på nytt.",
+  "workspace.stale.matching":
+    " {n, plural, one {Triggeren treffer} other {De # triggerne treffer}} fortsatt dette prosjektets utdata, noe som ikke kjører noe.",
+  "workspace.unattended.lead": "Hva aktivering starter uten deg: ",
+  "workspace.unattended.runs": "{n, plural, one {# kommando} other {# kommandoer}} en trigger her kjører",
+  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Threads}} en trigger her starter",
+  "workspace.unattended.and": ", og ",
+  "workspace.unattended.rules":
+    ". En trigger utløses når et mønster treffer dette prosjektets utdata, uten at noen er til stede. En kommando den kjører, legges frem for Tervin Rules som en hvilken som helst annen: de stopper det en regel navngir og det klassifisereren kaller risikabelt, og tillater resten uten å spørre.",
+  "workspace.unattended.output":
+    " En Thread som også ber om å legge ved utdataene fra den trufne kommandoen, sender de utdataene til den agenten som kjører den; det er det eneste i denne mappen som forlater denne maskinen.",
+  "workspace.decision.lines": "disse {n, plural, one {# kommandolinjen} other {# kommandolinjene}}",
+  "workspace.decision.above": "det ovenfor",
+  "workspace.decision.notPolicy": "{lines}, ikke policy.yaml",
+  "workspace.decision.given":
+    "Aktivert {when}, for nøyaktig {lines}. Enhver endring i noen av dem spør på nytt.",
+  "workspace.decision.pending":
+    "Aktivering registrerer at du har lest {lines}. En arbeidsflyt, en notatbokcelle og en oppstartskonfigurasjon startes fortsatt for hånd, og hvert steg i en går til Tervin Rules; en endring i noen av disse filene spør på nytt i stedet for å arve dette svaret.",
+  "workspace.decision.withdraw": "Trekk tilbake",
+  "workspace.decision.enable": "Aktiver for dette prosjektet",
+  "keymap.scope.global": "Overalt",
+  "keymap.scope.global.hint":
+    "Gjelder uansett hvor tastaturet er, også inne i et panel. En tastekombinasjon her når aldri terminalen.",
+  "keymap.scope.terminal": "I et terminalpanel",
+  "keymap.scope.terminal.hint":
+    "Matches før de globale bindingene mens et panel har fokus, så en binding her skygger for en global med samme form i stedet for å kollidere med den.",
+  "keymap.scope.overlay": "Mens et overlegg er åpent",
+  "keymap.scope.overlay.hint":
+    "Paletten, søk, Innstillinger og resten. Disse har tastaturet allerede, så Escape er en binding her, og en enkelt bokstav er det fortsatt ikke.",
+  "keymap.scope.composer": "I et agentmeldingsfelt",
+  "keymap.scope.composer.hint": "Prompt-boksen på flaten Agenter.",
+  "keymap.scope.approval": "I et panel som tegner en godkjenning",
+  "keymap.scope.approval.hint":
+    "Et panel der agenten venter på en forespørsel Tervin fortsatt kan stoppe. Terminalens taster virker her også. Bare en avvisning er bundet: å tillate krever et trykk på kortet.",
+  "keymap.none.searchNext":
+    "Ingenting sender den. Å gå gjennom treff finnes bare inne i søkeoverlegget, med Enter og ⇧Enter.",
+  "keymap.none.searchPrev": "Ingenting sender den. ⇧Enter går bakover inne i søkeoverlegget.",
+  "keymap.none.agentMode":
+    "Ingenting sender den, og det finnes ingen agentmodus å veksle mellom: en Thread kjører under en agentprofil, som ⇧⌘P åpner.",
+  "keymap.component.composerSend":
+    "Håndteres av Thread-meldingsfeltet selv; å binde om her flytter den ikke. ⌘⏎ og ⌃⏎ sender begge.",
+  "keymap.component.agentInterrupt":
+    "Håndteres av Thread-meldingsfeltet selv; å binde om her flytter den ikke. Escape avbryter runden bare i den innebygde redigeringsmodusen for prompter, og bare der runtimen sier at en runde kan avbrytes; i vim- og emacs-modus gjør ⌘. det.",
+  "keymap.component.composerRoute":
+    "Håndteres av Thread-meldingsfeltet selv; å binde om her flytter den ikke. ⌘I og ⌃I veksler begge ruten, og kontrollen Agent | Terminal på meldingsfeltet er den samme bryteren som et klikk.",
+  "keymap.sendText.empty": "Det er ingenting å sende. Skriv teksten, escape-sekvenser inkludert.",
+  "keymap.sendText.controlChar":
+    "Teksten inneholder et bokstavelig kontrolltegn, som bindingens etikett ikke kan vise. Skriv det som \\r, \n, \\t eller \\xHH i stedet.",
+  "keymap.tabGoto.hint": "Fanens plass på linjen, telt fra 1.",
+  "keymap.tabGoto.refusal": "Argumentet er en faneplass: et heltall, telt fra 1.",
+  "keymap.hotkey.modifierOnly":
+    "Det er en modifikatortast alene, som er starten på en tastekombinasjon og ikke en.",
+  "keymap.hotkey.noModifier":
+    "En global hurtigtast uten modifikator holdes av operativsystemet for alle programmer, så tasten ville slutte å nå det du skriver i. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin kan ikke navngi den tasten overfor operativsystemet. Bruk en bokstav, et siffer, en funksjonstast, en piltast eller en tegnsettingstast.",
+  "keymap.advice.apple": "Legg til Command, Control eller Option.",
+  "keymap.advice.other": "Legg til Control eller Alt.",
+  "keymap.terminal.tab": "Tab fullfører et ord i zsh og fish.",
+  "keymap.terminal.escape": "Escape er et tastetrykk vim og readline er avhengige av.",
+  "keymap.terminal.enter": "Enter kjører kommandoen.",
+  "keymap.terminal.backspace": "Backspace redigerer kommandolinjen.",
+  "disclosure.note.guided": "Én setning på vanlig språk under en kommando, og ingen nummer to.",
+  "disclosure.note.standard": "Standard. Forklaringer der en flate har en å gi.",
+  "disclosure.note.expert":
+    "Ingen forklarende tekst, og ingen bekreftelse som ikke har med sikkerhet å gjøre. Sikkerhetsbekreftelser blir: ingen nivå i Tervin fjerner en.",
+  "disclosure.readsToday":
+    "Én flate leser nivået: i Guided bærer en Block én setning under kommandoen der Tervins klassifiserer har en, og ingen der den ikke har det. Ingenting annet endres ennå. Expert fjerner ingen tekst, og ingen nivå fjerner en sikkerhetsbekreftelse.",
+  "ledger.unread":
+    "Ledger kunne ikke leses: dette vinduet kunne ikke spørre, noe som ikke sier noe om hva som har kjørt. {detail}",
+  "ledger.reading": "Leser Ledger…",
+  "ledger.actor.you": "Deg, ved et prompt på denne maskinen.",
+  "ledger.actor.agent": "En agentrunde. Runtimen kalte seg {id}.",
+  "ledger.actor.trigger": "En trigger du har satt opp, med navnet {name}.",
+  "ledger.actor.external":
+    "Noe utenfor Tervin som kalte seg {tool}. En socket kan ikke bevise hvem som koblet seg til den.",
+  "ledger.actor.sidecar":
+    "Sidecaren {name} fra prosjektets .tervin/, som Tervin startet: forespørselen hadde med nonce-en Tervin ga den. En prosess som kjører som deg og leste miljøet til sidecaren, ville ha samme nonce.",
+  "ledger.actor.extension":
+    "Programmet til utvidelsen {id}, som du ba om å starte. Tervin Rules avgjorde det, og Tervin stopper ikke det programmet gjør på egen hånd.",
+  "ledger.actor.unresolved":
+    "Tervin kunne ikke si hvem som kjørte dette. Det kjørte i et panel åpnet for en Thread, og ingen utsending Tervin så, ble koblet til det.",
+  "ledger.actor.unreadable":
+    "En aktør denne utgaven ikke kan lese. Hvem som kjørte dette, er ikke kjent her.",
+  "ledger.gate.unreadable":
+    "En gate denne utgaven ikke kan lese. Ingenting her sier om den kunne ha stoppet dette.",
+  "ledger.gate.held": "Tervin holdt dette før det kjørte og ventet på et svar.",
+  "ledger.gate.observed": "Tervin så dette og kunne ikke stoppe det. Det er registrert, ikke godkjent.",
+  "ledger.gate.ungated":
+    "Ingen regel spurte om dette, så ingenting holdt det. Det er ikke det samme som å tillate det.",
+  "ledger.column.stoppable": "Om Tervin holdt dette før det kjørte, eller bare så det passere.",
+  "ledger.when.unrecorded": "Tervin registrerte ikke når dette startet.",
+  "ledger.filter.notYou": "Agenter, triggere og alt utenfor Tervin.",
+  "ledger.filter.couldntStop": "Tervin så disse passere og kunne ikke ha hindret dem.",
+  "ledger.filter.stopped": "Avvist før det kjørte, eller stoppet underveis.",
+  "ledger.controls.label": "Avgrens Ledger",
+  "ledger.search.label": "Avgrens Ledger med tekst",
+  "ledger.search.placeholder": "avgrens på kommando, hvem som kjørte den, eller mappe",
+  "ledger.count": "{shown} av {loaded} vist · nyeste først",
+  "ledger.count.paged":
+    "{shown} av {loaded} vist · nyeste først · de nyeste {limit}, så langt denne listen når",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Åpne Tervins registrering av agentøkten denne kjøringen er arkivert under: promptene, hva den endret, og hva som ble avvist.",
+  "ledger.thread.gone":
+    "Den Thread-en er ikke lenger i dette arbeidsområdet. Oppbevaringen beskjærer agenthistorikk, og en rad i Ledger lever lenger enn det den navngir.",
+  "ledger.back": "Tilbake til Ledger",
+  "ledger.seal.check": "Sjekk seglet",
+  "ledger.seal.checking": "Sjekker…",
+  "ledger.seal.checkRunning": "gjennomgangen kjører",
+  "ledger.seal.export": "Eksporter Ledger",
+  "ledger.seal.exportRefused":
+    "Ingen vei eksporterer Ledger samlet; ett spor kan kopieres i Run, som Markdown eller en usignert in-toto-erklæring.",
+  "ledger.seal.state.checking": "sjekker seglet",
+  "ledger.seal.detail.checking": "går gjennom hver rad",
+  "ledger.seal.why.checking": "Ingenting er verifisert før gjennomgangen er ferdig.",
+  "ledger.seal.state.unchecked": "seglet er ikke sjekket",
+  "ledger.seal.detail.unchecked": "ingenting har gått gjennom den",
+  "ledger.seal.why.unchecked":
+    "Ingenting har verifisert denne filen i dette vinduet. Et usjekket segl er ikke et intakt segl.",
+  "ledger.seal.state.intact": "seglet er sjekket",
+  "ledger.seal.detail.empty": "Ledger er tom",
+  "ledger.seal.detail.walked": "{n, plural, one {# rad gjennomgått} other {# rader gjennomgått}}",
+  "ledger.seal.why.intact": "Hver rads segl stemmer med raden før.",
+  "ledger.seal.state.broken": "seglet er brutt",
+  "ledger.seal.detail.broken": "rad {seq} stemmer ikke",
+  "ledger.seal.why.broken": "En rad samsvarer ikke med sitt eget segl.",
+  "ledger.seal.state.unsealable": "seglet kan ikke avgjøres",
+  "ledger.seal.detail.unsealable": "rad {seq} kan ikke forsegles",
+  "ledger.seal.why.unsealable":
+    "En rad inneholder byten seglet skiller felt med, så ingenting kan si om den er endret.",
+  "ledger.seal.state.unreadable": "seglet kan ikke leses",
+  "ledger.seal.detail.unreadable": "rad {seq} kan ikke leses",
+  "ledger.seal.why.unreadable":
+    "En rad har en gate, et utfall eller en aktør denne utgaven ikke kan lese, så seglet kan ikke sjekkes her.",
+  "ledger.unreadable": "uleselig",
+  "ledger.seal.state.endMismatch": "enden stemmer ikke",
+  "ledger.seal.detail.endMismatch": "den siste raden er ikke den registrerte enden",
+  "ledger.seal.why.endMismatch":
+    "Alle rader som finnes, stemmer med den før, og Ledgers registrering av sin siste rad mangler eller navngir en annen ende.",
+  "ledger.endMismatch.empty": "Enden stemmer ikke: {detail}.",
+  "ledger.endMismatch":
+    "Enden stemmer ikke: {detail}. {n, plural, one {Den # raden som finnes, verifiseres.} other {De # radene som finnes, verifiseres.}}",
+  "ledger.intact.empty": "Ingen rader finnes. En tom Ledger er intakt.",
+  "ledger.intact.walked":
+    "{n, plural, one {Gikk gjennom # kjøring. Seglet stemmer.} other {Gikk gjennom alle # kjøringer. Hvert segl stemmer med raden før.}}",
+  "ledger.row.seal": "Rad {seq}, segl {hash}",
+  "ledger.intact.head":
+    "Den sist gjennomgåtte raden er rad {seq}, segl {hash}. Rader kuttet fra enden sammen med Ledgers registrering av enden kunne ikke skilles ut herfra.",
+  "ledger.broken":
+    "Rad {seq} stemmer ikke: {detail} {n, plural, one {Den # raden før den verifiseres.} other {De # radene før den verifiseres.}}",
+  "ledger.unsealable":
+    "Rad {seq} kan ikke forsegles: {detail} {n, plural, one {Den # raden før den verifiseres.} other {De # radene før den verifiseres.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Hva revisjonsloggen sier om denne avvisningen. Seglet dekker den ikke.",
+  "ledger.row.does":
+    "Skriver dette ved prompten i panelet med fokus. Ingen Return sendes med; tastebindingene i shellet ditt gjelder.",
+  "ledger.fill.noPane": "Ingen panel har fokus, så det er ingen steder å sette kommandoen.",
+  "ledger.fill.noShell":
+    "Panelet med fokus har ikke noe shell dette vinduet kan nå, så ingenting ble skrevet.",
+  "ledger.nomatch.lead": "Ingen kjøring samsvarer med det.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Den ene raden dette vinduet lastet, er ikke den.} other {Ingen av de # radene dette vinduet lastet, er den.}}",
+  "ledger.nomatch.clear": "Tøm søk og filtre",
 };
 
 export const READ: LanguageFile["READ"] = {};
