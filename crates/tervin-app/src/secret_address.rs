@@ -1106,12 +1106,33 @@ pub fn with_route(
     Ok((next, profile))
 }
 
+/// What a save is told where it was made from profiles that are no longer the ones in force.
+pub fn profiles_changed() -> CommandError {
+    CommandError::new(
+        "profiles_changed",
+        "Nothing was saved: the agent profiles changed since they were shown here, in agents.toml or \
+         in another window. Tervin reads them again. Look at them, then make your change again.",
+    )
+}
+
 /// Write `next` down and put it in force. The caller holds [`Desk::changing`] since it read the
 /// profiles `next` was made from.
+///
+/// Every save goes through here. The file is rebuilt whole from `next`, so one that says something
+/// Tervin has not read is refused and left as it is (#1042); [`crate::config_watch`] then reads it.
+/// One that cannot be read is `save`'s to refuse, and one that is gone is written again.
+///
+/// shortcut: an edit that lands between this look and the write is still lost; a lock the person's
+/// editor also takes would be needed, and there is none.
 pub fn put_in_force(state: &AppState, next: ProfileConfig) -> Result<std::path::PathBuf> {
-    let path = next
-        .save()
+    let path = ProfileConfig::path();
+    if ProfileConfig::read(&path).is_ok_and(|on_disk| on_disk != *state.profiles.read()) {
+        return Err(profiles_changed());
+    }
+    next.save()
         .map_err(|e| CommandError::new("save_profiles", e))?;
+    // As it reads back, so that the next save finds the file saying what is in force.
+    let next = ProfileConfig::read(&path).unwrap_or(next);
     state.secret_address.keep_if_unchanged(&next);
     *state.profiles.write() = next;
     Ok(path)

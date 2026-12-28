@@ -9,11 +9,18 @@ import { NOTE } from "./bodyparts";
 import { Group, SwitchRow } from "./controls";
 import { t } from "../../lib/strings";
 
+/** Save what the section drew, changed. One refused is shown, with the profiles as they are now. */
+export function saveProfiles(was: api.AgentsOverview, profiles: api.AgentProfile[], defaultProfile: string | null) {
+  const { refreshAgents, pushNotice } = useWorkspace.getState();
+  void api
+    .agentsSaveProfiles(was, profiles, defaultProfile)
+    .catch((e) => pushNotice(describeError(e)))
+    .then(() => refreshAgents());
+}
+
 export function KeepRunningGroup() {
   const agents = useWorkspace((s) => s.agents);
   const discovery = useWorkspace((s) => s.agentsDiscovery);
-  const refreshAgents = useWorkspace((s) => s.refreshAgents);
-  const pushNotice = useWorkspace((s) => s.pushNotice);
   if (!agents || !discovery) return null;
 
   // By what the runtime declares and never by its name. One already on is always drawn, so that
@@ -26,13 +33,11 @@ export function KeepRunningGroup() {
   const profiles = agents.profiles.filter((p) => p.keep_on_quit || usable.has(p.runtime_id));
 
   const keep = (profile: api.AgentProfile, on: boolean) =>
-    void api
-      .agentsSaveProfiles(
-        agents.profiles.map((p) => (p === profile ? { ...p, keep_on_quit: on } : p)),
-        agents.default_profile,
-      )
-      .then(() => refreshAgents())
-      .catch((e) => pushNotice(describeError(e)));
+    saveProfiles(
+      agents,
+      agents.profiles.map((p) => (p === profile ? { ...p, keep_on_quit: on } : p)),
+      agents.default_profile,
+    );
 
   return (
     <Group label={t("settings.label.keepRunning")} hint={t("settings.keepRunning.hint")}>

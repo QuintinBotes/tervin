@@ -4630,11 +4630,17 @@ export const skillsList = () => invoke<SkillsView>("skills_list");
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
 
+/** `was` is what the save was made from: refused where Tervin holds something else by now (#1042). */
 export const agentsSaveProfiles = (
+  was: Pick<AgentsOverview, "profiles" | "default_profile">,
   profiles: AgentProfile[],
   defaultProfile: string | null,
 ) =>
-  invoke<string>("agents_save_profiles", { profiles, defaultProfile });
+  invoke<string>("agents_save_profiles", {
+    was: { profiles: was.profiles, default_profile: was.default_profile },
+    profiles,
+    defaultProfile,
+  });
 
 /**
  * Register an agent that speaks the Agent Client Protocol.

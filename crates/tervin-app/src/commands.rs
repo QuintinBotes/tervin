@@ -7219,16 +7219,14 @@ pub fn add_acp_agent(
         ));
     }
 
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
     let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
+    // Before it is registered, so a refused save leaves no agent behind (#1042).
     crate::secret_address::put_in_force(state, config)?;
+    let arbiter = state.arbiter();
+    state.agents.write().add_acp_agent(spec, arbiter);
     Ok(runtime_id)
 }
 
@@ -7390,11 +7388,12 @@ pub async fn add_local_model(
             api_key,
             api_key_env,
         )?;
+        // Before it is registered, so a refused save leaves no endpoint behind (#1042).
+        crate::secret_address::put_in_force(state, added.config)?;
         state
             .agents
             .write()
             .add_saved_endpoint(&added.saved, added.api_key);
-        crate::secret_address::put_in_force(state, added.config)?;
         added.saved.id
     };
 
@@ -7501,9 +7500,28 @@ fn slug(name: &str) -> String {
     }
 }
 
+/// What a window showed when the person changed it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShownProfiles {
+    pub profiles: Vec<AgentProfile>,
+    pub default_profile: Option<String>,
+}
+
 #[tauri::command]
 pub fn agents_save_profiles(
     state: State<'_, Arc<AppState>>,
+    was: ShownProfiles,
+    profiles: Vec<AgentProfile>,
+    default_profile: Option<String>,
+) -> Result<String> {
+    save_profiles(&state, &was, profiles, default_profile)
+}
+
+/// `agents_save_profiles`'s body. The window sends the whole list, so one that has not heard of a
+/// change yet is refused (#1042): its list would undo it.
+pub fn save_profiles(
+    state: &AppState,
+    was: &ShownProfiles,
     profiles: Vec<AgentProfile>,
     default_profile: Option<String>,
 ) -> Result<String> {
@@ -7511,14 +7529,17 @@ pub fn agents_save_profiles(
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
     for profile in &profiles {
-        crate::holds::refuse_profile(&state, profile)?;
+        crate::holds::refuse_profile(state, profile)?;
     }
     let _changing = state.secret_address.changing();
-    let config = state
-        .profiles
-        .read()
-        .replacing_profiles(profiles, default_profile);
-    let path = crate::secret_address::put_in_force(&state, config)?;
+    let config = {
+        let live = state.profiles.read();
+        if live.profiles != was.profiles || live.default_profile != was.default_profile {
+            return Err(crate::secret_address::profiles_changed());
+        }
+        live.replacing_profiles(profiles, default_profile)
+    };
+    let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
 }
 

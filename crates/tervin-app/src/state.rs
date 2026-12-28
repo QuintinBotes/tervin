@@ -1643,7 +1643,7 @@ impl AppState {
             ),
         }
 
-        let (profiles, profile_error) = ProfileConfig::load();
+        let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);
         }
@@ -1651,8 +1651,10 @@ impl AppState {
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
         if ProfileConfig::path().symlink_metadata().is_err() {
-            if let Err(e) = profiles.save() {
-                notices.push(format!("Could not write the agent profile file: {e}"));
+            match profiles.save() {
+                // As it reads back, which is what a later save compares the file with (#1042).
+                Ok(path) => profiles = ProfileConfig::read(&path).unwrap_or(profiles),
+                Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
 

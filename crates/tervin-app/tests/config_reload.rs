@@ -24,7 +24,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use tervin_app::commands::{add_acp_agent, add_local_model};
 use tervin_app::config_watch::{self, ConfigFile, ConfigReloaded, WatchedConfigs};
+use tervin_app::secret_address;
 use tervin_app::state::AppState;
 
 /// The watcher interval these tests run at.
@@ -139,6 +141,13 @@ impl Running {
 
 /// Start Tervin's state on a config directory of this test's own, then watch it.
 fn start(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
+    let mut app = start_unwatched(agents_toml, terminals_toml, mcp_json);
+    app.events = watch(&app.state);
+    app
+}
+
+/// [`start`] before the watcher's first look, which is where an edit and a save can meet.
+fn start_unwatched(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
     let home = crate::throwaway_home::ThrowawayHome::new();
     std::env::set_var("HOME", home.path());
 
@@ -153,9 +162,18 @@ fn start(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
     // command in the app is handed.
     let state = AppState::new().expect("could not build application state");
 
+    Running {
+        _home: home,
+        state,
+        events: mpsc::channel().1,
+        config_dir,
+    }
+}
+
+fn watch(state: &Arc<AppState>) -> Receiver<ConfigReloaded> {
     let (tx, events) = mpsc::channel();
     config_watch::spawn(
-        Arc::clone(&state),
+        Arc::clone(state),
         WatchedConfigs::new(
             ProfileConfig::path(),
             TerminalProfileConfig::path(),
@@ -168,13 +186,7 @@ fn start(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
             let _ = tx.send(event);
         },
     );
-
-    Running {
-        _home: home,
-        state,
-        events,
-        config_dir,
-    }
+    events
 }
 
 /// One terminal profile, with an id no bootstrap would ever produce.
@@ -483,6 +495,72 @@ fn repairing_agents_toml_says_so_rather_than_leaving_the_error_as_the_last_word(
         "recovery says what is now loaded: {notice}"
     );
     assert_eq!(app.profile_ids(), ["writing", "review"]);
+}
+
+/// The file is rebuilt whole from what is loaded, so a save made before the watcher has read an
+/// edit would write the edit away (#1042).
+#[tokio::test]
+async fn no_save_of_a_profile_overwrites_an_edit_tervin_has_not_read() {
+    let _serial = one_at_a_time();
+    let mut app = start_unwatched(ONE_PROFILE, ONE_TERMINAL, "{}");
+    app.write(app.agents_toml(), TWO_PROFILES);
+
+    let said = [
+        ("Settings", save_from_settings(&app.state)),
+        (
+            "an ACP agent",
+            add_acp_agent(&app.state, "Mine", "/bin/echo", vec![]).map(|_| ()),
+        ),
+        (
+            "a model endpoint",
+            add_local_model(
+                &app.state,
+                "Upstairs".into(),
+                "http://127.0.0.1:9".into(),
+                None,
+                None,
+            )
+            .await
+            .map(|_| ()),
+        ),
+        (
+            "a secret by address",
+            secret_address::remove(&app.state, "writing"),
+        ),
+    ];
+    for (route, said) in said {
+        let refused = said.expect_err(route).message;
+        assert!(refused.contains("Nothing was saved"), "{route}: {refused}");
+        assert_eq!(
+            std::fs::read_to_string(app.agents_toml()).unwrap(),
+            TWO_PROFILES,
+            "{route} wrote over the edit"
+        );
+    }
+    let agents = app.state.agents.read();
+    assert!(
+        agents.get("mine-acp").is_none() && agents.get("upstairs-model").is_none(),
+        "an agent whose save was refused is not left registered"
+    );
+    drop(agents);
+
+    // And it is read again, after which the same save goes through and keeps the edit.
+    app.events = watch(&app.state);
+    assert!(app.next_reload(ConfigFile::Profiles).applied);
+    save_from_settings(&app.state).unwrap();
+    let kept = ProfileConfig::read(&app.agents_toml()).unwrap();
+    assert_eq!(kept.profiles.len(), 2);
+    assert_eq!(kept.default_profile.as_deref(), None);
+}
+
+/// The default taken off, which is the smallest thing Settings saves.
+fn save_from_settings(state: &AppState) -> Result<(), tervin_app::commands::CommandError> {
+    let shown = state.profiles.read().clone();
+    secret_address::put_in_force(
+        state,
+        shown.replacing_profiles(shown.profiles.clone(), None),
+    )
+    .map(|_| ())
 }
 
 #[test]
