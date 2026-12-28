@@ -62,6 +62,8 @@ export type DiffSide = "new" | "old";
 export interface LineEdit {
   /** The new-side lines that are open, and what is typed for them. */
   open: { first: number; last: number; text: string; name: string } | null;
+  /** What was typed for lines that changed since, until it is let go. */
+  kept: { name: string; text: string } | null;
   busy: boolean;
   /** Open a line, or take the open run up to it. */
   onOpen: (line: number) => void;
@@ -130,6 +132,13 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
   return (
     <div data-testid="diff" className="overflow-x-auto bg-terminal text-terminal-foreground">
       <div className="w-max min-w-[max(100%,560px)] py-1 font-mono text-[13px] leading-[1.6]">
+        {edit?.kept && (
+          <div role="group" aria-label="What you typed" className="flex max-w-[100ch] flex-col items-start gap-1.5 px-3 py-1.5">
+            <p role="status" className="m-0 font-sans text-xs">{edit.kept.name} changed since you opened this. Nothing was saved. This is what you typed:</p>
+            <pre className="m-0 max-h-60 w-full overflow-auto rounded-md border px-1.5 py-0.5 select-text">{edit.kept.text}</pre>
+            <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Discard it</Button>
+          </div>
+        )}
         {hunks.map((hunk, h) => (
           <Fragment key={h}>
             <div data-diff-row="hunk" className={ROW}>
@@ -156,7 +165,7 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
                   {box ? <LinesBox key={run.name} run={run} edit={edit!} /> : (
                     <span>
                       {outsider ? <Outsiders text={line.content} /> : line.content}
-                      {edit && n !== null && (run || !edit.open) && (
+                      {edit && n !== null && (run || !(edit.open || edit.kept)) && (
                         <button type="button" disabled={edit.busy} onClick={() => edit.onOpen(n)}
                           aria-label={run ? `Edit lines ${Math.min(n, run.first)} to ${Math.max(n, run.last)}` : `Edit line ${n}`}
                           className="ml-3 cursor-pointer text-xs text-terminal-muted opacity-0 group-hover/line:opacity-100 hover:underline focus-visible:opacity-100">

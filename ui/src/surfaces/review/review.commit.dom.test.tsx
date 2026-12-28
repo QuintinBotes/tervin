@@ -245,6 +245,21 @@ describe("Editing a line", () => {
     }
   });
 
+  it("what_was_typed_for_lines_that_changed_since_is_kept_on_screen_until_it_is_let_go", async () => {
+    const edit = vi.spyOn(api, "gitEditLines");
+    const view = await drawn();
+    fireEvent.click(view.getByRole("button", { name: "Edit line 2" }));
+    fireEvent.change(view.getByLabelText("Line 2"), { target: { value: "mine" } });
+    vi.mocked(api.gitDiff).mockImplementation(async () => [file("a.txt", "d".repeat(40))]);
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    const kept = await view.findByRole("group", { name: "What you typed" });
+    expect(kept.textContent).toContain("mine");
+    expect(view.queryByLabelText("Line 2")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Discard it" }));
+    await waitFor(() => expect(view.getByRole("button", { name: "Edit line 2" })).toBeTruthy());
+    expect(edit).not.toHaveBeenCalled();
+  });
+
   it("a_refused_edit_says_so_and_keeps_what_was_typed", async () => {
     vi.spyOn(api, "gitEditLines").mockRejectedValue({ code: "error", message: "The file changed after Review read it, so nothing was applied." });
     const view = await drawn();

@@ -433,6 +433,9 @@ export function useChanges() {
   const openRun = editing?.of === drawnAs && drawnFile?.hunks.some((hunk) => [editing.first, editing.last]
     .every((n) => hunk.lines.some((line) => line.new_lineno === n))) ? editing : null;
 
+  /** What was typed for lines of this file that are not drawn as they were any more. */
+  const keptRun = !openRun && editing?.of.startsWith(`${selectedKey ?? ""}\u0000${drawnFile?.path ?? ""}\u0000`) ? editing : null;
+
   async function saveLines(run: Run, lines: string[]) {
     if (applyingNow.current || loading || !sameProject() || !drawnFile || blob === null || project === null) return;
     applyingNow.current = true;
@@ -577,6 +580,7 @@ export function useChanges() {
         onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
         edit: blob === null ? null : {
           open: openRun && { ...openRun, name: named(openRun) },
+          kept: keptRun && { name: named(keptRun), text: keptRun.text },
           busy,
           onOpen: (line: number) => {
             const run = openedTo(drawnFile!.hunks, openRun, line);
