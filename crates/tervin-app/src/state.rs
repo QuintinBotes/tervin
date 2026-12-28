@@ -1843,6 +1843,7 @@ impl AppState {
             crate::containers::start(containers.clone());
             crate::work::arena::settle_abandoned(&work);
             crate::remote::settle_cut_short(&work, &store);
+            crate::remote::moving::settle_left(&work, &store);
         }
         let state = Arc::new(Self {
             held: crate::holds::Held::default(),
@@ -2692,6 +2693,14 @@ impl AppState {
         None
     }
 
+    /// Whether the agent of a Thread waits for an answer of the person's.
+    pub(crate) fn waits_for_person(&self, thread: &ThreadId) -> bool {
+        self.thread_forms.asked_by(thread)
+            || self.rules.pending_requests().iter().any(|request| {
+                request.thread_id.as_ref() == Some(thread) && self.holds.is_waiting(&request.id)
+            })
+    }
+
     /// What can be said now of the agent of a Thread, for `ctl wait-thread` (#923).
     pub fn ctl_followed(&self, thread: &ThreadId) -> crate::thread_watch::Followed {
         use crate::thread_watch::Followed;
@@ -2710,11 +2719,7 @@ impl AppState {
             let capabilities = session.capabilities();
             return Followed::Live {
                 here: session.is_running() || session.accepts_input(),
-                held: self.thread_forms.asked_by(thread)
-                    || self.rules.pending_requests().iter().any(|request| {
-                        request.thread_id.as_ref() == Some(thread)
-                            && self.holds.is_waiting(&request.id)
-                    }),
+                held: self.waits_for_person(thread),
                 not_reported: if capabilities.tier == tervin_core::Tier::Conversational {
                     // It says "awaiting input" at the end of every turn.
                     &["idle"]

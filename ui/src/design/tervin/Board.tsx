@@ -247,6 +247,15 @@ function BoardCard({
               )}
             </div>
             {card.remote.resume?.note && <span>{card.remote.resume.note}</span>}
+            {card.remote.moved && <span data-testid="board-card-moved">{card.remote.moved.words}</span>}
+            {card.remote.moved?.giveUp && (
+              <>
+                <span>{t("move.giveUp.why")}</span>
+                <Button variant="outline" size="sm" className="self-start" onClick={card.remote.moved.giveUp}>
+                  {t("move.giveUp")}
+                </Button>
+              </>
+            )}
           </div>
         )}
         {card.port && (

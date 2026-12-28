@@ -92,6 +92,8 @@ pub struct Normalizer {
     asked: HashMap<String, Asked>,
     /// How many yeses there have been, which names each one.
     yeses: u64,
+    /// How many background tasks Claude Code last said it runs.
+    background: usize,
     /// Calls waiting for an answer now, and the state to return to once none is.
     held: std::collections::HashSet<String>,
     after_hold: Option<ThreadState>,
@@ -244,6 +246,7 @@ impl Normalizer {
             cwd,
             project,
             pending_tools: HashMap::new(),
+            background: 0,
             asks: Asks::Nobody,
             asked: HashMap::new(),
             yeses: 0,
@@ -287,6 +290,12 @@ impl Normalizer {
 
     pub fn state(&self) -> ThreadState {
         self.state
+    }
+
+    /// The background tasks Claude Code last listed: shell commands and subagents that go on
+    /// between turns.
+    pub fn background(&self) -> usize {
+        self.background
     }
 
     fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
@@ -1118,8 +1127,11 @@ impl Normalizer {
             // `task_updated` — a patch of `{status, end_time}` against a task id,
             // saying only what the completion already said.
             // `background_tasks_changed` — the whole task list restated. A list is a
-            // state, not an event, and nothing in Tervin reads one.
+            // state, not an event: only how many it holds is kept, for [`Self::background`].
             "status" | "task_notification" | "task_updated" | "background_tasks_changed" => {
+                if let Some(tasks) = value.get("tasks").and_then(Value::as_array) {
+                    self.background = tasks.len();
+                }
                 let raw = self.stash_raw(value);
                 out.push(
                     self.event(
@@ -4666,6 +4678,19 @@ mod tests {
         let events = n.hook_event(&recorded_hook("SessionStart"));
         assert_eq!(kinds(&events), ["runtime.unclassified"]);
         assert!(events[0].raw.is_some());
+    }
+
+    #[test]
+    fn what_goes_on_in_the_background_is_counted_until_it_is_over() {
+        let mut n = normalizer();
+        let mut most = 0;
+        for line in
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl").lines()
+        {
+            n.ingest(&serde_json::from_str(line).unwrap());
+            most = most.max(n.background());
+        }
+        assert_eq!((most, n.background()), (1, 0));
     }
 
     #[test]

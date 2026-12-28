@@ -3283,6 +3283,19 @@ no longer lists it, in the same worktree, records one Run observed and not gated
 says only "started `<cli> --continue` on `<alias>`": Tervin held none of the conversation and
 does not say what the CLI resumed. A session made again gets this host's pause hooks.
 
+**An agent moves to a host as a Task does, and never runs in both places** (spec 063, #1035).
+`tervin-app/src/remote/moving.rs` holds it: a sheet the window hands back whole and the host composes again, one file
+a moved Thread under `data_dir()/moves/`, and the steps. The record is a file and not a column because `holds.rs`,
+which every start, resume, fork, prune and removal asks, has places with no store; a record that cannot be read
+refuses. The agent is stopped and seen gone before anything is sent. `remote/moving/pack.rs` copies each file first
+and takes its digest from the copy, then reads the originals again; `git-service/src/carry.rs` says what git has to
+name, and refuses what cannot go whole, such as a submodule with changes. Until the last step nothing on the host can
+start it, so any failure is taken back. The last step is one `mkdir <folder>/started`: a name exists once, so either
+the start made it or a later Reconnect did, and a Reconnect that made it is an answer no start can come after. A lost
+answer therefore starts neither side. A crash is read the same way: a record still `leaving` is taken back at the
+next start of Tervin, one `starting` never is. The Task then is what a launch on a host makes it, with a Thread and a
+branch of its own there, so Reconnect, Fetch and the verdict are 045's.
+
 `tervin-app/src/remote/shell.rs` keeps a plain shell on such a host (spec 057, slice 1), on the same
 script, handshake, host-key check and attach as a Task there. Open makes one tmux session and nothing
 else, from a sheet the window hands back whole: `open` composes it again and refuses where any part

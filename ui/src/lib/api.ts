@@ -9991,7 +9991,63 @@ export interface RemoteCard {
   heard?: RemoteHeard | null;
   /** "Resume on <alias>", once tmux listed the run as ended or gone; working only where the CLI can. */
   resume?: ResumeOffer | null;
+  /** Where its agent was moved there from this Mac (spec 063); `unknown` until the machine says. */
+  moved?: { unknown: boolean; words: string } | null;
 }
+
+/** Mirrors `remote::moving::pack::Row`. */
+export interface MoveRow {
+  name: string;
+  bytes: number;
+}
+
+/** Mirrors `remote::moving::Sheet`: everything Move does. It is handed back whole. */
+export interface MoveSheet {
+  taskId: string;
+  alias: string;
+  repo: string;
+  threadThere: string;
+  resolved: string;
+  hostKeys: string[];
+  head: string;
+  commits: number;
+  changed: MoveRow[];
+  new: MoveRow[];
+  removed: string[];
+  workSha256: string;
+  conversation: { bytes: number; sha256: string; beside: number; besideBytes: number; besideSha256: string };
+  ignored: string[];
+  stays: string[];
+  checks: string[];
+  misses: string[];
+  crosses: string[];
+  command: string;
+  firstMessage: string;
+  left: string[];
+}
+
+/** Mirrors `remote::moving::Step`, said as a `move://step` event as each begins. */
+export type MoveStep = "stopping" | "packing" | "sending" | "checking" | "starting";
+export interface MoveStepSaid {
+  taskId: string;
+  step: MoveStep;
+}
+
+/** Mirrors `remote::moving::Went`: `known` false is that neither side starts it. */
+export interface MoveWent {
+  known: boolean;
+  words: string;
+}
+
+/** Ask a machine what it has, told the folder alone, and show what a move there would send. */
+export const agentMoveCheck = (taskId: string, alias: string, repo: string) =>
+  invoke<MoveSheet>("agent_move_check", { taskId, alias, repo });
+
+/** Stop the agent here and start it there, as `sheet` shows. A refusal is a move that did not happen. */
+export const agentMove = (sheet: MoveSheet) => invoke<MoveWent>("agent_move", { sheet });
+
+/** Carry on here without the machine's answer. If it is running there, it then runs twice. */
+export const agentMoveGiveUp = (taskId: string) => invoke<void>("agent_move_give_up", { taskId });
 
 /** Mirrors `remote::ResumeOffer`: `note` says why it is not offered as working. */
 export interface ResumeOffer {

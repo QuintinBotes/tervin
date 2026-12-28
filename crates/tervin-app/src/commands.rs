@@ -9062,6 +9062,7 @@ pub async fn start_thread_agent(
         request.resume_id.as_deref(),
         Some(Path::new(&requested_cwd)),
     )?;
+    crate::remote::moving::refuse_profile(&profile.args, Path::new(&requested_cwd))?;
     let continued = match request.resume_id.clone() {
         None => None,
         Some(resume_id) => {
@@ -15101,6 +15102,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     ),
     (crate::scf::KEY_PREFIX, "scf_settings_save"),
     (crate::remote::shell::KEPT_KEY, "remote_shell_open"),
+    (crate::remote::moving::LEFT_KEY, "agent_move"),
     (crate::knowledge::INDEX_PREFIX, "knowledge_settings_save"),
     (crate::knowledge::EMBEDDER_PREFIX, "knowledge_settings_save"),
     (

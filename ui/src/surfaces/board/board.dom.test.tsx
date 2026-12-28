@@ -908,6 +908,34 @@ function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
   )!;
 }
 
+describe("moving an agent to another machine", () => {
+  const held = (state: string, runtimeId = "claude-code") => useWorkspace.setState({
+    threads: { thr: { id: "thr", profileId: "p", runtimeId, title: "x", state, events: [], capabilities: null, permissions: null, info: null } as never },
+  });
+  const row = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+    .find((one) => one.textContent === "Move to another machine…");
+
+  it("is_off_with_its_reason_while_the_agent_works_and_opens_its_sheet_at_rest", async () => {
+    held("executing");
+    const here = card("a", "in_progress", { thread_id: "thr", worktree: "/w" });
+    const view = await open([here, card("b", "backlog")]);
+    openMenu(view, "a");
+    expect(row()?.getAttribute("aria-disabled")).toBe("true");
+    expect(document.querySelector('[role="menu"]')!.textContent).toContain("Its agent is working. Move it once it is at rest");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    act(() => held("completed", "codex"));
+    openMenu(view, "a");
+    expect(document.querySelector('[role="menu"]')!.textContent).toContain("Only a Claude Code agent can be moved");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    act(() => held("completed"));
+    openMenu(view, "b");
+    expect(row()).toBeUndefined();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    choose(view, "a", "Move to another machine…");
+    expect(await screen.findByRole("dialog", { name: "Move the agent of TERV-a to another machine" })).toBeTruthy();
+  });
+});
+
 describe("deleting a card asks first", () => {
   it("says_when_a_run_on_a_host_was_not_stopped", async () => {
     const left = "The run on box was not stopped.";
@@ -1749,6 +1777,26 @@ describe("a Task on a host (spec 045)", () => {
     await open([onHost("r", "last seen running on build-box at 2026-12-18 09:30 UTC (this machine's clock); Tervin is not connected")]);
     const text = (screen.getByTestId("board-card-r").textContent ?? "").replace("last seen running", "").toLowerCase();
     for (const word of ["exited", "exit status", "finished", "running", "ended", "live"]) expect(text).not.toContain(word);
+  });
+
+  it("a_move_nobody_heard_the_end_of_is_said_on_the_card_with_what_carrying_on_risks", async () => {
+    const words = "Not known whether it started on build-box. It may run there.";
+    const entry = onHost("m", "Tervin is not connected to build-box");
+    const gave = vi.spyOn(api, "agentMoveGiveUp").mockResolvedValue(undefined);
+    vi.spyOn(api, "remoteReconnect").mockResolvedValue({ heard: "missing", report: "It did not start on build-box.", attached: null });
+    await open([
+      { ...entry, remote: { ...entry.remote!, moved: { unknown: true, words } } },
+      { ...onHost("k", "x"), remote: { ...entry.remote!, moved: { unknown: false, words: "The copy on this Mac is marked Moved." } } },
+    ]);
+    const at = within(screen.getByTestId("board-card-m"));
+    expect(at.getByTestId("board-card-moved").textContent).toBe(words);
+    expect(screen.getByTestId("board-card-m").textContent).toContain("If it is running there, it will then be running twice.");
+    expect(within(screen.getByTestId("board-card-k")).queryByRole("button", { name: "Carry on here anyway" })).toBeNull();
+    fireEvent.click(at.getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(useWorkspace.getState().notices).toContain("It did not start on build-box."));
+    expect(gave).not.toHaveBeenCalled();
+    fireEvent.click(at.getByRole("button", { name: "Carry on here anyway" }));
+    await waitFor(() => expect(gave).toHaveBeenCalledExactlyOnceWith("m"));
   });
 
   it("reconnect_is_one_press_for_one_card", async () => {

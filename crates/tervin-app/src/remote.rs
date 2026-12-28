@@ -32,6 +32,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod moving;
 pub mod picture;
 pub mod read;
 pub mod sessions;
@@ -192,6 +193,8 @@ pub struct RemoteCard {
     pub heard: Option<Heard>,
     /// "Resume on `<alias>`", once tmux has listed the run as ended or its session as gone.
     pub resume: Option<ResumeOffer>,
+    /// Where its agent was moved there from this Mac (spec 063).
+    pub moved: Option<moving::MovedCard>,
 }
 
 /// A resume as the card draws it: working only where the runtime's `resume` is `Supported`
@@ -489,6 +492,7 @@ pub fn card(
         },
     };
     Ok(Some(RemoteCard {
+        moved: moving::card(&task.id, &run.session),
         alias: run.alias,
         worktree: run.worktree,
         session: run.session,
@@ -975,6 +979,7 @@ pub fn reconnect(
         session: run.session.clone(),
         via: Some(alias.clone()),
         ssh_config: ssh.config.clone(),
+        own: ssh.own,
         ..Default::default()
     };
     let attached = match cc.attach_with(attach, cols, rows, wrapped) {
@@ -1497,6 +1502,12 @@ pub fn resume(
     .into_iter()
     .chain(words.iter().copied())
     .collect();
+    // One that was moved there goes on in its own conversation and not in the folder's latest.
+    let again = moving::again(task, &run.session);
+    let argv = match &again {
+        Some(again) => again.iter().map(String::as_str).collect(),
+        None => argv,
+    };
     let quoted = |quote: fn(&str) -> String| {
         let words: Vec<String> = argv.iter().map(|word| quote(word)).collect();
         words.join(" ")

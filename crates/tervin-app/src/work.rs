@@ -73,7 +73,10 @@
 //! worktree and session are the ones the launch recorded on that Task, and the local
 //! worktree [`remote_fetch`] cuts goes under `worktrees_dir()`. [`remote_disconnect_settings`]
 //! takes nothing, and [`remote_disconnect_setting_save`] an alias `ssh` would accept and one
-//! of the two choices that are built.
+//! of the two choices that are built. `agent_move_check`, `agent_move` and `agent_move_give_up`
+//! in `remote/moving.rs` (spec 063) take a Task id of that board too; the first an alias and an
+//! absolute path on that host, which only its own shell reads, and the second the sheet the first
+//! answered, which is composed again and has to be the same.
 //!
 //! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
 //! board's `verdicts`, `gate_requests` and `task_transitions`, scoped to the open project's key
@@ -2675,11 +2678,13 @@ pub async fn task_move(
 }
 
 /// Refuse what would take a Task's branch from under a leased SCF run, or give it to an agent
-/// SCF would not hear of (#328).
+/// SCF would not hear of (#328), and what would take a Task from an agent that is on its way to
+/// another machine, or may be there (spec 063).
 pub(crate) fn not_leased(store: &block_engine::Store, board: &Board, task: &TaskId) -> Result<()> {
     crate::scf_runner::reconcile(store, board);
     crate::scf_runner::refusal(store, task)
-        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))
+        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))?;
+    crate::remote::moving::refuse_unsettled(task)
 }
 
 /// Take a card off the board, keeping everything it recorded.
@@ -3865,6 +3870,8 @@ pub async fn decide_verdict(
     let (named, drawn) = (head.map(str::to_owned), shown.cloned());
     let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
+        // A verdict takes the Task from its Thread, which a settled move gives it back to.
+        crate::remote::moving::refuse_unsettled(&task_id)?;
         merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -7180,6 +7187,7 @@ pub fn move_task(
     note: Option<&str>,
 ) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
+    crate::remote::moving::refuse_unsettled(&task.id)?;
     let moved = board
         // `MoveActor::Person` and not a parameter: see the command above.
         .move_task(&task.id, to, &MoveActor::Person, note, tervin_core::now())
@@ -7229,6 +7237,7 @@ pub fn delete_task(
     let _held = hold_task(board, &task_row(board, project, id)?.id)?;
     // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
+    crate::remote::moving::refuse_unsettled(&task.id)?;
     let claimed = task.thread_id.is_some() || arena::open_arena(board, &task.id)?.is_some();
     crate::containers::quarantine(records, &task.id, claimed)?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
@@ -11673,14 +11682,25 @@ pub async fn remote_reconnect(
             &project_key(&state.project_root()),
             &tervin_core::TaskId::from_external(&task_id),
         )?;
+        // One that may not have started there is not reached as a run that did (spec 063).
+        if let Some(report) =
+            crate::remote::moving::settle(&state, &task.id, &crate::remote::shell::ssh())?
+        {
+            return Ok(crate::remote::Reconnected {
+                heard: crate::remote::Heard::Missing,
+                report,
+                attached: None,
+            });
+        }
         let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
             let _ = app.emit("tmuxcc://event", &event);
         });
+        let ssh = crate::remote::moving::way_back(&state.work, &task.id)?;
         let back = crate::remote::reconnect(
             &state.work,
             &state.tmux_cc,
             &task.id,
-            &crate::remote::Ssh::default(),
+            &ssh,
             cols,
             rows,
             events,
@@ -11770,6 +11790,8 @@ pub async fn launch_prepared(
             "The open project changed after this launch was prepared. Nothing was launched.",
         ));
     }
+    crate::remote::moving::refuse_unsettled(&prepared.task.id)?;
+    crate::remote::moving::refuse_profile(&prepared.profile.args, Path::new(""))?;
     if prepared.view.host.is_some() {
         return launch_on_host(state, prepared, crate::remote::Ssh::default()).await;
     }

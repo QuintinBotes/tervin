@@ -582,7 +582,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const mutes = useNoticeMutes((m) => m.projects);
   const [keepsSignIns, setKeepsSignIns] = useState(false);
   useEffect(() => {
-    api.browserProfileStatus().then((status) => setKeepsSignIns(status.unavailable === null), () => {});
+    api.browserProfileStatus().then((status) => setKeepsSignIns(status.unavailable === null)).catch(() => {});
   }, []);
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];

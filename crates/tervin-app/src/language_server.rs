@@ -1882,7 +1882,7 @@ impl<T: AsRawFd + Write> Write for Pipe<'_, T> {
 
 // ------------------------------------------------------------------ what it started
 
-fn still_there(one: &ChildProcess) -> bool {
+pub(crate) fn still_there(one: &ChildProcess) -> bool {
     process::read(one.pid).as_ref() == Some(one)
 }
 
@@ -1890,7 +1890,7 @@ fn still_there(one: &ChildProcess) -> bool {
 /// only while it still names its parent and that parent is still the same process, since either id
 /// can be given away between two questions. Bounded, because the kernel's answer is a moving thing.
 #[cfg(target_os = "macos")]
-fn descendants(pid: i32) -> Vec<ChildProcess> {
+pub(crate) fn descendants(pid: i32) -> Vec<ChildProcess> {
     let mut found: Vec<ChildProcess> = Vec::new();
     let mut parents = vec![(pid, None)];
     while let Some((parent, known)) = parents.pop() {
@@ -1926,7 +1926,7 @@ fn descendants(pid: i32) -> Vec<ChildProcess> {
 
 /// Only its own group is ended here, and no other platform is claimed.
 #[cfg(not(target_os = "macos"))]
-fn descendants(_pid: i32) -> Vec<ChildProcess> {
+pub(crate) fn descendants(_pid: i32) -> Vec<ChildProcess> {
     Vec::new()
 }
 

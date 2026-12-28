@@ -3137,6 +3137,63 @@ impl Store {
         Ok(())
     }
 
+    /// Take a Task that is In progress from the Thread `from`, whose agent leaves this machine, and
+    /// put it on its `run` on a host under the Thread `to`: one write, before that run is started.
+    /// Refused where another Thread holds the Task by now.
+    pub fn move_to_host(
+        &self,
+        id: &TaskId,
+        from: &ThreadId,
+        to: &ThreadId,
+        branch: &str,
+        run: &RemoteRun,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET thread_id = ?3, branch = ?4, worktree = NULL, updated_at = ?5
+              WHERE id = ?1 AND thread_id = ?2 AND status = ?6 AND archived_at IS NULL",
+            params![
+                id.as_str(),
+                from.as_str(),
+                to.as_str(),
+                branch,
+                rfc3339(&tervin_core::now()),
+                wire(TaskStatus::InProgress)?
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::Invalid(
+                "This Task is no longer in progress under that Thread.".into(),
+            ));
+        }
+        put_remote(&tx, id, Some(run))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Undo [`Self::move_to_host`] where nothing started there: the Task goes back to `back_to`.
+    /// Whether it did; where another launch holds the Task by now nothing is written.
+    pub fn move_back(&self, id: &TaskId, from: &ThreadId, back_to: &Holder) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        let changed = tx.execute(
+            "UPDATE tasks SET thread_id = ?3, updated_at = ?4 WHERE id = ?1 AND thread_id = ?2",
+            params![
+                id.as_str(),
+                from.as_str(),
+                back_to.thread.as_str(),
+                rfc3339(&tervin_core::now())
+            ],
+        )?;
+        if changed == 1 {
+            put_checkout(&tx, id, back_to)?;
+            put_remote(&tx, id, None)?;
+        }
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
     /// This machine's time of the last byte a host sent for this Task's run in `session`, which is
     /// refused where the Task has been launched again since. Never earlier than one already kept.
     pub fn set_task_last_seen(&self, id: &TaskId, session: &str, at: Timestamp) -> Result<()> {
@@ -7567,6 +7624,37 @@ mod tests {
         assert_eq!(now.status, TaskStatus::InProgress);
         let run = store.remote_run(&task.id).expect("read").expect("remote");
         assert_eq!(end(&run).expect("moved").status, TaskStatus::InReview);
+    }
+
+    #[test]
+    fn a_task_goes_to_its_run_on_a_host_and_back_only_from_the_thread_that_has_it() {
+        let (_dir, store) = store();
+        let mut task = a_task("TERV-1", TaskStatus::InProgress);
+        let [here, there, other] = ["here", "there", "other"].map(ThreadId::from_external);
+        task.thread_id = Some(here.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let held = Holder {
+            thread: here.clone(),
+            branch: Some("work".into()),
+            worktree: Some("/w".into()),
+        };
+        let run = a_remote_run();
+        let go = |from: &ThreadId| store.move_to_host(&task.id, from, &there, "work-moved", &run);
+        assert!(matches!(go(&other), Err(WorkError::Invalid(_))));
+        go(&here).expect("moved");
+        let now = store.task(&task.id).expect("read").expect("kept");
+        assert_eq!(
+            (now.thread_id.as_ref(), &now.worktree),
+            (Some(&there), &None)
+        );
+        assert_eq!(store.remote_run(&task.id).expect("read"), Some(run.clone()));
+
+        assert!(!store.move_back(&task.id, &other, &held).expect("read"));
+        assert!(store.move_back(&task.id, &there, &held).expect("back"));
+        let back = store.task(&task.id).expect("read").expect("kept");
+        assert_eq!(back.thread_id, Some(here));
+        assert_eq!((back.branch, back.worktree), (held.branch, held.worktree));
+        assert_eq!(store.remote_run(&task.id).expect("read"), None);
     }
 
     #[test]

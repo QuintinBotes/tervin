@@ -220,7 +220,7 @@ export function HostCopySheet({
 }
 
 /** Every one of them, as one text: a row each would be twenty thousand elements. */
-function Names({ title, names }: { title: string; names: string[] }) {
+export function Names({ title, names }: { title: string; names: string[] }) {
   if (names.length === 0) return null;
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-1">
