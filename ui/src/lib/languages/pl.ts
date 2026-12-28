@@ -459,6 +459,61 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Identyfikator taska SCF",
   "scf.start.press": "Wyślij i uruchom w SCF",
   "scf.start.close": "Zamknij",
+  "move.row": "Przenieś na inną maszynę…",
+  "move.off.agent":
+    "Przenieść można tylko agenta Claude Code, bo Tervin nie zna rozmowy żadnego innego agenta",
+  "move.off.working": "Jego agent pracuje. Przenieś go, gdy będzie bezczynny",
+  "move.off.waiting": "Jego agent czeka na twoją odpowiedź. Odpowiedz mu przed przeniesieniem",
+  "move.title": "Przenieś agenta {key} na inną maszynę",
+  "move.what":
+    "Zostaje zatrzymany tutaj i działa dalej tam, ze swoją rozmową i niezacommitowaną pracą. Przechodzi wszystko albo nic.",
+  "move.noHosts": "Twoje ustawienia ssh nie wymieniają żadnej maszyny.",
+  "move.machine": "Maszyna",
+  "move.machine.pick": "Wybierz maszynę",
+  "move.machines": "Hosty w twoim ssh config",
+  "move.repo": "Folder projektu na {host}",
+  "move.asks": "Sprawdź pyta {host}, co ma. Dowiaduje się o tym folderze i o niczym więcej.",
+  "move.asking": "Pytanie {host}, co ma…",
+  "move.check": "Sprawdź",
+  "move.notStopped":
+    "Tam Tervin nie może zatrzymać jego poleceń ani zapytać cię o nie. Własne pytania agenta będą czekać w jego panelu.",
+  "move.host": "Maszyna i jej klucz",
+  "move.goes": "Co jest wysyłane i dokąd",
+  "move.goes.commits":
+    "Brakujące na {host}: {n, plural, one {# commit} few {# commity} many {# commitów} other {# commita}}.",
+  "move.changed":
+    "{n, plural, one {Jeden zmieniony plik} few {# zmienione pliki} many {# zmienionych plików} other {# zmienionego pliku}}, do wysłania",
+  "move.new":
+    "{n, plural, one {Jeden nowy plik} few {# nowe pliki} many {# nowych plików} other {# nowego pliku}}, do wysłania",
+  "move.removed":
+    "{n, plural, one {Jeden usunięty plik} few {# usunięte pliki} many {# usuniętych plików} other {# usuniętego pliku}}, do usunięcia także tam",
+  "move.talk": "Rozmowa",
+  "move.talk.size":
+    "Łącznie {size}, a obok {n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}.",
+  "move.talk.secret": "Zawiera wszystko, co agent tu przeczytał lub wypisał, także wszelkie sekrety.",
+  "move.ignored":
+    "{n, plural, one {Jeden ignorowany plik} few {# ignorowane pliki} many {# ignorowanych plików} other {# ignorowanego pliku}}, bez wysyłania",
+  "move.stays": "Co jeszcze zostaje tutaj",
+  "move.checks": "Znalezione na {host}",
+  "move.misses": "Czego tam nie będzie miał",
+  "move.command": "Polecenie tam",
+  "move.message": "Pierwsza wiadomość, którą tam dostaje",
+  "move.left":
+    "Pozostałość na {host} po przeniesieniu, które się nie dokończyło. Przeniesienie najpierw ją usuwa, o ile nic w niej od tamtej pory nie zmieniono",
+  "move.byHand":
+    "Tutejsza kopia zostaje, jest oznaczona jako przeniesiona i Tervin nie uruchomi jej ponownie. Ręcznemu uruchomieniu claude --resume nic nie zapobiega: wtedy działałby w obu miejscach.",
+  "move.press": "Przenieś na {host}",
+  "move.cancel": "Anuluj",
+  "move.close": "Zamknij",
+  "move.step.looking": "Ponowne sprawdzanie obu stron…",
+  "move.step.stopping": "Zatrzymywanie tutaj…",
+  "move.step.packing": "Pakowanie…",
+  "move.step.sending": "Wysyłanie…",
+  "move.step.checking": "Sprawdzanie tam…",
+  "move.step.starting": "Uruchamianie tam…",
+  "move.giveUp": "Mimo to kontynuuj tutaj",
+  "move.giveUp.why":
+    "Ponowne połączenie pyta maszynę i rozstrzyga sprawę. Kontynuowanie tutaj nie pyta nikogo. Jeśli działa tam, będzie wtedy działać dwa razy.",
   "scf.card": "Run SCF {id} na {server}, zamówiony o {at}. Należy do SCF, to nie jest stan tego Taska.",
   "scf.card.unseen": "Do SCF wysłano start o {at}, a odpowiedzi nie widziano.",
   "scf.steer": "Ten run należy do SCF. Steruj nim w SCF.",
@@ -707,6 +762,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Rozumiem",
   "menu.keyboard.title": "Otwiera listę klawiatury: każde przypisanie w obecnej postaci.",
   "menu.log": "Log debugowania",
+  "menu.log.title":
+    "Otwiera Diagnostykę: wiersze, które to okno trzyma w pamięci. Same zdarzenia są na dysku.",
   "menu.docs": "Dokumentacja",
   "menu.releases": "Informacje o wydaniach",
   "menu.issues": "Zgłoś problem",
@@ -1997,6 +2054,45 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "ucięte: strona jest dłuższa, niż Tervin dołącza",
   "webpage.text": "Tekst strony",
   "webpage.close": "Zamknij",
+  "keptSignIns.palette": "Otwórz stronę internetową i pozostań zalogowanym",
+  "keptSignIns.palette.ask":
+    "Wpisz adres https witryny. Return otwiera ją w oknie, które zachowuje logowania: Tervin nie pozwala żadnemu agentowi go otworzyć, czytać ani nim sterować.",
+  "keptSignIns.label": "Zachować twoje logowania?",
+  "keptSignIns.problem": "Okno zachowujące logowania się nie otworzyło",
+  "keptSignIns.what":
+    "Co jest zachowywane: pliki cookie z datą ważności i to, co witryny zapisują w stronie. Witryna, która trzyma logowanie w inny sposób, za każdym razem poprosi o nie ponownie.",
+  "keptSignIns.where":
+    "Gdzie: w jednym zaszyfrowanym pliku na tym Macu, którego klucz jest w twoim Pęku kluczy. Nic nie jest pobierane z Safari ani innej przeglądarki.",
+  "keptSignIns.agents": "Agenci nie mogą używać tego okna, a Tervin nie mówi im, że ono istnieje.",
+  "keptSignIns.programs":
+    "Agent to także program działający z twoimi uprawnieniami. Od klucza oddziela taki program własne pytanie macOS, które nie jest murem: jeśli jakiś program prosi o „Tervin browser profile”, a to okno nie zostało przed chwilą otwarte przez ciebie, odpowiedz Odmów.",
+  "keptSignIns.not":
+    "Logowanie przez Google tu nie działa, tak jak passkey, wyskakujące okna i pobieranie. Po 30 dniach nieużywania Tervin usuwa to, co zachowane.",
+  "keptSignIns.make": "Utwórz profil",
+  "keptSignIns.cancel": "Anuluj",
+  "keptSignIns.close": "Zamknij",
+  "keptSignIns.forget": "Zapomnij wszystko",
+  "keptSignIns.forget.sure": "Tak, zapomnij wszystko",
+  "keptSignIns.settings": "Okno zachowujące logowania",
+  "keptSignIns.settings.hint":
+    "Otwiera je polecenie „Otwórz stronę internetową i pozostań zalogowanym” w palecie poleceń. Pliki cookie i to, co zapisują witryny, są w jednym zaszyfrowanym pliku, którego klucz jest w twoim Pęku kluczy. Agenci nie mogą używać tego okna.",
+  "keptSignIns.settings.kept": "Zachowane na tym Macu",
+  "keptSignIns.settings.none": "Nic nie jest zachowane.",
+  "keptSignIns.settings.broken":
+    "Klucz jest w twoim Pęku kluczy, a jego pliku nie ma, więc niczego nie da się otworzyć.",
+  "keptSignIns.settings.last": "Ostatnie użycie: {when}. Usuwane po 30 dniach nieużywania.",
+  "keptSignIns.settings.sites": "Witryny, dla których coś zachowano: {sites}",
+  "keptSignIns.settings.notYet":
+    "Okno jest otwarte. Jego witryny pojawią się na liście, gdy załaduje się w nim strona.",
+  "keptSignIns.settings.noSites": "Okno jest otwarte. Żadna witryna nie ma jeszcze nic zachowanego.",
+  "keptSignIns.settings.closed":
+    "Lista witryn jest wewnątrz zaszyfrowanego pliku, więc widać ją tylko, gdy okno jest otwarte.",
+  "keptSignIns.settings.sure":
+    "To zamyka okno i wylogowuje cię ze wszystkich witryn w nim. Nie da się tego cofnąć.",
+  "keptSignIns.settings.yes": "Zapomnij",
+  "keptSignIns.settings.keep": "Zachowaj",
+  "settings.nav.browser": "Przeglądarka",
+  "settings.section.browser": "Czy okno internetowe zachowuje twoje logowania, i jak je zapomnieć.",
   "agentsmd.ask": "Poproś o pierwszy AGENTS.md",
   "agentsmd.exists":
     "Ten projekt ma już AGENTS.md w katalogu głównym, więc niczego nie wstawiono do pola wiadomości.",
@@ -2271,6 +2367,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {jeszcze # dopasowanie w tym pliku} few {jeszcze # dopasowania w tym pliku} many {jeszcze # dopasowań w tym pliku} other {jeszcze # dopasowania w tym pliku}}",
   "pane.copy.refused":
     "Schowek odrzucił zapis, więc niczego nie skopiowano. Zaznaczenie nadal jest, a Command-C je kopiuje.",
+  "pane.paste.elsewhere": "Niczego nie wklejono: gdy odczytano schowek, panel był już w innym miejscu.",
   "pane.paste.refused": "Nie udało się odczytać schowka, więc niczego nie wklejono. Command-V to wkleja.",
   "pane.copy.joined": "Kopiuj ze złączonymi wierszami",
   "pane.copy.joined.done":
@@ -3782,6 +3879,33 @@ export const LINES: LanguageFile["LINES"] = {
     "Niepodpisane z decyzji. Suma kontrolna wykonuje pracę, którą wykonałby podpis.",
   "settings.signature.why":
     "Developer ID kosztuje $99 rocznie, więc każde wydanie publikuje sumę kontrolną, a ścieżki instalacji odmawiają pobrania, które się nie zgadza. SECURITY.md mówi, przed czym to chroni, a przed czym nie.",
+  "settings.phone": "Telefon",
+  "settings.phone.line": "Odmawiaj czekającemu agentowi z własnego telefonu, który nigdy nie może zezwolić.",
+  "settings.phone.switch": "Pozwól mojemu telefonowi odmawiać prośbom",
+  "settings.phone.hint":
+    "Strona na telefonie pokazuje czekających agentów i pozwala im odmówić. Mówi, jaki to rodzaj działania i jak ryzykowny, a nigdy nie podaje polecenia, tytułu ani projektu. Zezwalanie zostaje na tym Macu.",
+  "settings.phone.needs":
+    "Działa, gdy Tervin jest otwarty, a ten Mac nie śpi, przez twój własny Tailscale. Przy włączonym https w Tailscale nazwa tego Maca jest publiczna w dziennikach certyfikatów.",
+  "settings.phone.open": "Otwarte tylko na tym Macu, na porcie {port}.",
+  "settings.phone.run":
+    "Uruchom to samodzielnie, jeden raz. Tervin tego nie uruchamia. Zastąpi to wszystko, co Tailscale teraz udostępnia pod tym adresem:",
+  "settings.phone.end": "Aby to zakończyć, uruchom {line}. Wyłączenie tego przełącznika tego nie robi.",
+  "settings.phone.address": "Następnie otwórz to na telefonie:",
+  "settings.phone.never":
+    "Żaden telefon jeszcze się nie zalogował, więc Tervin nie może powiedzieć, czy twój dosięgnie tego Maca.",
+  "settings.phone.seen": "Ostatnie logowanie: {time}, więc wtedy mógł dosięgnąć tego Maca.",
+  "settings.phone.pair": "Sparuj telefon",
+  "settings.phone.code": "Wpisz ten kod na telefonie w ciągu dwóch minut. Działa jeden raz.",
+  "settings.phone.yours": "Czy to twój telefon?",
+  "settings.phone.asking": "Telefon, który przedstawia się jako {name}, znał kod i utworzył passkey.",
+  "settings.phone.login":
+    "Nagłówek Tailscale mówi {login}. Inny program na tym Macu też może to zapisać, więc to żaden dowód.",
+  "settings.phone.yes": "Tak, sparuj",
+  "settings.phone.no": "Nie",
+  "settings.phone.paired": "{name}, sparowano {time}. Po 30 dniach trzeba sparować ponownie.",
+  "settings.phone.forget": "Zapomnij ten telefon",
+  "settings.phone.lost":
+    "Jeśli telefon zaginął, usuń go także ze swojego konta Tailscale. Tervin nie może tego zrobić. Dopóki nie naciśniesz Zapomnij, jego passkey działa też na twoich innych urządzeniach, które go współdzielą.",
   "settings.newer": "Sprawdź nowszą wersję",
   "settings.newer.hint":
     "Pyta api.github.com o najnowsze wydanie Tervina, raz dziennie, gdy Tervin jest otwarty, i po Sprawdź teraz. Nie wysyła nic o tobie, tym Macu ani tej wersji; GitHub widzi twój adres sieciowy.",
@@ -4144,6 +4268,44 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.guessTyping": "Pokazuj od razu to, co piszesz, na wolnym łączu",
   "settings.guessTyping.hint":
     "W panelu, którego shell jest na innej maszynie. Litery są podkreślone, dopóki ich nie pokaże. Rysowane tylko, gdy widziano, że pokazuje to, co piszesz, więc nie przy pytaniu o hasło i nie na szybkim łączu.",
+  "settings.commandField": "Edytuj polecenia w polu tekstowym",
+  "settings.commandField.hint":
+    "Dla zsh i bash na tym Macu. Własne klawisze twojego shella, tryb vi i podpowiedzi w nim nie działają.",
+  "commandField.label": "Polecenie dla",
+  "commandField.placeholder": "Napisz polecenie. Return je uruchamia, Shift-Return dodaje wiersz.",
+  "commandField.here": "Pole tekstowe na polecenie",
+  "commandField.gone": "Pole tekstowe jest schowane",
+  "commandField.shell": "Edytuj w shellu",
+  "commandField.sending": "Oczekiwanie na twój shell",
+  "commandField.history": "Wysłane tak, jak napisano: {what} nie powtarza tu wcześniejszego polecenia.",
+  "commandField.unknown":
+    "Tervin nie może stwierdzić, czy to się uruchomiło. Spójrz wyżej, zanim wyślesz to ponownie.",
+  "commandField.refused.held":
+    "Ten tekst zawiera znak sterujący ({held}), który shell odczytuje jako klawisz. Niczego nie wstawiono.",
+  "commandField.refused.control":
+    "Zawiera znak sterujący, który shell odczytuje jako klawisz. Nic się nie uruchomiło.",
+  "commandField.refused.lines":
+    "bash uruchamia każdy wiersz jako osobne polecenie, więc więcej niż jeden wiersz nie jest tam wysyłany. Nic się nie uruchomiło.",
+  "commandField.refused.lineBreaks":
+    "Ten terminal nie przekazałby podziałów wierszy tak, jak je napisano. Nic się nie uruchomiło.",
+  "commandField.refused.tooLong":
+    "zsh może się zawiesić z błędem przy tak długim poleceniu. Skróć je albo umieść w skrypcie. Nic się nie uruchomiło.",
+  "commandField.refused.notNow": "Twój shell nie jest już przy pustym znaku zachęty. Nic się nie uruchomiło.",
+  "commandField.refused.notEmptied":
+    "Twój shell nie odpowiedział, że jego wiersz jest pusty. Może być otwarte wyszukiwanie albo inny tryb wiersza. Nic się nie uruchomiło.",
+  "commandField.refused.changed":
+    "Twój shell nie przyjął dokładnie tego wiersza: coś w twojej konfiguracji go zmieniło albo nie dotarł w całości. Spójrz wyżej, zanim wyślesz go ponownie.",
+  "commandField.refused.shellLines":
+    "Wiersz twojego shella przyjmuje jeden wiersz bez tabulatorów, bo podział wiersza to tam Return. Niczego nie przeniesiono.",
+  "commandField.refused.shell":
+    "Twój shell nie jest przy znaku zachęty, który może to przyjąć. Niczego nie przeniesiono.",
+  "commandField.never.tmux":
+    "W tym panelu nie ma pola tekstowego: Tervin nie może stwierdzić, na której maszynie jest panel tmux.",
+  "commandField.never.elsewhere": "W tym panelu nie ma pola tekstowego: jest ono dla shella na tym Macu.",
+  "commandField.never.otherShell":
+    "W tym panelu nie ma pola tekstowego: potrzebny jest zsh albo bash na tym Macu z integracją z shellem od Tervina.",
+  "commandField.never.keyTaken":
+    "W tym panelu nie ma pola tekstowego: miejsce skrótu, którym Tervin przekazuje wiersz, zajmuje inne przypisanie klawisza albo edycja wiersza jest wyłączona.",
   "settings.fileAutosave.hint":
     "W panelu plików, sekundę po tym, jak przestaniesz pisać, i tylko gdy plik jest na ekranie. Plik zmieniony na dysku lub taki, którego nie da się zapisać, nigdy nie zapisuje się sam.",
   "settings.formatOnSave.hint":
@@ -6314,6 +6476,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tylko to, co uruchomiły Thready agenta {agent}. Polecenie wpisane w zwykłym panelu nie ma Threadu, więc nie ma go tutaj, nawet jeśli pasuje.",
   "universalSearch.thereIsNoTableBehind":
     "Za nimi nie ma tabeli, więc to nie ta sama odpowiedź co „nic nie pasuje”.",
+  "universalSearch.undrawn":
+    "To źródło zgłosiło {n, plural, one {# dopasowanie} few {# dopasowania} many {# dopasowań} other {# dopasowania}}, a ta kompilacja nie mogła {n, plural, one {go} few {ich} many {ich} other {go}} narysować.",
   "universalSearch.notSearched": "nieprzeszukane",
   "universalSearch.matches":
     "{n, plural, one {# trafienie} few {# trafienia} many {# trafień} other {# trafienia}}",
@@ -6455,6 +6619,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Niczego nie otwarto: od narysowania tego przeglądu zmienił się projekt albo to, dokąd prowadzą odpowiedzi. Poniżej pytanie jest zadawane ponownie.",
   "workspaceDirectory.nothingWasOpened2": "Niczego nie otwarto:",
   "workspaceDirectory.theProjectChangedFrom": "Projekt zmienił się z",
+  "workspaceDirectory.changedTo": "na",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "od narysowania tego przeglądu, więc niczego nie otwarto. Poniższy przegląd jest odczytywany ponownie dla projektu, w którym jest okno.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7120,7 +7285,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "Drzewo karty {index} jest zagnieżdżone głębiej niż na {mAXCOMMITTEDDEPTH} poziomów, więc nic z tego układu się nie otwiera.",
   "layouts.thisTabHoldsNoOther": "Ta karta nie ma innego panelu, więc się nie otwiera.",
+  "layouts.names": "wymienia",
+  "layouts.andAnother": "; oraz",
   "layouts.which": ", który",
+  "layouts.holds": "zawiera",
   "layouts.aPaneOpensInOne": ". Panel otwiera się tylko w jednej karcie, więc otwiera się tam.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", którego ten układ nie definiuje, więc ta część drzewa jest pomijana.{notOpened}",
@@ -8614,6 +8782,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Powiadamiaj mnie",
   "macos.thisIsOnAndThis":
     "To jest włączone, a ten Mac nie może zapytać, więc każdemu zatwierdzeniu High i Critical się odmawia, a nie potwierdza go. Nic się nie uruchomiło i żadna prośba nie przepadła. Wyłącz to, aby znów odpowiadać na nie w arkuszu zatwierdzenia.",
+  "quickterminal.windowOfTheWidth": "Okno szybkiego terminala · {round}% szerokości ekranu",
+  "quickterminal.windowOfTheHeight": "Okno szybkiego terminala · {round}% wysokości ekranu",
   "quickterminal.inForceAtTheNext":
     "Obowiązuje od następnego naciśnięcia jego klawisza. Nie zakrywa paska menu ani Docka.",
   "quickterminal.edgeOfTheScreenThe": "Krawędź ekranu, przy której otwiera się szybki terminal",
