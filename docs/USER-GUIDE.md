@@ -50,11 +50,11 @@ Every command you run becomes a **Block**: its output, exit code, duration and a
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.
 
-**Language.** Settings › Appearance › Language puts the interface in Dutch or English, or in the language of this Mac where Tervin
+**Language.** Settings › Appearance › Language puts the interface in English, Afrikaans, Dutch, French, German, Simplified Chinese or Spanish, or in the language of this Mac where Tervin
 has it. It changes at once and closes nothing. What programs and agents say, what you send them, the terminal, `tervin`'s
-command line, the menu bar, macOS notifications and most errors stay as they are; the last three are English. The Dutch was translated by a machine: a sheet with
+command line, the menu bar, macOS notifications and most errors stay as they are; the last three are English. Every translation was made by a machine: a sheet with
 such a sentence about approvals, rules, secrets or what leaves your Mac says so and can show the English. In
-`settings.toml` it is `language` under `[appearance]`: `"system"`, `"en"` or `"nl"`.
+`settings.toml` it is `language` under `[appearance]`: `"system"`, `"en"`, `"af"`, `"de"`, `"es"`, `"fr"`, `"nl"` or `"zh-Hans"`.
 
 **Space around the text.** Settings › Appearance sets the space between a pane's edge and its text, at the sides and
 above and below. In `settings.toml` these are `terminalPaddingX` and `terminalPaddingY` under `[appearance]`, 0 to 40.
@@ -74,6 +74,14 @@ program's own `--help`. That needs the switch under Settings › Shell integrati
 it, and taken away if it does not. It starts when that machine has shown a letter you typed, so not at a
 password question, and stays off on a fast link and in full-screen programs. Settings › Appearance › Show
 what you type at once on a slow link turns it off. In `settings.toml` it is `guessTyping` under `[appearance]`.
+
+**Writing commands in a text field.** Settings › Appearance › Edit commands in a text field draws a field at the foot
+of a pane whose shell waits for a command. The mouse, selection and undo work in it as in any Mac text. Return runs
+what you wrote, ⇧Return adds a line (in bash a command has one line), ↑ opens the command history and Tab lists
+completions. ⌘L moves between the terminal and the field, and from the field puts your line at the shell's own prompt.
+Your shell's own keys, vi mode and suggestions do not work in the field, `!!` is not expanded, and what you have not
+sent is gone when the pane closes. It is there for zsh and bash on this Mac, not over `ssh`, in a container or in tmux.
+While a command runs, all keys are the program's. In `settings.toml` it is `commandField` under `[appearance]`.
 
 **New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
 worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
@@ -194,6 +202,7 @@ one before it.
 - External control, `tervin ctl` and AppleScript (Settings › Bridge)
 - `tervin mcp`, and project files over MCP, each by a switch of its own (Settings › Bridge)
 - Touch ID in front of High and Critical approvals
+- A page your own phone can refuse a waiting agent from, and never allow one (Settings › Approvals › Phone)
 - Banners raised by a program in a pane (Settings › Notifications)
 - Dictation, which also lets programs in panes use the microphone once macOS lets Tervin (Settings › Appearance)
 - Saving files by themselves, and formatting on save (Settings › Appearance)

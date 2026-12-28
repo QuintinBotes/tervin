@@ -150,6 +150,26 @@ describe("a mistyped command (#973)", () => {
     expect(JSON.stringify(useWorkspace.getState().notices)).toContain("already text at this prompt");
   });
 
+  it("goes_into_the_text_field_with_the_keyboard_and_onto_no_draft_there", async () => {
+    vi.spyOn(api, "commandCorrection").mockResolvedValue("git status");
+    vi.spyOn(api, "commandLine").mockResolvedValue({ said: "ready" });
+    useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, commandField: true } });
+    await openPane();
+    await ran("gti status", 127, "zsh: command not found: gti");
+    const button = await screen.findByRole("button", { name: "git status" });
+    const box = () => document.querySelector<HTMLTextAreaElement>("[data-command-field]")!;
+    await waitFor(() => expect(box()).not.toBeNull());
+    button.focus();
+    fireEvent.click(button);
+    expect(box().value).toBe("git status");
+    expect(document.activeElement).toBe(box());
+
+    fireEvent.click(button);
+    expect(box().value).toBe("git status");
+    expect(JSON.stringify(useWorkspace.getState().notices)).toContain("already text at this prompt");
+    expect(sent()).toBe("");
+  });
+
   it("a_right_prompt_is_not_text_at_the_prompt", async () => {
     vi.spyOn(api, "commandCorrection").mockResolvedValue("git status");
     await openPane();

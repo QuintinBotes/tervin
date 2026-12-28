@@ -759,6 +759,7 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
   ["SavedPrompts", "saved prompts", () => useWorkspace.setState({ savedPromptsOpen: true })],
   ["WebPage", "a web page", () => useWorkspace.setState({ webPageOpen: true })],
+  ["KeptSignIns", "keeping sign-ins", () => useWorkspace.setState({ keptSignIns: { address: "a.test", problem: null } })],
   [
     "HostText",
     "a file on a host",

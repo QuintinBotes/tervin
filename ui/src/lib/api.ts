@@ -1856,6 +1856,26 @@ export const dictationOpen = (session: string) => invoke<void>("dictation_open",
 export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
 /** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
 export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
+
+export type CommandLineNever = "tmux" | "other_shell" | "key_taken";
+export type CommandLineRefused =
+  | "control"
+  | "lines"
+  | "line_breaks"
+  | "too_long"
+  | "not_now"
+  | "not_emptied"
+  | "changed";
+export type CommandLineAnswer =
+  | { said: "ready" | "not_now" | "ran" | "unknown" }
+  | { said: "never"; why: CommandLineNever }
+  | { said: "refused"; why: CommandLineRefused };
+/**
+ * Whether the pane's shell could take a line now, with `text` null; with text, have it run exactly
+ * that, once. `unknown` is "it may have run", and nothing sends it again.
+ */
+export const commandLine = (paneId: string, text: string | null) =>
+  invoke<CommandLineAnswer>("command_line", { paneId, text });
 export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
 
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
@@ -4954,6 +4974,26 @@ export const newerVersionSwitch = (on: boolean) => invoke<NewerVersion>("newer_v
 /** One request to GitHub, and none while the switch is off. */
 export const newerVersionCheck = () => invoke<NewerVersion>("newer_version_check");
 
+/** The person's own phone, which may refuse a waiting request and never allow one (#929). */
+export interface PhoneStatus {
+  on: boolean;
+  /** The port open on this Mac now, or null where none is. */
+  port: number | null;
+  problem: string | null;
+  address: string | null;
+  /** The `tailscale serve` line for the person to run. Tervin never runs it. */
+  line: string | null;
+  code: string | null;
+  asking: { id: string; name: string; login: string | null } | null;
+  phone: { name: string; paired_at: string; seen_at: string | null; ended: string | null } | null;
+}
+
+export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
+export const phoneSwitch = (on: boolean) => invoke<PhoneStatus>("phone_switch", { on });
+export const phonePair = () => invoke<PhoneStatus>("phone_pair");
+export const phonePairAnswer = (id: string, yes: boolean) => invoke<PhoneStatus>("phone_pair_answer", { id, yes });
+export const phoneForget = () => invoke<PhoneStatus>("phone_forget");
+
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
  *
@@ -5358,6 +5398,23 @@ export const previewOpen = (address: string) =>
 
 /** The person's own window on an internet site. It answers nothing to list, read or drive (#940). */
 export const internetOpen = (address: string) => invoke<void>("internet_open", { address });
+
+/** The window that keeps sign-ins (#1038), as `browser_profile.rs` answers. */
+export interface BrowserProfileStatus {
+  /** Why this Mac cannot keep sign-ins, or null where it can. */
+  unavailable: string | null;
+  /** Something is kept, whether or not it can be opened. */
+  there: boolean;
+  last_used_ms: number | null;
+  open: boolean;
+  /** Null while the window is closed, and until it has first said. */
+  sites: string[] | null;
+}
+export const browserProfileStatus = () => invoke<BrowserProfileStatus>("browser_profile_status");
+/** `make` is the person's Make the profile. Waits for Touch ID and the Keychain. */
+export const browserProfileOpen = (address: string, make: boolean) =>
+  invoke<void>("browser_profile_open", { address, make });
+export const browserProfileForget = () => invoke<void>("browser_profile_forget");
 
 export const driveList = () => invoke<PreviewRow[]>("drive_list");
 

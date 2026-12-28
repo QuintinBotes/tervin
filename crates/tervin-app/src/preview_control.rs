@@ -199,6 +199,12 @@ pub enum Said {
     /// A page in a pane was taken off the screen. Lines are read in order, so nothing it was told
     /// before that is still to come.
     Off { mark: u64 },
+    /// The sites that have something in the profile this window keeps (#1038).
+    Sites { sites: Vec<String> },
+    /// The person pressed Forget everything in that window's bar, twice.
+    ForgetAll,
+    /// As that window went, what is in it could not be sealed.
+    NotKept { why: String },
 }
 
 /// What Tervin says above a page in a pane. Nothing in it is the page's own words.
@@ -550,6 +556,11 @@ mod tests {
         }));
         all.push(Said::Left { close: true });
         all.push(Said::Off { mark: 1 });
+        all.push(Said::Sites {
+            sites: vec!["a.test".into()],
+        });
+        all.push(Said::ForgetAll);
+        all.push(Said::NotKept { why: "no".into() });
         for said in &all {
             match said {
                 Said::Ready
@@ -558,7 +569,10 @@ mod tests {
                 | Said::StoppedHere { .. }
                 | Said::Page(_)
                 | Said::Left { .. }
-                | Said::Off { .. } => {}
+                | Said::Off { .. }
+                | Said::Sites { .. }
+                | Said::ForgetAll
+                | Said::NotKept { .. } => {}
             }
         }
         all

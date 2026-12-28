@@ -362,6 +362,23 @@ fn only_the_windows_own_command_opens_an_internet_window() {
         .collect();
     named.sort();
     assert_eq!(named, ["commands.rs", "drive.rs", "lib.rs"]);
+    // Nor the one that keeps sign-ins (#1038), whose three commands are in a file of their own.
+    let mut named: Vec<String> = production_sources()
+        .into_iter()
+        .filter(|(_, code)| {
+            [
+                "open_profile",
+                "end_profile",
+                "profile_sites",
+                "browser_profile_",
+            ]
+            .iter()
+            .any(|word| code.contains(word))
+        })
+        .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    named.sort();
+    assert_eq!(named, ["browser_profile.rs", "drive.rs", "lib.rs"]);
     for words in [&["ctl", "--help"][..], &["preview", "--help"], &["man"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_tervin"))
             .args(words)
