@@ -7207,6 +7207,285 @@ export const LINES: LanguageFile["LINES"] = {
   "placement.notWhereItStarted": "no es donde empezó",
   "placement.editingTheProjectDirectoryDirectly":
     "Editando directamente el directorio del proyecto. Otro Thread que edite los mismos archivos entrará en conflicto.",
+  "placement.sharedTree": "árbol compartido",
+  "placement.tervinCutThisThreadA":
+    "Tervin creó para este Thread un worktree en {branch}, y el runtime informa de que trabaja en {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "No coinciden, así que Tervin no afirma que las ediciones de este Thread estén aisladas de tu propio árbol.",
+  "placement.notInItsWorktree": "fuera de su worktree",
+  "placement.workingInItsOwnWorktree":
+    "Trabajando en su propio worktree en {branch}. Los cambios sin commit se conservan cuando este Thread se detiene.",
+  "placement.itWasCheckedOutAt":
+    "Se extrajo en HEAD, así que el trabajo sin commit que tengas no está en él.",
+  "renderer.rendererPinnedToInSettings": "Renderizador fijado a {forced} en los ajustes.",
+  "renderer.thePreviousRunStoppedResponding":
+    "La ejecución anterior dejó de responder mientras usaba el renderizador {attempted}, así que Tervin ha cambiado a {next}. En Ajustes → Apariencia se puede fijar un renderizador.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice se detuvo tras {stoppedAfterSecs} s; no se sabe si cambió su almacén.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice terminó por una señal.",
+  "reviewvoice.reviewVoiceExited": "review-voice salió con {exit}.",
+  "runrecord.neverRunFromTervin": "Nunca ejecutado desde Tervin",
+  "runrecord.atStepOf": "en el paso {what} de {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Rechazado antes de enviar nada",
+  "runrecord.failedExit": "Falló{where}, salida {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Se dejó de esperar{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Rechazado{where}: varias líneas de comandos",
+  "runrecord.paneStoppedReporting": "El panel dejó de informar{where} · {took}",
+  "scrollback.scrollbackViMode": "Modo vi del scrollback",
+  "scrollback.lineOf": "línea {line} de {total}",
+  "scrollback.selectingLines": "seleccionando líneas",
+  "scrollback.pending": "{pending} pendiente",
+  "session.tabsSplitsEachPanesDirectory":
+    "Las pestañas, las divisiones, el directorio de cada panel y su salida reciente vuelven al arrancar.",
+  "session.recentOutputIsSavedUnencrypted":
+    "La salida reciente se guarda sin cifrar, cada 30 segundos mientras un panel imprime, en la misma base de datos local que los Blocks, y caduca según el mismo plazo de retención. Al desactivarlo se borra y se dice si eso funcionó.",
+  "session.aPaneWhoseSessionThe":
+    "Un panel cuya sesión sigue teniendo el daemon vuelve en ejecución, bajo una línea que dice que la sesión de arriba está viva; un panel que no puede devolver inicia una shell nueva debajo de su salida antigua, bajo la línea que dice que nada de arriba está en ejecución. Cada panel dice cuál de las dos cosas es.",
+  "session.theProcessesDoNotThey":
+    "Los procesos no; terminaron con la aplicación, así que cada panel inicia una shell nueva debajo de su salida antigua, y lo dice.",
+  "severity.refused": "Rechazado",
+  "severity.error": "Error",
+  "severity.warning": "Advertencia",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin no dijo para qué directorio se decidió este paso. Iníciala de nuevo.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {El # paso posterior no se envió.} other {Los # pasos posteriores no se enviaron.}}",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {se ejecutó # paso} other {se ejecutaron # pasos}} y cada uno tuvo éxito.",
+  "steprunner.wasNotStarted": "{name} no se inició. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} se detuvo antes de {where}: {reason} No se envió nada para él.{rest}",
+  "steprunner.stoppedAt": "{name} se detuvo en {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} dejó de esperar en {where}: no llegó ningún Block suyo en {n, plural, one {# minuto} other {# minutos}}. Puede que siga ejecutándose en el panel. No se mató nada y no se envió nada más.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} se detuvo en {where}: `{command}` terminó en este panel y la ejecución no lo envió, así que lo que hace el panel ya no es esta secuencia.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} se detuvo antes de {where}: son {n, plural, one {# línea de comandos} other {# líneas de comandos}}, y el programa de este panel no ha activado el pegado entre corchetes, así que llegarían como {n, plural, one {# comando aparte} other {# comandos aparte}} y no como un solo paso. No se envió nada para él.{rest}",
+  "steprunner.stoppedAt2": "{name} se detuvo en {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} se canceló en {where}. No se envió nada posterior; lo que ya se estaba ejecutando en el panel sigue en marcha.{rest}",
+  "steprunner.exit": "{status} · salida {exitCode}",
+  "steprunner.beingChecked": "comprobándose",
+  "steprunner.waitingForPermission": "esperando permiso",
+  "steprunner.waitingItsTurn": "esperando su turno",
+  "steprunner.notSubmitted": "sin enviar",
+  "steprunner.theSequence": "la secuencia",
+  "steprunner.stepOf": "paso {what} de {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "esperando permiso para",
+  "steprunner.finishedAt": "terminó en",
+  "steprunner.itFailed": "falló.",
+  "steprunner.itExited": "salió con {exitCode}.",
+  "steprunner.itWasInterrupted": "se interrumpió.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin no pudo saber si tuvo éxito, así que la secuencia se detuvo ahí.",
+  "steprunner.thisPaneHasNoShell":
+    "Este panel no tiene ninguna shell en ejecución, así que no hay a qué enviar una secuencia.",
+  "steprunner.aSequenceStopsOnThe":
+    "Una secuencia se detiene en el primer paso que no tenga éxito, y este panel no puede informar de lo que hizo un paso. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} contiene el carácter de control {control}, sobre el que una terminal actúa como tecla en lugar de escribirlo como texto, así que no llegaría como el único comando listado.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} contiene {unseen}, que no se dibuja como sí mismo donde se lista el paso, así que lo que se ejecutara no sería la línea mostrada.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} es {n, plural, one {# línea de comandos} other {# líneas de comandos}}, y Tervin envía un paso como una sola línea: sus saltos de línea serían cada uno un Return, o los leería como teclas un editor que Tervin no puede ver. Ejecútalo a mano o divídelo en pasos.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} está en blanco, así que su Return ejecutaría lo que haya escrito en el prompt.",
+  "steprunner.thisSequenceHasNoSteps": "Esta secuencia no tiene pasos.",
+  "steprunner.stepOf2": "Paso {what} de {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin ya no tiene ninguna forma de escribir en este panel.",
+  "steprunner.theSequenceEndedBeforeThis": "La secuencia “{name}” terminó antes de que se respondiera esto.",
+  "steprunner.tervinRulesCouldNotBe": "No se pudo preguntar a Tervin Rules sobre este paso: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Se denegó la solicitud de permiso.",
+  "steprunner.thisStepWasEditedTimes": "Este paso se editó {mAXEDITSPERSTEP} veces sin que se aprobara.",
+  "steprunner.theEditedCommand": "El comando editado",
+  "steprunner.thePermissionRequestCameBack":
+    "La solicitud de permiso volvió como “{result}”, que no es una respuesta sobre la que esta compilación pueda actuar.",
+  "store.terminalFirst": "La terminal primero",
+  "store.terminalInspectorClosed": "Terminal, con el inspector cerrado",
+  "store.missionControl": "Centro de control",
+  "store.agentsNoInspectorBesideIt": "Agentes, sin inspector al lado",
+  "store.reviewDesk": "Mesa de revisión",
+  "store.reviewInspectorOpen": "Review, con el inspector abierto",
+  "store.debugBench": "Banco de depuración",
+  "store.diagnosticsInspectorOpen": "Diagnóstico, con el inspector abierto",
+  "store.panesInTabs": "paneles en {tabs} pestañas",
+  "store.broadcast": "Difusión · {total} {panes}",
+  "store.oneShellHasExited": "una shell ha terminado",
+  "store.shellsHaveExited": "{exited} shells han terminado",
+  "store.oneHasNoSessionYet": "uno todavía no tiene sesión",
+  "store.haveNoSessionYet": "{starting} todavía no tienen sesión",
+  "store.oneHasLostItsSupervisor": "uno ha perdido su supervisor",
+  "store.haveLostTheirSupervisor": "{lost} han perdido su supervisor",
+  "store.broadcastOf": "Difusión · {reachable} de {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "La difusión está activada: lo que escribas en un panel que cubre va a todos los paneles que cubre a la vez. No hay ninguna gate, y un pegado que confirmes una vez se envía a todos. Los paneles nuevos no se unen; desactívala y actívala de nuevo para incluirlos.",
+  "store.broadcastIsHoldingAPane":
+    "La difusión está retenida: un panel que cubre está leyendo una entrada que no muestra (un prompt de contraseña), así que nada de lo que escribas llega a los demás. Se reanuda cuando se responda ese prompt.",
+  "store.aShell": "una shell",
+  "store.n1PaneRunningAnAgent": "Se dejó fuera 1 panel que ejecuta un agente: {agents}.",
+  "store.panesRunningAnAgentWere": "Se dejaron fuera {n} paneles que ejecutan un agente: {agents}.",
+  "store.n1PaneOnTheAlternate": "Se dejó fuera 1 panel en la pantalla alternativa: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Se dejaron fuera {n} paneles en la pantalla alternativa: {fullScreen}.",
+  "store.thisMachine": "esta máquina",
+  "store.theWindowIsTooNarrow":
+    "La ventana es demasiado estrecha para poner el inspector junto a la terminal sin que la terminal baje de 80 columnas. Ensancha la ventana y el inspector vuelve si estaba abierto.",
+  "store.theAgentsSurfaceIsThe":
+    "La superficie Agentes es el Thread, así que el inspector no tiene nada que añadir a su lado. Se abre en todas las demás superficies.",
+  "store.sWorktreeIsNotOn":
+    "El worktree de {title}, {worktree}, ya no está en el disco, así que no se abrió ninguna terminal allí. {reason}",
+  "store.nothingToDetachThisPane": "No hay nada que separar: este panel es el único de su pestaña.",
+  "store.broadcastNeedsASecondPane":
+    "La difusión necesita un segundo panel en esta pestaña: cubre los paneles abiertos cuando la activas, y los que se abran después no se unen.",
+  "store.broadcastWasNotSwitchedOn":
+    "No se activó la difusión: necesita al menos dos paneles que no deje fuera, y esta pestaña tiene {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Lo que escribes en este panel solo le llega a él.",
+  "store.focusOneAndChooseIn": "Enfoca uno y elige “{add}” en la paleta para añadirlo.",
+  "store.moreWereAlsoRefused": "También se rechazaron {n} más.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Se cargó # paleta personalizada} other {Se cargaron # paletas personalizadas}}. Rechazadas: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "También se trajeron delante {n} más.",
+  "store.theStoredWindowThemeIs":
+    "El tema de ventana almacenado {jSON} no es uno que tenga esta compilación, así que la ventana es oscura. Elige un tema en Ajustes → Apariencia.",
+  "store.theStoredTerminalPaletteIs":
+    "La paleta de terminal almacenada {jSON} no está instalada aquí, así que los paneles se dibujan en {findPalette}. Elige una en Ajustes → Apariencia para sustituirla.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin no pudo leer qué trabajo en segundo plano ha hecho en esta sesión, así que la Deck no lista nada de ello. {reason}",
+  "store.aProgramOnAskedTo":
+    "Un programa en {where} pidió escribir {bytes} bytes en el portapapeles. La escritura en el portapapeles está en Denegar, así que no se escribió nada.",
+  "store.aProgramOnWroteTo":
+    "Un programa en {where} escribió en el portapapeles. Siempre permites este host; Ajustes → Tervin Rules lo deshace.",
+  "store.aProgramOnAskedTo2":
+    "Un programa en {where} pidió escribir {bytes} bytes en el portapapeles. Permites este host, pero el sistema rechazó la escritura, así que el portapapeles no ha cambiado. La ventana debe tener el foco para que una escritura llegue.",
+  "store.theClipboardWriteFromWas":
+    "Se permitió la escritura en el portapapeles desde {host}, pero el sistema la rechazó, así que el portapapeles no ha cambiado. Una vista web no puede escribir en él mientras su ventana no tenga el foco.",
+  "store.thereIsNoTerminalProfile": "No hay ningún perfil de terminal llamado {id}.",
+  "store.couldNotBeRead": "No se pudo leer {name}: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} está guardado como configuración de lanzamiento y ya no lo es. Olvídalo y guarda la disposición de nuevo.",
+  "store.aLaunchConfigurationNeedsA": "Una configuración de lanzamiento necesita un nombre.",
+  "store.thereIsNothingHereThat":
+    "Aquí no hay nada que se pueda reabrir, así que no hay nada que guardar. Un panel que ejecuta un agente no se puede reiniciar; su Thread está en el Historial.",
+  "store.describesNoPaneThatCan":
+    "“{name}” no describe ningún panel que se pueda abrir, así que no se abrió nada.",
+  "store.tervinCouldNotReadIts":
+    "Tervin no pudo leer sus solicitudes de permiso pendientes, así que puede que una que esté esperando no esté en pantalla, y que una respondida en otro sitio siga ahí. {reason}",
+  "store.backTo": "Volver a {title}",
+  "store.thePane": "el panel",
+  "store.backTo2": "Volver a {panes}",
+  "store.theSessionEndedBeforeA":
+    "La sesión terminó antes de que se pudiera enviar un prompt retenido. Se conserva encima del cuadro de mensaje: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "La sesión terminó antes de que se pudieran enviar {n} prompts retenidos. Se conservan encima del cuadro de mensaje.",
+  "store.sendingAHeldPromptFailed": "Falló el envío de un prompt retenido: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach":
+    "“{session}” no tiene ventanas a las que acoplarse, así que no se abrió nada.",
+  "store.aTmuxSession": "una sesión de tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux añadió una ventana a {session}, que aquí no se muestra. Desacopla y vuelve a acoplar para verla como pestaña.",
+  "store.tmuxControlModeEnded": "terminó el modo de control de tmux",
+  "store.controlModeToEnded": "Terminó el modo de control con {session}. {ended}",
+  "store.files": "{n, plural, one {# archivo} other {# archivos}}",
+  "store.commands": "{n, plural, one {# comando} other {# comandos}}",
+  "store.openProjectDirectoryInThe": "Abre “Directorio del proyecto” en la paleta de comandos para leerlo.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Su # trigger ya coincide} other {Sus # triggers ya coinciden}} con la salida de este proyecto, lo cual no ejecuta nada; lo que habilitar cubre ahí son los comandos que ejecutan y los Threads que inician.",
+  "store.itsPolicyYamlHas1":
+    "Su policy.yaml tiene 1 regla que deniega o pregunta, que no espera a que este directorio se habilite. Ajustes, Aprobaciones dice si está en vigor.",
+  "store.itsPolicyYamlHasRules":
+    "Su policy.yaml tiene {restricting} reglas que deniegan o preguntan, que no esperan a que este directorio se habilite. Ajustes, Aprobaciones dice cuáles están en vigor.",
+  "store.theRestOfTheDirectory":
+    "{rules} El resto del directorio no se habilita hasta que se haya vuelto a leer.",
+  "store.nothingFromItIsEnabled": "Nada de él se habilita hasta que se haya vuelto a leer.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} tiene un directorio .tervin/ incluido con commit que ha cambiado desde que lo habilitaste: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2":
+    "{rules} El resto del directorio no está habilitado y no se ha ejecutado nada.",
+  "store.nothingInItIsEnabled": "Nada de él está habilitado y no se ha ejecutado nada.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} tiene un directorio .tervin/ incluido con commit: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "La raíz del proyecto es ahora {root}; {kept}, y el cambio se aplica al siguiente Thread que se inicie.",
+  "store.aFew": "unos pocos",
+  "tasklist.inProgress": "en curso",
+  "tasklist.toDo": "por hacer",
+  "tasklist.withNoStateGiven": "sin estado indicado",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` no es ni `folder` ni `worktree`",
+  "templates.questionsIsNotAList": "`questions` no es una lista de como máximo {mAXQUESTIONS}",
+  "templates.question": "la pregunta {index} {why}",
+  "templates.isNotAQuestion": "no es una pregunta",
+  "templates.hasNoUsableName": "no tiene un `name` utilizable",
+  "templates.hasTheNameOfAn": "tiene el nombre de una anterior",
+  "templates.hasAKindTervinDoes": "tiene un `kind` que Tervin no conoce",
+  "templates.hasAChoicesCommandWhich":
+    "tiene un `choices_command`, que la pregunta de una distribución no puede tener",
+  "templates.hasAThatIsNot": "tiene un `{key}` que no es texto sin formato",
+  "templates.hasChoicesThatAreNot": "tiene `choices` que no son una lista de texto sin formato",
+  "templates.didNotSayWhatIt": "{silent} no dijo lo que contiene.",
+  "templates.aLayoutHoldsAtMost":
+    "Una distribución contiene como máximo {mAXLAYOUTWINDOWS} ventanas, así que no se guardó.",
+  "templates.thisLayoutsSoItWas":
+    "El problema de esta distribución es este: {problem}. Así que no se guardó.",
+  "terminalimage.thePictureIsDamagedAnd": "La imagen está dañada y no se puede dibujar.",
+  "terminalimage.thisWindowCouldNotDraw": "Esta ventana no pudo dibujar la imagen.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin puede ver lo que hace este Thread pero no puede detenerlo, así que esto es un registro y no una gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Las gates de SCF deciden este Run. Responde una en SCF, o desde Board, SCF, Aprobaciones; dirígelo en SCF.",
+  "threadstate.structured": "Estructurado",
+  "threadstate.enhancedCli": "CLI mejorada",
+  "threadstate.genericTerminal": "Terminal genérica",
+  "threadstate.answers": "Respuestas",
+  "threadstate.cannotAct": "no puede actuar",
+  "toastverbs.view": "Ver",
+  "toastverbs.review": "Revisar",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Registro de auditoría",
+  "toastverbs.refusedRecordedInTheAudit": "Rechazado. Registrado en la auditoría.",
+  "toastverbs.verdictRequestedOn": "Se pidió un veredicto sobre {title}",
+  "triggers.notEnabled": "no habilitado",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Directorio del proyecto muestra lo que hay ahí y lo que habilitar cubre.",
+  "triggers.enabledForFilesThatHave": "habilitado para archivos que han cambiado desde entonces",
+  "triggers.enabledButForOtherFiles":
+    "habilitado, pero para otros archivos que aquellos de los que se leyó este trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin carga por sí solo los habilitados en unos segundos.",
+  "triggers.runACommand2": "ejecutar un comando",
+  "triggers.runCommands": "ejecutar {run} comandos",
+  "triggers.startAThread": "iniciar un Thread",
+  "triggers.startThreads": "iniciar {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "El trigger “{triggerName}” coincidió, y viene del directorio .tervin/ de este proyecto, que está {because}. Pidió {asked}. Tervin no lo hizo.",
+  "triggers.noOtherTriggerRunsA":
+    "Ningún otro trigger ejecuta un comando en ese panel en su lugar hasta que termine el comando en el que coincidió.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "El trigger “{triggerName}” coincidió otra vez mientras todavía esperaba a que terminara el comando en el que coincidió, así que `{first}` no se envió dos veces. Se ejecuta un comando por el comando coincidente, no uno por cada línea suya.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "El trigger “{triggerName}” coincidió otra vez mientras el comando que ejecutó la última vez seguía en marcha, así que `{first}` no se ejecutó por segunda vez.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "El trigger “{triggerName}” coincidió otra vez a menos de {round} segundos de su propia ejecución, así que `{first}` no se volvió a ejecutar. Esto es lo que impide que un trigger se dispare con la salida del comando que ejecutó.",
+  "triggers.triggerMatchedInAPane":
+    "El trigger “{triggerName}” coincidió en un panel que ya no está abierto, así que `{first}` no se ejecutó.",
+  "triggers.triggerMatchedAndThatPane":
+    "El trigger “{triggerName}” coincidió, y ese panel está reservado para un trigger del .tervin/ de este proyecto cuyo comando se retuvo, hasta que termine el comando en el que coincidió, así que `{first}` no se envió en su lugar.",
+  "triggers.triggerMatchedAndTervinIs":
+    "El trigger “{triggerName}” coincidió, y Tervin ya está ejecutando algo en el prompt de ese panel, así que `{first}` no se envió.",
+  "triggers.triggerMatchedAndThePane":
+    "El trigger “{triggerName}” coincidió, y el panel en el que coincidió no informó de ningún límite de comando: un panel dentro de `ssh`, o uno cuya shell no tiene la integración de Tervin. Tervin no puede saber si ese panel está en un prompt, así que `{first}` no se escribió en él.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "El trigger “{triggerName}” esperó {round} minutos y no vio que el comando en el que coincidió llegara a un prompt, así que `{first}` no se envió. Tervin escribe el comando de un trigger en un prompt y en ningún otro sitio.",
+  "triggers.triggerCouldNotWatchFor":
+    "El trigger “{triggerName}” no pudo vigilar a que terminara el comando en el que coincidió, así que `{first}` no se envió: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "El trigger “{triggerName}” coincidió en un panel que se cerró antes de que terminara el comando en el que coincidió, así que `{first}` no se ejecutó.",
+  "triggers.triggerWaitedForTheCommand":
+    "El trigger “{triggerName}” esperó a que terminara el comando en el que coincidió, y para entonces Tervin ya estaba ejecutando otra cosa en el prompt de ese panel, así que `{first}` no se envió.",
+  "triggers.triggerCouldNotBeRun":
+    "No se pudo ejecutar el trigger “{triggerName}”: {reason} No se sabe si `{first}` llegó al panel.",
+  "triggers.triggerAsksToStartA":
+    "El trigger “{triggerName}” pide iniciar un Thread y no pide adjuntar la salida con la que coincidió, así que no se inició nada y nada salió de esta máquina. Esa acción adjunta la salida del comando en el que coincidió, y solo lo hace para un trigger que lo diga.",
+  "triggers.triggerAsksToStartA2":
+    "El trigger “{triggerName}” pide iniciar un Thread con la salida del comando coincidente adjunta, y el panel en el que coincidió no informó de ningún límite de comando: un panel dentro de `ssh`, o uno cuya shell no tiene la integración de Tervin. No hay ninguna salida almacenada que adjuntar, así que no se inició ningún Thread.",
 };
 
 export const READ: LanguageFile["READ"] = {};
