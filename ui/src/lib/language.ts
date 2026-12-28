@@ -27,6 +27,7 @@ export const LANGUAGES = {
   af: { name: "Afrikaans", load: () => import("./languages/af") },
   cs: { name: "Čeština", load: () => import("./languages/cs") },
   de: { name: "Deutsch", load: () => import("./languages/de") },
+  el: { name: "Ελληνικά", load: () => import("./languages/el") },
   es: { name: "Español", load: () => import("./languages/es") },
   fi: { name: "Suomi", load: () => import("./languages/fi") },
   fr: { name: "Français", load: () => import("./languages/fr") },
