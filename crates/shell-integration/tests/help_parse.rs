@@ -372,6 +372,15 @@ mod help_parse {
             probe.ran(),
             "the probe was not executed with the setting on"
         );
+        // What the same run says of an option already typed (#1008).
+        let typed = complete(
+            &probe,
+            "tervin-help-probe --dry-run --s",
+            empty.path(),
+            HelpParsing::On,
+        );
+        assert_eq!(typed.options[0].option, "--dry-run");
+        assert!(typed.options[0].help.is_some(), "{:?}", typed.options);
         // What it was handed, which is the other half of "it ran". `--help` and nothing
         // else: not `-h`, which several common tools read as `--human-readable`, and
         // not a word of what the user typed. A program about to be run gets the one
@@ -421,6 +430,7 @@ mod help_parse {
             }],
             support: CapabilityLevel::Supported,
             help_program: None,
+            options: Vec::new(),
         };
         let answer = fall_back_to_help(
             from_the_shell.clone(),
@@ -455,6 +465,7 @@ mod help_parse {
                 "bash has nothing registered for 'tervin-silent-probe'.",
             ),
             help_program: None,
+            options: Vec::new(),
         };
 
         // `UNDER_LOAD` rather than `HELP_TIMEOUT`: the claim below is that the run

@@ -8,16 +8,20 @@
  * same words could run something on its own.
  *
  * The line comes back to be read here, and "Fill the prompt" types it through
- * `writeToPane`: no Return, so it is never run.
+ * `writeToPane`: no Return, so it is never run. Only at a prompt the shell says it is at (#1008): a
+ * pager reads every letter as a key of its own, one that keeps the ordinary screen too, and a question
+ * for a password can look like no question at all. Anywhere else the line is here to copy.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { copyText, useMasked } from "../lib/cover";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput } from "./ui/command";
 import { Shortcut } from "./Shortcut";
-import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { paneAtItsPrompt, paneWriteRefusal, useAltScreen, writeToPane } from "./TerminalPane";
 
 type Answer =
   | { kind: "idle" }
@@ -36,6 +40,26 @@ export function DescribeCommand() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // An answer to an earlier question is dropped rather than shown under a later one.
   const asked = useRef(0);
+
+  const masked = useMasked();
+  const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
+  const fullScreen = useAltScreen(paneId);
+  const secret = Boolean(paneId && s.panes[paneId]?.secureInput);
+  // Looked at again and again, because a prompt is not state React has.
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    const look = () => setReady(paneId === null || paneAtItsPrompt(paneId));
+    look();
+    const timer = setInterval(look, 250);
+    return () => clearInterval(timer);
+  }, [paneId]);
+  const held = secret
+    ? t("describe.password")
+    : fullScreen
+      ? t("describe.fullScreen")
+      : ready
+        ? null
+        : t("describe.noPrompt");
 
   const close = useCallback(() => s.setDescribeCommand(false), [s]);
   // The endpoints that answered discovery: a model endpoint is the conversational tier.
@@ -74,8 +98,11 @@ export function DescribeCommand() {
   }
 
   function fill(line: string) {
-    const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneId = tab?.activePaneId;
+    // Asked again now: a program can have taken the screen, or asked, since this was drawn.
+    if (held || (paneId && (!paneAtItsPrompt(paneId) || useWorkspace.getState().panes[paneId]?.secureInput))) {
+      s.pushNotice(held ?? t("describe.taken"));
+      return;
+    }
     // The same rule as every picker: typed with no Return, and the box stays open when
     // nothing was typed so it does not look as if something was.
     const wrote = paneId ? writeToPane(paneId, line) : null;
@@ -92,6 +119,11 @@ export function DescribeCommand() {
     }
     s.setSurface("terminal");
     close();
+  }
+
+  async function copy(line: string) {
+    const copied = await copyText(line);
+    if (copied !== undefined) s.pushNotice(t(copied ? "describe.copied" : "describe.notCopied"));
   }
 
   return (
@@ -178,12 +210,22 @@ export function DescribeCommand() {
               </div>
             )}
             {answer.kind === "line" && (
-              <code
-                data-testid="describe-command-line"
-                className="block overflow-x-auto rounded border px-2 py-1 font-mono whitespace-pre"
-              >
-                {answer.line}
-              </code>
+              <div className="flex items-start gap-2">
+                <code
+                  data-testid="describe-command-line"
+                  className="block min-w-0 flex-1 overflow-x-auto rounded border px-2 py-1 font-mono whitespace-pre"
+                >
+                  {masked(answer.line)}
+                </code>
+                <Button variant="outline" size="sm" onClick={() => void copy(answer.line)}>
+                  {t("describe.copy")}
+                </Button>
+              </div>
+            )}
+            {held && (
+              <p role="status" data-testid="describe-command-held" id="describe-command-held">
+                {held}
+              </p>
             )}
           </>
         )}
@@ -214,8 +256,9 @@ export function DescribeCommand() {
         <Button
           size="sm"
           data-testid="describe-command-fill"
-          disabled={answer.kind !== "line"}
-          title={answer.kind !== "line" ? "There is no line to fill yet: ask first." : undefined}
+          disabled={answer.kind !== "line" || held !== null}
+          aria-describedby={held ? "describe-command-held" : undefined}
+          title={held ?? (answer.kind !== "line" ? "There is no line to fill yet: ask first." : undefined)}
           onClick={() => answer.kind === "line" && fill(answer.line)}
         >
           Fill the prompt

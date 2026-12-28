@@ -401,7 +401,7 @@ pub struct PtyChunk {
     /// consumer that starts mid-stream still knows the current state.
     pub alternate_screen: bool,
     /// The OSC 133 payloads in `bytes` that were signed by the pane's shell, in order, as
-    /// they were written after `133;`.
+    /// they were written after `133;`, and its list of aliases (#1008), whole from `7373;`.
     ///
     /// The window reads the same marks out of the same bytes and cannot check them, so it
     /// is told which ones counted.
@@ -630,6 +630,10 @@ impl ChunkAssembler {
             if let Some(mark) = prompt_mark {
                 self.signed_marks
                     .push(String::from_utf8_lossy(mark).into_owned());
+            } else if payload.starts_with(b"7373;aliases=") {
+                // Whole, so the window cannot take it for a prompt mark.
+                self.signed_marks
+                    .push(String::from_utf8_lossy(payload).into_owned());
             }
             return signals::parse(read.body);
         }

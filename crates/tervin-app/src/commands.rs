@@ -12834,9 +12834,30 @@ pub async fn shell_complete(
             help,
             shell_integration::completion::DEFAULT_TIMEOUT,
         )
+        .map(|answer| only_the_programs_own(answer, &line, &crate::aliases_snapshot()))
         .map_err(completion_error)
     })
     .await
+}
+
+/// Take back what a program's help said of the options where the line's first word is another thing
+/// to the shell (#1008): under `alias ls=eza`, `ls --help` explains options `eza` does not have.
+/// With no list of the shell's names to look in, that cannot be told, so nothing is said either.
+fn only_the_programs_own(
+    mut answer: shell_integration::ShellCompletions,
+    line: &str,
+    names: &ShellAliases,
+) -> shell_integration::ShellCompletions {
+    let name = line.split_whitespace().next().unwrap_or_default();
+    let another = names.aliases.contains_key(name)
+        || names.global_aliases.contains_key(name)
+        || names.is_function(name);
+    if another || !names.enumerated {
+        for option in &mut answer.options {
+            option.help = None;
+        }
+    }
+    answer
 }
 
 /// What this request may start: the setting's answer about `--help`, and for a question no key
@@ -21088,6 +21109,29 @@ mod tests {
             let seen = inspect_line("git checkout topic", dir, &no_aliases(), None);
             assert!(seen.parse.line.level >= tervin_core::RiskLevel::High);
             let _ = std::fs::remove_dir_all(&repo);
+        }
+
+        #[test]
+        fn an_option_is_not_explained_where_its_program_is_an_alias_or_a_function() {
+            let answer = shell_integration::ShellCompletions {
+                candidates: Vec::new(),
+                support: tervin_core::CapabilityLevel::Supported,
+                help_program: Some("/bin/ls".to_string()),
+                options: vec![shell_integration::option_help::OptionHelp {
+                    option: "-l".to_string(),
+                    help: Some("Long".to_string()),
+                }],
+            };
+            let said = |line: &str, names: &ShellAliases| {
+                let answer = only_the_programs_own(answer.clone(), line, names);
+                answer.options[0].help.is_some()
+            };
+            let mut names = no_aliases();
+            assert!(said("ls -l", &names));
+            names.aliases.insert("ls".into(), "eza".into());
+            names.functions.insert("ll".into());
+            assert!(!said("ls -l", &names) && !said("ll -l", &names) && said("lsd -l", &names));
+            assert!(!said("lsd -l", &ShellAliases::default()));
         }
 
         #[test]

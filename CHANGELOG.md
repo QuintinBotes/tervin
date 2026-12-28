@@ -77,6 +77,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - If the other window closes or does not answer, the tab stays where it was, and Tervin says so.
 - A tmux tab stays in the window that attached it.
 
+### What the line at the prompt says
+
+- In zsh, Tervin offers what an alias at the start of the line stands for, in ⌘E's menu, and under the line if you list
+  completions while you type. Press it and the text takes the alias's place. Nothing runs, and what you typed after it stays.
+  An alias that would run differently once typed, such as `ls='ls -G'`, is not offered.
+- ⌘E shows each option on the line with its line from the program's own `--help`, or says there is none. It runs a program only
+  under the switch and the rules that were there: never one whose options your shell completes.
+- Describe a command types only at a prompt your shell says it is at: no longer into a full-screen program, a pager or a password
+  question. Anywhere else, a shell without Tervin's integration among them, it says so and you can copy the line.
+
 ### Completions on Tab, or while you type
 
 - Settings, Keyboard, Completions says when the menu of your shell's completions opens: on ⌘E only, as now and by

@@ -75,7 +75,7 @@ const GIT_COMMIT_FLAGS: api.ShellCompletions = {
   ],
   support: { level: "supported" },
   // A shell answered, so no program was run to produce this. The menu's footer says so.
-  help_program: null,
+  help_program: null, options: [],
 };
 
 /**

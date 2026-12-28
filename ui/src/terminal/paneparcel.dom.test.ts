@@ -48,6 +48,11 @@ function drawn(cols = 80, rows = 10, scrollback = 1000) {
   return pane;
 }
 
+it("takes_the_aliases_its_shell_will_not_say_again_with_it", async () => {
+  const from = { ...drawn(), aliases: new Map([["ll", "ls -l"]]) };
+  expect(((await moved(from)) as { aliases?: Map<string, string> }).aliases?.get("ll")).toBe("ls -l");
+});
+
 /** Through JSON, as it crosses, into a terminal of another size. */
 async function moved(from: ReturnType<typeof drawn>, scrollback = 1000) {
   const { state, screen } = packPane(from);

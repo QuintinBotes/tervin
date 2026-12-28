@@ -1611,6 +1611,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },
   "components/Welcome.tsx": { sites: false, because: "One page of fixed text; it lists nothing." },
+  "components/LineHelp.tsx": {
+    sites: false,
+    because: "Two strips of the completion menu. With no alias or no option on the line they draw nothing, and an option with no help says so in its own row.",
+  },
   "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { sites: true },
   "components/Notebook.tsx": { sites: true },

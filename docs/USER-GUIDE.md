@@ -48,6 +48,11 @@ Settings › Keyboard › Completions can open it on Tab as well, or list the an
 you type. Both ask a shell Tervin starts in the pane's folder, so your completion scripts run then too.
 In `settings.toml` it is `completions` under `[appearance]`: `"key"`, `"tab"` or `"typing"`.
 
+In zsh the same list says what an alias at the start of the line stands for, and puts that in its place
+when you press it, without running anything. ⌘E also gives each option on the line its line from the
+program's own `--help`. That needs the switch under Settings › Shell integration › Flag completion from
+--help, and works only for options your shell does not complete; otherwise it says that no help was found.
+
 **New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
 worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
 pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,
