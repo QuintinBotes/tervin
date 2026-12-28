@@ -7303,6 +7303,328 @@ export const LINES: LanguageFile["LINES"] = {
   "store.n1PaneRunningAnAgent": "Izlaista 1 rūts ar aģentu: {agents}.",
   "store.panesRunningAnAgentWere": "Izlaistas rūtis ar aģentu: {n} ({agents}).",
   "store.n1PaneOnTheAlternate": "Izlaista 1 rūts alternatīvajā ekrānā: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Izlaistas rūtis alternatīvajā ekrānā: {n} ({fullScreen}).",
+  "store.thisMachine": "šis dators",
+  "store.theWindowIsTooNarrow":
+    "Logs ir pārāk šaurs, lai inspektoru noliktu blakus terminālim, nepadarot termināli šaurāku par 80 kolonnām. Paplašiniet logu, un inspektors atgriezīsies, ja tas bija atvērts.",
+  "store.theAgentsSurfaceIsThe":
+    "Virsma Aģenti ir pats Thread, tāpēc inspektoram blakus nav ko pievienot. Tas atveras katrā citā virsmā.",
+  "store.sWorktreeIsNotOn":
+    "{title} worktree {worktree} vairs nav diskā, tāpēc tur netika atvērts terminālis. {reason}",
+  "store.nothingToDetachThisPane": "Nav ko atvienot: šī rūts ir vienīgā savā cilnē.",
+  "store.broadcastNeedsASecondPane":
+    "Apraidei šajā cilnē vajag otru rūti: tā aptver rūtis, kas atvērtas, kad to ieslēdzat, un vēlāk atvērtās rūtis nepievienojas.",
+  "store.broadcastWasNotSwitchedOn":
+    "Apraide netika ieslēgta: tai vajag vismaz divas rūtis, ko tā neizlaiž, un šajā cilnē ir {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Tas, ko rakstāt šajā rūtī, nonāk tikai tajā.",
+  "store.focusOneAndChooseIn": "Fokusējiet vienu un paletē izvēlieties „{add}”, lai to pievienotu.",
+  "store.moreWereAlsoRefused": "Vēl {n} arī tika atteikti.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, zero {Ielādētas # pielāgotas paletes} one {Ielādēta # pielāgota palete} other {Ielādētas # pielāgotas paletes}}. Atteiktas: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Vēl {n} arī tika pacelti priekšā.",
+  "store.theStoredWindowThemeIs":
+    "Saglabātā loga tēma {jSON} nav tāda, kas šim būvējumam ir, tāpēc logs ir tumšs. Izvēlieties tēmu Iestatījumi → Izskats.",
+  "store.theStoredTerminalPaletteIs":
+    "Saglabātā termināļa palete {jSON} šeit nav instalēta, tāpēc rūtis tiek zīmētas ar {findPalette}. Lai to aizstātu, izvēlieties kādu Iestatījumi → Izskats.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nevarēja nolasīt, kādu fona darbu tas šajā sesijā ir darījis, tāpēc Deck to neuzskaita. {reason}",
+  "store.aProgramOnAskedTo":
+    "Programma datorā {where} prasīja ierakstīt starpliktuvē {bytes} baitus. Starpliktuves rakstīšana ir iestatīta uz Aizliegt, tāpēc nekas netika ierakstīts.",
+  "store.aProgramOnWroteTo":
+    "Programma datorā {where} ierakstīja starpliktuvē. Jūs vienmēr atļaujat šo resursdatoru; Iestatījumi → Tervin Rules to atsauc.",
+  "store.aProgramOnAskedTo2":
+    "Programma datorā {where} prasīja ierakstīt starpliktuvē {bytes} baitus. Jūs atļaujat šo resursdatoru, bet sistēma atteica rakstīšanu, tāpēc starpliktuve nav mainīta. Lai rakstīšana izdotos, logam jābūt fokusā.",
+  "store.theClipboardWriteFromWas":
+    "Starpliktuves rakstīšana no {host} tika atļauta, bet sistēma to atteica, tāpēc starpliktuve nav mainīta. Webview nevar tajā rakstīt, kamēr tā logs nav fokusā.",
+  "store.thereIsNoTerminalProfile": "Nav termināļa profila ar nosaukumu {id}.",
+  "store.couldNotBeRead": "{name} nevarēja nolasīt: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} ir saglabāts kā palaišanas konfigurācija un vairs tāda nav. Aizmirstiet to un saglabājiet salikumu vēlreiz.",
+  "store.aLaunchConfigurationNeedsA": "Palaišanas konfigurācijai vajag nosaukumu.",
+  "store.thereIsNothingHereThat":
+    "Šeit nav nekā, ko var atvērt no jauna, tāpēc nav ko saglabāt. Rūts ar aģentu nav pārstartējama; tās Thread ir Vēsturē.",
+  "store.describesNoPaneThatCan":
+    "„{name}” neapraksta nevienu rūti, ko var atvērt, tāpēc nekas netika atvērts.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nevarēja nolasīt gaidošos atļauju pieprasījumus, tāpēc gaidošs var nebūt ekrānā, un citur atbildēts var tur vēl būt. {reason}",
+  "store.backTo": "Atpakaļ uz {title}",
+  "store.thePane": "rūts",
+  "store.backTo2": "Atpakaļ uz {panes}",
+  "store.theSessionEndedBeforeA":
+    "Sesija beidzās, pirms aizturētu uzvedni varēja nosūtīt. Tā tiek paturēta virs ziņojuma lauka: „{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "Sesija beidzās, pirms {n} aizturētās uzvednes varēja nosūtīt. Tās tiek paturētas virs ziņojuma lauka.",
+  "store.sendingAHeldPromptFailed": "Aizturētas uzvednes nosūtīšana neizdevās: {unsent} („{summarise}”)",
+  "store.hasNoWindowsToAttach": "„{session}” nav logu, ko pievienot, tāpēc nekas netika atvērts.",
+  "store.aTmuxSession": "tmux sesija",
+  "store.tmuxAddedAWindowTo":
+    "tmux pievienoja logu sesijai {session}, šeit neparādītu. Atvienojieties un pievienojieties atkal, lai redzētu to kā cilni.",
+  "store.tmuxControlModeEnded": "tmux vadības režīms beidzās",
+  "store.controlModeToEnded": "Vadības režīms sesijai {session} beidzās. {ended}",
+  "store.files": "{n, plural, zero {# failu} one {# fails} other {# faili}}",
+  "store.commands": "{n, plural, zero {# komandu} one {# komanda} other {# komandas}}",
+  "store.openProjectDirectoryInThe": "Atveriet „Projekta direktorija” komandu paletē, lai to izlasītu.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, zero {Tā # trigeru jau salīdzina} one {Tā # trigeris jau salīdzina} other {Tā # trigeri jau salīdzina}} šī projekta izvadi, kas neko neizpilda; iespējošana tur aptver komandas, ko tie izpilda, un Thread, ko tie sāk.",
+  "store.itsPolicyYamlHas1":
+    "Tā policy.yaml ir 1 noteikums, kas aizliedz vai jautā, un tas negaida, līdz šo direktoriju iespējo. Iestatījumi, Apstiprinājumi pasaka, vai tas ir spēkā.",
+  "store.itsPolicyYamlHasRules":
+    "Tā policy.yaml ir {restricting} noteikumi, kas aizliedz vai jautā, un tie negaida, līdz šo direktoriju iespējo. Iestatījumi, Apstiprinājumi pasaka, kuri ir spēkā.",
+  "store.theRestOfTheDirectory": "{rules} Pārējā direktorija nav iespējota, līdz tā nolasīta vēlreiz.",
+  "store.nothingFromItIsEnabled": "Nekas no tās nav iespējots, līdz tā nolasīta vēlreiz.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} ir komitēta .tervin/ direktorija, kas kopš iespējošanas ir mainījusies: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Pārējā direktorija nav iespējota, un nekas nav darbojies.",
+  "store.nothingInItIsEnabled": "Nekas tajā nav iespējots, un nekas nav darbojies.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} ir komitēta .tervin/ direktorija: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Projekta sakne tagad ir {root}; {kept}, un pārcelšana attiecas uz nākamo sākto Thread.",
+  "store.aFew": "daži",
+  "tasklist.inProgress": "notiek",
+  "tasklist.toDo": "jādara",
+  "tasklist.withNoStateGiven": "bez dota stāvokļa",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` nav ne `folder`, ne `worktree`",
+  "templates.questionsIsNotAList": "`questions` nav saraksts ar ne vairāk kā {mAXQUESTIONS}",
+  "templates.question": "jautājums {index} {why}",
+  "templates.isNotAQuestion": "nav jautājums",
+  "templates.hasNoUsableName": "tam nav izmantojama `name`",
+  "templates.hasTheNameOfAn": "tam ir agrāka jautājuma nosaukums",
+  "templates.hasAKindTervinDoes": "tam ir `kind`, ko Tervin nezina",
+  "templates.hasAChoicesCommandWhich": "tam ir `choices_command`, kāda izkārtojuma jautājumam nevar būt",
+  "templates.hasAThatIsNot": "tam ir `{key}`, kas nav vienkāršs teksts",
+  "templates.hasChoicesThatAreNot": "tam ir `choices`, kas nav vienkārša teksta saraksts",
+  "templates.didNotSayWhatIt": "{silent} nepateica, ko tas satur.",
+  "templates.aLayoutHoldsAtMost":
+    "Izkārtojumā ir ne vairāk kā {mAXLAYOUTWINDOWS} logi, tāpēc tas netika saglabāts.",
+  "templates.thisLayoutsSoItWas": "Šī izkārtojuma {problem}, tāpēc tas netika saglabāts.",
+  "terminalimage.thePictureIsDamagedAnd": "Attēls ir bojāts, un to nevar zīmēt.",
+  "terminalimage.thisWindowCouldNotDraw": "Šis logs nevarēja uzzīmēt attēlu.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin redz, ko šis Thread dara, bet nevar to apturēt, tāpēc šis ir ieraksts, nevis vārti.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Šo run izlemj SCF vārti. Atbildiet uz vienu SCF vai no Board, SCF, Apstiprinājumi; vadiet to SCF.",
+  "threadstate.structured": "Strukturēts",
+  "threadstate.enhancedCli": "Uzlabots CLI",
+  "threadstate.genericTerminal": "Vispārīgs terminālis",
+  "threadstate.answers": "atbild",
+  "threadstate.cannotAct": "nevar rīkoties",
+  "toastverbs.view": "Skatīt",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminālis",
+  "toastverbs.auditLog": "Audita žurnāls",
+  "toastverbs.refusedRecordedInTheAudit": "Atteikts. Pierakstīts auditā.",
+  "toastverbs.verdictRequestedOn": "Prasīts spriedums par {title}",
+  "triggers.notEnabled": "nav iespējots",
+  "triggers.projectDirectoryShowsWhatIs":
+    "„Projekta direktorija” parāda, kas tur ir un ko aptver iespējošana.",
+  "triggers.enabledForFilesThatHave": "iespējots failiem, kas kopš tā laika mainījušies",
+  "triggers.enabledButForOtherFiles":
+    "iespējots, bet citiem failiem, nevis tiem, no kuriem šis trigeris nolasīts",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin iespējotos ielādē pats dažās sekundēs.",
+  "triggers.runACommand2": "izpildīt komandu",
+  "triggers.runCommands": "izpildīt komandas: {run}",
+  "triggers.startAThread": "sākt Thread",
+  "triggers.startThreads": "sākt {startThread} Thread",
+  "triggers.triggerMatchedAndItComes":
+    "Trigeris „{triggerName}” atbilda, un tas nāk no šī projekta .tervin/ direktorijas, kas ir {because}. Tas prasīja {asked}. Tervin to nedarīja.",
+  "triggers.noOtherTriggerRunsA":
+    "Neviens cits trigeris tajā rūtī neizpilda komandu tā vietā, līdz komanda, kurai tas atbilda, beidzas.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigeris „{triggerName}” atbilda vēlreiz, kamēr vēl gaidīja, līdz komanda, kurai tas atbilda, beidzas, tāpēc `{first}` netika nosūtīts divreiz. Par atbilstošo komandu izpilda vienu komandu, nevis vienu par katru tās rindu.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigeris „{triggerName}” atbilda vēlreiz, kamēr komanda, ko tas izpildīja pagājušoreiz, vēl darbojās, tāpēc `{first}` netika izpildīts otrreiz.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigeris „{triggerName}” atbilda vēlreiz {round} sekunžu laikā pēc savas izpildes, tāpēc `{first}` netika izpildīts vēlreiz. Tas neļauj trigerim aktivizēties uz paša izpildītās komandas izvadi.",
+  "triggers.triggerMatchedInAPane":
+    "Trigeris „{triggerName}” atbilda rūtī, kas vairs nav atvērta, tāpēc `{first}` netika izpildīts.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigeris „{triggerName}” atbilda, un tā rūts tiek paturēta šī projekta .tervin/ trigerim, kura komanda tika paturēta, līdz komanda, kurai tas atbilda, beidzas, tāpēc `{first}` netika nosūtīts tā vietā.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigeris „{triggerName}” atbilda, un Tervin jau kaut ko izpilda tās rūts uzvednē, tāpēc `{first}` netika nosūtīts.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigeris „{triggerName}” atbilda, un rūts, kurā tas atbilda, neziņoja komandas robežu: rūts `ssh` iekšienē vai tāda, kuras čaulai nav Tervin integrācijas. Tervin nevar pateikt, vai tā rūts ir uzvednē, tāpēc `{first}` tajā netika ierakstīts.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigeris „{triggerName}” gaidīja {round} minūtes un neredzēja, ka komanda, kurai tas atbilda, sasniegtu uzvedni, tāpēc `{first}` netika nosūtīts. Tervin trigera komandu ieraksta uzvednē un nekur citur.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigeris „{triggerName}” nevarēja novērot, kad beidzas komanda, kurai tas atbilda, tāpēc `{first}` netika nosūtīts: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigeris „{triggerName}” atbilda rūtī, ko aizvēra, pirms komanda, kurai tas atbilda, beidzās, tāpēc `{first}` netika izpildīts.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigeris „{triggerName}” gaidīja, līdz komanda, kurai tas atbilda, beidzas, un līdz tam Tervin jau izpildīja ko citu tās rūts uzvednē, tāpēc `{first}` netika nosūtīts.",
+  "triggers.triggerCouldNotBeRun":
+    "Trigeri „{triggerName}” nevarēja izpildīt: {reason} Vai `{first}` sasniedza rūti, nav zināms.",
+  "triggers.triggerAsksToStartA":
+    "Trigeris „{triggerName}” prasa sākt Thread un neprasa pievienot izvadi, kurai tas atbilda, tāpēc nekas netika sākts un nekas nepameta šo datoru. Šī darbība pievieno komandas, kurā tas atbilda, izvadi, un to dara tikai trigerim, kas tā saka.",
+  "triggers.triggerAsksToStartA2":
+    "Trigeris „{triggerName}” prasa sākt Thread ar pievienotu atbilstošās komandas izvadi, un rūts, kurā tas atbilda, neziņoja komandas robežu: rūts `ssh` iekšienē vai tāda, kuras čaulai nav Tervin integrācijas. Nav saglabātas izvades, ko pievienot, tāpēc Thread netika sākts.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigeris „{triggerName}” atbilda vēlreiz, kamēr jau gaidīja, līdz komanda, kurai tas atbilda, beidzas. Par šo komandu sāk vienu Thread, nevis vienu par katru atbilstošo rindu.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigeris „{triggerName}” sāka Thread mazāk nekā pirms {round} sekundēm, tāpēc šai komandai nesāka vēl vienu. Tas neļauj neizdevušos komandu cilpai kļūt par aģentu katrai no tām.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigeris „{triggerName}” gaidīja {round} minūtes un neredzēja, ka komanda, kurai tas atbilda, beidzas, tāpēc Thread netika sākts un nekas netika nosūtīts.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigeris „{triggerName}” nevarēja novērot, kad beidzas komanda, kurai tas atbilda, tāpēc Thread netika sākts: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigeris „{triggerName}” nevarēja nolasīt `{command}` izvadi, tāpēc Thread netika sākts: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigeris „{triggerName}” sāka Thread ar pievienotu `{command}` izvadi.",
+  "triggers.triggerCouldNotStartA":
+    "Trigeris „{triggerName}” nevarēja sākt Thread priekš `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigeris „{name}” atbilda {n} rindām. Jaunākā: {line}",
+  "triggers.markTheMatchedLine": "atzīmēt atbilstošo rindu",
+  "triggers.saySoInTheNotice2": "pateikt paziņojumu joslā",
+  "triggers.noteTheMatchOnThe2": "pierakstīt atbilstību pie Block",
+  "triggers.runACommand3": "izpildīt komandu",
+  "triggers.startAThread2": "sākt Thread",
+  "triggers.notPerformed": "{highlight} (nav veikts)",
+  "triggers.withTheOutputAttached": "{startThread} ar pievienotu izvadi",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nav sākts: izvade nav pievienota)",
+  "triggers.nothingThisTriggerMatchesIn": "neko: šis trigeris atbilst klusi",
+  "triggers.whenOutputMatches": "kad izvade atbilst /{pattern}/ · {trigger}",
+  "triggers.waiting": "gaida",
+  "triggers.aCommandThisTriggerAsked":
+    "Komanda, ko šis trigeris prasīja izpildīt, gaida lēmumu. Nekas netiek nosūtīts, līdz uz to atbild, un atbildēt uz to trigeris pats nevar.",
+  "triggers.off": "izslēgts",
+  "triggers.theCommittedFileSwitchedThis": "Komitētais fails izslēdza šo trigeri.",
+  "triggers.notRunning": "nedarbojas",
+  "triggers.inForce": "spēkā",
+  "triggers.commandsItRuns": "{n, plural, zero {# komandu} one {# komandu} other {# komandas}} tas izpilda",
+  "triggers.threadsItStarts": "{n, plural, zero {# Thread} one {# Thread} other {# Thread}} tas sāk",
+  "triggers.withheldThisProjectsTervinIs":
+    "Paturēts: {held}. Šī projekta .tervin/ ir apstiprināts, un šis trigeris tika nolasīts no citiem failiem, nevis apstiprinātajiem, ko Tervin ielādē pats dažās sekundēs. Paraugs tagad salīdzina, un tas neko neizpilda.",
+  "triggers.offUntilThisProjectsTervin":
+    "Izslēgts, līdz šī projekta .tervin/ tiek apstiprināts{again}: {held}. Paraugs tagad salīdzina, un tas neko neizpilda.",
+  "viewport.linesBelow": "{n, plural, zero {# rindu} one {# rinda} other {# rindas}} zemāk",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Paziņojumi",
+  "toastHost.dismiss": "Aizvērt",
+  "agents.answerTo": "Atbilde uz: {question}",
+  "agents.howThisWasSettled": "Kā tas tika atrisināts",
+  "agents.resolve": "Atrisināt",
+  "agents.nothingIsWaitingOnYou": "Nekas negaida jūs.",
+  "agents.readingTheThreadsThisProject": "Nolasa Thread, ko šis projekts ir palaidis.",
+  "agents.theThreadsThisProjectHas":
+    "Šī projekta palaistos Thread nevarēja nolasīt, tāpēc šis tukšais saraksts nav to skaits.",
+  "agents.noAgentThreadsYet": "Vēl nav aģenta Thread.",
+  "previews.previews": "Priekšskatījumi",
+  "previews.isDrivingThisPage": "{name} vada šo lapu",
+  "previews.noAgentIsDrivingThis": "Neviens aģents nevada šo lapu",
+  "previews.lastAction": "Pēdējā darbība: {last}",
+  "previews.stopDrivingAndCloseThis": "Pārtraukt vadību un aizvērt šo priekšskatījumu",
+  "previews.stop": "Apturēt",
+  "previews.letAnAgentDrive": "Ļaut aģentam vadīt",
+  "agents.you": "Jūs",
+  "agents.observed": "{label} · novērots",
+  "agents.approved": "Apstiprināts.",
+  "agents.startAgentAbove": "Aģenta sākšana augšā",
+  "agents.startsOne": "sāk vienu.",
+  "agents.historyUnderMoreInThe": "Vēsture, sānjoslas izvēlnē Vairāk,",
+  "agents.holdsThemUnderDecisions": "tos glabā sadaļā Lēmumi.",
+  "agents.agents": "Aģenti",
+  "phases.circuitBreaker": "{state}, drošinātājs",
+  "phases.sinceCircuitBreaker": "{state} kopš {day}{at}, drošinātājs",
+  "phases.circuitBreakerSessionOpenCb": "drošinātāja sesija atvērta; `cb` nevarēja pajautāt",
+  "board.board": "Board",
+  "board.newTask": "Jauns Task",
+  "board.theBoardCouldNotBe": "Board nevarēja nolasīt",
+  "board.readTheBoardAgain": "Nolasīt Board vēlreiz",
+  "board.nothingOnTheBoardYet": "Board vēl nekā nav.",
+  "board.openSpecs": "Atvērt Specs",
+  "board.aTaskIsOnePiece":
+    "Task ir viena deleģēta darba daļa: kāda uzrakstīts spec, Role un zars, kurā tas darbojas. Specs ir faili zem .tervin/specs/ šajā projektā un spec-kit faili zem specs/. Apstiprinot plānu vai importējot tasks.md sadaļā Specs, tā Task tiek ielikti šeit, un „Jauns Task” augšā izveido vienu.",
+  "board.deleteThisTask": "Dzēst šo Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} pazūd kopā ar tā pārejām, spriedumiem un jebkuru uz tā stāvošu vārtu pieprasījumu. Tā Ledger rindas ir aizzīmogotas un paliek. Šeit neko nevar atsaukt.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} pazūd kopā ar tā {criteria} pieņemšanas kritērijiem, pārejām, spriedumiem un jebkuru uz tā stāvošu vārtu pieprasījumu. Tā Ledger rindas ir aizzīmogotas un paliek. Šeit neko nevar atsaukt.",
+  "board.archiveKeepsTheCardAnd":
+    "Arhivēšana patur kartīti un visu, ko tā pierakstīja, un noņem to no Board.",
+  "board.keepIt": "Paturēt",
+  "board.delete": "Dzēst",
+  "newTask.theOpenProjectHasNot": "Atvērtais projekts vēl nav nolasīts, tāpēc nav Board, kurā to ielikt.",
+  "newTask.filed": "Izveidots {key}.",
+  "newTask.newTask": "Jauns Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Uz tā palaistam aģentam nosūta virsrakstu un kritērijus. Zem Spec, ko neviens nav apstiprinājis, tas gaida Backlog, līdz kāds to izdara.",
+  "newTask.title": "Virsraksts",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Nav Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Nav Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Pieņemšanas kritēriji, pa vienam katrā rindā",
+  "newTask.notesFromTheBlock": "Piezīmes no Block",
+  "newTask.ranInKeptOnThe":
+    "Izpildīts mapē {cwd}. Paturēts pie Task. Palaišana tos nenosūta savam aģentam; Grill, Orbit run un pull request melnraksts tos iekļauj.",
+  "newTask.cancel": "Atcelt",
+  "newTask.filing": "Izveido…",
+  "newTask.fileTask": "Izveidot Task",
+  "sendBack.sendBack": "Atgriezt {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Tā aģentam nosūta šo piezīmi. Kur aģents ir aizgājis, Task gaida citu, kam to nosūta palaišanas brīdī.",
+  "sendBack.note": "Piezīme",
+  "sendBack.cancel": "Atcelt",
+  "sendBack.sendBack2": "Atgriezt",
+  "lanes.lane": "Josla {lane}",
+  "lanes.port": "Ports {port}",
+  "lanes.tervinHasNoRecordThat": "Tervin nav ieraksta, ka tā aģents būtu sācies.",
+  "lanes.pickedByYou": "{title}, jūsu izvēlēts",
+  "lanes.ofLanesStillWorking": "Vēl strādā {working} no {n} joslām",
+  "lanes.lanesNotAllObservedIn": "{n} joslas, ne visas novērotas šajā logā",
+  "lanes.noLaneIsStillWorking": "Neviena josla vairs nestrādā. Izvēlieties vienu Review",
+  "board.backlog2": "Backlog",
+  "board.held": "Aizturēts",
+  "board.blocked": "Bloķēts",
+  "board.aVerdictIsPendingAnswer":
+    "Spriedums gaida. Atbildiet uz to Review sprieduma joslā, pirms pārvietojat šo kartīti.",
+  "board.portIsAlsoRecordedOn": "Ports {port} ir pierakstīts arī pie {key}",
+  "board.portIsMentionedListeningIn": "Ports {port} pieminēts kā klausīšanās {key} Block {id}",
+  "board.theProjectMovedWhileThat":
+    "Projekts pārvietojās, kamēr šī izvēlne bija atvērta, tāpēc ar to kartīti nekas netika darīts.",
+  "board.theProjectMovedDuringThat":
+    "Projekts pārvietojās šīs vilkšanas laikā, tāpēc ar to kartīti nekas netika darīts.",
+  "board.openVerdictBar": "Atvērt sprieduma joslu",
+  "board.startAgentRun": "Sākt aģenta run",
+  "board.startArenaRun": "Sākt arēnas run",
+  "board.moveToInProgress": "Pārvietot uz Notiek",
+  "board.runChecks": "Izpildīt pārbaudes",
+  "board.duplicate": "Dublēt",
+  "board.archive": "Arhivēt",
+  "board.isArchivedEverythingItRecorded": "{key} ir arhivēts. Viss, ko tas pierakstīja, tiek paturēts.",
+  "board.delete2": "Dzēst",
+  "board.filedACopyOf": "Izveidots {key}, {key2} kopija.",
+  "board.filedACopyOfWith":
+    "Izveidots {key}, {key2} kopija ar tā {n} pieņemšanas kritērijiem, neviens nav izpildīts.",
+  "board.hasMovedOnSinceIts": "{key} ir pavirzījies, kopš tā pārbaudes apstājās. Nekas netika nosūtīts.",
+  "board.isSentBack": "{key} ir atgriezts.",
+  "board.clarifying": "Precizē",
+  "board.ofCriteriaMet": "Izpildīti {met} no {n} kritērijiem",
+  "board.openQuestionsOn":
+    "{n, plural, zero {# atvērtu jautājumu} one {# atvērts jautājums} other {# atvērti jautājumi}} pie {spec}",
+  "board.onGithub": "#{number} {entry} GitHub",
+  "board.port": "Ports {port}",
+  "board.on": "datorā {alias}",
+  "board.noAgentIsOnThis": "Neviens aģents šeit nestrādā ar šo Task; klikšķis to atlasa.",
+  "board.clickToOpenItsThread": "Noklikšķiniet, lai atvērtu tā Thread terminālī.",
+  "board.aVerdictIsPendingAnswer2":
+    "Spriedums gaida. Atbildiet uz to Review sprieduma joslā, pirms arhivējat šo Task.",
+  "board.resolveOpenQuestionsInThis": "Vispirms atrisiniet atvērtos jautājumus šajā spec",
+  "board.noReasonWasRecorded": "iemesls netika pierakstīts",
+  "board.noDestinationColumnIsAvailable": "Šobrīd nav pieejama mērķa kolonna.",
+  "board.youCanDropThisCard": "Šo kartīti var nomest: {availableColumns}.",
+  "board.cannotDropInto": "Nevar nomest kolonnā {column}: {reason}{punctuation}",
+  "board.startedWithAProblem": "sākts ar problēmu",
+  "board.didNotStart": "nesākās",
+  "board.lane": "Josla {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn":
+    "Arēna palaista: {n, plural, zero {# joslu} one {# josla} other {# joslas}} priekš {title}",
+  "board.agentLaunchedOn": "Aģents palaists: {agent} priekš {title}",
+  "board.agentLaunchedOn2": "Aģents palaists priekš {title}",
+  "board.andItsCriteriaAreGone": "{key} un tā kritēriji ir pazuduši. Tā Ledger rindas nav.",
+  "debug.opensInReview": "atveras Review",
+  "debug.noRoute": "nav maršruta",
 };
 
 export const READ: LanguageFile["READ"] = {};
