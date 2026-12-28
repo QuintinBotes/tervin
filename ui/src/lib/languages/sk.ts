@@ -266,7 +266,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launch.handoff.title": "Odovzdať tento Task",
   "launch.handoff.lanes":
     "Task preberie jeden agent. Pri dvoch a viacerých pracuje každý vo vlastnej pracovnej kópii z toho istého balíka a jedného si vyberiete v Review.",
-  "checks.title": "Kontroly podľa zásobníka",
+  "checks.title": "Kontroly podľa stacku",
   "checks.run": "Spustiť Ponytail",
   "checks.asking": "Zisťujú sa pluginy Claude",
   "checks.with": "Spustiť {name}",
@@ -367,11 +367,11 @@ export const LINES: LanguageFile["LINES"] = {
     "Súbory: {path} (packet.md, events.jsonl, stderr.log; Tervin prečítal last.json, a ak last.json chýbal, koniec stderr.log)",
   "partner.looked": "stavový adresár stack-partner sa nenašiel; Tervin hľadal v {path}.",
   "partner.sent": "Odoslané komu: {to}",
-  "settings.stack.title": "Zásobník",
-  "settings.stack.reading": "Číta sa zásobník…",
+  "settings.stack.title": "Stack",
+  "settings.stack.reading": "Číta sa stack…",
   "settings.stack.graph": "Graf kódu podľa stack-graph",
-  "settings.stack.tools": "Nástroje, ktoré zásobník používa",
-  "settings.stack.health": "Stav zásobníka",
+  "settings.stack.tools": "Nástroje, ktoré stack používa",
+  "settings.stack.health": "Stav stacku",
   "settings.stack.doctor": "Spustiť stack-doctor",
   "settings.stack.doctoring": "stack-doctor beží…",
   "settings.stack.doctorNote":
@@ -671,8 +671,8 @@ export const LINES: LanguageFile["LINES"] = {
     "V karte „{title}“ sa pred reštartom Tervinu videla relácia Claude Code. Napísať vloží k promptu panela príkaz, ktorý v nej pokračuje. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
   "app.toast.heldCommand":
     "Karta „{title}“ sa otvorila s príkazom, ktorý môže spustiť agenta, takže ho Tervin sám nespustil. Napísať ho vloží k promptu panela. Return sa s ním neposiela; platia klávesové väzby vášho shellu. Jeho spustenie môže minúť tokeny. Príkaz: {command}",
-  "app.notice.noThreadToInterrupt": "Žiadny Thread nie je vybraný, takže niet kolo, ktoré prerušiť.",
-  "app.notice.noPaneToClear": "Žiadny panel nie je aktívny, takže niet terminál, ktorý vymazať.",
+  "app.notice.noThreadToInterrupt": "Žiadny Thread nie je vybraný, takže niet kola na prerušenie.",
+  "app.notice.noPaneToClear": "Žiadny panel nie je aktívny, takže niet čo vymazať.",
   "app.notice.directoryGone": "{gone} tam nie je, takže tento shell sa spustil v {root}.",
   "app.notice.noPaneWaiting": "Žiadny iný panel na vás nečaká.",
   "app.notice.nothingToArrange": "Niet čo usporiadať: táto karta má jeden panel.",
@@ -683,7 +683,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Žiadny panel sa neotvoril: {actor} žiada o {verb} v karte, ktorú usporadúva tmux. Tú rozdeľuje tmux.",
   "app.notice.ctlCloseRefused":
     "Nič sa nezavrelo: {actor} žiada o {verb}, a po tom, čo sa Tervin pozrel, sa niečo začalo spúšťať alebo sa karta zmenila.",
-  "app.notice.noPaneToSelect": "Žiadny panel nie je aktívny, takže niet terminál, v ktorom vyberať.",
+  "app.notice.noPaneToSelect": "Žiadny panel nie je aktívny, takže niet v čom vyberať.",
   "app.notice.noPaneForBlocks":
     "Žiadny panel nie je aktívny, takže niet hraníc príkazov, medzi ktorými sa pohybovať.",
   "app.notice.noBlockBoundaries":
@@ -1090,7 +1090,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nič to nevyvoláva. Prechádzanie zhôd existuje len vnútri prekryvného hľadania, cez Enter a ⇧Enter.",
   "keymap.none.searchPrev": "Nič to nevyvoláva. ⇧Enter krokuje dozadu vnútri prekryvného hľadania.",
   "keymap.none.agentMode":
-    "Nič to nevyvoláva a niet režim agenta, ktorý by sa prepínal: Thread beží pod profilom agenta, ktorý otvára ⇧⌘P.",
+    "Nič to nevyvoláva a niet režimu agenta, ktorý by sa prepínal: Thread beží pod profilom agenta, ktorý otvára ⇧⌘P.",
   "keymap.component.composerSend":
     "Obsluhuje to samo pole správy Threadu; prenastavenie tu to nepresunie. ⌘⏎ aj ⌃⏎ odosielajú.",
   "keymap.component.agentInterrupt":
@@ -2165,7 +2165,7 @@ export const LINES: LanguageFile["LINES"] = {
     "obsah {n, plural, one {# priečinka} few {# priečinkov} other {# priečinkov}} o 24 úrovní nižšie",
   "search.text.left.lines": "{n, plural, one {# riadok} few {# riadky} other {# riadkov}} nad 64 KB",
   "search.text.filtered":
-    "Neprehľadané: text súboru nehovorí nič o tom, kto ho napísal, kde a kedy. Nastavené: {named} {n, plural, one {(# filter)} few {(# filtre)} other {(# filtrov)}}. Vymažte to a súbory sa prehľadajú znova.",
+    "Neprehľadané: text súboru nehovorí nič o tom, kto ho napísal, kde a kedy. {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Vymažte to a súbory sa prehľadajú znova.",
   "search.scrollback.bound":
     "{panes, plural, one {Prehľadaný # panel} few {Prehľadané # panely} other {Prehľadaných # panelov}}, od najnovšieho riadka, najviac {rows} zhodných riadkov na panel. Karta, ktorú ste neotvorili, nemá terminál, v ktorom hľadať. {find}",
   "search.scrollback.secret":
@@ -2175,7 +2175,7 @@ export const LINES: LanguageFile["LINES"] = {
   "search.scrollback.regex":
     "Neprehľadané: v otvorených termináloch sa hľadá len obyčajný text, pretože regulárny výraz by mohol okno zdržať. {find}",
   "search.scrollback.filtered":
-    "Neprehľadané: panel drží text a nič o tom, odkiaľ pochádza (žiadna vetva, stroj, stav ukončenia ani agent). Nastavené: {named} {n, plural, one {(# filter)} few {(# filtre)} other {(# filtrov)}}. Vymažte to a otvorené panely sa prehľadajú znova.",
+    "Neprehľadané: panel drží text a nič o tom, odkiaľ pochádza (žiadna vetva, stroj, stav ukončenia ani agent). {n, plural, one {Nastavený filter} few {Nastavené filtre} other {Nastavené filtre}}: {named}. Vymažte to a otvorené panely sa prehľadajú znova.",
   "search.scrollback.heading": "Scrollback naprieč panelmi",
   "search.scrollback.none":
     "Žiadny panel zatiaľ nemá terminál, takže niet scrollbacku na prehľadanie. Karta, ktorá nikdy nebola na obrazovke, nespustila shell.",
@@ -2188,7 +2188,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ten riadok už v paneli nie je: bol vymazaný alebo vypadol z toho, čo si panel drží.",
   "search.scrollback.find": "{chord} prehľadá panel pred vami, a to celý.",
   "search.scrollback.findUnbound": "Hľadať v termináli prehľadá panel pred vami, a to celý.",
-  "search.prompt.noThread": "Toto sa zaznamenalo bez Threadu, takže niet ktorý otvoriť.",
+  "search.prompt.noThread": "Toto sa zaznamenalo bez Threadu, takže niet čo otvoriť.",
   "keys.label": "Prehľad klávesnice",
   "keys.title": "Klávesy",
   "keys.filter": "Filtrovať podľa akcie alebo klávesov",
@@ -2678,10 +2678,10 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.announcing": "Oznamovanie výstupu terminálu",
   "settings.label.notAnnouncing": "Výstup terminálu sa neoznamuje",
   "settings.notice.fallbackCleared":
-    "Záznam o ústupe sa vymazal. Panely otvorené odteraz skúsia znova WebGL; tie už otvorené si nechávajú vykresľovač, ktorý pripojili.",
+    "Záznam o ústupe sa vymazal. Panely otvorené odteraz skúsia znova WebGL; tie už otvorené si nechávajú renderer, ktorý pripojili.",
   "settings.notice.pasteHistoryEmptied": "História vkladania sa vyprázdnila. Nič ďalšie sa neuchová.",
   "settings.notice.rendererAutomatic":
-    "Voľba vykresľovača sa vrátila na automatickú a akýkoľvek záznam o skoršom ústupe sa vymazal.",
+    "Voľba renderera sa vrátila na automatickú a akýkoľvek záznam o skoršom ústupe sa vymazal.",
   "session.unread":
     "Tervin nedokázal prečítať vašu poslednú reláciu. Ostáva, ako je, a karty tohto okna sa cez ňu neukladajú. Ak sa jej chcete vzdať a znova ukladať, vypnite v Nastaveniach Znova otvoriť poslednú reláciu, čo vymaže uloženú reláciu každého okna, a potom to zapnite.",
   "settings.notice.sessionDeleted": "Uložené rozloženie a výstup terminálu boli vymazané.",
@@ -2695,8 +2695,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin nedokázal prečítať vaše profily terminálu. Dôvod je v lište oznámení; nič sa tu nezmenilo.",
   "settings.renderer.auto": "Automaticky",
   "settings.renderer.auto.why": "WebGL, s vlastným ústupom, ak ho nejaký beh neprežije.",
-  "settings.renderer.dom.why": "Vstavaný vykresľovač xterm. Pomalší z dvoch a ten bez GPU v ceste.",
-  "settings.renderer.none": "Zatiaľ žiadny panel nepripojil vykresľovač, takže niet čo hlásiť.",
+  "settings.renderer.dom.why": "Vstavaný renderer xterm. Pomalší z dvoch a ten bez GPU v ceste.",
+  "settings.renderer.none": "Zatiaľ žiadny panel nepripojil renderer, takže niet čo hlásiť.",
   "settings.renderer.webgl.why": "Najrýchlejší a ten, ktorý môže zhodiť okno so sebou.",
   "settings.newTab.terminal": "Terminál",
   "settings.newTab.worktree": "Git worktree",
@@ -3553,7 +3553,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.terminalFont": "Písmo terminálu",
   "settings.label.terminalPalette": "Paleta terminálu",
   "settings.label.terminalProfiles": "Profily terminálu",
-  "settings.label.terminalRenderer": "Vykresľovač terminálu",
+  "settings.label.terminalRenderer": "Renderer terminálu",
   "settings.label.translucency": "Priehľadnosť okna a rozmazanie pozadia · neponúka sa",
   "settings.label.unclassified": "Správy, ktoré Tervin nevedel zaradiť",
   "settings.label.visualBell": "Vizuálny zvonček",
@@ -3718,7 +3718,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.advanced.more": "Ďalšie rozšírené nastavenia",
   "settings.fold.terminal": "Písmo terminálu a ďalšie",
   "settings.fold.terminal.line":
-    "Paleta, písmo a veľkosť, kurzor, scrollback, ligatúry, vykresľovač, relácia, história vkladania, prístupnosť, rozloženie a úpravy promptu.",
+    "Paleta, písmo a veľkosť, kurzor, scrollback, ligatúry, renderer, relácia, história vkladania, prístupnosť, rozloženie a úpravy promptu.",
   "settings.fold.approvals": "Ďalšie nastavenia schvaľovania",
   "settings.fold.approvals.line":
     "Koľko Tervin vysvetľuje, zápisy programov do schránky, pravidlá politiky a auditný záznam.",
@@ -3793,7 +3793,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Zaznamenáva, čo sa žiadalo, čo sa rozhodlo, kým a čo bežalo. Záznamy staršie než nastavenie histórie sa mažú.",
   "settings.policyRules.hint":
     "Schvaľovanie patrí Tervinu, nech koná ktorýkoľvek agent. Schválenie je viazané na presnú akciu: schválenie `rm -rf build` nikdy neschváli `rm -rf /`.",
-  "settings.label.boardRules": "Pravidlá boardu",
+  "settings.label.boardRules": "Pravidlá Boardu",
   "settings.boardRules.hint":
     "Po jednej zmene najviac 10 presunov na pravidlo. Pravidlo, ktoré to prekročí, sa samo vypne a povie to tu.",
   "settings.label.routines": "Rutiny",
@@ -4110,7 +4110,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.quickHotkey.hint":
     "Druhá skratka, ktorá otvorí jeden shell pri okraji obrazovky, nad akoukoľvek aplikáciou, a znova ho odloží. Okna pracovného priestoru sa nedotýka.",
   "settings.renderer.hint":
-    "WebGL udrží prúdiaci záznam zostavovania v snímkovej frekvencii; vykresľovač DOM je pomalší a rovnako správny.",
+    "WebGL udrží prúdiaci záznam zostavovania v snímkovej frekvencii; renderer DOM je pomalší a rovnako správny.",
   "settings.promptEditing.hint":
     "Len pole správy; panel terminálu vždy dostane každé stlačenie nedotknuté. ⌘⏎ odosiela v každom režime, samotné ⏎ je nový riadok.",
   "settings.layout.hint": "Kde je pás kariet a prieskumník súborov.",
@@ -4291,9 +4291,9 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.consent.noCommandLine":
     "Tento súbor nenesie žiadny príkazový riadok: niet čo spustiť ani s čím súhlasiť.",
   "tasks.consent.stale":
-    ".tervin/ tohto projektu sa po vašom súhlase zmenil. Prečítajte nové riadky a súhlaste znova: Otvoriť Adresár projektu vyššie.",
+    ".tervin/ tohto projektu sa po vašom súhlase zmenil. Prečítajte nové riadky a súhlaste znova: otvorte vyššie Adresár projektu.",
   "tasks.consent.unasked":
-    ".tervin/ tohto projektu nebol povolený, takže sa tu nič nedá spustiť. Otvoriť Adresár projektu vyššie.",
+    ".tervin/ tohto projektu nebol povolený, takže sa tu nič nedá spustiť. Otvorte vyššie Adresár projektu.",
   "tasks.consent.notRead":
     "Riadky vyššie sú vlastné riadky súboru. Čo by táto sekvencia odoslala, sa neprečítalo, takže Spustiť sa neponúka.",
   "tasks.consent.inFlight": "Nič sa neodošle, kým „{name}“ ešte beží.",
@@ -4669,7 +4669,7 @@ export const LINES: LanguageFile["LINES"] = {
   "mergeQueue.empty":
     "V rade nič nie je. Schváliť a zlúčiť zlúči Task hneď tam, kde pred ním nič nie je, nie je v žiadnej sade a jeho vetva má najnovší commit cieľa. Každý iný čaká tu.",
   "mergeQueue.how":
-    "Vetvy sa zlučujú po jednej a sada jedným krokom. Mimo sady sa každá rebasuje na tú pred ňou, urobí sa z nej jeden commit a {checks}, potom sa ten commit zlúči. Poslať späť alebo Zamietnuť Task vyradí.",
+    "Vetvy sa zlučujú po jednej a sada jedným krokom. Mimo sady sa každá rebasuje na tú pred ňou, urobí sa z nej jeden commit a {checks}, potom sa ten commit zlúči. Vrátiť alebo Zamietnuť Task vyradí.",
   "mergeQueue.checks.none": "sa nekontroluje, pretože tento projekt nemá kontroly",
   "mergeQueue.checks.one": "sa na ňom spustí 1 kontrola projektu",
   "mergeQueue.checks.many": "sa na ňom spustia kontroly projektu v počte {n}",
@@ -4737,7 +4737,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.daemon.unreachable": "Démon na {socket} tomuto oknu neodpovedal: {reason}",
   "diagnostics.daemon.notAttached":
     "V démonovi {n, plural, one {žije # panel, ktorý toto okno nepripojilo} few {žijú # panely, ktoré toto okno nepripojilo} other {žije # panelov, ktoré toto okno nepripojilo}}.",
-  "diagnostics.renderer": "Vykresľovač",
+  "diagnostics.renderer": "Renderer",
   "diagnostics.renderer.none": "Zatiaľ nekreslí žiadny panel.",
   "diagnostics.renderer.fellBack": "Prepnuté na {to} po tom, čo jeden beh prestal odpovedať.",
   "diagnostics.renderer.idle": "Nečinný, niet čo merať.",
@@ -5103,10 +5103,10 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.board.unread": "Board sa nedal prečítať: {problem}",
   "usage.verdicts": "Výsledky verdiktov",
   "usage.verdicts.total":
-    "{n, plural, one {# verdikt zaznamenaný} few {# verdikty zaznamenané} other {# verdiktov zaznamenaných}} v tomto období. Sú to stále uložené rozhodnutia: Task poslaný späť a potom schválený je po jednom z každého a verdikty vymazaného Tasku idú s ním.",
+    "{n, plural, one {# verdikt zaznamenaný} few {# verdikty zaznamenané} other {# verdiktov zaznamenaných}} v tomto období. Sú to stále uložené rozhodnutia: Task vrátený a potom schválený je po jednom z každého a verdikty vymazaného Tasku idú s ním.",
   "usage.verdicts.none": "V tomto období nie je zaznamenaný žiadny verdikt.",
   "usage.verdicts.approve": "Schváliť",
-  "usage.verdicts.sendBack": "Poslať späť",
+  "usage.verdicts.sendBack": "Vrátiť",
   "usage.verdicts.reject": "Zamietnuť",
   "usage.verdicts.unreadable":
     "{n, plural, one {# verdikt na tomto boarde sa nedal prečítať a nie je} few {# verdikty na tomto boarde sa nedali prečítať a nie sú} other {# verdiktov na tomto boarde sa nedalo prečítať a nie je}} v žiadnom výsledku.",
@@ -5145,7 +5145,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdicts.noMatch": "Tomuto hľadaniu nezodpovedá žiadny verdikt.",
   "verdicts.noMatch.capped": "Z {shown} najnovších verdiktov tomuto hľadaniu nezodpovedá žiadny.",
   "verdicts.outcome.approve": "Schválené",
-  "verdicts.outcome.sendBack": "Poslané späť",
+  "verdicts.outcome.sendBack": "Vrátené",
   "verdicts.outcome.reject": "Zamietnuté",
   "verdicts.who.person": "Vy",
   "verdicts.note.none": "bez poznámky",
@@ -5158,7 +5158,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.cycles.about":
     "Každý Task od prvého presunu do In progress po prvý presun do Done, v období podľa času prvého dokončenia.",
   "usage.cycles.median":
-    "Medián {time} od prvého začiatku po prvé dokončenie, z {n, plural, one {# Tasku} few {# Taskov} other {# Taskov}} prvýkrát dokončených v tomto období. Poslanie späť hodiny nespúšťa odznova.",
+    "Medián {time} od prvého začiatku po prvé dokončenie, z {n, plural, one {# Tasku} few {# Taskov} other {# Taskov}} prvýkrát dokončených v tomto období. Vrátenie hodiny nespúšťa odznova.",
   "usage.cycles.none": "V tomto období sa žiadny Task prvýkrát nedokončil.",
   "usage.cycles.noMedian":
     "{n, plural, one {# Task bol prvýkrát dokončený} few {# Tasky boli prvýkrát dokončené} other {# Taskov bolo prvýkrát dokončených}} v tomto období, žiadny po začatí, takže medián nie je.",
