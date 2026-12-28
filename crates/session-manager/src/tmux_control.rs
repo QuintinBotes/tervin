@@ -126,6 +126,11 @@ pub enum Notification {
         session: String,
         name: String,
     },
+    /// Something [`Notification::LayoutChange`] does not tell: a window's place, or who else is
+    /// attached. The line is kept whole; what it means is asked for again.
+    Rearranged {
+        line: String,
+    },
     /// The control-mode client is ending. Says nothing about any process inside the
     /// session — they keep running under the server — which is why the app maps this
     /// onto the supervisor-lost pattern rather than onto an exit.
@@ -349,6 +354,9 @@ fn notification(line: &[u8]) -> Notification {
         ("%exit", reason, _) => Notification::Exit {
             reason: reason.map(String::from),
         },
+        ("%subscription-changed" | "%client-session-changed" | "%client-detached", _, _) => {
+            Notification::Rearranged { line: text }
+        }
         _ => Notification::Unclassified { line: text },
     }
 }
@@ -436,9 +444,51 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
         .collect())
 }
 
+/// Asks tmux to say when the session's windows change order: a swap or a renumbering says nothing
+/// of its own. tmux 3.2 and later, at most once a second.
+pub const ORDER_SUBSCRIPTION: &str = "refresh-client -B 'tervin::#{W:#{window_id} }'";
+
+/// A client of the server, and the windows of the session it is attached to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Client {
+    pub name: String,
+    /// In control mode, as this one is, and not somebody's terminal.
+    pub control: bool,
+    /// tmux leaves it out when it sizes windows: attached read-only, for one, or suspended.
+    pub uncounted: bool,
+    pub windows: Vec<String>,
+}
+
+/// Asks for every [`Client`]. `W:` runs over the windows of the client's own session.
+pub const CLIENTS_COMMAND: &str = "list-clients -F \
+    '#{client_name} #{client_control_mode} #{client_flags} #{W:#{window_id} }'";
+
+pub fn clients(reply: &Reply) -> Result<Vec<Client>, ControlError> {
+    Ok(listed(reply)?
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(4, ' ');
+            Some(Client {
+                name: fields.next()?.to_string(),
+                control: fields.next()? == "1",
+                uncounted: fields
+                    .next()?
+                    .split(',')
+                    .any(|flag| matches!(flag, "ignore-size" | "suspended")),
+                windows: fields
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .filter_map(|id| tmux_id('@', id))
+                    .collect(),
+            })
+        })
+        .collect())
+}
+
 /// tmux's own id, `@N` or `%N`. Each goes back into a command line, so a host that answers with
 /// anything else is not repeated.
-fn tmux_id(sigil: char, text: &str) -> Option<String> {
+pub fn tmux_id(sigil: char, text: &str) -> Option<String> {
     let digits = text.strip_prefix(sigil)?;
     (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| text.to_string())
 }
@@ -1104,12 +1154,15 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
         Located::OnPath(_) | Located::OnLoginPath(_) => CapabilityLevel::partial(
             "Exercised against tmux 3.8a, and attaching against tmux 3.7c too: a session's \
              windows are tabs and its panes are splits, and both follow what happens in tmux. \
-             New tab, split, zoom, swap, resize and close in such a tab run in tmux, so \
-             closing one ends what runs in it. \
+             New tab, split, zoom, swap, resize, close, moving a tab along the strip and moving \
+             a pane to another tab run in tmux, so closing one ends what runs in it. \
+             While somebody's terminal shows the same window it keeps that terminal's size and \
+             Tervin draws it so; with another control-mode client, or tmux before 3.2, tmux \
+             keeps it no larger than Tervin's tab. \
              Each pane opens with the last 9,900 lines of its history. Closing Tervin and \
              detaching leave everything running for the next attach. Not yet: floating \
-             panes, moving a pane to another window, exact split geometry while another tmux \
-             client holds the window at its own size, Block capture in control-mode panes, and \
+             panes, moving a divider while another tmux client holds the window at its own size, \
+             Block capture in control-mode panes, and \
              flow control beyond pipe backpressure.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};
 use session_manager::tmux_control::Attach;
+use terminal_core::{PtyConfig, PtySession};
 use tervin_app::remote::{sessions, Ssh};
 use tervin_app::tmux_cc::{Act, AttachedSession, CcEvent, CcNode, CcPane, TmuxCc, HISTORY_ROWS};
 
@@ -200,6 +201,48 @@ impl Window {
     }
 }
 
+/// A second client on a terminal of its own, which reads what tmux draws as a person's would.
+struct Terminal(PtySession);
+
+impl Terminal {
+    fn attach(server: &Server, session: &str, cols: u16, rows: u16, flags: &[&str]) -> Self {
+        let mut args: Vec<String> = [
+            "-S",
+            &server.socket().display().to_string(),
+            "attach-session",
+        ]
+        .map(String::from)
+        .into();
+        args.extend(flags.iter().chain(&["-t", session]).map(|a| a.to_string()));
+        let mut config = PtyConfig::command(
+            tervin_core::PaneId::new(),
+            server.binary.display().to_string(),
+            args,
+            None,
+        );
+        (config.cols, config.rows) = (cols, rows);
+        config.env.push(("TMUX".to_string(), String::new()));
+        let terminal = Self(PtySession::spawn(config, Arc::new(|_| {})).unwrap());
+        let size = format!("{cols}x{rows}");
+        until("the terminal is attached", || {
+            server
+                .tmux(&["list-clients", "-F", "#{client_width}x#{client_height}"])
+                .lines()
+                .any(|line| line == size)
+                .then_some(())
+        });
+        terminal
+    }
+
+    /// `C-b d`, as a person leaves.
+    fn leave(self) {
+        self.0.write(b"\x02d").unwrap();
+        until("the terminal is gone", || {
+            (!self.0.is_alive()).then_some(())
+        });
+    }
+}
+
 fn text(bytes: &Arc<Mutex<Vec<u8>>>) -> String {
     String::from_utf8_lossy(&bytes.lock().unwrap()).into_owned()
 }
@@ -343,9 +386,298 @@ fn a_window_another_client_holds_smaller_settles_and_grows_when_it_is_let_go() {
     window.quiet();
     other.quiet();
     assert_eq!(width(), "51");
+    // Two in control mode cap each other, and each window says so.
+    assert_eq!(window.now().windows[0].held, Some((51, 15)));
+    assert!(other.now().windows[0].held.is_none() && other.now().windows[0].shared);
 
     other.detach();
     until("this window's size", || (width() == "101").then_some(()));
+}
+
+/// The window's own tabs, by tmux's names.
+fn order(session: &AttachedSession) -> String {
+    let ids: Vec<&str> = session.windows.iter().map(|w| w.id.as_str()).collect();
+    ids.join(" ")
+}
+
+fn pids(server: &Server, session: &str) -> Vec<String> {
+    let mut all: Vec<String> = server
+        .tmux(&[
+            "list-panes",
+            "-s",
+            "-t",
+            session,
+            "-F",
+            "#{pane_id} #{pane_pid}",
+        ])
+        .lines()
+        .map(String::from)
+        .collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_tab_moved_here_is_moved_in_tmux_and_a_window_moved_in_tmux_is_moved_here() {
+    let Some(server) = Server::with("o") else {
+        return;
+    };
+    for _ in 0..3 {
+        server.tmux(&["new-window", "-d", "-t", "o", "/bin/sh"]);
+    }
+    let window = Window::attach(server.spec("o"));
+    let before = pids(&server, "o");
+    let names: Vec<String> = window
+        .now()
+        .panes
+        .iter()
+        .map(|p| p.pane_id.clone())
+        .collect();
+    let in_tmux = || {
+        server
+            .tmux(&["list-windows", "-t", "o", "-F", "#{window_id}"])
+            .replace('\n', " ")
+    };
+    let current = || server.tmux(&["display-message", "-p", "-t", "o:", "#{window_id}"]);
+    let to = |window: &str, beside: &str, after| Act::MoveWindow {
+        window: window.to_string(),
+        beside: beside.to_string(),
+        after,
+    };
+    assert_eq!(order(&window.now()), "@0 @1 @2 @3");
+
+    window.act("%3", to("@3", "@1", false));
+    assert_eq!(in_tmux(), "@0 @3 @1 @2");
+    window.stands("the move", |now| order(now) == "@0 @3 @1 @2");
+    // The session's current window, which another terminal may be looking at, stays the current one.
+    assert_eq!(current(), "@0");
+    window.act("%0", to("@0", "@2", true));
+    window.stands("the current one's move", |now| order(now) == "@3 @1 @2 @0");
+    assert_eq!(current(), "@0");
+
+    // A swap of two windows that are not the current one is something tmux tells nobody unasked.
+    server.tmux(&["swap-window", "-d", "-s", "@3", "-t", "@2"]);
+    window.stands("the swap", |now| order(now) == "@2 @1 @3 @0");
+    server.tmux(&["move-window", "-d", "-b", "-s", "@3", "-t", "@2"]);
+    let now = window.stands("the move in tmux", |now| order(now) == "@3 @2 @1 @0");
+
+    // Every pane kept its name here, or its terminal would have been made again, and its process.
+    assert!(names
+        .iter()
+        .all(|id| now.panes.iter().any(|p| &p.pane_id == id)));
+    assert_eq!(pids(&server, "o"), before);
+    assert!(!window
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e, CcEvent::WindowClose { .. })));
+
+    // One tmux does not have is refused before tmux is asked.
+    let pane = window.pane("%0").pane_id;
+    let gone = window.cc.act(&pane, &to("@0", "@99", true)).unwrap_err();
+    assert!(gone.to_string().contains("no longer in the tmux session"));
+    window.quiet();
+    assert_eq!(in_tmux(), "@3 @2 @1 @0");
+}
+
+#[test]
+fn a_pane_moved_to_another_window_keeps_its_process_its_name_and_its_bytes() {
+    let Some(server) = Server::with("m") else {
+        return;
+    };
+    server.tmux(&["split-window", "-d", "-h", "-t", "m", "/bin/sh"]);
+    server.tmux(&["new-window", "-d", "-t", "m", "/bin/sh"]);
+    let window = Window::attach(server.spec("m"));
+    let before = pids(&server, "m");
+    let moved = window.pane("%1").pane_id;
+    let shown = window.open("%1");
+
+    let with_pane = window.pane("%2").pane_id;
+    window.act(
+        "%1",
+        Act::MovePane {
+            with_pane: with_pane.clone(),
+        },
+    );
+    window.stands("the pane in the other window", |now| {
+        drawn_as(now, 0) == "%0" && drawn_as(now, 1).starts_with("row(%2:")
+    });
+    assert_eq!(window.pane("%1").pane_id, moved);
+
+    // The last pane of a window: the window goes, and nothing in it ends.
+    window.act("%0", Act::MovePane { with_pane });
+    let now = window.stands("one window", |now| now.windows.len() == 1);
+    assert_eq!(now.panes.len(), 3);
+
+    let own = window.act("%1", Act::BreakPane).unwrap();
+    assert_eq!(own, "%1");
+    window.stands("a window of its own", |now| {
+        now.windows.len() == 2 && drawn_as(now, 1) == "%1"
+    });
+    assert_eq!(pids(&server, "m"), before);
+    assert_eq!(window.pane("%1").pane_id, moved);
+    window
+        .cc
+        .write(&moved, b"echo still-$((40+2))\r")
+        .unwrap()
+        .unwrap();
+    until("what the moved shell wrote", || {
+        text(&shown).contains("still-42").then_some(())
+    });
+
+    // tmux's own refusal reaches the person, and leaves the pane where it was.
+    server.tmux(&["resize-window", "-t", "%0", "-x", "2", "-y", "2"]);
+    let with_pane = window.pane("%0").pane_id;
+    let refused = window
+        .cc
+        .act(&moved, &Act::MovePane { with_pane })
+        .unwrap_err();
+    assert!(refused.to_string().contains("tmux refused"), "{refused}");
+    assert_eq!(pids(&server, "m"), before);
+}
+
+#[test]
+fn a_terminal_attached_to_the_same_session_keeps_its_size_and_the_panes_here_are_told_it() {
+    let Some(server) = Server::with("t") else {
+        return;
+    };
+    let window = Window::attach(server.spec("t"));
+    window.act("%0", Act::SplitRight);
+    window.stands("the split", |now| now.panes.len() == 2);
+    let size = || {
+        server.tmux(&[
+            "display-message",
+            "-p",
+            "-t",
+            "%0",
+            "#{window_width}x#{window_height}",
+        ])
+    };
+    let draw = |cols, rows| {
+        window.drawn("%0", cols, rows);
+        window.drawn("%1", cols, rows);
+    };
+    draw(60, 30);
+    until("this window's size", || (size() == "121x30").then_some(()));
+    window.quiet();
+    assert!(window.now().windows[0].held.is_none());
+
+    // One larger and one smaller than what is drawn here; its last row is tmux's status line.
+    for (cols, rows) in [(150, 50), (70, 16)] {
+        let told = format!("{cols}x{}", rows - 1);
+        let terminal = Terminal::attach(&server, "t", cols, rows, &[]);
+        let now = window.stands("its size", |now| {
+            now.windows[0].held == Some((cols, rows - 1))
+        });
+        assert_eq!(size(), told);
+        let wide: u16 = now.panes.iter().map(|p| p.width).sum();
+        assert_eq!((wide + 1, now.panes[0].height), (cols, rows - 1));
+        // Neither typing there nor a new size here takes it away.
+        terminal.0.write(b" ").unwrap();
+        draw(50, 20);
+        window.quiet();
+        assert_eq!(size(), told);
+        draw(60, 30);
+        window.quiet();
+        assert_eq!(size(), told);
+
+        terminal.leave();
+        window.stands("it is let go", |now| now.windows[0].held.is_none());
+        until("this window's size", || (size() == "121x30").then_some(()));
+        until("and its layout", || {
+            let wide = server.tmux(&["display-message", "-p", "-t", "%0", "#{pane_width}"]);
+            (wide == "60").then_some(())
+        });
+    }
+}
+
+#[test]
+fn a_terminal_that_was_there_first_is_never_made_smaller() {
+    let Some(server) = Server::with("f") else {
+        return;
+    };
+    let terminal = Terminal::attach(&server, "f", 132, 43, &[]);
+    until("its size", || {
+        let now = server.tmux(&["display-message", "-p", "-t", "%0", "#{window_width}"]);
+        (now == "132").then_some(())
+    });
+    let log = server.dir.path().join("sizes");
+    let hook = format!(
+        "run-shell 'echo #{{window_width}}x#{{window_height}} >> {}'",
+        log.display()
+    );
+    server.tmux(&["set-hook", "-g", "window-resized", &hook]);
+    let window = Window::attach(server.spec("f"));
+    assert_eq!(window.attached.windows[0].held, Some((132, 42)));
+    window.drawn("%0", 40, 10);
+    window.quiet();
+    // Every size the window had on the way, and not only the one it ended at.
+    let sizes = || std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(sizes().lines().all(|size| size == "132x42"), "{}", sizes());
+    // The log is written at all, or the line above says nothing.
+    terminal.leave();
+    until("the size drawn here", || {
+        sizes().lines().any(|size| size == "40x10").then_some(())
+    });
+}
+
+#[test]
+fn an_answer_goes_to_its_own_question_while_a_pane_is_zoomed() {
+    let Some(server) = Server::with("a") else {
+        return;
+    };
+    let window = Window::attach(server.spec("a"));
+    window.act("%0", Act::SplitRight);
+    window.stands("the split", |now| now.panes.len() == 2);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for n in 0.. {
+                if done.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let asked = format!("display-message -p {n}");
+                let answer = window.cc.command(&window.attached.connection_id, &asked);
+                assert_eq!(answer.unwrap().text(), n.to_string());
+            }
+        });
+        for _ in 0..30 {
+            window.act("%0", Act::Zoom);
+            window.act("%0", Act::Unzoom);
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+}
+
+#[test]
+fn a_client_of_another_session_or_a_read_only_one_does_not_take_the_size() {
+    let Some(server) = Server::with("e") else {
+        return;
+    };
+    server.tmux(&["new-session", "-d", "-s", "else", "/bin/sh"]);
+    let window = Window::attach(server.spec("e"));
+    let size = || {
+        server.tmux(&[
+            "display-message",
+            "-p",
+            "-t",
+            "%0",
+            "#{window_width}x#{window_height}",
+        ])
+    };
+    let elsewhere = Terminal::attach(&server, "else", 50, 10, &[]);
+    window.drawn("%0", 90, 33);
+    until("this window's size", || (size() == "90x33").then_some(()));
+    let looking = Terminal::attach(&server, "e", 60, 12, &["-r"]);
+    elsewhere.leave();
+    window.drawn("%0", 95, 35);
+    until("and the next", || (size() == "95x35").then_some(()));
+    window.quiet();
+    assert_eq!(size(), "95x35");
+    let now = window.now();
+    assert!(now.windows[0].held.is_none() && !now.windows[0].shared);
+    drop(looking);
 }
 
 #[test]

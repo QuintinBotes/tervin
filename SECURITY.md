@@ -1045,7 +1045,7 @@ question before it says that tmux ends it. Nothing else in Tervin ends a tmux pa
 connection leave the session as it is (`a_pane_let_go_without_an_act_runs_on_and_is_not_drawn_again`). A Task's
 run and a shell kept on a host are not ended by closing their tab either. A tmux set
 to `destroy-unattached` ends a session itself when its last client goes, Tervin's among them. The window names one of
-eight acts on a pane and window that connection already holds, and an id that is not `@` or `%` and digits is
+eleven acts on a pane and window that connection already holds, and an id that is not `@` or `%` and digits is
 not read from a listing, so no text from the window or a host is read by tmux as a command.
 
 **A shell kept on a host is drawn the same way, and is less yours than the pane looks** (spec 057). The

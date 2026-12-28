@@ -154,6 +154,7 @@ import {
   type Leaving,
   type MoveWhat,
 } from "../lib/windowmove";
+import { drawHeld, type Grid } from "../terminal/heldgrid";
 import { packPane, unpackPane } from "../terminal/paneparcel";
 import { useOtherWindows, windowName } from "./otherwindows";
 import { hostLost, ownMachineUrl } from "../lib/hostpane";
@@ -507,6 +508,8 @@ function releaseUnpairedEnds(ends: EndChannel): number {
 interface Handles {
   term: Terminal;
   fit: FitAddon;
+  /** The grid tmux holds this pane at, the text size it would have, and what it has room for. */
+  held: { grid: Grid; fontSize: number; room: Grid | null } | null;
   /**
    * This pane's finished commands, released out of the grid into cards at each prompt mark
    * (spec 049). Fed from the OSC 133 handler and the pairing below; `HistoryColumn` draws it.
@@ -1038,6 +1041,17 @@ function safeFit(handles: Handles, host: HTMLElement): boolean {
   if (handles.disposed || handles.takingBack || handles.arriving) return false;
   if (host.clientWidth < 2 || host.clientHeight < 2) return false;
   try {
+    if (handles.held) {
+      const room = drawHeld(handles.term, handles.fit, handles.held.grid, handles.held.fontSize);
+      if (!room) return false;
+      const was = handles.held.room;
+      handles.held.room = room;
+      const target = writableBackendId(handles);
+      if (target && (was?.cols !== room.cols || was.rows !== room.rows)) {
+        void api.ptyResize(target, room.cols, room.rows);
+      }
+      return true;
+    }
     handles.fit.fit();
     return true;
   } catch {
@@ -4265,6 +4279,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   paneColoursRef.current = { paletteId };
   const fontRef = useRef({ fontFamily, fontSize });
   fontRef.current = { fontFamily, fontSize };
+  const held = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.held ?? null);
+  const heldRef = useRef(held);
+  heldRef.current = held;
 
   // Same reason, for the one listener that has to make this pane the active one
   // itself. The mount effect runs once per pane and would otherwise close over
@@ -4518,6 +4535,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       handles = {
         term,
         fit,
+        held: heldRef.current && {
+          grid: heldRef.current,
+          fontSize: fontRef.current.fontSize,
+          room: null,
+        },
         // `clearPane`'s order: form A's decorations go before the rows they are anchored to.
         history: attachHistory(paneId, term, () => {
           disposeCardsOn(term);
@@ -5471,9 +5493,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
      */
     const startTmuxCc = () => {
       // Said first where tmux follows it, so the capture is taken at the size it is drawn at.
-      if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) {
-        void api.ptyResize(paneId, term.cols, term.rows);
-      }
+      const tellRoom = () => {
+        const { cols, rows } = handles.held?.room ?? term;
+        void api.ptyResize(paneId, cols, rows);
+      };
+      if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) tellRoom();
       void api
         .tmuxCcOpenPane(paneId, (bytes) => {
           if (!handles.disposed) handles.images.write(bytes);
@@ -5489,7 +5513,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           // attach stated a client size before this pane's terminal existed. Sent
           // through the ordinary resize path, which routes it to `resize-pane` —
           // advisory, because the layout is tmux's own.
-          void api.ptyResize(paneId, term.cols, term.rows);
+          tellRoom();
         })
         .catch((e) => {
           term.writeln(`\x1b[31mCould not open this tmux pane: ${describeError(e)}\x1b[0m`);
@@ -6124,7 +6148,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
 
     const resizeSub = term.onResize(({ cols, rows }) => {
       const target = writableBackendId(handles);
-      if (target) void api.ptyResize(target, cols, rows);
+      // A held grid is tmux's own, and what the pane has room for is told in `safeFit`.
+      if (target && !handles.held) void api.ptyResize(target, cols, rows);
       // A reflow moves text between rows and a path span's `x` and `width` are cell
       // counts that are not re-derived, so every one of them is dropped here and the next
       // frame's `onRender` reads the new line text. A running card's ground is registered per
@@ -7027,6 +7052,16 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     // `picture` is read where it is drawn, and re-runs this when it is loaded or goes.
   }, [paneId, appearance, picture, paletteId, dark, fontFamily, fontSize, paletteRegistry, extensionPalettes]);
 
+  // The size tmux keeps this pane at, or its own again.
+  useEffect(() => {
+    const handles = handlesByPane.get(paneId);
+    const host = hostRef.current;
+    if (!handles || !host || (!held && !handles.held)) return;
+    handles.held = held && { grid: held, fontSize, room: handles.held?.room ?? null };
+    if (!held) handles.term.options.fontSize = fontSize;
+    safeFit(handles, host);
+  }, [paneId, held, fontSize]);
+
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
   // the shell instead, and `Return` in an approval sheet would run a command. The
@@ -7695,6 +7730,9 @@ function PaneHead({
   });
   const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
+  // Whose size a tmux window has, where that is not simply this pane's.
+  const heldAt = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.held?.window ?? null);
+  const shared = useWorkspace((s) => s.panes[paneId]?.tmuxCc?.shared ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
   const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const backendId = useWorkspace((s) => s.panes[paneId]?.backendId);
@@ -7905,6 +7943,15 @@ function PaneHead({
             // no motion, because Tervin cannot see whether it is true.
             <span data-testid="pane-head-status" data-program-status={programStatus}>
               {programStatusLabel(programStatus)}
+            </span>
+          )}
+          {(heldAt || shared) && (
+            <span
+              data-testid="pane-head-tmux-size"
+              className="min-w-0 truncate"
+              title={heldAt ? t("tmux.held.why", { size: heldAt }) : t("tmux.shared.why")}
+            >
+              {heldAt ? t("tmux.held", { size: heldAt }) : t("tmux.shared")}
             </span>
           )}
           <PaneContributed paneId={paneId} />

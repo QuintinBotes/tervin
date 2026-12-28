@@ -53,6 +53,30 @@ async function attached() {
   return { run, view };
 }
 
+it("a_pane_whose_size_is_another_clients_says_so_in_its_header_and_draws_tmuxs_grid", async () => {
+  const { view } = await attached();
+  expect(view.queryByTestId("pane-head-tmux-size")).toBeNull();
+  const tell = (window: { held?: [number, number]; shared?: boolean }) =>
+    act(async () => {
+      const pane = { paneId: "pane_0", tmuxId: "%0", window: "@0", active: true, left: 0, top: 0, path: "/" };
+      useWorkspace.getState().handleTmuxCcEvent({
+        kind: "arranged",
+        connectionId: "cc_1",
+        session: "work",
+        windows: [{ id: "@0", name: "sh", active: true, layout: { type: "leaf", paneId: "pane_0" }, ...window }],
+        panes: [{ ...pane, width: 70, height: 15 }],
+      });
+    });
+  await tell({ held: [70, 15] });
+  const head = view.getByTestId("pane-head-tmux-size");
+  expect(head.textContent).toBe("70×15, set by tmux");
+  expect(head.title).toContain("makes it no smaller for anybody else");
+  await tell({ shared: true });
+  expect(view.getByTestId("pane-head-tmux-size").textContent).toBe(t("tmux.shared"));
+  await tell({});
+  expect(view.queryByTestId("pane-head-tmux-size")).toBeNull();
+});
+
 it("new_tab_in_a_tmux_tab_is_a_tmux_window_and_no_local_shell", async () => {
   const { run } = await attached();
   const before = useWorkspace.getState().tabs.length;
