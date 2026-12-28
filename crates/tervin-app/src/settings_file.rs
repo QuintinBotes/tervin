@@ -339,6 +339,36 @@ fn kept_out(line: usize, path: &str, why: Option<&str>) -> String {
     )
 }
 
+/// A value another terminal's file gives an appearance field (#1015): moved inside the field's
+/// bounds, with what is said when it moved. `Err` for one a `settings.toml` could not set either.
+pub(crate) fn offered(field: &str, value: &Json) -> Result<(Json, String), String> {
+    let section = &SECTIONS[0];
+    if let Some((_, why)) = section.kept_out.iter().find(|(f, _)| *f == field) {
+        return Err(format!("Not taken from a file, because {why}."));
+    }
+    let kind = kind_of(section, field).ok_or("Tervin has no setting for it.")?;
+    let bounds = match kind {
+        Kind::Num(lo, hi) => Some((lo, hi)),
+        Kind::Int(lo, hi) => Some((lo as f64, hi as f64)),
+        _ => None,
+    };
+    let (mut value, mut note) = (value.clone(), String::new());
+    if let (Some((lo, hi)), Some(asked)) = (bounds, value.as_f64()) {
+        let within = asked.clamp(lo, hi);
+        if within != asked {
+            let end = if asked < lo { "least" } else { "most" };
+            note = format!("Used as {within}, the {end} Tervin allows.");
+        }
+        value = match kind {
+            Kind::Int(..) => Json::from(within.round() as i64),
+            _ => Json::from(within),
+        };
+    }
+    to_toml(kind, &value)
+        .map(|_| (value, note))
+        .map_err(|()| format!("It is not {}.", describe(kind)))
+}
+
 fn kind_of(section: &Section, field: &str) -> Option<Kind> {
     section
         .fields

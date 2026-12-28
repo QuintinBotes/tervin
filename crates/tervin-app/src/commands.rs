@@ -3782,6 +3782,37 @@ pub async fn ghostty_config() -> Result<crate::ghostty_config::Config> {
     .await
 }
 
+/// What iTerm2, Terminal or Alacritty is set to (#1015), from its standard place or, with `choose`,
+/// from a file the person picks. The host opens that dialog, so the page names no path. None when
+/// they picked nothing. Writes nothing.
+#[tauri::command]
+pub async fn other_terminal_settings(
+    window: tauri::WebviewWindow,
+    app: crate::other_terminals::App,
+    choose: bool,
+) -> Result<Option<crate::other_terminals::Found>> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let chosen = if choose {
+            let picked = window
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Choose a settings file")
+                .blocking_pick_file();
+            match picked {
+                Some(picked) => Some(picked.into_path()?),
+                None => return Ok(None),
+            }
+        } else {
+            None
+        };
+        Ok(crate::other_terminals::Places::here()
+            .map(|places| crate::other_terminals::read(app, chosen.as_deref(), &places)))
+    })
+    .await
+}
+
 /// The extensions the person installed, each hashed again as it is read (spec 058).
 #[tauri::command]
 pub async fn extension_list(

@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Settings from another terminal, and sets of settings
+
+- Settings, Appearance, Settings from another terminal reads the font, colours, cursor, keys and profiles of iTerm2, Terminal
+  or Alacritty when you press Read, or from a file you choose. You see what each line becomes in Tervin, and only what you
+  tick is taken. The rest is listed with the reason. Their files are never changed.
+- A profile becomes a terminal profile beside yours. Its command is shown, and is taken only with a tick of its own. A key that
+  would type something, and a setting that lets a program do more, are not taken.
+- Settings, Appearance, Sets of settings keeps named copies of your appearance, terminal settings and keys. Switch between them
+  there or from the command palette. Change history puts back what a switch changed.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,
@@ -736,7 +746,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Two of those formats are read again since 2026-12-13**: a Ghostty theme (#337) and an
   iTerm2 `.itermcolors` scheme (#574) open in the palette editor through the same *Import
   from a file…*, as a draft with its contrast measured, when the file holds colours and
-  nothing else. `.terminal` and Alacritty profiles and the picture are still gone.
+  nothing else. The picture is still gone, and a `.terminal` or an Alacritty config is read
+  again under Settings, Appearance (#1015).
 
 ### Installing the shell hook on a remote host is gone
 

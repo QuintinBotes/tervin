@@ -60,6 +60,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("a_named_set_of_settings_is_switched_to_from_the_palette_with_one_press", async () => {
+  const real = api.settingsGet;
+  vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+    key === "settingsSets" ? JSON.stringify([{ name: "Evening", settings: { "appearance.fontSize": 21 } }]) : real(key),
+  );
+  const view = await mountApp();
+  const dialog = open(view, "Evening");
+  await waitFor(() => expect(labels(dialog)).toContain("Use the settings Evening"));
+  fireEvent.click(within(dialog).getByText("Use the settings Evening"));
+  expect(useWorkspace.getState().appearance.fontSize).toBe(21);
+  expect(useWorkspace.getState().notices.some((n) => n.includes("Switched to Evening."))).toBe(true);
+});
+
 describe("the palette's four groups", () => {
   it("the_groups_are_waiting_on_you_go_to_terminal_and_show_in_that_order", async () => {
     const view = await mountApp();

@@ -740,6 +740,10 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/bodyparts.tsx":
     "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
     "labelled input, a mark, a picker); they render what their callers pass.",
+  "surfaces/settings/otherterminals.tsx":
+    "Buttons and tick lists under a catalogue sentence drawn as its own line; each line's note is `fromotherterminals.ts`'s.",
+  "surfaces/settings/settingssets.tsx":
+    "A name field and a list under a catalogue sentence drawn as its own line, not as a row's clause.",
   "surfaces/settings/newtabs.tsx":
     "Four selects under two catalogue sentences drawn as their own lines, not as a row's clause.",
   "surfaces/settings/hostplugins.tsx":

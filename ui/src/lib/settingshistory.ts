@@ -153,6 +153,22 @@ export function ordinarySettings(s: OrdinarySettings, unset = true): Map<string,
   return out;
 }
 
+/**
+ * The newest fifty, and the rest of a press that began among them: one that switches to a named set
+ * can change more than fifty, and a former value that fell off could not be put back.
+ */
+function capped(rows: SettingChange[]): SettingChange[] {
+  const last = rows[SETTINGS_HISTORY_CAP - 1];
+  return rows.filter(
+    (row, at) =>
+      at < SETTINGS_HISTORY_CAP ||
+      // One press changes a setting once, so an older row of the same one is another change.
+      (last !== undefined &&
+        last.at - row.at < ONE_ADJUSTMENT_MS &&
+        !rows.slice(0, at).some((newer) => newer.setting === row.setting)),
+  );
+}
+
 /** The history with what moved between two states added, newest first; the same array when nothing did. */
 export function withChanges(
   history: SettingChange[],
@@ -179,7 +195,7 @@ export function withChanges(
       at - last.at < ONE_ADJUSTMENT_MS;
     next = joins
       ? [{ ...change, before: last.before }, ...next.slice(1)]
-      : [change, ...next].slice(0, SETTINGS_HISTORY_CAP);
+      : capped([change, ...next]);
   }
   return next;
 }
@@ -190,24 +206,29 @@ export function withChanges(
  */
 export function historyFromStored(stored: unknown, now: OrdinarySettings): SettingChange[] {
   if (!Array.isArray(stored)) return [];
-  const known = ordinarySettings(now, false);
-  return stored
-    .flatMap((row: unknown): SettingChange[] => {
+  const fits = fitsNow(now);
+  return capped(
+    stored.flatMap((row: unknown): SettingChange[] => {
       if (typeof row !== "object" || row === null) return [];
       const { setting, before, after, at } = row as Record<string, unknown>;
       if (typeof setting !== "string" || typeof at !== "number") return [];
-      const fits = (value: unknown): value is SettingValue => {
-        if (setting === "disclosure") return (DISCLOSURE_LEVELS as readonly unknown[]).includes(value);
-        if (setting.startsWith("keybindings.")) {
-          return (
-            !GUARDED_CHORDS.includes(setting.slice("keybindings.".length)) &&
-            (value === undefined || value === null || typeof value === "string")
-          );
-        }
-        if (value === undefined) return isGhosttyField(setting.replace(/^appearance\./, ""));
-        return known.has(setting) && typeof value === typeof known.get(setting);
-      };
-      return fits(before) && fits(after) ? [{ setting, before, after, at }] : [];
-    })
-    .slice(0, SETTINGS_HISTORY_CAP);
+      return fits(setting, before) && fits(setting, after) ? [{ setting, before, after, at }] : [];
+    }),
+  );
+}
+
+/** Whether a stored value is one this build has a setting for, of that setting's own type. */
+export function fitsNow(now: OrdinarySettings): (setting: string, value: unknown) => value is SettingValue {
+  const known = ordinarySettings(now, false);
+  return (setting, value): value is SettingValue => {
+    if (setting === "disclosure") return (DISCLOSURE_LEVELS as readonly unknown[]).includes(value);
+    if (setting.startsWith("keybindings.")) {
+      return (
+        !GUARDED_CHORDS.includes(setting.slice("keybindings.".length)) &&
+        (value === undefined || value === null || typeof value === "string")
+      );
+    }
+    if (value === undefined) return isGhosttyField(setting.replace(/^appearance\./, ""));
+    return known.has(setting) && typeof value === typeof known.get(setting);
+  };
 }

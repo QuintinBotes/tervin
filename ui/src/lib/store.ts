@@ -4196,9 +4196,10 @@ interface WorkspaceActions {
    * answer, restored by the write that was meant to prevent it.
    *
    * A patch rather than a whole map, so a caller cannot silently drop a row it did not
-   * know about. `null` unbinds, exactly as in `setKeybinding`.
+   * know about. `null` unbinds, exactly as in `setKeybinding`, and `undefined` drops the
+   * override, exactly as in `resetKeybinding`.
    */
-  setKeybindings: (patch: BindingOverrides) => void;
+  setKeybindings: (patch: Record<string, string | null | undefined>) => void;
   /**
    * Drop the override for an action, so it follows `DEFAULT_BINDINGS` again.
    *
@@ -8005,7 +8006,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   setKeybindings: (patch) => {
-    const keybindings = { ...get().keybindings, ...patch };
+    const keybindings = Object.fromEntries(
+      Object.entries({ ...get().keybindings, ...patch }).filter(
+        (row): row is [string, string | null] => row[1] !== undefined,
+      ),
+    );
     set({ keybindings });
     // One write for the whole decision, which is what keeps the order of two changes
     // from being decided by a thread pool. Best-effort like the rest.

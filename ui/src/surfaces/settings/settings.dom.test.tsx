@@ -123,7 +123,7 @@ describe("settings, one page", () => {
     // build wrote since (spec 009's Model providers, spec 008's Isolation defaults, spec
     // 015's Integrations).
     const filed: Record<string, string[]> = {
-      appearance: ["terminals"],
+      appearance: ["terminals", "otherTerminals", "settingsSets"],
       approvals: ["triggers"],
       notifications: [],
       readouts: [],

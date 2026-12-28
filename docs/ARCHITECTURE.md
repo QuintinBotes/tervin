@@ -2760,6 +2760,20 @@ list; a rule, a grant or a token is written by a command of its own and never pa
 change back calls the setter its control calls, and only while the setting still holds what the row
 says it became.
 
+**A named set of settings is a copy of what that history covers** (#1015), without the disclosure level,
+the Ghostty switch and `keepTerminals`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
+`settingsSets`, and not in `settings.toml`, which is what is in force, merged field by field. A row read back is
+held to the history's own names and types. A switch calls the setters the controls call, and the history keeps the
+whole of a press that began within its fifty, so every value a switch changed can be put back.
+
+**Another terminal's settings are read on a press and taken by the line** (#1015).
+`tervin-app/src/other_terminals.rs` answers one command, `other_terminal_settings`, for iTerm2, Terminal and Alacritty,
+in Tervin's own words: a field of the appearance record with a value `settings_file::offered` accepts, a chord with
+an action's id, a profile, or a name with the reason it is left out. A property list is read through a
+visitor with a budget, because a small binary one can name one array many times. The page chooses the
+application and never a path. `ui/src/surfaces/settings/fromotherterminals.ts` compares the answer with what is in force and takes
+the ticked lines. Unlike the Ghostty config nothing is read again later: what was taken is the person's own setting.
+
 **The person's Ghostty config is read and never written** (#968). `tervin-app/src/ghostty_config.rs`
 finds the files Ghostty reads, follows `config-file` and `theme`, and answers one command,
 `ghostty_config`, with their lines. A name is sent only when Ghostty documents it

@@ -138,6 +138,8 @@ describe("the section model", () => {
         "shell",
         "sidecars",
         "terminals",
+        "otherTerminals",
+        "settingsSets",
         "triggers",
         "variables",
       ].sort(),

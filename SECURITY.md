@@ -1563,6 +1563,21 @@ with a right-click, which asks as any paste does. It cannot change what a progra
 before a paste, or who has the mouse
 (`nothing_in_a_config_changes_what_a_program_may_do_with_the_clipboard_or_the_mouse`).
 
+### The settings of iTerm2, Terminal and Alacritty
+
+Tervin reads these files (#1015) only when you press Read or choose one in the system's own dialog, which the
+host opens, and never writes them. They hold commands, triggers, badge texts and what a key would type,
+and any of those can be a password, so `crates/tervin-app/src/other_terminals.rs` answers with a value only for a
+setting Tervin has, held to what `settings.toml` may hold, and with a profile's name, folder, font, colours and
+command. Anything else is its name and the reason it is left out
+(`a_binary_iterm2_file_is_read_and_nothing_it_would_type_or_run_comes_out_of_it`). It reads regular files only,
+within bounds of size, nesting and count, and an Alacritty `import` only from the folder of its config.
+
+Nothing is taken until you press, and then only the ticked lines. A profile's command is shown whole, is not
+ticked, and is refused when it is written for a shell. No key that types is taken, and no setting about the clipboard,
+a question before a paste or secure input. A key never replaces one you chose. A set of settings holds what the settings history covers and nothing else, so
+none of what `settings.toml` refuses can be in one.
+
 ### Triggers, which act with nobody at the keyboard
 
 A trigger is a regular expression over a pane's output and a list of things to do when it matches.
