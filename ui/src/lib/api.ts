@@ -7045,6 +7045,8 @@ export const hostCopyPlan = (request: CopyRequest) =>
 /** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
 export interface TailscaleMachine {
   address: string;
+  /** Its address, where `address` is a name that needs Tailscale's DNS. */
+  ip: string | null;
   online: boolean | null;
 }
 

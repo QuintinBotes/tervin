@@ -695,17 +695,29 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         )}
         {tailnet && typeof tailnet !== "string" && (
           <>
-            {tailnet.machines.map(({ address, online }) => (
+            {tailnet.machines.map(({ address, ip, online }) => (
               <Row
                 key={address}
                 title={address}
                 detail={t(online === null ? "tailscale.unsaid" : online ? "tailscale.online" : "tailscale.offline")}
+                trailing={
+                  ip && (
+                    <Button
+                      size="xs" variant="ghost"
+                      title={t("tailscale.byAddress.why", { ip })}
+                      disabled={busy}
+                      onClick={() => void open({ kind: "ssh", alias: ip }, address)}
+                    >
+                      {t("tailscale.byAddress")}
+                    </Button>
+                  )
+                }
                 onOpen={() => void open({ kind: "ssh", alias: address }, address)}
                 onName={() => void startNaming({ kind: "ssh", alias: address }, address)}
                 disabled={busy}
               />
             ))}
-            {tailnet.machines.length === 0 && <div className={NOTE}>{t("tailscale.none")}</div>}
+            {tailnet.machines.length + tailnet.unreadable === 0 && <div className={NOTE}>{t("tailscale.none")}</div>}
             {tailnet.unreadable > 0 && (
               <div className={WARN}>{t("tailscale.unreadable", { n: tailnet.unreadable })}</div>
             )}

@@ -2895,6 +2895,8 @@ export const STRINGS = {
   "tailscale.online": "Tailscale says: online",
   "tailscale.offline": "Tailscale says: offline",
   "tailscale.unsaid": "Tailscale did not say whether it is online",
+  "tailscale.byAddress": "Open by address",
+  "tailscale.byAddress.why": "ssh to {ip}, for when this Mac does not use Tailscale's DNS",
   "tailscale.none": "Tailscale knows no other machine on your tailnet.",
   "tailscale.unreadable": "Not listed, because their name and address could not be read: {n}",
   "hostCopy.open": "Copy files",

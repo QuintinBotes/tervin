@@ -125,7 +125,7 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          process opens the socket.",
     ),
     (
-        "program: \"mosh\"",
+        "spawn_name(\"mosh\")",
         "the same, for a pane resolved to run mosh",
     ),
     (
@@ -435,10 +435,10 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/session-manager/src/lib.rs",
-        constructs: &["program: \"ssh\"", "program: \"mosh\""],
+        constructs: &["program: \"ssh\"", "spawn_name(\"mosh\")"],
         reaches: "the host behind a saved connection, when the user opens it. This is a \
                   pane running `ssh`, or `mosh` where the user pressed that, so the bytes on it are the user's own session.",
-        carries: "with `mosh`, nothing of Tervin's. With `ssh`, one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
+        carries: "with `mosh`, `LANG=en_US.UTF-8` where this app has no locale, which mosh hands its server. With `ssh`, one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",

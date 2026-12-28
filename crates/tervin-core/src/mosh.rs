@@ -17,15 +17,18 @@ const VALUES: [&str; 8] = [
     "ssh",
 ];
 
-const SWITCHES: [&str; 10] = [
+const SWITCHES: [&str; 13] = [
     "fake-proxy",
     "help",
     "init",
     "local",
     "no-init",
+    "no-predict-overwrite",
     "no-ssh-pty",
     "noinit",
+    "nopredict-overwrite",
     "nossh-pty",
+    "predict-overwrite",
     "ssh-pty",
     "version",
 ];
@@ -143,7 +146,8 @@ mod tests {
             "--ssh=ssh prod",
             "--ssh x prod",
             "--predict always -4 prod",
-            "--pred always prod",
+            "--fam inet prod",
+            "--predict-overwrite prod",
             "-a --no-init --family inet --server=/opt/mosh-server prod",
             "prod -p 60001",
         ] {
@@ -172,6 +176,7 @@ mod tests {
         for line in [
             "--new prod",
             "--s prod",
+            "--pred always prod",
             "-z prod",
             "- prod",
             "--local prod",

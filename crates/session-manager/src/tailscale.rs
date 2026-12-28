@@ -24,6 +24,9 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub struct Machine {
     /// Its name on the tailnet, or its address where it has no name `ssh` can be given.
     pub address: String,
+    /// Its address as well, where `address` is a name: the name is found only while this Mac uses
+    /// Tailscale's DNS, and nothing in the answer says whether it does.
+    pub ip: Option<String>,
     /// What Tailscale said of it, and `None` where it said nothing.
     pub online: Option<bool>,
 }
@@ -120,8 +123,10 @@ fn read(answer: &Value) -> Result<Machines, String> {
     let mut machines: Vec<Machine> = peers
         .values()
         .filter_map(|peer| {
+            let (name, ip) = (name(peer), ip(peer));
             Some(Machine {
-                address: address(peer)?,
+                address: name.clone().or_else(|| ip.clone())?,
+                ip: name.and(ip),
                 online: peer.get("Online").and_then(Value::as_bool),
             })
         })
@@ -136,25 +141,20 @@ fn read(answer: &Value) -> Result<Machines, String> {
 }
 
 /// What `ssh` is given, so only what can be nothing but a host: it becomes an argument of its own.
-fn address(peer: &Value) -> Option<String> {
-    let name = peer
-        .get("DNSName")
-        .and_then(Value::as_str)
-        .map(|name| name.trim_end_matches('.'))
-        .filter(|name| {
-            name.starts_with(|c: char| c.is_ascii_alphanumeric())
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        });
-    if let Some(name) = name {
-        return Some(name.to_string());
-    }
+fn name(peer: &Value) -> Option<String> {
+    let name = peer.get("DNSName")?.as_str()?.trim_end_matches('.');
+    let plain = name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    plain.then(|| name.to_string())
+}
+
+fn ip(peer: &Value) -> Option<String> {
     let ips = peer.get("TailscaleIPs")?.as_array()?;
     ips.iter()
-        .filter_map(|ip| ip.as_str()?.parse::<std::net::IpAddr>().ok())
+        .find_map(|ip| ip.as_str()?.parse::<std::net::IpAddr>().ok())
         .map(|ip| ip.to_string())
-        .next()
 }
 
 #[cfg(all(test, unix))]
@@ -209,6 +209,8 @@ JSON"#,
                 ("attic.example.ts.net", Some(false)),
             ]
         );
+        let ips: Vec<_> = got.machines.iter().map(|m| m.ip.as_deref()).collect();
+        assert_eq!(ips, [None, None, Some("100.64.0.2")]);
         // Named by neither, so counted and never handed to `ssh`.
         assert_eq!(got.unreadable, 1);
     }

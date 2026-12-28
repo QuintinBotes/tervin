@@ -36,8 +36,8 @@ afterEach(() => {
 it("asks_tailscale_on_a_press_only_and_opens_a_machine_over_ssh", async () => {
   const ask = vi.spyOn(api, "tailscaleMachines").mockResolvedValue({
     machines: [
-      { address: "build.example.ts.net", online: true },
-      { address: "100.64.0.4", online: null },
+      { address: "build.example.ts.net", ip: "100.64.0.3", online: true },
+      { address: "100.64.0.4", ip: null, online: null },
     ],
     unreadable: 1,
   });
@@ -48,9 +48,22 @@ it("asks_tailscale_on_a_press_only_and_opens_a_machine_over_ssh", async () => {
   fireEvent.click(screen.getByText("List machines"));
   fireEvent.click(await screen.findByText("build.example.ts.net"));
   expect(openConnection).toHaveBeenCalledWith({ kind: "ssh", alias: "build.example.ts.net" }, "build.example.ts.net");
+  // The panel is dim until the first has opened.
+  const byAddress = screen.getByText<HTMLButtonElement>("Open by address");
+  await vi.waitFor(() => expect(byAddress.disabled).toBe(false));
+  fireEvent.click(byAddress);
+  expect(openConnection).toHaveBeenLastCalledWith({ kind: "ssh", alias: "100.64.0.3" }, "build.example.ts.net");
   expect(screen.getByText("Tailscale says: online")).toBeDefined();
   expect(screen.getByText("Tailscale did not say whether it is online")).toBeDefined();
   expect(screen.getByText(/could not be read: 1/)).toBeDefined();
+});
+
+it("does_not_call_a_tailnet_empty_when_what_is_on_it_could_not_be_read", async () => {
+  vi.spyOn(api, "tailscaleMachines").mockResolvedValue({ machines: [], unreadable: 1 });
+  render(<ConnectionsPanel />);
+  fireEvent.click(screen.getByText("List machines"));
+  expect(await screen.findByText(/could not be read: 1/)).toBeDefined();
+  expect(screen.queryByText(/knows no other machine/)).toBeNull();
 });
 
 it("draws_the_reason_there_is_no_list_and_no_empty_one", async () => {

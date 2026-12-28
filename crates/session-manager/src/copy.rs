@@ -115,11 +115,17 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             argv.push(to.display().to_string());
             Ok(CopyPlan {
                 argv,
-                notes: vec![format!(
-                    "Nothing on this Mac is called {} now. scp does not ask, so a file made there \
-                     before you press Return is replaced.",
-                    to.display()
-                )],
+                notes: vec![
+                    format!(
+                        "Nothing on this Mac is called {} now. scp does not ask, so a file made \
+                         there before it starts to write is replaced.",
+                        to.display()
+                    ),
+                    "If it is a folder, scp follows links inside it, so what they point at on the \
+                     host is copied too. Two names in it that differ only in capitals become one \
+                     file on a disk that does not tell them apart, as most Macs' do not."
+                        .to_string(),
+                ],
             })
         }
     }

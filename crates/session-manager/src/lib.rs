@@ -602,17 +602,10 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
 
         // No `SendEnv`: mosh passes no mark on, so a hook there would have nothing to say.
         SessionKind::Mosh { alias } => LaunchSpec {
-            program: "mosh".to_string(),
+            program: tervin_core::binaries::spawn_name("mosh"),
             args: vec![alias.clone()],
             cwd: None,
-            // It refuses to start without a UTF-8 locale, and macOS gives an app none.
-            env: match ["LC_ALL", "LC_CTYPE", "LANG"]
-                .iter()
-                .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
-            {
-                true => Vec::new(),
-                false => vec![("LANG".to_string(), "en_US.UTF-8".to_string())],
-            },
+            env: mosh_env(),
             description: format!("mosh to {alias}"),
         },
 
@@ -640,6 +633,21 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
             description: format!("{program} {}", args.join(" ")),
         },
     }
+}
+
+/// What `mosh` needs and an app opened from Finder does not have.
+fn mosh_env() -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    // `mosh` is a script that looks for `mosh-client` itself, beside it and off launchd's PATH.
+    if let Ok(path) = std::env::join_paths(tervin_core::binaries::search_dirs()) {
+        env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+    }
+    // It refuses to start without a UTF-8 locale, and macOS gives an app none.
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if !["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set) {
+        env.push(("LANG".to_string(), "en_US.UTF-8".to_string()));
+    }
+    env
 }
 
 /// A connection the user has given a name to.
@@ -1145,10 +1153,12 @@ mod tests {
         };
         assert!(kind.is_remote() && !kind.honours_cwd());
         let spec = resolve(&kind, &[], Some("/tmp".to_string()));
-        assert_eq!(
-            (spec.program.as_str(), spec.args),
-            ("mosh", vec!["prod".to_string()])
-        );
+        assert!(spec.program.ends_with("mosh"), "{}", spec.program);
+        assert_eq!(spec.args, ["prod"]);
+        // Where its own `mosh-client` is found, off the PATH an app from Finder has.
+        let (_, path) = spec.env.iter().find(|(name, _)| name == "PATH").unwrap();
+        let dirs: Vec<_> = std::env::split_paths(path).collect();
+        assert_eq!(dirs, tervin_core::binaries::search_dirs());
         assert_eq!(spec.cwd, None);
 
         let found = mosh_capability(&Located::OnPath("/opt/homebrew/bin/mosh".into()));
