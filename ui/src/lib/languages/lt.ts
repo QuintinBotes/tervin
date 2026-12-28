@@ -4172,6 +4172,400 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepTerminals.stopOne": "Sustabdyti {name}",
   "settings.keepTerminals.stopping": "Stabdoma…",
   "settings.keepTerminals.sure": "Sustabdyti jį ir tai, kas jame vykdoma",
+  "settings.keepTerminals.keep": "Palikti",
+  "settings.shellIntegration.hint":
+    "Neprivaloma: su ja kiekviena komanda tampa Block, turinčiu tikslų jos tekstą, išėjimo būseną, trukmę ir darbinį katalogą. Tervin prideda vieną atitvertą eilutę ir pirma pasidaro atsarginę failo kopiją.",
+  "settings.orphanBindings.hint":
+    "Veiksmai, kurių šioje Tervin versijoje nėra: nė vienas iš jų dabar nieko nepriskiria, o pašalinimas pakeičia tik tai, kas saugoma.",
+  "settings.customBindings.hint":
+    "Veiksmas derinyje arba dviejų derinių sekoje; perleidimas toliau siūlomas tik veiksmams, galintiems atsakyti, ar kas nors įvyko.",
+  "settings.hotkey.hint":
+    "Vienas derinys, kurį laiko operacinė sistema: iškelia Tervin į priekį ir vėl paslepia.",
+  "settings.quickHotkey.hint":
+    "Antras derinys, atveriantis vieną shell ekrano krašte, virš bet kurios programos, ir vėl jį paslepiantis. Darbo srities langas neliečiamas.",
+  "settings.renderer.hint":
+    "WebGL leidžia tekantį kompiliavimo žurnalą rodyti kadrų dažniu; DOM piešimo priemonė lėtesnė, bet tokia pat teisinga.",
+  "settings.promptEditing.hint":
+    "Tik žinutės laukas; terminalo skydelis visada gauna kiekvieną klavišą nepakeistą. ⌘⏎ siunčia visuose režimuose, paprastas ⏎ yra nauja eilutė.",
+  "settings.layout.hint": "Kur yra kortelių juosta ir failų naršyklė.",
+  "settings.screenReader.hint":
+    "Terminalo piešiamos eilutės atkartojamos tiesioginėje srityje, kurią gali skaityti ekrano skaitytuvas; ji apima tik tinklelį.",
+  "settings.accessibility.hint":
+    "Darbo srities apvalkalas turi vaidmenis ir pavadinimus, o laukiančiųjų skaičius yra tiesioginė sritis; terminalo tinklelis skaitomas kitaip, ir tai yra žemiau esantis jungiklis.",
+  "settings.graphemes.hint":
+    "Taikoma skydeliams, atvertiems po pakeitimo. zsh ir bash sujungtą emoji matuoja po vieną simbolį, todėl įjungus žymeklis redaguojant komandą su juo gali būti per langelį ar daugiau.",
+  "settings.ligatures.toggle": "Rodo => ir != kaip vieną ženklą, kai šriftas juos turi.",
+  "settings.ligatures.hint":
+    "Paties Tervin lygiaplotis tekstas, o terminalo tinklelis – atskiru jungikliu. Tinklelis jungia fiksuotą sekų sąrašą (=> != === -> ir panašias), todėl kitos jūsų šrifto ligatūros nepiešiamos.",
+  "settings.keyHints.hint":
+    "Eilutė virš būsenos juostos, nurodanti galiojančius priskyrimus; ji išvardija, kas telpa, ir pasako, kiek praleido.",
+  "settings.audibleBell.hint": "Groja trumpą toną jūsų sistemos išvesties garsumu.",
+  "settings.visualBell.hint":
+    "Trumpam pažymi skydelio rėmelį, o kai suskamba skydelyje, kuriame nesate – ir kortelę.",
+  "settings.editorVim.hint":
+    "Skydelyje, atsiveriančiame iš failų medžio. Escape išeina iš režimo, o įprastame režime uždaro skydelį ir palieka jūsų pakeitimą. :w yra „Įrašyti“.",
+  "settings.guessTyping": "Lėtame ryšyje rodyti tai, ką rašote, iš karto",
+  "settings.guessTyping.hint":
+    "Skydelyje, kurio shell yra kitame kompiuteryje. Raidės pabrauktos, kol jis jų neparodė. Piešiama tik pamačius, kad jis rodo, ką rašote, todėl ne slaptažodžio klausime ir ne greitame ryšyje.",
+  "settings.commandField": "Redaguoti komandas teksto lauke",
+  "settings.commandField.hint":
+    "zsh ir bash šiame Mac. Jūsų shell klavišai, vi režimas ir pasiūlymai jame neveikia.",
+  "commandField.label": "Komanda, skirta",
+  "commandField.placeholder": "Parašykite komandą. Return ją vykdo, Shift-Return prideda eilutę.",
+  "commandField.here": "Komandos teksto laukas",
+  "commandField.gone": "Teksto laukas paslėptas",
+  "commandField.shell": "Redaguoti shell",
+  "commandField.sending": "Laukiama jūsų shell",
+  "commandField.history": "Išsiųsta kaip parašyta: {what} čia ankstesnės komandos nepakartoja.",
+  "commandField.unknown":
+    "Tervin negali pasakyti, ar tai įvykdyta. Prieš siųsdami dar kartą, pažiūrėkite aukščiau.",
+  "commandField.refused.held":
+    "Tame tekste yra valdymo simbolis ({held}), kurį shell skaito kaip klavišą. Niekas neįdėta.",
+  "commandField.refused.control":
+    "Čia yra valdymo simbolis, kurį shell skaito kaip klavišą. Niekas neįvykdyta.",
+  "commandField.refused.lines":
+    "bash kiekvieną eilutę vykdo kaip atskirą komandą, todėl daugiau nei viena eilutė ten nesiunčiama. Niekas neįvykdyta.",
+  "commandField.refused.lineBreaks":
+    "Šis terminalas neperduotų eilučių lūžių taip, kaip juos parašėte. Niekas neįvykdyta.",
+  "commandField.refused.tooLong":
+    "zsh gali užstrigti dėl tokios ilgos komandos. Sutrumpinkite ją arba įdėkite į scenarijų. Niekas neįvykdyta.",
+  "commandField.refused.notNow": "Jūsų shell nebėra ties tuščiu raginimu. Niekas neįvykdyta.",
+  "commandField.refused.notEmptied":
+    "Jūsų shell neatsakė, kad jo eilutė tuščia. Gali būti atverta paieška ar kitas eilutės režimas. Niekas neįvykdyta.",
+  "commandField.refused.changed":
+    "Jūsų shell neperėmė būtent šios eilutės: kažkas jūsų ją pakeitė arba ji atkeliavo ne visa. Prieš siųsdami dar kartą, pažiūrėkite aukščiau.",
+  "commandField.refused.shellLines":
+    "Jūsų shell eilutė priima vieną eilutę be tabuliacijų, nes eilutės lūžis ten yra Return. Niekas neperkelta.",
+  "commandField.refused.shell": "Jūsų shell nėra ties raginimu, kuris galėtų tai priimti. Niekas neperkelta.",
+  "commandField.never.tmux":
+    "Šiame skydelyje teksto lauko nėra: Tervin negali pasakyti, kuriame kompiuteryje yra tmux skydelis.",
+  "commandField.never.elsewhere": "Šiame skydelyje teksto lauko nėra: jis skirtas shell šiame Mac.",
+  "commandField.never.otherShell":
+    "Šiame skydelyje teksto lauko nėra: jam reikia zsh arba bash šiame Mac su Tervin shell integracija.",
+  "commandField.never.keyTaken":
+    "Šiame skydelyje teksto lauko nėra: kitas klavišo priskyrimas užima vietą to, kuriuo Tervin perduoda eilutę, arba eilutės redagavimas išjungtas.",
+  "settings.fileAutosave.hint":
+    "Failų skydelyje, praėjus sekundei nuo rašymo pabaigos, ir tik kol failas ekrane. Diske pasikeitęs ar neįrašomas failas niekada neįrašomas savaime.",
+  "settings.formatOnSave.hint":
+    "Failų skydelyje, šiam projektui įjungtu kalbos serveriu, prieš kiekvieną įrašymą. Jis turi šešias sekundes. Be atsakymo failas įrašomas toks, koks yra, ir skydelis tai pasako.",
+  "settings.scrollOnInput.hint":
+    "Klavišo paspaudimas grąžina vaizdą į tiesioginį galą; išvestis vaizdo niekada netempia su savimi.",
+  "settings.translucency.refused":
+    "Atsisakyta, o ne trūksta: tam reikia kompiliavimo meto jungiklio, kurio ši versija neturi.",
+  "settings.translucency.why":
+    "Abiem reikia permatomo lango, o macOS tai yra privati API, kurią Tauri įkompiliuoja visai versijai už macOSPrivateApi. Pakaitalas – blukinti terminalą nepermatomame lange – rodytų Tervin foną, o ne darbalaukį.",
+  "settings.terminalFont.hint":
+    "powerlevel10k ir starship ženklams reikia Nerd Font; be jo raginimuose rodomi langeliai.",
+  "settings.disclosure.hint":
+    "Joks lygis nepašalina saugos patvirtinimo ir nepakeičia to, ką agentui leidžiama daryti.",
+  "settings.chrome.hint":
+    "Tas pats išdėstymas ir šriftai su kitu žetonų rinkiniu. Šulinys abiem atvejais lieka tamsus, todėl programų spalvos nesikeičia.",
+  "settings.chrome.systemDeciding": "parenka sistema",
+  "triggers.project.hint":
+    "Įrašyta repozitorijoje .tervin/triggers.toml ir iš ten skaitoma. Tervin į .tervin/ nerašo, todėl jie išvardyti čia, o keičiami ten. Jie jau sutampa su šio projekto išvestimi, nes sutapimas nieko nevykdo; to katalogo atsakymo laukia trigger vykdoma komanda ir jo pradedama Thread gija.",
+  "triggers.editing.hint": "Niekas čia negalioja, kol rinkinys neįrašytas.",
+  "triggers.own.hint":
+    "Reguliarusis reiškinys kiekvieno atverto skydelio išvesčiai, tikrinamas po vieną eilutę. Pats sutapimas nieko nevykdo ir nieko nesiunčia: ką sutapimas daro, parenkama kiekvienam trigger žemiau.",
+  "connections.layouts.hint":
+    "Pavadinti skydelių išdėstymai, kuriuos galite atverti iš naujo. Įrašyta komanda siūloma, o Return paspaudžiate jūs, nebent išdėstymas jūsų ko nors klausia: tada matote kiekvieną komandą, o „Atidaryti“ jas vykdo.",
+  "connections.wsl.hint": "Windows Subsystem for Linux distribucijos.",
+  "connections.multiplexers.hint":
+    "Esami seansai. Prijungiant naudojamas tas pats seansas, o ne pradedamas naujas.",
+  "connections.shells.hint":
+    "Jūsų įdiegti shell. Tervin juos paleidžia kaip prisijungimo shell, todėl raginimas, aliasai ir įskiepiai neliečiami.",
+  "connections.saved.hint":
+    "Jūsų pačių vardai naudojamiems ryšiams. Vardas priklauso Tervin: ~/.ssh/config jis nekeičia, ir niekas slapta nesaugoma.",
+  "palette.text.hint": "Per tai skaitomas šulinys, kai programa visai nenurodo spalvos.",
+  "palette.ansi.hint":
+    "Programos parenka lizdą, o ne spalvą, todėl šios šešiolika nulemia, kaip atrodo ls, git ir raginimų karkasas.",
+  "plan.revision": "pasiūlyta {at}",
+  "plan.proposedBy.fallback": "Agentas",
+  "plan.save": "Įrašyti į failą",
+  "plan.save.busy": "Įrašoma…",
+  "plan.save.why": "Įrašyti tai į {path}, pakeičiant tai, ką parašė agentas",
+  "plan.save.unchanged": "Kol kas niekas nepakeista",
+  "plan.save.done": "Planas įrašytas į {path}.",
+  "plan.save.matches": "Failas atitinka šį planą.",
+  "plan.save.notYet": "Šio plano faile dar nėra.",
+  "plan.rendered": "Skaityti atvaizduotą",
+  "plan.rendered.why": "Skaityti išdėstytą Tervin markdown rodinyje",
+  "plan.pane": "Skydelis, kuriame jis vykdomas",
+  "plan.pane.why":
+    "Parodyti skydelį, kuriame dirba ši Thread gija, ir pasiūlyti kelią atgal. Tervin įrašo skydelį kiekvienai Thread gijai, o ne žingsniui, todėl tai viso plano skydelis, o ne vieno žingsnio.",
+  "plan.takeSteps":
+    "{n, plural, one {Išimti jo # žingsnį} few {Išimti jo # žingsnius} many {Išimti jo # žingsnio} other {Išimti jo # žingsnių}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {# numeruotą punktą paversti žingsniu} few {# numeruotus punktus paversti žingsniais} many {# numeruoto punkto paversti žingsniu} other {# numeruotų punktų paversti žingsniais}}, kuriuos galite perrikiuoti ir praleisti. Jie tampa jūsų redakcija, o ne agento planu.",
+  "plan.backToDocument": "Redaguoti dokumentą",
+  "plan.backToDocument.why": "Grįžti prie plano kaip dokumento, jau su visais perrikiavimais",
+  "plan.onDisk": "Diske",
+  "plan.document.note":
+    "Dokumentas, o ne žingsnių sąrašas: čia nėra ką perrikiuoti ar praleisti, o žemiau esantis markdown toks, kokį parašė agentas.",
+  "plan.document.asWritten": "Kaip parašė agentas",
+  "plan.document.asStands": "Dabartinis planas",
+  "plan.steps.label": "Žingsniai",
+  "plan.state.observedSuffix": " · pastebėta",
+  "plan.step.skipped": "praleistas",
+  "plan.step.included": "įtrauktas",
+  "plan.step.skip": "Praleisti",
+  "plan.step.include": "Įtraukti",
+  "plan.dragHint": "Vilkite žingsnį, kad perrikiuotumėte.",
+  "plan.refused.staysOnRecord": "ir jis lieka įraše",
+  "plan.guidance.ended":
+    "Ši Thread gija baigėsi, todėl jai nieko nusiųsti atgal negalima. Planą vis tiek galima vykdyti: redaguokite jį čia ir pradėkite naują Thread giją.",
+  "plan.guidance.waiting.document":
+    "Agentas laukia. Patvirtinkite arba redaguokite viršuje esantį planą ir nusiųskite redakciją atgal.",
+  "plan.guidance.waiting.steps":
+    "Agentas laukia. Patvirtinkite, pataisykite žingsnius arba perduokite iš Thread gijos antraštės.",
+  "plan.guidance.working": "Agentas paliko šį planą ir dirba. Nėra ko patvirtinti.",
+  "plan.guidance.idle.document":
+    "Agentas sustojo, ir čia niekas nesulaikoma. Redaguokite viršuje esantį planą ir nusiųskite redakciją atgal kaip užklausą.",
+  "plan.guidance.idle.steps":
+    "Agentas sustojo, ir čia niekas nesulaikoma. Pataisyti žingsniai nusiunčiami atgal kaip užklausa.",
+  "plan.sending": "Siunčiama…",
+  "plan.approve": "Patvirtinti ir tęsti",
+  "plan.approve.why": "Pasakyti agentui, kad vykdytų šį planą",
+  "plan.approve.notWaiting": "Agentas dabar nelaukia sprendimo",
+  "plan.sendRevision": "Siųsti pataisytą planą",
+  "plan.sendRevision.why": "Nusiųsti perrikiuotą planą atgal agentui",
+  "plan.sendRevision.nothingEdited": "Pirmiausia perrikiuokite, redaguokite arba praleiskite žingsnį",
+  "plan.newThread": "Vykdyti naujoje Thread gijoje",
+  "plan.newThread.why":
+    "Įdėti šį planą į žinutės lauką kaip naujos Thread gijos užklausą. Niekas nesiunčiama, kol nepaspaudžiate „Siųsti“.",
+  "plan.newThread.done":
+    "Planas yra žinutės lauke, kuris dabar pradeda naują Thread giją. Dar niekas neišsiųsta.",
+  "tasks.title": "Įrašyta šioje repozitorijoje",
+  "tasks.couldNotRead": "Nepavyko perskaityti",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Skaitoma .tervin/…",
+  "tasks.notice.noPane": "Nėra skydelio, kuriame vykdyti seką.",
+  "tasks.state.runsNothing": "išvardyta, nieko nevykdo",
+  "tasks.state.consented": "sutikta",
+  "tasks.state.stale": "pasenę, baitai pasikeitė",
+  "tasks.state.notEnabled": "išvardyta, neįgalinta",
+  "tasks.notEnabled.stale":
+    "Šio projekto .tervin/ pasikeitė nuo įgalinimo, todėl niekas iš jo negali būti paleista, kol neperskaityta iš naujo.",
+  "tasks.notEnabled.unasked":
+    "Šio projekto .tervin/ neįgalintas, todėl niekas iš jo negali būti paleista, kol neperskaitytos komandų eilutės.",
+  "tasks.openDirectory": "Atidaryti projekto katalogą",
+  "tasks.openInWorkflows": "Atidaryti skiltyje „Workflows“",
+  "tasks.fillInWorkflows": "Užpildyti skiltyje „Workflows“",
+  "tasks.run": "Vykdyti",
+  "tasks.cancel": "Atšaukti",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {yra raktas, pagal kurį} few {yra raktai, pagal kuriuos} many {yra rakto, pagal kurį} other {yra raktų, pagal kuriuos}} ši versija neveikia",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {nurodytas} few {nurodyti} many {nurodyta} other {nurodyta}} ir nenaudojama jokioje komandoje",
+  "tasks.unused.adoptedByNothing": ". Perskaityta ir išvardyta, ir niekas to neperima.",
+  "tasks.detail.reading": "Skaitomos komandos, kurias ši seka pateiktų…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {neturi} few {neturi} many {neturi} other {neturi}} reikšmės ir nurodytos numatytosios, todėl šios sekos iš čia pradėti negalima.",
+  "tasks.step.notClassified": "neklasifikuota",
+  "tasks.run.inFlight": "„{name}“ dar nebaigta.",
+  "tasks.run.unfilled": "Šioje sekoje yra reikšmių be numatytųjų.",
+  "tasks.run.unread": "Komandos, kurias ši seka pateiktų, neperskaitytos.",
+  "tasks.run.unobserved": "Šis skydelis negali pranešti, ką padarė žingsnis.",
+  "tasks.consent.noCommandLine": "Šiame faile nėra komandų eilutės: nėra ko vykdyti, nėra su kuo sutikti.",
+  "tasks.consent.stale":
+    "Šio projekto .tervin/ pasikeitė po jūsų sutikimo. Perskaitykite naujas eilutes ir sutikite iš naujo: „Atidaryti projekto katalogą“ viršuje.",
+  "tasks.consent.unasked":
+    "Šio projekto .tervin/ neįgalintas, todėl niekas čia negali būti paleista. „Atidaryti projekto katalogą“ viršuje.",
+  "tasks.consent.notRead":
+    "Viršuje esančios eilutės yra paties failo. Tai, ką ši seka pateiktų, neperskaityta, todėl „Vykdyti“ nesiūloma.",
+  "tasks.consent.inFlight": "Niekas nebus pateikta, kol „{name}“ tebevyksta.",
+  "tasks.consent.hole":
+    "Reikšmė be numatytosios paliekama komandoje kaip spraga, todėl šios sekos iš čia pradėti negalima.",
+  "tasks.consent.unreadable":
+    "Eilučių, kurias ši seka pateiktų, perskaityti nepavyko, todėl iš jos nieko pradėti negalima. Viršuje esančios eilutės yra paties failo.",
+  "tasks.consent.reading": "Komandos skaitomos. Niekas negali būti pradėta, kol jų nėra ekrane.",
+  "tasks.consent.unobserved":
+    "Seka sustoja ties pirmu nepavykusiu žingsniu, o pasirinktas skydelis negali pranešti, ką padarė žingsnis, todėl jam niekas nepateikiama.",
+  "tasks.consent.ready":
+    "Tai paties failo eilutės su spragomis. Kiekviena pateikiama Tervin Rules, įvedama pasirinkto skydelio komandų raginime ir išsiunčiama, o vykdymas sustoja ties pirmu nepavykusiu žingsniu.",
+  "tasks.triggers.reading": "Skaitomi jūsų trigger…",
+  "tasks.triggers.inForce": "galioja: {n}",
+  "tasks.trigger.fromProject": "iš .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Įrašyta šio projekto .tervin/triggers.toml. Tervin tą katalogą skaito ir niekada į jį nerašo, todėl šio redaguoti negalima nei čia, nei Nustatymuose.",
+  "tasks.trigger.neverMatched": "Nesutapo nuo šio lango atvėrimo",
+  "tasks.trigger.lastMatched": "Paskutinį kartą sutapo {at}",
+  "tasks.background.count": "šiame seanse: {n}",
+  "tasks.background.running": "vykdoma: {n}",
+  "tasks.reindex.why": "Pakeičia indeksą, kurį skaito @path užbaigimas ir failų paieška.",
+  "tasks.reindex.failed": "Failų indekso atkurti nepavyko: {error}",
+  "impact.dependents":
+    "{n, plural, one {# vieta priklauso} few {# vietos priklauso} many {# vietos priklauso} other {# vietų priklauso}} nuo {what} per tris žingsnius.",
+  "impact.dependents.atLeast":
+    "Bent {n, plural, one {# vieta priklauso} few {# vietos priklauso} many {# vietos priklauso} other {# vietų priklauso}} nuo {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# vieta} few {# vietos} many {# vietos} other {# vietų}} gali priklausyti nuo {what}, kai kurios rastos pagal vardų sutapimą.",
+  "impact.dependents.none": "Nerasta nieko, kas priklausytų nuo {what}.",
+  "impact.tests":
+    "{n, plural, one {# testas tai vykdo} few {# testai tai vykdo} many {# testo tai vykdo} other {# testų tai vykdo}}.",
+  "impact.tests.atLeast":
+    "Bent {n, plural, one {# testas tai vykdo} few {# testai tai vykdo} many {# testo tai vykdo} other {# testų tai vykdo}}.",
+  "impact.tests.inferred":
+    "{n, plural, one {# testas} few {# testai} many {# testo} other {# testų}} gali tai vykdyti, kai kurie rasti pagal vardų sutapimą.",
+  "impact.tests.none": "Nerasta testo, kuris tai vykdytų.",
+  "impact.what.file": "šio failo",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} ir dar {n}",
+  "impact.read.none_seen": "Proofmesh, skaitydamas commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, skaitydamas commit {commit}, perskaitė kitą šio failo versiją nei redaguojama:",
+  "impact.read.not_compared":
+    "Proofmesh, skaitydamas commit {commit}; Tervin negalėjo pasakyti, ar jis perskaitė šį failą tokį, koks redaguojamas:",
+  "impact.list.dependents": "Nuo to priklauso",
+  "thread.event.claim": "agento Proofmesh patikra: {verdict}",
+  "recipe.read": "Skaityti receptą",
+  "recipe.reading": "Skaitomas receptas iš jūsų Proofmesh…",
+  "recipe.lead":
+    "Agentas paruošė tai, kad Proofmesh įvykdytų vieną kartą momentinės nuotraukos failų kopijoje. Patvirtinimas apima visa tai:",
+  "recipe.expires": "Proofmesh tai laiko iki {at}.",
+  "recipe.state": "Proofmesh sako, kad šis receptas yra {state}, todėl čia jo patvirtinti negalima.",
+  "recipe.run": "Patvirtinti ir vykdyti",
+  "recipe.running": "Tvirtinama ir vykdoma…",
+  "recipe.asYou":
+    "Abi komandos yra jūsų: Tervin Rules paklausiama apie kiekvieną, ir kiekviena yra jūsų eilutė Ledger.",
+  "recipe.unsandboxed":
+    "Tervin tai vykdo be konteinerio: Proofmesh tada riboja tik jo laiką ir išvestį. Komanda vykdoma kaip paprastas procesas šiame Mac su jūsų failais ir tinklu, kad ir ką sakytų susiejimas.",
+  "review.deletion.used":
+    "Proofmesh, skaitydamas commit {commit}: {n, plural, one {# vieta naudoja} few {# vietos naudoja} many {# vietos naudoja} other {# vietų naudoja}} {name}, kurį tai ištrina:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, skaitydamas commit {commit}: kažkas naudoja {name}, kurį tai ištrina, nors vietos nenurodo: {why}",
+  "review.deletion.unused":
+    "Proofmesh, skaitydamas commit {commit}: niekas, ką jis mato, nenaudoja {name}, kurį tai ištrina.",
+  "review.deletion.unknown":
+    "Proofmesh, skaitydamas commit {commit}, negalėjo pasakyti, ar kas nors naudoja {name}, kurį tai ištrina.",
+  "impact.list.tests": "Testai, kurie tai vykdo",
+  "impact.list.more": "ir dar {n}",
+  "impact.list.inferred": "(pagal vardų sutapimą)",
+  "impact.list.limits": "Ko jis sako negalintis matyti",
+  "impact.mainCheckout":
+    "Proofmesh skaito pagrindinę projekto kopiją, niekada ne paties agento worktree, ir galėjo perskaityti niekieno neįrašytus pakeitimus; palygintas tik šis failas. Tai nekeičia nieko, ką sprendžia Tervin Rules.",
+  "unknot.map": "pagal unknot {version} ties {commit}",
+  "unknot.noCommit": "nežinomas commit",
+  "unknot.stale": "pasenęs: žemėlapis ties {mapped}, HEAD ties {head}; `unknot map` jį atnaujina",
+  "unknot.reaches": "Siekia, pagal Unknot žemėlapį",
+  "unknot.reading": "skaitomas Unknot žemėlapis",
+  "unknot.outside": "Unknot žemėlapyje šiuo keliu mazgo nėra.",
+  "unknot.importer": "importuoja {id}",
+  "unknot.importers": "importuoja moduliai: {n}",
+  "unknot.hub": "hub vieta {rank} iš pirmų {listed} pagal {edge_type} fan-in",
+  "unknot.cut": "rodoma {n}, apkirpta Unknot riba",
+  "unknot.confidence": "pasitikėjimas {value}",
+  "unknot.mcp": "Unknot vykdymo metu MCP serverius už Unknot mcp.allowed_servers ribų Unknot hook uždraudžia",
+  "unknot.verdict":
+    "Unknot pakeitimo patvirtinimas yra atskiras: `unknot approve {slice} --role <role> --as <you>` skydelyje, kuriame rašote; pagal unknot ši dalis yra {state}",
+  "unknot.override": "Patvirtinti nepaisant Unknot",
+  "unknot.bundle.ledger": "Pirmas skaitymas įrašo Unknot ataskaitą į Ledger.",
+  "unknot.bundle.read": "Skaityti Unknot įrodymų paketą",
+  "unknot.bundle.title": "Unknot įrodymų paketas",
+  "unknot.bundle.broker": "patikrinta Unknot broker",
+  "unknot.bundle.human": "žmogus",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
+  "unknot.architecture": "Architektūra, pagal Unknot",
+  "unknot.hubs": "Hub pagal {type} fan-in",
+  "unknot.cycleLink": " → ",
+  "unknot.cycles": "Ciklai",
+  "unknot.cycleCut": "Unknot šį ciklų sąrašą sutrumpino.",
+  "unknot.none": "Nepranešta nė vieno",
+  "unknot.diagnose": "Vykdyti unknot diagnose (įrašo vykdymą į .unknot/)",
+  "unknot.ran": "Paskutinė diagnostika {time}",
+  "unknot.finding": "{id} · {kind} · {risk} · prioritetas {priority}, {source}",
+  "unknot.unknown": "nežinoma",
+  "unknot.explain": "Paaiškinti",
+  "unknot.noAnswer": "negali atsakyti",
+  "unknot.alternatives": "Alternatyvos",
+  "unknot.accept": "unknot accept {id} --rationale \"\"",
+  "unknot.fill": "Užpildyti skydelį komanda {command}",
+  "unknot.slice": "{state} pagal unknot",
+  "unknot.campaign": "Planuoti iš Unknot kampanijos",
+  "unknot.campaigns": "Kampanijos",
+  "unknot.write": "Įrašyti Spec failą",
+  "unknot.file":
+    "{n, plural, one {Įregistruoti # pasiūlytą Task} few {Įregistruoti # pasiūlytas Task} many {Įregistruoti # pasiūlytos Task} other {Įregistruoti # pasiūlytų Task}}",
+  "unknot.filed": "Planas įregistruotas",
+  "unknot.replayed": "Šis planas jau buvo įregistruotas. Jo Task užduotys yra Board lentoje.",
+  "unknot.created":
+    "{n, plural, one {# Task įregistruota} few {# Task įregistruotos} many {# Task įregistruota} other {# Task įregistruota}} Board lentoje.",
+  "unknot.diagnosing": "Vykdomas unknot diagnose ir vykdymas įrašomas į .unknot/…",
+  "unknot.bundle.reading": "Skaitomas Unknot įrodymų paketas…",
+  "unknot.specs.loading": "Skaitomi projekto Spec failai…",
+  "unknot.specs.busy": "Laukiama, kol baigsis dabartinė Specs operacija.",
+  "approvalCard.heading": "Agentas laukia patvirtinimo",
+  "approvalCard.headingObserved": "Agento veiksmas pastebėtas",
+  "approvalCard.stages": "Kaip {agent} išskaidė komandą",
+  "approvalCard.stage.incomplete": "(ne visa)",
+  "approvalCard.stage.resolution": "{agent} ją pažymi:",
+  "approvalCard.stage.prefix": "{agent} siūlo visada leisti:",
+  "approvalCard.stage.noRule": ". Tervin tokios taisyklės nerašo.",
+  "approvalCard.waited": "{agent} · laukia {age}",
+  "approvalCard.age.now": "mažiau nei 1 min.",
+  "approvalCard.age.minutes": "{n} min.",
+  "approvalCard.age.hours": "{n} val.",
+  "approvalCard.command": "Komanda, kurią {agent} nori vykdyti",
+  "approvalCard.commandObserved": "Komanda, kurią {agent} įvykdė",
+  "approvalCard.why": "Kodėl tai pažymėta",
+  "approvalCard.rule": "Sutampa su jūsų taisykle {rule}.",
+  "approvalCard.where": "Kur",
+  "approvalCard.host": "Serveryje {host}",
+  "approvalCard.more": "Daugiau atsakymų",
+  "approvalCard.position": "{n} prašymas iš {total} šiame skydelyje",
+  "approvalCard.recorded": "Jūsų atsakymas įrašomas Istorijoje.",
+  "approvalCard.paused": "{agent} pristabdytas, kol neatsakysite.",
+  "tokenLimit.title": "Token riba",
+  "tokenLimit.field": "Token",
+  "tokenLimit.hint":
+    "Ties tiek token Task agentas pristabdo ir klausia jūsų. Skaičiuojamas kiekvienas jo runtime praneštas token, įskaitant iš podėlio, o agentas, nieko nepranešantis, niekada nesustabdomas. Palikite tuščią, jei ribos nereikia.",
+  "tokenLimit.notANumber": "Sveikasis skaičius, didesnis už nulį, pavyzdžiui, 50 000.",
+  "tokenLimit.save": "Įrašyti",
+  "tokenLimit.raise": "Pakelti ribą",
+  "tokenLimit.raise.above": "Nustatykite ją didesnę nei jau panaudoti {used}.",
+  "tokenLimit.stop": "Sustabdyti agentą",
+  "tokenLimit.stop.reason": "Sustabdyta ties jo Task token riba.",
+  "tokenLimit.card": "panaudota token: {used} iš {limit}",
+  "tokenLimit.card.none": "Riba {limit} token, nepranešta nė vieno",
+  "approvalCard.keysHeld": "Rašymas šiame skydelyje sulaikytas, kol neatsakysite.",
+  "paneHead.split": "Padalyti skydelį",
+  "paneHead.close": "Uždaryti skydelį",
+  "paneHead.broadcast": "Transliuoti",
+  "paneHead.broadcast.why":
+    "Klavišai, įvesti viename narių skydelyje, keliauja visiems nariams. Skydelis, praleistas įjungiant ar atvertas vėliau, nėra narys, kaip ir skydelis kitoje kortelėje, nebent jį pridėjote.",
+  "paneHead.keyPrefix": "laukiama {chord}",
+  "paneHead.keyPrefix.why":
+    "{chord} pradeda klavišų seką. Escape ją atšaukia. Jos dalimi nesantis klavišas keliauja į skydelį po čia sulaikytų klavišų.",
+  "paneHead.focused": "pasirinktas",
+  "paneHead.zoomed": "Priartinta · paslėpta {n}",
+  "paneHead.zoomed.waiting": "laukia: {n}",
+  "paneHead.zoomed.why":
+    "Šis skydelis užpildo savo kortelę. {n, plural, one {Kitas skydelis paslėptas ir vis dar veikia} few {Kiti # skydeliai paslėpti ir vis dar veikia} many {Kito # skydelio paslėpta ir vis dar veikia} other {Kitų # skydelių paslėpta ir vis dar veikia}}; dar kartą „Priartinti skydelį“ juos parodo.",
+  "paneHead.rename": "Spustelėkite du kartus, kad pervadintumėte šį skydelį.",
+  "paneHead.runsIn.python": "py {name}",
+  "paneHead.runsIn.python.why": "Python aplinka, kurią šio skydelio shell pranešė ties paskutiniu raginimu.",
+  "paneHead.runsIn.node": "node {name}",
+  "paneHead.runsIn.node.why":
+    "Aplanke nurodyta node, kurį paleistų šio skydelio shell, versija. Tervin jo nevykdė.",
+  "paneHead.runsIn.kube": "k8s {name}",
+  "paneHead.runsIn.kube.why":
+    "Dabartinis kontekstas faile, kurį šio skydelio shell duoda kubectl, perskaitytas ties paskutiniu bet kurio skydelio raginimu. Už Tervin ribų atliktas pakeitimas matomas ties kitu, o komandos --context turi pirmenybę.",
+  "paneHead.runsIn.none":
+    "Pasirinkto skydelio shell nepranešė jokios Python aplinkos, Tervin perskaitomos Node versijos ir Kubernetes konteksto.",
+  "paneHead.branchOutside":
+    "Šaka nepiešiama: šis katalogas už atverto projekto ribų, o Tervin skaito git tik jo viduje.",
+  "glyph.running": "Vykdoma",
+  "glyph.waitingApproval": "Laukia patvirtinimo",
+  "glyph.waitingAnswer": "Laukia atsakymo",
+  "glyph.observed": "Pastebėta",
+  "glyph.queued": "Eilėje",
+  "glyph.merging": "Suliejama",
+  "glyph.finished": "Baigta",
+  "glyph.failed": "Nepavyko",
+  "glyph.stopped": "Sustabdyta",
+  "glyph.exit": "išėjimo kodas {code}",
+  "glyph.done": "Atlikta",
 };
 
 export const READ: LanguageFile["READ"] = {};
