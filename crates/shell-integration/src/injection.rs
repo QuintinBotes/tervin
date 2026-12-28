@@ -765,7 +765,7 @@ mod tests {
                     .env_clear()
                     .env("HOME", &home)
                     .env("TERM", "dumb")
-                    .envs(named.then(|| ("ZDOTDIR", &home)))
+                    .envs(named.then_some(("ZDOTDIR", &home)))
                     .envs(env.iter().copied())
                     .output()
                     .unwrap();
