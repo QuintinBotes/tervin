@@ -480,7 +480,7 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.result.row": "Zagon in rezultat SCF",
   "scf.result.title": "{key} za SCF",
   "scf.result.what":
-    "Pošlji v SCF pošlje te commite in to, kar je navedeno tukaj. SCF jih preveri in dostavi sam. Vrni konča zagon v SCF kot neuspel, ne pošlje nobenega dela in ga pusti v worktreeju.",
+    "Pošlji v SCF pošlje te commite in to, kar je navedeno tukaj. SCF jih preveri in dostavi sam. Vrni konča zagon v SCF kot neuspel, ne pošlje nobenega dela in ga pusti v delovnem drevesu.",
   "scf.result.commits": "Commiti",
   "scf.result.range": "{n} od {base}, poslano kot {branch}",
   "scf.result.each": "Vsak commit gre s svojo spremembo, tudi s tem, kar je poznejši odstranil",
@@ -570,7 +570,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.cut":
     "Odobri in združi odreže vejo {branch} pri Orbitovem kandidatu {candidate}, jo stisne (squash) v {target} in to vejo izbriše. Kjer čaka še ena odobritev ali se je {target} premaknil, čaka v vrsti za združevanje v lastni delovni kopiji.",
   "orbit.cut.delivered": "Orbit je iste datoteke pustil na veji {branch}. Ta veja je Orbitova in se ohrani.",
-  "orbit.cut.kept": "Prejšnji worktree Taska {path} ni to, kar se združi, in se ohrani.",
+  "orbit.cut.kept": "Prejšnje delovno drevo Taska {path} ni to, kar se združi, in se ohrani.",
   "orbit.cut.done":
     "Orbitov kandidat {candidate} je združen kot en stisnjen commit; veja {branch} je bila izbrisana.",
   "orbit.report.loading": "Čakam na Orbitovo poročilo o tem zagonu",
@@ -966,8 +966,8 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.planChanged":
     "Datoteke razširitve {id} so se spremenile, potem ko so bile te vrstice navedene. Nič ni bilo izvedeno. To so njene vrstice zdaj.",
   "extensions.notice": "Razširitev {id} ni v uporabi. {why} Najdete jo v Nastavitve, Napredno, Razširitve.",
-  "sidecars.unread": "Tervin ni mogel prebrati stranskih programov tega projekta: {why}",
-  "sidecars.none": "{project} ne navaja nobenih stranskih programov.",
+  "sidecars.unread": "Tervin ni mogel prebrati spremljevalnih procesov tega projekta: {why}",
+  "sidecars.none": "{project} ne navaja nobenih spremljevalnih procesov.",
   "sidecars.held": "Tervin Rules so vprašali o zagonu {name}. Odgovorite na listu za odobritev.",
   "sidecars.cwd": "Teče v {cwd}",
   "sidecars.file": "{path}, datoteka v tem repozitoriju, SHA-256 {sha}…",
@@ -976,8 +976,8 @@ export const LINES: LanguageFile["LINES"] = {
   "sidecars.log": "Dnevnik",
   "sidecars.log.whose": "Lastne besede programa {name}, kot jih je izpisal:",
   "sidecars.log.none": "Tervin ga ni zagnal.",
-  "contributions.title": "Od stranskih programov",
-  "contributions.none": "Noben stranski program ni prispeval ničesar.",
+  "contributions.title": "Od spremljevalnih procesov",
+  "contributions.none": "Noben spremljevalni proces ni prispeval ničesar.",
   "contributions.from": "Od stranskega programa {name}",
   "contributions.badge": "Od stranskega programa {name}, o {target}",
   "contributions.extension.title": "Kaj prikazuje",
@@ -985,7 +985,7 @@ export const LINES: LanguageFile["LINES"] = {
   "contributions.extension.badge": "Od razširitve {name}, o {target}",
   "contributions.said": "{from}: {text}",
   "contributions.said.warn": "{from}, kot opozorilo: {text}",
-  "contributions.more": "še {n} v Nastavitvah, Stranski programi",
+  "contributions.more": "še {n} v Nastavitvah, Spremljevalni procesi",
   "contributions.answer": "Odgovori na vprašanje {name}: {title}",
   "form.asks": "{name} sprašuje",
   "form.no_password": "Sem ne tipkajte gesla. To gre k {name}.",
@@ -1038,7 +1038,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Odpre se samo od tu, z Review: ta navede mapo in ukaz vsakega podokna in izpusti vse, kar datoteka imenuje za izvajanje, preden se kaj odpre, in nič se ne odpre, dokler tam ne pritisnete Odpri. Za branje mora biti ta mapa omogočena. Povezave → Konfiguracije zagona ponujajo le tiste, shranjene na tem računalniku.",
   "workspace.layout.review": "Review",
   "workspace.reach.sidecars":
-    "Programi, za katere ta projekt prosi Tervin, naj jih pusti teči. Omogočitev ne zažene nobenega: vsak se zažene šele, ko pritisnete Zaženi v Nastavitvah, Napredno, Stranski programi, ob vklopljenem zunanjem krmiljenju, in njegova ukazna vrstica še vedno gre k Tervin Rules. Kar stranski program pošilja po omrežju, je njegovo in Tervin tega ne spremlja.",
+    "Programi, za katere ta projekt prosi Tervin, naj jih pusti teči. Omogočitev ne zažene nobenega: vsak se zažene šele, ko pritisnete Zaženi v Nastavitvah, Napredno, Spremljevalni procesi, ob vklopljenem zunanjem krmiljenju, in njegova ukazna vrstica še vedno gre k Tervin Rules. Kar spremljevalni proces pošilja po omrežju, je njegovo in Tervin tega ne spremlja.",
   "workspace.reach.routing":
     "Pravila, ki predlagajo, kateri agent dobi Task. Omogočitev dovoli, da vklopljena pravila izberejo agenta pred vašimi, med vašimi profili; pravilo imenuje izvajalno okolje in nič drugega ter nič ne izvede.",
   "workspace.reach.policy":
@@ -1134,7 +1134,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.external":
     "Nekaj zunaj Tervina, kar se je imenovalo {tool}. Vtičnica ne more dokazati, kdo se je nanjo povezal.",
   "ledger.actor.sidecar":
-    "Stranski program {name} iz .tervin/ tega projekta, ki ga je zagnal Tervin: zahteva je nosila enkratno vrednost, ki mu jo je dal Tervin. Proces, ki teče z vašimi pravicami in prebere okolje stranskega programa, bi imel isto vrednost.",
+    "Spremljevalni proces {name} iz .tervin/ tega projekta, ki ga je zagnal Tervin: zahteva je nosila enkratno vrednost, ki mu jo je dal Tervin. Proces, ki teče z vašimi pravicami in prebere okolje spremljevalnega procesa, bi imel isto vrednost.",
   "ledger.actor.extension":
     "Program razširitve {id}, za katerega ste vi prosili, naj se zažene. O tem so odločili Tervin Rules in Tervin ne ustavi tega, kar program naredi sam.",
   "ledger.actor.unresolved":
@@ -1452,7 +1452,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Med prvim in zadnjim, kar je bilo videti, da ta Thread dela. Zadnja stvar tekočega Threada še ni končana, zato čas teče naprej.",
   "agents.duration.none.why":
     "Na tem Threadu ni bilo opaženo nič, zato ni dveh koncev, med katerima bi merili. Thread, prebran iz baze, nima dogodkov, dokler ga ne odprete.",
-  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.worktree": "Delovno drevo",
   "agents.isolation.container": "Vsebnik",
   "agents.isolation.gvisor": "gVisor",
   "agents.isolation.shared": "Deljeno",
@@ -1484,12 +1484,13 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.pinned.none": "Ni še nobenih Threadov agentov.",
   "agents.stop.why": "Ustavi potekajočo potezo. Seja ostane odprta.",
   "agents.reviewChanges": "Preglej spremembe",
-  "agents.reviewChanges.why": "Tervin je temu agentu dal lasten worktree; Review ga bere.",
+  "agents.reviewChanges.why": "Tervin je temu agentu dal lastno delovno drevo; Review ga bere.",
   "agents.terminal": "Odpri terminal",
   "agents.terminal.why":
-    "Vaša lastna lupina v worktreeju tega agenta. Kar tam zaženete, je vaše in se ne šteje agentu.",
+    "Vaša lastna lupina v delovnem drevesu tega agenta. Kar tam zaženete, je vaše in se ne šteje agentu.",
   "agents.outside": "Ni ga zagnal Tervin",
-  "agents.outside.note": "Tervin vidi ukaze tega agenta, vendar jih ne more začasno ustaviti ali ustaviti.",
+  "agents.outside.note":
+    "Tervin vidi ukaze tega agenta, vendar jih ne more niti začasno ustaviti niti prekiniti.",
   "agents.observedAt": "opaženo {time}",
   "agents.question.absent":
     "Tervin od tega agenta nima odprtega vprašanja, zato tukaj ne more narisati odgovorov. Če sprašuje, je vprašanje v njegovem terminalu.",
@@ -1556,7 +1557,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.profile.none": "Noben profil agenta ni nastavljen",
   "thread.share": "Deli mapo projekta",
   "thread.share.why":
-    "Thread privzeto dobi lasten git worktree, ki agentom preprečuje poseganje v datoteke drug drugega. Deljenje ga usmeri v mapo, v kateri delate, kjer je delo zunaj commitov.",
+    "Thread privzeto dobi lastno delovno drevo git, ki agentom preprečuje poseganje v datoteke drug drugega. Deljenje ga usmeri v mapo, v kateri delate, kjer je delo zunaj commitov.",
   "thread.appliesToNext": " Velja za naslednji Thread, ne za tekočega.",
   "thread.vim.why": "Escape za normalni način, i za vstavljanje",
   "thread.vim.normal": "NORMALNO",
@@ -1616,7 +1617,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.deadline.passed": "ni bilo odgovorjeno pravočasno",
   "threads.kebab.pause": "Začasno ustavi",
   "threads.kebab.kill": "Uniči",
-  "threads.kebab.cleanup": "Počisti worktree",
+  "threads.kebab.cleanup": "Počisti delovno drevo",
   "threads.kebab.bundle": "Kopiraj sveženj konteksta",
   "threads.kebab.window": "Odpri v novem oknu",
   "threads.kebab.split": "Odpri v razdelitvi",
@@ -1633,12 +1634,12 @@ export const LINES: LanguageFile["LINES"] = {
     "{runtime} za ta Thread ni sporočil id-ja seje, zato ni ničesar za nadaljevati.",
   "threads.resume.done":
     "Tervin je »{title}« znova zagnal s shranjenim id-jem seje in mu ni poslal poziva. Ali je njegovo izvajalno okolje sejo vzelo nazaj, se pokaže, ko odgovori.",
-  "threads.kebab.fork": "Razveji v nov worktree",
+  "threads.kebab.fork": "Razveji v novo delovno drevo",
   "threads.fork.ask":
-    "Ga razvejim? Nov Thread dobi kopijo pogovora in lasten worktree, odrezan pri zadnjem commitu tukaj. Spremembe zunaj commitov se ne prenesejo. Poziv se ne pošlje in Tervin v tem Threadu ničesar ne spremeni.",
+    "Ga razvejim? Nov Thread dobi kopijo pogovora in lastno delovno drevo, odrezano pri zadnjem commitu tukaj. Spremembe zunaj commitov se ne prenesejo. Poziv se ne pošlje in Tervin v tem Threadu ničesar ne spremeni.",
   "threads.fork.confirm": "Razveji",
   "threads.fork.done":
-    "Začet je odcep »{title}« v lastnem worktreeju. Spremembe zunaj commitov se niso prenesle in poziv ni bil poslan.",
+    "Začet je odcep »{title}« v lastnem delovnem drevesu. Spremembe zunaj commitov se niso prenesle in poziv ni bil poslan.",
   "threads.fork.from": "Odcepljen od »{title}«",
   "threads.fork.fromForgotten": "Odcepljen od Threada, ki ga to okno ne navaja",
   "threads.fork.off": "Razvejanje je izklopljeno: {why}",
@@ -1715,21 +1716,22 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mode.refused.why":
     "Tervin ne ponuja načina, ki naenkrat izklopi vsa preverjanja dovoljenj, ker izdelek, ki vam pove, da je vaša dejanja mogoče pregledati, vam ne more dati še enega klika, ki preglede ustavi.",
   "thread.end": "Končaj Thread",
-  "thread.end.why": "Zapri to sejo in določi, kaj se zgodi z njenim worktreejem",
-  "thread.end.confirm": "Ga končam? Delo zunaj commitov v njegovem worktreeju se ohrani.",
+  "thread.end.why": "Zapri to sejo in določi, kaj se zgodi z njenim delovnim drevesom",
+  "thread.end.confirm": "Ga končam? Delo zunaj commitov v njegovem delovnem drevesu se ohrani.",
   "thread.end.ending": "Končujem…",
   "thread.end.cancel": "Prekliči",
-  "thread.worktree.none": "Thread je končan. Ni imel lastnega worktreeja, zato nič ni bilo odstranjeno.",
+  "thread.worktree.none":
+    "Thread je končan. Ni imel lastnega delovnega drevesa, zato nič ni bilo odstranjeno.",
   "thread.worktree.removed":
-    "Thread je končan. Njegov worktree je bil čist, zato {path} in veje {branch} ni več.",
+    "Thread je končan. Njegovo delovno drevo je bilo čisto, zato {path} in veje {branch} ni več.",
   "thread.worktree.branchKept":
     "Thread je končan. {path} je bil odstranjen; veja {branch} je ohranjena, ker je git ni hotel izbrisati ({reason}).",
   "thread.worktree.kept":
-    "Thread je končan. Njegov worktree {path} je ohranjen v celoti na veji {branch}: {reason}",
+    "Thread je končan. Njegovo delovno drevo {path} je ohranjeno v celoti na veji {branch}: {reason}",
   "thread.worktree.keptDirty":
-    "Thread je končan. Njegov worktree {path} je ohranjen v celoti na veji {branch} z {n, plural, one {# datoteko zunaj commitov} two {# datotekama zunaj commitov} few {# datotekami zunaj commitov} other {# datotekami zunaj commitov}}: {reason}",
+    "Thread je končan. Njegovo delovno drevo {path} je ohranjeno v celoti na veji {branch} z {n, plural, one {# datoteko zunaj commitov} two {# datotekama zunaj commitov} few {# datotekami zunaj commitov} other {# datotekami zunaj commitov}}: {reason}",
   "thread.refusedBy.rules": "ustavili Tervin Rules",
-  "thread.refusedBy.role": "zavrnjeno pod vlogo, pod katero je delal",
+  "thread.refusedBy.role": "zavrnjeno pod Role, pod katero je delal",
   "thread.refusedBy.runtime": "zavrnilo izvajalno okolje, ki je delalo na tem",
   "thread.refusedBy.unattributed": "ustavila zapora, ki je povzetek ni imenoval",
   "thread.briefing.chip": "povzetek za predajo",
@@ -2136,7 +2138,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Podokno v fokusu nima lupine, ki bi jo to okno doseglo, zato »{text}« ni bilo poslano.",
   "search.label": "Išči povsod",
   "search.placeholder": "Išči po terminalih, Blockih, pozivih, datotekah, njihovem besedilu in commitih",
-  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback": "Zgodovina izpisa",
   "search.kind.scrollback.hint": "Kar imajo odprta podokna zdaj",
   "search.kind.blocks": "Blocki",
   "search.kind.blocks.hint": "Ukazi, ki ste jih zagnali, z izpisom in izhodnimi kodami",
@@ -2221,14 +2223,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Ni preiskano: po odprtih terminalih se išče samo navadno besedilo, ker bi regularni izraz lahko zadržal okno. {find}",
   "search.scrollback.filtered":
     "Ni preiskano: podokno hrani besedilo in nič o tem, od kod je prišlo (ne veje, računalnika, izhodnega statusa ali agenta). {named} {n, plural, one {je nastavljeno} two {sta nastavljena} few {so nastavljeni} other {je nastavljenih}}. Počistite, da znova iščete po odprtih podoknih.",
-  "search.scrollback.heading": "Scrollback po podoknih",
+  "search.scrollback.heading": "Zgodovina izpisa po podoknih",
   "search.scrollback.none":
-    "Nobeno podokno še nima terminala, zato ni scrollbacka za iskanje. Zavihek, ki še nikoli ni bil na zaslonu, ni zagnal lupine.",
+    "Nobeno podokno še nima terminala, zato ni zgodovine izpisa za iskanje. Zavihek, ki še nikoli ni bil na zaslonu, ni zagnal lupine.",
   "search.scrollback.empty":
     "Nobena prebrana vrstica v odprtih terminalih se ne ujema z »{query}«. Kar je ukaz izpisal v zaprtem podoknu, je pod Blocki.",
   "search.scrollback.covered":
     "Ta vrstica je v kartici končanega ukaza, ki ni na očeh, dokler tisto, kar teče, zavzema celo podokno.",
-  "search.scrollback.closed": "To podokno je zaprto, zato njegovega scrollbacka ni več.",
+  "search.scrollback.closed": "To podokno je zaprto, zato njegove zgodovine izpisa ni več.",
   "search.scrollback.gone":
     "Te vrstice ni več v podoknu: bila je počiščena ali je odrsela iz tega, kar podokno hrani.",
   "search.scrollback.find": "{chord} išče po podoknu pred vami, po vsem.",
@@ -3109,7 +3111,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Glede na glasnost tega Maca. macOS Tervinu ne da glasnosti za njegov privzeti zvok.",
   "notices.mutes": "Utišani projekti",
   "notices.mutes.line":
-    "Brez pasice macOS, zvoka in poskakovanja iz mape projekta ali njegovih Git worktreejev. Kar čaka na vas, je v Tervinu še vedno prikazano, Slack pa se ravna po lastnih stikalih. Hranjeno na tem Macu, nikoli v projektu.",
+    "Brez pasice macOS, zvoka in poskakovanja iz mape projekta ali njegovih delovnih dreves git. Kar čaka na vas, je v Tervinu še vedno prikazano, Slack pa se ravna po lastnih stikalih. Hranjeno na tem Macu, nikoli v projektu.",
   "notices.mutes.none": "Noben projekt ni utišan.",
   "notices.mutes.add": "Utišaj {project}",
   "notices.mutes.remove": "Povrni zvok",
@@ -3223,7 +3225,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ghostty": "Konfiguracija Ghostty",
   "settings.ghostty.switch": "Uporabi mojo konfiguracijo Ghostty",
   "settings.ghostty.hint":
-    "Pisava, šestnajst barv teme, kazalec, scrollback v vrsticah, kopiranje, zatemnjevanje in tipke, prebrano iz lastnih datotek Ghostty, ki jih Tervin nikoli ne zapiše. Kar nastavite v Tervinu, ima prednost.",
+    "Pisava, šestnajst barv teme, kazalec, zgodovina izpisa v vrsticah, kopiranje, zatemnjevanje in tipke, prebrano iz lastnih datotek Ghostty, ki jih Tervin nikoli ne zapiše. Kar nastavite v Tervinu, ima prednost.",
   "settings.ghostty.none": "Konfiguracija Ghostty ni bila najdena.",
   "settings.ghostty.again": "Preberi znova",
   "settings.ghostty.values": "Nastavitve v vaši konfiguraciji Ghostty",
@@ -3333,7 +3335,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.disabled": "Izklopljeno",
   "settings.observed.title": "Agenti, zagnani zunaj Tervina",
   "settings.observed.line":
-    "Samo opazovani. Tervin beleži njihove ukaze, ne more pa jih začasno ustaviti ali ustaviti, zato ta pravila zanje ne veljajo.",
+    "Samo opazovani. Tervin beleži njihove ukaze, ne more pa jih niti začasno ustaviti niti prekiniti, zato ta pravila zanje ne veljajo.",
   "settings.readout.tokens": "Poraba žetonov",
   "settings.readout.tokens.line": "Prikazana v glavi podokna agenta, ki mu pripada.",
   "settings.readout.cost": "Strošek",
@@ -3408,28 +3410,29 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.decisions.line": "Vsak Dovoli enkrat, Zavrni in opažen ukaz, s preverjanjem pečata in izvozom.",
   "settings.decisions.open": "Odpri v Zgodovini",
   "settings.field.scope": "Obseg",
-  "settings.field.scrollbackLinesPerPane": "Vrstice scrollbacka na podokno",
+  "settings.field.scrollbackLinesPerPane": "Vrstice zgodovine izpisa na podokno",
   "settings.field.settings": "Nastavitve",
   "template.newBranch": "Ime nove veje. Še ne sme obstajati.",
   "template.base": "Veja, s katere začeti. Prazno pomeni commit, ki je zdaj aktiven.",
   "template.pickFolder": "Izberi mapo…",
-  "template.worktree.makes": "Odpri naredi Git worktree v",
+  "template.worktree.makes": "Odpri naredi delovno drevo git v",
   "template.worktree.on": "na novi veji",
   "template.worktree.from": "z začetkom pri",
   "template.worktree.head": "commitu, ki je zdaj aktiven",
   "template.worktree.stays": "Tervin ga nikoli ne odstrani.",
   "template.worktree.leftUnopened":
-    "Worktree v {path} je bil narejen in je še tam. V njem ni bilo nič odprto in noben ukaz ni bil izveden, ker je bil njegov pregled zaprt ali se je prej zamenjal projekt.",
+    "Delovno drevo v {path} je bilo narejeno in je še tam. V njem ni bilo nič odprto in noben ukaz ni bil izveden, ker je bil njegov pregled zaprt ali se je prej zamenjal projekt.",
   "template.worktree.elsewhere":
-    "Noben ukaz ni bil izveden. V novem worktreeju {path} vodi v drugo mapo od tiste, ki ste jo videli. Vsak ukaz je ponujen v svojem terminalu.",
+    "Noben ukaz ni bil izveden. V novem delovnem drevesu {path} vodi v drugo mapo od tiste, ki ste jo videli. Vsak ukaz je ponujen v svojem terminalu.",
   "template.offered": "Ni izveden. Ponujen je v svojem terminalu in Return pritisnete vi.",
   "template.noShell": "Njegova lupina se ni zagnala.",
-  "template.worktree.dirs": "Podokno, katerega mape v tistem commitu ni, se odpre v korenu worktreeja.",
+  "template.worktree.dirs":
+    "Podokno, katerega mape v tistem commitu ni, se odpre v korenu delovnega drevesa.",
   "template.asksFirst":
     "Ta postavitev pred odprtjem vpraša. Z vašimi odgovori je najprej prikazano vse, kar bi odprla in izvedla.",
   "template.startsNothing": "Noben ukaz se ne zažene.",
   "template.starts":
-    "Vsak zgornji ukaz, razen kjer je navedeno drugače, se izvede v svojem terminalu, potem ko ga prebere Tervin Rules. Zavihek, ki se odpre za drugim, svoje ukaze zažene, ko greste prvič nanj.",
+    "Vsak zgornji ukaz, razen kjer je navedeno drugače, se izvede v svojem terminalu, potem ko ga preberejo Tervin Rules. Zavihek, ki se odpre za drugim, svoje ukaze zažene, ko greste prvič nanj.",
   "template.open": "Odpri",
   "template.openAndStart":
     "Odpri in izvedi {n, plural, one {# ukaz} two {# ukaza} few {# ukaze} other {# ukazov}}",
@@ -3447,7 +3450,7 @@ export const LINES: LanguageFile["LINES"] = {
   "template.opensIn": "Odpre se v",
   "template.opensIn.saved": "Iste mape",
   "template.opensIn.folder": "Mapi, ki jo izberete",
-  "template.opensIn.worktree": "Novem Git worktreeju",
+  "template.opensIn.worktree": "Novem delovnem drevesu git",
   "template.kind.text": "Vprašaj po besedilu",
   "template.kind.folder": "Vprašaj po mapi",
   "template.kind.branch": "Vprašaj po veji",
@@ -3765,7 +3768,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.advanced.more": "Več naprednih nastavitev",
   "settings.fold.terminal": "Pisava terminala in več",
   "settings.fold.terminal.line":
-    "Paleta, pisava in velikost, kazalec, scrollback, ligature, izrisovalnik, seja, zgodovina lepljenja, dostopnost, postavitev in urejanje poziva.",
+    "Paleta, pisava in velikost, kazalec, zgodovina izpisa, ligature, izrisovalnik, seja, zgodovina lepljenja, dostopnost, postavitev in urejanje poziva.",
   "settings.fold.approvals": "Več nastavitev odobritev",
   "settings.fold.approvals.line":
     "Koliko Tervin razlaga, pisanje programov v odložišče, pravila politike in revizijski dnevnik.",
@@ -3836,7 +3839,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.newer.releases":
     "Nato zaprite Tervin in odprite novo gradnjo. Izdaje so na https://github.com/QuintinBotes/tervin/releases.",
   "settings.newer.stops":
-    "Thready se ne nadaljujejo, ko se Tervin zapre: agenti, ki jih je zagnal na tem Macu, izgubijo povezavo z njim, in tisti, ki to prezre, morda teče naprej. Posredovanja vrat, zapore, stranski programi, pregledi in partnerski zagoni, ki jih je začel, se ustavijo, lupine v njegovih podoknih pa tečejo naprej, razen če je ohranjanje terminalov izklopljeno. Nova gradnja morda ne more uporabiti procesa, ki jih drži. Takrat jih imenuje in vpraša, preden katero konča.",
+    "Thready se ne nadaljujejo, ko se Tervin zapre: agenti, ki jih je zagnal na tem Macu, izgubijo povezavo z njim, in tisti, ki to prezre, morda teče naprej. Posredovanja vrat, zapore, spremljevalni procesi, pregledi in partnerski zagoni, ki jih je začel, se ustavijo, lupine v njegovih podoknih pa tečejo naprej, razen če je ohranjanje terminalov izklopljeno. Nova gradnja morda ne more uporabiti procesa, ki jih drži. Takrat jih imenuje in vpraša, preden katero konča.",
   "settings.localFirst.hint": "Tervin kot vsebino poteze pošlje samo vaš poziv in priloge, ki jih izberete.",
   "settings.auditLog.hint":
     "Beleži, kaj je bilo zahtevano, kaj je bilo odločeno, kdo je odločil in kaj se je izvedlo. Vnosi, starejši od nastavitve zgodovine, se izbrišejo.",
@@ -3864,7 +3867,7 @@ export const LINES: LanguageFile["LINES"] = {
   "roles.level.plan": "samo načrt",
   "settings.label.checks": "Preverjanja",
   "settings.checks.hint":
-    "Izvedejo se v tem vrstnem redu v worktreeju Taska vsakič, ko njegov agent konča, do prvega, ki ne uspe. Rules najprej prebere vsak ukaz in tisti, ki potrebuje odobritev, počaka na vas.",
+    "Izvedejo se v tem vrstnem redu v delovnem drevesu Taska vsakič, ko njegov agent konča, do prvega, ki ne uspe. Rules najprej preberejo vsak ukaz in tisti, ki potrebuje odobritev, počaka na vas.",
   "settings.checks.noproject":
     "Odprti projekt še ni bil prebran, zato njegovih preverjanj ni mogoče prebrati.",
   "settings.roleForm.instructions":
@@ -3932,7 +3935,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.ctlMode.spawned.why":
     "Samo programu, zagnanemu v Tervinovem podoknu, preverjeno ob vsaki zahtevi, vključno z novim zavihkom in zagonom poteka dela. To je zožitev, ne meja: program, ki teče z vašimi pravicami, lahko še vedno tipka v podokno.",
   "settings.ctlMode.sameUser.why":
-    "Tervin odgovarja vsakemu programu, ki ga zaženete, kjer koli na tem Macu, kot prej, preden je ta izbira obstajala, vključno z novim zavihkom in zagonom poteka dela. Pod njegovim imenom lahko delujejo samo stranski programi in programi, ki jih ta zažene.",
+    "Tervin odgovarja vsakemu programu, ki ga zaženete, kjer koli na tem Macu, kot prej, preden je ta izbira obstajala, vključno z novim zavihkom in zagonom poteka dela. Pod njegovim imenom lahko delujejo samo spremljevalni procesi in programi, ki jih ti zaženejo.",
   "settings.agentTeams.why":
     "Privzeto izklopljeno. Vklopljeno: claude, zagnan pri pozivu v novem podoknu, dobi sporočilo, da teče znotraj tmux, in Tervinov nadomestek zanj, zato se vsak član ekipe agentov odpre kot razdelitev, največ štirje. Vsakega člana odobrite pred zagonom, vsakega enkrat, karkoli dovolijo vaša pravila. Vsak drug klic tmux zažene vaš lastni tmux. Claude Code odpira podokna le z vklopljenimi ekipami agentov in s teammateMode, nastavljenim na auto v njegovih nastavitvah. Dokler je to vklopljeno, so njegove slike, obvestila in kopiranje oviti za tmux in morda ne dosežejo Tervina. Lupina na drugem računalniku ali v vsebniku od tega ne dobi ničesar.",
   "settings.agentTeams.needs":
@@ -3940,7 +3943,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcpServer.hint":
     "Privzeto izklopljeno. Vklopljeno: agent, ki poganja `tervin mcp`, lahko prebere, kaj je teklo na tem računalniku, kaj je posamezen Thread agenta nazadnje delal, in preveri, da se pečati Ledgerja še ujemajo. Na vašem računalniku ne naredi ničesar in ni poti od odjemalca do lupine. Ne pošilja izpisa ukazov, vsebine datotek ali okolja in vsak odgovor je zabeležen v Ledgerju kot zunanje orodje, nikoli kot vi.",
   "settings.knowledge.hint":
-    "Privzeto izklopljeno in le, dokler je zgornji strežnik vklopljen. Vklopljeno: agent, ki poganja `tervin mcp`, lahko predlaga opombo o svojem projektu in bere opombe, ki ste jih odobrili. Prek Tervina nobene ne more odobriti: to naredite vi v Diagnostiki in nobenemu agentu ni prikazana opomba, preden jo odobrite. Agent, zagnan v Worktreeju, teče z vašimi pravicami in bi lahko katero označil kot odobreno v Tervinovih datotekah, zato ta obljuba velja za agente v vsebniku ali gVisorju, dokler noben priklop, ki ste ga shranili za projekt, ne doseže Tervinove podatkovne mape. Vsebine datotek ne pošilja in vsak odgovor je zabeležen v Ledgerju kot zunanje orodje, nikoli kot vi.",
+    "Privzeto izklopljeno in deluje le, dokler je zgornji strežnik vklopljen. Vklopljeno: agent, ki poganja `tervin mcp`, lahko predlaga opombo o svojem projektu in bere opombe, ki ste jih odobrili. Prek Tervina nobene ne more odobriti: to naredite vi v Diagnostiki in nobenemu agentu ni prikazana opomba, preden jo odobrite. Agent, zagnan v delovnem drevesu, teče z vašimi pravicami in bi lahko katero označil kot odobreno v Tervinovih datotekah, zato ta obljuba velja za agente v vsebniku ali gVisorju, dokler noben priklop, ki ste ga shranili za projekt, ne doseže Tervinove podatkovne mape. Vsebine datotek ne pošilja in vsak odgovor je zabeležen v Ledgerju kot zunanje orodje, nikoli kot vi.",
   "settings.passages.hint":
     "Privzeto izklopljeno in le, dokler sta zgornji dve stikali vklopljeni. Vklopljeno: agent, ki poganja `tervin mcp`, lahko išče po besedilu projekta, za katerega ste v Diagnostiki vklopili iskanje, in dobi vrstice, ki jih najde: vsakič do 20 odlomkov datotek, kot so bili ob zadnjem indeksiranju. To je vsebina datotek, ki gre kateremu koli agentu, ki poganja strežnik, zato ima svoje stikalo. Izklopljeno iskanje odgovori brez besedila. Vsako iskanje je zabeleženo v Ledgerju kot zunanje orodje, z besedami in številom odlomkov, ki so šli.",
   "settings.completions.key":
@@ -3972,7 +3975,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.agentProfiles.hint":
     "Po en profil na namestitev ali račun in ta popolnoma določa, kateri račun teče: vzdevki lupine ne veljajo, CLAUDE_CONFIG_DIR iz okolja pa se počisti in nikoli ne podeduje.",
   "settings.keepRunning.hint":
-    "Izklopljeno, dokler ne vklopite. Nov Thread Codex, ki ga zaženete v lastnem worktreeju, potem teče naprej, ko zaprete Tervin, dokler ga spet ne odprete ali ne mine dan. Vsak drug Thread se konča s Tervinom, kot zdaj.",
+    "Izklopljeno, dokler ne vklopite. Nov Thread Codex, ki ga zaženete v lastnem delovnem drevesu, potem teče naprej, ko zaprete Tervin, dokler ga spet ne odprete ali ne mine dan. Vsak drug Thread se konča s Tervinom, kot zdaj.",
   "settings.keepRunning.asks":
     "Ko je Tervin zaprt, ne odgovori na nič: kar agent vpraša, počaka in je predloženo vam, ko odprete Tervin. Kar Codex naredi brez vprašanja, teče naprej, brez nadzora: ukazi, ki jih dovoli njegov peskovnik, in orodja vaših strežnikov MCP, ki tečejo zunaj tega peskovnika.",
   "settings.keepRunning.risk":
@@ -4409,7 +4412,7 @@ export const LINES: LanguageFile["LINES"] = {
   "impact.list.inferred": "(po ujemanju imena)",
   "impact.list.limits": "Česa po lastnih besedah ne vidi",
   "impact.mainCheckout":
-    "Proofmesh bere glavno delovno kopijo projekta, nikoli lastnega worktreeja agenta, in je morda prebral spremembe, ki jih ni nihče dal v commit; primerjana je bila samo ta datoteka. Ne spremeni ničesar, o čemer odločajo Tervin Rules.",
+    "Proofmesh bere glavno delovno kopijo projekta, nikoli lastnega delovnega drevesa agenta, in je morda prebral spremembe, ki jih ni nihče dal v commit; primerjana je bila samo ta datoteka. Ne spremeni ničesar, o čemer odločajo Tervin Rules.",
   "unknot.map": "po unknot {version} pri {commit}",
   "unknot.noCommit": "neznan commit",
   "unknot.stale": "zastarelo: zemljevid pri {mapped}, HEAD pri {head}; `unknot map` ga osveži",
@@ -4627,7 +4630,7 @@ export const LINES: LanguageFile["LINES"] = {
   "card.unknown": "Izhodni status ni bil sporočen",
   "card.unrecorded": "Zapis o tem ukazu ni prišel do okna. Narisano z zaslona.",
   "card.trimmed":
-    "Prve vrstice so zapustile scrollback, preden je bila ta kartica narejena. Zgodovina ima shranjeni izpis.",
+    "Prve vrstice so zapustile zgodovino izpisa, preden je bila ta kartica narejena. Zgodovina ima shranjeni izpis.",
   "card.source.replay": "Izpis, ki ga je ponovil nadzornik podoken",
   "card.source.restore": "Obnovljeno iz zadnje seje",
   "card.source.before": "Izpisano pred prvim pozivom",
@@ -5552,12 +5555,12 @@ export const LINES: LanguageFile["LINES"] = {
   "completionMenu.tervinRules": "Tervin Rules",
   "completionMenu.commands": "ukazov: {n}",
   "completionMenu.wholeLine": "celotna vrstica",
-  "completionMenu.tervinRulesCouldNotRead": "Tervin Rules te vrstice ni mogel prebrati: {failed}",
+  "completionMenu.tervinRulesCouldNotRead": "Tervin Rules te vrstice niso mogli prebrati: {failed}",
   "completionMenu.aliasExpanded": "Vzdevek razširjen",
   "completionMenu.tervinRulesFoundNoCommand":
-    "Tervin Rules v tej vrstici ni našel nobenega ukaza za razvrstitev.",
+    "Tervin Rules v tej vrstici niso našli nobenega ukaza za razvrstitev.",
   "completionMenu.tervinRulesGatesWhatAn":
-    "Tervin Rules zapira pot temu, kar agent prosi, da bi pognal. Tega ne zapira: pritisk na Return pošlje vrstico vaši lupini. Te stopnje so to, kar prebere razvrščevalnik, ne odločitev, ki bi jo o tem kdo sprejel.",
+    "Tervin Rules zapirajo pot temu, kar agent prosi, da bi pognal. Tega ne zapirajo: pritisk na Return pošlje vrstico vaši lupini. Te stopnje so to, kar prebere razvrščevalnik, ne odločitev, ki bi jo o tem kdo sprejel.",
   "completionMenu.aLowGitCommandKeeps":
     "Ukaz git z nizko stopnjo ohrani zgodovino na oddaljenem repozitoriju, vaše spremembe sledenih datotek in commite, ki jih lahko obnovi njegov reflog, po vaši nastavitvi git. Še vedno lahko prepiše prezrte ali nesledene datoteke, zamenja le pripravljeno različico, odstrani vnos stash, ki ga je uveljavil, in zavrže commite, ki jih drži le operacija v teku.",
   "completionMenu.tervinDoesNotCompleteIn":
@@ -5876,7 +5879,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.notWrittenYetSavingRecords":
     "Še ni zapisano. Shranjevanje zabeleži besedilo in sklic na vsak zagon: njegov ID Blocka, izhodno kodo in čas. Nikoli njegovega izpisa.",
   "notebook.aCellIsPutTo":
-    "Celico preveri Tervin Rules, se vtipka v poziv podokna v fokusu in pošlje. Kar izpiše, ostane v zgodovini Blockov.",
+    "Celico preverijo Tervin Rules, se vtipka v poziv podokna v fokusu in pošlje. Kar izpiše, ostane v zgodovini Blockov.",
   "notebook.nothingHereDiffersFromThe": "Tu ni nič drugače kot v datoteki.",
   "notebook.saving": "Shranjujem…",
   "notebook.save": "Shrani",
@@ -6391,7 +6394,7 @@ export const LINES: LanguageFile["LINES"] = {
     "(⌘2). Tam zagnan agent teče pod Tervin Rules, v lastnem delovnem drevesu git, razen če izberete projektno mapo.",
   "welcome.anAgentYouTypeInto": "Agent, ki ga sami vtipkate v podokno, kot je",
   "welcome.isRecordedAsAThread":
-    ", se zabeleži kot Thread, vendar ni za zaporo: Tervin vidi, kaj počne, in ga ne more ustaviti.",
+    ", se zabeleži kot Thread, vendar brez zapore: Tervin vidi, kaj počne, in ga ne more ustaviti.",
   "welcome.whatObservedMeans": "Kaj pomeni »opaženo«",
   "welcome.tervinSawTheActionAnd":
     "Tervin je dejanje videl in ga ni mogel ustaviti. Kjer izvajalno okolje čaka na Tervinov odgovor, vmesnik reče odobreno ali zavrnjeno; kjer ne čaka, reče opaženo, nikoli odobreno.",
@@ -6449,7 +6452,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.theFocusedPaneHasNo":
     "V podoknu v fokusu ne teče nobena lupina, zato ni komu poslati zaporedja.",
   "workflows.eachStepIsPutTo":
-    "Vsak korak preveri Tervin Rules, se vtipka v poziv podokna v fokusu in pošlje. Zagon se ustavi pri prvem koraku, ki ne uspe.",
+    "Vsak korak preverijo Tervin Rules, se vtipka v poziv podokna v fokusu in pošlje. Zagon se ustavi pri prvem koraku, ki ne uspe.",
   "workflows.nothingWillBeSubmittedWhile": "Nič ne bo poslano, dokler teče drugo zaporedje.",
   "workflows.thisPaneCannotReportWhat":
     "To podokno ne more sporočiti, kaj je korak naredil, zato se vanj nič ne pošlje.",
@@ -6878,7 +6881,7 @@ export const LINES: LanguageFile["LINES"] = {
   "api.allowedByAGate": "Dovolila zapora",
   "api.refusedByAGate": "Zavrnila zapora",
   "api.heldAndNobodyAnswered": "Zadržano in nihče ni odgovoril",
-  "api.observedNotGated": "Opaženo, ni za zaporo",
+  "api.observedNotGated": "Opaženo, brez zapore",
   "api.nothingAsked": "Nič vprašano",
   "api.aGateThisBuildCannot": "Zapora, ki je ta različica ne more prebrati",
   "api.succeeded": "Uspelo",
@@ -7356,7 +7359,7 @@ export const LINES: LanguageFile["LINES"] = {
   "store.broadcastIsOnWhatYou":
     "Oddajanje je vklopljeno: kar vtipkate v podokno, ki ga zajema, gre hkrati v vsako podokno, ki ga zajema. Nič tega ne zapira, lepljenje, ki ga enkrat potrdite, pa se pošlje vsem. Nova podokna se ne pridružijo; izklopite in znova vklopite, da jih vključite.",
   "store.broadcastIsHoldingAPane":
-    "Oddajanje zadržuje: podokno, ki ga zajema, bere vnos, ki ga ne izpisuje (poziv za geslo), zato nič, kar vtipkate, ne doseže drugih. Nadaljuje se, ko je na poziv odgovorjeno.",
+    "Oddajanje je zadržano: podokno, ki ga zajema, bere vnos, ki ga ne izpisuje (poziv za geslo), zato nič, kar vtipkate, ne doseže drugih. Nadaljuje se, ko je na poziv odgovorjeno.",
   "store.aShell": "lupina",
   "store.n1PaneRunningAnAgent": "izpuščeno je bilo 1 podokno z agentom: {agents}.",
   "store.panesRunningAnAgentWere": "izpuščenih je bilo podoken z agenti: {n} ({agents}).",
@@ -7875,8 +7878,8 @@ export const LINES: LanguageFile["LINES"] = {
   "breaker.endClosesThisSessionAnd": "Končaj zapre to sejo in varovalka neha omejevati agente tukaj na fazo.",
   "changes.noAgentReportedChangingThis":
     "Noben agent ni sporočil, da je spremenil to datoteko. Spremembe v lastni kopiji repozitorija agenta ali iz ukaza lupine tu ne pustijo zapisa. Tervin avtorja ne ugiba.",
-  "changes.authoredByInThread": "{uncommitted}. Avtor: {runtimeName} v threadu {threadId}.",
-  "changes.alsoChangedByInThread": "Spremenil jo je tudi {runtimeName} v threadu {threadId}.",
+  "changes.authoredByInThread": "{uncommitted}. Avtor: {runtimeName} v Threadu {threadId}.",
+  "changes.alsoChangedByInThread": "Spremenil jo je tudi {runtimeName} v Threadu {threadId}.",
   "changes.thisIsYourProjectDirectory":
     "To je vaša projektna mapa in ne kopija repozitorija, izročena agentu, zato ga ni napisal noben Thread, ki bi mu pošiljali.",
   "changes.noThreadIsRecordedFor": "Za ta nabor sprememb ni zabeležen noben Thread, zato ni komu poslati.",
@@ -9061,7 +9064,7 @@ export const LINES: LanguageFile["LINES"] = {
   "specFiles.recordsTheAnswerInThe": "Odgovor zabeleži na boardu. Datoteko zapiše le Shrani.",
   "specFiles.resolve": "Razreši",
   "specs.theRolesToolsRefusedIt": "zavrnila so ga orodja Role {role}",
-  "specs.tervinRulesStoppedIt": "ustavil ga je Tervin Rules",
+  "specs.tervinRulesStoppedIt": "ustavili so ga Tervin Rules",
   "specs.aStandingTervinRuleStopped": "ustavilo ga je stalno pravilo Tervina, ne da bi bil kdo vprašan",
   "specs.theRuntimeStoppedItTervin": "ustavilo ga je izvajalno okolje; Tervin je le opazoval",
   "specs.whoStoppedItWasNot": "kdo ga je ustavil, ni bilo zabeleženo",
@@ -9185,7 +9188,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Threadov, ki jih je ta projekt pognal, ni bilo mogoče prebrati, zato ta prazni seznam ni njihovo število.",
   "threadsColumn.noAgentThreadsYet": "Še ni Threadov agentov.",
   "threadsColumn.noThreadMatches": "Noben Thread se ne ujema z {noMatchQuery}.",
-  "threadsColumn.providerGated": "za zaporo pri ponudniku",
+  "threadsColumn.providerGated": "zapora pri ponudniku",
   "panefacts.projectDirectory": "Projektna mapa",
   "panefacts.theModeThisSessionReports": "Način, ki ga ta seja sporoča.",
   "panefacts.detachedHead": "Odklopljen HEAD.",

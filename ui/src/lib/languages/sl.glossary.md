@@ -13,8 +13,8 @@ writes `#` where English writes "One".
 Tervin's own nouns, with their capital, declined as Slovenian nouns: Block, Thread, Rules (Tervin Rules), Ledger,
 Board, Review, Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode (Blocka, Threadu, Taski).
 
-What Slovenian developers say in English: agent, checkout, commit, diff, endpoint, hook, hunk, merge, pull request,
-push, rebase, remote, runtime, scrollback, stash, upstream, worktree.
+What Slovenian developers say in English: agent, commit, diff, hunk, pull request, push, rebase, remote, stash,
+upstream. `merge` names the git operation in progress; the act of merging is "združi".
 
 Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting names in files.
 
@@ -75,5 +75,13 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | verdict | razsodba | |
 | quick terminal | hitri terminal | |
 | waiting on you | čaka na vas | |
+| worktree | delovno drevo | |
+| checkout | delovna kopija | |
+| hook | kljuka | "(hook)" beside it where it helps |
+| runtime | izvajalno okolje | |
+| merge (the act) | združi, združitev | |
+| scrollback | zgodovina izpisa | |
+| sidecar | spremljevalni proces | |
+| container | vsebnik | |
 | window | okno | |
 | workflow | potek dela | |
