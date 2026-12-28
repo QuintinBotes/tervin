@@ -14,10 +14,13 @@ use tauri::{Emitter, Manager};
 use tervin_core::PaneId;
 
 use crate::macos::notify::{self, program, Notification, NotificationPrefs};
+use crate::notice_sound;
+use crate::past_notices::{self, Source};
 use crate::state::AppState;
 
 /// The kinds of notice, each with a sound switch of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Kind {
     Approval,
     Password,
@@ -26,7 +29,7 @@ pub enum Kind {
     Program,
 }
 
-/// Which kinds make macOS's own notification sound. Every one is off until switched on.
+/// Which kinds make a sound; which sound is `notice_sound`'s. Every one is off until switched on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Sounds {
@@ -119,16 +122,38 @@ pub fn quiet_hours_changed(hours: &QuietHours) {
     notify::hold_until(hours.until(now()));
 }
 
-/// Give a notice that was decided on to macOS.
-pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notification) {
+/// Give a notice that was decided on to macOS, unless what it is about is muted, and list it.
+pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notification, about: &Source) {
+    let mut notification = notification.clone();
+    // Named here where whoever gives it did not, so one still held can be taken back by a mute.
+    notification
+        .id
+        .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
+    let app = crate::connect::window();
+    let state = app.and_then(|app| app.try_state::<Arc<AppState>>());
+    let listed = past_notices::note(state.as_ref().map(|s| &***s), kind, &notification, about);
+    let Some(about) = listed else {
+        return;
+    };
     // Read at each notice, so a changed clock or time zone is followed.
-    let how = how(kind, prefs, now());
-    let _ = notify::post(notification, how);
+    let mut how = how(kind, prefs, now());
+    let chosen = state
+        .filter(|_| how.sound)
+        .map(|state| notice_sound::chosen(&state.store))
+        .filter(|sound| !sound.is_macos_own());
+    how.sound &= chosen.is_none();
+    past_notices::held(&about, notification.id.as_ref(), how.until.is_some());
+    let given = notify::post(&notification, how);
+    if let (notify::Delivery::Handed, Some(app), Some(sound)) = (given, app, chosen) {
+        notice_sound::ring(app, sound, move |state| {
+            self::how(kind, &state.notification_prefs(), now()).sound
+                && !past_notices::is_muted(state, &about)
+        });
+    }
     if !how.bounce {
         return;
     }
-    let window =
-        crate::connect::window().and_then(|app| app.get_webview_window(crate::window::MAIN_WINDOW));
+    let window = app.and_then(|app| app.get_webview_window(crate::window::MAIN_WINDOW));
     if let Some(window) = window {
         // Once, and macOS ignores it while Tervin is in front.
         let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
@@ -243,6 +268,7 @@ pub fn password_asked(state: &Arc<AppState>, app: &tauri::AppHandle, pane: &Pane
             Kind::Password,
             &prefs,
             &password_banner(&pane, place.as_ref(), command.as_deref()),
+            &Source::pane(&pane),
         );
         // Answered while it was on its way out, after the withdrawal that answer made.
         if answered() {

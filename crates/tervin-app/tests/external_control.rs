@@ -2385,6 +2385,7 @@ fn the_read_surface_serves_what_a_thread_did_and_withholds_what_was_said_in_it()
         "You asked for the ledger",
         tervin_core::EventPayload::UserPrompted {
             text: "the secret is hunter2".to_string(),
+            attached: None,
         },
     );
     record_event(
@@ -2641,6 +2642,7 @@ fn the_prompt_text_arrives_only_after_the_setting_that_serves_it_is_turned_on() 
         "You asked something",
         tervin_core::EventPayload::UserPrompted {
             text: "the secret is hunter2".to_string(),
+            attached: None,
         },
     );
 
@@ -2684,6 +2686,242 @@ fn the_prompt_text_arrives_only_after_the_setting_that_serves_it_is_turned_on() 
         .expect("could not narrow the disclosure");
     let again = client.call(json!({ "verb": "read-thread", "thread_id": thread_id.as_str() }));
     assert!(!again.to_string().contains("hunter2"), "{again}");
+}
+
+/// What an attached command printed in the tests below, with characters that are not one byte or
+/// one UTF-16 unit, so a boundary counted in either would show some of it.
+const PRINTED: &str = "é🦀 hunter2\n\nok 🦀 hunter2";
+const TYPED: &str = "why did\n\nthis fail? 🦀";
+
+/// A Thread launched on a fake host over a real pipe with an attached command, whose every event
+/// is stored as the app stores it.
+async fn a_turn_with_an_attached_command(
+    ws: &Workspace,
+    runtime: &dyn agent_runtime::AgentRuntime,
+    program: &std::path::Path,
+    env: Vec<(String, String)>,
+    mode: Option<&str>,
+) -> tervin_core::ThreadId {
+    let thread_id = record_thread(ws, runtime.runtime_id(), "x", "Attached");
+    let mut config = agent_runtime::runtime::LaunchConfig::new(
+        thread_id.clone(),
+        program.parent().unwrap().display().to_string(),
+    )
+    .with_prompt(TYPED);
+    config.binary = Some(program.display().to_string());
+    config.env = env;
+    config.permission_mode = mode.map(String::from);
+    config.attachments = vec![agent_runtime::runtime::Attachment::Block {
+        block_id: tervin_core::BlockId::new(),
+        command: "make".into(),
+        output: PRINTED.into(),
+    }];
+    let mut launched = runtime.launch(config).await.expect("launch failed");
+    loop {
+        let event = tokio::time::timeout(TIMEOUT * 3, launched.events.recv())
+            .await
+            .expect("the turn never ended")
+            .expect("the events ended before the turn");
+        ws.state.store.append_event(&event, None).unwrap();
+        use tervin_core::{EventPayload::*, ThreadState::Completed};
+        if matches!(
+            event.payload,
+            ThreadFailed { .. } | ThreadCompleted { .. } | ThreadState { state: Completed }
+        ) {
+            break;
+        }
+    }
+    let _ = launched.session.shutdown_and_wait().await;
+    thread_id
+}
+
+/// `python3 <script>` as an executable of its own directory, or `None` without a Python.
+fn a_fake_host(script: &str) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
+    use std::os::unix::fs::PermissionsExt;
+    let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).is_file())?;
+    let dir = tempfile::tempdir().unwrap();
+    let peer = dir.path().join("peer.py");
+    std::fs::write(&peer, script).unwrap();
+    let program = dir.path().join("host");
+    let line = format!("#!/bin/sh\nexec {python} '{}' \"$@\"\n", peer.display());
+    std::fs::write(&program, line).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Some((dir, program))
+}
+
+/// #1001: a Codex or Muse turn is one text, so the attachment is in the prompt's own row.
+#[test]
+fn an_attached_commands_output_never_leaves_with_a_codex_or_muse_prompt() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let codex = include_str!("../../agent-runtime/tests/fixtures/fake_app_server.py");
+    let muse = include_str!("../../agent-runtime/tests/fixtures/fake_muse.py");
+    let Some(((codex_dir, codex), (muse_dir, muse))) = a_fake_host(codex).zip(a_fake_host(muse))
+    else {
+        return;
+    };
+    let log = |dir: &tempfile::TempDir| {
+        let log = dir.path().join("peer.log").display().to_string();
+        ("PEER_LOG".to_string(), log)
+    };
+    // Each host fails the turn in words that repeat what it was sent (#701).
+    let sent = format!("Command that was run in Tervin:\n```\n$ make\n{PRINTED}\n```\n\n{TYPED}");
+    let steps = json!([
+        { "wait": "turn/start" },
+        { "send": { "jsonrpc": "2.0", "method": "turn/completed", "params": {
+            "sessionId": "s-1", "turnId": "t-1", "terminal": "failed", "viewCursor": "v3",
+            "error": { "message": format!("rejected: {sent}") } } } },
+    ]);
+    let codex_env = vec![
+        log(&codex_dir),
+        ("PEER_SCENARIO".into(), "echo-fail".into()),
+    ];
+    let muse_env = vec![log(&muse_dir), ("PEER_STEPS".into(), steps.to_string())];
+    let of_codex = agent_runtime::codex::CodexRuntime::new();
+    let of_muse = agent_runtime::muse::MuseRuntime::new().with_gating_profile(":test-profile");
+    let threads = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let exec = Some(agent_runtime::codex::runtime::EXEC_MODE);
+        [
+            a_turn_with_an_attached_command(&ws, &of_codex, &codex, codex_env.clone(), None).await,
+            a_turn_with_an_attached_command(&ws, &of_codex, &codex, codex_env, exec).await,
+            a_turn_with_an_attached_command(&ws, &of_muse, &muse, muse_env, None).await,
+        ]
+    });
+
+    let mut client = ws.serve();
+    let key = tervin_app::disclosure::Wider::PromptText.key().unwrap();
+    for (n, thread) in threads.iter().enumerate() {
+        // The person's own record keeps every character.
+        let stored = ws.state.store.thread_events(thread, 500).unwrap();
+        assert!(stored.iter().any(|e| matches!(
+            &e.payload,
+            tervin_core::EventPayload::UserPrompted { text, .. } if *text == sent
+        )));
+
+        ws.state.store.kv_set(key, "on").unwrap();
+        let request = json!({ "verb": "read-thread", "thread_id": thread.as_str() });
+        let on = client.call(request.clone());
+        let prompted = events_of(&on, "user.prompted");
+        assert_eq!(prompted.len(), 1, "{on}");
+        let attached = sent.chars().count() - TYPED.chars().count();
+        assert_eq!(
+            prompted[0]["detail"],
+            json!({ "text": TYPED, "attached_chars": attached })
+        );
+        assert!(!on.to_string().contains("hunter2"), "{on}");
+        if n != 1 {
+            let failed = events_of(&on, "thread.failed");
+            let reason = failed[0]["detail"]["reason"].as_str().expect("words");
+            assert!(reason.starts_with("Withheld"), "{reason}");
+        }
+
+        ws.state.store.kv_set(key, "off").unwrap();
+        let off = client.call(request);
+        assert_eq!(
+            events_of(&off, "user.prompted")[0]["detail"]["chars"],
+            json!(sent.chars().count())
+        );
+        assert!(!off.to_string().contains("this fail?"), "{off}");
+        assert!(!off.to_string().contains("hunter2"), "{off}");
+    }
+}
+
+/// #1001: what a row can prove decides it, and a row that proves nothing is withheld whole.
+#[test]
+fn an_old_or_handed_over_prompt_is_served_only_where_nothing_in_it_can_be_output() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let key = tervin_app::disclosure::Wider::PromptText.key().unwrap();
+    ws.state.store.kv_set(key, "on").unwrap();
+    let mut client = ws.serve();
+    let mut read = |runtime: &str, payloads: Vec<Value>| {
+        let thread = record_thread(&ws, runtime, "x", "Old");
+        let mut first = None;
+        for mut payload in payloads {
+            if payload["type"] == "handoff.received" {
+                payload["prompt_event_id"] = json!(first);
+            }
+            let event = tervin_core::TervinEvent::new(
+                tervin_core::AgentIdentity::new(runtime, runtime, tervin_core::Tier::Structured),
+                "x",
+                serde_json::from_value(payload).expect("not an event payload"),
+            )
+            .with_thread(thread.clone());
+            first.get_or_insert(event.id.to_string());
+            ws.state.store.append_event(&event, None).unwrap();
+        }
+        client.call(json!({ "verb": "read-thread", "thread_id": thread.as_str() }))
+    };
+    let prompt = |text: &str| json!({ "type": "user.prompted", "text": text });
+    let failed = json!({ "type": "thread.failed", "reason": "401 for hunter2" });
+    let split = "$ make\nhunter2\n\nwhy?";
+
+    for runtime in ["codex", "muse"] {
+        // Tervin always put a blank line after an attachment.
+        let answer = read(runtime, vec![prompt("why is\nthis here?"), failed.clone()]);
+        let row = &events_of(&answer, "user.prompted")[0]["detail"];
+        assert_eq!(*row, json!({ "text": "why is\nthis here?" }));
+        // What failed can be in a prompt no row here shows: a refused steer, a forked Thread's.
+        assert!(!answer.to_string().contains("hunter2"), "{answer}");
+
+        let answer = read(runtime, vec![prompt(split), failed.clone()]);
+        let row = &events_of(&answer, "user.prompted")[0]["detail"];
+        assert_eq!(row["withheld"], "command_output", "{answer}");
+        assert_eq!(row["chars"], split.chars().count());
+        assert!(!answer.to_string().contains("hunter2"), "{answer}");
+
+        let mut known = prompt(split);
+        known["attached"] = json!(0);
+        let answer = read(runtime, vec![known]);
+        assert_eq!(
+            events_of(&answer, "user.prompted")[0]["detail"]["text"],
+            split
+        );
+    }
+    // Another runtime's attachments were never in the prompt's row.
+    let answer = read("claude-code", vec![prompt(split), failed.clone()]);
+    let row = &events_of(&answer, "thread.failed")[0]["detail"];
+    assert_eq!(row["reason"], "401 for hunter2");
+    assert_eq!(
+        events_of(&answer, "user.prompted")[0]["detail"]["text"],
+        split
+    );
+
+    let typed = "You are picking up work in progress. Review the parser.";
+    let answer = read("claude-code", vec![prompt(typed)]);
+    let row = &events_of(&answer, "user.prompted")[0]["detail"];
+    assert_eq!(row["text"], typed);
+
+    // A packet quotes the prompts of the Thread it came from, whoever is given it: known by how
+    // it opens, below a Task's own lines too, or, once edited, by its receipt, which can be past
+    // the rows one answer holds.
+    let packet = agent_runtime::ContextBundle::from_events(&[tervin_core::TervinEvent::new(
+        tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured),
+        "x",
+        serde_json::from_value(prompt(split)).unwrap(),
+    )])
+    .to_prompt();
+    assert!(packet.contains("hunter2"));
+    let received = json!({ "type": "handoff.received", "prompt_event_id": "", "edited": true,
+        "snapshot_built_at": "2026-12-25T00:00:00Z" });
+    let mut far = vec![prompt(split)];
+    far.extend(vec![
+        json!({ "type": "plan.cleared" });
+        tervin_app::disclosure::MOST_EVENTS
+    ]);
+    far.push(received.clone());
+    let of_a_task = format!("Task: T-1: Fix it\nPort: 1\n\n{packet}");
+    for payloads in [
+        vec![prompt(&packet)],
+        vec![prompt(&of_a_task)],
+        vec![prompt(split), received],
+        far,
+    ] {
+        let answer = read("claude-code", payloads);
+        assert!(!answer.to_string().contains("hunter2"), "{answer}");
+    }
 }
 
 #[test]
@@ -4354,7 +4592,7 @@ fn switching_external_control_off_withdraws_what_is_waiting() {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(match news {
-                ctl::News::Asked(_) => None,
+                ctl::News::Asked(..) => None,
                 ctl::News::Ended(said) => Some(said.to_string()),
                 ctl::News::Watching { .. } => panic!("nobody asked for a wait"),
             })
@@ -4819,6 +5057,7 @@ impl Workspace {
                 pane: n as u32 + 1,
                 at: None,
                 ssh_profile: None,
+                muted: false,
             })
             .collect();
         self.state
@@ -8129,6 +8368,8 @@ fn every_event() -> Vec<Value> {
     vec![
         json!({ "type": "thread.started", "tier": "structured" }),
         json!({ "type": "user.prompted", "text": "x" }),
+        json!({ "type": "user.prompted", "text": "a\n\nx", "attached": 3 }),
+        json!({ "type": "user.prompted", "text": "a\n\nx" }),
         json!({ "type": "context.attached", "description": "1 block", "kinds": ["block"] }),
         json!({ "type": "agent.message", "text": "x", "is_reasoning": true }),
         json!({ "type": "reasoning.progress", "estimated_tokens": 5, "delta": 1 }),

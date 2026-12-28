@@ -141,8 +141,8 @@ the program's own, written inline because they are data. Nothing on a card runs 
 spelling, #973, is offered under the card and filled the same way):
 there is no Rerun, and its menu types the command at the prompt with no Return (#969). The menu is
 one per column, `terminal/CardMenu.tsx`, and its entries are a list in `terminal/cardactions.ts`:
-copy the command, its output or both, bookmark, find, filter, select, save to a file, put back, put back with
-`sudo`. Selected cards are copied together from a bar at the column's foot. "Find in this output" and "Show
+copy the command, its output or both, bookmark, find, filter, select, save to a file, attach to an agent
+prompt (#979), put back, put back with `sudo`. Selected cards are copied together from a bar at the column's foot. "Find in this output" and "Show
 only matching lines" open a bar on the card (`terminal/OutputFilter.tsx`, #970): a view of the
 stored output that writes nothing, whose regular expressions run in a thread that is ended after two
 seconds. The live grid is not filtered. A command that

@@ -125,6 +125,7 @@ export function standAt(store: Store, paneId: string, aside: Aside, alone = fals
       zoomedPaneId: null,
       aside,
       ...(from.space ? { space: from.space } : {}),
+      ...(from.muted ? { muted: true } : {}),
     });
   }
   arrange(store, tabs, id);

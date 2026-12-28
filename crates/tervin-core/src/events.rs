@@ -321,7 +321,15 @@ pub enum EventPayload {
     },
 
     #[serde(rename = "user.prompted")]
-    UserPrompted { text: String },
+    UserPrompted {
+        text: String,
+        /// How many characters at the start of `text` were attached rather than typed, the blank
+        /// line after them included, for a runtime whose turn is one text (#1001). Counted as
+        /// `str::chars` does, not in bytes or UTF-16 units. Absent where this row does not say:
+        /// one stored before it was recorded, or a runtime that keeps attachments out of `text`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attached: Option<usize>,
+    },
 
     #[serde(rename = "context.attached")]
     ContextAttached {

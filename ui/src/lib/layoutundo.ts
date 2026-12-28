@@ -102,7 +102,20 @@ const spaceOf = (s: Pick<WorkspaceState, "spaces">, tab: Tab): string | undefine
 const samePlace = (s: WorkspaceState, a: Tab | null | undefined, b: Tab | null | undefined): boolean =>
   !a || !b || (spaceOf(s, a) === spaceOf(s, b) && JSON.stringify(a.aside) === JSON.stringify(b.aside));
 
+let unrecorded = false;
+
+/** Run `act` and keep nothing of it: what a move to another window leaves cannot be stepped to (#980). */
+export function withoutRecord(act: () => void): void {
+  unrecorded = true;
+  try {
+    act();
+  } finally {
+    unrecorded = false;
+  }
+}
+
 function record(store: Store, before: WorkspaceState, resize: boolean): void {
+  if (unrecorded) return;
   const now = store.getState();
   if (before.tabs === now.tabs) return;
   // A tab with no pane yet is not a tab anybody arranged.

@@ -670,7 +670,7 @@ def main():
                 "protocolVersion": int(os.environ.get("FAKE_PROTOCOL", "1")),
                 "agentCapabilities": {
                     "loadSession": load_session,
-                    "promptCapabilities": {"image": True},
+                    "promptCapabilities": {"image": not os.environ.get("FAKE_NO_IMAGES")},
                 },
                 "authMethods": [],
             }})
@@ -3239,6 +3239,46 @@ async fn the_session_reports_what_the_handshake_established() {
     assert!(caps.native_permission_bridge.is_usable());
 
     let _ = session.session.shutdown().await;
+}
+
+/// #979: an image goes only to an agent that said it takes images, and one that did not is sent
+/// nothing at all, where it used to be told in words that something was left out.
+#[tokio::test]
+async fn an_image_goes_to_an_agent_that_declared_images_and_no_other_is_prompted() {
+    let image = || agent_runtime::runtime::Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let fixture = Fixture::new();
+    let Some((_, mut takes)) = run_scenario(&fixture, "echo-prompt", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    (takes.session.send_input("look".into(), vec![image()]))
+        .await
+        .expect("an agent that declared images is sent one");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut takes))
+        .await
+        .expect("the turn never ended");
+    let said = format!("{events:?}");
+    assert!(said.contains("iVBORw0KGgo="), "{said}");
+    let _ = takes.session.shutdown().await;
+
+    let env = vec![("FAKE_NO_IMAGES".to_string(), "1".to_string())];
+    let (_, mut refuses) = run_scenario(&fixture, "echo-prompt", env, arbiter())
+        .await
+        .unwrap();
+    assert!(!refuses.session.capabilities().image_input.is_usable());
+    let error = (refuses.session.send_input("look".into(), vec![image()]))
+        .await
+        .expect_err("an agent that declared none is not sent one");
+    assert!(
+        error.to_string().contains("did not say it takes images"),
+        "{error}"
+    );
+    assert!(std::iter::from_fn(|| refuses.events.try_recv().ok())
+        .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
+    let _ = refuses.session.shutdown().await;
 }
 
 #[tokio::test]

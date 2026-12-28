@@ -850,7 +850,8 @@ impl CtlDeps {
             aliases: Arc::new(crate::aliases_snapshot),
             panes: Arc::new(move || panes.ctl_pane_rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
-                writer.pane_write(&tervin_core::PaneId::from_external(pane_id), bytes)
+                let pane = tervin_core::PaneId::from_external(pane_id);
+                writer.pane_write_now(&writer.pane_order(), &pane, bytes)
             }),
             secure_input: Arc::new(move |pane_id| {
                 secure.is_secure_input(&tervin_core::PaneId::from_external(pane_id))
@@ -1008,13 +1009,18 @@ pub fn requests_emitter(app: tauri::AppHandle, store: Arc<Store>) -> Notify {
     use tauri::Emitter;
     Arc::new(move |news| {
         let notice = match news {
-            News::Asked(request) => {
+            News::Asked(request, pane) => {
                 let prefs = crate::state::notification_prefs_in(&store);
                 if crate::macos::notify::should_notify_approval(prefs) {
                     crate::notices::deliver(
                         crate::notices::Kind::Approval,
                         &prefs,
                         &crate::macos::notify::approval::banner(request),
+                        &crate::past_notices::Source {
+                            pane: (!pane.is_empty())
+                                .then(|| tervin_core::PaneId::from_external(pane)),
+                            ..crate::past_notices::Source::request(request)
+                        },
                     );
                 }
                 None
@@ -2432,10 +2438,15 @@ fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
     };
     let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
     let plans = crate::disclosure::plans_among(&deps.store, std::slice::from_ref(&thread));
-    let rows: Vec<Value> = events
-        .iter()
-        .map(|event| crate::disclosure::event_row(&disclosure, event))
-        .collect();
+    let packets = match deps.store.handed_over_prompts(&id) {
+        Ok(packets) => packets,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s handoffs could not be read: {e}."
+            ))
+        }
+    };
+    let rows = crate::disclosure::event_rows(&disclosure, &events, &packets);
     json!({
         "ok": true,
         "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),

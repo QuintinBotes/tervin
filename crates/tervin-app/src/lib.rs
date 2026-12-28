@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod agent_pause;
 pub mod argument_choices;
 pub mod attach;
 pub mod block_watch;
@@ -48,6 +49,7 @@ pub mod editor;
 pub mod extension_catalogue;
 pub mod extension_cli;
 pub mod extension_git;
+mod extension_listing;
 pub mod extension_program;
 pub mod extension_update;
 pub mod extensions;
@@ -56,6 +58,7 @@ pub mod file_ops;
 pub mod gates;
 pub mod ghostty_config;
 pub mod grill;
+pub mod hand_over;
 pub mod handoff_snapshots;
 pub mod holds;
 pub mod host_plugins;
@@ -67,17 +70,22 @@ pub mod kept;
 pub mod knowledge;
 mod known_programs;
 pub mod lane_findings;
+pub mod language_server;
 pub mod ledger;
 pub mod login_item;
 pub mod macos;
 pub mod mcp_server;
 pub mod newer_version;
+pub mod notice_sound;
 pub mod notices;
 pub mod open_files;
+pub mod opened_links;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
+pub mod pane_move;
 pub mod partner;
+pub mod past_notices;
 pub mod peer;
 pub mod ports;
 pub mod preview;
@@ -113,6 +121,7 @@ pub mod speckit;
 pub mod stack;
 pub mod state;
 pub mod system_load;
+pub mod tab_templates;
 pub mod tasks;
 pub mod terminal_image;
 pub mod terminfo;
@@ -127,6 +136,7 @@ pub mod usage_by_work;
 pub mod variable_sets;
 pub mod verification;
 pub mod warden;
+pub mod web_links;
 pub mod window;
 pub mod work;
 
@@ -769,7 +779,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
             }
         };
 
-        // Exhaustive on purpose. A third variant of `Navigation` would fail to compile
+        // Exhaustive on purpose. Another variant of `Navigation` would fail to compile
         // here, which is where a reader should be made to think about what a link is now
         // able to cause.
         let payload = match &navigation {
@@ -797,17 +807,28 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
                 );
                 serde_json::json!({ "kind": "thread", "threadId": id.as_str() })
             }
+            // Three more that are the window's, which has the tabs, the sheet that shows a
+            // layout's commands and asks, and the page (#1003).
+            commands::Navigation::Tab { path } => {
+                serde_json::json!({ "kind": "tab", "path": path })
+            }
+            commands::Navigation::Layout { id } => {
+                serde_json::json!({ "kind": "layout", "layoutId": id })
+            }
+            commands::Navigation::Settings { page } => {
+                serde_json::json!({ "kind": "settings", "page": page })
+            }
         };
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        // A Thread opens in one window (#330), the one brought forward; a project is the
-        // process's root, so every window adopts it.
+        // Anything else opens in one window (#330), the one brought forward, and is held until
+        // that window asks; a project is the process's root, so every window adopts it.
         let front = window::front_workspace(&app);
         if payload["kind"] == "project" {
             let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
         } else {
-            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+            opened_links::hold(&app, &state, &front, payload);
         }
         // Last, so the window comes forward to a workspace that has already been told.
         hotkey::summon_window(&app, &front);
@@ -1244,6 +1265,13 @@ pub fn run() -> anyhow::Result<()> {
         // the two lines that carry it out.
         .on_window_event(|window, event| {
             sleepy_mode::window_event(window, event);
+            hand_over::window_event(window.label(), event);
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .state::<Arc<state::AppState>>()
+                    .language_servers
+                    .left(window.label());
+            }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1268,6 +1296,10 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
+                    if window::waits_for_a_move(window) {
+                        api.prevent_close();
+                        return;
+                    }
                     window::closed(window.app_handle(), window.label());
                 }
                 window::CloseIntent::LetItClose => {}
@@ -1338,6 +1370,19 @@ pub fn run() -> anyhow::Result<()> {
                 .watch_disconnect(Arc::new(move |lost| {
                     commands::supervisor_lost(&lost_state, &lost_handle, lost);
                 }));
+
+            let pause_handle = handle.clone();
+            supervisor_state
+                .agent_pause
+                .announce_to(move |pane, paused| {
+                    let _ = pause_handle.emit(
+                        agent_pause::PAUSED_EVENT,
+                        serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
+                    );
+                });
+            if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
+                tracing::warn!("idle agents will not be paused: {e}");
+            }
 
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
@@ -1415,6 +1460,7 @@ pub fn run() -> anyhow::Result<()> {
                     let _ = tell.emit(event, payload);
                 });
                 ctl_state.sidecars.set_tell(Arc::clone(&tell));
+                ctl_state.language_servers.set_tell(Arc::clone(&tell));
                 ctl_state.programs.set_tell(tell);
             }
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
@@ -1480,10 +1526,37 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            hand_over::dropped_image,
+            hand_over::pane_image_offer,
+            hand_over::pane_image_copy,
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            past_notices::notices_past,
+            past_notices::notice_open,
+            past_notices::notice_mutes,
+            past_notices::notice_project_mute,
+            past_notices::notice_project_unmute,
+            past_notices::notice_muted_panes,
+            notice_sound::notice_sound,
+            notice_sound::notice_sound_save,
+            notice_sound::notice_sound_choose,
+            notice_sound::notice_sound_play,
+            commands::pane_looked_at,
             commands::window_new,
+            commands::window_opening_take,
+            commands::workspace_windows,
+            tab_templates::template_questions,
+            tab_templates::template_fill,
+            tab_templates::template_worktree_cut,
+            pane_move::pane_move_begin,
+            pane_move::pane_move_emptied,
+            pane_move::pane_move_give_up,
+            pane_move::pane_move_listening,
+            pane_move::pane_move_parcel,
+            pane_move::pane_move_send,
+            pane_move::pane_move_take,
+            pane_move::pane_move_windows,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_run,
@@ -1837,6 +1910,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,
+            commands::lsp_state,
+            commands::lsp_switch,
+            commands::lsp_sync,
+            commands::lsp_ask,
             commands::path_index_status,
             commands::path_index_rebuild,
             commands::ui_log,
@@ -1895,6 +1972,11 @@ pub fn run() -> anyhow::Result<()> {
             editor::editors_list,
             editor::editor_choose,
             editor::open_in_editor,
+            web_links::web_link_rules,
+            web_links::web_link_rule_choose,
+            web_links::web_link_rule_remove,
+            web_links::web_link_open,
+            opened_links::link_next,
             login_item::login_item,
             dock_icon::dock_icon,
             command_file::command_file_next,
@@ -1979,6 +2061,8 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // Before anything is ended, so what is ended can clean up (#1006).
+            link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).
             quit::end_terminals(&link_state);
             let ended = connection_profiles::forwards_stop_all();
@@ -1991,6 +2075,7 @@ pub fn run() -> anyhow::Result<()> {
             link_state.proofmesh_watch.stop_all();
             link_state.sidecars.stop_all("Stopped because Tervin quit.");
             link_state.programs.stop_all("Stopped because Tervin quit.");
+            link_state.language_servers.stop_all();
             gates::stop_all();
             // The wait partner runs get, for the same reason: the review's Run is sealed at its end.
             review_voice_run::stop_all(std::time::Duration::from_secs(8));

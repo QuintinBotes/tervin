@@ -24,8 +24,8 @@ use crate::hold::{self, End, Link, Piece, Taken};
 use crate::runtime::{
     check_form, check_form_field_name, AgentSession, ArbiterDecision, ArbiterRequest, Attachment,
     FormAsker, FormField, FormFieldKind, FormReply, FormRequest, HeldState, LaunchConfig,
-    LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError,
-    Sent, SessionMetadata,
+    LaunchedSession, OneText, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
+    RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -811,6 +811,7 @@ pub async fn open(
     resume: Option<&str>,
     fork: bool,
 ) -> Result<Opened> {
+    let first = super::runtime::first_turn(config)?;
     let chosen = SandboxMode::from_mode(config.permission_mode.as_deref())?;
     // Inside `workspace-write` Codex edits files and runs commands without asking, so a Role
     // that asks or only plans, or holds neither `edit` nor `shell`, is launched where a
@@ -1015,7 +1016,7 @@ pub async fn open(
     let events = shared.normalizer.lock().app_server_thread(&thread_id);
     shared.emit(events);
 
-    if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
+    if let Some(prompt) = first {
         if let Err(e) = async {
             session.claim_turn()?;
             session.start_turn(prompt).await
@@ -2218,17 +2219,16 @@ impl AppServerSession {
         }
     }
 
-    fn prompted(&self, text: &str) -> TervinEvent {
+    fn prompted(&self, turn: &OneText) -> TervinEvent {
         self.shared.normalizer.lock().event(
-            text.lines()
+            turn.text
+                .lines()
                 .next()
                 .unwrap_or("")
                 .chars()
                 .take(120)
                 .collect::<String>(),
-            EventPayload::UserPrompted {
-                text: text.to_string(),
-            },
+            turn.prompted(),
         )
     }
 
@@ -2237,7 +2237,7 @@ impl AppServerSession {
     /// Codex's refusal is returned in Codex's words and nothing is kept to send later: a
     /// prompt queued behind a turn would arrive after work it was meant to change. The
     /// prompt goes on the timeline only once Codex has taken it.
-    async fn steer_into(&self, text: String, turn_id: String) -> Result<Sent> {
+    async fn steer_into(&self, text: OneText, turn_id: String) -> Result<Sent> {
         let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         };
@@ -2246,7 +2246,7 @@ impl AppServerSession {
                 "turn/steer",
                 json!({
                     "threadId": thread_id,
-                    "input": [{ "type": "text", "text": text }],
+                    "input": [{ "type": "text", "text": text.text }],
                     "expectedTurnId": turn_id,
                 }),
                 REQUEST_TIMEOUT,
@@ -2273,7 +2273,7 @@ impl AppServerSession {
     /// dropped after its request was written may leave a turn running that this session no
     /// longer counts; a prompt sent meanwhile is then refused by Codex after its write, as
     /// possibly sent, which is the honest answer for it.
-    async fn start_turn(&self, text: String) -> Result<Sent> {
+    async fn start_turn(&self, text: OneText) -> Result<Sent> {
         let mut claim = ClaimGuard {
             turn: &self.shared.active_turn,
             armed: true,
@@ -2290,7 +2290,7 @@ impl AppServerSession {
         // before its answer to `turn/start` is read, and a turn marked running from that late
         // answer would then never end, refusing every prompt after it.
         let mut params =
-            json!({ "threadId": thread_id, "input": [{ "type": "text", "text": text }] });
+            json!({ "threadId": thread_id, "input": [{ "type": "text", "text": text.text }] });
         // A sandbox asked for since the last turn travels on this one, once. Moved to
         // `applying_mode` before the write, because `turn/started` can be read before the
         // answer to this request is.

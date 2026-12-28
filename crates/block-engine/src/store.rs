@@ -2204,6 +2204,25 @@ impl Store {
             .flatten())
     }
 
+    /// The prompts of a Thread its handoff receipts name, wherever in the timeline a receipt is:
+    /// a page of events can hold the prompt and end before it.
+    pub fn handed_over_prompts(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<std::collections::HashSet<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(payload, '$.prompt_event_id') FROM events
+              WHERE thread_id = ?1 AND kind = 'handoff.received' AND json_valid(payload)",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |row| row.get(0))?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<Option<String>>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
     /// Which Thread changed which file, newest first.
     ///
     /// `patch.applied` and `file.changed` are the only two events that say a file's
@@ -4356,10 +4375,15 @@ fn prompt_hit(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptHit> {
 ///
 /// Prompts and non-reasoning replies only. Reasoning is excluded because it is long,
 /// model-specific, and would swamp a search for something the user actually wrote —
-/// the same reason a Context Bundle leaves it out.
+/// the same reason a Context Bundle leaves it out. What was attached to a prompt is left out too:
+/// the prompt history puts this text back in the composer as typed, and there a command's output
+/// would pass for the person's own words (#1001).
 fn searchable_text(payload: &tervin_core::EventPayload) -> Option<String> {
     match payload {
-        tervin_core::EventPayload::UserPrompted { text } => Some(text.clone()),
+        tervin_core::EventPayload::UserPrompted { text, attached } => {
+            let typed: String = text.chars().skip(attached.unwrap_or(0)).collect();
+            (!typed.is_empty()).then_some(typed)
+        }
         tervin_core::EventPayload::AgentMessage {
             text,
             is_reasoning: false,
@@ -6341,6 +6365,7 @@ mod history_tests {
         aged(
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
             days_ago,
         )
@@ -6473,6 +6498,7 @@ mod history_tests {
         let (store, _dir, thread, ids) = long_thread(vec![
             EventPayload::UserPrompted {
                 text: "fix it".to_string(),
+                attached: None,
             },
             said("left out"),
             said("before a read"),
@@ -6499,6 +6525,7 @@ mod history_tests {
         let mut payloads = vec![
             EventPayload::UserPrompted {
                 text: "the task".to_string(),
+                attached: None,
             },
             EventPayload::PlanProposed {
                 steps: Vec::new(),
@@ -7299,6 +7326,7 @@ mod search_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         )
     }
@@ -7316,6 +7344,28 @@ mod search_tests {
 
     fn page_text(page: &OutputPage) -> String {
         String::from_utf8(page.bytes.clone()).unwrap()
+    }
+
+    #[test]
+    fn what_was_attached_to_a_prompt_is_not_given_back_as_what_the_person_typed() {
+        let store = Store::open_in_memory().unwrap();
+        let sent = |text: &str, attached| {
+            let mut event = prompt(text);
+            event.payload = EventPayload::UserPrompted {
+                text: text.into(),
+                attached: Some(attached),
+            };
+            store.append_event(&event, None).unwrap();
+        };
+        // Counted in characters: the crab is four bytes.
+        sent("🦀 printed\n\nwhy does this fail?", 11);
+        sent("only attached\n\n", 15);
+        let texts = |query| -> Vec<String> {
+            let hits = store.search_prompts(query, 10).unwrap();
+            hits.into_iter().map(|hit| hit.text).collect()
+        };
+        assert_eq!(texts(""), ["why does this fail?"]);
+        assert_eq!(texts("printed"), Vec::<String>::new());
     }
 
     #[test]
@@ -7743,6 +7793,7 @@ mod filter_tests {
             "asked something",
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         );
         event.thread_id = Some(thread.clone());

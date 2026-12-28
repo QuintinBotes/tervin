@@ -160,18 +160,21 @@ export function beginBoxResize(
       w: Math.min(box.w + (x - press.clientX) / well.width, 1 - box.x),
       h: Math.min(box.h + (y - press.clientY) / well.height, 1 - box.y),
     });
+  let last = box;
   const put = (to: Box) => setAside(useWorkspace, tabId, { ...aside, box: to });
   return beginPointerDrag<Box>({
     origin: press,
     handle,
     locate: at,
     same: (a, b) => a.w === b.w && a.h === b.h,
-    onOver: (to) => to && put(to),
+    onOver: (to) => to && put((last = to)),
     onDrop: put,
     onCancel: () => {
       // Escape gives the size back; a press that never moved changed nothing.
       const now = useWorkspace.getState().tabs.find((tab) => tab.id === tabId)?.aside;
       if (now?.kind === "float" && now.box !== box) put(box);
     },
+    // Pulled past the window's edge is as wide as it goes, and not a cancel.
+    onOutside: () => put(last),
   });
 }

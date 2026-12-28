@@ -108,6 +108,8 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+import { chosenFolder, START_FOLDERS, type NewPlace } from "./startfolder";
+import { asksFirst, byWindow, pinned, unsavable, withExtras, type LayoutExtras, type WindowOpening } from "./templates";
 // Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
 // `TerminalPane`; the set lives in a library module so the store imports no component.
 import { isOnAltScreen } from "./altscreen";
@@ -402,6 +404,8 @@ export interface Pane {
    * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
    */
   programStatus?: api.ProgramStatus;
+  /** Tervin paused the idle agent in this pane (#1006). Not saved: it goes on before a restart. */
+  agentPaused?: boolean;
   /**
    * A line an external tool put on this pane's header with `tervin ctl set-status`, under
    * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
@@ -608,6 +612,10 @@ export interface Pane {
     kept?: string;
     /** tmux's own name for it, set where its tab is kept in step with tmux (`tmuxtabs.ts`). */
     tmuxId?: string;
+    /** The pane's size in tmux, and its window's, where that is not this window's to choose. */
+    held?: { cols: number; rows: number; window: string };
+    /** Another client shows it too, and is held to the size drawn here. */
+    shared?: boolean;
   };
 }
 
@@ -650,6 +658,8 @@ export interface Tab {
   space?: string;
   /** Set on a floating or docked pane's tab, which the strip does not draw (#930; `spaces.ts`). */
   aside?: Aside;
+  /** No macOS banner, sound or bounce from this tab (#1011). Saved with the session. */
+  muted?: boolean;
   /**
    * Set when this tab is one tmux window of a control-mode attach, so a
    * `%window-renamed` can find it and a `%window-close` can end it.
@@ -1249,7 +1259,10 @@ export interface Appearance {
   terminalImage: boolean;
   /** How strongly, in percent. What is drawn is held to the limit computed from the picture. */
   terminalImageStrength: number;
-  /** Whether a full-screen program keeps the terminal's margin. Off gives it the whole pane. */
+  /** Pixels between a pane's edge and its text, at the sides and above and below; `lib/terminallook`. */
+  terminalPaddingX: number;
+  terminalPaddingY: number;
+  /** Whether a full-screen program keeps that space. Off gives it the whole pane. */
   fullScreenPadding: boolean;
   /** Finished commands drawn closer together. */
   compactCommands: boolean;
@@ -1290,7 +1303,7 @@ export interface Appearance {
   completions: "key" | "tab" | "typing";
   /** The key that types a suggestion. See `lib/suggest`. */
   suggestionAcceptKey: SuggestionAcceptKey;
-  /** Emoji measured by grapheme cluster rather than Unicode 11 widths (#338); see `lib/graphemes`. Off by default. */
+  /** Panes opened from now on measure emoji by grapheme cluster (#338); see `lib/graphemes`. Off by default. */
   graphemes: boolean;
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
@@ -1425,6 +1438,15 @@ export interface Appearance {
    */
   newButtonAction: "tab" | "pane" | "window";
   /**
+   * What ⌘T opens (#982): `terminal`, `worktree`, or the id of a saved layout. New terminal and the
+   * `+` button do not read it, so there is always a key that gives a plain terminal.
+   */
+  newTabOpens: string;
+  /** Where a new window, tab and pane start: see `lib/startfolder`. */
+  newWindowFolder: string;
+  newTabFolder: string;
+  newPaneFolder: string;
+  /**
    * Name the bindings in force along the bottom of the window, above the status rail.
    *
    * Off by default, and that is not timidity either: it is a second permanent row of
@@ -1451,6 +1473,8 @@ export interface Appearance {
   restoreSession: boolean;
   /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
   keepTerminals: boolean;
+  /** Minutes until an agent nobody uses is paused (`agent_pause.rs`, #1006). 0 is never. */
+  pauseAgentsAfter: number;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1686,6 +1710,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   minimumContrast: 1,
   terminalImage: false,
   terminalImageStrength: 10,
+  terminalPaddingX: 16,
+  terminalPaddingY: 14,
   fullScreenPadding: true,
   compactCommands: false,
   interfaceZoom: 1,
@@ -1728,9 +1754,12 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerShowHidden: false,
   explorerShowIgnored: false,
   newButtonAction: "tab",
+  newTabOpens: "terminal",
+  ...START_FOLDERS,
   keyHints: false,
   restoreSession: true,
   keepTerminals: true,
+  pauseAgentsAfter: 0,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",
@@ -2246,6 +2275,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.describeCommandOpen ||
     // A Return meant for Cancel or Run must not reach the shell under it.
     state.commandFile !== null ||
+    state.tabTemplate !== null ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
     state.completionMenu !== null ||
@@ -2643,6 +2673,10 @@ interface WorkspaceState {
   describeCommandOpen: boolean;
   /** The `.command` file from Finder that is on screen, waiting for Run or Cancel (#985). */
   commandFile: api.CommandFile | null;
+  /** The template whose questions are on screen; nothing of it is open yet (#982). */
+  tabTemplate: LaunchConfiguration | null;
+  /** The section or group of Settings a link asked for, until the page has shown it (#1003). */
+  settingsPage: string | null;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
@@ -2922,8 +2956,7 @@ interface WorkspaceState {
    */
   customKeybindings: CustomBinding[];
   /**
-   * The first chord of a two-chord sequence, pressed and waiting for its second, or
-   * null.
+   * The chords of a sequence pressed so far, waiting for the next, or null.
    *
    * In the store rather than in `App`'s handler state because the status rail has to
    * draw it: the prefix keystroke was consumed on the possibility of a sequence, and a
@@ -3892,6 +3925,8 @@ interface WorkspaceActions {
   moveTabs: (tabIds: string[], gap: number) => void;
   /** Keep tabs at the front of the strip, or let them go. A pinned tab is in no group. */
   setTabsPinned: (tabIds: string[], pinned: boolean) => void;
+  /** Hold back macOS's notices from these tabs, or let them through. What waits stays drawn. */
+  setTabsMuted: (tabIds: string[], muted: boolean) => void;
   /** Raise or dismiss the close question. Null dismisses; the tab stays. */
   setPendingClose: (pending: PendingClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
@@ -4078,6 +4113,7 @@ interface WorkspaceActions {
    * until replaced, withdrawn, or the pane's process ends.
    */
   applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  setPaneAgentPaused: (paneId: string, paused: boolean) => void;
   /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
@@ -4556,7 +4592,13 @@ interface WorkspaceActions {
    * Saved under the window's project root (spec 051, US7), and of one tab only when
    * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
+  saveLayout: (
+    name: string,
+    commands: Record<string, string>,
+    tabId?: string,
+    /** Other windows' tabs, and the questions that make it a template (#982). */
+    extras?: LayoutExtras,
+  ) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -4566,7 +4608,8 @@ interface WorkspaceActions {
    * behind a button called Launch.
    *
    * Synchronous, unlike the other launch paths here: everything a pane needs was saved
-   * with the configuration, so there is nothing to ask the host for. What the panes run
+   * with the configuration, so there is nothing to ask the host for. A template is the
+   * exception (#982): it is handed to the panel that asks, and opens from there. What the panes run
    * comes from the document; how they are drawn is decided again from the terminal
    * profiles in force, which is the same split session restore makes and for the same
    * reason.
@@ -5321,6 +5364,7 @@ export function panePlaces(
               pane: p + 1,
               ...(at ? { at } : {}),
               ...(pane.sshProfile ? { sshProfile: pane.sshProfile } : {}),
+              ...(tab.muted ? { muted: true } : {}),
             },
           ]
         : [];
@@ -5371,13 +5415,27 @@ export async function heldIfAgent(pane: Pane): Promise<Pane> {
 export function newPaneCwd(
   state: Pick<
     WorkspaceState,
-    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+    | "terminalProfiles"
+    | "defaultTerminalLaunch"
+    | "tabs"
+    | "activeTabId"
+    | "panes"
+    | "environment"
+    | "appearance"
   >,
+  /** What is being opened, whose own setting comes first when a person changed it (#982). */
+  place: NewPlace = "pane",
 ): string {
   const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
   const focused = focusedId ? state.panes[focusedId] : undefined;
   const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
-  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
+  const project = state.environment?.project_root;
+  const chosen = chosenFolder(state.appearance, place, {
+    focused: here,
+    project,
+    home: state.environment?.home,
+  });
+  return chosen ?? defaultPaneFields(state).cwd ?? (here || project) ?? ".";
 }
 
 /**
@@ -5999,6 +6057,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   commandHistoryOpen: false,
   describeCommandOpen: false,
   commandFile: null,
+  tabTemplate: null,
+  settingsPage: null,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
   completionMenu: null,
@@ -6757,6 +6817,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ...(tab.group ? { group: tab.group } : {}),
       ...(tab.groupCollapsed ? { groupCollapsed: true } : {}),
       ...(tab.pinned ? { pinned: true } : {}),
+      ...(tab.muted ? { muted: true } : {}),
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -6967,6 +7028,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         tabs,
         panes,
         runningBlocks,
+        // As `removePane` does, and for its reason.
+        clipboardRequests: s.clipboardRequests.filter((r) => !ids.includes(r.paneId)),
         // Whatever raised the question, it has been answered by the tab going away.
         pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.
@@ -7043,6 +7106,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           root: tab.root,
           activePaneId: tab.activePaneId,
           zoomedPaneId: tab.zoomedPaneId,
+          ...(tab.muted ? { muted: true } : {}),
         },
       ],
       panes: { ...s.panes, ...panes },
@@ -7083,6 +7147,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           return { ...alone, pinned: true };
         }),
       ),
+    })),
+
+  setTabsMuted: (tabIds, muted) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) => {
+        // What floats over a tab is part of it.
+        const on = tab.aside?.kind === "float" ? tab.aside.over : tab.id;
+        return tabIds.includes(tab.id) || tabIds.includes(on) ? { ...tab, muted } : tab;
+      }),
     })),
 
   setPendingClose: (pendingClose) => set({ pendingClose }),
@@ -7567,7 +7640,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7602,7 +7675,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not written here.
       // The program's reported status goes for the same reason, and silently: a pane
       // that dropped "working" must not be read as one whose program finished.
-      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
+      const { progress: _unobservable, programStatus: _unseen, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -7643,7 +7716,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),
@@ -7751,6 +7824,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
       const { programStatus: _withdrawn, ...without } = pane;
       return { panes: { ...s.panes, [paneId]: without } };
+    }),
+
+  setPaneAgentPaused: (paneId, agentPaused) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      return pane ? { panes: { ...s.panes, [paneId]: { ...pane, agentPaused } } } : {};
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -7866,11 +7945,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   setAppearance: (patch) => {
     const before = ownAppearance(get());
     const unused = get().ghostty.kept === null;
-    const appearance = withinLook({ ...before, ...patch }, before);
-    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath.
+    const asked = { ...before, ...patch };
+    // `takeFromGhostty`: no longer set in Tervin, so the default is what is beneath. Before the
+    // bounds, which would put back what was set here for a number that is not there.
     for (const field of GHOSTTY_FIELDS) {
-      if (appearance[field] === undefined) Object.assign(appearance, { [field]: DEFAULT_APPEARANCE[field] });
+      if (asked[field] === undefined) Object.assign(asked, { [field]: DEFAULT_APPEARANCE[field] });
     }
+    const appearance = withinLook(asked, before);
     set(withGhostty(appearance, keptInTervin(get().ghostty, patch, before, DEFAULT_APPEARANCE)));
     if (patch.ghosttyConfig !== undefined) void get().readGhostty();
     // Emptied here rather than in the control that switched it off, so every route to
@@ -8901,14 +8982,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands, tabId) => {
+  saveLayout: async (name, commands, tabId, extras = {}) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
       return false;
     }
 
-    const config = fromWorkspace(get(), {
+    const refused = unsavable(extras);
+    if (refused) {
+      get().pushNotice(refused);
+      return false;
+    }
+
+    const here = fromWorkspace(get(), {
       id: newLayoutId(),
       name: trimmed,
       savedAt: new Date().toISOString(),
@@ -8916,6 +9003,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       projectRoot: get().environment?.project_root ?? null,
       tabId,
     });
+    const config = withExtras(here, commands, extras);
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
     // put a row in the list that opens nothing.
@@ -8957,7 +9045,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
-  openLayout: (config) => {
+  openLayout: (layout) => {
+    // The one door every caller uses, so none can open a template with its questions unasked.
+    if (asksFirst(layout)) {
+      set({ tabTemplate: layout });
+      return;
+    }
+    const [config, ...others] = byWindow(layout);
+    for (const other of others) {
+      // Said in full now: the project is the process's, and can be another one once that window reads.
+      const project = get().environment?.project_root ?? null;
+      const opening: WindowOpening = { layout: pinned(other, project), root: project };
+      void api.windowNew(JSON.stringify(opening)).catch((e: unknown) => get().pushNotice(describeError(e)));
+    }
     // `null` rather than `[]` when the set has not been read: an unread file is not an
     // empty one, and the difference is the difference between saying nothing and saying
     // every profile has been deleted.
@@ -9685,7 +9785,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // 80 characters cut mid-word produced titles like "Repo conventions and traps -
     // Comments explai", which is unreadable in a narrow list and worse in a
     // sentence. Shorter, and cut at a word boundary.
-    const title = promptText ? summarise(promptText, 48) : "Thread";
+    // What was attached stands before it, counted in characters as Rust counts them (#1001).
+    const attached = typeof prompt?.payload.attached === "number" ? prompt.payload.attached : 0;
+    const typed = promptText && Array.from(promptText).slice(attached).join("");
+    const title = typed ? summarise(typed, 48) : "Thread";
     const started = recorded.find((e) => e.payload.type === "thread.started");
 
     // Capabilities and permissions are left null on purpose: this Thread is not running,
@@ -10223,6 +10326,11 @@ function followFocusChanges(
 }
 
 useWorkspace.subscribe(followFocusChanges);
+
+/** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
+export function paneLookedAt(s: WorkspaceState): string | null {
+  return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
+}
 
 /** One record and the Ghostty config, as they are drawn together. */
 function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {

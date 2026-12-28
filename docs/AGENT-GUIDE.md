@@ -112,8 +112,8 @@ The same attach can be spent on waiting instead:
 
 It answers when a line on that pane's screen matches the regular expression, `"matched":true`, or
 `"matched":false` with `ended`: `timed_out`, `withdrawn` (the person took the screen back),
-`secure_input`, `pane_closed` or `no_screen`. You are never given the text. A program that says when
-it is done needs none of this: `wait-block` does not ask the person for anything.
+`secure_input`, `pane_closed`, `no_screen` or `moved` (the person moved the pane to another window).
+You are never given the text. A program that says when it is done needs none of this: `wait-block` does not ask the person for anything.
 
 To follow several things at once, keep one connection open:
 
@@ -279,6 +279,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Search Blocks and files everywhere | refused: tervin ctl has no search verb. An agent running tervin mcp can search file and note text through its knowledge tool, which is off until the person turns it on. |
 | Paste from the paste history | refused: The paste history is what the person copied, and nothing they did not attach is handed outside. An agent types its own text with send-text. |
 | Open a tab | `tervin ctl open-tab` |
+| Open a tab in a new Git worktree | refused: It makes a branch and a folder after the person has read both. An agent in a pane has git worktree add, which Tervin Rules sees. |
 | Open a window | refused: Windows are the person's to arrange; open-tab gives an agent a new shell in the window that is open. |
 | Split a pane, or open one beside another | `tervin ctl split-pane (only beside its own pane)` |
 | Resize, zoom, swap, move, float or dock panes and tabs | refused: The arrangement of panes is the person's: an agent moving or resizing them would move what the person is reading. split-pane opens one pane beside the agent's own, and nothing else changes the arrangement. |

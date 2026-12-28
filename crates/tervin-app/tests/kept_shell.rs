@@ -722,16 +722,16 @@ fn a_host_that_answers_the_script_without_end_or_lists_a_million_panes_is_refuse
         ),
     ] {
         let host = host_or_return!(Tmux::StandIn(
-        "#!/bin/sh\n\
+            "#!/bin/sh\n\
          [ \"$1\" = new-session ] && exit 0\n\
-         n=1; say() { printf '%%begin 1 %s 0\\n' $n; cat; printf '%%end 1 %s 0\\n' $n; n=$((n+1)); }\n\
-         : | say\n\
+         printf '%%begin 1 1 0\\n%%end 1 1 0\\n'\n\
+         say() { printf '%%begin 1 1 1\\n'; cat; printf '%%end 1 1 1\\n'; }\n\
          while read -r c; do case $c in\n\
          list-panes*) { ROWS; } | say;;\n\
          list-windows*) echo '@0,1,x' | say;;\n\
          *) : | say;; esac; done\n"
-            .replace("ROWS", rows)
-    ));
+                .replace("ROWS", rows)
+        ));
         let window = Window::new();
         let refused = refusal(window.open(&host, &host.sheet())).message;
         assert!(refused.contains(says), "{refused}");

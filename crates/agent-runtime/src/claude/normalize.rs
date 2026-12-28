@@ -2125,6 +2125,7 @@ impl Normalizer {
             first_line(text, 120),
             EventPayload::UserPrompted {
                 text: text.to_string(),
+                attached: None,
             },
         ));
         self.transition(ThreadState::Understanding, &mut out);

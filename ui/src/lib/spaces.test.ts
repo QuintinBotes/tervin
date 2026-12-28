@@ -126,6 +126,6 @@ describe("a place read from disk", () => {
   it("a_file_from_before_has_no_place_and_no_space", () => {
     const read = file([{}, {}])!;
     expect(read).not.toHaveProperty("spaces");
-    for (const one of read.tabs) for (const key of ["space", "aside", "id", "front"]) expect(one).not.toHaveProperty(key);
+    for (const one of read.tabs) for (const key of ["space", "aside", "id", "spaceFront"]) expect(one).not.toHaveProperty(key);
   });
 });

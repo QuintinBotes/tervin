@@ -52,6 +52,10 @@
 //! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
 //!   the entry goes through the same helper and is then held open; the entry's own name is one
 //!   plain name and never followed (`crate::file_ops`).
+//! - `crate::hand_over::dropped_image` reads a picture, and only of a path the system said was
+//!   dropped on that window.
+//! - [`lsp_state`], [`lsp_switch`], [`lsp_sync`] and [`lsp_ask`] — the file panel's language server.
+//!   The same helper, and then under the project's own folder, so a Thread's checkout is refused.
 //! - [`git_status`] — its optional `path` chooses which directory git is asked
 //!   about, and git does not bound that the way it bounds a pathspec: pointed at
 //!   another repository it reports that repository in full. Only the requested
@@ -280,7 +284,7 @@
 //! One path on this list comes from neither the webview nor the user, and it is the
 //! reason the list is a list rather than a rule:
 //!
-//! - [`navigation_for`] — the directory in a `tervin://project/…` link, handed to this
+//! - [`navigation_for`] — the directory in a `tervin://project/…` or `tervin://tab/…` link, handed to this
 //!   process by macOS on behalf of whatever produced the link. It is measured against
 //!   the same two roots as [`open_path`] and gets the opposite answer: outside them is a
 //!   *refusal*, because the confirmation [`decide_and_open`] offers assumes a person who
@@ -378,6 +382,9 @@ pub struct SpawnRequest {
     /// The place `tervin ctl split-pane` held for this pane, which its caller's count needs.
     #[serde(default)]
     pub split_token: Option<String>,
+    /// Measure emoji and joined characters by grapheme cluster ([`PtyConfig::graphemes`]).
+    #[serde(default)]
+    pub graphemes: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -418,6 +425,7 @@ pub async fn pty_spawn(
     config.cols = request.cols.max(1);
     config.rows = request.rows.max(1);
     config.env = request.env.clone();
+    config.graphemes = request.graphemes;
     // Refused before the pane exists, so one that lacks a variable never opens.
     if let Some(id) = request.variable_set.clone() {
         config
@@ -551,12 +559,14 @@ pub async fn pty_spawn(
 
     // Live from its first byte: everything this pane will ever say is said by a child
     // this process started, so there is no replay for the gate below to hold back.
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output,
         Arc::new(AtomicBool::new(true)),
     );
+    state.moves.route(pane_id.clone(), Arc::clone(&route));
+    let sink = Arc::new(move |event| route.event(event));
 
     // The quick terminal's one pane is in no saved session, so no later launch would show it
     // again: it ends with Tervin, as it always has (#992).
@@ -630,146 +640,161 @@ pub fn spawn_directory(request: &SpawnRequest, root: &Path) -> (String, bool) {
 /// of it would write a reply to a question asked before Tervin restarted. So until the
 /// boundary arrives the bytes are drawn and nothing else. `pty_spawn` passes a flag
 /// that starts true, which costs it one relaxed load per flush.
+///
+/// The channel is the route's and not this closure's, because the pane can go to another
+/// window while it runs: see [`crate::pane_move`].
 fn pane_sink(
     state: Arc<AppState>,
     app: AppHandle,
     on_output: Channel<InvokeResponseBody>,
     live: Arc<AtomicBool>,
-) -> Arc<dyn Fn(PtyEvent) + Send + Sync> {
-    Arc::new(move |event: PtyEvent| match event {
-        PtyEvent::Chunk(chunk) => {
-            // Which prompt marks in these bytes the pane's own shell signed. The window reads
-            // the marks out of the bytes itself and cannot check them, so it is told first, on
-            // the channel that keeps the order (#161). Replayed output too, for the same
-            // reason: its marks place things on the screen.
-            // With them, the ones a shell set up inside this pane's own signed (#994).
-            let mut marks = chunk.signed_marks.clone();
-            let mut read = None;
-            if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
-                let mut panes = state.panes.write();
-                let pane = panes.get_mut(&chunk.pane_id);
-                if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
-                    let (far, events) = pane.builder.consume_with_marks(&chunk);
-                    marks.extend(far);
-                    read = Some(events);
+) -> Arc<crate::pane_move::Route> {
+    crate::pane_move::Route::new(
+        on_output,
+        Arc::clone(&live),
+        move |on_output, event| match event {
+            PtyEvent::Chunk(chunk) => {
+                // Which prompt marks in these bytes the pane's own shell signed. The window reads
+                // the marks out of the bytes itself and cannot check them, so it is told first, on
+                // the channel that keeps the order (#161). Replayed output too, for the same
+                // reason: its marks place things on the screen.
+                // With them, the ones a shell set up inside this pane's own signed (#994).
+                let mut marks = chunk.signed_marks.clone();
+                let mut read = None;
+                if live.load(Ordering::Acquire) && !chunk.signals.is_empty() {
+                    let mut panes = state.panes.write();
+                    let pane = panes.get_mut(&chunk.pane_id);
+                    if let Some(pane) = pane.filter(|pane| pane.builder.may_believe_far()) {
+                        let (far, events) = pane.builder.consume_with_marks(&chunk);
+                        marks.extend(far);
+                        read = Some(events);
+                    }
                 }
-            }
-            if !marks.is_empty() {
-                let marks = serde_json::json!({ "kind": "marks", "marks": marks });
-                let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
-            }
+                if !marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
 
-            // Bytes to the renderer next: nothing else may delay drawing. Replayed
-            // output goes here too — it is what the pane looked like, and the user is
-            // owed the screen they left behind.
-            let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
+                // Bytes to the renderer next: nothing else may delay drawing. Replayed
+                // output goes here too — it is what the pane looked like, and the user is
+                // owed the screen they left behind.
+                let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
 
-            if !live.load(Ordering::Acquire) {
-                return;
-            }
+                if !live.load(Ordering::Acquire) {
+                    return;
+                }
 
-            // Colour-scheme handling before the Block engine, because it is not a Block
-            // concern: it is the terminal answering a question the program asked.
-            answer_color_scheme(&state, &chunk);
+                // Colour-scheme handling before the Block engine, because it is not a Block
+                // concern: it is the terminal answering a question the program asked.
+                answer_color_scheme(&state, &chunk);
+                state.agent_pause.printed(&chunk.pane_id);
 
-            // A program stating its own progress, OSC 9;4. Read off the chunk here
-            // rather than routed through the Block engine, because the alternate
-            // screen pauses Block capture and a TUI installer at 42% is exactly who
-            // sends these. Live-only by position — replayed bytes returned above — so
-            // a number from a run that already ended is never re-announced. Only the
-            // last state in the chunk travels: the earlier ones were superseded
-            // within the same flush, and this is current state, not history. JSON is
-            // fine here — this is a parsed signal, not terminal bytes.
-            let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
-                ShellSignal::Progress { progress } => Some(progress),
-                _ => None,
-            });
-            if let Some(progress) = last_progress {
-                let _ = app.emit(
-                    "pane://progress",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "progress": progress,
-                    }),
-                );
-            }
-
-            // A program stating its own status, OSC 7501, read here for the reasons
-            // progress is: before the Block engine because a full-screen agent is
-            // who reports one, live only by position, JSON because it is a parsed
-            // signal. At most the last report and a prompt that began after it.
-            for change in
-                terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
-            {
-                let _ = app.emit(
-                    "pane://program-status",
-                    serde_json::json!({
-                        "paneId": chunk.pane_id.as_str(),
-                        "change": change,
-                    }),
-                );
-            }
-
-            // `133;B` is deliberately *not* announced here. It says the shell has drawn
-            // a prompt and is reading, and what the UI wants from it is a column — which
-            // only means anything at the point in the byte stream where the marker sits.
-            // An event travels on a different transport from the bytes, so it cannot be
-            // ordered against them, and the pane component ended up waiting for xterm's
-            // whole write queue to drain instead: a column past any type-ahead the same
-            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
-            // an OSC handler, which is why the bytes above go to the renderer verbatim.
-
-            let events =
-                read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
-                    Some(pane) => pane.builder.consume(&chunk),
-                    None => Vec::new(),
+                // A program stating its own progress, OSC 9;4. Read off the chunk here
+                // rather than routed through the Block engine, because the alternate
+                // screen pauses Block capture and a TUI installer at 42% is exactly who
+                // sends these. Live-only by position — replayed bytes returned above — so
+                // a number from a run that already ended is never re-announced. Only the
+                // last state in the chunk travels: the earlier ones were superseded
+                // within the same flush, and this is current state, not history. JSON is
+                // fine here — this is a parsed signal, not terminal bytes.
+                let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
+                    ShellSignal::Progress { progress } => Some(progress),
+                    _ => None,
                 });
-            handle_block_events(&state, &app, events);
-        }
-        PtyEvent::SecureInput { pane_id, active } => {
-            // Recorded before it is announced, and announced only on a change. The
-            // window's own gates read the store's answer, so a pane must never be able
-            // to be drawn as holding one before this crate would refuse a write for it.
-            //
-            // Deliberately outside the `live` check above. A pane replaying a daemon's
-            // buffer is not producing Blocks, but it is a live pty that can be at a
-            // password prompt right now — that is exactly what a reattach into a
-            // half-finished `sudo` looks like, and the gates have to be closed for it.
-            if state.set_secure_input(&pane_id, active) {
+                if let Some(progress) = last_progress {
+                    let _ = app.emit(
+                        "pane://progress",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "progress": progress,
+                        }),
+                    );
+                }
+
+                // A program stating its own status, OSC 7501, read here for the reasons
+                // progress is: before the Block engine because a full-screen agent is
+                // who reports one, live only by position, JSON because it is a parsed
+                // signal. At most the last report and a prompt that began after it.
+                for change in
+                    terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
+                {
+                    state.agent_pause.claimed(&chunk.pane_id, &change);
+                    let _ = app.emit(
+                        "pane://program-status",
+                        serde_json::json!({
+                            "paneId": chunk.pane_id.as_str(),
+                            "change": change,
+                        }),
+                    );
+                }
+
+                // `133;B` is deliberately *not* announced here. It says the shell has drawn
+                // a prompt and is reading, and what the UI wants from it is a column — which
+                // only means anything at the point in the byte stream where the marker sits.
+                // An event travels on a different transport from the bytes, so it cannot be
+                // ordered against them, and the pane component ended up waiting for xterm's
+                // whole write queue to drain instead: a column past any type-ahead the same
+                // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
+                // an OSC handler, which is why the bytes above go to the renderer verbatim.
+
+                let events =
+                    read.unwrap_or_else(|| match state.panes.write().get_mut(&chunk.pane_id) {
+                        Some(pane) => pane.builder.consume(&chunk),
+                        None => Vec::new(),
+                    });
+                handle_block_events(&state, &app, events);
+            }
+            PtyEvent::SecureInput { pane_id, active } => {
+                // Recorded before it is announced, and announced only on a change. The
+                // window's own gates read the store's answer, so a pane must never be able
+                // to be drawn as holding one before this crate would refuse a write for it.
+                //
+                // Deliberately outside the `live` check above. A pane replaying a daemon's
+                // buffer is not producing Blocks, but it is a live pty that can be at a
+                // password prompt right now — that is exactly what a reattach into a
+                // half-finished `sudo` looks like, and the gates have to be closed for it.
+                if state.set_secure_input(&pane_id, active) {
+                    let _ = app.emit(
+                        SECURE_INPUT_EVENT,
+                        serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                    );
+                    if active {
+                        crate::notices::password_asked(&state, &app, &pane_id);
+                    }
+                }
+            }
+            PtyEvent::Exited { pane_id, exit_code } => {
+                state.agent_pause.forget(&pane_id);
+                // Written onto the record, which `list-panes` on the control socket reads back.
+                let events = state.end_pane(&pane_id, exit_code);
+                handle_block_events(&state, &app, events);
+                // A pane that has ended is reading nothing. Cleared without an event of its
+                // own, because an `active: false` racing this one would be a claim about a
+                // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
+                // on the exit it is already handling, which is the same edge arriving once
+                // instead of twice.
+                state.set_secure_input(&pane_id, false);
+                // The Threads stay on disk — the conversation happened. Only the live
+                // session mapping goes, so a new agent in a reused pane id starts clean.
+                for thread_id in state.pane_agents.forget_pane(&pane_id) {
+                    let update = state.agent_blocks.turn_ended(&thread_id);
+                    if !update.abandoned.is_empty() {
+                        crate::agent_blocks::apply(
+                            state.recorder.rows(),
+                            &state.blocks,
+                            &app,
+                            update,
+                        );
+                    }
+                }
+                state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
                 let _ = app.emit(
-                    SECURE_INPUT_EVENT,
-                    serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                    "pane://exited",
+                    serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
                 );
-                if active {
-                    crate::notices::password_asked(&state, &app, &pane_id);
-                }
             }
-        }
-        PtyEvent::Exited { pane_id, exit_code } => {
-            // Written onto the record, which `list-panes` on the control socket reads back.
-            let events = state.end_pane(&pane_id, exit_code);
-            handle_block_events(&state, &app, events);
-            // A pane that has ended is reading nothing. Cleared without an event of its
-            // own, because an `active: false` racing this one would be a claim about a
-            // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
-            // on the exit it is already handling, which is the same edge arriving once
-            // instead of twice.
-            state.set_secure_input(&pane_id, false);
-            // The Threads stay on disk — the conversation happened. Only the live
-            // session mapping goes, so a new agent in a reused pane id starts clean.
-            for thread_id in state.pane_agents.forget_pane(&pane_id) {
-                let update = state.agent_blocks.turn_ended(&thread_id);
-                if !update.abandoned.is_empty() {
-                    crate::agent_blocks::apply(state.recorder.rows(), &state.blocks, &app, update);
-                }
-            }
-            state.blocks.events.pane_exited(pane_id.as_str(), exit_code);
-            let _ = app.emit(
-                "pane://exited",
-                serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
-            );
-        }
-    })
+        },
+    )
 }
 
 /// What a reattaching pane is told about the output it was just sent.
@@ -863,32 +888,41 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    state.open_pane(
-        id.clone(),
-        PaneState {
-            builder,
-            thread_id: None,
-            // No title and no exit: the shell has been running since before this
-            // process started, so neither has been observed by it yet. The next
-            // OSC 0/2 fills the title in.
-            title: None,
-            exited: false,
-            // A pane taken back is a pane this window can see again, so whatever was
-            // recorded about losing it is over. Written by replacing the record rather
-            // than by clearing a field, because everything else about the pane — the
-            // builder, its spill directory — is new here too.
-            supervisor_lost: None,
-            window: webview.label().to_string(),
-        },
-    );
+    let record = PaneState {
+        builder,
+        thread_id: None,
+        // No title and no exit: the shell has been running since before this
+        // process started, so neither has been observed by it yet. The next
+        // OSC 0/2 fills the title in.
+        title: None,
+        exited: false,
+        // A pane taken back is a pane this window can see again, so whatever was
+        // recorded about losing it is over. Written by replacing the record rather
+        // than by clearing a field, because everything else about the pane — the
+        // builder, its spill directory — is new here too.
+        supervisor_lost: None,
+        window: webview.label().to_string(),
+    };
+    // One on its way to another window is that move's until it ends (#980).
+    if (state.moves)
+        .unless_moving(&id, || state.open_pane(id.clone(), record))
+        .is_none()
+    {
+        return Err(CommandError::new(
+            "pty_attach",
+            "This pane is moving to another window.",
+        ));
+    }
 
     let live = Arc::new(AtomicBool::new(false));
-    let sink = pane_sink(
+    let route = pane_sink(
         state.inner().clone(),
         app.clone(),
         on_output.clone(),
         Arc::clone(&live),
     );
+    let routed = Arc::clone(&route);
+    let sink = Arc::new(move |event| routed.event(event));
 
     let boundary_live = Arc::clone(&live);
     let boundary = Box::new(move |replay: terminal_core::Replay| {
@@ -916,6 +950,7 @@ pub async fn pty_attach(
         }
     });
 
+    state.agent_pause.go_on(&id);
     let status = match state.terminals.attach(&id, size, sink, boundary) {
         Ok(status) => status,
         Err(e) => {
@@ -933,7 +968,9 @@ pub async fn pty_attach(
         }
     };
 
-    if !status.alive {
+    if status.alive {
+        state.moves.route(id.clone(), route);
+    } else {
         state.forget_pane(&id);
     }
 
@@ -998,6 +1035,8 @@ pub fn supervisor_lost(state: &Arc<AppState>, app: &AppHandle, lost: terminal_co
     // Recorded first, so nothing can reach this process asking about a pane between the
     // event going out and the record being written.
     for pane_id in state.note_supervisor_lost(&lost) {
+        // Its terminal may have gone with the supervisor, and a stopped program cannot see that.
+        state.agent_pause.forget(&pane_id);
         // Any secure-input claim about this pane stops being an observation the moment
         // the connection carrying it goes. The pane may well still be at a `sudo`
         // prompt — this process simply cannot see, and a gate held on a reading that
@@ -1141,6 +1180,7 @@ pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
     for pane in subscribers {
         // A pane that has since exited simply fails to write; that is not an error worth
         // reporting, and the next chunk would have dropped it anyway.
+        state.agent_pause.go_on(&pane);
         if state.terminals.write(&pane, scheme.report()).is_ok() {
             told += 1;
         }
@@ -1226,6 +1266,7 @@ pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
 /// the same reason: a decision about whether the user is watching is a decision about a
 /// window, and there is exactly one to ask. It lives in `window.rs`, which is where the
 /// decision about what closing that window means also lives.
+use crate::past_notices::Source;
 use crate::window::MAIN_WINDOW;
 
 /// Tell the user a long command finished, when they were not there to watch it.
@@ -1312,7 +1353,12 @@ fn notify_long_command(
         category: None,
         id: None,
     };
-    crate::notices::deliver(crate::notices::Kind::LongCommand, &prefs, &banner);
+    crate::notices::deliver(
+        crate::notices::Kind::LongCommand,
+        &prefs,
+        &banner,
+        &Source::block(block),
+    );
 }
 
 /// Say that a Thread has stopped, once, and only when it really has.
@@ -1387,24 +1433,50 @@ fn notify_thread_end(
         category: None,
         id: None,
     };
-    crate::notices::deliver(crate::notices::Kind::ThreadEnd, &prefs, &banner);
+    crate::notices::deliver(
+        crate::notices::Kind::ThreadEnd,
+        &prefs,
+        &banner,
+        &Source::thread(thread_id),
+    );
 }
 
 /// Where every open pane of the calling window sits, sent whenever that changes (#151).
 ///
 /// The whole list each time, so a closed pane leaves it and no attach path has to carry a
 /// place of its own. Kept per window (#330), so one window's list does not replace
-/// another's. Its one reader is [`notify_program`].
+/// another's. It also says which tabs are muted (#1011).
 #[tauri::command]
 pub fn pane_places(
     state: State<'_, Arc<AppState>>,
     window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
+    let muted = crate::past_notices::tabs_told(&state, window.label(), &places);
     state
         .pane_places
         .lock()
         .insert(window.label().to_string(), places);
+    if muted {
+        let state = Arc::clone(&state);
+        // Off the main thread: it can ask git about a folder.
+        std::thread::spawn(move || crate::past_notices::take_back_muted(&state));
+    }
+}
+
+/// Which pane the calling window's keyboard is in, or none: an agent paused there goes on, and one
+/// there is not paused (#1006).
+#[tauri::command]
+pub fn pane_looked_at(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: Option<String>,
+) {
+    // A pane that moved is the other window's to speak for.
+    let ours =
+        |id: &PaneId| (state.panes.read().get(id)).is_some_and(|p| p.window == window.label());
+    let pane = pane_id.map(PaneId::from_external).filter(ours);
+    state.agent_pause.looked_at(window.label(), pane);
 }
 
 /// Raise a program's notification as a banner, when the person switched that on.
@@ -1415,9 +1487,17 @@ pub fn pane_places(
 /// pane arriving together cannot both pass the ten-second check.
 fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &str, body: &str) {
     use crate::macos::notify::program;
+    let place = state.pane_place(pane_id);
+    let banner = program::banner(pane_id.as_str(), place.as_ref(), title, body);
+    // Listed where no banner is due as well: the window's rail showed it whatever is decided here.
+    let only_listed = || {
+        let about = Source::pane(pane_id);
+        crate::past_notices::note(Some(state), crate::notices::Kind::Program, &banner, &about);
+    };
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         // No window means nothing a click could bring forward, and nothing to have been
         // looking away from: `notify_long_command`'s reason.
+        only_listed();
         return;
     }
     // Every window, as `notify_long_command` asks it: a program notifying from the
@@ -1431,15 +1511,17 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     let since = last.get(pane_id).map(|at| at.elapsed());
     let prefs = state.notification_prefs();
     if !program::should_notify_program(prefs, focused, since) {
+        drop(last);
+        only_listed();
         return;
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let place = state.pane_place(pane_id);
     crate::notices::deliver(
         crate::notices::Kind::Program,
         &prefs,
-        &program::banner(pane_id.as_str(), place.as_ref(), title, body),
+        &banner,
+        &Source::pane(pane_id),
     );
 }
 
@@ -1623,7 +1705,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Taken here, in the order the pane said them: two of these threads can finish
                 // in the other one.
                 let order = state.thread_watch.order();
+                let word = state.agent_pause.said(&pane_id, &activity);
                 std::thread::spawn(move || {
+                    if let Some(child) = state.terminals.pane_child(&pane_id) {
+                        let started = activity.event == terminal_core::AgentEvent::SessionStart;
+                        state.agent_pause.spoke(&pane_id, word, started, child);
+                    }
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
                     if let Some(thread) = &observation.thread {
@@ -2238,13 +2325,26 @@ pub fn write_to_pane(
     // The dispatch reaches the pane before the bytes do, so a command that ends before the
     // write returns is still its own (#306).
     state.origins.write_in_order(pane.as_str(), origin, || {
-        if let Some(decided) = decided {
+        let written = if let Some(decided) = decided {
+            // Taken before the look, so a pane that moves is held or let go on one side of both.
+            let order = state.pane_order();
             still_there(state, pane, decided)?;
-        }
-        state
-            .pane_write(pane, data)
-            .map_err(|e| CommandError::new("pty_write", e))
+            state.pane_write_now(&order, pane, data)
+        } else {
+            state.pane_write(pane, data)
+        };
+        written.map_err(|e| pane_refused("pty_write", e))
     })
+}
+
+/// `code`, or the one the window says aloud wherever it is not caught: nothing else would show that
+/// what was typed did not go (#998).
+fn pane_refused(code: &str, e: anyhow::Error) -> CommandError {
+    use session_manager::tmux_control::ControlError::NotSent;
+    match e.downcast_ref() {
+        Some(NotSent) => CommandError::new("pane_not_sent", e),
+        _ => CommandError::new(code, e),
+    }
 }
 
 /// Refuse a step where `pane` does not stand at the host and directory it was `decided` for.
@@ -2383,12 +2483,24 @@ pub fn pty_resize(
 ) -> Result<()> {
     state
         .pane_resize(&PaneId::from_external(pane_id), cols, rows)
-        .map_err(|e| CommandError::new("pty_resize", e))
+        .map_err(|e| pane_refused("pty_resize", e))
 }
 
 #[tauri::command]
-pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()> {
+pub fn pty_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: String,
+) -> Result<()> {
     let id = PaneId::from_external(pane_id);
+    // A pane that moved is not ended by the copy the other window is taking down (#980).
+    let elsewhere = (state.panes.read().get(&id)).is_some_and(|p| p.window != window.label());
+    if elsewhere {
+        return Err(CommandError::new(
+            "pty_close",
+            "This pane is another window's.",
+        ));
+    }
     state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
@@ -6585,6 +6697,9 @@ pub struct AgentsOverview {
     /// Whether each runtime can fork a Thread (#915), as `model_selection` is: a Thread read back
     /// after a restart has no session to say so.
     pub forks: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
+    /// Whether each runtime takes an image with a prompt (#979), as `model_selection` is: the
+    /// composer says so before a Thread has started.
+    pub image_input: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
     /// start one (#434).
     pub agent_programs: Vec<String>,
@@ -6696,6 +6811,10 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .iter()
         .map(|a| (a.runtime_id().to_string(), a.capabilities().fork))
         .collect();
+    let image_input = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().image_input))
+        .collect();
 
     Ok(AgentsOverview {
         routing: routing_in_use(&profiles, &ProfileConfig::path()),
@@ -6706,6 +6825,7 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         tiers,
         model_selection,
         forks,
+        image_input,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
@@ -12323,8 +12443,10 @@ pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String)
         let Some(socket) = app.terminals.kept_socket() else {
             return Ok(());
         };
-        crate::kept::end(&socket, &PaneId::from_external(pane_id))
-            .map_err(|e| CommandError::new("kept_terminal_end", e))
+        let pane = PaneId::from_external(pane_id);
+        // It is told to end by a hangup, which a paused one would not hear.
+        app.agent_pause.go_on(&pane);
+        crate::kept::end(&socket, &pane).map_err(|e| CommandError::new("kept_terminal_end", e))
     })
     .await
 }
@@ -12745,9 +12867,30 @@ pub async fn shell_complete(
             help,
             shell_integration::completion::DEFAULT_TIMEOUT,
         )
+        .map(|answer| only_the_programs_own(answer, &line, &crate::aliases_snapshot()))
         .map_err(completion_error)
     })
     .await
+}
+
+/// Take back what a program's help said of the options where the line's first word is another thing
+/// to the shell (#1008): under `alias ls=eza`, `ls --help` explains options `eza` does not have.
+/// With no list of the shell's names to look in, that cannot be told, so nothing is said either.
+fn only_the_programs_own(
+    mut answer: shell_integration::ShellCompletions,
+    line: &str,
+    names: &ShellAliases,
+) -> shell_integration::ShellCompletions {
+    let name = line.split_whitespace().next().unwrap_or_default();
+    let another = names.aliases.contains_key(name)
+        || names.global_aliases.contains_key(name)
+        || names.is_function(name);
+    if another || !names.enumerated {
+        for option in &mut answer.options {
+            option.help = None;
+        }
+    }
+    answer
 }
 
 /// What this request may start: the setting's answer about `--help`, and for a question no key
@@ -12955,54 +13098,63 @@ pub async fn recent_directories(
 ) -> Result<Vec<DirSuggestion>> {
     let store = state.store.clone();
     blocking(move || {
-        let mut dirs = store
+        let dirs = store
             .recent_directories()
             .map_err(|e| CommandError::new("recent_dirs", e))?;
-
-        let query = query.trim().to_string();
-        let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
-        let mut matcher = file_index::fuzzy::Matcher::default();
-
-        for dir in dirs.drain(..) {
-            let score = if query.is_empty() {
-                dir.frecency()
-            } else {
-                // Matched against the whole path, not just the last component: people
-                // type `app/src` as readily as `src`.
-                match matcher.score(&query, &dir.path) {
-                    Some(m) => f64::from(m.score) + dir.frecency(),
-                    None => continue,
-                }
-            };
-            scored.push((score, dir));
-        }
-
-        scored.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                // A stable tiebreak, so the list does not reshuffle between keystrokes.
-                .then_with(|| a.1.path.cmp(&b.1.path))
-        });
-        scored.truncate(limit.clamp(1, 200));
-
-        Ok(scored
-            .into_iter()
-            .map(|(_, dir)| DirSuggestion {
-                name: std::path::Path::new(&dir.path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&dir.path)
-                    .to_string(),
-                // Checked at query time rather than on record: a directory is deleted
-                // long after it was visited, and a stale flag is worse than none.
-                missing: !std::path::Path::new(&dir.path).is_dir(),
-                age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
-                visits: dir.visits,
-                path: dir.path,
-            })
-            .collect())
+        Ok(ranked_directories(dirs, query.trim(), limit))
     })
     .await
+}
+
+fn ranked_directories(
+    dirs: Vec<block_engine::RecentDir>,
+    query: &str,
+    limit: usize,
+) -> Vec<DirSuggestion> {
+    let mut scored: Vec<(f64, block_engine::RecentDir)> = Vec::new();
+    let mut matcher = file_index::fuzzy::Matcher::default();
+
+    for dir in dirs {
+        let score = if query.is_empty() {
+            dir.frecency()
+        } else {
+            // Matched against the whole path, not just the last component: people
+            // type `app/src` as readily as `src`.
+            match matcher.score(query, &dir.path) {
+                Some(m) => f64::from(m.score) + dir.frecency(),
+                None => continue,
+            }
+        };
+        scored.push((score, dir));
+    }
+
+    scored.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            // A stable tiebreak, so the list does not reshuffle between keystrokes.
+            .then_with(|| a.1.path.cmp(&b.1.path))
+    });
+    scored.truncate(limit.clamp(1, 200));
+
+    let mut found: Vec<DirSuggestion> = scored
+        .into_iter()
+        .map(|(_, dir)| DirSuggestion {
+            name: std::path::Path::new(&dir.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&dir.path)
+                .to_string(),
+            // Checked at query time rather than on record: a directory is deleted
+            // long after it was visited, and a stale flag is worse than none.
+            missing: !std::path::Path::new(&dir.path).is_dir(),
+            age_hours: dir.age_hours.min(f64::from(u32::MAX)) as u32,
+            visits: dir.visits,
+            path: dir.path,
+        })
+        .collect();
+    // The first row is what Return takes, and there is no going to one that is gone.
+    found.sort_by_key(|dir| dir.missing);
+    found
 }
 
 #[tauri::command]
@@ -13247,7 +13399,7 @@ pub struct TextFile {
 /// may not have. A file that is not UTF-8 is refused by name for the same reason: a
 /// lossy decode round-trips wrongly, and a wrong round trip through Save is data loss
 /// with a green tick on it.
-const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 
 /// Read one text file out of the open project, for the markdown viewer.
 ///
@@ -13457,6 +13609,79 @@ pub async fn fs_trash(state: State<'_, Arc<AppState>>, path: String) -> Result<(
     let worktrees = state.worktree_roots();
     let to_trash = crate::file_ops::to_the_trash;
     blocking(move || crate::file_ops::trash(&path, &root, &worktrees, to_trash)).await
+}
+
+/// The language server bar for one file of the project (#989). Starts no server; `look` is the
+/// person's press on Look again, which may start the login shell to find one.
+#[tauri::command]
+pub async fn lsp_state(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    look: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    blocking(move || crate::language_server::state(&app, &path, look).map_err(lsp_refused)).await
+}
+
+/// Exactly what the bar showed the person when they said yes: compared with what is found now,
+/// and never used in its place.
+#[derive(Debug, Deserialize)]
+pub struct ShownServer {
+    pub program: String,
+    pub args: Vec<String>,
+    pub folder: String,
+}
+
+/// The person's yes to the server `shown`, for this project, or with none their no (#989).
+#[tauri::command]
+pub async fn lsp_switch(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    shown: Option<ShownServer>,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let shown = shown.map(|s| (s.program, s.args, s.folder));
+    blocking(move || crate::language_server::switch(&app, &path, shown).map_err(lsp_refused)).await
+}
+
+/// Hand the text on screen to the server the person agreed to, starting it, or with none say the
+/// panel left the file (#989).
+#[tauri::command]
+pub async fn lsp_sync(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    text: Option<String>,
+    saved: bool,
+) -> Result<crate::language_server::Row> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::sync(&app, &owner, &path, text, saved).map_err(lsp_refused)
+    })
+    .await
+}
+
+/// What a running language server says about one place in the text numbered `version` (#989).
+#[tauri::command]
+pub async fn lsp_ask(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+    version: i64,
+    what: crate::language_server::Ask,
+    at: crate::language_server::Position,
+) -> Result<crate::language_server::Answer> {
+    let app = Arc::clone(&state);
+    let owner = window.label().to_string();
+    blocking(move || {
+        crate::language_server::ask(&app, &owner, &path, version, what, at).map_err(lsp_refused)
+    })
+    .await
+}
+
+fn lsp_refused(why: String) -> CommandError {
+    CommandError::new("language_server", why)
 }
 
 /// Watch one open file, so a change to it is noticed while it is open rather than at Save.
@@ -14335,7 +14560,13 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::newer_version::KEY, "newer_version_switch"),
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
+    (crate::web_links::KEY, "web_link_rule_choose"),
     (crate::dock_icon::KEY, "dock_icon"),
+    (
+        crate::past_notices::MUTED_PROJECTS_KEY,
+        "notice_project_mute",
+    ),
+    (crate::notice_sound::KEY, "notice_sound_save"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -14358,6 +14589,7 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
     (crate::extension_catalogue::REVOKED_PREFIX, "catalogue_read"),
     (crate::extensions::PREVIOUS_PREFIX, "extension_install"),
     (crate::extensions::OFF_PREFIX, "extension_switch"),
+    (crate::language_server::AGREED_PREFIX, "lsp_switch"),
     (crate::state::USER_RULE_PREFIX, "rules_add"),
     (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
     (crate::review_voice_run::RUNNING_PREFIX, "a running review"),
@@ -14805,25 +15037,68 @@ pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(Stri
 ///
 /// Only a workspace window may ask: the quick terminal has no New window. `async` because a window
 /// built from a synchronous command waits on the thread that has to build it.
+///
+/// `opening` is the window's own JSON, what the new one starts with (#982). It is kept for that
+/// window alone and not read here.
 #[tauri::command]
-pub async fn window_new(app: AppHandle, window: tauri::Window) -> Result<()> {
+pub async fn window_new(
+    app: AppHandle,
+    window: tauri::Window,
+    opening: Option<String>,
+) -> Result<()> {
     if !crate::window::is_workspace(window.label()) {
         return Err(CommandError::new(
             "not_a_workspace_window",
             "A new window is opened from a Tervin workspace window.",
         ));
     }
-    let open = app.webview_windows();
-    // A closed window's label is not reused in this run (#330): its close is still being
-    // carried out, and must not act on the window that took its name.
-    let closed = app.state::<Arc<AppState>>().closed_windows.lock().clone();
-    let label = crate::window::next_label(
-        open.keys()
-            .map(String::as_str)
-            .chain(closed.iter().map(String::as_str)),
-    );
-    crate::window::build_workspace(&app, &label)
-        .map_err(|e| CommandError::new("window_new", e.to_string()))
+    // From the choice of a label until a window has it: a layout asks for several at once (#982), and
+    // two that chose the same one would leave one unopened and the other without its tabs.
+    let _making = crate::window::making();
+    let label = crate::window::free_label(&app);
+    let state = app.state::<Arc<AppState>>();
+    // Before the window is built: its page may ask as soon as it loads.
+    if let Some(opening) = opening {
+        if opening.len() > MAX_WINDOW_OPENING {
+            return Err(CommandError::new(
+                "opening_too_long",
+                "That layout is too large to open in a new window.",
+            ));
+        }
+        state.window_openings.lock().insert(label.clone(), opening);
+    }
+    crate::window::build_workspace(&app, &label).map_err(|e| {
+        state.window_openings.lock().remove(&label);
+        CommandError::new("window_new", e.to_string())
+    })
+}
+
+/// Most bytes one window may hand the next: a layout of a few hundred panes, environments
+/// included, is well inside it.
+const MAX_WINDOW_OPENING: usize = 1024 * 1024;
+
+/// What this window was built to open, once (#982). `None` for a window that restores its session.
+#[tauri::command]
+pub fn window_opening_take(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+) -> Option<String> {
+    state.window_openings.lock().remove(window.label())
+}
+
+/// The workspace windows on screen, which saving a layout of every window has to hear from (#982).
+#[tauri::command]
+pub fn workspace_windows(app: AppHandle) -> Vec<String> {
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, window)| {
+            crate::window::is_workspace(label) && window.is_visible().unwrap_or(false)
+        })
+        .map(|(label, _)| label)
+        .collect();
+    labels.sort();
+    labels
 }
 
 #[tauri::command]
@@ -14942,7 +15217,9 @@ pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
 /// produced the link — see [`navigation_for`].
 pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     let moved = *state.project_root.lock() != path;
-    *state.project_root.lock() = path.to_path_buf();
+    state
+        .language_servers
+        .between_starts(|| *state.project_root.lock() = path.to_path_buf());
     // A preview was let to a Thread for the work of the project that was open (spec 044 D9).
     if moved {
         state
@@ -14953,6 +15230,7 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     state.proofmesh_watch.keep_only(path);
     // And so do sidecars (spec 041).
     state.sidecars.keep_only(path);
+    state.language_servers.keep_only(path);
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
@@ -15034,13 +15312,14 @@ fn reindex_project(state: &Arc<AppState>, root: &Path) {
 // where it goes. One sentence covers the whole surface: **a link may say what to look
 // at, and may not say what to do.**
 //
-// That is true by construction rather than by review. `Navigation` has two variants,
-// each naming something that is already on this machine: a directory, and a Thread
-// already on record. There is no variant carrying a command, a prompt, a program, a
-// setting, or bytes for a pane, so nothing downstream of the parser has anything to run
-// even if the parser is wrong. What the parser adds is that everything which is not one
-// of those two is refused *by name*, so a link that did something surprising can be
-// found in the log rather than reasoned about afterwards.
+// That is true by construction rather than by review. Every variant of `Navigation` names
+// something that is already on this machine: a directory, a Thread already on record, a
+// layout the person saved, a page of Settings. There is no variant carrying a command, a
+// prompt, a program, a setting's value, or bytes for a pane, so nothing downstream of the
+// parser has anything to run even if the parser is wrong. A saved layout does hold commands,
+// so the window only ever puts one in the sheet that shows them and asks (#1003). What the
+// parser adds is that everything else is refused *by name*, so a link that did something
+// surprising can be found in the log rather than reasoned about afterwards.
 //
 // `tests/url_scheme.rs` holds both halves: a table of hostile links, each refused with
 // the reason named, and a scan of this section and of the handler in `lib.rs` for any
@@ -15057,11 +15336,50 @@ pub const URL_SCHEME: &str = "tervin";
 
 /// The whole of what a link may ask for.
 ///
-/// Two, and both of them nouns. The allowlist is the security argument — everything not
+/// Every one a noun. The allowlist is the security argument — everything not
 /// on it is refused before its path or its parameters are looked at — so it is written
-/// out here rather than assembled from a match, and the test that a third entry is a
+/// out here rather than assembled from a match, and the test that another entry is a
 /// deliberate act reads this constant.
-pub const VERBS: [&str; 2] = ["project", "thread"];
+pub const VERBS: [&str; 5] = ["project", "thread", "tab", "layout", "settings"];
+
+/// The pages of Settings a link may show: every section and group `useSettings.ts` arranges,
+/// which `app.link.dom.test.tsx` holds this list to.
+pub const SETTINGS_PAGES: &[&str] = &[
+    "appearance",
+    "approvals",
+    "notifications",
+    "readouts",
+    "agentTools",
+    "advanced",
+    "terminals",
+    "triggers",
+    "agents",
+    "agentSkills",
+    "providers",
+    "isolation",
+    "bridge",
+    "integrations",
+    "roles",
+    "boardRules",
+    "routines",
+    "checks",
+    "reviewers",
+    "reviewVoice",
+    "keys",
+    "shell",
+    "variables",
+    "hosts",
+    "sidecars",
+    "extensions",
+    "ledger",
+    "macos",
+    "changes",
+    "about",
+];
+
+/// What a saved layout's row id begins with, as `LAYOUT_PREFIX` in `ui/src/lib/layouts.ts`
+/// writes it. The saved session is a row of the same table and is no layout.
+const LAYOUT_PREFIX: &str = "layout:";
 
 /// The longest link that will be looked at.
 ///
@@ -15082,10 +15400,8 @@ const MAX_THREAD_ID: usize = 128;
 
 /// What a link asked Tervin to show.
 ///
-/// Two variants, and the absence of a third is the feature. Each names something that
-/// already exists: a directory on this disk, and a Thread already in the workspace
-/// database. Neither carries anything that could be run, and adding a variant that did
-/// would fail `tests/url_scheme.rs`, which matches on this exhaustively.
+/// Each variant names something that already exists, and none carries anything that could
+/// be run. Adding one fails `tests/url_scheme.rs`, which matches on this exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Navigation {
     /// Open a project. The path has been resolved and found inside the roots
@@ -15093,6 +15409,12 @@ pub enum Navigation {
     Project { path: PathBuf },
     /// Bring a Thread into view. The id belongs to a Thread the store holds.
     Thread { id: ThreadId },
+    /// Open a new tab in a directory, resolved and contained as a project's is.
+    Tab { path: PathBuf },
+    /// Show a saved layout and ask. The id is its row's, and not one the link wrote.
+    Layout { id: String },
+    /// Show a page of Settings, one of [`SETTINGS_PAGES`].
+    Settings { page: &'static str },
 }
 
 /// Why a link was not acted on.
@@ -15130,6 +15452,9 @@ impl Refusal {
 pub enum LinkTarget {
     Project { path: PathBuf },
     Thread { id: String },
+    Tab { path: PathBuf },
+    Layout { name: String },
+    Settings { page: &'static str },
 }
 
 /// Which verb a link named.
@@ -15141,25 +15466,33 @@ pub enum LinkTarget {
 enum Verb {
     Project,
     Thread,
+    Tab,
+    Layout,
+    Settings,
 }
 
 impl Verb {
     fn named(text: &str) -> Option<Self> {
         // Case-insensitively, because the authority component of a url is
         // case-insensitive and macOS may hand this over already folded.
-        if text.eq_ignore_ascii_case(VERBS[0]) {
-            Some(Verb::Project)
-        } else if text.eq_ignore_ascii_case(VERBS[1]) {
-            Some(Verb::Thread)
-        } else {
-            None
-        }
+        [
+            Verb::Project,
+            Verb::Thread,
+            Verb::Tab,
+            Verb::Layout,
+            Verb::Settings,
+        ]
+        .into_iter()
+        .find(|verb| text.eq_ignore_ascii_case(verb.as_str()))
     }
 
     fn as_str(self) -> &'static str {
         match self {
             Verb::Project => VERBS[0],
             Verb::Thread => VERBS[1],
+            Verb::Tab => VERBS[2],
+            Verb::Layout => VERBS[3],
+            Verb::Settings => VERBS[4],
         }
     }
 }
@@ -15232,9 +15565,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
         return Err(Refusal::new(
             "no_verb",
             format!(
-                "{} names no verb. A link is {URL_SCHEME}://project/<path> or \
-                 {URL_SCHEME}://thread/<id>, and nothing else.",
-                quoted(url)
+                "{} names no verb. A link is {URL_SCHEME}:// and one of {}, then what to \
+                 show.",
+                quoted(url),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -15248,9 +15582,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
             "unknown_verb",
             format!(
                 "{} is not something a link may ask for. A {URL_SCHEME}:// link may name \
-                 a project or a thread; anything else is a request to *do* something, \
-                 which a link does not get to make.",
-                quoted(verb)
+                 one of {}; anything else is a request to *do* something, which a link \
+                 does not get to make.",
+                quoted(verb),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -15303,22 +15638,55 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
     }
 
     match verb {
-        Verb::Project => {
+        Verb::Project | Verb::Tab => {
             if decoded.is_empty() {
                 return Err(Refusal::new(
                     "nothing_named",
                     format!(
-                        "A {URL_SCHEME}://project link named no directory. The path is the \
-                         rest of the link: {URL_SCHEME}://project/Users/you/code/thing."
+                        "A {URL_SCHEME}://{verb_name} link named no directory. The path is the \
+                         rest of the link: {URL_SCHEME}://{verb_name}/Users/you/code/thing."
                     ),
                 ));
             }
             // The separator the authority was split on is the path's leading slash, so
-            // what a project link can name is an absolute path and only that. A relative
+            // what such a link can name is an absolute path and only that. A relative
             // one is not a case to catch here: there is no way to write it.
-            Ok(LinkTarget::Project {
-                path: PathBuf::from(format!("/{decoded}")),
+            let path = PathBuf::from(format!("/{decoded}"));
+            Ok(match verb {
+                Verb::Tab => LinkTarget::Tab { path },
+                _ => LinkTarget::Project { path },
             })
+        }
+        Verb::Layout => {
+            let name = decoded.trim();
+            if name.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://layout link named no saved layout."),
+                ));
+            }
+            Ok(LinkTarget::Layout {
+                name: name.to_string(),
+            })
+        }
+        Verb::Settings => {
+            let named = decoded.strip_suffix('/').unwrap_or(&decoded);
+            if named.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://settings link named no page of Settings."),
+                ));
+            }
+            SETTINGS_PAGES
+                .iter()
+                .find(|page| page.eq_ignore_ascii_case(named))
+                .map(|page| LinkTarget::Settings { page })
+                .ok_or_else(|| {
+                    Refusal::new(
+                        "no_such_page",
+                        format!("{} is not a page of Settings.", quoted(named)),
+                    )
+                })
         }
         Verb::Thread => {
             // One trailing slash is how a browser and the Finder both spell "no more
@@ -15432,8 +15800,8 @@ fn percent_decoded(text: &str) -> std::result::Result<String, Refusal> {
 
 /// Decide what a link names on *this* machine, or refuse it.
 ///
-/// The second half of the parse, and the one that needs the workspace: a project has to
-/// be a directory that is there, and a Thread has to be one the store holds. Both are
+/// The second half of the parse, and the one that needs the workspace: a directory has to
+/// be there, and a Thread or a layout has to be one the store holds. These are
 /// refusals rather than questions, which is the difference between this and
 /// [`open_path`]. That command asks the user about a path outside the project, because a
 /// path printed by a command they ran is theirs and clicking it is a decision they took.
@@ -15449,42 +15817,36 @@ pub fn navigation_for(
     url: &str,
 ) -> std::result::Result<Navigation, Refusal> {
     match link_for(url)? {
-        LinkTarget::Project { path } => {
-            let named = path.display().to_string();
-            // Canonicalised before the comparison, so a symlink inside the home
-            // directory pointing at a volume outside it is one case with the rest rather
-            // than the one that gets through. Same rule as `decide_and_open` and as ACP
-            // filesystem access; three answers to one question would eventually be three
-            // different answers.
-            let resolved = path.canonicalize().map_err(|e| {
+        LinkTarget::Settings { page } => Ok(Navigation::Settings { page }),
+        // The home directory itself is allowed here: a tab in it makes nothing the project.
+        LinkTarget::Tab { path } => Ok(Navigation::Tab {
+            path: directory_named(state, &path)?,
+        }),
+        LinkTarget::Layout { name } => {
+            let rows = state.store.list_workspaces().map_err(|e| {
                 Refusal::new(
-                    "no_such_path",
-                    format!("{} cannot be opened: {e}.", quoted(&named)),
+                    "unreadable",
+                    format!("{} could not be looked up: {e}.", quoted(&name)),
                 )
             })?;
-            if !resolved.is_dir() {
-                return Err(Refusal::new(
-                    "not_a_dir",
-                    format!(
-                        "{} is not a directory, and a project is one.",
-                        quoted(&named)
-                    ),
-                ));
+            let mut named = rows
+                .into_iter()
+                .filter(|(id, called)| id.starts_with(LAYOUT_PREFIX) && called.trim() == name);
+            match (named.next(), named.next()) {
+                (Some((id, _)), None) => Ok(Navigation::Layout { id }),
+                (None, _) => Err(Refusal::new(
+                    "no_such_layout",
+                    format!("{} is not a layout you saved.", quoted(&name)),
+                )),
+                // Which one was meant is not Tervin's to pick.
+                (Some(_), Some(_)) => Err(Refusal::new(
+                    "two_layouts",
+                    format!("Two layouts are called {}.", quoted(&name)),
+                )),
             }
-            if !contained_by(
-                &resolved,
-                &state.project_root(),
-                dirs::home_dir().as_deref(),
-            ) {
-                return Err(Refusal::new(
-                    "outside_the_roots",
-                    format!(
-                        "{} is outside the open project and your home directory. Open it \
-                         from the palette, where the choice is yours.",
-                        quoted(&resolved.display().to_string())
-                    ),
-                ));
-            }
+        }
+        LinkTarget::Project { path } => {
+            let resolved = directory_named(state, &path)?;
             // Contained, and still no project: rooted at the home directory, every file
             // the user owns is in a Thread's reach. `carries_no_intent` refuses it on
             // every other route to a project root, and a link is the route with nobody
@@ -15526,6 +15888,43 @@ pub fn navigation_for(
             }
         }
     }
+}
+
+/// The directory a link names, resolved, or why no link may name it.
+fn directory_named(state: &Arc<AppState>, path: &Path) -> std::result::Result<PathBuf, Refusal> {
+    let named = path.display().to_string();
+    // Canonicalised before the comparison, so a symlink inside the home
+    // directory pointing at a volume outside it is one case with the rest rather
+    // than the one that gets through. Same rule as `decide_and_open` and as ACP
+    // filesystem access; three answers to one question would eventually be three
+    // different answers.
+    let resolved = path.canonicalize().map_err(|e| {
+        Refusal::new(
+            "no_such_path",
+            format!("{} cannot be opened: {e}.", quoted(&named)),
+        )
+    })?;
+    if !resolved.is_dir() {
+        return Err(Refusal::new(
+            "not_a_dir",
+            format!("{} is not a directory.", quoted(&named)),
+        ));
+    }
+    if !contained_by(
+        &resolved,
+        &state.project_root(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(Refusal::new(
+            "outside_the_roots",
+            format!(
+                "{} is outside the open project and your home directory. Open it \
+                 from the palette, where the choice is yours.",
+                quoted(&resolved.display().to_string())
+            ),
+        ));
+    }
+    Ok(resolved)
 }
 
 /// Whether `dir` is `inner` or a directory above it, asked of the filesystem.
@@ -20755,6 +21154,29 @@ mod tests {
         }
 
         #[test]
+        fn an_option_is_not_explained_where_its_program_is_an_alias_or_a_function() {
+            let answer = shell_integration::ShellCompletions {
+                candidates: Vec::new(),
+                support: tervin_core::CapabilityLevel::Supported,
+                help_program: Some("/bin/ls".to_string()),
+                options: vec![shell_integration::option_help::OptionHelp {
+                    option: "-l".to_string(),
+                    help: Some("Long".to_string()),
+                }],
+            };
+            let said = |line: &str, names: &ShellAliases| {
+                let answer = only_the_programs_own(answer.clone(), line, names);
+                answer.options[0].help.is_some()
+            };
+            let mut names = no_aliases();
+            assert!(said("ls -l", &names));
+            names.aliases.insert("ls".into(), "eza".into());
+            names.functions.insert("ll".into());
+            assert!(!said("ls -l", &names) && !said("ll -l", &names) && said("lsd -l", &names));
+            assert!(!said("lsd -l", &ShellAliases::default()));
+        }
+
+        #[test]
         fn the_inspection_crosses_ipc_under_the_names_the_menu_reads() {
             // `CompletionMenu.tsx` reads these keys off the JSON, and TypeScript checks its
             // own declaration rather than this one. A rename here would compile, pass every
@@ -22237,6 +22659,8 @@ mod tests {
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
             crate::newer_version::KEY.to_string(),
+            crate::past_notices::MUTED_PROJECTS_KEY.to_string(),
+            crate::notice_sound::KEY.to_string(),
         ]
     }
 
@@ -22431,6 +22855,28 @@ mod tests {
             }
         );
         assert_eq!(*opened.borrow(), vec![file]);
+    }
+
+    #[test]
+    fn a_directory_that_is_gone_is_offered_after_every_one_that_is_there() {
+        let here = tempfile::tempdir().unwrap();
+        let docs = here.path().join("docs");
+        std::fs::create_dir(&docs).unwrap();
+        let dir = |path: PathBuf, visits| block_engine::RecentDir {
+            path: path.display().to_string(),
+            visits,
+            age_hours: 0.0,
+        };
+        let gone = here.path().join("docs/docs");
+        for query in ["", "docs"] {
+            let found = ranked_directories(
+                vec![dir(gone.clone(), 900), dir(docs.clone(), 1)],
+                query,
+                40,
+            );
+            let missing: Vec<bool> = found.iter().map(|d| d.missing).collect();
+            assert_eq!(missing, [false, true], "{query:?}");
+        }
     }
 
     #[test]

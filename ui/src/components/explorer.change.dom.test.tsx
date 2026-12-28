@@ -240,3 +240,13 @@ describe("changing files from the tree", () => {
     expect(screen.getByTestId("explorer-change").textContent).toContain("U+202E");
   });
 });
+
+it("a_file_is_attached_by_its_path_and_a_folder_is_not_offered", async () => {
+  useWorkspace.setState({ stagedAttachments: [], surface: "terminal" });
+  render(<FileExplorer />);
+  fireEvent.contextMenu((await screen.findByText("src")).closest('[role="treeitem"]')!);
+  expect(screen.queryByTestId("explorer-menu-agent")).toBeNull();
+  await choose("main.rs", "agent");
+  expect(useWorkspace.getState().stagedAttachments).toEqual([{ kind: "file", path: "/repo/main.rs" }]);
+  expect(useWorkspace.getState().surface).toBe("agents");
+});

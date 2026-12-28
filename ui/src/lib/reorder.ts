@@ -121,6 +121,8 @@ export interface ReorderDragOptions {
   onCancel: () => void;
   /** Items outside the container that take one too: a space's name takes a tab (#930). */
   outside?: { attribute: string; onOver: (id: string | null) => void; onDrop: (id: string) => void };
+  /** Called after `onCancel` where a drag was let go outside the window (#980). */
+  onOutside?: () => void;
 }
 
 /**
@@ -172,6 +174,7 @@ export interface PointerDragOptions<T> {
   onOver: (target: T | null) => void;
   onDrop: (target: T) => void;
   onCancel: () => void;
+  onOutside?: () => void;
 }
 
 /**
@@ -223,7 +226,15 @@ export function beginPointerDrag<T>(options: PointerDragOptions<T>): () => void 
 
   function up(event: PointerEvent) {
     if (event.pointerId !== origin.pointerId) return;
-    finish(true);
+    const outside =
+      event.clientX < 0 ||
+      event.clientY < 0 ||
+      event.clientX >= window.innerWidth ||
+      event.clientY >= window.innerHeight;
+    const carried = started;
+    // Nothing is dropped on the last target it passed on the way out.
+    finish(!outside);
+    if (outside && carried) options.onOutside?.();
   }
 
   function abandon(event: PointerEvent) {

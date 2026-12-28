@@ -2185,7 +2185,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [],
       support: { level: "partial", note },
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/proj" });
@@ -2280,7 +2280,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [],
       support: { level: "unsupported", reason },
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
@@ -2302,7 +2302,7 @@ describe("the completion menu's three ways of having nothing", () => {
       support: { level: "supported" },
       // Null is what an answer out of a shell always carries. See the `--help` test
       // below for the other value it can hold, and what changes when it does.
-      help_program: null,
+      help_program: null, options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/tmp" });
@@ -2323,7 +2323,7 @@ describe("the completion menu's three ways of having nothing", () => {
     vi.spyOn(api, "shellComplete").mockResolvedValue({
       candidates: [{ value: "--dry-run", description: "Print what would happen and stop" }],
       support: { level: "supported" },
-      help_program: "/usr/local/bin/mytool",
+      help_program: "/usr/local/bin/mytool", options: [],
     });
 
     const { container } = menuFor({ paneId: "pane_1", line: "mytool --d", cwd: "/proj" });

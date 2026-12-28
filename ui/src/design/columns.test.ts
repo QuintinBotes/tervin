@@ -2017,7 +2017,7 @@ describe("the terminal well at the narrowest window the config permits", () => {
       "const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;",
     );
     expect(APP).toContain(
-      "return Math.ceil(fixedChrome + well + tabs + explorer + sidebar);",
+      "return Math.ceil(fixedChrome + well + space + tabs + explorer + sidebar);",
     );
   });
 

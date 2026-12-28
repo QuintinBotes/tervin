@@ -122,7 +122,7 @@ describe("with one space and nothing docked or floating", () => {
     await two();
     expect(document.querySelector("[data-space], [data-aside], [data-split=well]")).toBeNull();
     const saved = JSON.stringify(buildSnapshot(s(), "2026-12-27T00:00:00Z"));
-    for (const word of ["space", "aside", '"front"']) expect(saved).not.toContain(word);
+    for (const word of ["space", "aside", '"spaceFront"']) expect(saved).not.toContain(word);
     expect(panePlaces(s()).every((place) => !("at" in place))).toBe(true);
   });
 
@@ -306,6 +306,19 @@ describe("the keyboard", () => {
     await key("]", { meta: true, shift: true });
     expect(s().activeTabId).toBe(third);
     expect(onScreen(b)).toBe(false);
+  });
+});
+
+describe("a muted tab", () => {
+  it("mutes_what_floats_over_it_whichever_came_first", async () => {
+    const { a, b } = await two();
+    await act(async () => s().setTabsMuted([holding(a).id], true));
+    await act(async () => void standAt(useWorkspace, b, { ...FLOAT, over: holding(a).id } as Aside));
+    expect(holding(b).muted).toBe(true);
+    await act(async () => s().setTabsMuted([holding(a).id], false));
+    expect(panePlaces(s()).some((place) => place.muted)).toBe(false);
+    await act(async () => s().setTabsMuted([holding(a).id], true));
+    expect(panePlaces(s()).map((place) => place.muted)).toEqual([true, true]);
   });
 });
 
@@ -650,6 +663,10 @@ describe("by pointer", () => {
     expect([grown.w, grown.h].map((n) => n.toFixed(2))).toEqual(["0.60", "0.60"]);
     await run("pane.undo");
     expect(holding(b).aside).toMatchObject({ box: { x: 0.2, w: 0.5 } });
+    // Let go past the window's edge, it is as wide as it goes and not back where it was.
+    vi.spyOn(Date, "now").mockReturnValue(later + 60_000);
+    await drag(document.querySelector('[data-testid="aside-corner"]')!, { x: 1900, y: 300 });
+    expect(holding(b).aside).toMatchObject({ box: { w: 0.8, h: 0.5 } });
     await drag(bar(), { x: 420, y: 20 });
     expect(holding(b)).toBe(holding(a));
   });

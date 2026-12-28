@@ -1,14 +1,14 @@
 /**
  * tmux's default keys behind Ctrl-b, for a person whose hands know them (#986). Off by default.
  *
- * Rows of the ordinary keymap and nothing else: the prefix is the two-chord sequence every
+ * Rows of the ordinary keymap and nothing else: the prefix is the sequence every
  * other binding uses, so the status bar shows it pending and Escape lets go of it. They are laid
  * under the person's own bindings, as a Ghostty config's are, so a chord somebody chose answers
  * first; a binding on Ctrl-b alone therefore ends the whole set.
  *
  * Two things differ from tmux and cannot be helped here. A second key this table does not have
- * goes to the program, which is the keymap's rule for every sequence, where tmux drops it. And
- * tabs count from 1, so tmux's `0` has no tab.
+ * goes to the program with the Ctrl-b before it, which is the keymap's rule for every sequence,
+ * where tmux drops both. And tabs count from 1, so tmux's `0` has no tab.
  */
 
 import { TMUX_ROW, type CustomBinding } from "./keymap";

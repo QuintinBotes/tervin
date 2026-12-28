@@ -81,7 +81,7 @@ pub fn doing(_child: &ChildProcess) -> Doing {
 
 /// A C string in a fixed buffer, or `None` when it is empty.
 #[cfg(target_os = "macos")]
-fn text(raw: &[libc::c_char]) -> Option<String> {
+pub(crate) fn text(raw: &[libc::c_char]) -> Option<String> {
     let bytes: Vec<u8> = raw
         .iter()
         .take_while(|c| **c != 0)
@@ -92,7 +92,7 @@ fn text(raw: &[libc::c_char]) -> Option<String> {
 
 /// One `proc_pidinfo` answer, whole or not at all. `T` is the struct `flavor` writes.
 #[cfg(target_os = "macos")]
-fn ask<T>(pid: u32, flavor: libc::c_int) -> Option<T> {
+pub(crate) fn ask<T>(pid: u32, flavor: libc::c_int) -> Option<T> {
     let pid_arg = libc::c_int::try_from(pid).ok()?;
     let size = std::mem::size_of::<T>();
     let size_arg = libc::c_int::try_from(size).ok()?;
@@ -110,7 +110,7 @@ fn ask<T>(pid: u32, flavor: libc::c_int) -> Option<T> {
 }
 
 #[cfg(target_os = "macos")]
-fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+pub(crate) fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
     ask(pid, libc::PROC_PIDTBSDINFO)
 }
 
@@ -120,7 +120,7 @@ fn read_bsd_info(pid: u32) -> Option<Lineage> {
 }
 
 #[cfg(target_os = "macos")]
-fn lineage(info: &libc::proc_bsdinfo) -> Lineage {
+pub(crate) fn lineage(info: &libc::proc_bsdinfo) -> Lineage {
     Lineage {
         process: ChildProcess {
             pid: info.pbi_pid,

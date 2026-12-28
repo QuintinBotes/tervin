@@ -361,7 +361,7 @@ export function savedPlaces(state: Source, kept: Tab[]): Partial<SavedTab>[] {
       ...(spaces && tab.space ? { space: tab.space } : {}),
       ...(place ? { aside: place } : {}),
       ...(under(tab) ? { id: tab.id } : {}),
-      ...((spaces || asides) && state.fronts?.[tab.space ?? ""] === tab.id ? { front: true as const } : {}),
+      ...((spaces || asides) && state.fronts?.[tab.space ?? ""] === tab.id ? { spaceFront: true as const } : {}),
     };
   });
 }
@@ -373,14 +373,14 @@ export const savedSpaces = (state: Source, kept: Tab[]): { spaces?: SavedSpace[]
 
 const isShare = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 
-/** `space`, `aside`, `id` and `front` as read from disk: what is not one is no place at all. */
+/** `space`, `aside`, `id` and `spaceFront` as read from disk: what is not one is no place at all. */
 export function placeFrom(raw: Record<string, unknown>): Partial<SavedTab> {
   const text = (value: unknown): value is string => typeof value === "string" && value !== "";
   return {
     ...(text(raw.space) ? { space: raw.space } : {}),
     ...asideFrom(raw.aside),
     ...(text(raw.id) ? { id: raw.id } : {}),
-    ...(raw.front === true ? { front: true as const } : {}),
+    ...(raw.spaceFront === true ? { spaceFront: true as const } : {}),
   };
 }
 
@@ -414,15 +414,15 @@ export function spacesFrom(raw: unknown): { spaces?: SavedSpace[] } {
  * session and left out for a layout, which opens in the space on screen.
  */
 export function placedAgain(
-  saved: Pick<SavedTab, "space" | "aside" | "id" | "front">[],
+  saved: Pick<SavedTab, "space" | "aside" | "id" | "spaceFront">[],
   tabs: Tab[],
   spaces?: Space[],
 ): Pick<Placed, "tabs" | "spaces" | "fronts"> {
   const fronts: Record<string, string> = {};
   const placed = tabs.map((tab, at): Tab => {
-    const { space: was, aside, front } = saved[at]!;
+    const { space: was, aside, spaceFront } = saved[at]!;
     const space = spaces?.some((one) => one.id === was) ? was : undefined;
-    if (front) fronts[space ?? ""] = tab.id;
+    if (spaceFront) fronts[space ?? ""] = tab.id;
     let to: Aside | undefined;
     if (aside?.kind === "float") {
       const over = tabs[saved.findIndex((one) => one.id === aside.over)]?.id;

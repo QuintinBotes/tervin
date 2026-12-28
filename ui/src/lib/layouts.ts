@@ -44,11 +44,13 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_VERSION,
+  windowOf,
   type RestorePlan,
   type SavedPane,
   type SessionSnapshot,
   type SnapshotSource,
 } from "./session";
+import { templateFields, type TemplateFields } from "./templates";
 
 /**
  * The prefix every launch configuration's workspace id carries.
@@ -78,7 +80,7 @@ export function newLayoutId(): string {
  * so they are carried here rather than serialised twice — a name edited in one place
  * and stale in the other is the failure that costs.
  */
-export interface LaunchConfiguration extends SessionSnapshot {
+export interface LaunchConfiguration extends SessionSnapshot, TemplateFields {
   id: string;
   name: string;
   /**
@@ -179,9 +181,14 @@ export function parseLayout(
   if (!snapshot) return null;
   // `parseSnapshot` read the JSON and knows nothing of projects, so the one field it does
   // not carry is read here, and only as a non-empty string.
-  const { projectRoot } = JSON.parse(json!) as { projectRoot?: unknown };
+  const raw = JSON.parse(json!) as { projectRoot?: unknown };
+  const { projectRoot } = raw;
+  const asks = templateFields(raw);
+  // Named as unreadable rather than opened with a question unasked.
+  if ("problem" in asks) return null;
   return {
     ...snapshot,
+    ...asks.fields,
     id,
     name: name.trim() || id,
     ...(typeof projectRoot === "string" && projectRoot ? { projectRoot } : {}),
@@ -195,7 +202,7 @@ export function parseLayout(
  * outside the old root is left as it was: it was never the project's (US7 AS3). Lexical
  * only, so `/projector` is not inside `/proj`.
  */
-function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
+export function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
   if (!from || !to || from === to) return cwd;
   if (cwd === from) return to;
   return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
@@ -341,6 +348,8 @@ export interface CommittedReview {
    * project the window is in when it opens (review round 3, (b)8).
    */
   config: LaunchConfiguration | null;
+  /** What it asks before it may open (#982). `config` never carries it: see `lib/templates`. */
+  asks: TemplateFields;
 }
 
 /**
@@ -513,6 +522,8 @@ export function fromCommitted(
   text: string,
   root: string,
   answers: DirectoryAnswer[] = [],
+  /** What `root` is, for the sentences: a template can open in a folder somebody chose. */
+  place = "the repository root",
 ): CommittedReview {
   const whole = (why: ReviewText): CommittedReview => ({
     refused: [why],
@@ -520,6 +531,7 @@ export function fromCommitted(
     unresolved: [],
     panes: [],
     config: null,
+    asks: {},
   });
 
   let raw: unknown;
@@ -531,6 +543,8 @@ export function fromCommitted(
   if (!isRecord(raw) || typeof raw.version !== "number" || raw.version > SESSION_VERSION) {
     return whole(["This layout does not name a layout version this build reads, so nothing in it opens."]);
   }
+  const asked = templateFields(raw);
+  if ("problem" in asked) return whole([`This layout's ${asked.problem}, so nothing in it opens.`]);
   if (!Array.isArray(raw.panes)) return whole(["This layout has no list of panes, so nothing in it opens."]);
   if (raw.panes.length > MAX_COMMITTED_PANES) {
     return whole([
@@ -610,6 +624,8 @@ export function fromCommitted(
   }
 
   const notes: ReviewText[] = [];
+  // Numbered as `byWindow` opens them: by the tabs that are left with a pane.
+  const windows = [...new Set([...owner.values()].map((index) => windowOf(tabs[index]!.raw.window)))].sort((a, b) => a - b);
   for (const [index, tab] of tabs.entries()) {
     const title = titleOf(tab.raw);
     const ids = leaves[index]!;
@@ -646,6 +662,10 @@ export function fromCommitted(
     }
     if (ids.length === 0) notes.push([...tabAt(index, title), " holds no pane, so it is not opened."]);
     if (holds) {
+      if (windows.indexOf(windowOf(tab.raw.window)) > 0) {
+        const number = windows.indexOf(windowOf(tab.raw.window)) + 1;
+        notes.push([...tabAt(index, title), ` opens in another window, number ${number} of this layout.`]);
+      }
       for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
         notes.push([
           ...tabAt(index, title),
@@ -678,11 +698,11 @@ export function fromCommitted(
     let opensAt: string | null = root;
     let fallback: ReviewText | null = null;
     if (cwd.startsWith("/")) {
-      fallback = atRoot([{ untrusted: cwd, ltr: true }, " is absolute, so this pane opens at the repository root, "]);
+      fallback = atRoot([{ untrusted: cwd, ltr: true }, ` is absolute, so this pane opens at ${place}, `]);
     } else if (climbsOut(cwd)) {
       fallback = atRoot([
         { untrusted: cwd, ltr: true },
-        " climbs out of the repository, so this pane opens at the repository root, ",
+        ` climbs out of the repository, so this pane opens at ${place}, `,
       ]);
     } else if (cwd) {
       const answer = answers.find((a) => a.written === cwd);
@@ -692,7 +712,7 @@ export function fromCommitted(
       } else if ("resolved" in answer) {
         opensAt = answer.resolved;
       } else {
-        fallback = atRoot([{ untrusted: answer.sentence, ltr: true }, " This pane opens at the repository root, "]);
+        fallback = atRoot([{ untrusted: answer.sentence, ltr: true }, ` This pane opens at ${place}, `]);
       }
     }
 
@@ -738,6 +758,8 @@ export function fromCommitted(
               title: visibleRuns(title).some((run) => typeof run !== "string") ? "Shell" : title,
               tree,
               activePaneId: typeof tab.activePaneId === "string" ? tab.activePaneId : null,
+              ...(windowOf(tab.window) ? { window: windowOf(tab.window) } : {}),
+              ...(tab.front === true ? { front: true as const } : {}),
             };
           }),
           panes: panes.map((pane) => ({
@@ -749,7 +771,7 @@ export function fromCommitted(
           })),
         };
 
-  return { refused, notes, unresolved, panes, config };
+  return { refused, notes, unresolved, panes, config, asks: asked.fields };
 }
 
 /**

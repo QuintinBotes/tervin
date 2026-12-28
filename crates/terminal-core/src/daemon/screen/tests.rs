@@ -13,7 +13,7 @@
 
 use super::model::{MAX_SCREEN_BYTES, MAX_SIDE};
 use super::Screen;
-use crate::daemon::vt::{Format, Terminal};
+use crate::daemon::vt::{cluster_of, width_of, Format, Terminal};
 use crate::daemon::{DaemonClient, Replay, Supervisor, MAX_FRAME_BYTES};
 use crate::pty::{PtyConfig, PtyEvent};
 use parking_lot::Mutex;
@@ -605,7 +605,7 @@ fn a_pane_that_ends_gives_its_screen_back_to_the_system() {
 // ------------------------------------------------------- what the socket cannot show
 
 fn screen(bytes: &[u8]) -> Screen {
-    let mut screen = Screen::new(COLS, ROWS);
+    let mut screen = Screen::new(COLS, ROWS, false);
     screen.feed(bytes);
     screen
 }
@@ -758,14 +758,114 @@ fn nothing_sent_after_the_history_takes_a_replay_past_its_bound() {
     }
 }
 
-/// The window's xterm gives each part of a joined emoji its own cells, and has no mode for
-/// doing otherwise.
+const WOMAN_CODING: &str = "\u{1f469}\u{200d}\u{1f4bb}";
+
+/// Between the sequence and the text in one read, because both sides read them that way.
 #[test]
-fn an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked_for() {
-    let mut screen = screen(b"\x1b[?2027h");
-    screen.feed("\u{1f469}\u{200d}\u{1f4bb}AB".as_bytes());
-    let cursor = screen.terminal.as_ref().unwrap().cursor().unwrap();
-    assert_eq!(cursor, (6, 0));
+fn an_emoji_takes_the_cells_of_the_mode_its_pane_is_in_and_a_reset_goes_back_to_how_it_opened() {
+    let column = |graphemes, before: &str| {
+        let mut screen = Screen::new(COLS, ROWS, graphemes);
+        screen.feed(format!("{before}{WOMAN_CODING}").as_bytes());
+        let cursor = screen.terminal.as_ref().unwrap().cursor().unwrap();
+        cursor.0
+    };
+    assert_eq!(column(false, ""), 4);
+    assert_eq!(column(false, "\x1b[?2027h"), 2);
+    assert_eq!(column(false, "\x1b[?2027h\x1bc"), 4);
+    assert_eq!(column(true, ""), 2);
+    assert_eq!(column(true, "\x1b[?2027l"), 4);
+    assert_eq!(column(true, "\x1b[?2027l\x1bc"), 2);
+}
+
+/// Everything that measures the pane reads the mode from its output, so the first window, the
+/// daemon's model and a window attached later cannot have been told different things.
+#[test]
+fn a_pane_opened_to_join_characters_says_so_ahead_of_everything_and_again_on_every_attach() {
+    let daemon = Daemon::start();
+    daemon.write("one", format!("{WOMAN_CODING}ready"));
+    // The second is past what is modelled, so it is given back from its bytes.
+    for (name, cols) in [("pane_joined", COLS), ("pane_joined_vast", MAX_SIDE + 1)] {
+        let pane = PaneId::from(name);
+        let first = Window::connect(daemon.supervisor.socket_path());
+        let mut config = PtyConfig::command(
+            pane.clone(),
+            "/bin/sh",
+            vec!["-c".into(), PRINT.into()],
+            Some(daemon.dir.path().display().to_string()),
+        );
+        (config.cols, config.rows) = (cols, ROWS);
+        config.graphemes = true;
+        first.client.spawn(config, first.sink()).unwrap();
+        first.wait_for("ready");
+        assert_eq!(
+            first.all(),
+            format!("\x1b[?2027h{WOMAN_CODING}ready").as_bytes()
+        );
+
+        let back = daemon.attach(&pane, None);
+        assert!(back.replayed().starts_with(b"\x1b[?2027h"), "{name}");
+        assert_eq!(back.boundary().bytes, back.replayed().len() as u64);
+        if cols == COLS {
+            let window = terminal(COLS, ROWS, &back.replayed());
+            assert_eq!(window.cursor().unwrap(), (7, 0));
+        }
+    }
+}
+
+/// Past what is modelled, so from bytes: what a program asked for is not how the pane opened,
+/// and a request older than the bytes kept still stands.
+#[test]
+fn a_replay_from_bytes_says_how_the_pane_opened_and_what_was_asked_for_before_they_begin() {
+    let daemon = Daemon::start();
+    let lines = "0123456789abcde\n".repeat(20 * 1024);
+    for (name, written, opens) in [
+        (
+            "pane_asked",
+            "\x1b[?2027hready".to_string(),
+            "\x1b[?2027l\x1b[?2027l\x1b[?2027hready",
+        ),
+        (
+            "pane_evicted",
+            format!("\x1b[?2027h{lines}ready"),
+            "\x1b[?2027l\x1b[?2027h",
+        ),
+    ] {
+        let pane = PaneId::from(name);
+        daemon.write("one", written);
+        daemon
+            .open(&pane, PRINT, (MAX_SIDE + 1, ROWS))
+            .wait_for("ready");
+        let back = daemon.attach(&pane, None);
+        assert!(back.replayed().starts_with(opens.as_bytes()), "{name}");
+        assert_eq!(back.boundary().bytes, back.replayed().len() as u64);
+    }
+}
+
+/// A chunk is read as the program having written something, a prompt on another machine say.
+#[test]
+fn a_program_that_has_written_nothing_is_not_made_to_look_as_if_it_had() {
+    let daemon = Daemon::start();
+    let pane = PaneId::from("pane_silent");
+    let window = Window::connect(daemon.supervisor.socket_path());
+    let mut config = PtyConfig::command(pane, "/bin/sleep", vec!["60".into()], None);
+    config.graphemes = true;
+    window.client.spawn(config, window.sink()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(window.all(), b"");
+}
+
+/// The window keeps the first as what a reset goes back to, and a pane nobody turned it on in
+/// is sent what it always was.
+#[test]
+fn a_replay_says_how_its_pane_was_opened_before_what_a_program_asked_for() {
+    let replay = |graphemes, bytes: &[u8]| {
+        let mut screen = Screen::new(COLS, ROWS, graphemes);
+        screen.feed(bytes);
+        String::from_utf8(screen.replay().unwrap().bytes).unwrap()
+    };
+    assert!(!replay(false, b"hello").contains("2027"));
+    assert!(replay(false, b"\x1b[?2027h").starts_with("\x1b[?2027l\x1b[?2027h"));
+    assert!(replay(true, b"\x1b[?2027l").starts_with("\x1b[?2027h\x1b[?2027l"));
 }
 
 /// The pane's output waits for this, so it is measured on the panes that cost the most:
@@ -773,7 +873,7 @@ fn an_emoji_takes_the_cells_it_takes_in_the_window_whatever_mode_a_program_asked
 #[test]
 fn the_heaviest_pane_holds_its_output_up_for_less_than_a_tenth_of_a_second() {
     for (cols, rows) in [(COLS, ROWS), (300, 100), (MAX_SIDE, 60)] {
-        let mut screen = Screen::new(cols, rows);
+        let mut screen = Screen::new(cols, rows, false);
         // In parts, because a test beside this one measures the memory of the process.
         for _ in 0..28 {
             screen.feed(painted(cols, 50).as_bytes());
@@ -818,6 +918,10 @@ fn the_replays_recorded_for_the_window_are_the_ones_sent_today() {
     log.push_str("\r\n\x1b[32m~\x1b[0m $ ");
     let program = "\x1b[?1049h\x1b[2J\x1b[H\x1b[7mfile.rs\x1b[0m\x1b[3;20r\x1b[4;1Hfn main() {\r\n\
                    \x1b(0lqqk\x1b(B\r\n}\x1b[24;1H\x1b[1m-- INSERT --\x1b[0m\x1b[5;3H\x1b[36m";
+    // A reset goes back to how the pane was opened, which only one of the two says.
+    const OPENED: &str = "joined characters in a pane opened to join them";
+    let joined = "\u{1f469}\u{200d}\u{1f4bb}|\u{1f44d}\u{1f3fd}|2\u{fe0f}\u{20e3}|\u{915}\u{94d}\u{937}\u{93f}|";
+    let after_reset = "\x1bc\u{1f469}\u{200d}\u{1f4bb}|\x1b[Dx";
     let panes = [
         (
             "a prompt under a build log",
@@ -845,18 +949,26 @@ fn the_replays_recorded_for_the_window_are_the_ones_sent_today() {
             "\x1b[r\x1b[0m\x1b[?1049lback at the shell",
         ),
         ("half a colour", format!("{log}\x1b[3"), "1mred\x1b[0m"),
+        (OPENED, format!("\x1b[?2027h{joined}"), after_reset),
+        (
+            "joined characters after a program asked for them",
+            format!("\x1b[?2027h{joined}"),
+            after_reset,
+        ),
     ];
     let (cols, rows) = (80, 24);
     let recorded: Vec<_> = panes
         .into_iter()
         .map(|(name, before, next)| {
-            let mut screen = Screen::new(cols, rows);
+            let graphemes = name == OPENED;
+            let mut screen = Screen::new(cols, rows, graphemes);
             screen.feed(before.as_bytes());
             let sent = screen.replay().unwrap();
             let text = |bytes| String::from_utf8(bytes).unwrap();
             serde_json::json!({
                 "name": name,
                 "size": [cols, rows],
+                "graphemes": graphemes,
                 "before": before,
                 "replay": text(sent.bytes),
                 "alternate": sent.alternate,
@@ -908,7 +1020,7 @@ fn a_sequence_that_never_ends_costs_a_bounded_amount_and_is_owned_up_to() {
 #[test]
 fn a_thousand_lines_are_kept_at_any_width_and_a_full_pane_costs_a_mebibyte_or_two() {
     for cols in [20, 40, 80, COLS, 200, 300, MAX_SIDE] {
-        let mut pane = Screen::new(cols, ROWS);
+        let mut pane = Screen::new(cols, ROWS, false);
         let resident = |pane: &Screen| pane.terminal.as_ref().unwrap().resident().unwrap();
         let quiet = resident(&pane);
         let (mut fewest, mut most, mut full) = (usize::MAX, 0, 0);
@@ -940,4 +1052,111 @@ fn resident_bytes() -> usize {
         .unwrap();
     let kib: usize = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
     kib * 1024
+}
+
+/// What the window's own table says of each run of characters.
+const WIDTHS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../ui/src/lib/terminal-widths.json"
+);
+/// Text of every kind the two could disagree about, and the columns the library gives it.
+const CORPUS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../ui/src/lib/__fixtures__/terminal-widths.txt"
+);
+
+/// One character as `graphemes.ts` reads it: its width in the lowest two bits, then the two
+/// questions only an emoji answers, then what it joins to. Each is asked of the library.
+fn read(cp: u32) -> u32 {
+    let joins = |cps: &[u32]| cluster_of(cps).0 == cps.len();
+    let (hangul_l, hangul_v, hangul_t) = (0x1100, 0x1161, 0x11a8);
+    let (ka, virama, woman, zwj) = (0x915, 0x94d, 0x1f469, 0x200d);
+    let kind = if cp == zwj {
+        1
+    } else if joins(&[0x61, cp]) {
+        // A mark, and one that joins the consonant after it to the one before.
+        2 + u32::from(joins(&[ka, cp, ka]))
+    } else if joins(&[cp, 0x61]) {
+        4
+    } else if joins(&[0x1f1e6, cp]) {
+        5
+    } else if joins(&[hangul_l, cp]) {
+        match (joins(&[cp, hangul_l]), joins(&[cp, hangul_v])) {
+            (true, _) => 6,
+            // A vowel goes after another one, and a syllable that ends in one does not.
+            (_, true) => 7 + u32::from(!joins(&[hangul_v, cp])),
+            _ => 9,
+        }
+    } else if joins(&[hangul_t, cp]) {
+        10
+    } else if joins(&[woman, zwj, cp]) {
+        11
+    } else if joins(&[ka, virama, cp]) {
+        12
+    } else {
+        0
+    };
+    let emoji_form = width_of(cp) == 1 && cluster_of(&[cp, 0xfe0f]) == (2, 2);
+    let takes_skin_tone = joins(&[cp, 0x1f3fb]) && kind != 4;
+    u32::from(width_of(cp))
+        | u32::from(emoji_form) << 2
+        | u32::from(takes_skin_tone) << 3
+        | kind << 4
+}
+
+/// `graphemes.ts` measures with this table. Written again with
+/// `TERVIN_RECORD=1 cargo test -p terminal-core --lib the_window_measures`.
+#[test]
+fn the_window_measures_every_character_as_the_library_does() {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for cp in 0..=0x10_ffff {
+        let read = read(cp);
+        if runs.last().is_none_or(|run| run.1 != read) {
+            runs.push((cp, read));
+        }
+    }
+    let runs: Vec<String> = runs.iter().map(|(cp, w)| format!("{cp},{w}")).collect();
+    let table = format!("[{}]\n", runs.join(","));
+    if std::env::var_os("TERVIN_RECORD").is_some() {
+        std::fs::write(WIDTHS, &table).unwrap();
+    }
+    assert!(
+        std::fs::read_to_string(WIDTHS).unwrap() == table,
+        "{WIDTHS} is not the library's table"
+    );
+}
+
+/// The other half is `graphemes.dom.test.ts`, which writes the same text to an xterm. Written
+/// again with `TERVIN_RECORD=1 cargo test -p terminal-core --lib the_window_is_held_to`.
+#[test]
+fn the_columns_the_window_is_held_to_are_the_ones_a_held_pane_gives() {
+    let corpus = std::fs::read_to_string(CORPUS).unwrap();
+    let mut today = String::new();
+    for line in corpus.lines() {
+        if line.starts_with('#') || line.is_empty() {
+            today += line;
+        } else {
+            let mut fields = line.split(';');
+            let (kind, points) = (fields.next().unwrap(), fields.next().unwrap());
+            let text: String = points
+                .split(' ')
+                .map(|cp| char::from_u32(u32::from_str_radix(cp, 16).unwrap()).unwrap())
+                .collect();
+            let column = |graphemes| {
+                let mut pane = Terminal::new(COLS, ROWS, 0, 1024).unwrap();
+                pane.set_graphemes(graphemes).unwrap();
+                pane.feed(format!("x{text}|").as_bytes());
+                pane.cursor().unwrap().0 - 2
+            };
+            write!(today, "{kind};{points};{};{}", column(false), column(true)).unwrap();
+        }
+        today.push('\n');
+    }
+    if std::env::var_os("TERVIN_RECORD").is_some() {
+        std::fs::write(CORPUS, &today).unwrap();
+    }
+    assert!(
+        std::fs::read_to_string(CORPUS).unwrap() == today,
+        "{CORPUS} is not what the library gives"
+    );
 }

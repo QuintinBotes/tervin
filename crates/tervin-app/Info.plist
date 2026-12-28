@@ -7,7 +7,7 @@
   version and an entitlements file, and nothing that becomes CFBundleURLTypes.
 
   One scheme and one verb list. What `tervin://` may ask for is decided in
-  crates/tervin-app/src/commands.rs — two verbs, both of them nouns, everything else
+  crates/tervin-app/src/commands.rs — five verbs, all of them nouns, everything else
   refused by name — and this file is only how macOS learns which application to hand one
   to. crates/tervin-app/tests/url_scheme.rs holds the two against each other, so a scheme
   claimed here and refused there, or accepted there and unclaimed here, fails the suite.

@@ -148,6 +148,31 @@ describe("a program's reported status on the pane and its tab", () => {
     expect(head(container, "pane-/split")).not.toContain(PROVENANCE);
   });
 
+  it("an_agent_tervin_paused_is_said_on_its_pane_its_tab_and_in_its_name_until_it_goes_on", async () => {
+    backend();
+    const looked = vi.spyOn(api, "paneLookedAt").mockResolvedValue(undefined);
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { container } = await mountApp();
+    const first = await splitInTwo();
+    // The host lets one go on by this: it is told where the keyboard is, and that it left.
+    expect(looked).toHaveBeenLastCalledWith(FIRST_BACKEND);
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("blur")));
+    expect(looked).toHaveBeenLastCalledWith(null);
+
+    const paused = (value: boolean) =>
+      emit("pane://agent-paused", { paneId: FIRST_BACKEND, paused: value } satisfies api.PaneAgentPausedEvent);
+    await paused(true);
+    expect(strip(container)).toContain("paused by Tervin");
+    expect(head(container, first)).toContain("paused by Tervin");
+    expect(spokenName(container, first)).toContain("It goes on when you click here or type");
+    expect(head(container, "pane-/split")).not.toContain("paused");
+
+    await paused(false);
+    expect(strip(container)).not.toContain("paused");
+    expect(head(container, first)).not.toContain("paused");
+  });
+
   it("every_reported_state_is_drawn_in_words", async () => {
     backend();
     const { container } = await mountApp();

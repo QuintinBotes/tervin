@@ -604,18 +604,20 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
         MacosRow::caveated(
             "url_scheme",
             "URL scheme (tervin://)",
-            "A link that opens a project or a Thread.",
-            "The built app claims `tervin://` and answers two verbs, both of them nouns: \
-             `project` names a directory and `thread` names a conversation already on \
-             record. Everything else is refused by name: another verb, a query or a \
+            "A link that opens a project, a Thread, a tab, a saved layout or a page of Settings.",
+            "The built app claims `tervin://` and answers five verbs, all of them nouns: \
+             `project` and `tab` name a directory, `thread` names a conversation already on \
+             record, `layout` a layout you saved and `settings` a page of Settings. \
+             Everything else is refused by name: another verb, a query or a \
              fragment, a `..`, a control character, a directory outside the open project \
              and your home directory. A link navigates and runs nothing. What is not \
              claimed is the click: a development build registers nothing with \
              LaunchServices, so this works from the built Tervin.app only and no test in \
              the suite has ever opened a link, and nobody has opened one by hand. \
-             The two verbs also do different amounts: `project` \
-             changes the directory Tervin is pointed at, and `thread` opens a conversation \
-             already on record without resuming it. A Thread whose session has ended stays \
+             They do different amounts: `project` \
+             changes the directory Tervin is pointed at, `tab` starts your own shell there, \
+             `layout` shows its folders and commands and asks before it opens, and `thread` \
+             opens a conversation without resuming it. A Thread whose session has ended stays \
              ended.",
         ),
         MacosRow::caveated(
@@ -2279,6 +2281,9 @@ pub mod notify {
             /// The profile Tervin launched the pane's `ssh` from, and only that: absent says
             /// nothing about where the pane's program runs.
             pub ssh_profile: Option<String>,
+            /// The person muted this tab: no banner, sound or bounce from it (#1011).
+            #[serde(default)]
+            pub muted: bool,
         }
 
         impl Place {
@@ -2444,10 +2449,11 @@ pub mod notify {
         use objc2::{define_class, msg_send, AnyThread, DefinedClass};
         use objc2_foundation::{NSArray, NSBundle, NSDateComponents, NSError, NSSet, NSString};
         use objc2_user_notifications::{
-            UNAuthorizationOptions, UNCalendarNotificationTrigger, UNMutableNotificationContent,
-            UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
-            UNNotificationCategoryOptions, UNNotificationContent, UNNotificationRequest,
-            UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+            UNAuthorizationOptions, UNAuthorizationStatus, UNCalendarNotificationTrigger,
+            UNMutableNotificationContent, UNNotificationAction, UNNotificationActionOptions,
+            UNNotificationCategory, UNNotificationCategoryOptions, UNNotificationContent,
+            UNNotificationRequest, UNNotificationResponse, UNNotificationSetting,
+            UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
             UNUserNotificationCenterDelegate,
         };
 
@@ -2565,7 +2571,8 @@ pub mod notify {
             }
 
             if how.sound {
-                // macOS's own, so its volume, Focus and per-app switch all still decide.
+                // macOS's own, so its volume, Focus and per-app switch all still decide. One the
+                // person chose is played by `notice_sound`.
                 content.setSound(Some(&UNNotificationSound::defaultSound()));
             }
 
@@ -2591,6 +2598,23 @@ pub mod notify {
             center.addNotificationRequest_withCompletionHandler(&request, None);
 
             Delivery::Handed
+        }
+
+        /// Run `then`, on a thread of macOS's, where the person lets Tervin post with a sound.
+        pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
+            if !is_bundled() {
+                return;
+            }
+            let asked = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+                let settings = unsafe { settings.as_ref() };
+                if settings.authorizationStatus() == UNAuthorizationStatus::Authorized
+                    && settings.soundSetting() == UNNotificationSetting::Enabled
+                {
+                    then();
+                }
+            });
+            UNUserNotificationCenter::currentNotificationCenter()
+                .getNotificationSettingsWithCompletionHandler(&asked);
         }
 
         /// Set as Tervin quits. The recorder still works through its queue then, and a banner
@@ -2797,6 +2821,8 @@ pub mod notify {
             Delivery::NotAttempted("Notification Center is macOS only; this build posts nothing.")
         }
 
+        pub fn if_sound_allowed(_then: impl Fn() + 'static) {}
+
         pub fn withdraw(_identifier: &str) {}
 
         pub fn drop_waiting() {}
@@ -2832,6 +2858,12 @@ pub mod notify {
     /// [`crate::notices::deliver`] is the one caller outside a test: it decides `how`.
     pub fn post(notification: &Notification, how: crate::notices::How) -> Delivery {
         platform::post(notification, how)
+    }
+
+    /// Run `then` where macOS would play a sound of Tervin's: it is allowed to post, and its sound
+    /// switch in System Settings is on. A Focus is not in that answer, and macOS tells nobody.
+    pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
+        platform::if_sound_allowed(then)
     }
 
     /// Give everything still held a new time, or show it now.

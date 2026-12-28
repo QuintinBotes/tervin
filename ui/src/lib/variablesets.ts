@@ -10,14 +10,14 @@ export function openWithVariables(set: Pick<VariableSet, "id" | "name">): void {
   const state = useWorkspace.getState();
   const profile = defaultPaneFields(state);
   // Before the tab, which would be the focused one with no pane to take a directory from.
-  const cwd = newPaneCwd(state);
+  const cwd = newPaneCwd(state, "tab");
   state.addTab();
   state.addPane({
     ...profile,
     id: crypto.randomUUID(),
     title: set.name,
     cwd,
-    fallbackCwd: profile.cwd ? undefined : state.environment?.project_root,
+    fallbackCwd: profile.cwd === cwd ? undefined : state.environment?.project_root,
     threadId: null,
     exited: false,
     exitCode: null,

@@ -82,7 +82,7 @@ renaming and going to a space are not layout changes and are not recorded.
 
 ## Saved
 
-`SavedTab` gains `space`, `aside`, `id` (only where something floats over it) and `front`; the snapshot gains
+`SavedTab` gains `space`, `aside`, `id` (only where something floats over it) and `spaceFront`; the snapshot gains
 `spaces`. All are optional and written only when set, and `SESSION_VERSION` does not move: an older file has none
 and reads as it did, and an older build reads a newer file and draws a docked pane as a tab. Kept terminals (#992)
 come back by `backendId`, which is per pane and does not change. A layout keeps its docked and floating panes and
@@ -92,6 +92,18 @@ opens in the space on screen. A committed layout opens them as tabs: its review 
 
 No verb floats, docks or moves a pane, makes a space or changes the one on screen. The window refuses, and says so:
 `focus-pane` and `focus-tab` for a pane in another space, and a close that would end the space on screen.
+
+## With another window, layouts and tmux's order
+
+A tab moved to another window (#980) leaves its space and its place behind: both windows count their tab ids from
+one, so `over: "tab-1"` would name an unrelated tab there. A floating or docked pane arrives as a tab, in the space
+on screen. Moving a tab leaves what floats over it here, as a tab, as closing it does. "Move tab to new window"
+takes the strip's tab, also while a pane that floats over it has the keyboard.
+
+A layout opens in the space on screen, with what floated and was docked there again; one with several windows (#982)
+does so in each. `front` in its file is the tab in front in a window, so a space's own is `spaceFront`.
+
+tmux knows no spaces, so a drag is asked of it against the session's tabs in the same space (#1005).
 
 ## Protected surface
 

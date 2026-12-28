@@ -86,7 +86,7 @@ The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a d
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
-| ⌘T | New tab, its shell in the focused pane's directory |
+| ⌘T | New tab, its shell in the focused pane's directory, until Settings says otherwise |
 | ⌘N | New terminal: a new tab, or what Settings, Layout says |
 | ⇧⌘[ ⇧⌘] | Previous and next tab |
 | ⌘D | Split right |
@@ -115,7 +115,7 @@ Tervin also attaches to sessions you already have. `tmux -CC` windows become tab
 
 ## Driving Tervin from outside
 
-Three ways in, each off until you turn it on and each gated: **`tervin://`** navigates and never runs, **`tervin ctl`** is a local socket whose acting verbs reach Tervin Rules as an external tool, and **AppleScript** gets a dictionary with no `do script`. Approvals can be answered from a Notification Center banner, and Touch ID can sit in front of High and Critical approvals. [SECURITY.md](SECURITY.md) has the detail.
+Three ways in. **`tervin://`** links open a project, a Thread, a tab, a saved layout or a page of Settings, run no command you did not press for, and have no switch. The other two are off until you turn on External control: **`tervin ctl`** is a local socket whose acting verbs reach Tervin Rules as an external tool, and **AppleScript** gets a dictionary with no `do script`. Approvals can be answered from a Notification Center banner, and Touch ID can sit in front of High and Critical approvals. [SECURITY.md](SECURITY.md) has the detail.
 
 ## Building it yourself
 
@@ -175,7 +175,7 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 
 Deliberately incomplete, and tracked rather than hidden:
 
-- **Moving a pane or a tab to another window.** ⇧⌘N opens another window with its own tabs and panes; a running pane stays in the window that opened it.
+- **A tmux tab in another window.** Any other running tab or pane can be moved to one; a tmux tab stays in the window that attached it.
 - **A Thread does not survive the window**, except a new Codex Thread in a worktree of its own, where you turn that on in Settings, Agent tools. It is off, it has not been seen with a real Codex turn, and nothing is answered while Tervin is closed. The daemon moves only the pseudo-terminals.
 - **Flag completions for a command your shell does not know.** ⌘E asks your shell; there is no curated corpus.
 - **An SSH latency number.** SSH exposes none, so Tervin shows none.

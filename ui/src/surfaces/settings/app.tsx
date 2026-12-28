@@ -1,6 +1,6 @@
 /**
- * The app around the terminal (#985): which editor a file opens in, starting at login, and the
- * Dock icon. Each row draws what the host answered and never what was asked for: macOS can
+ * The app around the terminal (#985): which editor a file opens in, which app a web address opens in
+ * (#1003), starting at login, and the Dock icon. Each row draws what the host answered and never what was asked for: macOS can
  * refuse the second, and Tervin refuses the third while there is no other way back.
  */
 
@@ -146,6 +146,51 @@ function EditorRows() {
   );
 }
 
+function WebLinkRows() {
+  const { value, problem, take } = useHostAnswer(api.webLinkRules);
+  const [site, setSite] = useState("");
+  // Null is a person who chose no app: what they typed stays, and so do the rules.
+  const add = () =>
+    take(api.webLinkRuleChoose(site).then((now) => (now ? (setSite(""), now) : api.webLinkRules())));
+  return (
+    <>
+      <SettingRow label={t("settings.app.web")} why={t("settings.app.web.line")} testId="settings-web">
+        <Input
+          aria-label={t("settings.app.web.site")}
+          data-testid="settings-web-site"
+          spellCheck={false}
+          placeholder="github.com"
+          className="w-64 font-mono"
+          value={site}
+          onChange={(event) => setSite(event.target.value)}
+        />
+        <SettingsButton variant="ghost" size="inline" testId="settings-web-add" onClick={add}>
+          {t("settings.app.web.add")}
+        </SettingsButton>
+      </SettingRow>
+      {value?.map((rule) => (
+        <SettingRow
+          key={rule.site}
+          label={rule.site}
+          why={t(rule.found ? "settings.app.web.opens" : "settings.app.web.gone", { name: rule.name, app: rule.app })}
+          testId="settings-web-rule"
+        >
+          <SettingsButton
+            variant="ghost"
+            size="inline"
+            testId="settings-web-remove"
+            label={t("settings.app.web.removeWhat", { site: rule.site })}
+            onClick={() => take(api.webLinkRuleRemove(rule.site))}
+          >
+            {t("settings.app.web.remove")}
+          </SettingsButton>
+        </SettingRow>
+      ))}
+      {problem && <Problem>{problem}</Problem>}
+    </>
+  );
+}
+
 function LoginRow() {
   const { value, problem, take } = useHostAnswer(api.loginItem);
   return (
@@ -199,6 +244,7 @@ export function AppRows() {
   return (
     <>
       <EditorRows />
+      <WebLinkRows />
       <LoginRow />
       <DockRow />
     </>

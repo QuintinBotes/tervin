@@ -31,6 +31,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod picture;
 pub mod sessions;
 pub mod shell;
 
@@ -1200,8 +1201,13 @@ impl Ssh {
 
     /// What `words` answered on the host, waited for no longer than [`HOST_LIMIT`].
     fn output(&self, alias: &str, words: &[&str]) -> Result<Output> {
+        self.output_from(alias, words, Stdio::null())
+    }
+
+    /// [`Ssh::output`], with `stdin` for the program on the host to read.
+    fn output_from(&self, alias: &str, words: &[&str], stdin: Stdio) -> Result<Output> {
         let mut command = self.command(alias, words)?;
-        command.stdin(Stdio::null());
+        command.stdin(stdin);
         let limit = self.wait.unwrap_or(HOST_LIMIT);
         match binaries::run_bounded_whole(&mut command, limit) {
             Ok((status, stdout, stderr)) => Ok(Output {

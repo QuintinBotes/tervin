@@ -1,6 +1,7 @@
 # 058: Extensions other people can write, and a catalogue to find them in
 
-**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 2 (#953), 3 (#954), 4 (#955), 6 (#957), 7 (#958), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built.
+**Status**: planned 2026-12-27, on the owner's request of the same day. Slices 1 (#952), 2 (#953), 3 (#954), 4 (#955), 6 (#957), 7 (#958), 8 (#959, at contract 0), 11 (#964) and, for panes, 5 (#956) are built. Of 10 (#961) the repository's contents and
+checks are, in `catalogue/`; the owner makes the repository and the key.
 **Reopens**: `docs/EXTENSIBILITY.md`, "A sandboxed, out-of-process API is no-for-now". The owner's
 request answers that half. The other half, no third-party code in Tervin's process and no
 third-party pixels in its window, is not reopened, and every slice below keeps it.
@@ -75,11 +76,12 @@ an unconfined process reads files and uses the network with the person's rights.
 
 One public Git repository with one `index.json` and its signature; no server, no accounts, no cost
 beyond the repository. An author opens a pull request that changes one entry: id, version, source
-repository with its numeric id, commit, archive address, SHA-256, licence, asks. CI checks the
-shape, the hash, archive paths and size, that the manifest matches the entry, that the repository's
+repository with its numeric id, commit, SHA-256 of the files, licence. (Built so in #961: Tervin installs from a commit and not from an archive, and
+the asks are read from the manifest.) CI checks the
+shape, the hash, the files' paths and size, that the manifest matches the entry, that the repository's
 numeric id is unchanged, and near-duplicate names; it never runs submitted code in a job that holds
 a secret. A person reads the name, the purpose and any new ask, and signs the index with a key kept
-offline. Merging means *listed*, not reviewed. New versions wait seven days unless the maintainer
+offline. Listed does not mean reviewed. New versions wait seven days unless the maintainer
 says why not: our judgement, resting on incidents where stolen tokens published valid-looking
 releases that were noticed soon after.
 
@@ -137,6 +139,6 @@ confine an ordinary program today, unsupported by Apple, and `confinement.md` sa
 2. **The numbered contract is a promise** on a pre-1.0 product, and reverses the 2026-12-10 decision
    that sidecars' vocabulary is not stable. Default: slices 1 to 7 ship as `api = 0`, "may change",
    and slice 8 asks before it becomes 1.
-3. **Who runs the first catalogue**, and holds its key. Slice 10 does not start without an answer.
+3. **Who runs the first catalogue**, and holds its key. Answered 2026-12-27: the owner, with the key offline.
 4. **Which design.** Slice 2 is built in the app's present design, as a page in Settings, on the owner's request of
    2026-12-27. It follows a redesign when there is one.

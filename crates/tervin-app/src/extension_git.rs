@@ -57,8 +57,8 @@ const MAX_REVISION: usize = 255;
 /// kilobyte are a megabyte; an OpenSSH signature with an ED25519 key is about 300 bytes.
 pub(crate) const INDEX: &str = "index.json";
 pub(crate) const SIGNATURE: &str = "index.json.sig";
-const MAX_INDEX: u64 = 1024 * 1024;
-const MAX_SIGNATURE: u64 = 4096;
+pub(crate) const MAX_INDEX: u64 = 1024 * 1024;
+pub(crate) const MAX_SIGNATURE: u64 = 4096;
 
 /// Where files came from: what the sheet shows, and what an install keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +81,9 @@ pub struct Origin {
 pub struct Fetched {
     pub extension: Extension,
     pub origin: Origin,
+    /// GitHub's own number for the account the repository is under, where it is known. A name can
+    /// be given up and taken by somebody else, and this cannot.
+    pub account: Option<u64>,
 }
 
 /// The last few extensions that were read, waiting for an answer. More than one, because a fetch
@@ -217,13 +220,15 @@ pub fn fetch(typed: &str, revision: &str, way: &Way) -> Result<Fetched> {
         ));
     }
     let left = git.deadline.saturating_duration_since(Instant::now());
+    let numbers = numbers_of(&url, &way.github, left.min(NUMBER_LIMIT));
     Ok(Fetched {
         extension,
+        account: numbers.and_then(|(_, account)| account),
         origin: Origin {
             address: url.to_string(),
             commit,
             revision: Some(revision.to_string()),
-            repository: repository_of(&url, &way.github, left.min(NUMBER_LIMIT)),
+            repository: numbers.map(|(repository, _)| repository),
         },
     })
 }
@@ -289,9 +294,8 @@ const NUMBER_LIMIT: Duration = Duration::from_secs(10);
 /// this one says nothing of Tervin or of this Mac.
 const CLIENT_NAME: &str = "repository-check";
 
-/// GitHub's number for the repository at `url`. `None` is "not known", whatever the reason: every
-/// caller has to treat a limit on requests, another host and an unreadable answer alike.
-fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> Option<u64> {
+/// The owner and the name in `url`, if it is the address of a repository at `host`.
+fn at_github<'a>(url: &'a Url, host: &str) -> Option<(&'a str, &'a str)> {
     if url.host_str() != Some(host) {
         return None;
     }
@@ -309,6 +313,22 @@ fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> 
     if !plain(owner) || !plain(name) || !matches!(rest[..], [] | [""]) {
         return None;
     }
+    Some((owner, name))
+}
+
+/// Whether `address` is one of a repository GitHub has a number for.
+pub(crate) fn is_at_github(address: &str, way: &Way) -> bool {
+    Url::parse(address).is_ok_and(|url| at_github(&url, &way.github.0).is_some())
+}
+
+/// GitHub's number for the repository at `url`, and for the account it is under. `None` is "not known", whatever the reason: every
+/// caller has to treat a limit on requests, another host and an unreadable answer alike.
+fn numbers_of(
+    url: &Url,
+    (host, api): &(String, String),
+    limit: Duration,
+) -> Option<(u64, Option<u64>)> {
+    let (owner, name) = at_github(url, host)?;
     let ask = format!("{api}/repos/{owner}/{name}");
     let body = tauri::async_runtime::block_on(async {
         tokio::time::timeout(limit, crate::newer_version::body_of(&ask, CLIENT_NAME)).await
@@ -323,7 +343,8 @@ fn repository_of(url: &Url, (host, api): &(String, String), limit: Duration) -> 
     };
     let answer: serde_json::Value = serde_json::from_slice(&body).ok()?;
     // Past this the window would round it, and a rounded number is another repository's.
-    answer.get("id")?.as_u64().filter(|id| *id < 1 << 53)
+    let number = |of: &serde_json::Value| of.get("id")?.as_u64().filter(|id| *id < 1 << 53);
+    Some((number(&answer)?, answer.get("owner").and_then(number)))
 }
 
 /// One thing before and after; `None` is a side it is not on.
@@ -1016,6 +1037,14 @@ pub(crate) mod tests {
             self.way_where("93.184.216.34")
         }
 
+        /// One that takes this host for GitHub, with `api` to ask for a repository's number.
+        pub(crate) fn way_to(&self, api: &Api) -> Way {
+            Way {
+                github: (HOST.into(), api.at.clone()),
+                ..self.way()
+            }
+        }
+
         fn way_where(&self, name_is_at: &'static str) -> Way {
             Way {
                 internet: Internet {
@@ -1604,14 +1633,14 @@ pub(crate) mod tests {
     }
 
     /// GitHub's API, written by hand: one answer for each request, and what each one sent.
-    struct Api {
+    pub(crate) struct Api {
         at: String,
         answers: Arc<Mutex<Vec<String>>>,
         sent: Arc<Mutex<Vec<String>>>,
     }
 
     impl Api {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let api = Self {
                 at: format!("http://{}", listener.local_addr().unwrap()),
@@ -1636,7 +1665,7 @@ pub(crate) mod tests {
             api
         }
 
-        fn next(&self, status: &str, body: &str) {
+        pub(crate) fn next(&self, status: &str, body: &str) {
             let length = body.len();
             self.answers.lock().unwrap().push(format!(
                 "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
@@ -1682,10 +1711,7 @@ pub(crate) mod tests {
         }
 
         fn way(&self) -> Way {
-            Way {
-                github: (HOST.into(), self.api.at.clone()),
-                ..self.bench.way()
-            }
+            self.bench.way_to(&self.api)
         }
 
         fn check(&self) -> extensions::Sheet {
@@ -1802,7 +1828,7 @@ pub(crate) mod tests {
     fn only_an_owner_and_a_name_at_github_are_asked_about() {
         let api = Api::new();
         let github = ("github.com".to_string(), api.at.clone());
-        let ask = |url: &str| repository_of(&Url::parse(url).unwrap(), &github, NUMBER_LIMIT);
+        let ask = |url: &str| numbers_of(&Url::parse(url).unwrap(), &github, NUMBER_LIMIT);
         for url in [
             "https://example.com/dev/ext",
             "https://github.com.example.com/dev/ext",
@@ -1819,7 +1845,7 @@ pub(crate) mod tests {
         api.next("200 OK", r#"{"id":9007199254740991}"#);
         assert_eq!(
             ask("https://github.com/dev/ext.git/"),
-            Some(9007199254740991)
+            Some((9007199254740991, None))
         );
         // One that never answers ends at its limit.
         let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -1827,7 +1853,7 @@ pub(crate) mod tests {
         let url = Url::parse("https://github.com/dev/ext").unwrap();
         let started = Instant::now();
         let limit = Duration::from_millis(300);
-        assert_eq!(repository_of(&url, &(github.0, there), limit), None);
+        assert_eq!(numbers_of(&url, &(github.0, there), limit), None);
         assert!(started.elapsed() < NUMBER_LIMIT / 2);
     }
 

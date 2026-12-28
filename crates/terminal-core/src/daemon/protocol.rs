@@ -327,6 +327,11 @@ pub struct SpawnConfig {
     /// Where the daemon leaves the secret the shell signs its marks with. The secret itself
     /// is made there and never crosses the socket.
     pub mark_key_dir: Option<PathBuf>,
+    /// [`PtyConfig::graphemes`]. Left off the wire when it is not asked for. A daemon from
+    /// before it existed ignores it, and then writes no mode for the window to follow, so the
+    /// two still measure alike and the protocol needs no step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub graphemes: bool,
 }
 
 impl From<&PtyConfig> for SpawnConfig {
@@ -341,6 +346,7 @@ impl From<&PtyConfig> for SpawnConfig {
             rows: config.rows,
             term: config.term.clone(),
             mark_key_dir: config.mark_key_dir.clone(),
+            graphemes: config.graphemes,
         }
     }
 }
@@ -357,6 +363,7 @@ impl From<SpawnConfig> for PtyConfig {
             rows: config.rows,
             term: config.term,
             mark_key_dir: config.mark_key_dir,
+            graphemes: config.graphemes,
         }
     }
 }

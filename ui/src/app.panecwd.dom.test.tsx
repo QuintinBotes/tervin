@@ -191,6 +191,49 @@ describe("a new pane opens where you are working", () => {
     },
   );
 
+  it("a_tab_a_script_asks_for_starts_in_the_project_as_it_did_and_not_beside_the_person", async () => {
+    let openTab: (p: { cwd: string | null }) => void = () => {};
+    vi.mocked(api.on).mockImplementation(async (event, handler) => {
+      if (event === api.CTL_OPEN_TAB_EVENT) openTab = handler as typeof openTab;
+      return () => {};
+    });
+    await mountWithOnePane();
+    await reportCwd(HERE);
+    act(() => openTab({ cwd: null }));
+    await waitFor(() => expect(spawnedIn).toHaveLength(2));
+    expect(spawnedIn[1]).toBe(PROJECT);
+  });
+
+  it("a_window_made_for_a_layout_opens_that_and_not_an_older_session_under_its_label", async () => {
+    const saved = (cwd: string) => ({
+      version: 1,
+      savedAt: "",
+      id: "layout:a",
+      name: "a",
+      tabs: [{ title: "t", tree: JSON.stringify({ type: "leaf", paneId: "p" }), activePaneId: "p" }],
+      panes: [{ id: "p", title: "p", cwd }],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "windowLabel").mockReturnValue("main-2");
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(JSON.stringify(saved("/older")));
+    vi.spyOn(api, "windowOpeningTake").mockResolvedValue(JSON.stringify({ layout: saved("/asked") }));
+    await mountApp();
+    await waitFor(() => expect(spawnedIn).toEqual(["/asked"]));
+  });
+
+  it("a_new_tab_and_a_split_each_start_where_their_own_setting_says", async () => {
+    const view = await mountWithOnePane();
+    await reportCwd(HERE);
+    act(() => useWorkspace.getState().setAppearance({ newTabFolder: "project", newPaneFolder: "/chosen" }));
+
+    pressKey(paneInput(view), "d", { meta: true });
+    await waitFor(() => expect(spawnedIn).toHaveLength(2));
+    expect(spawnedIn[1]).toBe("/chosen");
+    act(() => void runAction("tab.new", focusedPane()));
+    await waitFor(() => expect(spawnedIn).toHaveLength(3));
+    expect(spawnedIn[2]).toBe(PROJECT);
+  });
+
   it("a_remote_panes_split_opens_in_the_project_root", async () => {
     // A path on another machine does not exist here, so a local shell asked for it would
     // land wherever the host falls back to rather than anywhere the person meant.

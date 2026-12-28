@@ -194,26 +194,18 @@ pub fn sheet(alias: &str, folder: &str, ssh: &Ssh) -> Result<Sheet> {
     compose(alias, folder, &format!("tervin-{}", &id[..12]), ssh)
 }
 
-fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet> {
-    let alias = alias.trim();
-    session_manager::tmux_control::host_argv(alias, None, &[])
-        .map_err(|e| CommandError::new("host_refused", e))?;
-    let folder = match folder {
-        "/" => "/",
-        folder => folder.trim_end_matches('/'),
-    };
-    if !folder.starts_with('/') || folder.chars().any(char::is_control) {
-        return Err(CommandError::new(
-            "host_folder",
-            format!("Give the folder's absolute path on {alias}, such as /home/you/project."),
-        ));
-    }
-    if !named_here(session) {
-        return Err(CommandError::new(
-            "host_session",
-            "That is not a session name Tervin gave.",
-        ));
-    }
+/// Where a connection to an alias goes, for a sheet a person reads before a press.
+pub(super) struct Way {
+    /// What `ssh` resolves the alias to.
+    pub resolved: String,
+    /// The fingerprints this machine holds for the host.
+    pub host_keys: Vec<String>,
+    /// What the person's own config sends or goes through beside what Tervin does, a sentence each.
+    pub beside: Vec<String>,
+}
+
+/// Reads this machine's ssh config and known-hosts files and connects to nothing.
+pub(super) fn way(alias: &str, ssh: &Ssh) -> Result<Way> {
     let keys = host_key(alias, ssh).ok_or_else(|| {
         CommandError::new(
             "host_key_unread",
@@ -241,6 +233,62 @@ fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet>
             through = true;
         }
     }
+    let mut beside = Vec::new();
+    // As written, value and all: the sheet is what is agreed to, and a changed value changes it.
+    for (key, says) in [
+        (
+            "setenv ",
+            "Your ssh config itself sets this there (SetEnv):",
+        ),
+        (
+            "sendenv ",
+            "Your ssh config itself sends these from this Mac, where Tervin's ssh has them \
+             (SendEnv):",
+        ),
+    ] {
+        let named: Vec<&str> = resolved
+            .lines()
+            .filter_map(|line| line.strip_prefix(key))
+            .collect();
+        if !named.is_empty() {
+            beside.push(format!("{says} {}", named.join(" ")));
+        }
+    }
+    if through {
+        beside.push(
+            "The way there goes through another host or command, which follows your ssh config and \
+             not these options."
+                .to_string(),
+        );
+    }
+    Ok(Way {
+        resolved: reached,
+        host_keys: keys.split(' ').map(str::to_string).collect(),
+        beside,
+    })
+}
+
+fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet> {
+    let alias = alias.trim();
+    session_manager::tmux_control::host_argv(alias, None, &[])
+        .map_err(|e| CommandError::new("host_refused", e))?;
+    let folder = match folder {
+        "/" => "/",
+        folder => folder.trim_end_matches('/'),
+    };
+    if !folder.starts_with('/') || folder.chars().any(char::is_control) {
+        return Err(CommandError::new(
+            "host_folder",
+            format!("Give the folder's absolute path on {alias}, such as /home/you/project."),
+        ));
+    }
+    if !named_here(session) {
+        return Err(CommandError::new(
+            "host_session",
+            "That is not a session name Tervin gave.",
+        ));
+    }
+    let way = way(alias, ssh)?;
     let script = format!(
         // Nothing is made on the host above `ready`, and the rest is sent only once Tervin has
         // read that word (`talk`). The first `echo` ends a line the host's shell startup may have
@@ -278,39 +326,13 @@ fn compose(alias: &str, folder: &str, session: &str, ssh: &Ssh) -> Result<Sheet>
              in it."
         ),
     ];
-    // As written, value and all: the sheet is what is agreed to, and a changed value changes it.
-    for (key, says) in [
-        (
-            "setenv ",
-            "Your ssh config itself sets this there (SetEnv):",
-        ),
-        (
-            "sendenv ",
-            "Your ssh config itself sends these from this Mac, where Tervin's ssh has them \
-             (SendEnv):",
-        ),
-    ] {
-        let named: Vec<&str> = resolved
-            .lines()
-            .filter_map(|line| line.strip_prefix(key))
-            .collect();
-        if !named.is_empty() {
-            crosses.push(format!("{says} {}", named.join(" ")));
-        }
-    }
-    if through {
-        crosses.push(
-            "The way there goes through another host or command, which follows your ssh config and \
-             not these options."
-                .to_string(),
-        );
-    }
+    crosses.extend(way.beside);
     Ok(Sheet {
         alias: alias.to_string(),
         folder: folder.to_string(),
         session: session.to_string(),
-        resolved: reached,
-        host_keys: keys.split(' ').map(str::to_string).collect(),
+        resolved: way.resolved,
+        host_keys: way.host_keys,
         command_line: "'sh' '-s'".to_string(),
         script,
         attach_line: format!("'tmux' '-C' 'attach-session' '-t' '={session}'"),

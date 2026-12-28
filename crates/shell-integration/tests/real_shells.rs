@@ -40,6 +40,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use shell_integration::{prepare_injection, InjectionMode, Shell};
 use terminal_core::{PtyConfig, PtyEvent, PtySession, ShellSignal};
 use tervin_core::PaneId;
@@ -2179,6 +2180,8 @@ struct Live {
     rx: mpsc::Receiver<PtyEvent>,
     signals: Vec<ShellSignal>,
     raw: Vec<u8>,
+    /// The marks the window is told of, as `PtyChunk::signed_marks` has them.
+    told: Vec<String>,
     /// Holds the generated startup files, and `run`, where the secret is left.
     scratch: Scratch,
 }
@@ -2224,6 +2227,7 @@ impl Live {
             rx,
             signals: Vec::new(),
             raw: Vec::new(),
+            told: Vec::new(),
             scratch,
         };
         live.read_until(0, |signals| signals.contains(&ShellSignal::PromptEnd));
@@ -2241,6 +2245,7 @@ impl Live {
             );
             if let Ok(PtyEvent::Chunk(chunk)) = self.rx.recv_timeout(Duration::from_millis(250)) {
                 self.raw.extend_from_slice(&chunk.bytes);
+                self.told.extend(chunk.signed_marks.iter().cloned());
                 self.signals
                     .extend(chunk.signals.iter().map(|s| s.signal.clone()));
                 answer_queries(&self.session, &chunk.bytes);
@@ -2549,6 +2554,159 @@ fn strict_options_and_a_readonly_name_of_the_users_do_not_stop_the_marks() {
                 }
             }
         }
+    }
+}
+
+/// The aliases each of the shell's reports named, oldest first (#1008).
+fn alias_reports(live: &Live) -> Vec<std::collections::HashMap<String, String>> {
+    let said = live
+        .told
+        .iter()
+        .filter_map(|mark| mark.strip_prefix("7373;aliases="));
+    said.map(|said| {
+        let encoded = said.split(";sig=").next().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("base64");
+        let text = String::from_utf8(bytes).unwrap();
+        let mut words = text.split('\0').map(String::from);
+        std::iter::from_fn(|| Some((words.next()?, words.next()?))).collect()
+    })
+    .collect()
+}
+
+fn injected_zsh() -> Option<Live> {
+    let probes = posix_and_fish_probes();
+    let zsh = probes.iter().find(|probe| probe.shell == Shell::Zsh)?;
+    Some(Live::open(zsh))
+}
+
+#[test]
+fn a_zsh_says_its_aliases_again_only_when_they_changed() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("alias ll1008='ls -l'; alias -g G1008='| grep'");
+    let reports = alias_reports(&live);
+    let last = reports
+        .last()
+        .expect("a new alias is said at the next prompt");
+    assert_eq!(last["ll1008"], "ls -l");
+    assert!(!last.contains_key("G1008"), "a global alias was named");
+
+    live.run("true");
+    assert_eq!(alias_reports(&live).len(), reports.len(), "said twice");
+    // A function is named and has nothing to offer, and what is taken away is not named again.
+    live.run("f1008() { :; }; _g1008() { :; }; unalias ll1008");
+    let last = alias_reports(&live).pop().unwrap();
+    assert!(!last.contains_key("ll1008") && !last.contains_key("_g1008"));
+    assert_eq!(last["f1008"], "");
+    live.run("setopt no_aliases; alias ll1008='ls -l'");
+    let last = alias_reports(&live).pop().unwrap();
+    assert!(!last.contains_key("ll1008"), "aliases are off");
+}
+
+/// From the review of #1008: `visual` stands over the keymaps the key is bound in, and a binding of
+/// the person's there ran the line. Theirs is kept, the name is said with nothing to offer, and the
+/// two keys a command is sent with are as good as they were.
+#[test]
+fn an_expand_key_the_person_has_bound_offers_nothing_and_costs_no_other_key() {
+    for theirs in [
+        "bindkey '^[[7375~' beep",
+        "bindkey -M visual '^[[7375~' accept-line",
+        "bindkey '^[[7375~x' beep",
+    ] {
+        let Some(mut live) = injected_zsh() else {
+            return;
+        };
+        live.run("alias ll1008='ls -l'");
+        assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "ls -l");
+        let from = live.raw.len();
+        live.run(theirs);
+        assert_eq!(
+            alias_reports(&live).pop().unwrap()["ll1008"],
+            "",
+            "{theirs}"
+        );
+        let after = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+        assert!(after.contains("7373;clear=zsh-takes"), "{theirs}: {after}");
+    }
+}
+
+/// From the review of #1008: an alias changed after the prompt was reported. The line stays, and what
+/// the alias is now is said, so that Tervin can say why nothing happened.
+#[test]
+fn the_expand_key_says_an_alias_that_changed_since_the_prompt_and_leaves_the_line() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run(
+        "alias ll1008='print OLD'; zle-line-init() { alias ll1008='print NEW' }; zle -N zle-line-init",
+    );
+    assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "print OLD");
+    live.session.write(b"ll1008\x1b[7375~").unwrap();
+    let after = live.run("").to_vec();
+    assert_eq!(recorded(&after).1, ["ll1008"]);
+    assert!(alias_reports(&live)
+        .iter()
+        .any(|names| names.get("ll1008").is_some_and(|is| is == "print NEW")));
+}
+
+#[test]
+fn the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing() {
+    for (rc, typed) in [
+        ("bindkey -e", "ll1008 'a  b' $((1+1))"),
+        // The cursor is in the middle of the line, and in vi's command mode.
+        ("bindkey -v", "ll1008 'a  b' $((1+1))\x1bB"),
+        ("bindkey -e", " ll1008 'a  b' $((1+1))\x01"),
+    ] {
+        let Some(mut live) = injected_zsh() else {
+            return;
+        };
+        live.run(rc);
+        live.run("alias ll1008='print -r -- ONE''TWO \"$((40+2))\"'");
+        let from = live.raw.len();
+        live.session.write(typed.as_bytes()).unwrap();
+        // A lone Escape is one only once the shell has waited for what might follow it.
+        std::thread::sleep(Duration::from_millis(700));
+        live.session.write(b"\x1b[7375~").unwrap();
+        let (seen, signals) = (live.raw.len(), live.signals.len());
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            if let Ok(PtyEvent::Chunk(chunk)) = live.rx.recv_timeout(Duration::from_millis(100)) {
+                live.raw.extend_from_slice(&chunk.bytes);
+                live.signals
+                    .extend(chunk.signals.iter().map(|s| s.signal.clone()));
+            }
+        }
+        assert!(live.raw.len() > seen, "nothing was drawn");
+        assert!(
+            !live.signals[signals..].contains(&ShellSignal::CommandExecuted),
+            "the key ran the line"
+        );
+        let after = live.run("").to_vec();
+        let (_, commands) = recorded(&after);
+        assert_eq!(
+            commands[0].trim_start(),
+            "print -r -- ONETWO \"$((40+2))\" 'a  b' $((1+1))",
+            "{rc}: {:?}",
+            String::from_utf8_lossy(&live.raw[from..])
+        );
+    }
+}
+
+#[test]
+fn the_expand_key_leaves_a_word_that_is_no_alias_alone() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run("f1008() { :; }; alias ll1008='ls -l'");
+    for typed in ["f1008 ll1008", "true; ll1008 /"] {
+        live.session
+            .write(format!("{typed}\x1b[7375~").as_bytes())
+            .unwrap();
+        let after = live.run("").to_vec();
+        assert_eq!(recorded(&after).1, [typed]);
     }
 }
 

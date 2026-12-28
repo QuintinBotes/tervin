@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, ChoiceRow, Group, SwitchRow } from "./controls";
+import { FromGhostty } from "./ghostty";
 import { QuickTerminalLook } from "./quickterminal";
 import { loadIgnoredSuggestions, setSuggestionIgnored, useIgnoredSuggestions } from "../../lib/ignoredsuggestions";
 import type { OptionAsMeta } from "../../lib/optionmeta";
@@ -883,6 +884,7 @@ export function KeysSection() {
           onChange={(optionAsMeta) => s.setAppearance({ optionAsMeta })}
           why={OPTION_AS_META_WHY[s.appearance.optionAsMeta]}
         />
+        <FromGhostty field="optionAsMeta" />
       </Group>
 
       <Group label="Completions" hint={t("settings.completions.where")}>
