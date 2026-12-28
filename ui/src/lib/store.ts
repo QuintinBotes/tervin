@@ -9,7 +9,7 @@
 
 import { create } from "zustand";
 import * as api from "./api";
-import { historyFromStored, withChanges, type SettingChange } from "./settingshistory";
+import { historyFromStored, pressUnderWay, withChanges, type SettingChange } from "./settingshistory";
 import {
   DEFAULT_PALETTE_ID,
   RENAMED_PALETTES,
@@ -1125,7 +1125,7 @@ const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
  * and the split is not a reason to make them lose it — `registerCustomPalettes` brings a
  * stored fused theme forward and says what it dropped.
  */
-const CUSTOM_THEMES_KEY = "customThemes";
+export const CUSTOM_THEMES_KEY = "customThemes";
 
 /**
  * How to name a host in a sentence.
@@ -10287,7 +10287,7 @@ function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void
       s.keybindings === previous.keybindings)
   )
     return;
-  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now());
+  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now(), pressUnderWay());
   if (settingsHistory === s.settingsHistory) return;
   useWorkspace.setState({ settingsHistory });
   const json = JSON.stringify(settingsHistory);

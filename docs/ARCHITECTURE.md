@@ -2763,8 +2763,9 @@ says it became.
 **A named set of settings is a copy of what that history covers** (#1015), without the disclosure level,
 the Ghostty switch and `keepTerminals`. `ui/src/lib/settingssets.ts` keeps the list in a `kv` row,
 `settingsSets`, and not in `settings.toml`, which is what is in force, merged field by field. A row read back is
-held to the history's own names and types. A switch calls the setters the controls call, and the history keeps the
-whole of a press that began within its fifty, so every value a switch changed can be put back.
+held to the history's own names and types. A switch calls the setters the controls call, inside `inOnePress`,
+which marks its changes as one press: the history then keeps the whole of a press its fiftieth row is part of,
+and Change history puts one back together, since two actions can have exchanged keys.
 
 **Another terminal's settings are read on a press and taken by the line** (#1015).
 `tervin-app/src/other_terminals.rs` answers one command, `other_terminal_settings`, for iTerm2, Terminal and Alacritty,

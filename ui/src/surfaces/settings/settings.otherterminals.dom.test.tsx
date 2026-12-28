@@ -12,8 +12,8 @@ import { cleanup, fireEvent, render, waitFor, within, type RenderResult } from "
 import * as api from "../../lib/api";
 import { GHOSTTY_OFF } from "../../lib/ghostty";
 import { DEFAULT_BINDINGS } from "../../lib/keymap";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
-import { registerCustomPalettes, resolvePalette } from "../../design/themes";
+import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { DEFAULT_PALETTE_ID, findPalette, registerCustomPalettes, resolvePalette } from "../../design/themes";
 import { ChangesSection } from "./changes";
 import { OtherTerminalsSection } from "./otherterminals";
 
@@ -58,21 +58,25 @@ const FOUND: api.OtherTerminalFound = {
 
 const s = () => useWorkspace.getState();
 let saved: ReturnType<typeof vi.spyOn>;
+let onDisk: api.TerminalProfileConfig;
 
 beforeEach(() => {
   registerCustomPalettes([]);
+  onDisk = { path: "p", default_profile: "work", profiles: [{ id: "work", name: "Mine" }] };
   useWorkspace.setState({
     appearance: DEFAULT_APPEARANCE,
     ghostty: GHOSTTY_OFF,
     keybindings: {},
     customKeybindings: [{ id: "custom:1", action: "tab.close", keys: "mod+ctrl+u", when: "global" }],
     customPalettes: [],
-    terminalProfiles: { path: "p", default_profile: "work", profiles: [{ id: "work", name: "Mine" }] },
+    terminalProfiles: onDisk,
     settingsHistory: [],
   });
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "otherTerminalSettings").mockResolvedValue(FOUND);
+  vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+  vi.spyOn(api, "terminalProfiles").mockImplementation(async () => onDisk);
   saved = vi.spyOn(api, "terminalProfilesSave").mockResolvedValue("p");
 });
 
@@ -150,7 +154,8 @@ it("a_press_takes_only_the_ticked_lines_and_the_history_puts_them_back", async (
 
   cleanup();
   const changes = render(<ChangesSection />);
-  const names = changes.getAllByRole("button").map((b) => b.getAttribute("aria-label")!);
+  const names = changes.getAllByRole("button").map((b) => b.getAttribute("aria-label")!)
+    .filter((name) => name !== null);
   expect(names).toHaveLength(6);
   // In the order listed: the key taken away comes back once the one that has it is gone.
   for (const name of names) fireEvent.click(changes.getByRole("button", { name }));
@@ -178,7 +183,7 @@ it("a_profile_is_added_beside_the_others_and_its_command_only_with_its_own_tick"
   expect(resolvePalette(profiles[1]!.theme_id!).palette.ansi.red).toBe("#00ff00");
   expect(resolvePalette(profiles[2]!.theme_id!).palette.ansi.red).toBe("#0000ff");
   expect(s().appearance).toEqual(DEFAULT_APPEARANCE);
-  await waitFor(() => expect(text(view, "profile:1")).toContain("is there already"));
+  await waitFor(() => expect(text(view, "profile:2")).toContain("is there already"));
 });
 
 it("ticking_a_command_ticks_its_profile_and_takes_what_was_shown", async () => {
@@ -192,11 +197,61 @@ it("ticking_a_command_ticks_its_profile_and_takes_what_was_shown", async () => {
 
   cleanup();
   saved.mockClear();
-  useWorkspace.setState({ terminalProfiles: { path: "p", profiles: [] } });
+  useWorkspace.setState({ terminalProfiles: onDisk });
   const again = await read();
   fireEvent.click(box(again, "command:1")!);
   fireEvent.click(box(again, "profile:1")!);
   expect(box(again, "command:1")!.checked).toBe(false);
+});
+
+it("what_another_window_saved_since_is_not_written_over", async () => {
+  const theirs = { ...findPalette(DEFAULT_PALETTE_ID), id: "theirs", name: "Theirs" };
+  vi.mocked(api.settingsGet).mockImplementation(async (key) => (key === CUSTOM_THEMES_KEY ? JSON.stringify([theirs]) : null));
+  const view = await read();
+  fireEvent.click(box(view, "profile:1")!);
+  onDisk = { ...onDisk, profiles: [...onDisk.profiles, { id: "home", name: "Home" }] };
+  await take(view);
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const [profiles] = saved.mock.calls[0] as [api.TerminalProfile[]];
+  expect(profiles.map((p) => p.id)).toEqual(["work", "home", "work-2"]);
+  expect(s().customPalettes.map((p) => p.id)).toEqual(expect.arrayContaining(["theirs", "default-iterm2", "work-iterm2"]));
+});
+
+it("a_profile_that_opens_something_else_is_not_the_one_that_is_there", async () => {
+  const view = await read();
+  fireEvent.click(box(view, "profile:1")!);
+  await take(view);
+  // Taken without its command, so the one with it is still to take.
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  expect(box(view, "command:1")).not.toBeNull();
+});
+
+it("a_key_that_ends_tmuxs_prefix_or_takes_one_from_the_shell_says_so_and_is_not_ticked", async () => {
+  vi.mocked(api.otherTerminalSettings).mockResolvedValue({
+    ...FOUND,
+    keys: [
+      { name: "CreateNewTab", keys: "ctrl+b", action: "tab.new", note: "" },
+      { name: "SelectNextTab", keys: "ctrl+c", action: "tab.next", note: "" },
+    ],
+  });
+  s().setAppearance({ tmuxKeys: true });
+  const view = await read();
+  expect(box(view, "key:tab.new")!.checked).toBe(false);
+  expect(text(view, "key:tab.new")).toContain("tmux keys, which stop with it");
+  expect(box(view, "key:tab.next")!.checked).toBe(false);
+  expect(text(view, "key:tab.next")).toContain("at a shell prompt");
+});
+
+it("a_command_that_is_covered_cannot_be_ticked_unread", async () => {
+  s().setAppearance({ hideSecrets: true });
+  const args = ["API_TOKEN=notarealvalue", "node"];
+  vi.mocked(api.otherTerminalSettings).mockResolvedValue({
+    ...FOUND,
+    profiles: [FOUND.profiles[0]!, profile({ command: { shown: `env ${args.join(" ")}`, program: "env", args, why: null } })],
+  });
+  const view = await read();
+  expect(text(view, "command:1")).toContain("[covered]");
+  expect(box(view, "command:1")).toBeNull();
 });
 
 it("every_action_the_host_can_name_is_one_tervin_has", () => {

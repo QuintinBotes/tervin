@@ -38,11 +38,15 @@ function Offers({
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs font-medium">{label}</span>
       <ul aria-label={label} className={`${LIST} m-0 list-none p-0`}>
-        {offers.map((offer) => (
+        {offers.map((offer) => {
+          const isCommand = offer.id.startsWith("command:");
+          // What cannot be read here is not offered.
+          const covered = isCommand && mask(offer.value) !== offer.value;
+          return (
           <li key={offer.id} data-testid={`other-${offer.id}`}>
             <label className={ITEM}>
               <span className="w-4 flex-none">
-                {offer.take && (
+                {offer.take && !covered && (
                   <input
                     type="checkbox"
                     aria-label={t("settings.other.offer", { to: offer.to, from: offer.from })}
@@ -56,16 +60,21 @@ function Offers({
                 <span className={`${NOTE} block break-words`}>{offer.from}</span>
               </span>
               <span className="min-w-0 flex-1 break-words">
-                {offer.id.startsWith("command:") ? (
-                  <code className="font-mono text-xs">{mask(offer.value)}</code>
+                {isCommand ? (
+                  <code className="whitespace-pre-wrap font-mono text-xs">{mask(offer.value)}</code>
                 ) : (
                   offer.value
                 )}
-                {offer.note && <span className={`${NOTE} block`}>{offer.note}</span>}
+                {(covered || offer.note) && (
+                  <span className={`${NOTE} block`}>
+                    {covered ? t("settings.other.command.covered") : offer.note}
+                  </span>
+                )}
               </span>
             </label>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );

@@ -44,7 +44,7 @@ of your own, choose the file.
 
 **To switch between looks**, save the settings as they are under Settings › Appearance › Sets of settings, and pick a set there or in
 the command palette. A set holds your appearance, terminal settings and keys, without keys you made yourself. Change
-history puts back what a switch changed. Sets are not in `settings.toml`, which holds what is in force.
+history puts back what a switch changed, one setting at a time or all of it. Sets are not in `settings.toml`, which holds what is in force.
 
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration

@@ -13,6 +13,7 @@ import { DEFAULT_BINDINGS } from "../../lib/keymap";
 import { SETTINGS_HISTORY_CAP, historyFromStored } from "../../lib/settingshistory";
 import { MAX_SETS, deleteSet, loadSettingsSets, saveSet, switchToSet } from "../../lib/settingssets";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { ChangesSection } from "./changes";
 import { SettingsSetsSection } from "./settingssets";
 
 const s = () => useWorkspace.getState();
@@ -103,17 +104,45 @@ it("nothing_that_guards_anything_is_in_a_set_or_comes_out_of_an_edited_one", asy
   expect(s().disclosure).toBe("guided");
 });
 
-it("a_switch_of_more_settings_than_the_history_holds_can_be_put_back_whole", () => {
+it("a_switch_of_more_settings_than_the_history_holds_is_kept_whole_and_put_back_with_one_press", () => {
   const ids = DEFAULT_BINDINGS.map((b) => b.id).filter((id) => !["agent.approve", "agent.mode"].includes(id));
   const many = [...new Set(ids)].slice(0, SETTINGS_HISTORY_CAP + 20);
   switchToSet({ name: "Keys", settings: Object.fromEntries(many.map((id) => [`keybindings.${id}`, null])) });
   expect(s().settingsHistory).toHaveLength(many.length);
   expect(historyFromStored(JSON.parse(JSON.stringify(s().settingsHistory)), s())).toHaveLength(many.length);
-  // The next change does not cut into it, and a later press does.
-  const later = Date.now() + 60_000;
-  vi.spyOn(Date, "now").mockReturnValue(later);
   s().setAppearance({ cursorBlink: !s().appearance.cursorBlink });
   expect(s().settingsHistory).toHaveLength(many.length + 1);
+
+  const view = render(<ChangesSection />);
+  fireEvent.click(view.getByTestId("settings-change-press"));
+  expect(s().keybindings).toEqual({});
+  expect(s().appearance.cursorBlink).toBe(!DEFAULT_APPEARANCE.cursorBlink);
+});
+
+it("a_switch_straight_after_a_change_keeps_the_value_that_change_gave", () => {
+  s().setAppearance({ fontSize: 14 });
+  switchToSet({ name: "Big", settings: { "appearance.fontSize": 20 } });
+  s().setAppearance({ fontSize: 21 });
+  expect(s().settingsHistory!.map((c) => [c.before, c.after])).toEqual([[20, 21], [14, 20], [13, 14]]);
+});
+
+it("two_actions_that_exchange_keys_are_put_back_together_and_a_key_of_yours_is_left_alone", () => {
+  const stock = (id: string) => DEFAULT_BINDINGS.find((b) => b.id === id)!.keys;
+  const swap = { "keybindings.tab.new": stock("window.new"), "keybindings.window.new": stock("tab.new") };
+  switchToSet({ name: "Swap", settings: swap });
+  expect(s().keybindings).toEqual({ "tab.new": stock("window.new"), "window.new": stock("tab.new") });
+  const view = render(<ChangesSection />);
+  fireEvent.click(view.getByTestId("settings-change-press"));
+  expect(s().keybindings).toEqual({});
+
+  useWorkspace.setState({
+    customKeybindings: [{ id: "custom:1", action: "tab.close", keys: "mod+ctrl+j", when: "global" }],
+  });
+  const said = switchToSet({ name: "J", settings: { "keybindings.tab.new": "mod+ctrl+j", "appearance.fontSize": 15 } });
+  expect(s().keybindings).toEqual({});
+  expect(s().appearance.fontSize).toBe(15);
+  expect(said).toContain("The key for New tab was left as it is");
+  expect(said).toContain("Settings changed: 1.");
 });
 
 it("a_name_is_needed_and_is_used_once_and_the_list_has_an_end", async () => {

@@ -14,7 +14,9 @@
 import { useSyncExternalStore } from "react";
 import * as api from "./api";
 import { paletteExists } from "../design/themes";
-import { fitsNow, ordinarySettings, type SettingValue } from "./settingshistory";
+import type { DisclosureLevel } from "./disclosure";
+import { DEFAULT_BINDINGS, Keymap, mergeBindings } from "./keymap";
+import { fitsNow, inOnePress, ordinarySettings, type SettingValue } from "./settingshistory";
 import { describeError, useWorkspace, type Appearance } from "./store";
 import { t } from "./strings";
 
@@ -42,50 +44,74 @@ function present(): Map<string, SettingValue> {
   return now;
 }
 
-/** What differs from the set, and whether its palette is gone. A key it does not have is the default. */
-function differences(set: SettingsSet): { changes: [string, SettingValue][]; paletteGone: boolean } {
+/** What differs from the set. A key it does not have is the default. */
+function differences(set: SettingsSet): [string, SettingValue][] {
   const now = present();
   const wanted = Object.entries(set.settings);
   for (const setting of now.keys()) {
     if (setting.startsWith("keybindings.") && !(setting in set.settings)) wanted.push([setting, undefined]);
   }
-  const { themeId } = useWorkspace.getState().appearance;
-  const own = set.settings["appearance.themeId"];
-  const paletteGone = typeof own === "string" && own !== themeId && !paletteExists(own);
-  return {
-    changes: wanted.filter(
-      ([setting, value]) => now.get(setting) !== value && !(paletteGone && setting === "appearance.themeId"),
-    ),
-    paletteGone,
-  };
+  return wanted.filter(([setting, value]) => now.get(setting) !== value);
 }
 
-export const isInForce = (set: SettingsSet): boolean => {
-  const { changes, paletteGone } = differences(set);
-  return changes.length === 0 && !paletteGone;
-};
+export const isInForce = (set: SettingsSet): boolean => differences(set).length === 0;
 
-/** Switch to a set, through the setters the controls use, and say what that did. */
-export function switchToSet(set: SettingsSet): string {
+/**
+ * Give settings these values in one press, through the setters the controls use. Answers what was
+ * not done: a palette that is gone, and a key something else has by now.
+ */
+export function applySettings(changes: [string, SettingValue][]): string[] {
   const s = useWorkspace.getState();
-  const { changes, paletteGone } = differences(set);
+  const refused: string[] = [];
   const look: Record<string, SettingValue> = {};
   const readouts: Record<string, SettingValue> = {};
   const keys: Record<string, string | null | undefined> = {};
   for (const [setting, value] of changes) {
     const at = setting.indexOf(".");
     const field = setting.slice(at + 1);
+    if (setting === "disclosure") continue;
     if (setting.startsWith("keybindings.")) keys[field] = value as string | null | undefined;
-    else (setting.startsWith("readouts.") ? readouts : look)[field] = value;
+    else if (field === "themeId" && typeof value === "string" && !paletteExists(value)) {
+      refused.push(t("settings.sets.palette"));
+    } else (setting.startsWith("readouts.") ? readouts : look)[field] = value;
+  }
+  // Compared as they will all stand, so two actions can exchange their keys.
+  const next = { ...s.keybindings, ...keys };
+  const overrides = Object.fromEntries(
+    Object.entries(next).filter((row): row is [string, string | null] => row[1] !== undefined),
+  );
+  for (const { ids } of new Keymap(mergeBindings(overrides, s.customKeybindings).bindings).conflicts()) {
+    // With one that is not part of this, which the person has given that key since.
+    if (ids.every((id) => id in keys)) continue;
+    for (const id of ids) {
+      if (!(id in keys)) continue;
+      delete keys[id];
+      refused.push(t("settings.sets.key", { name: DEFAULT_BINDINGS.find((b) => b.id === id)?.label ?? id }));
+    }
   }
   if (Object.keys(readouts).length > 0) look.readouts = { ...s.appearance.readouts, ...readouts } as never;
-  if (Object.keys(look).length > 0) s.setAppearance(look as Partial<Appearance>);
-  if (Object.keys(keys).length > 0) s.setKeybindings(keys);
-  const said =
-    changes.length === 0
-      ? t("settings.sets.same", { name: set.name })
-      : t("settings.sets.used", { name: set.name, n: changes.length });
-  return paletteGone ? `${said} ${t("settings.sets.palette")}` : said;
+  inOnePress(() => {
+    if (Object.keys(look).length > 0) s.setAppearance(look as Partial<Appearance>);
+    if (Object.keys(keys).length > 0) s.setKeybindings(keys);
+    for (const [setting, value] of changes) {
+      if (setting === "disclosure") s.setDisclosure(value as DisclosureLevel);
+    }
+  });
+  return [...new Set(refused)];
+}
+
+/** Said only where it is so: a history that could not be read records nothing. */
+export const canPutBack = (): string =>
+  useWorkspace.getState().settingsHistory === null ? "" : t("settings.sets.history");
+
+/** Switch to a set and say what that did. */
+export function switchToSet(set: SettingsSet): string {
+  const wanted = differences(set);
+  if (wanted.length === 0) return t("settings.sets.same", { name: set.name });
+  const refused = applySettings(wanted);
+  const n = wanted.length - differences(set).length;
+  if (n === 0) return refused.join(" ");
+  return [t("settings.sets.used", { name: set.name, n }), canPutBack(), ...refused].filter(Boolean).join(" ");
 }
 
 // ------------------------------------------------------------------ the row

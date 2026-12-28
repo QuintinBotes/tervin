@@ -1574,8 +1574,8 @@ command. Anything else is its name and the reason it is left out
 within bounds of size, nesting and count, and an Alacritty `import` only from the folder of its config.
 
 Nothing is taken until you press, and then only the ticked lines. A profile's command is shown whole, is not
-ticked, and is refused when it is written for a shell. No key that types is taken, and no setting about the clipboard,
-a question before a paste or secure input. A key never replaces one you chose. A set of settings holds what the settings history covers and nothing else, so
+ticked, and is refused when it is written for a shell. No key that types is taken, and no setting about what a program may
+do with the clipboard, a question before a paste or secure input. Copying what you select is a setting of yours and can be taken. A key never replaces one you chose. A set of settings holds what the settings history covers and nothing else, so
 none of what `settings.toml` refuses can be in one.
 
 ### Triggers, which act with nobody at the keyboard

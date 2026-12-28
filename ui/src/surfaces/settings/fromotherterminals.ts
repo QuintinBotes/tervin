@@ -7,18 +7,21 @@
  * setters the controls use, so the settings history holds what each setting and key was before.
  */
 
-import type * as api from "../../lib/api";
+import * as api from "../../lib/api";
 import {
   DEFAULT_BINDINGS,
+  GHOSTTY_ROW,
+  TMUX_ROW,
   customBindingLabel,
   formatChord,
   parseSequence,
   reservedByTerminal,
   type BindingOverrides,
 } from "../../lib/keymap";
-import { overlap } from "../../lib/ghostty";
-import { APPEARANCE_NAMES } from "../../lib/settingshistory";
-import { DEFAULT_APPEARANCE, useWorkspace, type Appearance } from "../../lib/store";
+import { keymapInForce, overlap } from "../../lib/ghostty";
+import { canPutBack } from "../../lib/settingssets";
+import { APPEARANCE_NAMES, inOnePress } from "../../lib/settingshistory";
+import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, useWorkspace, type Appearance } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { relativeLuminance } from "../../design/contrast";
 import { themeIdFromName } from "../../design/theme-file";
@@ -126,7 +129,7 @@ function withFreeId(palette: TerminalPalette, made: TerminalPalette[]): Terminal
 
 type Now = Pick<
   ReturnType<typeof useWorkspace.getState>,
-  "appearance" | "keybindings" | "customKeybindings" | "terminalProfiles"
+  "appearance" | "keybindings" | "customKeybindings" | "terminalProfiles" | "ghostty"
 >;
 
 const labelOf = (id: string) => DEFAULT_BINDINGS.find((b) => b.id === id)?.label ?? id;
@@ -147,7 +150,8 @@ function keyOffer(key: api.OtherTerminalFound["keys"][number], s: Now, earlier: 
   };
   if (earlier.some((o) => o.id === offer.id)) return { why: t("settings.other.key.second") };
   const now = s.keybindings[key.action] === undefined ? stock.keys : s.keybindings[key.action];
-  if (now && overlap(chords, parseSequence(now) ?? [])) return offer;
+  const mine = now ? parseSequence(now) : null;
+  if (mine?.length === chords.length && overlap(chords, mine)) return offer;
   if (key.action in s.keybindings) return { why: t("settings.other.key.chosen") };
   const reserved = reservedByTerminal(chords[0]!, stock.when);
   if (reserved && "refused" in reserved) return { why: reserved.refused };
@@ -171,15 +175,24 @@ function keyOffer(key: api.OtherTerminalFound["keys"][number], s: Now, earlier: 
       (b.when === "global" || b.when === "terminal") &&
       taken(b.keys),
   );
+  // The keys of a Ghostty config and tmux's, which lie under the person's own and so would give way.
+  const layers = keymapInForce(s).all().flatMap((b) => {
+    if (!taken(b.keys)) return [];
+    if (b.id.startsWith(TMUX_ROW)) return [t("settings.other.key.tmux")];
+    return b.id.startsWith(GHOSTTY_ROW) ? [`Ghostty, ${b.label}`] : [];
+  });
+  const warning = reserved && "warning" in reserved ? reserved.warning : "";
   const patch: BindingOverrides = Object.fromEntries(rivals.map((b) => [b.id, null]));
   return {
     ...offer,
     note: say(
       key.note,
       rivals.length > 0 && t("settings.other.key.took", { names: rivals.map((b) => b.label).join(", ") }),
+      layers.length > 0 && t("settings.other.key.layer", { names: [...new Set(layers)].join(", ") }),
+      warning,
     ),
     // Taking a key away from something is asked for and never assumed.
-    ticked: rivals.length === 0,
+    ticked: rivals.length === 0 && layers.length === 0 && !warning,
     take: { kind: "key", action: key.action, patch: { ...patch, [key.action]: key.keys } },
   };
 }
@@ -247,10 +260,15 @@ export function offersOf(app: string, found: api.OtherTerminalFound, s: Now): Of
       font_family: profile.font_family && fontList(profile.font_family),
       font_size: size,
     };
-    const there = s.terminalProfiles?.profiles ?? [];
-    const looks = (p: api.TerminalProfile) =>
-      JSON.stringify([p.name, p.cwd ?? null, p.theme_id ?? null, p.font_family ?? null, p.font_size ?? null]);
-    const isThere = there.some((p) => looks(p) === looks(mine));
+    const { command } = profile;
+    const opens = (p: api.TerminalProfile) =>
+      JSON.stringify([
+        p.name, p.cwd ?? null, p.theme_id ?? null, p.font_family ?? null, p.font_size ?? null,
+        p.program ?? null, p.args ?? [],
+      ]);
+    // With its command where that can be taken: one that opens the shell instead is another profile.
+    const whole = command?.program ? { ...mine, program: command.program, args: command.args } : mine;
+    const isThere = (s.terminalProfiles?.profiles ?? []).some((p) => opens(p) === opens(whole));
     out.profiles.push({
       id,
       from: named,
@@ -267,7 +285,6 @@ export function offersOf(app: string, found: api.OtherTerminalFound, s: Now): Of
       ticked: false,
       take: isThere ? null : { kind: "profile", profile: mine, palette: colours?.palette ?? null },
     });
-    const { command } = profile;
     if (!command) return;
     if (command.program === null || isThere) {
       out.profiles.push({
@@ -300,6 +317,19 @@ export function offersOf(app: string, found: api.OtherTerminalFound, s: Now): Of
   return out;
 }
 
+/** Palettes saved in another window since this one read them. The row is written whole, without them. */
+async function palettesOfOtherWindows(): Promise<void> {
+  try {
+    const stored: unknown = JSON.parse((await api.settingsGet(CUSTOM_THEMES_KEY)) ?? "[]");
+    const { customPalettes, saveCustomPalette } = useWorkspace.getState();
+    for (const palette of Array.isArray(stored) ? (stored as TerminalPalette[]) : []) {
+      if (!customPalettes.some((p) => p.id === palette?.id)) saveCustomPalette(palette);
+    }
+  } catch {
+    // Not a list this build reads, so there is nothing in it to keep.
+  }
+}
+
 /** Take the ticked lines and say what was done, and what was not. */
 export async function takeOffers(ticked: Offer[]): Promise<string> {
   const store = useWorkspace.getState;
@@ -312,6 +342,7 @@ export async function takeOffers(ticked: Offer[]): Promise<string> {
     return refused ? null : palette.id;
   };
 
+  if (takes.some((take) => "palette" in take && take.palette)) await palettesOfOtherWindows();
   const look: Partial<Appearance> = {};
   const keys: BindingOverrides = {};
   const chords: BindingOverrides = {};
@@ -328,12 +359,14 @@ export async function takeOffers(ticked: Offer[]): Promise<string> {
     }
   }
   let set = Object.keys(look).length + Object.keys(chords).length;
-  if (Object.keys(look).length > 0) store().setAppearance(look);
-  if (Object.keys(chords).length > 0) store().setKeybindings({ ...keys, ...chords });
+  inOnePress(() => {
+    if (Object.keys(look).length > 0) store().setAppearance(look);
+    if (Object.keys(chords).length > 0) store().setKeybindings({ ...keys, ...chords });
+  });
 
   const wanted = ticked.filter((o) => o.take?.kind === "profile");
-  if (wanted.length > 0 && store().terminalProfiles === null) await store().refreshTerminalProfiles();
-  const now = store().terminalProfiles;
+  // Read again each time: the list is saved whole, and another window or an editor may have added to it.
+  const now = wanted.length > 0 && (await store().refreshTerminalProfiles()) ? store().terminalProfiles : null;
   if (wanted.length > 0 && now === null) said.push(t("settings.other.profiles.unread"));
   else if (now && wanted.length > 0) {
     const ids = new Set(now.profiles.map((p) => p.id));
@@ -355,5 +388,5 @@ export async function takeOffers(ticked: Offer[]): Promise<string> {
     if (saved === null) said.push(t("settings.other.profiles.refused"));
     else set += profiles.length;
   }
-  return say(t("settings.other.done", { n: set }), ...said);
+  return say(t("settings.other.done", { n: set }), Object.keys({ ...look, ...chords }).length > 0 && canPutBack(), ...said);
 }

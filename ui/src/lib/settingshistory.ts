@@ -29,7 +29,25 @@ export interface SettingChange {
   after: SettingValue;
   /** Milliseconds since the epoch. */
   at: number;
+  /** The same number on every change one press made, where a press can make several. */
+  press?: number;
 }
+
+let press: number | undefined;
+let lastPress = 0;
+
+/** Do what one press asks for, so that its changes are recorded, kept and put back together. */
+export function inOnePress(work: () => void): void {
+  press = lastPress = Math.max(Date.now(), lastPress + 1);
+  try {
+    work();
+  } finally {
+    press = undefined;
+  }
+}
+
+/** The press under way, for the recorder. */
+export const pressUnderWay = (): number | undefined => press;
 
 /**
  * Fifty, because a setting is changed a few at a time, so fifty reaches back weeks, and
@@ -154,19 +172,12 @@ export function ordinarySettings(s: OrdinarySettings, unset = true): Map<string,
 }
 
 /**
- * The newest fifty, and the rest of a press that began among them: one that switches to a named set
- * can change more than fifty, and a former value that fell off could not be put back.
+ * The newest fifty, and the rest of a press the fiftieth is part of: one that switches to a named
+ * set can change more than fifty, and a former value that fell off could not be put back.
  */
 function capped(rows: SettingChange[]): SettingChange[] {
-  const last = rows[SETTINGS_HISTORY_CAP - 1];
-  return rows.filter(
-    (row, at) =>
-      at < SETTINGS_HISTORY_CAP ||
-      // One press changes a setting once, so an older row of the same one is another change.
-      (last !== undefined &&
-        last.at - row.at < ONE_ADJUSTMENT_MS &&
-        !rows.slice(0, at).some((newer) => newer.setting === row.setting)),
-  );
+  const last = rows[SETTINGS_HISTORY_CAP - 1]?.press;
+  return rows.filter((row, at) => at < SETTINGS_HISTORY_CAP || (last !== undefined && row.press === last));
 }
 
 /** The history with what moved between two states added, newest first; the same array when nothing did. */
@@ -175,6 +186,7 @@ export function withChanges(
   from: OrdinarySettings,
   to: OrdinarySettings,
   at: number,
+  press?: number,
 ): SettingChange[] {
   // The switch going on for the first time takes no setting away, so it is not told as that.
   const unset = Boolean(from.ghostty?.kept && to.ghostty?.kept);
@@ -182,12 +194,15 @@ export function withChanges(
   const after = ordinarySettings(to, unset);
   let next = history;
   for (const setting of new Set([...before.keys(), ...after.keys()])) {
-    const change = { setting, before: before.get(setting), after: after.get(setting), at };
+    const change = { setting, before: before.get(setting), after: after.get(setting), at, ...(press && { press }) };
     if (change.before === change.after) continue;
     const last = next[0];
     // One adjustment still under way. Not when it arrives back where it began: a change put
     // back straight away is a change of its own, and joined to the first it would be neither.
+    // Nor a press of its own, whose former value would be the one before the adjustment.
     const joins =
+      press === undefined &&
+      last?.press === undefined &&
       last?.setting === setting &&
       (typeof change.after === "number" || setting === "appearance.fontFamily") &&
       last.after === change.before &&
@@ -210,9 +225,11 @@ export function historyFromStored(stored: unknown, now: OrdinarySettings): Setti
   return capped(
     stored.flatMap((row: unknown): SettingChange[] => {
       if (typeof row !== "object" || row === null) return [];
-      const { setting, before, after, at } = row as Record<string, unknown>;
+      const { setting, before, after, at, press } = row as Record<string, unknown>;
       if (typeof setting !== "string" || typeof at !== "number") return [];
-      return fits(setting, before) && fits(setting, after) ? [{ setting, before, after, at }] : [];
+      return fits(setting, before) && fits(setting, after)
+        ? [{ setting, before, after, at, ...(typeof press === "number" && { press }) }]
+        : [];
     }),
   );
 }

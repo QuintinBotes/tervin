@@ -155,6 +155,7 @@ const GUARD: &str =
     "What Tervin asks first, and what a program may do, is not changed by another terminal's file.";
 const NO_ACTION: &str = "Tervin has no action for it.";
 const NO_KEY: &str = "Tervin cannot name that key.";
+const NO_LINES: &str = "The file does not say how many lines.";
 const NOT_READ: &str = "It is not a value Tervin can read.";
 const ALL_PANES: &str =
     "Tervin has it for all panes at once, so it is read from the default profile only.";
@@ -174,14 +175,14 @@ fn plain(text: &str) -> String {
 impl Found {
     fn left(&mut self, at: &str, name: &str, why: &str) {
         self.names += 1;
-        if self.names == MAX_NAMES {
+        if self.names == MAX_NAMES + 1 {
             self.left.push(Left {
                 at: String::new(),
                 names: vec!["More".into()],
                 why: format!("Only the first {MAX_NAMES} names are listed."),
             });
         }
-        if self.names >= MAX_NAMES {
+        if self.names > MAX_NAMES {
             return;
         }
         match self.left.iter_mut().find(|l| l.at == at && l.why == why) {
@@ -275,6 +276,7 @@ impl Places {
                 self.config.join("alacritty.toml"),
                 self.home.join(".config/alacritty/alacritty.toml"),
                 self.home.join(".alacritty.toml"),
+                "/etc/alacritty/alacritty.toml".into(),
                 self.config.join("alacritty/alacritty.yml"),
                 self.home.join(".alacritty.yml"),
             ],
@@ -526,6 +528,19 @@ fn folder(path: &str) -> Option<String> {
     (whole && !path.chars().any(char::is_control)).then(|| path.to_string())
 }
 
+const NOT_WHOLE: &str = "It is too long, or holds a character that is not drawn.";
+
+/// Whether [`shown`] is the line itself. What is taken is what was read in the list, all of it.
+fn shows_whole(line: &str) -> bool {
+    line.chars().count() <= MAX_COMMAND && !line.chars().any(hidden)
+}
+
+/// A command line for the list, with a box where a character would not be drawn.
+fn shown(line: &str) -> String {
+    let drawn = |c| if hidden(c) { '\u{25a1}' } else { c };
+    line.chars().map(drawn).take(MAX_COMMAND).collect()
+}
+
 /// A command line as a program and its arguments. One written for a shell is shown and not taken,
 /// because a terminal profile starts its program with no shell between.
 fn command(line: &str) -> Command {
@@ -535,18 +550,13 @@ fn command(line: &str) -> Command {
     ]);
     let words = if shell || line.chars().any(char::is_control) {
         Err("It is written for a shell, and a terminal profile starts its program without one.")
-    } else if line.chars().count() > MAX_COMMAND || line.chars().any(hidden) {
-        // What is taken is what was read in the list, all of it.
-        Err("It is too long, or holds a character that is not drawn.")
+    } else if !shows_whole(line) {
+        Err(NOT_WHOLE)
     } else {
         shell_words::split(line).map_err(|_| "Its quotes do not close.")
     };
     let mut command = Command {
-        shown: line
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .take(MAX_COMMAND)
-            .collect(),
+        shown: shown(line),
         program: None,
         args: Vec::new(),
         why: None,
@@ -608,6 +618,9 @@ fn iterm(found: &mut Found, all: &Dictionary, stem: &str) -> Result<(), String> 
     };
     if profiles.is_empty() {
         return Err(not_theirs(App::Iterm2));
+    }
+    for _ in profiles.len()..whole.or_else(|| list("Profiles")).map_or(0, |l| l.len()) {
+        found.left("iTerm2", "A profile", NOT_READ);
     }
     let id = |p: &Dictionary| p.get("Guid").and_then(Value::as_string).map(str::to_string);
     let default = all
@@ -714,7 +727,12 @@ fn iterm_profile(found: &mut Found, all: &Dictionary, main: bool) {
             "Unlimited Scrollback" if flag(value) == Some(true) => {
                 ("scrollback", Some(json!(i64::from(u32::MAX))))
             }
-            "Unlimited Scrollback" => continue,
+            // The number of lines is in force, and its own line says what becomes of it.
+            "Unlimited Scrollback" if all.contains_key("Scrollback Lines") => continue,
+            "Unlimited Scrollback" => {
+                found.left(at, name, NO_LINES);
+                continue;
+            }
             "Option Key Sends" => {
                 // 0 types a character; 1 is Meta by the high bit and 2 is Escape first.
                 let sends = |key: &str| match all.get(key).map(int) {
@@ -755,8 +773,16 @@ fn iterm_profile(found: &mut Found, all: &Dictionary, main: bool) {
             "Custom Command" => {
                 match value.as_string() {
                     // iTerm2 fills in `\(…)` and `$$…$$` itself; `command` refuses both.
-                    Some("Yes" | "Custom Shell") => {
-                        profile.command = Some(command(text("Command")))
+                    Some("Yes") => profile.command = Some(command(text("Command"))),
+                    Some("Custom Shell") => {
+                        let mut read = command(text("Command"));
+                        read.program = None;
+                        read.args.clear();
+                        read.why = Some(
+                            "iTerm2 starts it as a login shell, and a terminal profile starts a program as it stands."
+                                .into(),
+                        );
+                        profile.command = Some(read);
                     }
                     Some("No") | None => {}
                     _ => found.left(at, name, NOT_TAKEN),
@@ -802,6 +828,12 @@ fn iterm_profile(found: &mut Found, all: &Dictionary, main: bool) {
         };
         if main {
             found.set(at, name, field.0, field.1);
+            let meta = |key: &str| all.get(key).and_then(int) == Some(1);
+            if name == "Option Key Sends" && (meta(name) || meta("Right Option Key Sends")) {
+                if let Some(row) = found.settings.last_mut().filter(|s| s.name == *name) {
+                    row.note = "iTerm2 sets the high bit of the character here. Tervin sends Escape before it.".into();
+                }
+            }
         } else {
             found.left(at, name, ALL_PANES);
         }
@@ -938,16 +970,18 @@ const ITERM_ACTIONS: &[(&str, Result<Act, &str>)] = &[
     ),
     ("Next pane", Ok(("pane.focus.next", ""))),
     ("Previous pane", Ok(("pane.focus.prev", ""))),
-    ("Cycle tabs forward", Ok(("tab.cycle.next", ""))),
+    ("Cycle tabs forward", Ok(("tab.cycle.next", CYCLE))),
     ("Move tab left", Ok(("tab.move.prev", ""))),
     ("Move tab right", Ok(("tab.move.next", ""))),
     ("Run a coprocess", Err(RUNS)),
     ("Find a regular expression", Err(NO_ACTION)),
     ("Change profile", Err(NO_ACTION)),
     ("Send text with vim characters", Err(TYPES)),
-    ("Cycle tabs backward", Ok(("tab.cycle.prev", ""))),
+    ("Cycle tabs backward", Ok(("tab.cycle.prev", CYCLE))),
 ];
 
+const CYCLE: &str =
+    "iTerm2 goes to the tab used last. Tervin does unless its own setting says tabs in order.";
 const OWN_DEFAULT: &str = "Tervin opens its own default and not the profile this key names.";
 
 /// The ones after those that Tervin has or refuses for a reason of their own.
@@ -1108,8 +1142,12 @@ fn terminal(found: &mut Found, all: &Dictionary) -> Result<(), String> {
     }
     for wanted in [true, false] {
         for (name, value) in profiles {
-            if let (true, Some(all)) = ((main == Some(name)) == wanted, value.as_dictionary()) {
-                terminal_profile(found, name, all, wanted);
+            if (main == Some(name)) != wanted {
+                continue;
+            }
+            match value.as_dictionary() {
+                Some(all) => terminal_profile(found, name, all, wanted),
+                None => found.left("Terminal", name, NOT_READ),
             }
         }
     }
@@ -1170,7 +1208,11 @@ fn terminal_profile(found: &mut Found, name: &str, all: &Dictionary, main: bool)
             "ShouldLimitScrollback" if flag(value) == Some(false) => {
                 ("scrollback", Some(json!(i64::from(u32::MAX))))
             }
-            "ShouldLimitScrollback" => continue,
+            "ShouldLimitScrollback" if all.contains_key("ScrollbackLines") => continue,
+            "ShouldLimitScrollback" => {
+                found.left(at, name, NO_LINES);
+                continue;
+            }
             "CommandString" => {
                 let line = value.as_string().unwrap_or_default();
                 if !line.is_empty() {
@@ -1301,35 +1343,34 @@ fn alacritty(found: &mut Found, path: &Path, places: &Places) -> Result<(), Stri
         seen: HashSet::new(),
     };
     let all = reader.read(found, path, 0)?;
-    let known = [
-        "general",
-        "import",
-        "font",
-        "colors",
-        "window",
-        "cursor",
-        "scrolling",
-        "selection",
-        "bell",
-        "terminal",
-        "shell",
-        "keyboard",
-        "mouse",
-        "hints",
-        "env",
-        "working_directory",
-        "debug",
-        "ipc_socket",
-        "live_config_reload",
-    ];
-    if !all.is_empty() && !all.keys().any(|k| known.contains(&k.as_str())) {
-        return Err(not_theirs(App::Alacritty));
-    }
     let mut leaves = Vec::new();
     flatten("", &all, &mut leaves);
     alacritty_values(found, &leaves);
     Ok(())
 }
+
+/// What an `alacritty.toml` has at its top, the older names among them.
+const ALACRITTY_TABLES: [&str; 19] = [
+    "general",
+    "import",
+    "font",
+    "colors",
+    "window",
+    "cursor",
+    "scrolling",
+    "selection",
+    "bell",
+    "terminal",
+    "shell",
+    "keyboard",
+    "mouse",
+    "hints",
+    "env",
+    "working_directory",
+    "debug",
+    "ipc_socket",
+    "live_config_reload",
+];
 
 struct Imports<'a> {
     within: Vec<PathBuf>,
@@ -1361,6 +1402,11 @@ impl Imports<'_> {
                 + 1;
             format!("line {line} is not TOML Tervin can read")
         })?;
+        // Before anything it names is opened.
+        let known = |k: &String| ALACRITTY_TABLES.contains(&k.as_str());
+        if !table.is_empty() && !table.keys().any(known) {
+            return Err(not_theirs(App::Alacritty));
+        }
         found.files.push(FoundFile {
             path: tervin_core::paths::abbreviate(path),
             problem: None,
@@ -1372,8 +1418,13 @@ impl Imports<'_> {
                 .and_then(|g| g.remove("import"))
         });
         let mut under = toml::Table::new();
-        for named in list.iter().filter_map(toml::Value::as_array).flatten() {
+        let named = list.as_ref().map(toml::Value::as_array);
+        if named == Some(None) {
+            found.left("Alacritty", "import", NOT_READ);
+        }
+        for named in named.flatten().into_iter().flatten() {
             let Some(named) = named.as_str() else {
+                found.left("Alacritty", "import", NOT_READ);
                 continue;
             };
             let file = match named.strip_prefix("~/") {
@@ -1459,6 +1510,8 @@ fn alacritty_values(found: &mut Found, leaves: &[(String, &toml::Value)]) {
     };
     let mut colours = Colours::default();
     let mut shell: BTreeMap<&str, &toml::Value> = BTreeMap::new();
+    // Alacritty takes the newer setting whole and looks at the older one only without it.
+    let newer = leaves.iter().any(|(n, _)| n.starts_with("terminal.shell"));
     for (name, value) in leaves {
         let name = name.as_str();
         let text = value.as_str();
@@ -1512,6 +1565,9 @@ fn alacritty_values(found: &mut Found, leaves: &[(String, &toml::Value)]) {
             "bell.duration" => {
                 found.set(at, name, "visualBell", value.as_integer().map(|ms| json!(ms > 0)));
             }
+            "shell" | "shell.program" | "shell.args" if newer => {
+                found.left(at, name, "terminal.shell is in force in its place.");
+            }
             "terminal.shell" | "shell" | "terminal.shell.program" | "shell.program" => {
                 shell.insert("program", value);
             }
@@ -1525,11 +1581,10 @@ fn alacritty_values(found: &mut Found, leaves: &[(String, &toml::Value)]) {
                     None => found.left(at, name, NOT_READ),
                 },
             },
-            "keyboard.bindings" => {
-                for binding in value.as_array().into_iter().flatten() {
-                    alacritty_key(found, binding);
-                }
-            }
+            "keyboard.bindings" => match value.as_array() {
+                Some(list) => list.iter().for_each(|key| alacritty_key(found, key)),
+                None => found.left(at, name, NOT_READ),
+            },
             _ if name.starts_with("colors.") => {
                 let parts: Vec<&str> = name.split('.').skip(1).collect();
                 let slot = |c: &str| ALACRITTY_ANSI.iter().position(|a| *a == c);
@@ -1574,11 +1629,13 @@ fn alacritty_values(found: &mut Found, leaves: &[(String, &toml::Value)]) {
         match (program.as_str().filter(|p| !p.trim().is_empty()), args) {
             (Some(program), Some(args)) => {
                 let words = std::iter::once(program).chain(args.iter().map(String::as_str));
+                let line = shell_words::join(words);
+                let whole = shows_whole(&line);
                 profile.command = Some(Command {
-                    shown: shell_words::join(words),
-                    program: Some(program.into()),
-                    args,
-                    why: None,
+                    shown: shown(&line),
+                    program: whole.then(|| program.into()),
+                    args: if whole { args } else { Vec::new() },
+                    why: (!whole).then(|| NOT_WHOLE.into()),
                 });
             }
             _ => found.left(at, "terminal.shell", NOT_READ),
@@ -2072,6 +2129,65 @@ mod tests {
         assert_eq!(colours.ansi[0].as_deref(), Some("#010203"));
         assert_eq!(colours.ansi[9].as_deref(), Some("#ff0000"));
         assert!(!serde_json::to_string(&found).unwrap().contains("hunter2"));
+    }
+
+    #[test]
+    fn a_command_that_cannot_be_shown_whole_is_not_taken() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("a.toml");
+        for arg in [
+            "a\\u202Eb".to_string(),
+            "a\\nb".into(),
+            "x".repeat(MAX_COMMAND),
+        ] {
+            write(
+                &path,
+                &format!("[terminal.shell]\nprogram = \"zsh\"\nargs = [\"{arg}\"]\n"),
+            );
+            let found = read(App::Alacritty, Some(&path), &places(home.path()));
+            let read = found.profiles[0].command.as_ref().unwrap();
+            assert!(read.program.is_none() && read.args.is_empty() && read.why.is_some());
+        }
+    }
+
+    #[test]
+    fn alacrittys_newer_shell_stands_whole_and_a_setting_that_cannot_be_read_is_named() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("a.toml");
+        write(
+            &path,
+            "import = \"x\"\nshell = { program = \"/bin/bash\", args = [\"-l\"] }\n\
+             [terminal]\nshell = \"/bin/zsh\"\n[keyboard]\nbindings = \"x\"\n",
+        );
+        let found = read(App::Alacritty, Some(&path), &places(home.path()));
+        assert_eq!(
+            found.profiles[0].command.as_ref().unwrap().shown,
+            "/bin/zsh"
+        );
+        assert!(why(&found, "shell.args").contains("terminal.shell"));
+        assert_eq!(why(&found, "import"), NOT_READ);
+        assert_eq!(why(&found, "keyboard.bindings"), NOT_READ);
+    }
+
+    #[test]
+    fn what_iterm2_does_otherwise_is_said() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("p.json");
+        write(
+            &path,
+            r#"{"Profiles":[{"Name":"P","Guid":"g","Option Key Sends":1,"Unlimited Scrollback":false,
+               "Custom Command":"Custom Shell","Command":"/bin/zsh"}, 3]}"#,
+        );
+        let found = read(App::Iterm2, Some(&path), &places(home.path()));
+        assert!(found.settings[0].note.contains("Escape"));
+        assert!(found.profiles[0]
+            .command
+            .as_ref()
+            .unwrap()
+            .program
+            .is_none());
+        assert_eq!(why(&found, "Unlimited Scrollback"), NO_LINES);
+        assert_eq!(why(&found, "A profile"), NOT_READ);
     }
 
     #[test]
