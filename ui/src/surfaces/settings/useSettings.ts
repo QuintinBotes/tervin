@@ -96,7 +96,11 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "otherTerminals", get name() { return t("settings.other"); }, get line() { return t("settings.other.line"); } },
     { id: "settingsSets", get name() { return t("settings.sets"); }, get line() { return t("settings.sets.line"); } },
   ],
-  approvals: [{ id: "triggers", get name() { return t("settings.triggers"); }, get line() { return t("settings.section.triggers"); } }],
+  approvals: [
+    { id: "triggers", get name() { return t("settings.triggers"); }, get line() { return t("settings.section.triggers"); } },
+    // Spec 060: a phone may refuse a request and never allow one.
+    { id: "phone", get name() { return t("settings.phone"); }, get line() { return t("settings.phone.line"); } },
+  ],
   notifications: [],
   readouts: [],
   agentTools: [

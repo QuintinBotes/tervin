@@ -77,6 +77,8 @@ httparse = "1.10.1"
 html5ever = "0.39"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
+# Checks a passkey's signature (#929). Already in the app, under `rustls`.
+ring = "0.17.14"
 # The preview's guard asks for its password the way every proxy does, in base64.
 base64.workspace = true
 # The code map's `node` arm (spec 053). `serde_norway` reads `pnpm-workspace.yaml`, the

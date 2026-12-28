@@ -1585,6 +1585,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With no change recorded it says so in one sentence of its own, or that the list could not be read.",
   },
+  "surfaces/settings/phone.tsx": { sites: false, because: "A switch and at most one phone; with none it offers to pair one." },
   "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/variables.tsx": {

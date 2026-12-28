@@ -4171,6 +4171,33 @@ export const STRINGS = {
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
   // Whether a newer Tervin is published (#928). The commands are the README's; what a restart
   // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
+  "settings.phone": "Phone",
+  "settings.phone.line": "Refuse a waiting agent from your own phone. A phone can never allow one.",
+  "settings.phone.switch": "Let my phone refuse requests",
+  "settings.phone.hint":
+    "A page on your phone lists the agents that wait and can refuse them. It says which kind of action and how risky, and never " +
+    "the command, the title or the project. Allowing stays on this Mac.",
+  "settings.phone.needs":
+    "It works while Tervin is open and this Mac is awake, over your own Tailscale. With Tailscale's https on, this Mac's name " +
+    "is public in the certificate logs.",
+  "settings.phone.open": "Open on this Mac only, at port {port}.",
+  "settings.phone.run": "Run this yourself, once. Tervin does not run it. It takes the place of anything Tailscale serves at that address now:",
+  "settings.phone.end": "To end it, run {line}. Turning this switch off does not.",
+  "settings.phone.address": "Then open this on your phone:",
+  "settings.phone.never": "No phone has signed in yet, so Tervin cannot say whether yours can reach this Mac.",
+  "settings.phone.seen": "It last signed in {time}, so it could reach this Mac then.",
+  "settings.phone.pair": "Pair a phone",
+  "settings.phone.code": "Type this code on your phone within two minutes. It works once.",
+  "settings.phone.yours": "Is this yours?",
+  "settings.phone.asking": "A phone that calls itself {name} knew the code and made a passkey.",
+  "settings.phone.login": "Tailscale's header says {login}. Another program on this Mac can write that too, so it is no proof.",
+  "settings.phone.yes": "Yes, pair it",
+  "settings.phone.no": "No",
+  "settings.phone.paired": "{name}, paired {time}. It has to be paired again after 30 days.",
+  "settings.phone.forget": "Forget this phone",
+  "settings.phone.lost":
+    "If you lost it, remove it from your Tailscale account as well. Tervin cannot do that. Until you press Forget, its passkey " +
+    "also works on your other devices that share it.",
   "settings.newer": "Check for a newer version",
   "settings.newer.hint":
     "Asks api.github.com for Tervin's latest release, once a day while Tervin is open and on Check now. Nothing about you, this Mac or this version is sent; GitHub sees your network address.",
@@ -10457,6 +10484,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.keepRunning.asks",
   "settings.keepRunning.risk",
   "settings.keepRunning.limits",
+  "settings.phone.hint",
+  "settings.phone.needs",
+  "settings.phone.login",
+  "settings.phone.lost",
   "settings.newer.hint",
   "settings.newer.ahead",
   "settings.newer.failed",

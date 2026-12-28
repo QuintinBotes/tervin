@@ -6070,6 +6070,19 @@ pub fn resolve_request(
     outcome: ApprovalOutcome,
     actor: &str,
 ) -> serde_json::Value {
+    resolve_told(state, request_id, outcome, actor, &mut true)
+}
+
+/// [`resolve_request`], and whether the agent heard a denial: `heard` is made false where it had
+/// stopped waiting before the denial was sent. For the phone, which tells a person who cannot look
+/// whether the agent was refused (#929).
+pub fn resolve_told(
+    state: &Arc<AppState>,
+    request_id: &str,
+    outcome: ApprovalOutcome,
+    actor: &str,
+    heard: &mut bool,
+) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
 
     // Before `RulesEngine::resolve`, whose first act is to take the request out of the
@@ -6342,7 +6355,7 @@ pub fn resolve_request(
             // recorded, and the row could outlast its hook, which would then let the tool
             // run.
             let reason = reason.clone();
-            state.holds.release(
+            *heard = state.holds.release(
                 &id,
                 match notice {
                     Some(_) => crate::state::HeldAnswer::Refused {
@@ -15045,6 +15058,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::state::LAST_PROJECT_KEY, "opening a project"),
     (crate::mcp_server::SEEN_KEY, "tervin mcp"),
     (crate::newer_version::KEY, "newer_version_switch"),
+    (crate::phone::KEY, "phone_switch"),
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
     (crate::web_links::KEY, "web_link_rule_choose"),
@@ -23214,6 +23228,7 @@ mod tests {
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
             crate::newer_version::KEY.to_string(),
+            crate::phone::KEY.to_string(),
             crate::past_notices::MUTED_PROJECTS_KEY.to_string(),
             crate::notice_sound::KEY.to_string(),
         ]

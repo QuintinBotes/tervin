@@ -4954,6 +4954,26 @@ export const newerVersionSwitch = (on: boolean) => invoke<NewerVersion>("newer_v
 /** One request to GitHub, and none while the switch is off. */
 export const newerVersionCheck = () => invoke<NewerVersion>("newer_version_check");
 
+/** The person's own phone, which may refuse a waiting request and never allow one (#929). */
+export interface PhoneStatus {
+  on: boolean;
+  /** The port open on this Mac now, or null where none is. */
+  port: number | null;
+  problem: string | null;
+  address: string | null;
+  /** The `tailscale serve` line for the person to run. Tervin never runs it. */
+  line: string | null;
+  code: string | null;
+  asking: { id: string; name: string; login: string | null } | null;
+  phone: { name: string; paired_at: string; seen_at: string | null; ended: string | null } | null;
+}
+
+export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
+export const phoneSwitch = (on: boolean) => invoke<PhoneStatus>("phone_switch", { on });
+export const phonePair = () => invoke<PhoneStatus>("phone_pair");
+export const phonePairAnswer = (id: string, yes: boolean) => invoke<PhoneStatus>("phone_pair_answer", { id, yes });
+export const phoneForget = () => invoke<PhoneStatus>("phone_forget");
+
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
  *
