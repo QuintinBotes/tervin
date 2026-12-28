@@ -2098,6 +2098,350 @@ export const LINES: LanguageFile["LINES"] = {
   "palette.workflows": "Workflows : suites de commandes commitées",
   "palette.notebooks": "Notebooks : prose et commandes commitées",
   "palette.pasteHistory": "Historique de collage : copié et collé dans Tervin",
+  "palette.broadcast.start": "Diffuser la saisie vers les volets de cet onglet",
+  "palette.broadcast.stop": "Arrêter de diffuser la saisie",
+  "palette.threadInSplit": "Ouvrir dans une division, {title}",
+  "palette.openInSplit": "Ouvrir dans une division : {path}",
+  "palette.broadcast.add": "Ajouter ce volet à la diffusion",
+  "palette.group.new": "Grouper cet onglet…",
+  "palette.group.join": "Déplacer cet onglet vers le groupe : {group}",
+  "palette.group.leave": "Quitter le groupe",
+  "palette.group.collapse": "Replier le groupe : {group}",
+  "palette.group.expand": "Déplier le groupe : {group}",
+  "palette.group.collapseOthers": "Replier les autres groupes",
+  "palette.tab.pin": "Épingler cet onglet",
+  "palette.tab.unpin": "Désépingler cet onglet",
+  "palette.tab.mute": "Mettre en sourdine les notifications de cet onglet",
+  "palette.tab.unmute": "Réactiver les notifications de cet onglet",
+  "palette.notices.past": "Notifications passées, dans les Réglages",
+  "palette.notices.mute": "Mettre en sourdine les notifications de {project}",
+  "palette.notices.unmute": "Réactiver les notifications de {project}",
+  "palette.tab.closePicked": "Fermer les {n} onglets sélectionnés",
+  "palette.tab.groupPicked": "Grouper les {n} onglets sélectionnés…",
+  "palette.tab.closeOthers": "Fermer les autres onglets",
+  "palette.tab.folderColour": "Colorer le dossier {folder} : {colour}",
+  "palette.tab.folderNone": "Retirer la couleur du dossier {folder}",
+  "palette.group.goto": "Aller au groupe : {group}",
+  "palette.group.prompt":
+    "Cet onglet rejoint le groupe de ce nom, ou en crée un. Return le groupe ; Escape ferme sans rien changer.",
+  "palette.group.placeholder": "Nom du groupe",
+  "palette.makeTask": "Créer une Task à partir du dernier Block de ce volet",
+  "maketask.notice": "Créer une Task",
+  "maketask.unfinished":
+    "Ce Block n’est pas terminé, il n’y a donc encore rien d’enregistré à partir de quoi créer une Task.",
+  "maketask.none": "Ce volet n’a aucun Block terminé à partir duquel créer une Task.",
+  "maketask.unread": "Le Block n’a pas pu être lu, aucune Task n’a donc été démarrée : {reason}",
+  "palette.fill.noPane": "Il n’y a aucun volet ayant le focus où mettre « {text} ».",
+  "palette.fill.noShell":
+    "Le volet qui a le focus n’a aucun shell que cette fenêtre puisse atteindre, « {text} » n’a donc pas été envoyé.",
+  "search.label": "Rechercher partout",
+  "search.placeholder": "Rechercher terminaux, Blocks, prompts, fichiers, leur texte et commits",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "Ce que les volets ouverts contiennent en ce moment",
+  "search.kind.blocks": "Blocks",
+  "search.kind.blocks.hint": "Commandes que vous avez exécutées, avec leur sortie et leurs codes de sortie",
+  "search.kind.prompts": "Prompts",
+  "search.kind.prompts.hint": "Ce que vous avez demandé aux agents, et ce qu’ils ont répondu",
+  "search.kind.files": "Fichiers",
+  "search.kind.files.hint": "Chemins dans l’index du projet ouvert",
+  "search.kind.text": "Texte des fichiers",
+  "search.kind.text.hint": "Lignes des fichiers du projet ouvert, tels qu’ils sont maintenant",
+  "search.kind.commits": "Commits",
+  "search.kind.commits.hint": "L’historique récent de ce dépôt",
+  "search.filter.failed": "Échoués",
+  "search.filter.failed.hint": "Seulement les Blocks terminés avec un code non nul",
+  "search.filter.errors": "Erreurs",
+  "search.filter.errors.hint":
+    "Seulement les Blocks dont la sortie contenait au moins une erreur, y compris ceux terminés quand même avec zéro",
+  "search.filter.thisProject": "Ce projet",
+  "search.filter.thisProject.hint":
+    "Seulement les résultats enregistrés dans {project}, le projet actuellement ouvert",
+  "search.filter.branch": "Branche",
+  "search.filter.branch.all": "Toutes les branches",
+  "search.filter.branch.hint":
+    "La branche extraite quand la commande s’est exécutée. Les branches viennent de ce qui a été enregistré, une branche supprimée depuis est donc encore là.",
+  "search.filter.agent": "Agent",
+  "search.filter.agent.all": "Tous les agents",
+  "search.filter.agent.hint":
+    "Seulement ce que les Threads d’un agent ont produit. Une commande tapée dans un volet ordinaire n’a pas de Thread et n’est pas ici.",
+  "search.filter.host": "Hôte",
+  "search.filter.host.all": "Tous les hôtes",
+  "search.filter.host.hint":
+    "Seulement les commandes enregistrées sur une machine. L’hôte d’un Block est ce que OSC 7 a déclaré en dernier dans son volet.",
+  "search.filter.tag": "Étiquette",
+  "search.filter.tag.all": "Toutes les étiquettes",
+  "search.filter.tag.hint": "Seulement les Blocks portant une étiquette",
+  "search.filter.within": "Sur",
+  "search.filter.within.hint":
+    "Jusqu’où remonter. Les Blocks et les prompts sont filtrés selon le moment où ils ont été enregistrés ; un commit selon le moment où il a été fait.",
+  "search.row.search": "Rechercher",
+  "search.row.narrow": "Restreindre",
+  "search.kind.suffix": "{hint}. Sans rien de choisi, chaque type est cherché.",
+  "search.mode.case": "Respecter la casse",
+  "search.mode.case.hint": "Respecter la casse, dans le texte des fichiers et des terminaux",
+  "search.mode.regex": "Expression régulière",
+  "search.mode.regex.hint": "Chercher dans le texte des fichiers avec une expression régulière",
+  "search.mode.stores":
+    "Les Blocks, prompts, noms de fichiers et commits ne sont pas cherchés tant que Respecter la casse ou Expression régulière est activé.",
+  "search.stop": "Arrêter",
+  "search.stop.hint": "Mettre fin à cette recherche et garder ce qu’elle a trouvé",
+  "search.stopped": "Vous avez arrêté cette recherche, le reste n’a donc pas été lu.",
+  "search.text.heading": "Texte des fichiers",
+  "search.text.none": "Aucune ligne des fichiers lus ne correspond à « {query} ».",
+  "search.text.none.yet": "Aucune correspondance pour l’instant.",
+  "search.text.reading": "{n, plural, one {# fichier lu} other {# fichiers lus}} jusqu’ici.",
+  "search.text.read": "{n, plural, one {# fichier lu} other {# fichiers lus}}.",
+  "search.text.scope":
+    "Les fichiers ignorés par git et les fichiers cachés, comme .env, ne sont pas cherchés.",
+  "search.text.matches":
+    "Arrêtée à {n} correspondances. Choisissez seulement Texte des fichiers pour en avoir jusqu’à {most}.",
+  "search.text.matches.all": "Arrêtée à {n} correspondances, il peut donc y en avoir d’autres.",
+  "search.text.time": "Le temps de 20 secondes est écoulé, le reste n’a donc pas été lu.",
+  "search.text.cut":
+    "{n, plural, one {# fichier a} other {# fichiers ont}} plus de lignes correspondantes que celles affichées.",
+  "search.text.left": "Laissé de côté : {left}.",
+  "search.text.left.large": "{n, plural, one {# fichier} other {# fichiers}} de plus de 4 MB",
+  "search.text.left.binary":
+    "{n, plural, one {# fichier qui n’est pas} other {# fichiers qui ne sont pas}} du texte UTF-8",
+  "search.text.left.unreadable":
+    "{n, plural, one {# fichier ou dossier} other {# fichiers ou dossiers}} qui n’ont pas pu être lus",
+  "search.text.left.deep":
+    "ce qui se trouve dans {n, plural, one {# dossier} other {# dossiers}} à 24 niveaux de profondeur",
+  "search.text.left.lines": "{n, plural, one {# ligne} other {# lignes}} de plus de 64 KB",
+  "search.text.filtered":
+    "Non cherché : le texte d’un fichier ne dit rien de qui l’a écrit, où ni quand. {named} {n, plural, one {est défini} other {sont définis}}. Effacez pour chercher de nouveau dans les fichiers.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# volet cherché} other {# volets cherchés}}, ligne la plus récente d’abord, avec au plus {rows} lignes correspondantes par volet. Un onglet que vous n’avez pas ouvert n’a aucun terminal à chercher. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# volet lit une saisie qu’il n’affiche pas, comme un mot de passe, et n’a pas été cherché} other {# volets lisent une saisie qu’ils n’affichent pas, comme un mot de passe, et n’ont pas été cherchés}}.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# longue commande a été cherchée} other {# longues commandes ont été cherchées}} en partie. Blocks cherche dans ce qu’elles ont affiché.",
+  "search.scrollback.regex":
+    "Non cherché : les terminaux ouverts ne sont cherchés que pour du texte simple, car une expression régulière pourrait bloquer la fenêtre. {find}",
+  "search.scrollback.filtered":
+    "Non cherché : un volet contient du texte et rien sur sa provenance (ni branche, ni machine, ni code de sortie, ni agent). {named} {n, plural, one {est défini} other {sont définis}}. Effacez pour chercher de nouveau dans les volets ouverts.",
+  "search.scrollback.heading": "Scrollback dans tous les volets",
+  "search.scrollback.none":
+    "Aucun volet n’a encore de terminal, il n’y a donc aucun scrollback à chercher. Un onglet qui n’a jamais été à l’écran n’a démarré aucun shell.",
+  "search.scrollback.empty":
+    "Aucune ligne lue dans les terminaux ouverts ne correspond à « {query} ». Ce qu’une commande a affiché dans un volet fermé se trouve sous Blocks.",
+  "search.scrollback.covered":
+    "Cette ligne est dans la carte d’une commande terminée, hors de vue tant que ce qui s’exécute occupe tout le volet.",
+  "search.scrollback.closed": "Ce volet est fermé, son scrollback n’est donc plus là.",
+  "search.scrollback.gone":
+    "Cette ligne n’est plus dans le volet : elle a été effacée, ou est sortie de ce que le volet conserve.",
+  "search.scrollback.find": "{chord} cherche dans le volet devant vous, en entier.",
+  "search.scrollback.findUnbound":
+    "Rechercher dans le terminal cherche dans le volet devant vous, en entier.",
+  "search.prompt.noThread": "Ceci a été enregistré sans Thread, il n’y en a donc aucun à ouvrir.",
+  "keys.label": "Référence clavier",
+  "keys.title": "Touches",
+  "keys.filter": "Filtrer par action ou par touches",
+  "keys.filter.label": "Filtrer les raccourcis clavier",
+  "keys.line": "Là où rien ne répond à une frappe, la ligne dit pourquoi.",
+  "keys.notBound": "Non attribué",
+  "keys.unbound":
+    "Retiré dans les Réglages, sous Clavier. Réinitialisez la ligne là-bas pour reprendre la valeur par défaut.",
+  "keys.unreadable":
+    "Enregistré avec des touches que cette version ne sait pas lire. Réglages, sous Clavier, le liste.",
+  "keys.footer":
+    "Les raccourcis en vigueur pour vous, valeurs par défaut comprises. Un raccourci auquel Tervin ne répond pas atteint le programme du volet sans modification.",
+  "keys.settings": "Ouvrir les Réglages",
+  "keys.close": "Fermer",
+  "explorer.label": "Fichiers",
+  "explorer.root.none": "Aucun répertoire",
+  "explorer.dotfiles.show": "Fichiers cachés",
+  "explorer.dotfiles.hide": "Masquer les fichiers cachés",
+  "explorer.dotfiles.show.why": "Afficher les fichiers commençant par un point",
+  "explorer.dotfiles.hide.why": "Masquer les fichiers commençant par un point",
+  "explorer.ignored.show": "Ignorés",
+  "explorer.ignored.hide": "Masquer les ignorés",
+  "explorer.ignored.show.why": "Afficher les entrées ignorées par git",
+  "explorer.ignored.hide.why": "Masquer les entrées ignorées par git",
+  "explorer.ignored.mark": "ignoré",
+  "explorer.reveal": "Révéler",
+  "explorer.reveal.why": "Afficher {name} dans le Finder",
+  "explorer.reveal.outside": "{reason} Appuyez de nouveau pour le révéler quand même.",
+  "explorer.refresh": "Actualiser",
+  "explorer.refresh.why": "Relire chaque répertoire ouvert",
+  "explorer.refresh.notice":
+    "Relit chaque répertoire ouvert. Sans surveillance des fichiers, il relit aussi à chaque prise de focus.",
+  "explorer.reading": "Lecture…",
+  "explorer.symlink": "{path} (lien symbolique)",
+  "explorer.search.placeholder": "Rechercher des fichiers",
+  "explorer.search.label": "Rechercher des fichiers par nom, et les fichiers ouverts par contenu",
+  "explorer.search.clear": "Effacer",
+  "explorer.search.clear.why": "Effacer la recherche et réafficher l’arborescence",
+  "explorer.search.searching": "Recherche…",
+  "explorer.search.paths": "Chemins",
+  "explorer.search.content": "Dans les fichiers ouverts",
+  "explorer.search.paths.none":
+    "Aucun chemin ne correspond, sur {count} {n, plural, one {fichier indexé} other {fichiers indexés}}.",
+  "explorer.search.paths.unindexed":
+    "Aucun chemin ne correspond. L’index des fichiers n’a pas été construit pour ce répertoire.",
+  "explorer.search.truncated":
+    "L’index a été limité à {count} entrées et n’a pas atteint chaque fichier. Reconstruisez-le depuis Tasks.",
+  "explorer.search.content.none":
+    "Aucun texte ne correspond, dans {n, plural, one {# fichier ouvert} other {# fichiers ouverts}}.",
+  "explorer.search.content.empty":
+    "Aucun fichier n’est ouvert, il n’y a donc aucun texte à chercher. Ouvrir un fichier l’ajoute ici.",
+  "explorer.search.content.refused": "{name} n’a pas été cherché. {reason}",
+  "explorer.search.content.line": "ligne {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# autre correspondance dans ce fichier} other {# autres correspondances dans ce fichier}}",
+  "pane.copy.refused":
+    "Le presse-papiers a refusé l’écriture, rien n’a donc été copié. La sélection est toujours là, et Command-C la copie.",
+  "pane.paste.refused": "Le presse-papiers n’a pas pu être lu, rien n’a donc été collé. Command-V le colle.",
+  "pane.copy.joined": "Copier avec les lignes jointes",
+  "pane.copy.joined.done":
+    "{n, plural, one {Copié, avec # saut de ligne retiré.} other {Copié, avec # sauts de ligne retirés.}}",
+  "pane.copy.joined.none":
+    "Rien n’a été copié : aucune ligne sélectionnée n’était coupée au bord du volet. Command-C copie la sélection telle quelle.",
+  "cover.word": "[masqué]",
+  "cover.spoken": "masqué",
+  "cover.press": "Valeur masquée. Appuyez pour l’afficher pendant 10 secondes.",
+  "cover.none": "Il n’y a aucune valeur masquée à l’écran de ce volet.",
+  "cover.copy.title": "Copier une valeur masquée ?",
+  "cover.copy.body":
+    "Ce que vous copiez ou enregistrez contient une valeur masquée à l’écran, ou une ligne que vos propres motifs n’ont pas lue. Elle est écrite telle que le programme l’a affichée, là où d’autres programmes peuvent la lire.",
+  "cover.copy.yes": "La copier",
+  "cover.copy.no": "Ne pas copier",
+  "cover.pattern.invalid":
+    "Le motif {pattern} n’est pas une expression régulière que Tervin puisse lire, il ne masque donc rien.",
+  "cover.pattern.stopped":
+    "Le motif {pattern} a pris plus de 2 secondes et a été arrêté. Il ne masque rien tant que vous ne le modifiez pas ou ne redémarrez pas Tervin.",
+  "cover.pattern.unavailable":
+    "Le motif {pattern} n’a pas pu être exécuté, il ne masque donc rien tant que vous ne le modifiez pas ou ne redémarrez pas Tervin.",
+  "cover.settings.switch": "Masquer clés, tokens et mots de passe",
+  "cover.settings.switch.hint":
+    "Dans le terminal, les programmes plein écran, les cartes de commande, Historique, la recherche et le texte copié. Un appui en affiche un pendant 10 secondes, et en copier un demande d’abord.",
+  "cover.settings.hint":
+    "Ceci change ce qui est dessiné et rien d’autre. Le programme a bien affiché la valeur, elle est toujours enregistrée dans Historique, et les agents et scripts la lisent comme avant. Une valeur est trouvée par sa forme, un motif peut donc en manquer une. Les approbations, les Threads d’agents, Review et l’éditeur de fichiers ne sont pas couverts.",
+  "cover.settings.patterns":
+    "Vos propres motifs · une expression régulière par ligne, conservée en texte brut, écrivez donc la forme d’une valeur et non la valeur",
+  "dictation.off":
+    "La dictée est désactivée, le microphone n’a donc pas été ouvert. Activez-la dans Réglages, Apparence, Dictée.",
+  "dictation.nowhere": "Dictez depuis la surface Terminal, dans la zone de saisie ou à l’invite d’un volet.",
+  "dictation.noPrompt":
+    "Ce volet n’est pas à une invite que Tervin voit, et un programme lit les mots comme des touches, rien n’a donc été tapé. Dictez dans la zone de saisie, relisez, puis appuyez sur Taper.",
+  "dictation.password":
+    "Ce volet lit quelque chose qu’il n’affiche pas, comme un mot de passe. Le microphone est coupé et rien n’a été tapé.",
+  "dictation.gone": "Il n’y a rien là où dicter, rien n’a donc été tapé.",
+  "dictation.paneGone":
+    "Le volet dans lequel vous dictiez est terminé. Le microphone est coupé et les mots n’ont pas été gardés.",
+  "dictation.limit": "Le microphone se ferme après deux minutes. Appuyez de nouveau pour continuer.",
+  "dictation.microphone": "Le microphone s’est arrêté tout seul, comme lorsqu’on retire un casque.",
+  "dictation.failed": "macOS a cessé d’écouter : {reason}",
+  "dictation.nothing": "Aucun mot n’a été entendu.",
+  "dictation.unheard":
+    "Cette fenêtre ne pouvait pas entendre les réponses du moteur de reconnaissance, le microphone n’a donc pas été ouvert.",
+  "dictation.stillOn":
+    "Tervin n’a pas pu fermer le microphone : {reason}. Il se ferme de lui-même deux minutes après son ouverture.",
+  "dictation.mark.asking": "Ouverture du microphone",
+  "dictation.mark.on": "Microphone ouvert",
+  "dictation.mark.closing": "Microphone coupé, derniers mots",
+  "dictation.mark.composer": "pour la zone de saisie",
+  "dictation.mark.pane": "pour l’invite de ce volet",
+  "dictation.mark.stop": "Arrêter",
+  "dictation.mark.discard": "Abandonner",
+  "dictation.mark.cancel": "Annuler",
+  "dictation.button": "Dicter",
+  "dictation.button.stop": "Arrêter la dictée",
+  "dictation.settings": "Dictée",
+  "dictation.settings.hint":
+    "macOS transforme votre parole en texte sur ce Mac. Une langue qu’il ne peut reconnaître qu’en envoyant le son à Apple est refusée. Tervin ne garde aucun son et ne télécharge rien.",
+  "dictation.settings.programs":
+    "macOS vous demande deux fois la première fois. Une fois qu’il laisse Tervin utiliser le microphone, un programme d’un volet, un agent compris, peut aussi l’utiliser, et macOS ne redemande pas.",
+  "dictation.settings.switch": "Proposer la dictée",
+  "dictation.settings.switch.hint":
+    "Un appui ouvre le microphone, et un second appui, Escape ou deux minutes le ferment. Les mots attendent dans la zone de saisie ou à l’invite et ne sont pas envoyés.",
+  "dictation.settings.language": "Langue de dictée",
+  "dictation.settings.language.why":
+    "Seulement les langues que macOS reconnaît sur ce Mac. Ajoutez-en une dans Réglages Système, Clavier, Dictée.",
+  "dictation.settings.own": "La langue de ce Mac",
+  "dictation.settings.absent": "{language} (absente de ce Mac)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {# autre langue est laissée} other {# autres langues sont laissées}} de côté, parce que macOS enverrait le son à Apple.",
+  "pane.mouse.keep": "Ne pas donner la souris aux programmes d’ici",
+  "pane.mouse.give": "Laisser les programmes d’ici utiliser la souris",
+  "pane.mouse.kept":
+    "Les programmes de ce volet ne reçoivent plus la souris : un glissement sélectionne du texte.",
+  "pane.mouse.given": "Les programmes de ce volet reçoivent de nouveau la souris quand ils la demandent.",
+  "pane.mouse.none": "Il n’y a aucun terminal ici dont changer la souris.",
+  "pane.duplicate.noCommand":
+    "Rien n’a été dupliqué. Tervin n’a plus de commande qui atteigne l’hôte de ce volet, et un shell ici serait sur cette machine.",
+  "pane.link.remoteFile":
+    "Ce fichier est sur l’hôte du volet. Tervin n’a rien ouvert, puisque le même chemin sur cette machine est un autre fichier.",
+  "pane.attachScreen": "Laisser un agent lire ou surveiller cet écran une fois",
+  "pane.attachScreen.noTerminal": "Ce volet n’a aucun terminal actif à lire.",
+  "pane.attachScreen.done":
+    "Dans les cinq minutes, un agent peut obtenir cet écran une fois avec tervin ctl read-screen, ou surveiller le volet une fois pour un texte avec wait-text, à qui on ne dit que oui ou non.",
+  "pane.watchScreen.began":
+    "Un agent surveille un volet que vous avez joint en attendant un texte. Son menu propose Reprendre cet écran.",
+  "pane.takeScreenBack": "Reprendre cet écran",
+  "pane.takeScreenBack.done": "Aucun agent ne peut lire ni surveiller cet écran maintenant.",
+  "pane.takeScreenBack.late":
+    "Il n’y avait rien à reprendre : un agent l’avait déjà utilisé, ou cinq minutes étaient passées.",
+  "explorer.copyPath": "Copier le chemin",
+  "explorer.menu.label": "Actions pour {name}",
+  "explorer.menu.open": "Ouvrir",
+  "explorer.menu.insert": "Insérer le chemin dans le terminal",
+  "explorer.menu.agent": "Joindre à un prompt d’agent",
+  "explorer.menu.file": "Nouveau fichier",
+  "explorer.menu.folder": "Nouveau dossier",
+  "explorer.menu.rename": "Renommer",
+  "explorer.menu.trash": "Mettre à la corbeille",
+  "explorer.new": "Nouveau",
+  "explorer.new.why": "Créer un fichier ou un dossier dans {name}.",
+  "explorer.change.name": "Nom",
+  "explorer.change.cancel": "Annuler",
+  "explorer.change.keep": "Le garder",
+  "explorer.change.file.title": "Nouveau fichier dans",
+  "explorer.change.file.go": "Créer le fichier",
+  "explorer.change.folder.title": "Nouveau dossier dans",
+  "explorer.change.folder.go": "Créer le dossier",
+  "explorer.change.rename.title": "Renommer",
+  "explorer.change.rename.go": "Renommer",
+  "explorer.change.trash.title": "Mettre à la corbeille :",
+  "explorer.change.trash.go": "Mettre à la corbeille",
+  "explorer.change.trash.folder": "et tout ce qu’il contient.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Il y a # modification non enregistrée ici, et elle part aussi. Elle n’est dans aucun fichier, Tervin ne peut donc pas la récupérer.} other {Il y a # modifications non enregistrées ici, et elles partent aussi. Elles ne sont dans aucun fichier, Tervin ne peut donc pas les récupérer.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Il y a # modification non enregistrée ici. Elle passe au nouveau nom avec le fichier et n’est toujours pas enregistrée.} other {Il y a # modifications non enregistrées ici. Elles passent au nouveau nom avec leurs fichiers et ne sont toujours pas enregistrées.}}",
+  "explorer.change.busy": "Demandé, en attente de la réponse.",
+  "explorer.change.needsName": "Saisissez d’abord un nouveau nom.",
+  "explorer.change.reads": "Le nom contient un caractère caché :",
+  "explorer.change.editLeft":
+    "Tervin garde encore une modification non enregistrée sous {path}, où il n’y a plus de fichier maintenant. Créez un fichier de ce nom et ouvrez-le pour retrouver la modification.",
+  "explorer.change.editThere":
+    "Rien n’a été renommé. Tervin garde encore une modification non enregistrée sous ce nom, et celle-ci la remplacerait.",
+  "explorer.menu.insert.nopane": "Aucun volet n’est ouvert, il n’y a donc nulle part où écrire le chemin.",
+  "explorer.copyPath.why": "Copier le chemin de {name}.",
+  "explorer.copyPath.done": "{path} copié.",
+  "explorer.copyPath.refused":
+    "Le presse-papiers a refusé l’écriture, rien n’a donc été copié. Le chemin est dans l’infobulle de cette ligne.",
+  "explorer.footer.click":
+    "Un clic ouvre le fichier dans un panneau : markdown rendu, une image ou un PDF affiché, tout le reste comme son propre texte, modifiable là où Tervin peut l’écrire.",
+  "explorer.footer.menu":
+    "Faites un clic droit sur une ligne, ou appuyez sur Shift-F10, pour ouvrir, copier, insérer, révéler, créer, renommer ou mettre à la corbeille. Insérer tape le chemin à l’invite sans Return.",
+  "viewer.document": "Document",
+  "viewer.file": "Fichier",
+  "viewer.picture": "Image",
+  "viewer.bytes": " · {n} octets",
+  "viewer.back": "Retour",
+  "viewer.split": "Ouvrir dans une division",
+  "viewer.split.why":
+    "Afficher ce fichier dans un volet à côté de celui qui a le focus. Une modification non enregistrée le suit.",
+  "viewer.save.otherView": "il est ouvert deux fois ici, et le serveur de langage travaille avec l’autre",
+  "threadPane.name": "Conversation",
+  "threadPane.reading": "Lecture de ce Thread…",
+  "threadPane.missing":
+    "Ce Thread n’est pas ici. Il a été oublié, est sorti de l’historique par ancienneté, ou a été enregistré par un autre exemplaire de Tervin. Le volet est gardé : fermez-le quand vous avez fini.",
+  "threadPane.unread": "Ce Thread n’a pas pu être lu : {reason}",
+  "threadPane.again": "Le relire",
+  "threadPane.deaf":
+    "Ce Thread ne prend plus de message maintenant : son agent ne s’exécute pas. Ce que vous tapez est gardé ici, et rien n’est envoyé.",
 };
 
 export const READ: LanguageFile["READ"] = {};
