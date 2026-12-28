@@ -5511,6 +5511,40 @@ export interface GhosttyLine {
 
 export const ghosttyConfig = () => invoke<GhosttyConfig>("ghostty_config");
 
+export type OtherTerminal = "iterm2" | "terminal" | "alacritty";
+
+/** `#rrggbb`, or null where the file does not say. */
+export interface OtherTerminalColours {
+  ansi: (string | null)[];
+  foreground: string | null;
+  cursor: string | null;
+  background: string | null;
+  /** Whether one was given in another space than sRGB and is read as sRGB. */
+  other_space: boolean;
+}
+
+/** Another terminal's settings in Tervin's words (#1015): `Found` in `other_terminals.rs`. */
+export interface OtherTerminalFound {
+  files: { path: string; problem: string | null }[];
+  settings: { name: string; field: string; value: string | number | boolean; note: string }[];
+  keys: { name: string; keys: string; action: string; note: string }[];
+  profiles: {
+    name: string;
+    main: boolean;
+    opens: boolean;
+    font_family: string | null;
+    font_size: number | null;
+    cwd: string | null;
+    command: { shown: string; program: string | null; args: string[]; why: string | null } | null;
+    colours: OtherTerminalColours | null;
+  }[];
+  left: { at: string; names: string[]; why: string }[];
+}
+
+/** Null when the person chose no file. The host opens the dialog, so no path is given here. */
+export const otherTerminalSettings = (app: OtherTerminal, choose: boolean) =>
+  invoke<OtherTerminalFound | null>("other_terminal_settings", { app, choose });
+
 export const extensionList = () => invoke<ExtensionRow[]>("extension_list");
 
 /** Read a folder: what is in it and a digest of all of it. Installs nothing. */

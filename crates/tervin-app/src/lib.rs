@@ -82,6 +82,7 @@ pub mod open_files;
 pub mod opened_links;
 pub mod orbit;
 pub mod origin;
+pub mod other_terminals;
 pub mod pane_agents;
 pub mod pane_move;
 pub mod partner;
@@ -1619,6 +1620,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::proofmesh_watch_start,
             commands::extension_list,
             commands::ghostty_config,
+            commands::other_terminal_settings,
             commands::extension_inspect,
             commands::extension_install,
             commands::extension_fetch,

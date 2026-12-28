@@ -9,7 +9,7 @@
 
 import { create } from "zustand";
 import * as api from "./api";
-import { historyFromStored, withChanges, type SettingChange } from "./settingshistory";
+import { historyFromStored, pressUnderWay, withChanges, type SettingChange } from "./settingshistory";
 import {
   DEFAULT_PALETTE_ID,
   RENAMED_PALETTES,
@@ -1138,7 +1138,7 @@ const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
  * and the split is not a reason to make them lose it — `registerCustomPalettes` brings a
  * stored fused theme forward and says what it dropped.
  */
-const CUSTOM_THEMES_KEY = "customThemes";
+export const CUSTOM_THEMES_KEY = "customThemes";
 
 /**
  * How to name a host in a sentence.
@@ -4250,9 +4250,10 @@ interface WorkspaceActions {
    * answer, restored by the write that was meant to prevent it.
    *
    * A patch rather than a whole map, so a caller cannot silently drop a row it did not
-   * know about. `null` unbinds, exactly as in `setKeybinding`.
+   * know about. `null` unbinds, exactly as in `setKeybinding`, and `undefined` drops the
+   * override, exactly as in `resetKeybinding`.
    */
-  setKeybindings: (patch: BindingOverrides) => void;
+  setKeybindings: (patch: Record<string, string | null | undefined>) => void;
   /**
    * Drop the override for an action, so it follows `DEFAULT_BINDINGS` again.
    *
@@ -8063,7 +8064,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   setKeybindings: (patch) => {
-    const keybindings = { ...get().keybindings, ...patch };
+    const keybindings = Object.fromEntries(
+      Object.entries({ ...get().keybindings, ...patch }).filter(
+        (row): row is [string, string | null] => row[1] !== undefined,
+      ),
+    );
     set({ keybindings });
     // One write for the whole decision, which is what keeps the order of two changes
     // from being decided by a thread pool. Best-effort like the rest.
@@ -10345,7 +10350,7 @@ function recordSettingChanges(s: WorkspaceState, previous: WorkspaceState): void
       s.keybindings === previous.keybindings)
   )
     return;
-  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now());
+  const settingsHistory = withChanges(s.settingsHistory, previous, s, Date.now(), pressUnderWay());
   if (settingsHistory === s.settingsHistory) return;
   useWorkspace.setState({ settingsHistory });
   const json = JSON.stringify(settingsHistory);

@@ -28,6 +28,16 @@ marked superseded. Each entry below says what a person who used one of them does
   Homebrew, and not for a volta or asdf shim or the installer's `/usr/local/bin/node`.
 - "What this pane runs in" in the command palette says all three once.
 
+### Settings from another terminal, and sets of settings
+
+- Settings, Appearance, Settings from another terminal reads the font, colours, cursor, keys and profiles of iTerm2, Terminal
+  or Alacritty when you press Read, or from a file you choose. You see what each line becomes in Tervin, and only what you
+  tick is taken. The rest is listed with the reason. Their files are never changed.
+- A profile becomes a terminal profile beside yours. Its command is shown, and is taken only with a tick of its own. A key that
+  would type something, and a setting that lets a program do more, are not taken.
+- Settings, Appearance, Sets of settings keeps named copies of your appearance, terminal settings and keys. Switch between them
+  there or from the command palette. Change history puts back what a switch changed.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an
@@ -832,7 +842,8 @@ marked superseded. Each entry below says what a person who used one of them does
 - **Two of those formats are read again since 2026-12-13**: a Ghostty theme (#337) and an
   iTerm2 `.itermcolors` scheme (#574) open in the palette editor through the same *Import
   from a file…*, as a draft with its contrast measured, when the file holds colours and
-  nothing else. `.terminal` and Alacritty profiles and the picture are still gone.
+  nothing else. The picture is still gone, and a `.terminal` or an Alacritty config is read
+  again under Settings, Appearance (#1015).
 
 ### Installing the shell hook on a remote host is gone
 

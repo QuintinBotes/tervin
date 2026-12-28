@@ -1530,6 +1530,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "One choice per host the connections editor above it lists; with no host that editor says " +
       "so, and this draws only the deny-only absence.",
   },
+  "surfaces/settings/otherterminals.tsx": {
+    sites: false,
+    because: "With no settings found it says so and names the way to choose a file; a list with no rows is not drawn.",
+  },
+  "surfaces/settings/settingssets.tsx": {
+    sites: false,
+    because: "With no set it is its one sentence under the field and the button that save one.",
+  },
   "surfaces/settings/changes.tsx": {
     sites: false,
     because: "With no change recorded it says so in one sentence of its own, or that the list could not be read.",

@@ -90,6 +90,7 @@ import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
 import { t } from "../lib/strings";
 import { openWithVariables } from "../lib/variablesets";
+import { isInForce, loadSettingsSets, switchToSet, useSettingsSets } from "../lib/settingssets";
 import { isFarBlock } from "../terminal/farshell";
 import { runsInNotice } from "../terminal/runsin";
 import {
@@ -414,6 +415,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const [commits, setCommits] = useState<api.Commit[]>([]);
   const [saved, setSaved] = useState<api.SavedConnection[]>([]);
   const [variableSets, setVariableSets] = useState<api.VariableSet[]>([]);
+  const settingsSets = useSettingsSets();
+  useEffect(loadSettingsSets, []);
   /** The row that is waiting for a word, or null while the rows are on screen. */
   const [ask, setAsk] = useState<Ask | null>(null);
   // While a row asks for a word, what is typed is that word and never a limit.
@@ -839,6 +842,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             ? "default for new panes"
             : undefined,
         run: () => void s.launchTerminalProfile(profile.id),
+      });
+    }
+    // One press, because a set holds no more than the settings history can put back (#1015).
+    for (const set of settingsSets ?? []) {
+      out.push({
+        id: `settings.set.${set.name}`,
+        label: t("palette.settingsSet", { name: set.name }),
+        category: "Workspace",
+        hint: isInForce(set) ? t("settings.sets.inUse") : undefined,
+        run: () => s.pushNotice(switchToSet(set)),
       });
     }
     for (const set of variableSets) {
@@ -1905,7 +1918,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, windows, mutes]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

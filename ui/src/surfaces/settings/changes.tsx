@@ -19,6 +19,7 @@ import {
   type SettingValue,
 } from "../../lib/settingshistory";
 import type { GhosttyField } from "../../lib/ghostty";
+import { applySettings } from "../../lib/settingssets";
 import { useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { resolvePalette } from "../../design/themes";
@@ -104,6 +105,15 @@ function putBack({ setting, before, after }: SettingChange): string {
   return t("settings.changes.done", { name, value });
 }
 
+/** Put back all of one press that still stands. Together, because two actions can have exchanged keys. */
+function putBackPress(press: number): string {
+  const s = useWorkspace.getState();
+  const now = ordinarySettings(s);
+  const rows = (s.settingsHistory ?? []).filter((c) => c.press === press && now.get(c.setting) === c.after);
+  const refused = applySettings(rows.map((c) => [c.setting, c.before]));
+  return [t("settings.changes.press.done", { n: rows.length }), ...refused].join(" ");
+}
+
 export function ChangesSection() {
   const s = useWorkspace();
   const [said, setSaid] = useState("");
@@ -135,8 +145,12 @@ export function ChangesSection() {
         </p>
       ) : (
         <ul aria-label={t("settings.changes.list")} className={`${LIST} m-0 list-none p-0`}>
-          {history.map((change) => {
-            const { setting, before, after, at } = change;
+          {history.map((change, index) => {
+            const { setting, before, after, at, press } = change;
+            const together =
+              press !== undefined && history[index - 1]?.press !== press
+                ? history.filter((c) => c.press === press && now.get(c.setting) === c.after).length
+                : 0;
             const name = nameOf(setting);
             const current = now.get(setting);
             return (
@@ -152,6 +166,21 @@ export function ChangesSection() {
                   <time dateTime={new Date(at).toISOString()} className={NOTE}>
                     {new Date(at).toLocaleString()}
                   </time>
+                  {together > 1 && (
+                    <span>
+                      <SettingsButton
+                        variant="ghost"
+                        size="inline"
+                        testId="settings-change-press"
+                        onClick={() => {
+                          setSaid(putBackPress(press!));
+                          status.current?.focus();
+                        }}
+                      >
+                        {t("settings.changes.press", { n: together })}
+                      </SettingsButton>
+                    </span>
+                  )}
                 </div>
                 {current === after ? (
                   <SettingsButton

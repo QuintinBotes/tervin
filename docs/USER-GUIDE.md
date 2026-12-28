@@ -35,6 +35,17 @@ A key can be a sequence of any length, and can do several things in turn. The pa
 far. Escape lets go of them; a key that is not part of the sequence sends them all to the program. Ghostty's key
 tables are not used, nor any key that would type.
 
+**If you come from iTerm2, Terminal or Alacritty**, Settings › Appearance › Settings from another
+terminal reads that application's settings when you press Read, or a file you choose: iTerm2's `.itermcolors` or a profile
+exported as JSON, a `.terminal`, or an `alacritty.toml`. Each line says what it becomes, and only what you tick is taken. What is not
+taken is listed with the reason. A profile becomes a terminal profile beside yours, and its command has a tick of its own.
+Alacritty's older YAML file is not read; `alacritty migrate` turns it into the new one. For iTerm2 profiles kept in a folder
+of your own, choose the file.
+
+**To switch between looks**, save the settings as they are under Settings › Appearance › Sets of settings, and pick a set there or in
+the command palette. A set holds your appearance, terminal settings and keys, without keys you made yourself. Change
+history puts back what a switch changed, one setting at a time or all of it. Sets are not in `settings.toml`, which holds what is in force.
+
 Every command you run becomes a **Block**: its output, exit code, duration and any diagnostics,
 searchable later from ⇧⌘F and listed under History › Commands. This needs the shell integration
 Tervin injects into zsh, bash and fish; a pane where it could not be injected says so.

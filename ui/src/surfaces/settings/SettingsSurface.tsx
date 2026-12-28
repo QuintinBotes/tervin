@@ -59,6 +59,8 @@ import { AppearanceSection } from "./appearance";
 import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
 import { ChangesSection } from "./changes";
+import { OtherTerminalsSection } from "./otherterminals";
+import { SettingsSetsSection } from "./settingssets";
 import { ChecksSection } from "./checks";
 import { ReviewersSection } from "./reviewers";
 import { ReviewVoiceSection } from "./reviewvoice";
@@ -124,6 +126,10 @@ function GroupBody({ id }: { id: string }) {
       return <ReviewVoiceSection />;
     case "terminals":
       return <TerminalProfilesSection />;
+    case "otherTerminals":
+      return <OtherTerminalsSection />;
+    case "settingsSets":
+      return <SettingsSetsSection />;
     case "variables":
       return <VariablesSection />;
     case "triggers":

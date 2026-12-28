@@ -29,7 +29,25 @@ export interface SettingChange {
   after: SettingValue;
   /** Milliseconds since the epoch. */
   at: number;
+  /** The same number on every change one press made, where a press can make several. */
+  press?: number;
 }
+
+let press: number | undefined;
+let lastPress = 0;
+
+/** Do what one press asks for, so that its changes are recorded, kept and put back together. */
+export function inOnePress(work: () => void): void {
+  press = lastPress = Math.max(Date.now(), lastPress + 1);
+  try {
+    work();
+  } finally {
+    press = undefined;
+  }
+}
+
+/** The press under way, for the recorder. */
+export const pressUnderWay = (): number | undefined => press;
 
 /**
  * Fifty, because a setting is changed a few at a time, so fifty reaches back weeks, and
@@ -160,12 +178,22 @@ export function ordinarySettings(s: OrdinarySettings, unset = true): Map<string,
   return out;
 }
 
+/**
+ * The newest fifty, and the rest of a press the fiftieth is part of: one that switches to a named
+ * set can change more than fifty, and a former value that fell off could not be put back.
+ */
+function capped(rows: SettingChange[]): SettingChange[] {
+  const last = rows[SETTINGS_HISTORY_CAP - 1]?.press;
+  return rows.filter((row, at) => at < SETTINGS_HISTORY_CAP || (last !== undefined && row.press === last));
+}
+
 /** The history with what moved between two states added, newest first; the same array when nothing did. */
 export function withChanges(
   history: SettingChange[],
   from: OrdinarySettings,
   to: OrdinarySettings,
   at: number,
+  press?: number,
 ): SettingChange[] {
   // The switch going on for the first time takes no setting away, so it is not told as that.
   const unset = Boolean(from.ghostty?.kept && to.ghostty?.kept);
@@ -173,12 +201,15 @@ export function withChanges(
   const after = ordinarySettings(to, unset);
   let next = history;
   for (const setting of new Set([...before.keys(), ...after.keys()])) {
-    const change = { setting, before: before.get(setting), after: after.get(setting), at };
+    const change = { setting, before: before.get(setting), after: after.get(setting), at, ...(press && { press }) };
     if (change.before === change.after) continue;
     const last = next[0];
     // One adjustment still under way. Not when it arrives back where it began: a change put
     // back straight away is a change of its own, and joined to the first it would be neither.
+    // Nor a press of its own, whose former value would be the one before the adjustment.
     const joins =
+      press === undefined &&
+      last?.press === undefined &&
       last?.setting === setting &&
       (typeof change.after === "number" || setting === "appearance.fontFamily") &&
       last.after === change.before &&
@@ -186,7 +217,7 @@ export function withChanges(
       at - last.at < ONE_ADJUSTMENT_MS;
     next = joins
       ? [{ ...change, before: last.before }, ...next.slice(1)]
-      : [change, ...next].slice(0, SETTINGS_HISTORY_CAP);
+      : capped([change, ...next]);
   }
   return next;
 }
@@ -197,24 +228,31 @@ export function withChanges(
  */
 export function historyFromStored(stored: unknown, now: OrdinarySettings): SettingChange[] {
   if (!Array.isArray(stored)) return [];
-  const known = ordinarySettings(now, false);
-  return stored
-    .flatMap((row: unknown): SettingChange[] => {
+  const fits = fitsNow(now);
+  return capped(
+    stored.flatMap((row: unknown): SettingChange[] => {
       if (typeof row !== "object" || row === null) return [];
-      const { setting, before, after, at } = row as Record<string, unknown>;
+      const { setting, before, after, at, press } = row as Record<string, unknown>;
       if (typeof setting !== "string" || typeof at !== "number") return [];
-      const fits = (value: unknown): value is SettingValue => {
-        if (setting === "disclosure") return (DISCLOSURE_LEVELS as readonly unknown[]).includes(value);
-        if (setting.startsWith("keybindings.")) {
-          return (
-            !GUARDED_CHORDS.includes(setting.slice("keybindings.".length)) &&
-            (value === undefined || value === null || typeof value === "string")
-          );
-        }
-        if (value === undefined) return isGhosttyField(setting.replace(/^appearance\./, ""));
-        return known.has(setting) && typeof value === typeof known.get(setting);
-      };
-      return fits(before) && fits(after) ? [{ setting, before, after, at }] : [];
-    })
-    .slice(0, SETTINGS_HISTORY_CAP);
+      return fits(setting, before) && fits(setting, after)
+        ? [{ setting, before, after, at, ...(typeof press === "number" && { press }) }]
+        : [];
+    }),
+  );
+}
+
+/** Whether a stored value is one this build has a setting for, of that setting's own type. */
+export function fitsNow(now: OrdinarySettings): (setting: string, value: unknown) => value is SettingValue {
+  const known = ordinarySettings(now, false);
+  return (setting, value): value is SettingValue => {
+    if (setting === "disclosure") return (DISCLOSURE_LEVELS as readonly unknown[]).includes(value);
+    if (setting.startsWith("keybindings.")) {
+      return (
+        !GUARDED_CHORDS.includes(setting.slice("keybindings.".length)) &&
+        (value === undefined || value === null || typeof value === "string")
+      );
+    }
+    if (value === undefined) return isGhosttyField(setting.replace(/^appearance\./, ""));
+    return known.has(setting) && typeof value === typeof known.get(setting);
+  };
 }
