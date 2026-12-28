@@ -9,7 +9,7 @@
 //! command boundaries by scraping prompts guesses wrong on multi-line prompts,
 //! right-hand prompts, and reflow, and a wrong boundary is worse than none.
 
-use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
+use crate::far::{self, Far, FarAnswer, FarMark, FarOffered, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
@@ -710,6 +710,34 @@ impl BlockBuilder {
         }
     }
 
+    /// The key that asks a set-up shell what completes its line is about to be sent (#1033).
+    pub fn ask_far(&mut self) -> Result<(), FarRefusal> {
+        self.far.as_mut().ok_or(FarRefusal::NotSetUp)?.ask()
+    }
+
+    /// It was not sent.
+    pub fn far_not_asked(&mut self) {
+        if let Some(far) = &mut self.far {
+            far.not_asked();
+        }
+    }
+
+    /// What that shell answered, or `None` while it has not.
+    pub fn far_offered(&self) -> Result<Option<&FarOffered>, FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .offered_names()
+    }
+
+    /// Whether `rest` is the rest of a word it offered for the line as it stands.
+    pub fn may_fill_far(&self, rest: &str) -> Result<(), FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .may_fill(rest)
+    }
+
     /// [`Self::consume`], and the prompt marks in `chunk` that it believed of a set-up shell, as
     /// they were written after `133;`: see [`PtyChunk::signed_marks`]. In one call, because a line
     /// that was given up between the two would leave the window with a start and no card for it.
@@ -1083,7 +1111,11 @@ impl BlockBuilder {
             }
             FarMark::Executed => self.start_far(events),
             FarMark::Finished(exit_code) => self.finish_command(exit_code, events),
-            FarMark::PromptEnd | FarMark::Command(_) | FarMark::Again(_) => {}
+            FarMark::PromptEnd
+            | FarMark::Command(_)
+            | FarMark::Again(_)
+            | FarMark::Asks
+            | FarMark::Offered(_) => {}
         }
         true
     }

@@ -751,6 +751,9 @@ fn a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed() {
     assert_eq!(block.host, "shell zsh");
     assert!(block.note.unwrap().contains("Tervin cannot check"));
     assert_eq!(text(&pane.runs("echo again")).trim(), "again");
+    // Its completions are not asked for: another client's typing is not seen here (#1033).
+    let refused = far_shell::ask(&state, &pane.id, WAIT).unwrap_err();
+    assert_eq!(refused.code, "far_shell_not_offered");
     // Attached again and set up again, it is one shell with one hook.
     window.detach();
     let window = Window::attach(&state, server.spec(), None);

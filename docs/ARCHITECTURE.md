@@ -2744,6 +2744,19 @@ its own status (`the_command_that_led_to_the_shell_ends_with_its_own_status`). I
 running". `consume_with_marks` answers with the marks and the events of a chunk together, because a line given up between
 two calls would leave the window with a start and no card for it.
 
+**That shell answers for its own completions, to a key the line bound** (#1033). ⌘E there sends `far::ASK_KEY` and
+nothing else: a zsh widget or a bash `bind -x` command is no command, so there is no history entry and no card, and the
+shell says itself what its line is. The completions run in a child process that ends itself and all it started after
+three seconds, also after a Control-C, so what they load or set is not left in the shell; the child names its own process
+group and never group 0, which could be the person's shell. zsh gives it one only under `monitor`, which is set while it is asked. The answer is one mark. It is read only if it was asked for,
+at most 200 names, and it is dropped by anything written to the pane since or by a new prompt. `far_shell_fill` types
+the rest of a word only where it is, to the letter, one that was offered, under `pane_order`. A pane of
+tmux is refused both, because tmux can say where its cursor stands and not that its line is the same one
+(`a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind`,
+`a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back`). A line holding a substitution
+gets no completions run for it, because compsys expands a path while it completes it. The key is not sent after a key that may have
+run the line (`stays_in_the_line`) until a new prompt, because the mark that says a command started comes later than the next key can.
+
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
 read where a line would run, so they cannot disagree. Empty is taken from the command line by
@@ -6131,7 +6144,7 @@ runs a sequence whose second step is meaningless until the first has run, so wai
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
 Nothing else in `ui/src` does. The other is `tervin-app/src/far_shell.rs` (#994): one line of Tervin's own, about
-a thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
+four thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
 sends it, and the host refuses any text but the one it showed and appends the Return itself. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in

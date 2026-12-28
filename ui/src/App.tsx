@@ -83,6 +83,7 @@ import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
 import { holdingKeyboard } from "./lib/panemove";
+import { setUpShell } from "./terminal/farshell";
 import { giveBack } from "./terminal/heldkeys";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
@@ -4744,9 +4745,13 @@ export function dispatchAction(
     // control `docs/DESIGN.md` rejects by name.
     case "completion.open": {
       if (!pane) return "unhandled";
+      // A set-up shell inside the pane's own says itself what its line is (#1033). Not in tmux,
+      // where another client's typing is not seen: the host refuses it.
+      const far = s.panes[pane]?.tmuxCc ? undefined : setUpShell(backendPaneId(pane));
       s.setCompletionMenu({
         paneId: pane,
-        line: lineToComplete(pane),
+        far,
+        line: far ? null : lineToComplete(pane),
         // The pane's own directory, not the project's: `git checkout ` completes to the
         // branches of the repository it was asked from.
         cwd: s.panes[pane]?.cwd ?? null,

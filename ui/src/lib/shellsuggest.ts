@@ -19,7 +19,7 @@ import { inlineSuggestion } from "./suggest";
 const PAUSE_MS = 300;
 
 /** What a shell reads as something other than itself, and any blank or control character. */
-const NOT_PLAIN = /[\s\x00-\x1f\x7f-\x9f'"\\$`!*?;&|<>(){}[\]#^~]/;
+export const NOT_PLAIN = /[\s\x00-\x1f\x7f-\x9f'"\\$`!*?;&|<>(){}[\]#^~]/;
 
 /** Quoting or a substitution: where such a line's last word begins is the shell's to say. */
 export const QUOTED = /['"\\$`]/;

@@ -1611,6 +1611,23 @@ export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shel
 export const farShellSetUp = (paneId: string, line: string) =>
   invoke<void>("far_shell_set_up", { paneId, line });
 
+/** What a shell that was set up offers for the line at its prompt (#1033). That machine's text. */
+export interface FarShellOffers {
+  /** The line as far as the cursor, as that shell has it. */
+  line: string;
+  /** Whole words, each going on from the line's last one. */
+  names: string[];
+  /** There were more than the host reads. */
+  cut: boolean;
+}
+
+/** Ask it. Rejects where its prompt does not have the keys, or it did not answer. */
+export const farShellComplete = (paneId: string) => invoke<FarShellOffers>("far_shell_complete", { paneId });
+
+/** Type the rest of a word it offered, with no Return. Rejects where the line changed since. */
+export const farShellFill = (paneId: string, rest: string) =>
+  invoke<void>("far_shell_fill", { paneId, rest });
+
 /** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
 export interface PictureSheet {
   alias: string;

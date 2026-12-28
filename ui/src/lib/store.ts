@@ -1285,6 +1285,11 @@ export interface CompletionSubject {
   cwd: string | null;
   /** The shell's answer, where Tab opened the menu and had it already (#993). */
   answer?: api.ShellCompletions;
+  /**
+   * The set-up shell inside the pane's own, which is asked instead (#1033): the host's id for the
+   * pane, and the command that led there. It says itself what its line is, so `line` is null.
+   */
+  far?: { backendId: string; command: string };
 }
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
