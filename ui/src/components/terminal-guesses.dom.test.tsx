@@ -126,7 +126,9 @@ function watched(): string[] {
 
 /** An echo that takes 80ms, for the claims that are about the pane and not about the far side. */
 function echoing() {
-  send = (bytes) => void setTimeout(() => feed(new TextDecoder().decode(bytes)), 80);
+  // Its own pane's: a late one is not for the next test's.
+  const output = feed;
+  send = (bytes) => void setTimeout(() => output(new TextDecoder().decode(bytes)), 80);
 }
 
 async function echoed(term: Terminal, text: string) {
@@ -195,11 +197,12 @@ describe("Typed letters in a pane whose shell is elsewhere", () => {
     await waitFor(() => expect(term.buffer.active.cursorX).toBe(2));
     echoing();
     const key = "gh" + "p_" + "aB3dE5gH7jK9mN2p".repeat(2);
+    await echoed(term, "abc ");
     term.input(key);
     await waitFor(() => expect(held(term)).toContain(key));
+    await echoed(term, "a");
     const seen = watched();
-    await echoed(term, "aB3d");
-    term.input("E");
+    term.input("B");
     await wait(20);
     expect(seen.join("")).toBe("");
   });
@@ -372,6 +375,8 @@ describe("Typed letters and a real shell behind a real ssh", () => {
     const seen = watched();
     term.input("\r");
     await waitFor(() => expect(line(term)).toBe("Password:"), { timeout: 10_000 });
+    // Long enough for every earlier key to have had its answer, so the place of the next is known.
+    await wait(1_000);
     for (const pause of [0, 150, 700]) {
       for (const ch of "hunter2") {
         term.input(ch);
