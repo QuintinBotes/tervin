@@ -7040,10 +7040,252 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.palettePreviousChord": "Paleta, prethodna kombinacija tipki",
   "keymap.findInTerminal": "Traži u terminalu",
   "keymap.searchEverywhere": "Traži posvuda",
+  "keymap.savedCommands": "Spremljene naredbe",
+  "keymap.jumpToADirectory": "Skoči u direktorij",
+  "keymap.commandHistory": "Povijest naredbi",
+  "keymap.describeACommand": "Opiši naredbu",
+  "keymap.dictateOrStop": "Diktiraj ili zaustavi",
+  "keymap.pasteHistory": "Povijest lijepljenja",
+  "keymap.findNext": "Traži sljedeće",
+  "keymap.findPrevious": "Traži prethodno",
+  "keymap.keyboardReference": "Pregled tipkovnice",
+  "keymap.closeOverlay": "Zatvori prekrivač",
+  "keymap.pinTheAgentsPanel": "Prikvači ploču Agenata",
+  "keymap.toggleFileExplorer": "Prikaži ili sakrij preglednik datoteka",
+  "keymap.hideOrShowTabStrip": "Sakrij ili prikaži traku kartica",
+  "keymap.settings": "Postavke",
+  "keymap.terminalSurface": "Površina Terminal",
+  "keymap.boardSurface": "Površina Board",
+  "keymap.agentsSurface": "Površina Agenti",
+  "keymap.reviewSurface": "Površina Review",
+  "keymap.historySurface": "Površina Povijest",
+  "keymap.graphSurface": "Površina Graph",
+  "keymap.usageSurface": "Površina Potrošnja",
+  "keymap.diagnosticsSurface": "Površina Dijagnostika",
+  "keymap.settingsSurface": "Površina Postavke",
+  "keymap.connections": "Veze",
+  "keymap.newThread": "Novi Thread",
+  "keymap.switchAgentProfile": "Promijeni profil agenta",
+  "keymap.interruptTheCurrentTurn": "Prekini trenutačni krug",
+  "keymap.denyThisPanesRequest": "Odbij zahtjev ovog okna",
+  "keymap.interruptFromComposer": "Prekini iz polja za poruku",
+  "keymap.cycleAgentMode": "Kruži načinima agenta",
+  "keymap.sendToAgent": "Pošalji agentu",
+  "keymap.routeToAgentOrTerminal": "Usmjeri agentu ili terminalu",
+  "keymap.selectAll": "Odaberi sve",
+  "keymap.clearTerminal": "Očisti terminal",
+  "keymap.copyWithLinesJoined": "Kopiraj sa spojenim retcima",
+  "keymap.showACoveredValue": "Prikaži prekrivenu vrijednost",
+  "keymap.toggleMouseReporting": "Uključi ili isključi javljanje miša",
+  "keymap.increaseFontSize": "Povećaj veličinu fonta",
+  "keymap.decreaseFontSize": "Smanji veličinu fonta",
+  "keymap.resetFontSize": "Vrati veličinu fonta",
+  "keymap.completeThisCommand": "Dovrši ovu naredbu",
+  "keymap.broadcastInputToThisTab": "Emitiraj unos na ovu karticu",
+  "keymap.viModeScrollback": "Scrollback u vi načinu",
+  "keymap.hintLinksPathsAndHashes": "Označi poveznice, putanje i hasheve",
+  "keymap.takeSuggestedWord": "Preuzmi predloženu riječ",
+  "keymap.ignoreThisSuggestion": "Zanemari ovaj prijedlog",
+  "keymap.previousBlock": "Prethodni Block",
+  "keymap.nextBlock": "Sljedeći Block",
+  "keymap.previousBookmark": "Prethodna knjižna oznaka",
+  "keymap.nextBookmark": "Sljedeća knjižna oznaka",
+  "keymap.aSpaceAtEitherEnd":
+    "Razmak na bilo kojem kraju ne bi se vidio u oznaci vezivanja. Napišite \\x20 ondje gdje mislite na rubni razmak, da redak pokaže što šalje.",
+  "keymap.xNeedsTwoHexDigits": "\\x treba dvije heksadecimalne znamenke, kao u \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} je izvan jednobajtnog raspona koji ovaj escape pokriva (00–7F). Za kodnu točku iznad toga napišite \\uXXXX ili sam znak.",
+  "keymap.uNeedsFourHexDigits": "\\u treba četiri heksadecimalne znamenke, kao u \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} je polovica surogatnog para, koju nijedan UTF-8 niz bajtova ne može sam nositi. Napišite sam znak.",
+  "keymap.theTextEndsInA": "Tekst završava usamljenom obrnutom kosom crtom. Napišite \\\\ za doslovnu.",
   "keymap.isNotAnEscapeThis":
     "\\{next} nije escape koji ovo polje čita. Cijeli popis: \\\\, \\r, \\n, \\t, \\xHH i \\uXXXX.",
+  "keymap.goToATabBy": "Idi na karticu po njezinu položaju",
+  "keymap.goToTab": "Idi na karticu {arg}",
+  "keymap.sendTextToThePane": "Pošalji tekst oknu",
   "keymap.theTextAsItWill":
     "Tekst kakav će biti poslan, sa svakim vidljivim bajtom: doslovni znakovi te \\\\, \\r, \\n, \\t, \\xHH (00-7F) i \\uXXXX. Ništa se ne dodaje, pa vezivanje koje treba pritisnuti Return završava s \\r.",
+  "keymap.then": "zatim {label}",
+  "keymap.movesToTheStartOf": "pomiče na početak retka",
+  "keymap.interruptsTheRunningCommand": "prekida naredbu koja se izvršava",
+  "keymap.signalsEndOfFile": "javlja kraj datoteke",
+  "keymap.movesToTheEndOf": "pomiče na kraj retka",
+  "keymap.killsToTheEndOf": "briše do kraja retka",
+  "keymap.searchesHistoryBackwards": "pretražuje povijest unatrag",
+  "keymap.killsTheLine": "briše redak",
+  "keymap.deletesTheWordBeforeThe": "briše riječ prije pokazivača",
+  "keymap.suspendsTheRunningCommand": "obustavlja naredbu koja se izvršava",
+  "keymap.anOverlayIsAField": "prekrivač je polje s popisom ispod",
+  "keymap.theComposerIsABox": "polje za poruku je okvir u koji upisujete prompt",
+  "keymap.aChordWithNoModifier":
+    "Kombinacija tipki bez modifikatora obično je tipkanje, a {field}: tipka bi odgovorila na ovu radnju umjesto da stigne do polja. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Vezivanje ovdje uzelo bi je terminalu. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Kombinacija tipki bez modifikatora obično je tipkanje i terminal nikad ne bi primio tipku. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} na promptu shella. Vezivanjem ovdje to se uzima terminalu.",
+  "keymap.isNotAValidChord": "„{keys}“ nije valjana kombinacija ni niz kombinacija tipki.",
+  "layouts.theTerminalProfileIsNo":
+    "Profil terminala {profileId} više nije u terminals.toml, pa se {titles} u „{name}“ otvaraju bez njegove teme i fonta. Ono što izvršavaju nije pogođeno: naredba, direktorij i okolina spremljeni su s konfiguracijom.",
+  "layouts.and": "{quoted} i {quoted2}",
+  "layouts.aControlCharacterWhichA": "kontrolni znak, koji uređivač retka čita kao tipku",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "dvosmjerni znak oblikovanja, koji mijenja redoslijed kojim se naredba crta",
+  "layouts.aLineOrParagraphSeparator":
+    "razdjelnik redaka ili odlomaka, koji prikaz može nacrtati kao kraj retka",
+  "layouts.aLoneSurrogateHalfOf": "usamljeni surogat, polovica znaka, koji bi bio upisan kao U+FFFD",
+  "layouts.notTypedItHoldsThe": "Ne upisuje se: sadrži {named}. Okno se otvara bez ičega upisanog.",
+  "layouts.tab": "Kartica {index},",
+  "layouts.theRepositoryRoot": "korijen repozitorija",
+  "layouts.thisLayoutIsNotValid": "Ovaj raspored nije valjan JSON, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutDoesNotName":
+    "Ovaj raspored ne navodi verziju rasporeda koju ova verzija čita, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutsSoNothingIn": "U ovom rasporedu {problem}, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutHasNoList": "Ovaj raspored nema popis okana, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Ovaj raspored definira više od {mAXCOMMITTEDPANES} okana ({n}), pa se ništa u njemu ne otvara: pregled navodi svako okno, a tako dugačak popis nitko ne čita.",
+  "layouts.paneOfThisLayoutHas": "Okno {index} ovog rasporeda nema id, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutDefinesThePane": "Ovaj raspored definira okno",
+  "layouts.moreThanOnceSoNothing":
+    "više od jednom, pa se ništa u njemu ne otvara: pregled ne bi mogao reći koja bi definicija vrijedila.",
+  "layouts.thisLayoutHasNoList2": "Ovaj raspored nema popis kartica, pa se ništa u njemu ne otvara.",
+  "layouts.tabOfThisLayoutHas":
+    "Kartica {index} ovog rasporeda nema stablo koje se parsira, pa se ništa u njemu ne otvara.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Stabla ovog rasporeda sadrže više od {mAXCOMMITTEDNODES} čvorova, pa se ništa u njemu ne otvara.",
+  "layouts.tabSTreeIsNested":
+    "Stablo kartice {index} ugniježđeno je dublje od {mAXCOMMITTEDDEPTH} razina, pa se ništa u ovom rasporedu ne otvara.",
+  "layouts.thisTabHoldsNoOther": "Ova kartica ne sadrži nijedno drugo okno, pa se ne otvara.",
+  "layouts.names": "navodi",
+  "layouts.andAnother": "; i",
+  "layouts.which": ", što",
+  "layouts.holds": "sadrži",
+  "layouts.aPaneOpensInOne": ". Okno se otvara samo u jednoj kartici, pa se otvara ondje.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", koje ovaj raspored ne definira, pa je taj dio njegova stabla izostavljen.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "ne sadrži nijedno okno, pa se ne otvara.",
+  "layouts.opensInAnotherWindowNumber": "otvara se u drugom prozoru, broj {number} ovog rasporeda.",
+  "layouts.putsPanesBehindOneAnother":
+    "stavlja okna jedno iza drugoga u jednoj podjeli, pa se pri otvaranju ne vidi svako ovdje navedeno okno.",
+  "layouts.hasASplitWhoseWritten":
+    "ima podjelu čiji zapisani udjeli nisu po jedan pozitivan broj za svaki dio koji sadrži, pa je ta podjela raspoređena na jednake udjele.",
+  "layouts.hasATitleHoldingA":
+    "ima naslov sa znakom koji se ovdje crta kao escape, pa se otvara s naslovom Shell.",
+  "layouts.thePane": "Okno",
+  "layouts.isDefinedAndNoTab": "definirano je i nijedna ga kartica ne imenuje, pa se ne otvara.",
+  "layouts.andItsCommandIsTyped": ", a njegova se naredba ondje upisuje.",
+  "layouts.climbsOutOfTheRepository": "izlazi iz repozitorija, pa se ovo okno otvara u {place},",
+  "layouts.thisPaneOpensAt": "Ovo se okno otvara u {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Njegov naziv ili naslov sadrži znak koji se ovdje crta kao escape, pa se otvara s nazivom Shell, umjesto da to unese u svoje zaglavlje i traku kartica.",
+  "layouts.noTabInThisLayout":
+    "Nijedna kartica u ovom rasporedu ne sadrži okno koje se može otvoriti, pa se ništa ne otvara.",
+  "linediff.theseTwoDifferOverLines":
+    "Ova se dva razlikuju u {n} redaka s jedne strane i {n2} s druge, što je više nego što Tervin poravnava. Obje su verzije ispod, neporavnate. U oba slučaja ništa nije zapisano.",
+  "links.open": "Otvori {what}",
+  "links.composeTo": "Sastavi za {what}",
+  "links.openAtLine": "Otvori {what} na retku {what2}",
+  "links.openAt": "Otvori {what} na {what2}:{what3}",
+  "links.openAtLine2": "Otvori {path} na retku {what}",
+  "links.openHttpLocalhost": "Otvori http://localhost:{port}",
+  "links.searchFor": "Traži {what}",
+  "links.openIssue": "Otvori issue {what}",
+  "links.showCommit": "Prikaži commit {text}",
+  "links.commitHash": "hash commita",
+  "links.emailAddress": "adresa e-pošte",
+  "links.issueReference": "referenca na issue",
+  "links.stackFrame": "okvir stoga",
+  "links.thisPasteContainsLinesWithout":
+    "Ovo lijepljenje sadrži redaka: {lines}. Bez bracketed pastea shell izvršava svaki čim stigne.",
+  "links.thisPasteIsCharacters": "Ovo lijepljenje ima znakova: {length}.",
+  "markdown.thisLinkHasNoDestination": "Ova poveznica nema odredište.",
+  "markdown.thisLinksDestinationContainsControl": "Odredište ove poveznice sadrži kontrolne znakove.",
+  "markdown.thisLinkStartsWithAnd": "Ova poveznica počinje s // i imenuje host, a ne putanju.",
+  "markdown.isNotASchemeTervin": "{name}: nije shema koju Tervin otvara.",
+  "overlap.youInYourProjectDirectory": "vi, u direktoriju vašeg projekta",
+  "overlap.anAgent": "agent",
+  "overlap.on": "{by} na {taskKey}",
+  "overlap.yourProjectDirectory": "Direktorij vašeg projekta",
+  "overlap.anAgentsCopy": "Kopija agenta",
+  "overlap.on2": "{who} na {runtimeName}",
+  "overlap.yourProjectDirectory2": "direktorij vašeg projekta",
+  "overlap.theCopyOfTheRepo": "kopija repozitorija u kojoj radi {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# datoteku} few {# datoteke} other {# datoteka}} također mijenja {who}",
+  "panes.sideBySide": "jedno uz drugo",
+  "panes.stacked": "naslagano",
+  "panes.grid": "mreža",
+  "panes.columnsThatScroll": "stupci koji se pomiču",
+  "panes.mainAndStack": "glavno i stog",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin je pokrenuo ovaj Thread u {path}, a runtime umjesto toga prijavljuje rad u {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "To se ne slaže, pa Tervin ne kaže u koje datoteke dospijevaju njegove izmjene.",
+  "placement.notWhereItStarted": "ne tamo gdje je počeo",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Uređuje izravno direktorij projekta. Drugi Thread koji uređuje iste datoteke doći će u sukob.",
+  "placement.sharedTree": "zajedničko stablo",
+  "placement.tervinCutThisThreadA":
+    "Tervin je ovom Threadu napravio worktree na {branch}, a runtime umjesto toga prijavljuje rad u {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "To se ne slaže, pa Tervin ne tvrdi da su izmjene ovog Threada izolirane od vašeg stabla.",
+  "placement.notInItsWorktree": "nije u svojem worktreeu",
+  "placement.workingInItsOwnWorktree":
+    "Radi u vlastitom worktreeu na {branch}. Necommitane izmjene čuvaju se kad ovaj Thread stane.",
+  "placement.itWasCheckedOutAt": "Odjavljen je na HEAD, pa rad koji niste commitali nije u njemu.",
+  "renderer.rendererPinnedToInSettings": "Renderer je u postavkama prikvačen na {forced}.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Prethodno pokretanje prestalo je odgovarati dok je koristilo renderer {attempted}, pa je Tervin prešao na {next}. Postavke → Izgled može prikvačiti renderer.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice zaustavljen je nakon {stoppedAfterSecs} s; ne zna se je li promijenio svoju pohranu.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice je prekinuo signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice izašao je s {exit}.",
+  "runrecord.neverRunFromTervin": "Nikad pokrenuto iz Tervina",
+  "runrecord.atStepOf": "na koraku {what} od {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Odbijeno prije nego što je išta poslano",
+  "runrecord.failedExit": "Nije uspjelo{where}, izlaz {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Prestalo čekati{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Odbijeno{where}: više naredbenih redaka",
+  "runrecord.paneStoppedReporting": "Okno prestalo javljati{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback u vi načinu",
+  "scrollback.lineOf": "redak {line} od {total}",
+  "scrollback.selectingLines": "odabir redaka",
+  "scrollback.pending": "na čekanju: {pending}",
+  "session.tabsSplitsEachPanesDirectory":
+    "Kartice, podjele, direktorij svakog okna i njegov nedavni izlaz vraćaju se pri pokretanju.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Nedavni izlaz sprema se nešifriran, svakih 30 sekundi dok okno ispisuje, u istu lokalnu bazu kao i Blockovi i zastarijeva u istom razdoblju zadržavanja. Isključivanjem se briše i kaže je li to uspjelo.",
+  "session.aPaneWhoseSessionThe":
+    "Okno čiju sesiju daemon još drži vraća se i radi, pod retkom koji kaže da je sesija iznad živa; okno koje ne može vratiti pokreće novi shell ispod starog izlaza, pod retkom koji kaže da ništa iznad ne radi. Svako okno kaže koje je od toga dvoje.",
+  "session.theProcessesDoNotThey":
+    "Procesi ne; izašli su s aplikacijom, pa svako okno pokreće novi shell ispod starog izlaza i to kaže.",
+  "severity.refused": "Odbijeno",
+  "severity.error": "Pogreška",
+  "severity.warning": "Upozorenje",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin nije rekao za koji je direktorij ovaj korak odlučen. Pokrenite ga ponovno.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {# korak nakon njega nije poslan.} few {# koraka nakon njega nisu poslana.} other {# koraka nakon njega nije poslano.}}",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {izvršen je # korak} few {izvršena su # koraka} other {izvršeno je # koraka}}, i svaki je uspio.",
+  "steprunner.wasNotStarted": "{name} nije pokrenut. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} stao je prije {where}: {reason} Za njega ništa nije poslano.{rest}",
+  "steprunner.stoppedAt": "{name} stao je na {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} prestao je čekati na {where}: nijedan Block za njega nije stigao unutar {n, plural, one {# minute} few {# minute} other {# minuta}}. Možda još radi u oknu. Ništa nije prekinuto i ništa dalje nije poslano.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} stao je na {where}: `{command}` je završio u ovom oknu, a izvršavanje ga nije poslalo, pa ono što okno radi više nije ovaj niz.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} stao je prije {where}: riječ je o {n, plural, one {# naredbenom retku} few {# naredbena retka} other {# naredbenih redaka}}, a program u ovom oknu nije uključio bracketed paste, pa bi stigli kao {n, plural, one {# zasebna naredba} few {# zasebne naredbe} other {# zasebnih naredbi}} umjesto kao jedan korak. Za njega ništa nije poslano.{rest}",
+  "steprunner.stoppedAt2": "{name} stao je na {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} otkazan je na {where}. Ništa nakon toga nije poslano; sve što već radi u oknu i dalje radi.{rest}",
+  "steprunner.exit": "{status} · izlaz {exitCode}",
+  "steprunner.beingChecked": "provjerava se",
+  "steprunner.waitingForPermission": "čeka dopuštenje",
+  "steprunner.waitingItsTurn": "čeka svoj red",
 };
 
 export const READ: LanguageFile["READ"] = {};
