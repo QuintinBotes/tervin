@@ -8,15 +8,26 @@
 
 import { useEffect, useRef } from "react";
 import * as api from "../lib/api";
+import { plainAddress, type PaneContent } from "../lib/session";
 import { useWorkspace, type Pane } from "../lib/store";
 import { t } from "../lib/strings";
 import { DRAFTS, onFilesChanged, unsavedHere } from "./drafts";
+
+/** What the host is told a pane shows, which `tervin ctl list-panes` prints: never where an internet page is. */
+function told(content: PaneContent): { path: string } | { thread: string } | { page: string } {
+  if (content.kind === "file") return { path: content.path };
+  if (content.kind === "thread") return { thread: content.threadId };
+  return { page: (!content.internet && content.address !== null && siteOf(content.address)) || "internet" };
+}
+
+/** The site alone: a path can hold what the person would not show an agent. */
+const siteOf = (address: string): string | undefined => plainAddress(address)?.replace(/^(https:\/\/)?([^/]*).*$/s, "$1$2");
 
 /** The panes that show something else than a terminal, as text, so that two answers can be compared. */
 const contentPanes = (panes: Record<string, Pane>): string =>
   JSON.stringify(
     Object.values(panes).flatMap(({ id, cwd, content }): api.ContentPane[] =>
-      !content ? [] : [{ id, cwd, ...(content.kind === "file" ? { path: content.path } : { thread: content.threadId }) }],
+      !content ? [] : [{ id, cwd, ...told(content) }],
     ),
   );
 

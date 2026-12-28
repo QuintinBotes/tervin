@@ -247,6 +247,40 @@ Tervin. No real Codex turn has been seen to go on this way, so the capability is
 - A preview the agent was given is refused after Tervin is opened again: its token was the old
   window's.
 
+### Starting a Codex Thread with Tervin closed
+
+```sh
+tervin agent start --profile codex --in ~/projects/app "Fix the failing auth tests"   # prints the Thread's id
+tervin agent list                 # the agents kept running, and where each stands
+tervin agent stop <thread-id>     # ends one that no open Tervin has; its worktree and what it did stay
+```
+
+It needs four things: Tervin closed and opened at least once before, a Codex profile with "Keep running when
+Tervin closes" on, a Git project with a commit, and a rule of yours. Nobody is there to ask, so without the rule it is
+refused. In the project's `.tervin/policy.yaml`, approved in Settings:
+
+```yaml
+rules:
+  - name: Start Codex from a command line
+    match: control
+    request: start-agent codex
+    effect: allow
+```
+
+- **What it asks once the command has ended waits until you open Tervin**, also what a rule of yours allows, and nothing
+  tells you that it waits. With Codex's sandbox on, an agent often gets no further than its first command outside it.
+  What it asks in the moment before that meets your rules as in Tervin. An MCP server's question in that moment ends the
+  agent, and the command says so.
+- **It ends** when you stop it, 24 hours after you started it if Tervin was not opened, or when the Mac restarts.
+  A finished agent also stays until then, idle.
+- When you open Tervin the Thread is there and live, as one kept over a quit is. The access mode is the profile's.
+- `tervin` has to be the program of the Tervin you open. A link to it is fine; a copy elsewhere is refused and names the right one.
+- The agent has the environment of the shell you type this in, which can differ from Tervin's. A `CODEX_HOME` exported
+  there picks the Codex account, unless the profile sets one.
+- Any other agent is refused: nothing can keep it running without a window. With Tervin open, start it there, or use
+  `tervin ctl launch-task` for a Task.
+- No real Codex turn has been run this way, only a stand-in for it.
+
 ## With circuit-breaker
 
 [circuit-breaker](https://github.com/QuintinBotes/circuit-breaker) keeps a debugging session whose
@@ -2352,7 +2386,8 @@ group still shows the tab on screen and any tab that wants you.
 Each row of `list-panes` has a `kind`. `terminal` is a shell or a program. `file` is a pane that shows
 a file (#1029), with its path in `file`. `thread` is a pane that shows an agent's conversation, with the
 Thread's id in `thread`, as `list-threads` prints it: the agent does not run in that pane, and closing it
-stops nothing. Neither takes text or has a screen, and every verb that needs a terminal is refused with
+stops nothing. `page` is a pane that shows a browser page: `page` holds the site of one on this machine, and only the
+word `internet` for any other. None of the three takes text or has a screen, and every verb that needs a terminal is refused with
 that reason.
 
 `list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in

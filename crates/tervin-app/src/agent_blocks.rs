@@ -435,15 +435,13 @@ fn finish(
 pub fn apply(
     rows: &Rows,
     watch: &crate::block_watch::BlockWatch,
-    app: &tauri::AppHandle,
+    app: &impl crate::window::Tells,
     update: BlockUpdate,
 ) -> Option<Block> {
-    use tauri::Emitter as _;
-
     // Told to the watch as a pane's Blocks are, so `ctl` can follow an agent's command too.
     if let Some(block) = &update.started {
         watch.started(block);
-        let _ = app.emit("block://started", BlockSummary::from(block));
+        app.tell("block://started", BlockSummary::from(block));
     }
     let new = update
         .finished
@@ -451,11 +449,11 @@ pub fn apply(
         .is_some_and(|b| b.status != BlockStatus::Unknown && !replayed(&rows.store, b));
     for block in persist(rows, &update) {
         watch.finished(block);
-        let _ = app.emit("block://finished", BlockSummary::from(block));
+        app.tell("block://finished", BlockSummary::from(block));
     }
     let block = update.finished?;
     watch.finished(&block);
-    let _ = app.emit("block://finished", BlockSummary::from(&block));
+    app.tell("block://finished", BlockSummary::from(&block));
     (new && !update.finished_refused).then_some(block)
 }
 

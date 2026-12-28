@@ -8938,7 +8938,7 @@ pub fn resolve_launch_by_hand(
 /// is how a handoff starts one, so that a launch failure always means nothing was sent.
 pub(crate) async fn launch_thread(
     state: &Arc<AppState>,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     resolved: ResolvedLaunch,
     mut request: ThreadStartRequest,
     prompt: Option<String>,
@@ -9226,6 +9226,14 @@ pub async fn start_thread_agent(
         refused => refused,
     };
     let kept = crate::holds::wanted(state, profile, runtime, request, &placement, &thread_id);
+    let may = match (&kept, may) {
+        (Err(why), Ok(())) if state.held.is_only_kept() => Err(not_kept(why.as_deref())),
+        (Ok(_), Ok(())) => match state.held.misplaced(&placement) {
+            Some(why) => Err(not_kept(Some(why))),
+            None => Ok(()),
+        },
+        (_, may) => may,
+    };
     // Sent once what holds the agent is written down: one nobody could find again must not have
     // been told to do anything.
     let mut first = None;
@@ -9263,6 +9271,10 @@ pub async fn start_thread_agent(
         (Ok((launched, _)), Some(hold), Some((prompt, attachments)), Some(worktree)) => {
             let begun = begin_held(state, profile, worktree, &thread_id, &launched, hold);
             match begun.await {
+                Ok(Some(why)) if state.held.is_only_kept() => {
+                    let why = not_kept(Some(&why));
+                    Err(end_unsent(state, &thread_id, &launched, why).await)
+                }
                 Ok(why) => {
                     attachment_notices.extend(why);
                     send_first(state, &thread_id, launched, prompt, attachments)
@@ -9292,7 +9304,7 @@ pub async fn start_thread_agent(
             }
             return Err(e);
         }
-        Err(e) => {
+        Err(mut e) => {
             state.starting.write().remove(&thread_id);
             state.release_hold(&thread_id);
             state.placing.write().remove(&thread_id);
@@ -9305,7 +9317,12 @@ pub async fn start_thread_agent(
                 // Asked where it was cut: a fork's branch is merged there and may not be in
                 // the project, and git keeps a branch it finds unmerged.
                 worktree.repo = cut_from.unwrap_or(worktree.repo);
-                let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                let retired = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                // One that was sent its prompt can have worked there.
+                if let Ok(WorktreeOutcome::Kept { path, .. }) = retired {
+                    e.message
+                        .push_str(&format!(" Its worktree {path} is kept."));
+                }
             }
             return Err(e);
         }
@@ -9354,6 +9371,17 @@ async fn begin_held(
         })
 }
 
+/// The refusal of a launch with no window whose agent would end with it (#1034).
+fn not_kept(why: Option<&str>) -> CommandError {
+    CommandError::new(
+        "not_kept",
+        why.unwrap_or("This agent cannot be left running."),
+    )
+}
+
+/// The code of a launch whose agent was sent its first prompt and then ended.
+pub(crate) const FIRST_PROMPT: &str = "first_prompt";
+
 /// Give a held agent the prompt it was started for.
 async fn send_first(
     state: &AppState,
@@ -9377,7 +9405,7 @@ async fn send_first(
             agent_runtime::runtime::FIRST_PROMPT.as_secs()
         ),
     };
-    Err(end_unsent(state, id, &launched, CommandError::new("launch", why)).await)
+    Err(end_unsent(state, id, &launched, CommandError::new(FIRST_PROMPT, why)).await)
 }
 
 /// End a held agent whose launch failed, and say so where that was not seen.
@@ -9828,7 +9856,7 @@ pub(crate) enum Start {
 )]
 pub(crate) async fn register_launched_thread(
     state: &Arc<AppState>,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     profile: agent_runtime::profile::AgentProfile,
     mut thread: tervin_core::thread::Thread,
     placement: ThreadPlacement,
@@ -9926,7 +9954,7 @@ pub(crate) async fn register_launched_thread(
         // error: otherwise the running session would have no control in the UI.
         // Registration reaches every window before events. The payload is the same
         // observed runtime metadata a normal thread_start response carries.
-        let _ = app.emit(
+        app.tell(
             "thread://launched",
             serde_json::json!({
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
@@ -9964,7 +9992,7 @@ pub(crate) async fn register_launched_thread(
                 if let (Some(nonce), Some(raw)) = (&resumed_as, event.raw.as_mut()) {
                     raw.pointer = format!("{}@{nonce}", raw.pointer);
                 }
-                let _ = app.emit("thread://event", &event);
+                app.tell("thread://event", &event);
                 crate::scf_runner::observe(&app_state, &thread_id, &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
@@ -10054,7 +10082,7 @@ pub(crate) async fn register_launched_thread(
                             tracing::warn!("could not persist thread state: {e}");
                             app_state.recorder.rows().not_stored(&thread_id);
                         }
-                        let _ = app.emit(
+                        app.tell(
                             "thread://state",
                             serde_json::json!({
                                 "threadId": thread_id.as_str(),
@@ -10066,20 +10094,25 @@ pub(crate) async fn register_launched_thread(
                         // another application. `notify_thread_end` returns immediately for
                         // every state that is not terminal, so this is one comparison on the
                         // path every state change takes.
-                        notify_thread_end(
-                            &thread_id,
-                            state,
-                            Some(&task_title),
-                            app_state.notification_prefs(),
-                            lost,
-                        );
+                        // A command line that starts an agent says itself how that went.
+                        if app.window().is_some() {
+                            notify_thread_end(
+                                &thread_id,
+                                state,
+                                Some(&task_title),
+                                app_state.notification_prefs(),
+                                lost,
+                            );
+                        }
                         if lost {
                             if let Some(told) = crate::holds::lost(&app_state, &thread_id) {
-                                let _ = app.emit("thread://held", told);
+                                app.tell("thread://held", told);
                             }
                         }
                         if state == tervin_core::ThreadState::Completed {
-                            crate::gates::thread_finished(&app_state, &app, &thread_id);
+                            if let Some(app) = app.window() {
+                                crate::gates::thread_finished(&app_state, app, &thread_id);
+                            }
                         }
                     })
                     .await;
@@ -10107,7 +10140,7 @@ pub(crate) async fn register_launched_thread(
                         },
                     )
                     .with_thread(thread_id.clone());
-                    let _ = app.emit("thread://event", &said);
+                    app.tell("thread://event", &said);
                     let store = store.clone();
                     let app = app.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -10191,7 +10224,17 @@ pub(crate) async fn register_launched_thread(
     }
 
     if let Some(error) = persistence_problem {
-        return Err(CommandError::new("launch_persistence", format!("Agent started and is tracked in this window, but its Thread record could not be saved: {}", error.message)));
+        let started = match app.window() {
+            Some(_) => "Agent started and is tracked in this window, but its",
+            None => "The agent was started, but its",
+        };
+        return Err(CommandError::new(
+            "launch_persistence",
+            format!(
+                "{started} Thread record could not be saved: {}",
+                error.message
+            ),
+        ));
     }
     Ok(ThreadStartResponse {
         thread_id: thread_id.to_string(),
@@ -10208,12 +10251,12 @@ pub(crate) async fn register_launched_thread(
 /// process, its hook socket and its registration go, as a Stop takes them.
 fn retire_check(
     host: &AppState,
-    app: &AppHandle,
+    app: &impl crate::window::Tells,
     thread: &ThreadId,
     said_as: &str,
     ended: &impl serde::Serialize,
 ) {
-    let _ = app.emit(said_as, ended);
+    app.tell(said_as, ended);
     host.rules.clear_task_grants(thread);
     let ran = host.threads.write().remove(thread);
     if let Some(ran) = ran {
@@ -11499,7 +11542,7 @@ pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<Thr
 /// or Tervin starts.
 fn read_a_grill(
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &impl crate::window::Tells,
     thread: &ThreadId,
     payload: &tervin_core::EventPayload,
 ) {
@@ -11527,17 +11570,17 @@ fn read_a_grill(
 
 /// Say that what a Task's card proposes from may have changed, once it is written: the card is read
 /// from the record, and `thread://event` goes out before there is one.
-fn tell_the_card(state: &AppState, app: &tauri::AppHandle, thread: &ThreadId) {
+fn tell_the_card(state: &AppState, app: &impl crate::window::Tells, thread: &ThreadId) {
     let on_a_task = (state.threads.read().get(thread)).is_some_and(|t| t.task_hold.is_some());
     if on_a_task {
-        let _ = app.emit("board://handoff", ());
+        app.tell("board://handoff", ());
     }
 }
 
 /// Tells the windows that an event they were sent is not in the store, so the copy each holds is
 /// the only one and must not be left out of memory as something that can be read back.
-pub(crate) fn tell_unstored(app: &tauri::AppHandle, event: &tervin_core::TervinEvent) {
-    let _ = app.emit(
+pub(crate) fn tell_unstored(app: &impl crate::window::Tells, event: &tervin_core::TervinEvent) {
+    app.tell(
         "thread://unstored",
         serde_json::json!({ "threadId": event.thread_id, "eventId": event.id }),
     );
@@ -20831,7 +20874,7 @@ mod tests {
         for source in [include_str!("commands.rs"), include_str!("agent_blocks.rs")] {
             let host = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
             for name in ["started", "finished"] {
-                for call in host.split(&format!("emit(\"block://{name}\", ")).skip(1) {
+                for call in host.split(&format!("(\"block://{name}\", ")).skip(1) {
                     emits += 1;
                     assert!(
                         call.starts_with("BlockSummary::from("),

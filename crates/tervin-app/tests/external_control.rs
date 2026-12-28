@@ -2107,7 +2107,7 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
     assert_eq!(row["window"], json!("main"), "{row}");
 }
 
-/// A pane that shows a file or a conversation (#1029) is listed with its kind, and no verb takes it for a terminal,
+/// A pane that shows a file, a conversation or a page (#1029) is listed with its kind, and no verb takes it for a terminal,
 /// nor falls through to the terminal beside it.
 #[test]
 fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_has_no_screen() {
@@ -2116,6 +2116,7 @@ fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_h
     let (shell, output) = ws.open_shell();
     let file = PaneId::new().to_string();
     let talk = PaneId::new().to_string();
+    let page = PaneId::new().to_string();
     let pane = |id: &str, shows| ContentPane {
         id: id.into(),
         cwd: "/p".into(),
@@ -2127,6 +2128,7 @@ fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_h
             panes: vec![
                 pane(&file, Shows::Path("/p/notes.md".into())),
                 pane(&talk, Shows::Thread("thread-1".into())),
+                pane(&page, Shows::Page("http://localhost:3000".into())),
             ],
             unsaved: vec![],
         },
@@ -2148,10 +2150,13 @@ fn a_pane_that_is_no_terminal_is_listed_as_what_it_shows_and_takes_no_text_and_h
     assert_eq!(row(&talk)["kind"], "thread");
     assert_eq!(row(&talk)["thread"], "thread-1");
     assert_eq!(row(&talk).get("file"), None);
+    assert_eq!(row(&page)["kind"], "page");
+    assert_eq!(row(&page)["page"], "http://localhost:3000");
 
     for (id, said) in [
         (&file, "shows a file"),
         (&talk, "shows an agent's conversation"),
+        (&page, "shows a web page"),
     ] {
         for request in [
             json!({ "verb": "send-text", "pane_id": id, "text": "echo reached", "submit": false }),
@@ -9724,6 +9729,7 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
             panes: [
                 Shows::Path("/p/notes.md".into()),
                 Shows::Thread("thread-1".into()),
+                Shows::Page("internet".into()),
             ]
             .map(|shows| ContentPane {
                 id: PaneId::new().to_string(),

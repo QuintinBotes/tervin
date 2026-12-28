@@ -172,6 +172,7 @@ import { TabMenu } from "./design/tervin/TabMenu";
 import { Shell } from "./shell/Shell";
 import { Button } from "./components/ui/button";
 import { ApprovalSheet } from "./components/ApprovalSheet";
+import { OncePagesAway } from "./components/PagePane";
 import { ThreadForms } from "./components/ThreadForms";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
@@ -1692,10 +1693,18 @@ export default function App() {
       {s.welcomeOpen && <Welcome />}
       {/* Derived, so that a request the user moved into the inspector cannot end up
           with two renderings on screen or none at all. */}
-      {approvalSheetOpen(s) && <ApprovalSheet />}
+      {approvalSheetOpen(s) && (
+        <OncePagesAway>
+          <ApprovalSheet />
+        </OncePagesAway>
+      )}
       {/* Spec 041: an MCP server's question an agent's host relayed; never the approval sheet. */}
       <ThreadForms />
-      {s.pendingClose && <CloseDialog pending={s.pendingClose} />}
+      {s.pendingClose && (
+        <OncePagesAway>
+          <CloseDialog pending={s.pendingClose} />
+        </OncePagesAway>
+      )}
       <CopyCovered />
     </>
   );
@@ -4289,13 +4298,14 @@ export function dispatchAction(
     if (action === "search.open" && s.surface !== "settings") {
       s.setSurface("terminal");
       if (shows === "thread") s.pushNotice(t("threadPane.noFind"));
+      else if (shows === "page") s.pushNotice(t("pagePane.noFind"));
       else if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
       return "done";
     }
     // Consumed and said, as each of these says it of a pane that has no shell yet. Not for a
     // performable binding, whose key is then the editor's.
     if (NEEDS_TERMINAL.test(action)) {
-      if (!performable) s.pushNotice(t(shows === "thread" ? "threadPane.notTerminal" : "filePane.notTerminal"));
+      if (!performable) s.pushNotice(t(`${shows}Pane.notTerminal`));
       return "held";
     }
   }

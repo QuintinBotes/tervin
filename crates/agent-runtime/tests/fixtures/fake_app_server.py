@@ -245,7 +245,8 @@ while True:
         if scenario == "refuse-start":
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "model gpt-x is not available"}})
             continue
-        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_1"}}})
+        wider = {"sandbox": {"type": "dangerFullAccess"}} if scenario == "wider" else {}
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_1"}, **wider}})
     elif method == "skills/list" and scenario.startswith("skills"):
         # `SkillsListResponse` of codex-cli 0.179.0's schema.
         def skill(name, enabled=True):
@@ -290,6 +291,16 @@ while True:
             continue
         if scenario == "slow-turn":
             time.sleep(0.2)
+        if scenario == "refuse-turn":
+            # Worked on, and then refused with what it was sent (#1034).
+            open("worked", "w").close()
+            said = "rejected: " + msg["params"]["input"][0]["text"]
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": said}})
+            continue
+        if scenario == "ask-first":
+            # A server's question before the turn is acknowledged (#1034).
+            send({"jsonrpc": "2.0", "id": 7, "method": "mcpServer/elicitation/request", "params": {"threadId": "thr_1", "turnId": "turn_1", "serverName": "s", "mode": "form", "message": "Which branch?", "requestedSchema": {"type": "object", "properties": {"branch": {"type": "string"}}}}})
+            time.sleep(0.5)
         send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_1", "status": "inProgress", "items": []}}})
         if scenario == "echo-fail":
             # A failure that repeats what the turn was sent (#701).

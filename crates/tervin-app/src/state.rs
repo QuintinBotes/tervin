@@ -1421,6 +1421,8 @@ pub struct AppState {
     pub open_files: Mutex<HashMap<String, Arc<crate::open_files::OpenFiles>>>,
     /// What each window says it holds in files. See [`crate::window_files`].
     pub window_files: crate::window_files::AllFiles,
+    /// The pages in panes. See [`crate::page_pane`].
+    pub pages: Arc<crate::page_pane::Pages>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1591,6 +1593,23 @@ impl AppState {
 
     /// The same, with the supervisor chosen once the settings can be read.
     pub fn open(terminals: impl FnOnce(&Store) -> Terminals) -> anyhow::Result<Arc<Self>> {
+        Self::build(terminals, None)
+    }
+
+    /// What one launch in `project` needs, for `tervin agent start` (#1034): the rules, profiles,
+    /// adapters and stores of an opened Tervin, and none of what opening one does. Nothing is
+    /// migrated, pruned, indexed, settled, swept or followed, and no file is written to be edited:
+    /// all of that is the app's, which may be starting at this moment.
+    pub fn for_one_launch(project: PathBuf) -> anyhow::Result<Arc<Self>> {
+        let terminals = Terminals::in_process(NO_DAEMON_ASKED_FOR);
+        Self::build(move |_| terminals, Some(project))
+    }
+
+    fn build(
+        terminals: impl FnOnce(&Store) -> Terminals,
+        one_launch: Option<PathBuf>,
+    ) -> anyhow::Result<Arc<Self>> {
+        let opens = one_launch.is_none();
         // Before either store is opened and before any directory is made, so a refusal of
         // one writes nothing beside it (spec 046, T012). Each `open` below asks again,
         // under its write lock.
@@ -1602,15 +1621,27 @@ impl AppState {
         let first_run = tervin_core::paths::workspace_db()
             .symlink_metadata()
             .is_err();
-        let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
-        if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
-            tracing::warn!("whether this is a first launch was not stored: {e}");
+        let workspace = tervin_core::paths::workspace_db();
+        let store = Arc::new(match opens {
+            true => Store::open(&workspace)?,
+            false => Store::open_current(&workspace)?,
+        });
+        if opens {
+            if let Err(e) = store.kv_set(FIRST_RUN_KEY, if first_run { "true" } else { "false" }) {
+                tracing::warn!("whether this is a first launch was not stored: {e}");
+            }
         }
         // Opened here rather than lazily on the first Spec command, because the
         // migration is what `open` does and a migration that ran on a keystroke would
         // happen while somebody was waiting for a list.
-        let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
-        crate::connect::install(Arc::clone(&store), Arc::clone(&work));
+        let board = tervin_core::paths::board_db();
+        let work = Arc::new(match opens {
+            true => tervin_work::Store::open(&board)?,
+            false => tervin_work::Store::open_current(&board)?,
+        });
+        if opens {
+            crate::connect::install(Arc::clone(&store), Arc::clone(&work));
+        }
         let mut notices = Vec::new();
         let rules = Arc::new(RulesEngine::new());
         for rule in stored_rules(&store, &mut notices) {
@@ -1651,7 +1682,7 @@ impl AppState {
         if let Err(e) = &held {
             notices.push(format!("No old agent history was deleted: {e}"));
         }
-        if let (true, Ok(held)) = (retention > 0, held) {
+        if let (true, Ok(held)) = (opens && retention > 0, held) {
             match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention, &held)
             {
                 Ok(0) => {}
@@ -1671,23 +1702,27 @@ impl AppState {
         }
 
         // After retention, so it never writes back what that removed.
-        match crate::commands::restore_handoff_receipts(&store) {
-            Ok(0) => {}
-            Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
-            Err(e) => tracing::warn!(
-                "handoff receipts could not be checked against the ledger: {}",
-                e.message
-            ),
+        if opens {
+            match crate::commands::restore_handoff_receipts(&store) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("wrote {n} handoff receipts again from the ledger"),
+                Err(e) => tracing::warn!(
+                    "handoff receipts could not be checked against the ledger: {}",
+                    e.message
+                ),
+            }
         }
 
         let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
+            // The window says it and shows what could be read. A launch may rest on the rest.
+            anyhow::ensure!(opens, "{err}");
             notices.push(err);
         }
         // Write the file on first run so there is something to edit. Only where nothing is
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
-        if ProfileConfig::path().symlink_metadata().is_err() {
+        if opens && ProfileConfig::path().symlink_metadata().is_err() {
             match profiles.save() {
                 Ok(_) => profiles = profiles.as_written(),
                 Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
@@ -1700,7 +1735,7 @@ impl AppState {
         if let Some(err) = terminal_error {
             notices.push(err);
         }
-        if TerminalProfileConfig::path().symlink_metadata().is_err() {
+        if opens && TerminalProfileConfig::path().symlink_metadata().is_err() {
             if let Err(e) = terminal_profiles.save() {
                 notices.push(format!("Could not write the terminal profile file: {e}"));
             }
@@ -1709,7 +1744,7 @@ impl AppState {
         // Same for MCP: an empty file that explains itself beats a feature nobody
         // discovers because it has no visible surface.
         let mcp_path = agent_runtime::McpConfig::path();
-        if mcp_path.symlink_metadata().is_err() {
+        if opens && mcp_path.symlink_metadata().is_err() {
             let _ = agent_runtime::McpConfig::write_example(&mcp_path);
         }
         if let (_, Some(error)) = agent_runtime::McpConfig::load() {
@@ -1718,8 +1753,9 @@ impl AppState {
 
         // `settings.toml` over the rows the window reads, before the window reads them, so a
         // file copied onto a fresh profile is what the first paint shows (#333).
-        if let Some(notice) = crate::settings_file::load(&store, &crate::settings_file::path()) {
-            notices.push(notice);
+        if opens {
+            let settings = crate::settings_file::path();
+            notices.extend(crate::settings_file::load(&store, &settings));
         }
 
         // Triggers, compiled once here rather than per pane or per read.
@@ -1750,20 +1786,19 @@ impl AppState {
         std::fs::create_dir_all(&spill_dir)?;
         // The files of commands a crash or a restart cut short, which nothing else removes
         // (#312). Off the start, and not at all when the names that keep a file are unknown.
-        if let Ok(named) = store.spill_paths() {
+        if let (true, Ok(named)) = (opens, store.spill_paths()) {
             let dir = spill_dir.clone();
             std::thread::spawn(move || block_engine::sweep_spills(&dir, &named, SPILL_SWEEP_AGE));
         }
 
         // A previously chosen project wins over any inferred default: reopening
         // Tervin should land where the user left off.
-        let project_root = store
-            .kv_get(LAST_PROJECT_KEY)
-            .ok()
-            .flatten()
-            .map(PathBuf::from)
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(default_project_root);
+        let project_root = one_launch.unwrap_or_else(|| {
+            (store.kv_get(LAST_PROJECT_KEY).ok().flatten())
+                .map(PathBuf::from)
+                .filter(|p| p.is_dir())
+                .unwrap_or_else(default_project_root)
+        });
 
         // The project's own triggers are compiled alongside the user's, after them, so
         // one `RegexSet` answers "which of these matched" for both kinds in one pass and
@@ -1800,9 +1835,11 @@ impl AppState {
             work.clone(),
             GitService::new(),
         ));
-        crate::containers::start(containers.clone());
-        crate::work::arena::settle_abandoned(&work);
-        crate::remote::settle_cut_short(&work, &store);
+        if opens {
+            crate::containers::start(containers.clone());
+            crate::work::arena::settle_abandoned(&work);
+            crate::remote::settle_cut_short(&work, &store);
+        }
         let state = Arc::new(Self {
             held: crate::holds::Held::default(),
             holds: Arc::default(),
@@ -1872,6 +1909,7 @@ impl AppState {
             unseen: Mutex::default(),
             open_files: Mutex::new(HashMap::new()),
             window_files: crate::window_files::AllFiles::default(),
+            pages: Arc::default(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
@@ -1917,7 +1955,7 @@ impl AppState {
         // As a task rather than only a log line, because this is the one piece of
         // startup work a user can notice — completion is empty until it finishes, and
         // on a large tree that is long enough to look broken.
-        {
+        if opens {
             let files = state.files.clone();
             let root = state.project_root();
             // Taken here, not on the thread: a project change asked for while the thread
@@ -1942,7 +1980,9 @@ impl AppState {
             });
         }
 
-        crate::tasks::prune_audit_in_background(&state);
+        if opens {
+            crate::tasks::prune_audit_in_background(&state);
+        }
 
         // Wire Tervin Rules in as the permission arbiter. This only takes effect
         // for runtimes that actually ask; for the rest the UI reports approvals
@@ -2023,10 +2063,20 @@ impl AppState {
         let saved_endpoints = state.profiles.read().endpoints.clone();
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
+        if !opens {
+            state.held.only_kept(read_root.clone());
+            // A question nobody can be shown stays open, which ends the launch, because the answer
+            // given without a window would be a no the person did not give.
+            state
+                .thread_forms
+                .show_with(Box::new(|_| Some(Box::new(|| {}))));
+        }
         // The project open at launch meets its own rules before anything runs in it (#101).
         crate::project_rules::reload(&state, &read_root);
 
-        follow_stored_triggers(Arc::downgrade(&state))?;
+        if opens {
+            follow_stored_triggers(Arc::downgrade(&state))?;
+        }
         Ok(state)
     }
 

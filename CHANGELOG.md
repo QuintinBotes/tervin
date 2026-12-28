@@ -12,6 +12,13 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Start a Codex agent with Tervin closed
+
+- `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
+  running. When you open Tervin it is there, and what it asked waits for you. `tervin agent list` and `tervin agent stop` see and end it (#1034).
+- It needs a profile with "Keep running when Tervin closes" on, and a rule you wrote that allows it. If nobody opens Tervin, the agent is
+  ended after 24 hours. Other agents are refused, because nothing can keep them running.
+
 ### Agents that write to each other, and one assistant over all
 
 - An agent can leave a message for another with `tervin ctl message-agent`. It waits above that agent's message box and says
@@ -84,6 +91,18 @@ marked superseded. Each entry below says what a person who used one of them does
 - A pane out of sight that waits on you is marked in the row above, with a glyph, and in words at its end.
 - Switching broadcast on leaves out panes you cannot see, and names them.
 - Closing a pane that has tabs beside it goes to the next of those.
+
+### A browser page beside a terminal
+
+- A preview can sit in a pane of its own: "Open preview in a split" and "Open internet page in a split" in the command palette, or
+  "Open in a split" on a preview listed on Agents. Above the page are back, forward, reload or stop, and its address.
+- The page is still a program of its own with no way into Tervin. Its window follows the pane, and goes away while anything is
+  drawn over it. A question from Tervin waits until macOS says the page is gone, and a page that does not go is ended.
+- A press in the page types into the page. ⌘L there goes back to Tervin, ⌘W closes the pane.
+- After a restart a local page opens again, without what followed a `?` or `#` in its address. An internet page asks for its address,
+  because Tervin does not write it down.
+- `tervin ctl list-panes` calls such a pane a `page`. A layout in `.tervin/` opens one as a terminal.
+- Not tried by a person yet: a press in the page, full screen, and a second display.
 
 ### An agent's conversation beside a terminal
 

@@ -1683,6 +1683,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One Thread under a header. `ThreadPanel` answers an empty timeline; one that is not here or not read yet is a sentence of its own.",
   },
+  "components/PagePane.tsx": {
+    sites: false,
+    because: "One browser page under a header. With no page there it says why in a sentence of its own.",
+  },
   "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
   "components/InnerTabs.tsx": {
     sites: false,

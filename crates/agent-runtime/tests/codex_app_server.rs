@@ -398,6 +398,17 @@ async fn a_refused_thread_start_fails_the_launch_with_codexs_words_and_retries_n
 }
 
 #[tokio::test]
+async fn a_thread_codex_puts_in_a_wider_sandbox_than_asked_is_ended_and_sent_nothing() {
+    let Some(peer) = Peer::new() else { return };
+    let error = match launch(&peer, "wider").await {
+        Ok(_) => panic!("a wider sandbox was accepted"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("dangerFullAccess"), "{error}");
+    assert!(!peer.received().iter().any(|m| m["method"] == "turn/start"));
+}
+
+#[tokio::test]
 async fn a_binary_that_never_answers_initialize_falls_back_to_exec_and_says_observed() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "mute").await.expect("launch failed");

@@ -87,7 +87,7 @@ import { currentProjectFirst, projectName } from "../lib/layouts";
 import { goToSpace, moveTabsToSpace, renameSpace } from "../lib/asides";
 import { frontTab, spaceHere, spacesInUse, stripTabs } from "../lib/spaces";
 import { asksFirst } from "../lib/templates";
-import { openFileInSplit, openThreadInSplit } from "../lib/filepane";
+import { openFileInSplit, openPageInSplit, openThreadInSplit } from "../lib/filepane";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
@@ -689,6 +689,36 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             s.pushToast({ tone: "bad", text: describeError(error) });
           });
         },
+      },
+    });
+
+    // The same two, in a pane of this window (#1029).
+    out.push({
+      id: "preview.split",
+      label: "Open preview in a split",
+      category: "Show",
+      typedOnly: true,
+      run: () => {},
+      ask: {
+        prompt:
+          "Enter a port, a host and port, or a full localhost address. " +
+          "Return opens the page on this machine in a pane beside the one in focus. It keeps no cookies.",
+        placeholder: "3000",
+        answered: (address) => openPageInSplit(address, false),
+      },
+    });
+    out.push({
+      id: "internet.split",
+      label: "Open internet page in a split",
+      category: "Show",
+      typedOnly: true,
+      run: () => {},
+      ask: {
+        prompt:
+          "Enter a site's https address. Return opens it in a pane beside the one in focus: Tervin lets " +
+          "no agent open, read or drive it. Neither cookies nor the address are kept.",
+        placeholder: "example.com",
+        answered: (address) => openPageInSplit(address, true),
       },
     });
 

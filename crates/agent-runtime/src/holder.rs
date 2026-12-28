@@ -808,6 +808,13 @@ impl Core {
                 inner.detaching = Some((id, through, state, format));
                 inner.hand_over();
             }
+            // One that was never handed over has nobody to come back for it, and goes by `UNTAKEN`.
+            Some(ToHolder::End) if inner.owner.is_none() && inner.owners > 0 => {
+                inner.stop = true;
+                if let Some(conn) = inner.conns.get_mut(&id) {
+                    conn.wants_end = true;
+                }
+            }
             Some(ToHolder::Stop) if owns || inner.owner.is_none() => {
                 (inner.stop, inner.leave) = (true, true);
                 if let Some(conn) = inner.conns.get_mut(&id) {

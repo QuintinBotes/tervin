@@ -41,6 +41,7 @@ import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
 import { putBack } from "../lib/asides";
 import { columnsTo } from "../lib/innertabs";
+import { PagePane } from "./PagePane";
 import { ThreadPane } from "./ThreadPane";
 import { asideTargetAt, floatTargetAt, type AsideTarget, type Zone } from "./asidedrag";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
@@ -306,6 +307,8 @@ function PaneLeaf({
         <FilePane paneId={paneId} path={content.path} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       ) : content?.kind === "thread" ? (
         <ThreadPane paneId={paneId} threadId={content.threadId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
+      ) : content?.kind === "page" ? (
+        <PagePane key={paneId} paneId={paneId} content={content} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       ) : (
         <TerminalPane paneId={paneId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
       )}

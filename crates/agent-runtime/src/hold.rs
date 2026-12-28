@@ -171,6 +171,9 @@ pub(crate) enum ToHolder {
         format: u32,
         state: Value,
     },
+    /// End an agent nobody owns and keep what it printed and its ending for whoever takes it, as
+    /// at the cap (#1034). A holder from before this message refuses it.
+    End,
     /// The one message whose meaning no version may change: any build can end an agent.
     Stop,
 }
@@ -642,6 +645,15 @@ pub async fn look(hold: &Hold) -> Result<(u32, Welcome), String> {
 
 /// End an agent this Tervin does not own, whichever build holds it, and wait for the ending.
 pub async fn stop_unowned(hold: &Hold) -> Result<Ended, String> {
+    ended_by(hold, &ToHolder::Stop).await
+}
+
+/// End an agent nobody owns, and leave its holder there with what nobody has read yet.
+pub async fn end_unread(hold: &Hold) -> Result<Ended, String> {
+    ended_by(hold, &ToHolder::End).await
+}
+
+async fn ended_by(hold: &Hold, message: &ToHolder) -> Result<Ended, String> {
     let (stream, _) = connect(hold).await?;
     let (mut from, mut to) = stream.into_split();
     let answer = tokio::time::timeout(ENDS, async {
@@ -650,7 +662,7 @@ pub async fn stop_unowned(hold: &Hold) -> Result<Ended, String> {
             FromHolder::Refused { reason } => return Err(reason),
             _ => return Err("the process holding the agent answered something else".into()),
         }
-        ask(&mut from, &mut to, &ToHolder::Stop).await
+        ask(&mut from, &mut to, message).await
     });
     match answer.await {
         Ok(Ok(FromHolder::Exited(ended))) => Ok(ended),

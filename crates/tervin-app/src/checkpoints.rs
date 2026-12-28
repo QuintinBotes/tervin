@@ -177,7 +177,12 @@ fn copy_holding(
 /// Take a checkpoint of the worktree `block` finished in, if it is one Tervin cut for a Thread,
 /// and announce it. `finished` is [`restores`] as the command ended. Returns once that is queued:
 /// nothing waits for it.
-pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block, finished: u64) {
+pub fn after_block(
+    state: &Arc<AppState>,
+    app: &impl crate::window::Tells,
+    block: &Block,
+    finished: u64,
+) {
     // A command on another machine has a directory there, whatever its path reads like here.
     if block.host != "local" {
         return;
@@ -212,7 +217,7 @@ pub fn after_block(state: &Arc<AppState>, app: &tauri::AppHandle, block: &Block,
         let retired = RETIRED.lock();
         if !retired.contains(thread.as_str()) {
             for said in said {
-                let _ = app.emit("block://checkpoint", said);
+                app.tell("block://checkpoint", said);
             }
         }
     });

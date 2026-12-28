@@ -1,5 +1,5 @@
-//! What each window says about its panes that are no terminal (#1029), which show a file or a
-//! Thread's conversation, and about the files that hold text nobody has written.
+//! What each window says about its panes that are no terminal (#1029), which show a file, a
+//! Thread's conversation or a browser page, and about the files that hold text nobody has written.
 //!
 //! The page keeps an edit in its own memory, so only the page knows of one. The host has to know
 //! too, because it is what quits and what closes a window, and either ends that memory. And a pane
@@ -24,22 +24,28 @@ pub struct ContentPane {
     pub shows: Shows,
 }
 
-/// As the page says it: one of the two and never both, which a flattened enum would not check.
+/// As the window says it: one of the three and never two, which a flattened enum would not check.
 #[derive(Deserialize)]
 struct SaidPane {
     id: String,
     cwd: String,
     path: Option<String>,
     thread: Option<String>,
+    page: Option<String>,
 }
 
 impl TryFrom<SaidPane> for ContentPane {
     type Error = &'static str;
     fn try_from(said: SaidPane) -> Result<Self, Self::Error> {
-        let shows = match (said.path, said.thread) {
-            (Some(path), None) => Shows::Path(path),
-            (None, Some(thread)) => Shows::Thread(thread),
-            _ => return Err("a pane that is no terminal shows a path or a thread, and only one"),
+        let shows = match (said.path, said.thread, said.page) {
+            (Some(path), None, None) => Shows::Path(path),
+            (None, Some(thread), None) => Shows::Thread(thread),
+            (None, None, Some(page)) => Shows::Page(page),
+            _ => {
+                return Err(
+                    "a pane that is no terminal shows a path, a thread or a page, and only one",
+                )
+            }
         };
         Ok(Self {
             id: said.id,
@@ -56,6 +62,9 @@ pub enum Shows {
     Path(String),
     /// A Thread's conversation, by the id `list-threads` prints. The agent is not in the pane.
     Thread(String),
+    /// A browser page: its site where it is on this machine, and `internet` where it is not, since
+    /// no agent is told where the person went (#940).
+    Page(String),
 }
 
 /// Everything one window said, last.
@@ -120,6 +129,7 @@ impl AllFiles {
                     let (kind, what) = match &pane.shows {
                         Shows::Path(path) => ("file", path),
                         Shows::Thread(id) => ("thread", id),
+                        Shows::Page(site) => ("page", site),
                     };
                     row["kind"] = json!(kind);
                     row[kind] = json!(what);
@@ -138,6 +148,11 @@ pub fn window_files(
     panes: Vec<ContentPane>,
     unsaved: Vec<String>,
 ) {
+    let pages: Vec<&str> = (panes.iter())
+        .filter(|pane| matches!(pane.shows, Shows::Page(_)))
+        .map(|pane| pane.id.as_str())
+        .collect();
+    state.pages.keep_only(window.label(), &pages);
     state
         .window_files
         .told(window.label(), WindowFiles { panes, unsaved });
@@ -148,14 +163,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_page_says_what_each_pane_shows_as_a_path_or_a_thread_and_never_neither() {
+    fn a_window_says_what_each_pane_shows_as_a_path_a_thread_or_a_page_and_never_two() {
         let read = |said| serde_json::from_value::<ContentPane>(said);
         let shows = |said| read(said).map(|pane| pane.shows);
         let file = json!({ "id": "a", "cwd": "/p", "path": "/p/a.rs" });
         assert_eq!(shows(file).unwrap(), Shows::Path("/p/a.rs".into()));
         let talk = json!({ "id": "b", "cwd": "/p", "thread": "t1" });
         assert_eq!(shows(talk).unwrap(), Shows::Thread("t1".into()));
-        assert!(read(json!({ "id": "c", "cwd": "/p" })).is_err());
+        let page = json!({ "id": "c", "cwd": "/p", "page": "internet" });
+        assert_eq!(shows(page).unwrap(), Shows::Page("internet".into()));
+        assert!(read(json!({ "id": "d", "cwd": "/p" })).is_err());
+        assert!(read(json!({ "id": "e", "cwd": "/p", "page": "x", "path": "/p/a" })).is_err());
     }
 
     #[test]

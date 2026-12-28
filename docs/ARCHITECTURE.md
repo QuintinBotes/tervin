@@ -1918,6 +1918,26 @@ own, under a profile whose `keep_on_quit` is on. It is off by default, and the c
   its id and start time together, and none that Tervin no longer holds is signalled. "Could not check"
   refuses as "still running" does.
 
+### An agent can be started with no window, and only where one could be left running
+
+`tervin-app/src/agent_cli.rs` is `tervin agent start|list|stop` (#1034), for Codex's app server alone,
+because nothing else can be held. `specs/cold-start-1034/plan.md` has the reasons.
+
+- **It is the composer's launch, told to nobody.** `launch_thread` and `register_launched_thread` take
+  `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a
+  quit does, whole or ended.
+- **It never runs beside an open Tervin.** Each open one shares the lock `holds/open`, and the command takes it alone.
+  A Tervin that opens meanwhile opens at once, and `holds::take_back` waits for the command to end before it looks.
+- **The command does nothing that opening Tervin does.** `AppState::for_one_launch` migrates, prunes, settles and
+  indexes nothing, deletes no approval of a project's rules, and refuses a database that is not at this build's version. A new step in `AppState::build` that
+  writes or sweeps goes behind `opens`.
+- **Nobody can be asked, so only a rule of the person's starts one**: `match: control`, `request: start-agent <profile-id>`,
+  read as `launch-task`'s is, with its two audit rows written first.
+- `Held::only_kept` refuses a launch whose agent would end with the command, or whose worktree was cut from another
+  repository than the rules were asked about, before the agent is sent anything.
+- **`tervin agent stop` leaves the holder and the record**, by the holder's `End` message, because what the agent did is
+  nowhere else until Tervin reads it. The window's Stop ends both.
+
 ### Muse Code has a runtime, and nothing registers it
 
 `agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
@@ -5084,6 +5104,20 @@ type 23, and `Delegate::sign_in` never answers for a certificate it does not acc
 fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
 to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
 
+**A page in a pane is that same process, with a window that follows the pane** (#1029, `tervin-app/src/page_pane.rs`,
+`specs/page-pane-1029/plan.md`). A second web view in Tervin's own process would give up "a process with
+no Tauri", so there is none: `--in-pane` puts the preview's view in a borderless panel that does not
+activate, `ui/src/lib/pagecover.ts` says each frame where the pane is seen, and `page_place` passes it on.
+Nothing Tervin draws can lie over another process's window, so the page is taken off the screen for
+whatever would. **Neither the page's word nor a look is enough alone**: the page answers `Away` once it has done every line before
+it, so no older place can still bring it back, and the host then reads macOS's list of windows on
+screen. One that does not do both in 250 ms has its process killed. `OncePagesAway` keeps the approval sheet and the other
+questions SECURITY.md names from being drawn until `pages_away` has answered, asks again where it fails, and lets no page be put
+back meanwhile. Each asking carries a turn, and a place from before the question's is refused. A page moving to another window stays
+the first one's until that lets the pane go, because a move can fail. A page is shown on a lease the window renews, so
+a window that hangs leaves none behind. An internet page's pane keeps its channel, which an internet window lets go of, and
+its process reads one kind of line from it, `pane`; `drive.rs` keeps that channel out of every list an agent's verb reads.
+
 ### Workspace windows are webviews of one process (#330)
 
 ⇧⌘N (`window.new`) calls `window_new`, which builds `main-2`, `main-3` from `main`'s configuration
@@ -5209,10 +5243,10 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|agent-team|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify|message-agent|list-agents|propose-split|propose-stop`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify|message-agent|list-agents|propose-split|propose-stop`, `route preview|run`, `agent start|list|stop`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
-so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
+so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `agent_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
 constants and `tests/man_and_completions.rs` holds both directions. tmux's words are not in it:
 `ctl/tmux_words.rs` turns each into the words of a verb that is, before the dispatch reads them.
 
@@ -6068,7 +6102,7 @@ prototype be deleted as a directory.
 ### What a pane holds is on its record, not in the tree
 
 A pane holds a terminal unless its record carries `content`, a union told apart by `kind`: `file`, with a
-path, or `thread`, with the id of the Thread whose conversation it shows (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+path, `thread`, with the id of the Thread whose conversation it shows, or `page`, a browser page (#1029). The tree orders ids and knows nothing of it, so a split, a move,
 a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
 from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
 it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
@@ -6084,8 +6118,8 @@ one Thread, and closing it stops nothing. `Pane.threadId` is another thing, the 
 pane's own terminal, and stays null. One Thread can have a box in a pane, on Agents and under the
 terminals: they share a draft and one lock per box, in `lib/threadsend.ts`, so it is sent once.
 
-`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file or a Thread
-and which files hold unsaved text. `list-panes` prints the first with `kind` `file` or `thread`, and `quit.rs` asks about the
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file, a Thread or a page
+and which files hold unsaved text. `list-panes` prints the first with `kind` `file`, `thread` or `page`, and `quit.rs` asks about the
 second before Tervin quits or a later window closes, since either ends the memory the text is in.
 
 ### Pane layouts are tree functions

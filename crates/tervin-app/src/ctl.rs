@@ -2438,7 +2438,7 @@ fn window_verb(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: Option<Strin
     acting::window(deps, pane_id, act, &clean(tool.as_deref().unwrap_or("")))
 }
 
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     crate::macos::notify::program::clean(text)
 }
 
@@ -2956,9 +2956,28 @@ pub(crate) fn audit_pair(
     verdict: &str,
     reason: &str,
 ) -> Option<String> {
+    audit_rows(
+        &deps.store,
+        actor,
+        action,
+        verdict,
+        reason,
+        deps.origin.as_deref(),
+    )
+}
+
+/// [`audit_pair`] for a request that came over no socket (#1034).
+pub(crate) fn audit_rows(
+    store: &Store,
+    actor: &str,
+    action: &str,
+    verdict: &str,
+    reason: &str,
+    origin: Option<&str>,
+) -> Option<String> {
     // The `requested` row is the one that names the actor and how it was judged, so a pair
     // without it is not written and the act is not done.
-    deps.store
+    store
         .append_audit(
             None,
             actor,
@@ -2968,10 +2987,10 @@ pub(crate) fn audit_pair(
             Some("tervin"),
             None,
             None,
-            deps.origin.as_deref(),
+            origin,
         )
         .ok()?;
-    deps.store
+    store
         .append_audit(
             None,
             "tervin",
@@ -3194,10 +3213,10 @@ fn list_panes(deps: &CtlDeps) -> Value {
 /// Why `pane_id` is no terminal here: none has that id, or the pane shows something else (#1029).
 pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
     if let Some(row) = (deps.files)().iter().find(|row| row["id"] == pane_id) {
-        let shows = if row["kind"] == "thread" {
-            "an agent's conversation"
-        } else {
-            "a file"
+        let shows = match row["kind"].as_str() {
+            Some("thread") => "an agent's conversation",
+            Some("page") => "a web page",
+            _ => "a file",
         };
         return format!(
             "Pane {pane_id} shows {shows} and not a terminal: there is no shell to send to and no \

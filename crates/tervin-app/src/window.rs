@@ -43,6 +43,35 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use tervin_core::Platform;
 
+/// Whom a launch tells what its agent does. The window hears it as events; a launch from the
+/// command line has none ([`Nobody`]), and stores the same rows (#1034).
+pub trait Tells: Clone + Send + Sync + 'static {
+    /// Dropped where nobody listens: what must last is in the store, never only here.
+    fn tell(&self, event: &str, payload: impl serde::Serialize + Clone);
+    /// The application, for what only it can go on with, such as a Task's checks.
+    fn window(&self) -> Option<&AppHandle>;
+}
+
+impl Tells for AppHandle {
+    fn tell(&self, event: &str, payload: impl serde::Serialize + Clone) {
+        let _ = self.emit(event, payload);
+    }
+    fn window(&self) -> Option<&AppHandle> {
+        Some(self)
+    }
+}
+
+/// No window is open.
+#[derive(Clone, Copy)]
+pub struct Nobody;
+
+impl Tells for Nobody {
+    fn tell(&self, _: &str, _: impl serde::Serialize + Clone) {}
+    fn window(&self) -> Option<&AppHandle> {
+        None
+    }
+}
+
 /// The label of the window the workspace runs in.
 ///
 /// One definition. `hotkey.rs` and `commands.rs` each carried their own copy of this
