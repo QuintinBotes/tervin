@@ -8036,6 +8036,182 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.took": ", võttis {ms}",
   "pullRequest.startedBeforeThisRead": ", alustati {ms} enne seda lugemist",
   "pullRequest.aDeletedAccount": "kustutatud konto",
+  "pullRequest.opened": "Avatud {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "GitHub võttis merge'i vastu ega teata veel seda merge'ituks. „Värskenda“ loeb selle uuesti.",
+  "pullRequest.noThreadIsRecordedFor":
+    "Selle Task'i jaoks pole Thread'i salvestatud, seega pole kuhugi saata.",
+  "pullRequest.thisTasksThreadIsNot": "Selle Task'i Thread ei tööta selles aknas.",
+  "pullRequest.tervinObservesThisThreadIn": "Tervin jälgib seda Thread'i paanil ega saa sellele saata.",
+  "pullRequest.sending": "Saadan",
+  "pullRequest.anotherActionIsRunning": "Käimas on teine tegevus",
+  "pullRequest.tickAFailedCheckOr": "Saatmiseks märkige ebaõnnestunud kontroll või ülevaatuslõim",
+  "pullRequest.readingTheLog": "Loen logi",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {# kirje} other {# kirjet}} saadetud agendile kell {at}.",
+  "pullRequest.openingThePullRequest": "Avan pull request'i",
+  "pullRequest.merging": "Merge'in",
+  "pullRequest.recordingTheVerdict": "Salvestan otsust",
+  "pullRequest.readingThePullRequest": "Loen pull request'i",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} oli seisus {pushedHead}, kui see kloon seda viimati nägi, ja siinne haru on seisus {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "See kloon pole haru {branch} origin'is näinud.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Push'ige see jaotises „Commit ja push“, selle Task'i repo koopias, või käsuga git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Pull request'i ei õnnestunud lugeda",
+  "pullRequest.theBranchIsOnOrigin":
+    "Haru on origin'is ja seda, kas sellel on avatud pull request, ei õnnestunud lugeda",
+  "pullRequest.theTasksBranchCouldNot": "Task'i haru ei õnnestunud lugeda",
+  "pullRequest.theBranchThePullRequest": "Haru, millesse pull request merge'itakse, ei õnnestunud lugeda",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} on avatud. „Kiida heaks“ salvestab otsuse commit'i {short} kohta ega puuduta haru; merge on allpool, kui see commit on heaks kiidetud.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Worktree commit'imata muudatused ei kuulu sellesse commit'i. „Lükka tagasi“ ja „Saada tagasi“ jätavad pull request'i GitHubis avatuks.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub merge'is pull request'i #{number}. „Kiida heaks“ märgib Task'i valmis ega merge'i siin midagi; worktree ja haru jäetakse alles.",
+  "pullRequest.theBranchHereIsAt":
+    "Siinne haru on seisus {localHead}, mis pole {head}, commit, mille GitHub merge'is.",
+  "pullRequest.refreshPullRequest": "Värskenda pull request'i",
+  "pullRequest.readThroughGhAt": "Loetud gh kaudu kell {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Viimasel vastamisel oli pull request #{number} olekus {state}: {url}",
+  "pullRequest.draft": ", mustand",
+  "pullRequest.intoAt": "{state}{draft}, harusse {base}, seisus {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub ei teata ühtegi kontrolli.",
+  "pullRequest.send": "Saada {check}",
+  "pullRequest.readingTheLog2": "Loen logi.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Saadetakse selle nimi ja link.",
+  "pullRequest.moreReviewThreadsWereNot": "veel {threadsUnread} ülevaatuslõime jäi lugemata.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub ei teata ühtegi ülevaatuslõime.",
+  "pullRequest.noAuthor": "Autorit pole",
+  "pullRequest.on": "{said}, {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "veel {commentsUnread} kommentaari jäi lugemata.",
+  "pullRequest.sendTheThreadOn": "Saada lõim: {t}",
+  "pullRequest.sendTickedToTheAgent": "Saada märgitud agendile",
+  "pullRequest.composingTheDraft": "Koostan mustandit",
+  "pullRequest.runsThisWithTheTitle": "Käivitab selle, ülaltoodud pealkirja ja tekstiga:",
+  "pullRequest.draftThePullRequestTo": "Koostage pull request'i mustand, et seda enne loomist lugeda.",
+  "pullRequest.mergeIsNotOffered": "Merge'i ei pakuta. {reason}",
+  "reach.anUnnamedCommit": "nimetu commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{m, plural, one {# muudetud sümbolil} other {# muudetud sümbolil}} on kokku {total} sõltlast; neist {n, plural, one {# pole} other {# pole}} muudetud ega testitud, Proofmeshi järgi hetktõmmises {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Küsin Proofmeshilt…",
+  "reach.checkWhatThisChangeReaches": "Kontrolli, kuhu see muudatus ulatub (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh ei saanud vastata: {problem}",
+  "reach.commits": "Commit'id {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Siinne commit'imata töö pole kaetud: Proofmesh loeb commit'e, seega kontrollitakse seda, kui agent commit'ib.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), mis muutus; pole muudetud ega testitud. Alus: {basis}.",
+  "reach.moreNotListed": "veel {n} pole loetletud.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh ei leidnud ühtegi testi, mis selle muudatuseni ulatub.",
+  "reach.testsThatReachThisChange": "Testid, mis Proofmeshi järgi selle muudatuseni ulatuvad: {tests}.",
+  "reach.theListMayMissTests": "Loendist võib teste puududa: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Lehte pole ja midagi ei saadetud: {reason}",
+  "reviewVoice.itDidNotRun": "See ei käivitunud: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervinil pole selle ülevaatuse kohta vastust ja see võis käivituda: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Peatamine ei jõudnud ülevaatuseni.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} review-voice'i hoidlas.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice ei andnud run'i {runId} kohta aru. {out}",
+  "reviewVoice.readingTheCommits": "Loen commit'e…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Vaata commit'id üle Review Voice'iga",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Vaata {head} üle aluse {base} suhtes, review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "konfiguratsiooniga kaustas {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Saadab commit'ide diff'i alates {mergeBase} kuni {head} ({length}) Claude'ile Claude Code'i kaudu asukohas {claude}{sheet}. Arve läheb kontole, millesse see on sisse logitud, mida Tervin pole kontrollinud.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Selle agendid võivad lugeda ükskõik millist selle commit'i faili ja kõike, mille review-voice ülevaatuse kausta paneb: muudetud faile enne muudatust, igaühe kümmet viimast commit'i, kes commit'id kirjutas, selle aruandeid muudatuse kohta ja selle konfiguratsiooni aluscommit'is, sealhulgas ülevaatajate nimesid ja käske. Ka see, mida nad loevad, läheb Claude'ile.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Sellega võivad kaasa minna katked varasematest ülevaatustest hoidlast {store}: teie omad ning kõik teiste inimeste või teiste repositooriumide omad, mille review-voice on sinna sünkroonitud. Ülevaatus salvestatakse sinna, nime {repository} alla.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Commit'imata muudatusi üle ei vaadata. GitHubi ei postitata midagi ja repositooriumi enda käske ei käivitata. Selle agendid töötavad review-voice'i piirangute all, mitte Tervini reeglite all.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice jättis ühe tavade dokumendi välja: {line}",
+  "reviewVoice.reviewingAgainst": "Vaatan {head} üle aluse {base} suhtes, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version}, {short} aluse {base} suhtes",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice ei jätnud diff'i, mida lehe omaga võrrelda.",
+  "reviewVoice.theDiffReviewVoiceTook": "review-voice'i võetud diff pole see, mida leht näitas.",
+  "reviewVoice.heldBack": "Tagasi hoitud, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} review-voice'i hoidlas.",
+  "reviewVoice.thereIsNoReportTo": "Joonistatavat aruannet pole. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Peatatud pärast {stoppedAfterSecs} s, seega see pole terviklik ülevaatus.",
+  "reviewVoice.onASignal": "signaaliga",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice väljus olekuga {exit}, seega see pole lõpetatud ülevaatus. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice ei tõstatanud ühtegi leidu",
+  "reviewVoice.raised": "tõstatatud: {n}",
+  "reviewVoice.heldBack2": ", {n} tagasi hoitud",
+  "rewrite.yourProjectDirectory": "Teie projekti kaust",
+  "rewrite.readingTheStashes": "Loen stash'e.",
+  "rewrite.thereIsNoStashIn": "Selles repositooriumis pole ühtegi stash'i.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stash'id kuuluvad tervele repositooriumile, ükskõik millises checkout'is need tehti.",
+  "rewrite.apply": "Rakenda",
+  "rewrite.appliedToAndKept": "Rakendatud kohale {where} ja alles jäetud.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Rakendatud kohale {where} ja loendist maha võetud. git stash store {sha} paneb selle tagasi.",
+  "rewrite.drop": "Drop",
+  "rewrite.thisTakesOffTheList": "See võtab „{subject}“ loendist maha seda rakendamata.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Maha võetud. Kuni git koristab, paneb git stash store {sha} selle tagasi.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Valige, kelle repo koopia teie projekti kaustale rebase'ida.",
+  "rewrite.readingTheCommits": "Loen commit'e.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commit'i}} harul {branch}, vanim ees, kohale {target}, kus on teie projekti kaust.",
+  "rewrite.thisCopyOfTheRepo":
+    "See repo koopia või teie projekti kaust on pärast nende commit'ide lugemist liikunud. Uuesti lugemiseks värskendage.",
+  "rewrite.runTheRebase": "Käivita rebase",
+  "rewrite.andLeavesOut": "ja jätab välja {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin talletab iga uue teate kõigepealt git'is; käsk nimetab seda selle id järgi.",
+  "rewrite.thisRewritesRunItWhen":
+    "See kirjutab ümber haru {branch}{dropped}. Käivitage see siis, kui ükski agent selles repo koopias ei tööta. git branch <name> {headSha} toob asendatu tagasi.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase peatus poolel teel. Lahendage see jaotises „Konfliktid“. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase peatus poolel teel.",
+  "rewrite.rebasedGitBranchNameBrings": "Rebase tehtud. git branch <name> {before} toob asendatu tagasi.",
+  "rewrite.chooseWhoseCopyOfThe2": "Valige, kelle repo koopia checkpoint'e vaadata.",
+  "rewrite.readingTheCheckpoints": "Loen checkpoint'e.",
+  "rewrite.noCheckpointYetOneIs":
+    "Checkpoint'i veel pole. See võetakse enne iga agendile minevat prompt'i ja pärast iga siin lõppevat käsku.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Võetud enne iga agendile läinud prompt'i ja pärast iga siin lõppenud käsku, uusimad ees. Git'i eiratud failid ja selle sisse kloonitud repositooriumid neis pole ning taastamine jätab need puutumata. Peatage agent enne taastamist.",
+  "rewrite.restore": "Taasta",
+  "rewrite.thisPutsTheFilesIn":
+    "See paneb selle repo koopia failid tagasi sellisteks, nagu need siin olid. Commit'id jäävad nii, nagu on. Tervin võtab kõigepealt checkpoint'i failidest sellisena, nagu need praegu on, seega midagi ei lähe kaduma.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Taastatud. Checkpoint {before} hoiab faile sellisena, nagu need olid, ja selle taastamine paneb need tagasi.",
+  "verdict.currentRole": "{roleName} (praegune roll)",
+  "verdict.noRole": "Roll puudub",
+  "verdict.runtimeNotRecorded": "runtime salvestamata",
+  "verdict.runtimeLastRecorded": "{runtimeName} (viimati salvestatud runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", käsu {testsCommand} väljundis teatatud testid: {passed} läbis, {failed} ebaõnnestus",
+  "verdict.noTestRunObserved": ", testide käivitust pole täheldatud",
+  "verdict.on": "{role} runtime'il {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Selle muudatust ei õnnestunud lugeda",
+  "verdict.changedSinceTheBase": "{files} on alusest saadik muutunud",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} väljaspool selle projekti kausta, mille heakskiit samuti merge'ib",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} commit'imata, mida heakskiit ei merge'i",
+  "verdict.testsReportedInTheOutput2":
+    "Käsu {testsCommand} väljundis teatatud testid: {passed} läbis, {failed} ebaõnnestus",
+  "verdict.noTestRunObserved2": "Testide käivitust pole täheldatud",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Ootel otsuseid ei õnnestunud värskendada: {reason}",
+  "verdict.approve": "Kiida heaks",
+  "verdict.approveAndMerge": "Kiida heaks ja merge'i",
+  "verdict.pickedOnTheVerdictIs": "{title} valitud: {key}. Otsus käib selle töö kohta.",
+  "verdict.recordingTheVerdict": "Salvestan otsust",
+  "verdict.waitingForGithub": "Ootan GitHubi",
+  "verdict.readingPendingVerdicts": "Loen ootel otsuseid",
+  "verdict.chooseTheTaskThisVerdict": "Valige Task, mille kohta see otsus on",
+  "verdict.pickALaneFirst": "Valige kõigepealt rada",
 };
 
 export const READ: LanguageFile["READ"] = {};
