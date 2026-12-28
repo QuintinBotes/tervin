@@ -1703,6 +1703,253 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.mode.why": "Kako ovaj agent postupa s dopuštenjima",
   "thread.mode.inert": "nema pokrenutog procesa na kojem bi se postavio",
   "thread.mode.refused": "{modes} nije ponuđeno",
+  "thread.mode.refused.why":
+    "Tervin ne nudi način koji isključuje sve provjere dopuštenja odjednom, jer proizvod koji vam kaže da su vaše radnje pregledive ne može vam ujedno ponuditi jedan klik koji ih prestaje pregledavati.",
+  "thread.end": "Završi Thread",
+  "thread.end.why": "Ugasite ovu sesiju i odlučite što će biti s njezinim worktreeom",
+  "thread.end.confirm": "Završiti je? Nezapisani rad u njezinu worktreeu zadržava se.",
+  "thread.end.ending": "Završavam…",
+  "thread.end.cancel": "Odustani",
+  "thread.worktree.none": "Thread je završen. Nije imao vlastiti worktree, pa ništa nije uklonjeno.",
+  "thread.worktree.removed":
+    "Thread je završen. Njegov je worktree bio čist, pa {path} i grana {branch} više ne postoje.",
+  "thread.worktree.branchKept":
+    "Thread je završen. {path} je uklonjen; grana {branch} zadržana je jer je git nije htio izbrisati ({reason}).",
+  "thread.worktree.kept":
+    "Thread je završen. Njegov worktree {path} zadržan je cijeli na grani {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread je završen. Njegov worktree {path} zadržan je cijeli na grani {branch} s {n, plural, one {# nezapisanom datotekom} few {# nezapisane datoteke} other {# nezapisanih datoteka}}: {reason}",
+  "thread.refusedBy.rules": "zaustavili Tervin Rules",
+  "thread.refusedBy.role": "odbijeno prema Roleu pod kojim je radio",
+  "thread.refusedBy.runtime": "odbio runtime koji je na tome radio",
+  "thread.refusedBy.unattributed": "zaustavio gate koji sažetak nije imenovao",
+  "thread.briefing.chip": "sažetak",
+  "thread.briefing.chip.why":
+    "Tekst u nastavku sažetak je sastavljen iz zapisa drugog Threada. Još ništa nije podijeljeno.",
+  "thread.briefing.source": "Iz „{title}“ · {origin}",
+  "thread.briefing.source.why": "Preuzeto iz Threada „{title}“, koji je radio pod {origin}.",
+  "thread.briefing.hop": ", koji je to dobio od {who}",
+  "thread.briefing.edited": "uređeno",
+  "thread.briefing.edited.why":
+    "Sažetak je izmijenjen otkad je pripremljen. Sve što ova traka kaže odnosi se na zapis iz kojega je sastavljen, a on se nije promijenio.",
+  "thread.briefing.summary":
+    "On {summary}, prepisano iz vlastitog zapisa tog Threada, a ne sažeto. Još ništa nije podijeljeno.",
+  "thread.briefing.tests":
+    "Izvršavanja testova: {observed} opazio je Tervin, {reported} kako ih je prijavio agent.",
+  "thread.briefing.testsForeign":
+    "Izvršavanja testova: {observed} opazio je Tervin, {reported} kako ih je prijavio agent, {foreign} izvršio je drugi alat i nose se u njegovu paketu.",
+  "thread.briefing.refusals":
+    "{n, plural, one {# radnja je zaustavljena i putuje sa sažetkom:} few {# radnje su zaustavljene i putuju sa sažetkom:} other {# radnji je zaustavljeno i putuju sa sažetkom:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {# radnja je odbijena i putuje sa sažetkom:} few {# radnje su odbijene i putuju sa sažetkom:} other {# radnji je odbijeno i putuju sa sažetkom:}}",
+  "thread.briefing.refusalTo": ", {who} prije ovog Threada",
+  "thread.briefing.undrawn": "Još {n}, navedenih u sažetku u nastavku.",
+  "thread.briefing.notPredictive":
+    "Ništa od ovoga ne govori da će i sljedeći agent biti zaustavljen; sažetak ga moli da ih ne ponavlja bez pitanja vama.",
+  "thread.briefing.omissions": "Nije uključeno: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {# odbijanje} few {# odbijanja} other {# odbijanja}} u njemu došlo je od {who}, prije ovog Threada.",
+  "thread.briefing.carriedAgents": "{n} agenata koji su ga ranije držali",
+  "thread.handoff": "Predaj dalje",
+  "thread.handoff.preparing": "Pripremam…",
+  "thread.handoff.why":
+    "Otvorite zapis ovog Threada kao paket za drugog agenta, za čitanje, uređivanje i slanje. Ništa se ne šalje dok ne pritisnete Pošalji ili Pokreni.",
+  "thread.hook.failed": "nije uspjelo (izlaz {code})",
+  "thread.hook.failedWith": "nije uspjelo (izlaz {code}): {message}",
+  "thread.hook.times": "{n} puta",
+  "thread.hook.ran":
+    "{n, plural, one {# izvršavanje hooka dovršeno} few {# izvršavanja hooka dovršena} other {# izvršavanja hooka dovršeno}}",
+  "thread.hook.events": "Tervinov hook",
+  "thread.hook.event.fired": "aktiviran",
+  "thread.hook.event.registered": "registriran, još nije konzultiran",
+  "thread.hook.blocked": "{n} blokiralo je radnju",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {Ovaj runtime prijavio je još # problem.} few {Ovaj runtime prijavio je još # problema.} other {Ovaj runtime prijavio je još # problema.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# drugi redak iz ovog runtimea} few {# druga retka iz ovog runtimea} other {# drugih redaka iz ovog runtimea}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Ovo se dogodilo {n} puta zaredom. Prikazana vremenska oznaka je prva.",
+  "thread.event.receipt.unedited": "paket koji je Tervin sastavio i predao bez uređivanja",
+  "handoff.title": "Predaj dalje",
+  "handoff.text": "Paket, točno kako će biti poslan",
+  "handoff.target": "Pošalji ga",
+  "handoff.target.launch": "Novom Threadu na {name}",
+  "handoff.target.thread": "{title}, već radi",
+  "handoff.ask": "Zadatak za sljedećeg",
+  "handoff.askBlank": "Napišite jednu uputu za sljedećeg agenta.",
+  "handoff.leftOut":
+    "Izostavljeno: po jedan redak za svako, nakon bilo kojeg koraka koji je Tervin zatekao u tijeku",
+  "handoff.preparing": "Ponovno pripremam paket s vašim izmjenama.",
+  "handoff.rebuildFailed": "Paket ne sadrži vaše izmjene, pa se ne može poslati.",
+  "handoff.prepareAgain": "Pripremi ponovno",
+  "handoff.lockedByEdit": "Tekst je uređen, pa zadatak i ono što je izostavljeno promijenite u samom tekstu.",
+  "handoff.launch": "Pokreni",
+  "handoff.send": "Pošalji",
+  "handoff.cancel": "Odustani",
+  "handoff.close": "Zatvori",
+  "handoff.sendingTo": "Šaljem {where}",
+  "handoff.destinationGone":
+    "Thread koji ste odabrali prestao je primati promptove. Ponovno odaberite kamo ga poslati.",
+  "handoff.prepareSuperseded":
+    "Paket iz {title} bio je spreman nakon što se otvorio drugi prozor primopredaje, pa nije prikazan preko njega. Ponovno pritisnite Predaj dalje na {title} da ga otvorite.",
+  "handoff.sendingNote":
+    "Šaljem. Zatvaranje ovog prozora ne zaustavlja slanje; odgovor će se pojaviti kao obavijest.",
+  "handoff.sending": "Slanje se još nije vratilo.",
+  "handoff.empty": "Polje je prazno, pa nema što poslati. Zatvorite ovo da paket ostane neposlan.",
+  "handoff.usedUp":
+    "Ovaj je paket potrošen. Zatvorite ovo i ponovno pritisnite Predaj dalje da pripremite novi.",
+  "handoff.noDestination":
+    "Nije konfiguriran nijedan profil agenta i nijedan Thread koji radi ne može primiti prompt.",
+  "handoff.estimate": "oko {n} tokena od 2.000",
+  "handoff.estimate.cut": "oko {n} tokena od 2.000; izrezano: {cuts}",
+  "handoff.over":
+    "iznad granice za oko {n} tokena; odbijanja, testovi, prenesena povijest, ono što je izostavljeno i zadatak za sljedećeg nikad se ne režu",
+  "handoff.newThread": "novi Thread",
+  "handoff.thatThread": "taj Thread",
+  "handoff.sent.unedited":
+    "Paket je predan: {where}, bez uređivanja. Je li ga pročitao, na agentu je da prijavi.",
+  "handoff.sent.edited":
+    "Paket je predan: {where}, uređen prije slanja. Je li ga pročitao, na agentu je da prijavi.",
+  "handoff.sent.queued": "Paket je stavljen u red za {where}. Tervin ne može potvrditi da je stigao.",
+  "thread.event.receipt.edited": "paket koji je Tervin sastavio, uređen prije slanja",
+  "thread.event.risk.why": "Zašto je ovo označeno",
+  "thread.event.observed": "Tervin je opazio ovu radnju, ali je nije mogao spriječiti.",
+  "thread.attachment.selection": "odabir · {n} znakova",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "slika {kind}",
+  "staged.selection": "Odabrani izlaz terminala",
+  "staged.secrets":
+    "{n, plural, one {# vrijednost u ovom tekstu izgleda} few {# vrijednosti u ovom tekstu izgledaju} other {# vrijednosti u ovom tekstu izgleda}} kao ključ, token ili lozinka. Šalje se onako kako jest. Tervin nalazi samo oblike koje poznaje.",
+  "staged.path":
+    "Šalje se samo putanja datoteke, a agent je sam otvara, ako može. Threadu s vlastitom kopijom projekta šalje se putanja datoteke ondje.",
+  "staged.picture": "Slika se šalje cijela, sa svime što se na njoj može pročitati.",
+  "picture.alt": "Slika, {size}",
+  "picture.kind": "Tervin prilaže PNG ili JPEG, a ova slika nije ni jedno ni drugo.",
+  "picture.large": "Slika je veća od {most} MB.",
+  "picture.refused": "Ovom se agentu slika ne šalje: {reason}",
+  "picture.unknown": "Tervin ne zna prima li ovaj agent slike, pa mu ih ne šalje.",
+  "picture.pathInstead": "Umjesto toga upisana je putanja.",
+  "picture.terminal": "Smjer Terminal upisuje tekst u prompt. Odaberite Agent da biste priložili sliku.",
+  "picture.noPane": "U ovom oknu ne radi shell, pa ništa nije upisano.",
+  "picture.unseen":
+    "Slika je datoteka na ovom Macu. Ako se program u ovom oknu izvršava na drugom računalu, ne može otvoriti tu putanju.",
+  "picture.title": "Kopirati ovu sliku na {alias}?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Ključ hosta",
+  "picture.file": "Nova datoteka",
+  "picture.size": "Veličina",
+  "picture.runs": "Ondje se izvršava",
+  "picture.host.known":
+    "Ovo je okno otišlo na svoj host pomoću ssh i naziva {alias}, a host gore je ono što vaša ssh konfiguracija sada čini od tog naziva. Ako se konfiguracija otad promijenila, to je drugo računalo. Tervin također ne vidi izvršava li se program dalje, na trećem računalu ili u kontejneru.",
+  "picture.then":
+    "Zatim se putanja upisuje u ovom oknu. S njom se ne šalje Return; vrijede vezanja tipki vašeg shella.",
+  "picture.left": "Ovo okno više nije na tom hostu, pa ništa nije upisano.",
+  "picture.damaged": "Slika je oštećena i ne može se nacrtati, pa se ne šalje.",
+  "picture.moved": "Prešli ste na drugi Thread dok se slika čitala, pa nije priložena. Priložite je ponovno.",
+  "picture.copy": "Kopiraj na {alias}",
+  "picture.copying": "Kopiram na {alias}. Za to su predviđene dvije minute.",
+  "picture.copied": "Slika je na {alias} na {path}.",
+  "thread.slash.lead": "Naredbe koje je prijavio {agent}. Odabir jedne ispunjava polje; ništa se ne šalje.",
+  "thread.slash.label": "Vlastite naredbe agenta",
+  "thread.slash.more": "Još {n}. Nastavite tipkati da ih suzite.",
+  "thread.slash.unfit": "{n} nije navedeno: naziv skriva neki znak ili razmak.",
+  "thread.at.lead": "Priloži. Tekst i njegovu veličinu vidite prije slanja.",
+  "thread.at.label": "Naredbe, razgovori, commitovi i workflowi",
+  "thread.at.commands": "naredbe",
+  "thread.at.conversations": "razgovori",
+  "thread.at.commits": "commitovi",
+  "thread.at.workflows": "workflowi",
+  "thread.at.older": "Naredbe čiji početak ovaj prozor nije vidio nalaze se u Povijesti.",
+  "thread.at.reading": "Čitam",
+  "thread.at.unread": "Nije se moglo pročitati {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Prikaži točan tekst koji će biti poslan",
+  "thread.tasks.line": "Popis zadataka agenta, prijavljen {at}: {count}.",
+  "thread.tasks.ended": "Agent sada ne radi, pa ne ažurira ovaj popis.",
+  "thread.tasks.prompted": "Nije ažuriran od vašeg zadnjeg prompta.",
+  "thread.tasks.unstated": "bez stanja",
+  "thread.export.copy": "Kopiraj kao Markdown",
+  "thread.export.save": "Spremi kao Markdown",
+  "thread.export.why":
+    "Ono što je Tervin zabilježio o ovom razgovoru. Izostavlja razmišljanje, ono što su naredbe i alati vratili te priloženi tekst; prvi reci to kažu.",
+  "thread.export.copied": "Kopirano bajtova: {n}. Prvi reci kažu što je izostavljeno.",
+  "thread.export.saved": "Zapisano bajtova: {n} u {path}. Prvi reci kažu što je izostavljeno.",
+  "thread.export.refused": "Međuspremnik je odbio tekst, pa ništa nije kopirano.",
+  "thread.export.failed": "Razgovor se nije mogao izvesti: {reason}",
+  "thread.observed.chip": "u oknu",
+  "thread.observed.chip.why": "Tervin nije pokrenuo ovu sesiju",
+  "thread.observed.line":
+    "{agent} radi u oknu terminala. Tervin bilježi što se događa, ali ne može poslati prompt ni odgovoriti na zahtjev za dopuštenje za sesiju koju nije pokrenuo. Tipkajte u samom oknu.",
+  "thread.observed.show": "Prikaži okno",
+  "thread.observed.show.why":
+    "Fokusira to okno i prikazuje terminal. Traka ondje nudi povratak na ovaj Thread.",
+  "debug.title": "Živi tok događaja",
+  "debug.jump": "Skoči na dno",
+  "debug.jump.label": "Skoči na dno, {behind}",
+  "debug.match": "Podudaranje",
+  "debug.match.label": "Tekst za podudaranje",
+  "debug.counts": "{n, plural, one {# redak} few {# retka} other {# redaka}}",
+  "debug.counts.hidden": " · filtrom skriveno: {n}",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Samo tok događaja agenta, uključujući događaje koje je Tervin zabilježio i nije mogao pročitati",
+  "debug.source.adapter": "adapter",
+  "debug.source.adapter.hint": "Samo ono što je adapter prijavio o sebi",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Samo pokretanje i zaustavljanje okana",
+  "debug.filter.all": "Sve",
+  "debug.filter.all.why": "Svaki redak, bez obzira na ozbiljnost i izvor. Briše i polje za podudaranje.",
+  "debug.filter.severity.why":
+    "Samo retci razine {severity}. Ozbiljnost se uspoređuje točno, a ne kao donja granica, pa ovo skriva ostale tri.",
+  "debug.filter.source.why": "{hint}. Nude se samo izvori koji su dali neki redak.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin je zadržao tijelo ovog događaja umjesto da o njemu nagađa; ništa na ovoj površini ne otvara ga.",
+  "debug.dock.groupedBySeverity": "grupirano po ozbiljnosti",
+  "debug.dock.ports": "portovi {ports}",
+  "debug.dock.ports.more": "portovi {ports} · još {rest}",
+  "debug.dock.ports.why":
+    "Portovi koje su ove naredbe ispisale, pročitani iz njihova izlaza. Tervin nije pitao sustav što na njima sada sluša.",
+  "debug.dock.scope": "pročitano iz {n, plural, one {# naredbe} few {# naredbe} other {# naredbi}}",
+  "debug.dock.scope.capped":
+    "pročitano iz {n} od {reporting} {n, plural, one {naredbe} few {naredbe} other {naredbi}} koje su ih prijavile",
+  "debug.dock.group.show": "Prikaži {what}",
+  "debug.dock.group.hide": "Sakrij {what}",
+  "debug.diagnostic.open": "Otvori {path} u Reviewu. Review prikazuje diff datoteke, a ne redak {line}.",
+  "debug.diagnostic.noRoute": "{where}. Tervin nije vidio ovu putanju na disku, pa nema kamo otići.",
+  "debug.diagnostic.from": "{message}, od {command}",
+  "debug.diagnostic.route.opens": "Parser je vidio ovu datoteku na disku kad je naredba završila.",
+  "debug.diagnostic.route.dead": "Put koji se ne razrješava nije ista činjenica kao onaj koji se razrješava.",
+  "debug.diagnostic.route.none": "Parser za ovo nije prijavio datoteku, pa nema putanje za razrješavanje.",
+  "palette.label": "Paleta naredbi",
+  "palette.placeholder": "Upišite naredbu ili pretražujte",
+  "palette.results": "Rezultati",
+  "palette.limit": "Samo",
+  "palette.limit.short": "Tekst u datotekama pretražuje se od tri znaka nadalje.",
+  "palette.limit.empty":
+    "Nijedan redak vrste {kind} ne odgovara „{words}“. Pretražuje se samo ta vrsta dok polje počinje njezinim nazivom i dvotočkom.",
+  "windowMove.tab.new": "Premjesti karticu u novi prozor",
+  "windowMove.tabs.new": "Premjesti kartice ({n}) u novi prozor",
+  "windowMove.tab.to": "Premjesti karticu u {window}",
+  "windowMove.tabs.to": "Premjesti kartice ({n}) u {window}",
+  "windowMove.pane.new": "Premjesti okno u novi prozor",
+  "windowMove.pane.to": "Premjesti okno u {window}",
+  "windowMove.window": "prozor {n}",
+  "windowMove.window.in": "prozor {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Taj prozor ima vlastiti nespremljeni tekst za {path}. Najprije spremite ili odbacite jedno od toga dvoga.",
+  "windowMove.typedSince":
+    "Tekst upisan u {path} dok se premještao ostao je u ovom prozoru. Otvorite datoteku ovdje da biste ga vidjeli.",
+  "windowMove.sending":
+    "Poruka ovom Threadu na putu je ili zadržana, a ovaj je prozor šalje. Premjestite okno kad ode.",
+  "windowMove.typedThere":
+    "Taj prozor ima vlastitu neposlanu poruku ovom Threadu. Najprije je pošaljite ili očistite jednu od dviju.",
+  "windowMove.attached":
+    "Uz sljedeću poruku ovog razgovora nešto je priloženo i ne može poći s njom. Najprije to pošaljite ili uklonite.",
+  "windowMove.unsentKept":
+    "Ovaj prozor ostaje otvoren: u njemu je neposlana poruka. Otvorite njezin Thread ovdje da biste je vidjeli.",
+  "windowMove.nothing": "Ovdje nema terminala koji bi se premjestio.",
 };
 
 export const READ: LanguageFile["READ"] = {};
