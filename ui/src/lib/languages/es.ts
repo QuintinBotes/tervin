@@ -8174,6 +8174,326 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.reviewingAgainst": "Revisando {head} respecto a {base}, {floor}:{seconds}",
   "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} en {short} respecto a {base}",
   "reviewVoice.reviewVoiceLeftNoDiff": "review-voice no dejó ningún diff que comparar con el de la hoja.",
+  "reviewVoice.theDiffReviewVoiceTook": "El diff que tomó review-voice no es el que mostraba la hoja.",
+  "reviewVoice.heldBack": "Retenido, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Run {runId} en el almacén de review-voice.",
+  "reviewVoice.thereIsNoReportTo": "No hay ningún informe que dibujar. {out}",
+  "reviewVoice.stoppedAfterSSoThese":
+    "Se detuvo tras {stoppedAfterSecs} s, así que esto no es una revisión completa.",
+  "reviewVoice.onASignal": "por una señal",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice salió con {exit}, así que esta revisión no está completada. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice no planteó ningún hallazgo",
+  "reviewVoice.raised": "{n} planteados",
+  "reviewVoice.heldBack2": ", {n} retenidos",
+  "rewrite.yourProjectDirectory": "El directorio de tu proyecto",
+  "rewrite.readingTheStashes": "Leyendo los stashes.",
+  "rewrite.thereIsNoStashIn": "No hay ningún stash en este repositorio.",
+  "rewrite.stashesBelongToTheWhole":
+    "Los stashes pertenecen a todo el repositorio, se hicieran en la copia de trabajo que se hicieran.",
+  "rewrite.apply": "Aplicar",
+  "rewrite.appliedToAndKept": "Aplicado en {where}, y conservado.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Aplicado en {where} y quitado de la lista. git stash store {sha} lo devuelve.",
+  "rewrite.drop": "Descartar",
+  "rewrite.thisTakesOffTheList": "Esto quita “{subject}” de la lista sin aplicarlo.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Descartado. Hasta que git haga limpieza, git stash store {sha} lo devuelve.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Elige la copia del repositorio de quién hay que reaplicar sobre el directorio de tu proyecto.",
+  "rewrite.readingTheCommits": "Leyendo los commits.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commits}} de {branch}, del más antiguo en adelante, sobre {target}, donde está el directorio de tu proyecto.",
+  "rewrite.thisCopyOfTheRepo":
+    "Esta copia del repositorio, o el directorio de tu proyecto, se ha movido desde que se leyeron estos commits. Actualiza para volver a leerlos.",
+  "rewrite.runTheRebase": "Ejecutar el rebase",
+  "rewrite.andLeavesOut": "y deja fuera {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin guarda primero en git cada mensaje nuevo; el comando lo nombra por su id.",
+  "rewrite.thisRewritesRunItWhen":
+    "Esto reescribe {branch}{dropped}. Ejecútalo cuando ningún agente esté trabajando en esta copia del repositorio. git branch <name> {headSha} recupera lo que sustituyó.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "El rebase se detuvo a medias. Resuélvelo en Conflictos. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "El rebase se detuvo a medias.",
+  "rewrite.rebasedGitBranchNameBrings": "Rebase hecho. git branch <name> {before} recupera lo que sustituyó.",
+  "rewrite.chooseWhoseCopyOfThe2": "Elige la copia del repositorio de quién para ver sus checkpoints.",
+  "rewrite.readingTheCheckpoints": "Leyendo los checkpoints.",
+  "rewrite.noCheckpointYetOneIs":
+    "Todavía no hay ningún checkpoint. Se toma uno antes de que cada prompt vaya al agente y después de cada comando que termina aquí.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Tomados antes de que cada prompt fuera al agente y después de cada comando que terminó aquí, del más reciente al más antiguo. Los archivos que git ignora y los repositorios clonados dentro de este no están en ellos, y una restauración los deja como están. Detén al agente antes de restaurar.",
+  "rewrite.restore": "Restaurar",
+  "rewrite.thisPutsTheFilesIn":
+    "Esto devuelve los archivos de esta copia del repositorio a como estaban aquí. Los commits se quedan como están. Tervin toma antes un checkpoint de los archivos tal como están ahora, así que no se pierde nada.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Restaurado. El checkpoint {before} contiene los archivos como estaban, y al restaurarlo vuelven.",
+  "verdict.currentRole": "{roleName} (Role actual)",
+  "verdict.noRole": "Sin Role",
+  "verdict.runtimeNotRecorded": "runtime no registrado",
+  "verdict.runtimeLastRecorded": "{runtimeName} (último runtime registrado)",
+  "verdict.testsReportedInTheOutput":
+    ", pruebas informadas en la salida de {testsCommand}: {passed} superadas, {failed} fallidas",
+  "verdict.noTestRunObserved": ", no se observó ninguna ejecución de pruebas",
+  "verdict.on": "{role} en {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "No se pudo leer su cambio",
+  "verdict.changedSinceTheBase": "{files} cambiados desde la base",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} fuera del directorio de este proyecto, que una aprobación también fusiona",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} sin commit, que una aprobación no fusiona",
+  "verdict.testsReportedInTheOutput2":
+    "Pruebas informadas en la salida de {testsCommand}: {passed} superadas, {failed} fallidas",
+  "verdict.noTestRunObserved2": "No se observó ninguna ejecución de pruebas",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} No se pudieron actualizar los veredictos pendientes: {reason}",
+  "verdict.approve": "Aprobar",
+  "verdict.approveAndMerge": "Aprobar y fusionar",
+  "verdict.pickedOnTheVerdictIs": "{title} elegido en {key}. El veredicto trata de su trabajo.",
+  "verdict.recordingTheVerdict": "Registrando el veredicto",
+  "verdict.waitingForGithub": "Esperando a GitHub",
+  "verdict.readingPendingVerdicts": "Leyendo los veredictos pendientes",
+  "verdict.chooseTheTaskThisVerdict": "Elige la Task de la que trata este veredicto",
+  "verdict.pickALaneFirst": "Elige primero un carril",
+  "verdict.thePickedLanesBranchCould": "No se pudo leer la rama del carril elegido",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Concilia el lanzamiento incompleto antes de Aprobar y fusionar",
+  "verdict.writeANoteBeforeSend": "Escribe una nota antes de Devolver o Rechazar",
+  "verdict.writeTheReasonForApproving": "Escribe en la nota el motivo para aprobar a pesar de Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Aprobado en {head}. No se fusiona nada.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Aprobado. GitHub ya lo había fusionado; el worktree y la rama se conservan.",
+  "verdict.approvedAndSquashMergedThe":
+    "Aprobado y fusionado con squash; se eliminaron el worktree y la rama.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Aprobado. No había ningún worktree que eliminar y no se hizo ninguna fusión.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Rechazado y cancelado; cualquier worktree se conserva hasta que se archive.",
+  "verdict.sentBackToInProgress": "Devuelto a En curso con la nota como el siguiente prompt.",
+  "verdict.sentBackToReadyFor":
+    "Devuelto a Listo para un agente con la nota adjunta. En esta ventana no hay ningún Thread al que enviar un prompt.",
+  "verdict.itsCardSaysWhatBecame": "Su tarjeta dice qué pasó con los otros carriles.",
+  "verdict.pickTheLaneThisVerdict":
+    "Elige el carril del que trata este veredicto. Su trabajo pasa a ser el de la Task y la elección se hace una sola vez.",
+  "verdict.rejectNeedsNoPickIt":
+    "Rechazar no necesita elegir: detiene todos los carriles y conserva sus worktrees hasta que la Task se archive.",
+  "verdict.anyVerdictStopsTheOther":
+    "Cualquier veredicto detiene los otros carriles. Aprobar elimina entonces sus worktrees donde no haya nada sin commit, y conserva sus ramas. Los archivos que git ignora desaparecen con un worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Concilia el lanzamiento incompleto antes de Aprobar y fusionar; falta el registro de su rama o de su worktree.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Rechazar lo conserva hasta que se archive; Aprobar y fusionar lo elimina junto con su rama cuando la fusión se haya hecho.",
+  "verdict.noWorktreeToDeleteApprove":
+    "No hay ningún worktree que eliminar. Aprobar registra el veredicto sin hacer ninguna fusión.",
+  "verdict.or": "{approveLabel} o",
+  "verdict.aRunningThreadWasObserved":
+    "En la última actualización se observó en esta ventana un Thread en marcha. Devolver vuelve a comprobar antes de enviar esta nota; {github}Rechazar le pide que se detenga.",
+  "verdict.noThreadToPromptWas":
+    "En la última actualización no se observó en esta ventana ningún Thread al que enviar un prompt. Devolver vuelve a comprobar y adjunta la nota a Listo para un agente si no hay ninguno en marcha.",
+  "verdict.threadLivenessCoversThisWindow":
+    "La actividad de los Threads solo abarca esta ventana; aquí no se observa un Thread bajo un daemon que esta ventana no inició.",
+  "verdict.squashIntoAsReviewLast": "Squash en {landsOn}, tal como lo leyó Review por última vez",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash en la rama del proyecto, que se nombra aquí una vez leído el cambio de la Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Los ajustes por proyecto de squash, merge o rebase todavía no están hechos.",
+  "verdict.theCommitMessageUsesThe":
+    "El mensaje de commit usa la clave de la Task, el título y la atribución disponible; editarlo aquí todavía no está hecho.",
+  "verdict.theLanesConvergedEveryOne":
+    "Los carriles coincidieron: todos los que se ejecutaron hicieron commit del mismo contenido",
+  "verdict.taskAwaitingVerdict": "Task esperando veredicto",
+  "verdict.chooseATask": "Elige una Task",
+  "verdict.tasksInReview": "Tasks en revisión",
+  "verdict.noGateWasRecordedFor": "No se registró ninguna gate para esta Task",
+  "verdict.sendBack": "Devolver",
+  "verdict.reject": "Rechazar",
+  "runs.theRunsCouldNotBe": "No se pudieron leer los Runs",
+  "runs.readRunsAgain": "Volver a leer los Runs",
+  "runs.noRunsMatchThisPage": "Ningún Run coincide con esta página",
+  "runs.showNewestRuns": "Mostrar los Runs más recientes",
+  "runs.newTabInTheCommand": "Pestaña nueva en la paleta de comandos",
+  "runs.opensAShellItsFinished": "abre una shell; sus comandos terminados aparecen aquí.",
+  "runs.theTraceCouldNotBe": "No se pudo leer la traza",
+  "runs.readTraceAgain": "Volver a leer la traza",
+  "runCheckpoints.passed": "{passed} superadas",
+  "runCheckpoints.failed": "{failed} fallidas",
+  "runCheckpoints.theSameFilesAsThe": "Los mismos archivos que el commit extraído",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Sin cambios desde el checkpoint anterior",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} desde el checkpoint anterior",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints de run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Leyendo los checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Todavía no hay checkpoints. Se toma uno después de cada comando que termina en la copia del repositorio de este Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin no tiene ningún checkpoint de los comandos de este Thread. Solo se toman para un agente con una copia propia del repositorio, y desaparecen cuando se elimina esa copia.",
+  "runs.you": "Tú",
+  "runs.sidecarTervinStarted": "{name} (proceso auxiliar que inició Tervin)",
+  "runs.extensionsProgram": "{id} (programa de la extensión)",
+  "runs.notKnown": "desconocido",
+  "runs.anActorThisBuildCannot": "un actor que esta compilación no puede leer",
+  "runs.notObserved": "no observado",
+  "runs.rowsCheckedEverySealAgreed": "{checked} filas comprobadas; todos los sellos coincidieron.",
+  "runs.firstBrokenSealRowRun":
+    "Primer sello roto: fila {atSeq}, Run {runId}; {checked} filas comprobadas. {detail}",
+  "runs.cannotReadRowRunRows":
+    "No se puede leer la fila {atSeq}, Run {runId}; {checked} filas comprobadas. {detail}",
+  "runs.theEndDoesNotMatch": "El final no coincide: {detail}; {checked} filas comprobadas.",
+  "runs.sealCannotDecideAtRow":
+    "El sello no puede decidir en la fila {atSeq}, Run {runId}; {checked} filas comprobadas. {detail}",
+  "runs.theTraceCouldNotBe2": "No se pudo copiar la traza: {reason}",
+  "runs.theChainCouldNotBe": "No se pudo comprobar la cadena: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Los Runs registran lo que pasó; los eventos del Thread muestran lo que se observó.",
+  "runs.thisPageReachedItsLimit": "; esta página llegó a su límite, así que puede que queden más",
+  "runs.rowsReadNewestFirst": "{n} filas leídas, las más recientes primero{runs}.",
+  "runs.traceCopiedAsMarkdown": "Traza copiada como Markdown.",
+  "runs.theClipboardRefusedTheTrace": "El portapapeles rechazó la traza.",
+  "runs.copiedAsAnUnsignedIn":
+    "Copiada como declaración in-toto sin firmar. Esto no es una firma: cualquiera que pueda reescribir el archivo entero puede reescribir la cadena con él.",
+  "runs.theClipboardRefusedTheStatement": "El portapapeles rechazó la declaración.",
+  "settings.typeACommandLineTo": "Escribe una línea de comandos para probar primero.",
+  "about.theAgentNativeTerminalWorkspace": "El espacio de trabajo de terminal pensado para agentes.",
+  "about.version": "Versión {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "La base de datos del espacio de trabajo, los Blocks, los eventos y el registro de auditoría se guardan en local.",
+  "about.noTelemetryNoCloudSync": "Sin telemetría. Sin sincronización en la nube. Sin cuenta.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin por sí mismo solo accede a la red en los sitios que lista SECURITY.md, cada uno con lo que lleva. Un agente que ejecutes es un programa aparte y se conecta a su propio proveedor. Por cada servidor MCP HTTP que actives, Tervin entrega a un agente ACP compatible la URL y las cabeceras, incluido cualquier token bearer. El agente se conecta al servidor.",
+  "agents.tervinDidNotFindThe": "Tervin no encontró {displayName}. La nota de abajo dice cómo instalarlo.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin encontró {displayName} listo para iniciarse. La detección no ejecuta ningún turno, así que eso no prueba que funcione.",
+  "agents.tervinFoundAndItIs":
+    "Tervin encontró {displayName} y no está listo. La nota de abajo dice por qué.",
+  "agents.duplicateId": "id duplicado: {shadowedProfileNote}",
+  "agents.sharedAccount": "cuenta compartida",
+  "agents.aVariableShownAs": "Una variable que aparece como",
+  "agents.isReadFromTheEnvironment":
+    "se lee del entorno en el que se lanzó Tervin; Tervin no guarda su valor. Si no está definida ahí, el Thread no se inicia y dice cuál falta.",
+  "agents.profilesLiveIn": "Los perfiles están en",
+  "agents.theTervinConfigDirectory": "el directorio de configuración de Tervin",
+  "agents.andAnEditThatDoes":
+    ", y de una edición que no se pueda analizar se informa, y siguen en uso los perfiles cargados.",
+  "agents.mcpServersForAcpAgents": "Los servidores MCP de los agentes ACP están en",
+  "agents.readByEachSessionAs": ", que cada sesión lee al iniciarse.",
+  "agents.addProfile": "Añadir perfil",
+  "agents.lookingForInstalledAgents": "Buscando agentes instalados…",
+  "agents.tervinGates": "Tervin tiene gate",
+  "agents.observed2": "Observado",
+  "agents.theListsBelowAreThings":
+    "Las listas de abajo son cosas que pasaron, y un runtime que no tenga ninguna de las dos no aparece, en lugar de mostrarse como cero.",
+  "agents.supportedWhereARuntimeSupports":
+    "Compatible donde un runtime lo admite, y no obligatorio en ninguna parte: la gate de permisos propia de Tervin, el plan y los eventos de herramientas no viajan por MCP.",
+  "agents.channelRelay": "Relé de canal {level}: {channelRelay}",
+  "agents.servers": "{n} servidores",
+  "agents.n1ToolInTheSession": "1 herramienta en la sesión",
+  "agents.toolsInTheSession": "{tools} herramientas en la sesión",
+  "agents.mcpServersForAcpAgents2": "Los servidores MCP de los agentes ACP se configuran en",
+  "agents.whichEachSessionReadsAs":
+    ", que cada sesión lee al iniciarse; un servidor aparece arriba cuando una sesión ha informado de él.",
+  "agents.notSupported": "no compatible",
+  "agents.askingTheHostWhetherThe": "Preguntando al host si el servidor MCP está activado…",
+  "agents.add": "Añade",
+  "agents.asAnMcpServerIn":
+    "como servidor MCP en la configuración de tu agente. No escucha nada hasta que un agente lo inicia: ningún socket ni puerto, solo la entrada y la salida estándar de ese proceso.",
+  "agents.askingTheHostWhetherProject": "Preguntando al host si se sirven las notas del proyecto…",
+  "agents.askingTheHostWhetherPassages": "Preguntando al host si se sirven pasajes de archivos del proyecto…",
+  "agents.askingTheHostWhetherExternal": "Preguntando al host si el control externo está activado…",
+  "agents.noSocketIsBoundSo":
+    "No hay ningún socket enlazado, así que tervin ctl no tiene a qué conectarse. Los dos verbos de AppleScript siguen respondiendo a los programas que admite la opción de abajo. Desactiva esto para cerrarlos, o desactívalo y vuelve a activarlo para reintentar el socket.",
+  "agents.messages": "{n} mensajes",
+  "agents.mostRecent": "El más reciente, {row}",
+  "agents.hideMessage": "Ocultar mensaje",
+  "agents.showMessage": "Mostrar mensaje",
+  "agents.noMessageBodyWasKept": "No se conservó ningún cuerpo de mensaje",
+  "agents.partsOfThisMessageWere":
+    "Se quitaron partes de este mensaje antes de guardarlo. Lo que sigue no es lo que envió el runtime, al completo.",
+  "agents.reading": "Leyendo…",
+  "agents.nothingIsStoredUnderThis":
+    "No hay nada guardado bajo el puntero de este evento. O el adaptador no conservó ningún cuerpo con él, o la retención ya lo ha eliminado.",
+  "agents.checking": "Comprobando…",
+  "agents.add2": "Añadir",
+  "agents.theEndpointIsBeingChecked": "Se está comprobando el endpoint.",
+  "agents.aNameAndAnAddress": "Hacen falta un nombre y una dirección.",
+  "agents.theNameAndAddressAre": "El nombre y la dirección se escriben en agents.toml, con",
+  "agents.addedIfYouLeaveIt":
+    "añadido si lo omites, para que el endpoint sobreviva a un reinicio. El tercer campo es el nombre de una variable de entorno, no una clave: su valor se lee del entorno en el que se lanzó Tervin y nunca se escribe en disco. Si no está definida, la fila Local en Proveedores de modelos lo dice y la nombra.",
+  "agents.added": "Se añadió {displayName}{discovery}.",
+  "agents.adding": "Añadiendo…",
+  "agents.theAgentIsBeingAdded": "Se está añadiendo el agente.",
+  "agents.aNameAndACommand": "Hacen falta un nombre y un comando.",
+  "appearance.block": "Bloque",
+  "appearance.underline": "Subrayado",
+  "appearance.bar": "Barra",
+  "appearance.full16ColourTerminalPalettes":
+    "Se incluyen {n} paletas de terminal completas de 16 colores, más las que escribas. El tema de arriba no las cambia.",
+  "appearance.weakest1": "la más débil {ratio}:1",
+  "appearance.newPalette": "Paleta nueva",
+  "appearance.edit": "Editar {name}",
+  "appearance.toChangeAPaletteYou": "Para cambiar una paleta que escribiste, aplícala primero.",
+  "appearance.startsFromTheAppliedPalette":
+    "Parte de la paleta aplicada; importa un archivo de paleta desde dentro del editor.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Si los cuatro glifos de después de las flechas se ven como recuadros, la fuente elegida no es una Nerd Font.",
+  "appearance.sizePx": "Tamaño · {fontSize}px",
+  "appearance.lineHeight": "Altura de línea · {lineHeight}",
+  "appearance.dimInactivePanes": "Atenuar los paneles inactivos · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Los paneles sin el teclado se desvanecen hacia el fondo de la terminal, hasta un máximo de {round}% para que la marca de una campana en el borde siga visible.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} líneas",
+  "appearance.rowsEachPaneKeepsIn":
+    "Filas que cada panel conserva en memoria mientras vive. Buscar y Buscar en todas partes las leen todas.",
+  "appearance.measuredByGraphemeCluster": "Se mide por grupos de grafemas",
+  "appearance.measuredOneCharacterAtA": "Se mide carácter a carácter",
+  "appearance.drawsAFlagASkin":
+    "Dibuja una bandera, un tono de piel o una familia unida con ZWJ como un único carácter de dos celdas.",
+  "appearance.commandColours": "Colores de los comandos",
+  "appearance.colourTheCommandAsYou": "Colorear el comando mientras lo escribes",
+  "appearance.inZshAndBashUnless":
+    "En zsh y bash, salvo que tu shell ya coloree la línea. En zsh, un programa que no existe lleva un subrayado de puntos; cuando Tervin no puede saberlo, no se dibuja nada. No se envía nada a la shell.",
+  "appearance.onForInterfaceText": "Activadas en el texto de la interfaz",
+  "appearance.off": "Desactivadas",
+  "appearance.onInTheTerminalGrid": "Activadas en la cuadrícula de la terminal",
+  "appearance.offInTheTerminalGrid": "Desactivadas en la cuadrícula de la terminal",
+  "appearance.joinsAndTheLikeIn":
+    "Une => != y similares en los paneles, donde la fuente los dibuja como un solo glifo.",
+  "appearance.reopeningTheLastSession": "Se reabre la última sesión",
+  "appearance.startingWithOneEmptyPane": "Se empieza con un panel vacío",
+  "appearance.inMemoryOnlyNeverOn":
+    "Solo en memoria, nunca en disco, con un máximo de {pASTEHISTORYCAP} entradas, y se vacía en cuanto lo desactivas. No es el historial del portapapeles del sistema: Tervin no puede leerlo.",
+  "appearance.keepingTheLast": "Conservando las últimas {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "No se conserva nada",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "El movimiento sigue Ajustes del Sistema → Accesibilidad → Pantalla → Reducir movimiento. La animación propia de un programa en la terminal no se ve afectada: Tervin no modifica su salida.",
+  "appearance.tabs": "Pestañas",
+  "appearance.newTerminal": "Terminal nueva",
+  "appearance.newTab": "Pestaña nueva",
+  "appearance.newPane": "Panel nuevo",
+  "appearance.newWindow": "Ventana nueva",
+  "appearance.fileExplorer": "Explorador de archivos",
+  "appearance.left": "a la izquierda",
+  "appearance.right": "a la derecha",
+  "appearance.clickingAFileOpensIt": "Al hacer clic en un archivo se abre en un panel.",
+  "appearance.copyPath": "Copiar ruta",
+  "appearance.besideTheNameTypesThe":
+    "al lado del nombre escribe la ruta, entrecomillada para la shell, en el prompt del panel enfocado, sin ningún Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Se ha borrado el registro de reserva, pero el renderizador sigue fijado en {renderer}. Elige Automático abajo para que Tervin vuelva a probar WebGL.",
+  "appearance.tryTheFastRendererAgain": "Volver a probar el renderizador rápido",
+  "appearance.use": "Usar",
+  "appearance.untilTheyHaveBeenOut": "hasta que lleven un minuto fuera de la vista",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderizador fijado en {renderer}. Los paneles que se abran a partir de ahora lo usan; los ya abiertos conservan el renderizador que acoplaron{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin no pudo leer las reglas del Board de este proyecto, así que no se lista ninguna. {unread}",
+  "boardrules.noBoardRulesInThis": "Este proyecto no tiene reglas del Board",
+  "boardrules.addRule": "Añadir regla",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Elige abajo los dos estados; Añadir regla guarda ese par, activada.",
+  "boardrules.board": "Board",
+  "boardrules.whenATaskMovesInto": "Cuando una Task pasa a",
 };
 
 export const READ: LanguageFile["READ"] = {};
