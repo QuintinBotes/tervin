@@ -1214,6 +1214,9 @@ pub struct AppState {
     /// registry may not be here at all. See [`Terminals`].
     pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// What records the panes of the person's own tmux: see [`crate::tmux_cc::cards::Recording`]
+    /// for why they are not among [`Self::panes`].
+    pub tmux_panes: RwLock<HashMap<PaneId, crate::tmux_cc::cards::Recording>>,
     /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
     ///
     /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
@@ -1774,6 +1777,7 @@ impl AppState {
             recorder: Arc::new(Recorder::new(Arc::clone(&store))?),
             terminals: terminals(&store),
             panes: RwLock::new(HashMap::new()),
+            tmux_panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashMap::new()),
             pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
@@ -2465,6 +2469,12 @@ impl AppState {
         let runs =
             data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
         if let Some(pane) = self.panes.write().get_mut(pane_id) {
+            if runs {
+                pane.builder.return_written();
+            }
+            pane.builder.written(data);
+        }
+        if let Some(pane) = self.tmux_panes.write().get_mut(pane_id) {
             if runs {
                 pane.builder.return_written();
             }

@@ -535,6 +535,8 @@ pub struct Attach {
     /// Start the session, in this directory, rather than attach to one that exists. `session` is
     /// then the name it is given, or empty for one tmux picks. This machine only.
     pub create_in: Option<String>,
+    /// What the first pane of a session started here runs. Empty for tmux's own shell.
+    pub create_with: Vec<String>,
 }
 
 /// `ssh` options for a connection that is Tervin's alone and forwards nothing, whatever the
@@ -1214,8 +1216,10 @@ pub fn capability_for(tmux: &Located) -> CapabilityLevel {
              Each pane opens with the last 9,900 lines of its history. Closing Tervin and \
              detaching leave everything running for the next attach. Not yet: floating \
              panes, moving a divider while another tmux client holds the window at its own size, \
-             Block capture in control-mode panes, and \
-             flow control beyond pipe backpressure.",
+             and flow control beyond pipe backpressure. \
+             Command cards: for a zsh or bash that New tab, split or New session here starts on \
+             this machine. One that tmux already had is offered a line that sets it up, and a \
+             tmux on a host has none.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
         // is the one that changes the answer.
@@ -1293,6 +1297,7 @@ fn control_argv(
             let name = spec.session.replace('#', "##");
             words.extend(["-s", &name].map(OsString::from));
         }
+        words.extend(spec.create_with.iter().map(OsString::from));
         return Ok((tmux.to_path_buf(), words));
     }
     let Some(alias) = &spec.via else {
@@ -1832,7 +1837,7 @@ exec cat > read"#,
         // a bare level.
         match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
             CapabilityLevel::Partial { note } => {
-                for named in ["tmux 3.7c", "tmux 3.8a", "9,900", "Block capture", "detach"] {
+                for named in ["tmux 3.7c", "tmux 3.8a", "9,900", "Command cards", "detach"] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
             }

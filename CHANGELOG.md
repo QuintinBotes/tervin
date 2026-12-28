@@ -21,6 +21,16 @@ marked superseded. Each entry below says what a person who used one of them does
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
 
+### Command cards in tmux tabs
+
+- A tab or split you open in a tmux session on this Mac now has command cards: the command, its output, how it ended, how long
+  it took and where. So has the first window of a session you start here. It works for zsh and bash, and changes nothing in
+  your tmux settings.
+- A shell tmux already had is left alone. Its pane says it is not recording, and "Show its commands as cards" shows the one
+  line that sets it up. You press to send it.
+- Attach again and recording goes on. What ran in between is on the screen and not in the cards, and the next card says so.
+- fish and other shells, and a tmux on a host, have no cards in tmux tabs yet.
+
 ### Model endpoints
 
 - A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.

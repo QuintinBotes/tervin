@@ -948,7 +948,8 @@ the prompt, and two readers that disagree is the defect again. So the host sends
 accepted on the pane's output channel, before the bytes that hold them, and `TerminalPane`'s handler
 acts on a mark only if it is on that list
 (`a_prompt_mark_the_shell_did_not_write_offers_nothing_and_opens_no_prompt`). The window is never given
-the secret. A tmux control-mode pane has no list and so has no marks.
+the secret. A pane of a followed tmux on this machine has the list too; any other control-mode pane has none
+and so has no marks.
 
 The cost is every shell that was given no secret: nested, `exec`ed, in a container, or at the other end of
 `ssh` with a hook placed there by hand. The pane says so, and can offer to set up a bash or zsh there; what that
@@ -3162,7 +3163,7 @@ session tmux does not list is "no longer on the host; no exit was observed". Wha
 in this process only, so a relaunched window draws reach from `last_seen_at` and nothing else.
 `TmuxCc::set_replay` makes an opened pane paint tmux's whole history, a gap line where
 `history_size` reached `history-limit`, and a marker where the replay ends and live bytes begin.
-Those bytes go to the pane's `ByteSink` only; a control-mode pane has no `BlockBuilder`. When the
+Those bytes go to the pane's `ByteSink` only; a pane of a tmux on a host has no `BlockBuilder`. When the
 stream ends, `CcEvent::Ended` carries this machine's time of the last byte received, which becomes
 the Task's `last_seen_at` if the run was heard live.
 
@@ -3228,6 +3229,17 @@ they hold in the strip; tmux tells nobody of a swap, so a subscription to the li
 zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, the one for a tab ends the panes it was asked about and not one that came since, and
 only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
 connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
+
+**A followed pane on this machine records its commands** (`tmux_cc/cards.rs`, #991). A tab or split pressed for in Tervin is
+started with the shell hook and a secret of its own: tmux is told the path of the secret's file with `-e`, for that one shell,
+because its message log keeps every command it is sent and every other shell inherits the session's environment. A shell
+tmux already had is offered the line of `far_shell.rs` and nothing else. The recordings are in `AppState::tmux_panes`, **beside
+`panes` and not in it**: what writes into a pane, runs a step or a trigger, or answers `ctl` looks in `panes`, and a tmux
+pane that another client can type into must go on not being found there. What a pane is painted with is never read for marks.
+What reads a shell's marks outlives the connection, in memory, so attaching again records on, an old mark cannot count twice,
+and a gap in the count puts a note on the next Block. A Block open when its pane goes closes with no status. `new-session`
+cannot be given the secret without giving it to every later shell, so a session started here opens on a placeholder that
+`new-window -k` replaces.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps

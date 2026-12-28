@@ -1116,12 +1116,18 @@ that control mode ended and nothing at all about any process, exactly as a lost 
 (`a_detach_ends_control_mode_without_claiming_any_process_exited`). What it sends is held only so far: a line
 past 1 MiB or an answer past 128 MiB ends the connection and stops the client here, with that said, and the
 session is left alone (`a_line_without_end_closes_the_connection_in_bounded_memory`,
-`a_reply_without_end_closes_the_connection_in_bounded_memory`). **No Block forms in a
-control-mode pane**, which the capability note says in Connections rather than leaving it to be
-discovered (`the_connections_payload_carries_the_control_mode_note_never_a_bare_level`): those
-bytes go from the control stream to the pane's own channel and pass no `BlockBuilder`, so nothing
-there is recorded as a command, and the trigger scanner, which lives inside a pane's builder, is
-never handed them either.
+`a_reply_without_end_closes_the_connection_in_bounded_memory`). **Which panes form
+Blocks** the capability note says in Connections rather than leaving it to be discovered
+(`the_connections_payload_carries_the_control_mode_note_never_a_bare_level`). In a session on a host
+none does: those bytes pass no `BlockBuilder`. In your own tmux on this machine a shell Tervin asked
+tmux for signs its marks, as an ordinary pane's does (#991). tmux is told where the secret's file is,
+in that one shell's environment, and the shell deletes the file as it reads it, so neither
+`show-environment`, `list-panes` nor tmux's message log holds the secret, and no other window's shell is
+given it (`a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_secret`). A shell
+tmux already had is typed into only by the press that sends the line it shows, and not while something
+else is attached (`a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed`). No trigger is
+handed what any tmux pane prints, and no `ctl`, ledger row or checkpoint hears of its commands. Whoever
+can reach your tmux socket can still type in any pane and read any screen, as before Tervin.
 
 **Closing a tab or a pane of a tmux session ends what runs in it** (#967), as closing any other does, and the
 question before it says that tmux ends it. Nothing else in Tervin ends a tmux pane: closing Tervin, Detach and a lost

@@ -818,11 +818,11 @@ describe("SECURITY.md against the code it describes", () => {
     expect(tmux).toContain("OSC 2");
     expect(tmux).toContain("pinned");
 
-    // No Block forms there, which is the capability note's own words rather than this
-    // document's: a claim about a limit is worth nothing if the product does not make it
-    // where the user is choosing.
-    expect(TMUX_PROTOCOL).toContain("Block capture in");
-    expect(tmux).toContain("No Block forms in a control-mode pane");
+    // Which panes form Blocks is the capability note's to say, rather than this document's:
+    // a claim about a limit is worth nothing if the product does not make it where the user
+    // is choosing.
+    expect(TMUX_PROTOCOL).toContain("Command cards: for a zsh or bash");
+    expect(tmux).toContain("In a session on a host none does");
     expect(tmux).toContain("`BlockBuilder`");
 
     const unclassified = passage(

@@ -241,7 +241,7 @@ import { PicturePanel, placePicture, type HeldPicture } from "../terminal/Pictur
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
 import { useRunsIn } from "../terminal/runsin";
-import { farShellReason, isFarBlock, shellIsOnHost, useFarShell } from "../terminal/farshell";
+import { farShellReason, heardOfShell, isFarBlock, shellIsOnHost, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -2762,7 +2762,7 @@ export function paneObservability(paneId: string): PaneObservability {
   // tmux runs it whether or not this window has opened it yet, and closing it ends it there.
   const pane = useWorkspace.getState().panes[paneId];
   if (pane?.tmuxCc?.tmuxId && !pane.supervisorLost) {
-    return { kind: "unobserved", reason: pane.noBlocksReason ?? "" };
+    return { kind: "unobserved", reason: pane.noBlocksReason ?? t("tmux.unobserved") };
   }
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
@@ -5587,13 +5587,21 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       };
       if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) tellRoom();
       void api
-        .tmuxCcOpenPane(paneId, (bytes) => {
-          if (!handles.disposed) handles.images.write(bytes);
+        .tmuxCcOpenPane(paneId, (bytes, signedMarks) => {
+          if (handles.disposed) return;
+          noteSignedMarks(handles, signedMarks);
+          handles.images.write(bytes);
         })
-        .then(() => {
+        .then((known) => {
           // The connection can end while this was asked, and an earlier answer does not undo that.
           if (handles.disposed || useWorkspace.getState().panes[paneId]?.supervisorLost) return;
           handles.backendPaneId = paneId;
+          // What the pane was made with, so that a mark can withdraw it.
+          handles.noBlocksReason = useWorkspace.getState().panes[paneId]?.noBlocksReason ?? null;
+          if (known) {
+            heardOfShell(known);
+            integrationChanged(known);
+          }
           sendEarlyInput(paneId);
           setPaneBackend(paneId, paneId);
           markPaneRunning(paneId);
@@ -6361,8 +6369,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // not. The rail still says it either way.
       // Read now rather than closed over: a pane's program is settled before its
       // first byte, but this handler outlives the spawn that set it.
-      const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
-      if (!openedOn) pushNotice(handles.noBlocksReason);
+      // Nor is a shell that a tmux already had (#991).
+      const pane = useWorkspace.getState().panes[paneId];
+      if (!(pane?.program ?? program) && !pane?.tmuxCc) pushNotice(handles.noBlocksReason);
     };
     const integrationUnlisten = onHost<api.PaneIntegrationEvent>(
       "pane://integration",

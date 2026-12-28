@@ -161,6 +161,7 @@ export const STRINGS = {
   "tmux.shared": "size shared",
   "tmux.shared.why":
     "Another client shows this window too, and tmux makes it no larger there than it is drawn here. Detach the session here to let go of it.",
+  "tmux.unobserved": "tmux runs this pane, and anything else attached to it can start a command there.",
   "app.tabClose.ends": "Closing the tab ends its shells. One that tmux holds is not ended by it.",
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",

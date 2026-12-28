@@ -56,6 +56,8 @@ pub(crate) struct Marks {
     /// The count of the prompt end that is still the newest mark, which a line editor redraws.
     prompt_end: Option<u64>,
     printed: Printed,
+    /// A count was passed over: marks were written that never came through here.
+    skipped: bool,
     /// Believe every mark, for a caller whose bytes are its own.
     believe_all: bool,
 }
@@ -109,6 +111,16 @@ impl Marks {
         self.signs
     }
 
+    /// Whether a mark was ever accepted.
+    pub(crate) fn heard(&self) -> bool {
+        self.last > 0
+    }
+
+    /// Whether marks were passed over since this was last asked.
+    pub(crate) fn take_skipped(&mut self) -> bool {
+        std::mem::take(&mut self.skipped)
+    }
+
     /// Read one OSC 133, 7373 or 7 payload.
     pub(crate) fn read<'a>(&mut self, payload: &'a [u8]) -> Read<'a> {
         if self.believe_all {
@@ -148,6 +160,7 @@ impl Marks {
         if count <= self.last && !redrawn {
             return unsigned;
         }
+        self.skipped |= count > self.last + 1;
         self.last = self.last.max(count);
         // bash redraws its prompt after an answer. Nothing else has run by then, so the prompt end is
         // still the shell's.
@@ -304,6 +317,22 @@ mod tests {
             marks.read(&signed("133;A", 9)).signed,
             "a gap is a lost mark"
         );
+    }
+
+    #[test]
+    fn marks_that_never_came_through_are_known_to_be_missed_and_are_said_once() {
+        let mut marks = marks();
+        assert!(!marks.heard());
+        for count in 1..=2 {
+            assert!(marks.read(&signed("133;A", count)).signed);
+        }
+        assert!(marks.heard());
+        assert!(!marks.take_skipped(), "nothing was missed");
+        assert!(marks.read(&signed("133;A", 5)).signed);
+        // One that was read before is refused, and says nothing of what was missed.
+        assert!(!marks.read(&signed("133;A", 4)).signed);
+        assert!(marks.take_skipped());
+        assert!(!marks.take_skipped());
     }
 
     #[test]

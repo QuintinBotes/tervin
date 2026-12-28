@@ -25,6 +25,7 @@ use session_manager::tmux_control::{
 use session_manager::tmux_layout::{Cell, Layout};
 use tervin_core::PaneId;
 
+use super::cards::{self, Found, Hooks, Live, Signers};
 use super::{
     lock, AttachedSession, ByteSink, CcEvent, CcEventSink, CcPane, CcWindow, Connection,
     PaneBinding, Route, HOST_PANES,
@@ -101,6 +102,7 @@ pub(super) struct Follow {
     session: Mutex<String>,
     panes: Arc<Mutex<HashMap<String, PaneBinding>>>,
     routes: Arc<RwLock<HashMap<String, Route>>>,
+    signers: Arc<Signers>,
     events: CcEventSink,
     state: Mutex<State>,
     /// Weak, because closures waiting in the client's reply queue hold this: see
@@ -108,6 +110,8 @@ pub(super) struct Follow {
     conn: OnceLock<Weak<Connection>>,
     /// tmux's name for this client.
     client: OnceLock<String>,
+    /// What tells this tmux server from every other: its process and when it started.
+    server: OnceLock<String>,
 }
 
 #[derive(Default)]
@@ -158,6 +162,7 @@ impl Follow {
         session: String,
         panes: Arc<Mutex<HashMap<String, PaneBinding>>>,
         routes: Arc<RwLock<HashMap<String, Route>>>,
+        signers: Arc<Signers>,
         events: CcEventSink,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -166,10 +171,12 @@ impl Follow {
             session: Mutex::new(session),
             panes,
             routes,
+            signers,
             events,
             state: Mutex::default(),
             conn: OnceLock::new(),
             client: OnceLock::new(),
+            server: OnceLock::new(),
         })
     }
 
@@ -196,10 +203,69 @@ impl Follow {
             state.ignoring = ignoring;
         }
         known(ORDER_SUBSCRIPTION)?;
-        let name = control.command("display-message -p '#{client_name}'")?;
-        let _ = self.client.set(name.text().trim().to_string());
+        let name = control.command("display-message -p '#{pid}.#{start_time} #{client_name}'")?;
+        let name = name.text();
+        let (server, client) = name.trim().split_once(' ').unwrap_or_default();
+        let _ = self.server.set(server.to_string());
+        let _ = self.client.set(client.to_string());
         let clients = clients(&control.command(CLIENTS_COMMAND)?)?;
         self.share(control, &clients);
+        Ok(())
+    }
+
+    fn server(&self) -> &str {
+        self.server.get().map_or("", String::as_str)
+    }
+
+    /// Output of a pane no tab here has open.
+    pub(super) fn unseen(&self, tmux_pane: &str, bytes: &[u8]) {
+        self.signers.unseen(self.server(), tmux_pane, bytes);
+    }
+
+    /// Start a shell in tmux with the hook, where Tervin can: `command`, then what gives it that,
+    /// answers with the pane it made. The shell's secret is known before its first byte is read.
+    fn start(
+        &self,
+        control: &ControlMode,
+        command: &str,
+        hooks: Option<&Hooks>,
+        near: &str,
+    ) -> Result<Reply, ControlError> {
+        if let Some(launch) = hooks.and_then(|hooks| cards::launch(control, hooks, near)) {
+            let (signers, server) = (Arc::clone(&self.signers), self.server().to_string());
+            let batch = launch.batch;
+            let made = control.command_first(&format!("{command}{}", launch.words), move |reply| {
+                signers.keep(&server, reply.text().trim(), batch);
+            });
+            // tmux before 3.0 has no `-e`. Refused, it made nothing, and is asked without.
+            if !matches!(made, Err(ControlError::Refused(_))) {
+                return made;
+            }
+        }
+        control.command(command)
+    }
+
+    /// Put a shell with the hook where the first window of a session started here has a
+    /// placeholder ([`cards::placeholder`]).
+    pub(super) fn replace_first(
+        &self,
+        control: &ControlMode,
+        hooks: &Hooks,
+    ) -> Result<(), ControlError> {
+        let first = control.command(
+            "display-message -p '#{pane_id} #{session_id}:#{window_index} #{pane_current_path}'",
+        )?;
+        let first = first.text();
+        let mut first = first.trim_end_matches('\n').splitn(3, ' ');
+        let (Some(pane), Some(window), Some(path)) = (first.next(), first.next(), first.next())
+        else {
+            return Ok(());
+        };
+        let command = format!(
+            "new-window -k -t '{window}' -P -F '#{{pane_id}}' -c {}",
+            tmux_quote(path)
+        );
+        self.start(control, &command, Some(hooks), pane)?;
         Ok(())
     }
 
@@ -365,6 +431,10 @@ impl Follow {
                 let stays = shown.contains_key(id.as_str());
                 if !stays {
                     routes.remove(binding.tervin.as_str());
+                    // One only hidden here runs on.
+                    if !listed.iter().any(|p| &p.id == id) {
+                        self.signers.forget(self.server(), id);
+                    }
                 }
                 stays
             });
@@ -628,6 +698,7 @@ impl Follow {
         self: &Arc<Self>,
         tmux_pane: &str,
         act: &Act,
+        hooks: Option<&Hooks>,
     ) -> Result<Option<String>, ControlError> {
         let gone = || ControlError::Ended("this pane is no longer in the tmux session".to_string());
         let conn = self.conn().ok_or_else(gone)?;
@@ -745,6 +816,13 @@ impl Follow {
             }
         };
 
+        if matches!(act, Act::NewWindow | Act::SplitRight | Act::SplitDown) {
+            let hooks = hooks.filter(|_| !self.host);
+            let made = self.start(&conn.control, &command, hooks, tmux_pane)?;
+            let made = made.text().trim().to_string();
+            return Ok((!made.is_empty()).then_some(made));
+        }
+
         // On the reader's thread and before the line after the answer is read: that line can be the
         // session's end, which would otherwise say of a pane just ended here that it runs on.
         let ended: Vec<String> = match act {
@@ -763,8 +841,11 @@ impl Follow {
     fn forget(&self, tmux_panes: &[String]) {
         let mut map = lock(&self.panes);
         let mut routes = self.routes.write().unwrap_or_else(PoisonError::into_inner);
-        for binding in tmux_panes.iter().filter_map(|id| map.remove(id)) {
-            routes.remove(binding.tervin.as_str());
+        for id in tmux_panes {
+            self.signers.forget(self.server(), id);
+            if let Some(binding) = map.remove(id) {
+                routes.remove(binding.tervin.as_str());
+            }
         }
     }
 
@@ -778,6 +859,7 @@ impl Follow {
         self: &Arc<Self>,
         tmux_pane: &str,
         sink: ByteSink,
+        live: Option<Live>,
     ) -> Result<bool, ControlError> {
         let Some(conn) = self.conn() else {
             return Ok(false);
@@ -790,6 +872,9 @@ impl Follow {
         let heard = Arc::clone(&standing);
         let panes = Arc::clone(&self.panes);
         let pane = tmux_pane.to_string();
+        // A host's shell is another machine's, and a kept tab says what it says today (#994).
+        let live = live.filter(|_| !self.host);
+        let (signers, server) = (Arc::clone(&self.signers), self.server().to_string());
         // As a pair, or what the program writes between them is under a cursor from before it.
         conn.control.command_pair(
             (
@@ -803,15 +888,30 @@ impl Follow {
             (
                 &format!("{} -S -{HISTORY_ROWS}", capture_pane_command(tmux_pane)),
                 move |reply: Result<Reply, _>| {
+                    let standing = std::mem::take(&mut *lock(&standing));
+                    let body = reply
+                        .as_ref()
+                        .map_or(Vec::new(), |reply| reply.body.clone());
                     match reply {
-                        Ok(reply) => sink(&painted(&reply.body, &lock(&standing))),
+                        Ok(reply) => sink(&painted(&reply.body, &standing)),
                         Err(e) => sink(
                             format!("[What was on this screen could not be read: {e}]\r\n")
                                 .as_bytes(),
                         ),
                     }
                     if let Some(binding) = lock(&panes).get_mut(&pane) {
-                        binding.sink = Some(sink);
+                        binding.sink = Some(match live {
+                            Some(live) => live(Found {
+                                line: standing.line(&body),
+                                command: standing.command,
+                                cwd: standing.cwd,
+                                reading: standing.modes[MODES.len() - 1],
+                                alternate: standing.alternate,
+                                painted: body,
+                                signer: signers.take(&server, &pane),
+                            }),
+                            None => sink,
+                        });
                     }
                 },
             ),
@@ -870,7 +970,8 @@ fn tmux_quote(word: &str) -> String {
 /// What [`Standing`] is read from. A name a tmux does not know is empty, which reads as off.
 const STANDING: &str = "#{history_size},#{pane_height},#{cursor_x},#{cursor_y},#{alternate_on},\
     #{cursor_flag},#{keypad_cursor_flag},#{mouse_standard_flag},#{mouse_button_flag},\
-    #{mouse_all_flag},#{mouse_sgr_flag},#{bracket_paste_flag}";
+    #{mouse_all_flag},#{mouse_sgr_flag},#{bracket_paste_flag},#{pane_current_command},\
+    #{pane_current_path}";
 
 /// The modes after `alternate_on`, as the numbers a terminal takes them by.
 const MODES: [u16; 7] = [25, 1, 1000, 1002, 1003, 1006, 2004];
@@ -883,11 +984,15 @@ struct Standing {
     cursor: (usize, usize),
     alternate: bool,
     modes: [bool; 7],
+    command: String,
+    cwd: String,
 }
 
 impl Standing {
     fn read(text: &str) -> Option<Self> {
-        let fields: Vec<&str> = text.trim().split(',').collect();
+        // The directory last, since it may have a comma in it.
+        let fields: Vec<&str> = text.trim_end_matches('\n').splitn(14, ',').collect();
+        let word = |i: usize| fields.get(i).unwrap_or(&"").to_string();
         let number = |i: usize| fields.get(i)?.parse::<usize>().ok();
         let on = |i: usize| fields.get(i) == Some(&"1");
         Some(Self {
@@ -896,7 +1001,17 @@ impl Standing {
             cursor: (number(2)?, number(3)?),
             alternate: on(4),
             modes: std::array::from_fn(|i| on(5 + i)),
+            command: word(12),
+            cwd: word(13),
         })
+    }
+
+    /// The row of a capture that the cursor is on.
+    fn line(&self, body: &[u8]) -> Vec<u8> {
+        let rows: Vec<&[u8]> = body.split(|&b| b == b'\n').collect();
+        let above = rows.len().saturating_sub(self.rows);
+        rows.get(above + self.cursor.1)
+            .map_or(Vec::new(), |row| row.to_vec())
     }
 }
 

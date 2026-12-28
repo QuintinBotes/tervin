@@ -2497,6 +2497,7 @@ pub fn pty_resize(
 #[tauri::command]
 pub fn pty_close(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     window: tauri::Window,
     pane_id: String,
 ) -> Result<()> {
@@ -2512,12 +2513,14 @@ pub fn pty_close(
     state.forget_pane(&id);
     // The builder is gone, so no end will be reported for a command still running here.
     state.blocks.pane_closed(id.as_str());
-    state
-        .pane_close(&id)
-        .map_err(|e| CommandError::new("pty_close", e))
+    let closed = state.pane_close(&id);
+    handle_block_events(&state, &app, cards::let_go(&state));
+    closed.map_err(|e| CommandError::new("pty_close", e))
 }
 
 // ============================================================ tmux control mode
+
+use crate::tmux_cc::cards;
 
 /// Attach to a tmux session in control mode: a tab per window, a split per pane, kept in step
 /// with what happens in tmux (#967).
@@ -2554,7 +2557,13 @@ pub async fn tmux_cc_attach(
         };
         state
             .tmux_cc
-            .attach_with(spec, cols, rows, tmux_cc_events(app))
+            .attach_hooked(
+                spec,
+                cols,
+                rows,
+                tmux_cc_events(app),
+                Some(&cards::Hooks::of(&state)),
+            )
             .map_err(|e| CommandError::new("tmux_cc_attach", e))
     })
     .await
@@ -2573,7 +2582,7 @@ pub async fn tmux_cc_run(
     blocking(move || {
         state
             .tmux_cc
-            .act(&pane_id, &act)
+            .act_hooked(&pane_id, &act, Some(&cards::Hooks::of(&state)))
             .map_err(|e| CommandError::new("tmux_cc_run", e))
     })
     .await
@@ -2593,25 +2602,38 @@ pub async fn tmux_host_sessions(
 /// `capture-pane` taken on the stream, so nothing between it and the live output is
 /// lost or doubled), then the live bytes. Raw on the channel, exactly as
 /// `pty_spawn`'s output is: terminal bytes never become JSON.
+///
+/// The answer is what is known of the pane's shell, as `pane://integration` says it (#991), or
+/// nothing: for one that has yet to speak, and for a pane that is not recorded.
 #[tauri::command]
 pub async fn tmux_cc_open_pane(
     state: State<'_, Arc<AppState>>,
+    app: AppHandle,
     pane_id: String,
     on_output: Channel<InvokeResponseBody>,
-) -> Result<()> {
+) -> Result<Option<serde_json::Value>> {
     let state = state.inner().clone();
     blocking(move || {
-        let sink: crate::tmux_cc::ByteSink = Arc::new(move |bytes: &[u8]| {
-            let _ = on_output.send(InvokeResponseBody::Raw(bytes.to_vec()));
-        });
-        match state.tmux_cc.open_pane(&pane_id, sink) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(CommandError::new(
-                "tmux_cc_open_pane",
-                "this pane is not part of a live control-mode connection",
-            )),
-            Err(e) => Err(CommandError::new("tmux_cc_open_pane", e)),
-        }
+        let id = PaneId::from_external(pane_id);
+        let out = {
+            let (state, app) = (Arc::clone(&state), app.clone());
+            Arc::new(move |heard: cards::Heard| {
+                if !heard.marks.is_empty() {
+                    let marks = serde_json::json!({ "kind": "marks", "marks": heard.marks });
+                    let _ = on_output.send(InvokeResponseBody::Json(marks.to_string()));
+                }
+                let _ = on_output.send(InvokeResponseBody::Raw(heard.bytes));
+                handle_block_events(&state, &app, heard.events);
+            })
+        };
+        let known =
+            cards::open(&state, &id, out).map_err(|e| CommandError::new("tmux_cc_open_pane", e))?;
+        Ok(known.map(|known| {
+            // Said as an event too, for the part of the window that hears of every pane.
+            let payload = integration_payload(&id, &known);
+            let _ = app.emit("pane://integration", &payload);
+            payload
+        }))
     })
     .await
 }
@@ -2640,6 +2662,9 @@ use crate::remote::shell::{self, Kept, Sheet};
 /// on the per-pane channel.
 fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
+        // First, so a card is closed before its pane is told that tmux is gone.
+        let state = app.state::<Arc<AppState>>();
+        handle_block_events(&state, &app, cards::let_go(&state));
         let _ = app.emit("tmuxcc://event", &event);
     })
 }
@@ -5297,7 +5322,7 @@ pub(crate) fn may_be_here(host: &str) -> bool {
 }
 
 /// A typed line as the person's aliases make it, for a pane's builder.
-fn aliases_in_a_line() -> block_engine::ExpandAliases {
+pub(crate) fn aliases_in_a_line() -> block_engine::ExpandAliases {
     Arc::new(|line| crate::aliases_snapshot().expand_command_line(line).expanded)
 }
 

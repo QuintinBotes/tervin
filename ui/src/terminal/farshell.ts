@@ -14,7 +14,8 @@ const panes = new Map<string, PaneNestedEvent>();
 const listeners = new Set<() => void>();
 let listening = false;
 
-function heard(event: PaneIntegrationEvent) {
+/** Also called for what the host answers as it opens a tmux pane, which is no event (#991). */
+export function heardOfShell(event: PaneIntegrationEvent) {
   // The marks of a shell that has some already: it is the same shell, and may still be set up.
   if (event.state === "unsigned") return;
   if ("command" in event) panes.set(event.paneId, event);
@@ -25,7 +26,7 @@ function heard(event: PaneIntegrationEvent) {
 function subscribe(tell: () => void): () => void {
   if (!listening) {
     listening = true;
-    void on("pane://integration", heard);
+    void on("pane://integration", heardOfShell);
   }
   listeners.add(tell);
   return () => listeners.delete(tell);

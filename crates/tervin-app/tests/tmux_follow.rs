@@ -1141,6 +1141,26 @@ fn the_sessions_of_a_host_are_listed_and_one_is_attached_and_followed() {
     window.stands("the split on the host", |now| {
         drawn_as(now, 0).starts_with("row(%0:") && now.panes.iter().any(|p| p.tmux_id == split)
     });
+    // Nothing of a host's shell is read for commands (#991).
+    let painted: Arc<Mutex<bool>> = Arc::default();
+    let sink = {
+        let painted = Arc::clone(&painted);
+        Arc::new(move |_: &[u8]| *painted.lock().unwrap() = true)
+    };
+    let recorded: Arc<Mutex<bool>> = Arc::default();
+    let live = {
+        let recorded = Arc::clone(&recorded);
+        Box::new(move |_| -> Arc<dyn Fn(&[u8]) + Send + Sync> {
+            *recorded.lock().unwrap() = true;
+            Arc::new(|_| {})
+        })
+    };
+    let id = &window.attached.panes[0].pane_id;
+    assert!(window.cc.open_pane_with(id, sink, Some(live)).unwrap());
+    until("the host's pane is painted", || {
+        painted.lock().unwrap().then_some(())
+    });
+    assert!(!*recorded.lock().unwrap());
     drop(window);
     assert_eq!(there(&["list-panes", "-s", "-F", "x"]), "x\nx");
     there(&["kill-server"]);
