@@ -5866,6 +5866,584 @@ export const LINES: LanguageFile["LINES"] = {
   "pasteHistory.whatYouCopyOrPaste":
     "Was du in Tervin kopierst oder einfügst, erscheint hier. In anderen Programmen Kopiertes nicht: Tervin kann die Systemzwischenablage nicht lesen und beobachtet sie nicht.",
   "pasteHistory.closeBelow": "„Schließen“ unten",
+  "pasteHistory.returnsToThePane": "geht zurück zum Pane.",
+  "pasteHistory.pasteHistoryEntries": "Einträge im Einfügeverlauf",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter fügt sie am Prompt des Pane ein, wie ⌘V es täte. Kein Return wird mitgesendet. Nur im Speicher gehalten, höchstens {pASTEHISTORYCAP} Einträge, und weg, wenn Tervin beendet wird.",
+  "pasteHistory.forgetEveryEntryNowRather": "Jeden Eintrag jetzt vergessen statt erst beim Beenden",
+  "pasteHistory.clear": "Leeren",
+  "pasteHistory.close": "Schließen",
+  "pathComplete.couldNotCompletePaths": "Pfade ließen sich nicht vervollständigen: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Keine Datei passt zu „{query}“. Der Index durchläuft das offene Projekt und beachtet .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Tippe, um die Dateien des Projekts zu durchsuchen. Der Index durchläuft das offene Projekt und beachtet .gitignore.",
+  "pathComplete.fileCompletions": "Dateivervollständigungen",
+  "projectInstructions.cursorRules": "Cursor-Regeln",
+  "projectInstructions.copilotInstructions": "Copilot-Anweisungen",
+  "projectInstructions.windsurfRules": "Windsurf-Regeln",
+  "projectInstructions.clineRules": "Cline-Regeln",
+  "projectInstructions.aLocalModel": "Ein lokales Modell",
+  "projectInstructions.couldNotReadTheProject": "Projekt ließ sich nicht lesen: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Suche Anweisungsdateien…",
+  "projectInstructions.instructionsInForce": "Geltende Anweisungen",
+  "projectInstructions.readingAs": "Gelesen als",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime, für die die Leserschaft gemeldet wird",
+  "projectInstructions.noInstructionFilesHere": "Hier gibt es keine Anweisungsdateien.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Die Suche in Unterordnern war gedeckelt; tiefer im Baum können weitere liegen. Die meisten Agenten lesen eine AGENTS.md im Projektstamm.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "Eine AGENTS.md, die du im Projektstamm committest, lesen die meisten Agenten, auch Claude Code und Codex; Tervin listet, was da ist, und schreibt nichts davon.",
+  "projectInstructions.personalNotCommitted": "· persönlich, nicht committet",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Die Suche in Unterordnern war gedeckelt, es kann also mehr geben.",
+  "projectInstructions.mcpServers": "MCP-Server",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "In Dateien anderer Tools konfiguriert. Nur Namen: Tervin liest hier weder Befehl noch Umgebung eines Servers.",
+  "projectInstructions.couldNotBeParsed": "ließ sich nicht parsen: {error}",
+  "projectInstructions.noServersConfigured": "keine Server konfiguriert",
+  "projectInstructions.couldBeAdopted": "Übernehmbar",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin gibt MCP-Server an ACP-Agenten, die keine eigene Konfiguration haben. Einen zu kopieren gibt einem Agenten Tools, deshalb wird nichts automatisch übernommen: Wähle es unter Einstellungen, Agents, MCP-Server für ACP-Agenten.",
+  "projectInstructions.from": "aus {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin hat diesen Namen schon",
+  "projectInstructions.ignoredIsPresent": "ignoriert, {beside} ist vorhanden",
+  "projectInstructions.readAfterWorkspaceTrust": "nach Workspace-Vertrauen gelesen",
+  "projectInstructions.inForce": "in Kraft",
+  "projectInstructions.afterTrust": "nach Vertrauen",
+  "projectInstructions.thisRuntimeDoesNotRead": "Diese Runtime liest diese Datei nicht.",
+  "projectInstructions.notRead": "nicht gelesen",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Diese Runtime liest keine Anweisungsdateien, Tervin kann den Text also mitgeben. Nicht automatisch: Es ändert, was dem Agenten gesagt wurde.",
+  "projectInstructions.tervinCanPassIn": "Tervin kann mitgeben",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin hat keinen geprüften Eintrag für diese Runtime. Sie liest diese Datei vielleicht oder ignoriert sie, und zu raten wäre schlechter, als das zu sagen.",
+  "projectInstructions.unknown": "unbekannt",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code sucht CLAUDE.md / AGENTS.md fest eingebaut (geprüft in 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex liest AGENTS.md als Anweisungsdatei",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse liest AGENTS.md, oder CLAUDE.md, wo keine AGENTS.md daneben liegt, und erst, nachdem du dem Workspace in Muse vertraut hast (beobachtet in 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI liest GEMINI.md als Kontextdatei",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor liest .cursorrules und .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot liest .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code lädt AGENTS.md nur dort von selbst, wo das Projekt weder CLAUDE.md noch CLAUDE.local.md hat (seit 2.1.277; geprüft in 2.1.352). Eine CLAUDE.md, die @AGENTS.md importiert, oder Claudes Einstellung instructionFiles lädt sie trotzdem, und Tervin liest beides nicht",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse liest je Ordner eine Datei, und AGENTS.md kommt vor CLAUDE.md (beobachtet in 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "dein Home-Verzeichnis, also jedes Projekt",
+  "projectInstructions.projectRoot": "Projektstamm",
+  "promptHistory.keptTheLastDaysOf":
+    "Die letzten {days} Tage des Agent-Verlaufs behalten und {n} ältere(s) Ereignis(se) entfernt. Ältere Audit-Einträge werden im Hintergrund gelöscht. Blocks wurden nicht angerührt.",
+  "promptHistory.agentHistoryAndTheAudit": "Agent-Verlauf und Audit-Log werden unbegrenzt aufbewahrt.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Der Agent-Verlauf wird {days} Tage aufbewahrt, und nichts war alt genug zum Entfernen. Ältere Audit-Einträge werden im Hintergrund gelöscht.",
+  "promptHistory.prompts": "Prompts",
+  "promptHistory.searching": "Suche…",
+  "promptHistory.noMatches": "Keine Treffer",
+  "promptHistory.nothingRecordedYet": "Noch nichts erfasst",
+  "promptHistory.results": "{n, plural, one {# Ergebnis} other {# Ergebnisse}}",
+  "promptHistory.searchWhatYouAskedAnd": "Suche, was du gefragt und was Agenten geantwortet haben",
+  "promptHistory.searchPrompts": "Prompts suchen",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nichts passt zu „{query}“. Die Suche umfasst deine Prompts und die Antworten der Agenten.",
+  "promptHistory.noAgentPromptsRecordedYet": "Noch keine Agent-Prompts erfasst.",
+  "promptHistory.newThreadOnTheAgents": "„Neuer Thread“ in der Agents-Ansicht",
+  "promptHistory.startsAThreadItsPrompts":
+    "startet einen Thread; seine Prompts und Antworten werden hier behalten und sind durchsuchbar.",
+  "promptHistory.projectThisWasAskedIn": "Projekt, in dem gefragt wurde",
+  "promptHistory.copy": "Kopieren",
+  "promptHistory.loadThisPromptIntoThe":
+    "Diesen Prompt ins Eingabefeld von Agents laden. Er wird nicht gesendet.",
+  "promptHistory.reuse": "Wiederverwenden",
+  "promptHistory.openThread": "Thread öffnen",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin konnte nicht lesen, wie lange der Agent-Verlauf behalten wird, deshalb ist unten kein Zeitraum markiert. Nichts wird durch eine Einstellung gelöscht, die es nicht lesen kann. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Agent-Verlauf behalten für",
+  "promptHistory.neverDeleteAgentHistoryOr": "Agent-Verlauf und Audit-Einträge nie löschen",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Agent-Ereignisse und Audit-Einträge älter als {days} Tage löschen",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Das umfasst den Agent-Verlauf, gespeicherte Pane-Ausgabe und das Audit-Log. Befehle und die in ihren Blocks erfasste Ausgabe bleiben.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: liest, wie aktuell sein Snapshot ist.",
+  "proofmeshFresh.stopKeepingItFresh": "Nicht mehr aktuell halten",
+  "proofmeshFresh.keepItFresh": "Aktuell halten",
+  "proofmeshFresh.runs": "Führt aus: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh sagte: {last}",
+  "savedCommands.thereIsNoPaneTo": "Es gibt kein Pane, an das ein Befehl gehen kann.",
+  "savedCommands.fillIn": "{name} ausfüllen",
+  "savedCommands.saveACommand": "Befehl speichern",
+  "savedCommands.savedCommands": "Gespeicherte Befehle",
+  "savedCommands.searchSavedCommands": "Gespeicherte Befehle suchen",
+  "savedCommands.searchSavedCommands2": "Gespeicherte Befehle suchen",
+  "savedCommands.nothingSavedMatches": "Nichts Gespeichertes passt zu „{query}“.",
+  "savedCommands.nothingSavedYet": "Noch nichts gespeichert.",
+  "savedCommands.belowWritesOneWithThe": "unten schreibt einen, mit benannten veränderlichen Teilen:",
+  "savedCommands.toFill": "{n} auszufüllen",
+  "savedCommands.forgetThisCommand": "Diesen Befehl vergessen",
+  "savedCommands.forget": "Vergessen",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter setzt den Befehl als getippten Text an den Prompt. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
+  "savedCommands.close": "Schließen",
+  "savedCommands.thisIsWhatWillBe": "Das wird getippt",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} nicht ausgefüllt. Ein Teil mit Standardwert wird als dieser gesendet, einer ohne als sein Platzhalter, wie geschrieben.",
+  "savedCommands.itIsTypedIntoThe":
+    "Er wird ohne Return ins Pane getippt; die Tastenbelegungen deiner Shell gelten.",
+  "savedCommands.back": "Zurück",
+  "savedCommands.typeIntoThePane": "Ins Pane tippen",
+  "savedCommands.name": "Name",
+  "savedCommands.commandNameThePartsThat": "Befehl. Benenne die veränderlichen Teile:",
+  "savedCommands.or": "oder",
+  "savedCommands.whatItDoesOptional": "Was er tut (optional)",
+  "savedCommands.noPartsToFillIn": "Nichts auszufüllen; er geht direkt ins Pane.",
+  "savedCommands.youWillBeAskedFor": "Abgefragt wird: {unique}",
+  "savedCommands.save": "Speichern",
+  "savedPrompts.noPromptIsKeptYet": "Noch kein Prompt behalten.",
+  "savedPrompts.keepAPrompt": "Prompt behalten",
+  "savedPrompts.belowWritesOneWithThe": "unten schreibt einen, mit benannten veränderlichen Teilen:",
+  "searchOverlay.n1LongCommand": "1 langer Befehl",
+  "searchOverlay.longCommands": "{inPart} lange Befehle",
+  "searchOverlay.searchedInPart": ", {result} teilweise durchsucht",
+  "searchOverlay.noMatch": "kein Treffer{inPart}",
+  "searchOverlay.inCommands": "in {commands} Befehlen",
+  "searchOverlay.andOnScreen": "{commands} und am Bildschirm",
+  "searchOverlay.regularExpression": "Regulärer Ausdruck",
+  "searchOverlay.findInScrollback": "Im Scrollback suchen",
+  "searchOverlay.findInTerminal": "Im Terminal suchen",
+  "searchOverlay.noPane": "kein Pane",
+  "searchOverlay.matchCase": "Groß-/Kleinschreibung",
+  "searchOverlay.wholeWord": "Ganzes Wort",
+  "searchOverlay.previousMatch": "Voriger Treffer",
+  "searchOverlay.previous": "Zurück (⇧⏎)",
+  "searchOverlay.nextMatch": "Nächster Treffer",
+  "searchOverlay.next": "Weiter (⏎)",
+  "searchOverlay.closeFindInTerminal": "Terminalsuche schließen",
+  "searchOverlay.closeEsc": "Schließen (Esc)",
+  "terminalPane.onTheAlternateScreen": "im alternativen Bildschirm",
+  "terminalPane.aPaneWasReattachedIts":
+    "Ein Pane wurde wieder verbunden{boundary}; seine Sitzung läuft noch.",
+  "terminalPane.notEverythingCameBack": "Nicht alles kam zurück: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocks gehen am nächsten Prompt seiner Shell weiter; ein schon laufender Befehl wird nicht erfasst.",
+  "terminalPane.aCommandStartedInThis":
+    "In diesem Pane startete ein Befehl ohne Prompt-Ende-Marke davor. Blocks werden weiter erfasst; das Terminal kann sie nicht zeichnen, und die getippte Zeile lässt sich nicht lesen.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Hier wurde ein Prompt gezeichnet, und Ausgabe folgte ohne Prompt-Ende- oder Befehlsmarke dazwischen. Nichts in diesem Pane wird als Block erfasst.",
+  "terminalPane.theShellAtThisPrompt":
+    "Die Shell an diesem Prompt markiert ihre Befehle, aber die Marken tragen nicht die Signatur dieses Pane, deshalb erfasst Tervin sie nicht. Öffne für Blocks ein neues Pane auf diesem Rechner.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Diese Shell hat das Secret ausgegeben, das ihre Marken signiert, deshalb erfasst Tervin hier nichts mehr. Öffne für Blocks ein neues Pane.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` löst {target} zu {configuredTarget} auf.",
+  "terminalPane.blocksAreNotFormingIn":
+    "In diesem Pane bilden sich keine Blocks: `{command}` läuft, und von darin sind keine Prompt-Marken angekommen.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Dieses Pane hat noch kein Terminal, es gibt also nichts für Hinweise.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Der Hinweismodus ist nicht verfügbar, solange ein Vollbildprogramm läuft: Die Marken lassen sich dort nicht zeichnen.",
+  "terminalPane.noLinkPathOrHash": "In diesem Pane ist kein Link, Pfad oder Hash am Bildschirm.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Dieses Pane hat noch kein Terminal, es gibt also kein Scrollback zum Durchgehen.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Scrollback im Vi-Modus ist nicht verfügbar, solange ein Vollbildprogramm läuft: Der alternative Bildschirm behält kein Scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "diese Zeilen wurden nicht erfasst",
+  "terminalPane.thisShell": "diese Shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Befehle in diesem Pane werden nicht als Blocks erfasst: Tervin hat keinen Shell-Hook für {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Verbindung zum Pane-Supervisor verloren: {reason} Jedes Pane, das er hielt, sagt das und bietet an, seine Sitzung erneut zu suchen; nichts wurde als beendet gemeldet, weil kein Beenden beobachtet wurde.",
+  "terminalPane.interactiveSession": "interaktive Sitzung",
+  "terminalPane.localPty": "lokales pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC über ssh",
+  "terminalPane.on": "auf {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternativer Bildschirm",
+  "terminalPane.aProgramIsPaintingThe":
+    "Ein Programm zeichnet das ganze Raster; solange es das hält, wird nichts erfasst.",
+  "terminalPane.sessionEnded": "Sitzung beendet",
+  "terminalPane.theProcessExitedNothingIs":
+    "Der Prozess ist beendet; bis zu einer neuen Sitzung wird nichts erfasst.",
+  "terminalPane.noSessionYet": "noch keine Sitzung",
+  "terminalPane.tervinAskedForASession": "Tervin hat hier eine Sitzung angefragt und noch keine Antwort.",
+  "terminalPane.notRecordingCommands": "erfasst keine Befehle",
+  "terminalPane.somePromptMarks": "einige Prompt-Marken",
+  "terminalPane.shellIntegrationOn": "Shell-Integration an",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervins Hook ist hier geladen, jeder gemeldete Befehl wird also ein Lauf.",
+  "terminalPane.running": "{running} laufen",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Dieses Pane reicht über diesen Rechner hinaus. Tervin hat den Transport nicht gestartet und kann ihn nicht benennen.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} läuft in diesem Pane. Das öffnet Tervins Aufzeichnung davon, „{title}“.",
+  "terminalPane.noBranch": "kein Branch",
+  "terminalPane.readingInputItDoesNot":
+    "Liest Eingaben ohne Echo: Bildschirm nicht gespeichert, Broadcast angehalten, Einfügen nicht behalten",
+  "terminalPane.searchScrollback": "Scrollback durchsuchen",
+  "terminalPane.noMatchFor": "Kein Treffer für „{missed}“",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl bewegen · w b Wörter · gg G Enden · / suchen · n weiter · v V wählen · y kopieren · Esc verlassen",
+  "terminalPane.finishedCommands": "· {finished} fertige Befehle",
+  "terminalPane.recordingIsPausedThisProgram": "Erfassung pausiert: Dieses Programm besitzt das Raster",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Währenddessen wird nichts abgefangen, und die Laufliste kommt zurück, wenn das endet.",
+  "terminalPane.jumpToBottom": "Ans Ende springen, {distance}",
+  "terminalPane.jumpToBottom2": "Ans Ende springen",
+  "terminalPane.connecting": "Verbinde",
+  "terminalPane.disconnected": "Getrennt",
+  "terminalPane.reconnect": "Neu verbinden",
+  "terminalPane.controlModeEnded": "Kontrollmodus beendet",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nichts oben wird aktualisiert. {ended}",
+  "terminalPane.connections": "Verbindungen",
+  "terminalPane.startingANewSession": "Starte eine neue Sitzung",
+  "terminalPane.supervisorUnreachable": "Supervisor nicht erreichbar",
+  "terminalPane.whateverWasRunningHereIs":
+    "Was hier lief, wird nicht fortgesetzt und läuft vielleicht noch, wo dieses Fenster es nicht sehen kann.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nichts oben wird aktualisiert. Die Sitzung läuft vielleicht noch, wo dieses Fenster sie nicht sehen kann, deshalb wird nichts als beendet gemeldet. „Wieder verbinden“ fragt einen Supervisor danach",
+  "terminalPane.startsAFreshShell": "startet eine frische Shell",
+  "terminalPane.runs": "führt {hostCommand} aus",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; „Neue Sitzung“ {hostCommand} und lässt das Laufende, wo es ist.",
+  "terminalPane.reattach": "Wieder verbinden",
+  "terminalPane.newSession": "Neue Sitzung",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin hat den Befehl nicht mehr, der den Host erreicht hat, und kann deshalb nicht neu verbinden. Öffne den Host erneut unter Verbindungen.",
+  "terminalPane.ended": "{command} beendet.",
+  "terminalPane.exitedWithStatus": "{command} mit Status {exitCode} beendet.",
+  "terminalPane.reconnectRunsItAgain": "{ended} „Neu verbinden“ führt ihn erneut aus: {nEWSESSION}",
+  "terminalPane.runningAgain": "{command} wird erneut ausgeführt: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "eine neue Shell auf dem Host, unter der Ausgabe oben. Die Verbindung zur vorigen ist beendet, und nichts oben wird wiederhergestellt.",
+  "terminalPane.copy": "Kopieren",
+  "terminalPane.nothingSelected": "nichts ausgewählt",
+  "terminalPane.paste": "Einfügen",
+  "terminalPane.selectAll": "Alles auswählen",
+  "terminalPane.select": "{kind} auswählen",
+  "terminalPane.openWithDefaultApplication": "Mit Standardprogramm öffnen",
+  "terminalPane.sendSelectionToAgent": "Auswahl an Agent senden",
+  "terminalPane.searchInThisPane": "In diesem Pane suchen",
+  "terminalPane.renamePane": "Pane umbenennen",
+  "terminalPane.clearTerminal": "Terminal leeren",
+  "terminalPane.movePaneToTab": "Pane in Tab verschieben: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Einfügen bestätigen",
+  "terminalPane.pasteLines": "{lines} Zeilen einfügen?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Bracketed Paste in deiner Shell einzuschalten entfernt diese Rückfrage.",
+  "terminalPane.cancel": "Abbrechen",
+  "terminalPane.confirmOpeningAPathOutside": "Öffnen eines Pfads außerhalb des Projekts bestätigen",
+  "terminalPane.openAPathOutsideThe": "Pfad außerhalb des Projekts öffnen?",
+  "terminalPane.opensInTheEditorYou": "Öffnet im Editor, den du in den Einstellungen gewählt hast.",
+  "terminalPane.opensWithYourDefaultApplication": "Öffnet mit deinem Standardprogramm für diese Datei.",
+  "terminalPane.open": "Öffnen",
+  "themeEditor.defaultTextInTheWell": "Standardtext im Terminal",
+  "themeEditor.cursor": "Cursor",
+  "themeEditor.copy": "{name} Kopie",
+  "themeEditor.thisIsNotAPalette": "Das ist noch keine Palette.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Eine gespeicherte Palette hat schon die ID {id}, und diese zu speichern würde sie ersetzen. Gib dieser eine eigene ID, oder öffne die andere und bearbeite sie.",
+  "themeEditor.writtenTo": "Geschrieben nach {path}",
+  "themeEditor.theColoursOf": "die Farben von {name}",
+  "themeEditor.into": "in {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}{editing} aus {picked} geladen{editing2}. Nichts ist gespeichert, bis du speicherst.",
+  "themeEditor.editing": "{name} wird bearbeitet",
+  "themeEditor.newPaletteFrom": "Neue Palette aus {name}",
+  "themeEditor.cancel": "Abbrechen",
+  "themeEditor.saveChanges": "Änderungen speichern",
+  "themeEditor.saveAndApply": "Speichern und anwenden",
+  "themeEditor.name": "Name",
+  "themeEditor.id": "ID",
+  "themeEditor.drawnFor": "Gedacht für",
+  "themeEditor.aDarkBackground": "Dunklen Hintergrund",
+  "themeEditor.aLightBackground": "Hellen Hintergrund",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Sagt, wogegen diese Farbtöne gewählt wurden. Eine Palette für helle Seiten liest sich im dunklen Terminal schwach.",
+  "themeEditor.note": "Notiz",
+  "themeEditor.oneLineOnWhatThis": "Eine Zeile dazu, wofür diese Palette ist. Wird in der Auswahl gezeigt.",
+  "themeEditor.exportToAFile": "In Datei exportieren",
+  "themeEditor.importFromAFile": "Aus Datei importieren…",
+  "themeEditor.deleteConfirm": "{name} löschen · bestätigen",
+  "themeEditor.keepIt": "Behalten",
+  "themeEditor.deletePalette": "Palette löschen",
+  "themeEditor.previewTerminal": "Vorschau · {name}-Terminal",
+  "themeEditor.oneColourIsNotA":
+    "Eine Farbe ist noch kein Hex-Wert, das hier ist also die letzte vollständige Palette.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Der Kontrast lässt sich erst messen, wenn jede Farbe ein Hex-Wert ist.",
+  "themeEditor.whatTheWellIsRead": "worauf das Terminal gelesen wird, wobei WCAG AA {aa}:1 ist",
+  "themeEditor.aProgramsOwnOutputUnreadable": "Ausgabe eines Programms, unlesbar unter {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "Eine Warnung, keine Sperre: Die Palette wird so oder so gespeichert.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ANSI-Schwarz ist genau der Terminalgrund, ein Programm, das damit einen Block füllt, zeichnet also nichts",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · gemessen auf dem {name2}-Terminal, dem geltenden",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} Palettenplätze auf dem {name}-Terminal · schwächster {name2} bei {ratio} · {n2} unter WCAG AA, was für die hellen und gedimmten Plätze üblich ist",
+  "themeEditor.ansiBlackAFillRather":
+    "ANSI-Schwarz · {ratio} · eine Füllung statt einer Textfarbe, deshalb gemessen und oben nicht mitgezählt",
+  "themeEditor.swatch": "Farbfeld {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Kein Thread offen. Beschreibe unten im Eingabefeld eine Aufgabe und sende sie mit",
+  "threadPanel.theSendButton": "dem Senden-Knopf",
+  "threadPanel.nothingHasHappenedOnThis": "In diesem Thread ist noch nichts passiert.",
+  "threadPanel.typesThisAtTheFocused":
+    "Tippt das an den Prompt des fokussierten Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Fortsetzen",
+  "threadPanel.tools": "Tools",
+  "threadPanel.edits": "Änderungen",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Kosten",
+  "threadRecord.inProgress": "in Arbeit",
+  "threadRecord.toDo": "offen",
+  "tmuxSessions.detach": "Trennen",
+  "tmuxSessions.cancel": "Abbrechen",
+  "tmuxSessions.attachAsTabs": "Als Tabs anhängen",
+  "triggers.newTrigger": "Neuer Trigger",
+  "triggers.yourTriggersCouldNotBe": "Deine Trigger ließen sich nicht lesen: {unavailable}",
+  "triggers.readingYourTriggers": "Lese deine Trigger…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin speichert bis zu {maxStored} Trigger, und diese Liste hat schon {n}. Nichts wurde hinzugefügt.",
+  "triggers.theLastSaveIsStill":
+    "Das letzte Speichern läuft noch. Drücke erneut „Speichern“, wenn es fertig ist.",
+  "triggers.nothingWasSaved": "Nichts wurde gespeichert. {blank}",
+  "triggers.nothingWasSaved2": "Nichts wurde gespeichert. {reason}",
+  "triggers.nothingWasSaved3": "Nichts wurde gespeichert. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Gespeichert. {n, plural, one {# Trigger prüft} other {# Trigger prüfen}} jetzt die Ausgabe.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Die Liste zeigt jetzt ihre mit deinen Änderungen darüber; prüfe sie und speichere dann.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} prüfen jetzt die Ausgabe, von {n} hier gespeicherten und {n2} in diesem Projekt. Bis zu {maxEnabled} eingeschaltete Trigger werden gleichzeitig kompiliert; bis zu {maxStored} werden gespeichert.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} davon sind eingeschaltet, und {maxEnabled} werden gleichzeitig kompiliert. Beim Speichern dieser Liste bleibt der Rest benannt und prüft nichts.",
+  "triggers.youHaveNoTriggers": "Du hast keine Trigger.",
+  "triggers.addATrigger": "Trigger hinzufügen",
+  "triggers.belowWritesAPatternAnd":
+    "unten schreibt ein Muster und sonst nichts: Nichts läuft und nichts wird gesendet, bis eine Aktion darum bittet.",
+  "triggers.save": "Speichern",
+  "triggers.changesHereAreNotSaved":
+    "Änderungen hier sind nicht gespeichert und prüfen nichts, bis sie es sind.",
+  "triggers.isSwitchedOn": "{name} ist eingeschaltet",
+  "triggers.close": "Schließen",
+  "triggers.edit": "Bearbeiten",
+  "triggers.remove": "Entfernen",
+  "triggers.tervinCouldNotPutThis": "Tervin konnte dieses Muster nicht an die Engine geben: {reason}",
+  "triggers.editing": "„{name}“ bearbeiten",
+  "triggers.name": "Name",
+  "triggers.patternMatchedOneLineAt":
+    "Muster. Zeile für Zeile geprüft, Escape-Sequenzen schon entfernt, daher sind",
+  "triggers.and": "und",
+  "triggers.areTheEndsOfThe": "Anfang und Ende der Zeile.",
+  "triggers.sampleOutputPasteWhatA":
+    "Beispielausgabe. Füge ein, was ein Pane ausgab: Dieser Text wird von der Engine eines Pane durchsucht, ohne Pane, Datei oder Prozess dahinter.",
+  "triggers.whatAMatchDoesChosen":
+    "Was ein Treffer tut, hier gewählt. Ein Trigger, der nichts davon verlangt, trifft still.",
+  "triggers.saySoInTheNotice": "In der Meldungsleiste sagen",
+  "triggers.oneLineNamingThisTrigger":
+    "Eine Zeile mit diesem Trigger und der getroffenen Zeile, hochgezählt statt wiederholt, solange er weiter trifft.",
+  "triggers.noteTheMatchOnThe": "Treffer am Block vermerken",
+  "triggers.writesTheMatchedLineOnto":
+    "Schreibt die getroffene Zeile an den Block, in dem der Befehl lief. Dafür braucht es einen Block: Ein Pane ohne Shell-Integration, oder direkt auf einen anderen Rechner geöffnet, wird getroffen und hat nichts, woran die Notiz hängt.",
+  "triggers.noOpenPaneIsForming": "Gerade bildet kein offenes Pane Blocks, eine Notiz hat also keinen Ort.",
+  "triggers.runACommand": "Befehl ausführen",
+  "triggers.waitsForTheMatchedCommand":
+    "Wartet, bis der getroffene Befehl fertig ist, und legt diesen dann Tervin Rules als unbeaufsichtigtem Akteur vor: nur an den Prompt getippt, wenn eine Regel oder ein Mensch es erlaubt. Ein Trigger, der schon etwas ausführt, startet es nicht erneut, und ein Treffer in einem Pane ohne Befehlsgrenzen wird namentlich abgelehnt.",
+  "triggers.startAThreadAboutThe": "Thread zum Treffer starten",
+  "triggers.waitsForTheMatchedCommand2":
+    "Wartet, bis der getroffene Befehl fertig ist, und startet dann einen Thread mit deinem Prompt und der Ausgabe des Befehls als Anhang.",
+  "triggers.attachTheOutputOfThe": "Ausgabe des getroffenen Befehls anhängen",
+  "triggers.theOnlyThingOnThis":
+    "Das Einzige auf dieser Seite, das etwas von diesem Rechner sendet, und die einzige Zustimmung dafür. Ohne sie startet gar kein Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Dieser Trigger will außerdem {kept}.",
+  "triggers.pasteOutputAboveToSee": "Füge oben Ausgabe ein, um zu sehen, welche Zeilen dieses Muster trifft.",
+  "triggers.thePatternCompiledAndMatched":
+    "Das Muster kompilierte und traf keine Zeile dieses Beispiels, was eine andere Antwort ist als ein Muster, das sich nicht kompilieren ließ.",
+  "triggers.matchingLines": "{n, plural, one {# passende Zeile} other {# passende Zeilen}}",
+  "triggers.theNumbersAreTheOnes": ". Die Nummern sind die eines Blocks, gezählt ab der ersten Ausgabezeile.",
+  "triggers.lineCutToWhatThe": "Zeile auf das gekürzt, was der Scanner liest",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} weitere Treffer wurden gefunden und nicht gelistet. Ein Muster, das das in einem eingefügten Beispiel erreicht, erreicht es auch bei echter Ausgabe.",
+  "triggers.onlyTheHeadOfThis":
+    "Nur der Anfang dieses Beispiels wurde durchsucht. Der Rest ist länger, als Tervin auf einmal prüft, über ihn wird also in keine Richtung etwas behauptet.",
+  "triggers.thisProjectHasNoCommitted": "Dieses Projekt hat keine committeten Trigger. Sie sind eine",
+  "triggers.inTheRepositoryWhichTervin": "im Repository, die Tervin liest und nie schreibt.",
+  "triggers.openTheProjectDirectory": "Projektverzeichnis öffnen",
+  "triggers.showsWhereItGoes": "zeigt, wohin sie gehört.",
+  "triggers.offInTheFile": "in der Datei aus",
+  "triggers.runs": "Führt aus: {command}",
+  "triggers.startsAThread": "Startet einen Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(Ausgabe des getroffenen Befehls angehängt)",
+  "triggers.noOutputAttachedSoNothing": "(keine Ausgabe angehängt, also startet nichts)",
+  "triggers.asksToRunACommand":
+    "„{name}“ soll einen Befehl ausführen, und seine Befehlszeile ist leer. Eine leere Befehlszeile drückt Return am Prompt des Pane, das getroffen hat.",
+  "triggers.asksToStartAThread":
+    "„{name}“ soll einen Thread starten, und sein Prompt ist leer. Der Prompt ist alles, was gesendet würde.",
+  "triggers.theNoteOnTheBlock": "die Notiz am Block",
+  "triggers.theOutputItAttachesTo": "die Ausgabe, die er an einen Thread hängt",
+  "triggers.thePromptItWouldType": "der Prompt, an den er seinen Befehl tippen würde",
+  "triggers.noOpenPaneIsForming2":
+    "Kein offenes Pane bildet Blocks, daher {n, plural, one {hat} other {haben}} {what} nichts, woran es hängen kann. Ein Treffer wird trotzdem gemeldet.",
+  "universalSearch.anyTime": "Jederzeit",
+  "universalSearch.pastDay": "Letzter Tag",
+  "universalSearch.pastWeek": "Letzte Woche",
+  "universalSearch.pastMonth": "Letzter Monat",
+  "universalSearch.and": "{controls} und {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{named}: {n, plural, one {Der Filter ließ} other {Die Filter ließen}} sich nicht bauen: {reasons} {n, plural, one {Er fehlt} other {Sie fehlen}} hier, weil ein Lesen fehlschlug, nicht weil es nichts zur Auswahl gibt.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Kein Block passt zu „{query}“. Blocks brauchen Shell-Integration: Führe in einem Terminal einen Befehl aus, dann sind Text, Ausgabe und Exit-Code hier durchsuchbar.",
+  "universalSearch.prompts": "Prompts",
+  "universalSearch.noPromptOrReplyMatches":
+    "Kein Prompt und keine Antwort passt zu „{query}“. Das Denken eines Agenten ist absichtlich nicht im Index, eine nur dort vorkommende Wendung ist also nicht auffindbar.",
+  "universalSearch.files": "Dateien",
+  "universalSearch.noFileMatchesTheIndex":
+    "Keine Datei passt zu „{query}“. Der Index durchläuft das offene Projekt und beachtet .gitignore, eine Datei außerhalb des Projektstamms oder von git ignoriert wird also nicht durchsucht.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Kein Commit passt zu „{query}“. Durchsucht werden Betreffzeilen, Autorennamen und der Anfang eines SHA in der jüngeren Historie dieses Repository.",
+  "universalSearch.sessions": "Sitzungen",
+  "universalSearch.noSessionMatches": "Keine Sitzung passt zu „{query}“.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Tag",
+  "universalSearch.thereIsNoFocusedPane": "Es gibt kein fokussiertes Pane für „{command}“.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Dieser Build weiß nicht, was die Quelle „{source}“ durchsucht, und kann nicht sagen, was hier passen würde. Der Host ist neuer als diese Oberfläche.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tippe, um zu durchsuchen, was die offenen Panes halten, deine ausgeführten Befehle, Prompts und Antworten jedes Thread, Namen und Text der Dateien dieses Projekts und die Commits dieses Repository.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, Prompts, Dateinamen und Commits wurden nicht durchsucht.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter tippt einen Befehl an den Prompt des fokussierten Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten. Ein Prompt öffnet seinen Thread; eine Scrollback-Zeile öffnet ihr Pane, und eine Dateizeile öffnet dort die Datei.",
+  "universalSearch.searching": "Suche…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Nur was die Threads von {agent} ausgeführt haben. Ein in einem normalen Pane getippter Befehl hat keinen Thread und fehlt hier, auch wenn er passt.",
+  "universalSearch.thereIsNoTableBehind":
+    "Dahinter steht keine Tabelle, das ist also nicht dieselbe Antwort wie „nichts gefunden“.",
+  "universalSearch.thisSourceReportedMatches":
+    "{n, plural, one {Diese Quelle meldete # Treffer} other {Diese Quelle meldete # Treffer}}",
+  "universalSearch.andThisBuildCouldNot": "und dieser Build konnte nicht zeichnen",
+  "universalSearch.notSearched": "nicht durchsucht",
+  "universalSearch.matches": "{n, plural, one {# Treffer} other {# Treffer}}",
+  "universalSearch.soFar": "bisher {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · so viele wie angefragt",
+  "universalSearch.aPaneThatHasClosed": "ein geschlossenes Pane",
+  "universalSearch.and2": "{set} und {last}",
+  "universalSearch.open": "öffnen",
+  "webPage.webPage": "Webseite: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Zuerst ein Terminal. Agenten laufen neben deiner Shell, und Tervin führt Buch darüber, was jeder getan hat.",
+  "welcome.whereAgentsAreStarted": "Wo Agenten gestartet werden",
+  "welcome.from": "Über",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) oder eine Karte auf dem",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Ein dort gestarteter Agent läuft unter Tervin Rules, in eigenem git-Worktree, wenn du nicht das Projektverzeichnis wählst.",
+  "welcome.anAgentYouTypeInto": "Ein Agent, den du selbst in ein Pane tippst, etwa",
+  "welcome.isRecordedAsAThread":
+    ", wird als Thread erfasst, hat aber kein Gate: Tervin sieht, was er tut, und kann ihn nicht stoppen.",
+  "welcome.whatObservedMeans": "Was „beobachtet“ bedeutet",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin hat die Aktion gesehen und konnte sie nicht stoppen. Wo eine Runtime auf Tervins Antwort wartet, sagt die Oberfläche „genehmigt“ oder „abgelehnt“; wo nicht, sagt sie „beobachtet“, nie „genehmigt“.",
+  "welcome.offUntilYouTurnThem": "Aus, bis du sie einschaltest",
+  "welcome.externalControl": "Externe Steuerung:",
+  "welcome.andApplescriptSettingsBridge": "und AppleScript (Einstellungen › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    "und Projektdateien über MCP, jeweils mit eigenem Schalter (Einstellungen › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID vor Genehmigungen der Stufen High und Critical",
+  "welcome.bannersRaisedByAProgram":
+    "Banner, die ein Programm in einem Pane auslöst (Einstellungen › Mitteilungen)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokenverbrauch, Kosten, Rechnerlast, Tool-Versionen und je Pane Python-Umgebung, Node-Version und Kubernetes-Kontext (Einstellungen › Anzeigen)",
+  "welcome.nothingLeavesThisMachineThat": "Nichts verlässt diesen Rechner, was du nicht angehängt hast.",
+  "workflows.isNotInAnExtension":
+    "{path} gehört zu keiner genutzten Erweiterung mehr. Diese Liste wurde eben gelesen.",
+  "workflows.isNotInThisProjects":
+    "{path} ist nicht mehr in .tervin/ dieses Projekts. Diese Liste wurde eben gelesen.",
+  "workflows.wroteBytesTo": "{bytes} Bytes nach {path} geschrieben.",
+  "workflows.thereIsNoPaneTo": "Es gibt kein Pane, in dem ein Workflow laufen kann.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ in {projectRoot}",
+  "workflows.close": "Schließen",
+  "workflows.readingThisProjectsWorkflows": "Lese die Workflows dieses Projekts…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Dieses Projekt hat keine Workflows. Ein Workflow ist eine YAML-Datei, die du committest nach",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin liest dieses Verzeichnis und schreibt es nie.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ dieses Projekts hat sich seit der Aktivierung geändert, deshalb lässt sich nichts darin starten, bis es erneut gelesen wurde.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ dieses Projekts ist nicht aktiviert, deshalb lässt sich nichts darin starten, bis die Befehlszeilen gelesen wurden.",
+  "workflows.openProjectDirectory": "Projektverzeichnis öffnen",
+  "workflows.discoveryStoppedAtItsCap":
+    "Die Suche endete an ihrer Obergrenze, das ist also nur ein Teil dessen, was dort liegt.",
+  "workflows.aWorkflowRunsInThe":
+    "Ein Workflow läuft im fokussierten Pane, Schritt für Schritt. Jeder Schritt geht zuerst durch Tervin Rules, und der Lauf stoppt beim ersten, der nicht gelingt. Der Export schreibt die Datei dorthin, wohin du auf diesem Rechner zeigst.",
+  "workflows.warpFormatOneCommand": "Warp-Format · ein Befehl",
+  "workflows.steps": "{n, plural, one {# Schritt} other {# Schritte}}",
+  "workflows.toFill": "{n} auszufüllen",
+  "workflows.exportToAFile": "In Datei exportieren",
+  "workflows.foundNotEnabledItsCommand":
+    "Gefunden · nicht aktiviert. Seine Befehlszeilen lassen sich erst vorbereiten, wenn .tervin/ dieses Projekts aktiviert ist.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} unter arguments: deklariert und von keinem Befehl benutzt.",
+  "workflows.keysThisBuildDoesNot": "Schlüssel, die dieser Build nicht beachtet: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Werte werden wie geschrieben eingesetzt und nicht für die Shell quotiert. Der nächste Bildschirm zeigt die Befehle selbst, bevor einer abgeschickt wird.",
+  "workflows.back": "Zurück",
+  "workflows.showTheCommands": "Befehle zeigen",
+  "workflows.warpFormatOneCommandWhich": "Warp-Format: ein Befehl, der gelingt oder nicht.",
+  "workflows.stepsInThisOrderThe":
+    "{n} Schritte, in dieser Reihenfolge. Der Lauf stoppt beim ersten, der nicht gelingt.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} nicht ausgefüllt. Sie bleiben in den Befehlen, ein Schritt schlägt also am Prompt fehl, statt mit fehlendem Argument zu laufen.",
+  "workflows.hasNotFinishedTervinFollows":
+    "„{name}“ ist nicht fertig. Tervin verfolgt eine Folge zur Zeit, diese kann also erst starten, wenn jene vorbei ist.",
+  "workflows.theFocusedPaneHasNo": "Im fokussierten Pane läuft keine Shell, eine Folge hat also kein Ziel.",
+  "workflows.eachStepIsPutTo":
+    "Jeder Schritt wird Tervin Rules vorgelegt, an den Prompt des fokussierten Pane getippt und gesendet. Der Lauf stoppt beim ersten Schritt, der nicht gelingt.",
+  "workflows.nothingWillBeSubmittedWhile": "Nichts wird abgeschickt, solange eine andere Folge läuft.",
+  "workflows.thisPaneCannotReportWhat":
+    "Dieses Pane kann nicht melden, was ein Schritt tat, deshalb wird nichts daran abgeschickt.",
+  "workflows.hasNotFinished": "„{name}“ ist nicht fertig.",
+  "workflows.thisPaneCannotReportWhat2": "Dieses Pane kann nicht melden, was ein Schritt tat.",
+  "workflows.run": "Ausführen",
+  "workflows.exit": "{status} · Exit {exitCode}",
+  "workflows.inFlight": "läuft",
+  "workflows.notSubmitted": "nicht abgeschickt",
+  "workflows.waitingItsTurn": "wartet, bis er dran ist",
+  "workflows.everyStepThatRanLeft":
+    "Jeder gelaufene Schritt hat einen Block in diesem Pane hinterlassen, mit Ausgabe und Exit-Code.",
+  "workflows.cancellingStopsTheNextStep":
+    "Abbrechen stoppt das Abschicken des nächsten Schritts. Ein schon im Pane laufender Schritt wird nicht beendet.",
+  "workflows.backToWorkflows": "Zurück zu Workflows",
+  "workflows.cancel": "Abbrechen",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Lese .tervin/ dieses Projekts…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Dieses Projekt hat kein .tervin/-Verzeichnis. Das ist ein normales, ins Repository committetes Verzeichnis mit Workflows, Notebooks, gespeicherten Befehlen und Startkonfigurationen, die alle bekommen, die am Repository arbeiten.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Dieses Projekt hat ein .tervin/-Verzeichnis, noch ohne Inhalt. Workflows und Trigger sind Dateien, die du hineincommittest; Notebooks entstehen über",
+  "workspaceDirectory.newNotebook": "Neues Notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "im Notebooks-Panel. Tervin liest dieses Verzeichnis und schreibt es nie.",
+  "workspaceDirectory.noProject": "kein Projekt",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Enthält Zeichen außerhalb von druckbarem ASCII; die gezeichnete Reihenfolge kann von der getippten abweichen.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Enthält Zeichen außerhalb von druckbarem ASCII; die gezeichnete Reihenfolge kann von der abweichen, in der der Pfad benutzt wird.",
+  "workspaceDirectory.itsCodePointsInOrder": "Seine Codepunkte, der Reihe nach",
+  "workspaceDirectory.pane": "Pane",
+  "workspaceDirectory.writtenAs": "Geschrieben als",
+  "workspaceDirectory.opensIn": "Öffnet in",
+  "workspaceDirectory.waitingForTheHostTo": "Warte, bis der Host sagt, wohin dieses Verzeichnis führt.",
+  "workspaceDirectory.theRepository": "das Repository",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Innerhalb von {root} aufgelöst bei der letzten Prüfung vor dem Start der Shell, also wenn dieses Fenster beim Drücken von „Öffnen“ den Host erneut fragt. Ein danach verschobenes, ersetztes oder entferntes Verzeichnis wird nicht erneut geprüft.",
+  "workspaceDirectory.theRootOf": "der Stamm von {root}",
 };
 
 export const READ: LanguageFile["READ"] = {};
