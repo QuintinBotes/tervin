@@ -2165,6 +2165,413 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# fájlban} other {# fájlban}} több egyező sor van, mint amennyi látszik.",
   "search.text.left": "Kimaradt: {left}.",
   "search.text.left.large": "{n, plural, one {# 4 MB-nál nagyobb fájl} other {# 4 MB-nál nagyobb fájl}}",
+  "search.text.left.binary": "{n, plural, one {# nem UTF-8 szövegű fájl} other {# nem UTF-8 szövegű fájl}}",
+  "search.text.left.unreadable":
+    "{n, plural, one {# be nem olvasható fájl vagy mappa} other {# be nem olvasható fájl vagy mappa}}",
+  "search.text.left.deep": "ami {n, plural, one {# mappában} other {# mappában}} van 24 szint mélyen",
+  "search.text.left.lines": "{n, plural, one {# 64 KB-nál hosszabb sor} other {# 64 KB-nál hosszabb sor}}",
+  "search.text.filtered":
+    "Nem keresett: egy fájl szövege semmit nem mond arról, ki, hol vagy mikor írta. Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a fájlokban.",
+  "search.scrollback.bound":
+    "{panes, plural, one {# panelben keresve} other {# panelben keresve}}, a legújabb sor elöl, panelenként legfeljebb {rows} egyező sorral. Egy meg nem nyitott lapnak nincs terminálja, amelyben keresni lehetne. {find}",
+  "search.scrollback.secret":
+    "{n, plural, one {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért} other {# panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért}} nem keresett benne.",
+  "search.scrollback.inPart":
+    "{n, plural, one {# hosszú parancsban} other {# hosszú parancsban}} csak részben keresett. A Blockok keresése a kimenetükben keres.",
+  "search.scrollback.regex":
+    "Nem keresett: a nyitott terminálokban csak sima szöveget keres, mert egy reguláris kifejezés megakaszthatná az ablakot. {find}",
+  "search.scrollback.filtered":
+    "Nem keresett: egy panel szöveget tartalmaz, és semmit arról, honnan jött (se branch, se gép, se kilépési állapot, se agent). Beállítva: {named} ({n, plural, one {szűrő} other {szűrő}}). Töröld, hogy újra keressen a nyitott panelekben.",
+  "search.scrollback.heading": "Scrollback a panelekben",
+  "search.scrollback.none":
+    "Még egyetlen panelnek sincs terminálja, így nincs scrollback, amelyben keresni lehetne. Az a lap, amely még sosem volt a képernyőn, nem indított shellt.",
+  "search.scrollback.empty":
+    "A nyitott terminálokból beolvasott sorok egyike sem egyezik erre: „{query}”. Amit egy bezárt panelen futó parancs kiírt, az a Blockok alatt van.",
+  "search.scrollback.covered":
+    "Az a sor egy befejezett parancs kártyájában van, amely nem látszik, amíg a futó dolog az egész panelt elfoglalja.",
+  "search.scrollback.closed": "Az a panel bezárult, így a scrollbackje már nincs meg.",
+  "search.scrollback.gone":
+    "Az a sor már nincs a panelben: törölték, vagy kigördült abból, amit a panel megtart.",
+  "search.scrollback.find": "A {chord} az előtted lévő panelben keres, az egészben.",
+  "search.scrollback.findUnbound": "A Keresés a terminálban az előtted lévő panelben keres, az egészben.",
+  "search.prompt.noThread": "Ez Thread nélkül rögzült, így nincs mit megnyitni.",
+  "keys.label": "Billentyűreferencia",
+  "keys.title": "Billentyűk",
+  "keys.filter": "Szűrés művelet vagy billentyű szerint",
+  "keys.filter.label": "Billentyűparancsok szűrése",
+  "keys.line": "Ahol egy billentyűleütésre semmi nem felel, a sor megmondja, miért.",
+  "keys.notBound": "Nincs kötve",
+  "keys.unbound":
+    "A Beállítások Billentyűzet részében fel lett oldva. Állítsd vissza ott a sort az alapértékért.",
+  "keys.unreadable":
+    "Olyan billentyűkkel van tárolva, amelyeket ez a build nem tud olvasni. A Beállítások Billentyűzet része felsorolja.",
+  "keys.footer":
+    "A rád érvényes billentyűkombinációk, az alapértelmezettekkel együtt. Amire a Tervin nem felel, az érintetlenül jut el a panelben futó programhoz.",
+  "keys.settings": "Beállítások megnyitása",
+  "keys.close": "Bezárás",
+  "explorer.label": "Fájlok",
+  "explorer.root.none": "Nincs könyvtár",
+  "explorer.dotfiles.show": "Pontfájlok",
+  "explorer.dotfiles.hide": "Pontfájlok elrejtése",
+  "explorer.dotfiles.show.why": "Pontfájlok mutatása",
+  "explorer.dotfiles.hide.why": "Pontfájlok elrejtése",
+  "explorer.ignored.show": "Figyelmen kívül hagyottak",
+  "explorer.ignored.hide": "Figyelmen kívül hagyottak elrejtése",
+  "explorer.ignored.show.why": "A gitignore által kizárt elemek mutatása",
+  "explorer.ignored.hide.why": "A gitignore által kizárt elemek elrejtése",
+  "explorer.ignored.mark": "figyelmen kívül hagyva",
+  "explorer.reveal": "Felfedés",
+  "explorer.reveal.why": "{name} mutatása a Finderben",
+  "explorer.reveal.outside": "{reason} Nyomd meg újra, hogy mégis felfedje.",
+  "explorer.refresh": "Frissítés",
+  "explorer.refresh.why": "Minden nyitott könyvtár újraolvasása",
+  "explorer.refresh.notice":
+    "Minden nyitott könyvtár újraolvasása. Nincs figyelő, ezért fókuszba kerüléskor is újraolvas.",
+  "explorer.reading": "Beolvasás…",
+  "explorer.symlink": "{path} (symlink)",
+  "explorer.search.placeholder": "Fájlok keresése",
+  "explorer.search.label": "Fájlok keresése név, nyitott fájloké tartalom szerint",
+  "explorer.search.clear": "Törlés",
+  "explorer.search.clear.why": "A keresés törlése és a fa újbóli mutatása",
+  "explorer.search.searching": "Keresés…",
+  "explorer.search.paths": "Útvonalak",
+  "explorer.search.content": "Nyitott fájlokban",
+  "explorer.search.paths.none":
+    "Egy útvonal sem egyezik, {count} indexelt {n, plural, one {fájlban} other {fájlban}}.",
+  "explorer.search.paths.unindexed": "Egy útvonal sem egyezik. Ehhez a könyvtárhoz nem épült fájlindex.",
+  "explorer.search.truncated":
+    "Az index {count} elemnél le lett vágva, és nem ért el minden fájlt. A Taskok közül építsd újra.",
+  "explorer.search.content.none":
+    "Egy szöveg sem egyezik, {n, plural, one {# nyitott fájlban} other {# nyitott fájlban}}.",
+  "explorer.search.content.empty":
+    "Nincs nyitott fájl, így nincs szöveg, amelyben keresni lehetne. Egy fájl megnyitása ide teszi.",
+  "explorer.search.content.refused": "{name} fájlban nem keresett. {reason}",
+  "explorer.search.content.line": "{line}. sor",
+  "explorer.search.content.more":
+    "{n, plural, one {még # találat ebben a fájlban} other {még # találat ebben a fájlban}}",
+  "pane.copy.refused":
+    "A vágólap elutasította az írást, így semmi nem lett másolva. A kijelölés megmaradt, és a Command-C másolja.",
+  "pane.paste.elsewhere": "Semmi nem lett beillesztve: a panel máshol volt, mire a vágólapot beolvasta.",
+  "pane.paste.refused":
+    "A vágólapot nem lehetett beolvasni, így semmi nem lett beillesztve. A Command-V beilleszti.",
+  "pane.copy.joined": "Másolás egyesített sorokkal",
+  "pane.copy.joined.done":
+    "{n, plural, one {Másolva, # sortörés kivéve.} other {Másolva, # sortörés kivéve.}}",
+  "pane.copy.joined.none":
+    "Semmi nem lett másolva: a kijelölt sorok egyikét sem törte meg a panel széle. A Command-C a kijelölést úgy másolja, ahogy van.",
+  "cover.word": "[takart]",
+  "cover.spoken": "takart",
+  "cover.press": "Takart érték. Nyomd meg, hogy 10 másodpercig látszódjon.",
+  "cover.none": "Ennek a panelnek a képernyőjén nincs takart érték.",
+  "cover.copy.title": "Takart értéket másolsz?",
+  "cover.copy.body":
+    "Amit másolsz vagy mentesz, a képernyőn takart értéket tartalmaz, vagy olyan sort, amelyet a saját mintáid még nem olvastak be. Úgy íródik ki, ahogy a program kiírta, ahol más programok is olvashatják.",
+  "cover.copy.yes": "Másolás",
+  "cover.copy.no": "Ne másolja",
+  "cover.pattern.invalid":
+    "A(z) {pattern} minta nem olyan reguláris kifejezés, amelyet a Tervin el tud olvasni, ezért semmit nem takar el.",
+  "cover.pattern.stopped":
+    "A(z) {pattern} minta 2 másodpercnél tovább tartott, és le lett állítva. Semmit nem takar el, amíg meg nem változtatod, vagy újra nem indítod a Tervint.",
+  "cover.pattern.unavailable":
+    "A(z) {pattern} mintát nem lehetett futtatni, ezért semmit nem takar el, amíg meg nem változtatod, vagy újra nem indítod a Tervint.",
+  "cover.settings.switch": "Kulcsok, tokenek és jelszavak eltakarása",
+  "cover.settings.switch.hint":
+    "A terminálban, teljes képernyős programokban, parancskártyákon, az Előzményekben, a keresésben és a másolt szövegben. Egy kattintás 10 másodpercre megmutat egyet, a másolása előbb megkérdez.",
+  "cover.settings.hint":
+    "Ez csak azt változtatja meg, ami kirajzolódik, semmi mást. A program kiírta az értéket, az Előzményekben továbbra is rögzítve van, és az agentek és szkriptek ugyanúgy olvassák. Az értéket az alakja alapján találja meg, ezért egy minta kihagyhat valamit. A jóváhagyásokat, az agent Threadeket, a Review-t és a fájlszerkesztőt nem takarja.",
+  "cover.settings.patterns":
+    "Saját mintáid · soronként egy reguláris kifejezés, sima szövegként tárolva, ezért az érték alakját írd be, ne az értéket",
+  "dictation.off":
+    "A diktálás ki van kapcsolva, ezért a mikrofon nem nyílt meg. Kapcsold be itt: Beállítások, Megjelenés, Diktálás.",
+  "dictation.nowhere": "A Terminál felületről diktálj, az üzenetmezőbe vagy egy panel promptjához.",
+  "dictation.noPrompt":
+    "Ez a panel nincs a Tervin számára látható promptnál, és egy program a szavakat billentyűknek olvassa, ezért semmi nem lett beírva. Diktálj az üzenetmezőbe, olvasd el, majd nyomd meg a Beírás gombot.",
+  "dictation.password":
+    "Ez a panel olyasmit olvas, amit nem jelenít meg, például jelszót. A mikrofon ki van kapcsolva, és semmi nem lett beírva.",
+  "dictation.gone": "Nincs ott semmi, amibe diktálni lehetne, ezért semmi nem lett beírva.",
+  "dictation.paneGone":
+    "A panel, amelybe diktáltál, véget ért. A mikrofon ki van kapcsolva, és a szavak nem maradtak meg.",
+  "dictation.limit": "A mikrofon két perc után bezárul. Nyomd meg újra a folytatáshoz.",
+  "dictation.microphone": "A mikrofon magától leállt, mint amikor leveszik a fejhallgatót.",
+  "dictation.failed": "A macOS abbahagyta a figyelést: {reason}",
+  "dictation.nothing": "Nem hallatszott szó.",
+  "dictation.unheard":
+    "Ez az ablak nem hallotta volna a felismerő válaszait, ezért a mikrofon nem nyílt meg.",
+  "dictation.stillOn":
+    "A Tervin nem tudta bezárni a mikrofont: {reason}. A megnyitása után két perccel magától bezárul.",
+  "dictation.mark.asking": "Mikrofon megnyitása",
+  "dictation.mark.on": "Mikrofon bekapcsolva",
+  "dictation.mark.closing": "Mikrofon kikapcsolva, utolsó szavak",
+  "dictation.mark.composer": "az üzenetmezőbe",
+  "dictation.mark.pane": "ennek a panelnek a promptjához",
+  "dictation.mark.stop": "Leállítás",
+  "dictation.mark.discard": "Elvetés",
+  "dictation.mark.cancel": "Mégse",
+  "dictation.button": "Diktálás",
+  "dictation.button.stop": "Diktálás leállítása",
+  "dictation.settings": "Diktálás",
+  "dictation.settings.hint":
+    "A macOS ezen a Macen alakítja szöveggé a beszédedet. Az olyan nyelvet, amelyet csak a hang Apple-höz küldésével tud felismerni, elutasítja. A Tervin nem tart meg hangot, és semmit nem tölt le.",
+  "dictation.settings.programs":
+    "Az első alkalommal a macOS kétszer kérdez. Amint engedélyezte a Tervinnek a mikrofont, egy panelben futó program, az agentet is beleértve, szintén használhatja, és a macOS nem kérdez újra.",
+  "dictation.settings.switch": "Diktálás felkínálása",
+  "dictation.settings.switch.hint":
+    "Egy gombnyomás megnyitja a mikrofont, egy második gombnyomás, az Escape vagy két perc bezárja. A szavak az üzenetmezőben vagy a promptnál várnak, és nem mennek el.",
+  "dictation.settings.language": "Diktálás nyelve",
+  "dictation.settings.language.why":
+    "Csak azok a nyelvek, amelyeket a macOS ezen a Macen felismer. Hozzáadás: Rendszerbeállítások, Billentyűzet, Diktálás.",
+  "dictation.settings.own": "Ennek a Macnek a nyelve",
+  "dictation.settings.absent": "{language} (ezen a Macen nincs)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Még egy nyelv} other {Még # nyelv}} kimaradt, mert a macOS a hangot az Apple-höz küldené.",
+  "pane.mouse.keep": "Az egér elzárása az itteni programoktól",
+  "pane.mouse.give": "Az itteni programok használhatják az egeret",
+  "pane.mouse.kept":
+    "Az ezen a panelen futó programok már nem kapják meg az egeret: a húzás szöveget jelöl ki.",
+  "pane.mouse.given": "Az ezen a panelen futó programok újra megkapják az egeret, ha kérik.",
+  "pane.mouse.none": "Itt nincs terminál, amelynek az egerét módosítani lehetne.",
+  "pane.duplicate.noCommand":
+    "Semmi nem lett megkettőzve. A Tervinnek már nincs olyan parancsa, amely eléri ennek a panelnek a gazdagépét, és egy itteni shell ezen a gépen lenne.",
+  "pane.link.remoteFile":
+    "Az a fájl a panel gazdagépén van. A Tervin semmit nem nyitott meg, mert ugyanaz az útvonal ezen a gépen egy másik fájl.",
+  "pane.attachScreen": "Egy agent egyszer elolvashatja vagy figyelheti ezt a képernyőt",
+  "pane.attachScreen.noTerminal": "Ennek a panelnek nincs élő terminálja, amelyet olvasni lehetne.",
+  "pane.attachScreen.done":
+    "Öt percen belül egy agent egyszer megkaphatja ezt a képernyőt a tervin ctl read-screen paranccsal, vagy egyszer figyelheti a panelt egy szövegre a wait-texttel, amely csak igent vagy nemet kap.",
+  "pane.watchScreen.began":
+    "Egy agent egy általad csatolt panelt figyel valamilyen szövegre. A menüjében ott van a Képernyő visszavétele.",
+  "pane.takeScreenBack": "Képernyő visszavétele",
+  "pane.takeScreenBack.done": "Most egyetlen agent sem tudja olvasni vagy figyelni azt a képernyőt.",
+  "pane.takeScreenBack.late": "Nem volt mit visszavenni: egy agent már felhasználta, vagy eltelt öt perc.",
+  "explorer.copyPath": "Útvonal másolása",
+  "explorer.menu.label": "Műveletek: {name}",
+  "explorer.menu.open": "Megnyitás",
+  "explorer.menu.insert": "Útvonal beszúrása a terminálba",
+  "explorer.menu.agent": "Csatolás agentprompthoz",
+  "explorer.menu.file": "Új fájl",
+  "explorer.menu.folder": "Új mappa",
+  "explorer.menu.rename": "Átnevezés",
+  "explorer.menu.trash": "Áthelyezés a Kukába",
+  "explorer.new": "Új",
+  "explorer.new.why": "Fájl vagy mappa készítése itt: {name}.",
+  "explorer.change.name": "Név",
+  "explorer.change.cancel": "Mégse",
+  "explorer.change.keep": "Megtartás",
+  "explorer.change.file.title": "Új fájl itt:",
+  "explorer.change.file.go": "Fájl létrehozása",
+  "explorer.change.folder.title": "Új mappa itt:",
+  "explorer.change.folder.go": "Mappa létrehozása",
+  "explorer.change.rename.title": "Átnevezés",
+  "explorer.change.rename.go": "Átnevezés",
+  "explorer.change.trash.title": "Áthelyezés a Kukába:",
+  "explorer.change.trash.go": "Áthelyezés a Kukába",
+  "explorer.change.trash.folder": "és minden, ami benne van.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Itt van egy nem mentett szerkesztés, és az is megy. Egyetlen fájlban sincs benne, ezért a Tervin nem tudja visszahozni.} other {Itt # nem mentett szerkesztés van, és azok is mennek. Egyetlen fájlban sincsenek benne, ezért a Tervin nem tudja visszahozni őket.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Itt van egy nem mentett szerkesztés. A fájllal együtt az új névhez kerül, és továbbra sincs mentve.} other {Itt # nem mentett szerkesztés van. A fájljaikkal együtt az új névhez kerülnek, és továbbra sincsenek mentve.}}",
+  "explorer.change.busy": "Elküldve, a válaszra vár.",
+  "explorer.change.needsName": "Előbb írj be egy új nevet.",
+  "explorer.change.reads": "A név rejtett karaktert tartalmaz:",
+  "explorer.change.editLeft":
+    "A Tervin még tart egy nem mentett szerkesztést itt: {path}, ahol most nincs fájl. Hozz létre ilyen nevű fájlt, és nyisd meg, hogy visszakapd a szerkesztést.",
+  "explorer.change.editThere":
+    "Semmi nem lett átnevezve. A Tervin még tart egy nem mentett szerkesztést ezen a néven, és ez felülírná.",
+  "explorer.menu.insert.nopane": "Nincs nyitott panel, így nincs hová írni az útvonalat.",
+  "explorer.copyPath.why": "{name} útvonalának másolása.",
+  "explorer.copyPath.done": "Másolva: {path}.",
+  "explorer.copyPath.refused":
+    "A vágólap elutasította az írást, így semmi nem lett másolva. Az útvonal ennek a sornak a súgóbuborékjában van.",
+  "explorer.footer.click":
+    "Egy kattintás panelben nyitja meg a fájlt: a markdown formázva, a kép vagy PDF megjelenítve, minden más a saját szövegeként, szerkeszthetően, ha a Tervin írni tudja.",
+  "explorer.footer.menu":
+    "Kattints jobb gombbal egy sorra, vagy nyomd meg a Shift-F10-et a megnyitáshoz, másoláshoz, beszúráshoz, felfedéshez, létrehozáshoz, átnevezéshez vagy törléshez. A Beszúrás Return nélkül írja az útvonalat a prompthoz.",
+  "viewer.document": "Dokumentum",
+  "viewer.file": "Fájl",
+  "viewer.picture": "Kép",
+  "viewer.bytes": " · {n} bájt",
+  "viewer.back": "Vissza",
+  "viewer.split": "Megnyitás felosztásban",
+  "viewer.split.why":
+    "Ezt a fájlt a fókuszban lévő panel melletti panelen mutatja. A nem mentett szerkesztés vele megy.",
+  "viewer.save.otherView": "itt kétszer van nyitva, és a nyelvi szerver a másikkal dolgozik",
+  "threadPane.name": "Beszélgetés",
+  "threadPane.reading": "A Thread beolvasása…",
+  "threadPane.missing":
+    "Ez a Thread nincs itt. Elfelejtették, kiöregedett az előzményekből, vagy a Tervin egy másik példánya rögzítette. A panel megmarad: zárd be, ha végeztél vele.",
+  "threadPane.unread": "Ezt a Threadet nem lehetett beolvasni: {reason}",
+  "threadPane.again": "Beolvasás újra",
+  "threadPane.deaf":
+    "Ez a Thread most nem fogad üzenetet: az agentje nem fut. Amit beírsz, itt marad, és semmi nem megy el.",
+  "threadPane.astray":
+    "Ennek a címzettje „{title}”, és ez a panel csak a saját Threadjének küld. Küldd a terminálok alatti mezőből, vagy vedd ki az @nevet.",
+  "threadPane.notTerminal":
+    "Ez a panel egy agent beszélgetését mutatja, nem terminált. Előbb fókuszálj egy terminálra.",
+  "threadPane.noFind": "A keresés terminálban vagy fájlban működik, ez a panel pedig beszélgetést mutat.",
+  "pagePane.name": "Weboldal",
+  "pagePane.bar": "Ez az oldal",
+  "pagePane.back": "Vissza",
+  "pagePane.forward": "Előre",
+  "pagePane.reload": "Újratöltés",
+  "pagePane.stop": "Betöltés leállítása",
+  "pagePane.opening": "Megnyitás…",
+  "pagePane.local": "Weboldal ezen a Macen",
+  "pagePane.internet": "Internetes oldal",
+  "pagePane.keys": "A billentyűk az oldalnak mennek. A ⌘L visszahozza őket",
+  "pagePane.hidden":
+    "Az oldal rejtve van, amíg valami takarja, vagy amíg ennek a panelnek egy része nem látszik. Nyomd meg itt a Returnt, hogy gépelhess bele, amint visszakerül.",
+  "pagePane.gone": "Az oldal bezárult. Semmi nem maradt meg belőle.",
+  "pagePane.again": "Megnyitás újra",
+  "pagePane.notKept":
+    "A Tervin nem írja fel, hová mentél az interneten, ezért ennek az oldalnak a címe már nincs meg. Írd be, hogy újra megnyisd az oldalt.",
+  "pagePane.address": "Cím",
+  "pagePane.open": "Megnyitás",
+  "pagePane.notTerminal": "Ez a panel weboldalt mutat, nem terminált. Előbb fókuszálj egy terminálra.",
+  "pagePane.noFind": "A keresés terminálban vagy fájlban működik, ez a panel pedig weboldalt mutat.",
+  "previews.split": "Megnyitás felosztásban",
+  "previews.split.why":
+    "A cím megnyitása újra a fókuszban lévő panel melletti panelen. Ez az ablak megmarad.",
+  "filePane.unsaved": "Nincs mentve",
+  "filePane.kept":
+    "A(z) {path} nem mentett szövege ebben az ablakban megmarad, amíg a Tervin ki nem lép. A mentéséhez nyisd meg újra a fájlt.",
+  "filePane.notTerminal": "Ez a panel fájlt mutat, nem terminált. Előbb fókuszálj egy terminálra.",
+  "filePane.noFind": "Ez a fájl nincs szerkesztőben megnyitva, így itt nincs miben keresni.",
+  "viewer.closeAll": "{n, plural, one {Bezárás} other {Mind a # bezárása}}",
+  "viewer.tabs.label": "Ebben a panelben nyitott fájlok",
+  "viewer.tabs.close": "{name} bezárása",
+  "viewer.changed.reloaded": "Ez a fájl megváltozott a lemezen, és a panel újratöltötte.",
+  "viewer.changed.goneClean": "Ez a fájl már nincs a lemezen. Ez volt benne.",
+  "viewer.changed.gone": "Ez a fájl már nincs a lemezen. A szerkesztésed még itt van.",
+  "viewer.changed.conflict": "Ez a fájl megváltozott a lemezen, miközben szerkesztetted.",
+  "viewer.changed.counts":
+    "A lemezen {added, plural, one {# sor} other {# sor}} hozzáadva és {removed, plural, one {# törölve} other {# törölve}}.",
+  "viewer.changed.reading": "A lemezen lévő verzió beolvasása…",
+  "viewer.changed.others":
+    "{n, plural, one {# másik nyitott fájl változott meg a lemezen} other {# másik nyitott fájl változott meg a lemezen}}: {names}.",
+  "viewer.changed.notWatched":
+    "A Tervin nem figyeli ezt a fájlt, ezért nem tudja megmondani, ha megváltozik: {reason} A mentés így is összeveti az egész fájlt, és így sem írja felül más szerkesztését.",
+  "viewer.keepMine": "Az enyém marad",
+  "viewer.keepMine.why":
+    "Megtartja a szerkesztésedet, és a lemezen lévő verziót teszi annak, amit egy mentés lecserél. Semmi nem íródik ki, amíg meg nem nyomod a Mentés gombot.",
+  "viewer.takeTheirs": "Az övék legyen",
+  "viewer.takeTheirs.why": "A szerkesztésedet a lemezen lévő verzióra cseréli; megerősítést fog kérni",
+  "viewer.takeTheirs.ask":
+    "Átveszed a lemezen lévő verziót? A szerkesztésed elvész, és a Tervin nem tudja visszahozni.",
+  "viewer.takeTheirs.confirm": "Az övék legyen",
+  "viewer.takeTheirs.cancel": "Az enyém marad",
+  "viewer.compare": "Összevetés",
+  "viewer.compare.close": "Vissza a fájlhoz",
+  "viewer.compare.why":
+    "Egymás mellett mutatja a szerkesztésedet és a lemezen lévő verziót. Egyiket sem írja ki.",
+  "viewer.compare.mine": "A szerkesztésed",
+  "viewer.compare.theirs": "A lemezen",
+  "viewer.reading": "Beolvasás…",
+  "viewer.mode.label": "Hogyan látszik ez a fájl",
+  "viewer.mode.edit": "Szerkesztés",
+  "viewer.mode.edit.why": "A fájl karakterei egy mezőben, amelyben gépelhetsz",
+  "viewer.mode.preview": "Előnézet",
+  "viewer.mode.preview.why": "A karakterekből álló dokumentum, a nem mentett szerkesztéseddel együtt",
+  "viewer.discard.ask": "Elveted ezt a szerkesztést? A Tervin nem tudja visszahozni.",
+  "viewer.discard.confirm": "Elvetés",
+  "viewer.discard.cancel": "Megtartás",
+  "viewer.discard": "Szerkesztés elvetése",
+  "viewer.discard.why": "Eldobja ezt a szerkesztést; megerősítést fog kérni",
+  "viewer.state.edited": "Ez a szerkesztés még nincs benne a fájlban.",
+  "viewer.state.saved": "A fájl egyezik azzal, ami a képernyőn van.",
+  "viewer.save": "Mentés",
+  "viewer.saving": "Mentés…",
+  "viewer.save.why": "Visszaírás ide: {path}, a meglévő tartalom helyére",
+  "viewer.save.nothing": "Még semmi nem változott",
+  "viewer.save.unformatted": "Nem lett formázva: {why}",
+  "viewer.autosave.done": "Magától elmentve.",
+  "viewer.autosave.held":
+    "Nem menti magától, mert a fájl nem az, amiből ez a szerkesztés indult, vagy az utolsó mentést elutasították. Nyomd meg a Mentés gombot, hogy megpróbáld.",
+  "viewer.picture.damaged": "A kép sérült, vagy olyan fajtájú, amelyet ez az ablak nem tud kirajzolni.",
+  "viewer.pdf.page": "{page}. oldal / {pages}",
+  "viewer.pdf.previous": "Előző oldal",
+  "viewer.pdf.next": "Következő oldal",
+  "viewer.code.prompt": "A prompthoz tétel",
+  "viewer.code.prompt.why":
+    "Beírja a fókuszban lévő panel promptjához, és bezárja ezt a panelt. Returnt nem küld vele; a shelled billentyűkiosztása érvényes.",
+  "viewer.code.noPane": "Nincs panel, ahová beírható lenne.",
+  "viewer.code.password":
+    "A fókuszban lévő panel olyan bemenetet olvas, amelyet nem jelenít meg, például jelszót, ezért ott semmi nem lett beírva.",
+  "viewer.code.noPrompt":
+    "A Tervin nem lát promptot a fókuszban lévő panelben: lehet, hogy egy program olvas ott, vagy a shellje nem mondja meg, hol a promptja. Semmi nem lett beírva.",
+  "viewer.code.lines":
+    "Ez a blokk egynél több sor, és a shell minden sortöréssel lezárt sort lefuttat, ezért semmi nem lett beírva. Jelöld ki a kívánt sort, és másold le.",
+  "viewer.diagram.alt":
+    "Az ebben a fájlban lévő Mermaid-szövegből rajzolt diagram, a szöveget a Szerkesztés mutatja",
+  "viewer.diagram.broken": "Nem lett kirajzolva, ezért a szövege látszik. {why}",
+  "viewer.editable.label": "{name}, szerkeszthető",
+  "viewer.refused.copyPath": "Útvonal másolása",
+  "viewer.refused.copyPath.why": "{path} másolása, hogy máshol megnyithasd",
+  "viewer.find": "Keresés",
+  "viewer.vim.missing":
+    "A Vim-billentyűk be vannak kapcsolva a Beállításokban, és nem töltődtek be, ezért ebben a szerkesztőben nincsenek.",
+  "viewer.find.why": "Keresés és csere ebben a fájlban",
+  "viewer.language.none": "Sima szöveg",
+  "viewer.language.none.why":
+    "A Tervinnek nincs nyelvtana ehhez a fájltípushoz, ezért nincs színezve. A fájl egyik esetben sem változik.",
+  "viewer.language.why":
+    "{name} nyelvként elemezve, amelyet a fájl neve alapján választott. A színezés ez az elemzés, mást semmit nem ellenőrzött.",
+  "viewer.footer.editor":
+    "A nem mentett szerkesztés megmarad, amíg más fájlokat nézel, és amíg ez a panel zárva van, és a fájllal együtt visszajön. A színezés elemzés: a fájl neve egy rögzített táblázatból választ egy nyelvtant, a táblázatban nem szereplő név nem kap színt, és a Tervin nem ellenőrzi, hogy a fájl lefordul-e. Amit az általad bekapcsolt nyelvi szerver mond, az a fenti sávban van.",
+  "viewer.footer.editor.press": "Semmi nem íródik ki, amíg meg nem nyomod a Mentés gombot.",
+  "viewer.footer.editor.autosave":
+    "A szerkesztés egy másodperccel azután íródik ki, hogy abbahagytad a gépelést, amíg ez a fájl a képernyőn van. Nem íródik ki, ha a fájl megváltozott a lemezen.",
+  "viewer.footer.picture":
+    "A megnyitásakor lett beolvasva. A fájl változása akkor látszik, amikor újra megnyitod.",
+  "viewer.footer.svg":
+    "A kép, amelyet ez a szöveg rajzol. Benne szkript nem fut, és amit megnevez, az nem lesz letöltve.",
+  "viewer.footer.pdf":
+    "Minden oldal képként rajzolódik ki. A hivatkozások, jegyzetek és űrlapmezők nem rajzolódnak ki, a fájlból semmi nem fut, és a szövege itt nem jelölhető ki.",
+  "viewer.footer.rendered.edit": "a nem mentett szerkesztésedből",
+  "viewer.footer.rendered.file": "a fájl saját szövegéből",
+  "viewer.footer.rendered":
+    "Forrás: {from}. A HTML leírva látszik, nem kirajzolva, a képek megnevezve, nem letöltve, és egy hivatkozás a Tervinen keresztül nyílik meg (a böngésződben, a szerkesztődben vagy itt), soha nem ebben az ablakban.",
+  "viewer.footer.plain":
+    "Semmi nincs nyelv szerint színezve: hogy egy fájl milyen nyelvű, azt a nevéből csak találgatni lehetne, és a Tervin nem színez találgatást.",
+  "viewer.footer.noEditor": " Itt nincs szerkesztő: ebbe a fájlba nem lehetett írni, az ok fent van.",
+  "viewer.noNewline": "Nincs újsor a fájl végén.",
+  "lsp.label": "Nyelvi szerver",
+  "lsp.off": "A(z) {server} hibái, súgói és definícióra ugrása ennél a projektnél ki van kapcsolva.",
+  "lsp.absent": "Itt nincsenek hibák, súgók vagy definíciók: {why}",
+  "lsp.idle": "{server} be van kapcsolva ennél a projektnél, és nem fut.",
+  "lsp.starting": "{server} indul.",
+  "lsp.stopped": "{server} leállt, ezért semmi nem ellenőrzi ezt a fájlt: {why}",
+  "lsp.waiting": "{server} fut, és erről a szövegről még nem válaszolt.",
+  "lsp.busy": "Még dolgozik: {what}.",
+  "lsp.nothing": "{server} semmit nem jelentett erről a szövegről.",
+  "lsp.nothingYet": "{server} eddig semmit nem jelentett erről a szövegről.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# hiba} other {# hiba}}, {warnings, plural, one {# figyelmeztetés} other {# figyelmeztetés}}, {notes, plural, one {# megjegyzés} other {# megjegyzés}} ebben a szövegben.",
+  "lsp.unnumbered":
+    "Nem mondja meg, melyik szerkesztésről szólnak a jelentései, ezért egy korábbiról is szólhatnak.",
+  "lsp.notRead": "A nyelvi szerver ezt a szöveget még nem olvasta be. Próbáld újra egy kis idő múlva.",
+  "lsp.moved": "A szöveg megváltozott, miközben a nyelvi szerver válaszolt.",
+  "lsp.said": "{server} ezt mondja: {words}",
+  "lsp.refused": "{server} ezt kérte a Tervintől: {what}. A Tervin megtagadta.",
+  "lsp.severity.error": "Hiba",
+  "lsp.severity.warning": "Figyelmeztetés",
+  "lsp.severity.information": "Megjegyzés",
+  "lsp.severity.hint": "Tipp",
+  "lsp.list.show": "Lista mutatása",
+  "lsp.list.hide": "Lista elrejtése",
+  "lsp.list.more": "{n, plural, one {még # nincs} other {még # nincs}} felsorolva.",
+  "lsp.describe": "Leírás",
+  "lsp.describe.why": "Amit a nyelvi szerver a kurzornál lévő névről mond",
+  "lsp.describe.none": "A nyelvi szervernek nincs mit mondania erről a helyről.",
+  "lsp.define": "Ugrás a definícióra",
+  "lsp.define.why": "Megnyitja, ahol a kurzornál lévő név definiálva van ({key} a szerkesztőben)",
+  "lsp.define.none": "A nyelvi szerver nem talált definíciót ehhez a helyhez.",
+  "lsp.define.closed": "Nem lett megnyitva: {why}",
+  "lsp.format.none": "A Tervinnek nincs nyelvi szervere ehhez a fájltípushoz.",
+  "lsp.format.notRunning": "{server} nem fut ennél a projektnél.",
+  "lsp.format.cannot": "{server} azt mondja, hogy nem formáz.",
+  "lsp.format.notYet": "A Tervin még nem kereste meg ennek a fájlnak a nyelvi szerverét.",
+  "lsp.format.outside": "{server} olyan sorok módosítását kérte, amelyek nincsenek meg ebben a fájlban.",
+  "lsp.format.large": "Formázva nagyobb lenne, mint amekkorát ez a panel ment.",
 };
 
 export const READ: LanguageFile["READ"] = {};
