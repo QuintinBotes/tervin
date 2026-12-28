@@ -6271,6 +6271,302 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.opensWithYourDefaultApplication": "Si apre con l'applicazione predefinita per questo file.",
   "terminalPane.open": "Apri",
   "themeEditor.defaultTextInTheWell": "Testo predefinito nel terminale",
+  "themeEditor.cursor": "Cursore",
+  "themeEditor.copy": "copia di {name}",
+  "themeEditor.thisIsNotAPalette": "Questa non è ancora una palette.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Una palette salvata ha già l'id {id}, e salvare questa la sostituirebbe. Dai a questa un id proprio, oppure apri quella palette e modificala.",
+  "themeEditor.writtenTo": "Scritto in {path}",
+  "themeEditor.theColoursOf": "i colori di {name}",
+  "themeEditor.into": "in {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Caricato {editing} da {picked}{editing2}. Nulla è salvato finché non lo salvi.",
+  "themeEditor.editing": "Modifica di {name}",
+  "themeEditor.newPaletteFrom": "Nuova palette da {name}",
+  "themeEditor.cancel": "Annulla",
+  "themeEditor.saveChanges": "Salva modifiche",
+  "themeEditor.saveAndApply": "Salva e applica",
+  "themeEditor.name": "Nome",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Disegnata per",
+  "themeEditor.aDarkBackground": "Uno sfondo scuro",
+  "themeEditor.aLightBackground": "Uno sfondo chiaro",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Dice rispetto a cosa sono state scelte queste tinte. Una palette disegnata per una pagina chiara si legge poco sul terminale scuro.",
+  "themeEditor.note": "Nota",
+  "themeEditor.oneLineOnWhatThis": "Una riga su a che cosa serve questa palette. Mostrata nel selettore.",
+  "themeEditor.exportToAFile": "Esporta in un file",
+  "themeEditor.importFromAFile": "Importa da un file…",
+  "themeEditor.deleteConfirm": "Elimina {name} · conferma",
+  "themeEditor.keepIt": "Conservala",
+  "themeEditor.deletePalette": "Elimina palette",
+  "themeEditor.previewTerminal": "Anteprima · terminale {name}",
+  "themeEditor.oneColourIsNotA":
+    "Un colore non è ancora un valore esadecimale, quindi questa è l'ultima palette intera.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Il contrasto non si può misurare finché ogni colore non è un valore esadecimale.",
+  "themeEditor.whatTheWellIsRead": "ciò attraverso cui si legge il terminale, dove WCAG AA è {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "l'output di un programma, illeggibile sotto {aaLarge}:1",
+  "themeEditor.contrast": "Contrasto",
+  "themeEditor.aWarningNotABlock": "Un avviso, non un blocco: la palette si salva in entrambi i casi.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "il nero ansi è esattamente lo sfondo, quindi un programma che riempie un blocco con esso non dipinge nulla",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · misurato sul terminale {name2}, quello in vigore",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} posizioni della palette sul terminale {name} · la più debole {name2} a {ratio} · {n2} sotto WCAG AA, cosa ordinaria per le posizioni brillanti e attenuate",
+  "themeEditor.ansiBlackAFillRather":
+    "nero ansi · {ratio} · un riempimento anziché un colore di testo, quindi è misurato e non contato sopra",
+  "themeEditor.swatch": "campione {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Nessun Thread aperto. Descrivi un task nella casella del messaggio qui sotto e invialo con",
+  "threadPanel.theSendButton": "il pulsante Invia",
+  "threadPanel.nothingHasHappenedOnThis": "In questo Thread non è ancora successo nulla.",
+  "threadPanel.typesThisAtTheFocused":
+    "Lo digita al prompt del riquadro attivo. Nessun Return viene inviato; valgono le associazioni di tasti della tua shell.",
+  "threadPanel.plan": "Piano",
+  "threadPanel.resume": "Riprendi",
+  "threadPanel.tools": "Strumenti",
+  "threadPanel.edits": "Modifiche",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Costo",
+  "threadRecord.inProgress": "in corso",
+  "threadRecord.toDo": "da fare",
+  "tmuxSessions.detach": "Scollega",
+  "tmuxSessions.cancel": "Annulla",
+  "tmuxSessions.attachAsTabs": "Collega come schede",
+  "triggers.newTrigger": "Nuovo trigger",
+  "triggers.yourTriggersCouldNotBe": "Non è stato possibile leggere i tuoi trigger: {unavailable}",
+  "triggers.readingYourTriggers": "Lettura dei tuoi trigger…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin conserva fino a {maxStored} trigger e questo elenco ne ha già {n}. Nulla è stato aggiunto.",
+  "triggers.theLastSaveIsStill":
+    "L'ultimo Salva è ancora in fase di memorizzazione. Premi di nuovo Salva quando ha finito.",
+  "triggers.nothingWasSaved": "Nulla è stato salvato. {blank}",
+  "triggers.nothingWasSaved2": "Nulla è stato salvato. {reason}",
+  "triggers.nothingWasSaved3": "Nulla è stato salvato. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Salvato. {n, plural, one {# trigger} other {# trigger}} ora in ascolto sull'output.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} L'elenco ora mostra i loro con le tue modifiche sopra; controllalo, poi Salva.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} in ascolto sull'output ora, su {n} conservati qui e {n2} in questo progetto. Fino a {maxEnabled} trigger attivati si compilano insieme; fino a {maxStored} vengono conservati.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} di questi sono attivati e {maxEnabled} si compilano insieme. Salvando questo elenco i restanti restano nominati e non corrispondono a nulla.",
+  "triggers.youHaveNoTriggers": "Non hai trigger.",
+  "triggers.addATrigger": "Aggiungi un trigger",
+  "triggers.belowWritesAPatternAnd":
+    "qui sotto scrive un pattern e nient'altro: nulla viene eseguito e nulla viene inviato finché un'azione non lo chiede.",
+  "triggers.save": "Salva",
+  "triggers.changesHereAreNotSaved":
+    "Le modifiche qui non sono salvate, e non corrispondono a nulla finché non lo sono.",
+  "triggers.isSwitchedOn": "{name} è attivato",
+  "triggers.close": "Chiudi",
+  "triggers.edit": "Modifica",
+  "triggers.remove": "Rimuovi",
+  "triggers.tervinCouldNotPutThis": "Tervin non ha potuto sottoporre questo pattern al motore: {reason}",
+  "triggers.editing": "Modifica di “{name}”",
+  "triggers.name": "Nome",
+  "triggers.patternMatchedOneLineAt":
+    "Pattern. Confrontato una riga alla volta, con le sequenze di escape già tolte, quindi",
+  "triggers.and": "e",
+  "triggers.areTheEndsOfThe": "sono l'inizio e la fine della riga.",
+  "triggers.sampleOutputPasteWhatA":
+    "Output di esempio. Incolla ciò che un riquadro ha stampato: questo testo viene analizzato dal motore che usa un riquadro, senza riquadro, file né processo dietro.",
+  "triggers.whatAMatchDoesChosen":
+    "Cosa fa una corrispondenza, scelto qui. Un trigger che non chiede nulla di questo corrisponde in silenzio.",
+  "triggers.saySoInTheNotice": "Segnalalo nella barra degli avvisi",
+  "triggers.oneLineNamingThisTrigger":
+    "Una riga che nomina questo trigger e la riga che ha trovato, con un conteggio anziché ripetuta finché continua a corrispondere.",
+  "triggers.noteTheMatchOnThe": "Annota la corrispondenza sul Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Scrive la riga trovata sul Block in cui girava il comando. Serve un Block: un riquadro senza integrazione della shell, o aperto direttamente su un'altra macchina, viene confrontato e non ha nulla su cui scrivere una nota.",
+  "triggers.noOpenPaneIsForming":
+    "Nessun riquadro aperto sta formando Block in questo momento, quindi una nota non ha dove atterrare.",
+  "triggers.runACommand": "Esegui un comando",
+  "triggers.waitsForTheMatchedCommand":
+    "Attende che il comando trovato finisca, poi lo sottopone a Tervin Rules come attore non sorvegliato: digitato al prompt solo se una regola o una persona lo consente. Un trigger che sta già eseguendo qualcosa non lo riavvia, e una corrispondenza in un riquadro senza confini di comando viene rifiutata per nome.",
+  "triggers.startAThreadAboutThe": "Avvia un Thread sulla corrispondenza",
+  "triggers.waitsForTheMatchedCommand2":
+    "Attende che il comando trovato finisca, poi avvia un Thread con il tuo prompt e l'output di quel comando allegato.",
+  "triggers.attachTheOutputOfThe": "Allega l'output del comando che ha corrisposto",
+  "triggers.theOnlyThingOnThis":
+    "L'unica cosa in questa pagina che invia qualcosa fuori da questa macchina, e l'unico consenso per farlo. Senza, non viene avviato alcun Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Questo trigger chiede anche di {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Incolla dell'output qui sopra per vedere quali sue righe corrispondono a questo pattern.",
+  "triggers.thePatternCompiledAndMatched":
+    "Il pattern è stato compilato e non ha trovato alcuna riga di questo esempio, che è una risposta diversa da un pattern che non si poteva compilare.",
+  "triggers.matchingLines": "{n, plural, one {# riga corrispondente} other {# righe corrispondenti}}",
+  "triggers.theNumbersAreTheOnes":
+    ". I numeri sono quelli che un Block assegna, contando dalla prima riga di output.",
+  "triggers.lineCutToWhatThe": "riga tagliata a ciò che lo scanner legge",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} altre corrispondenze sono state trovate e non elencate. Un pattern che arriva a questo in un campione incollato ci arriva anche con l'output vero.",
+  "triggers.onlyTheHeadOfThis":
+    "Di questo campione è stato analizzato solo l'inizio. Il resto è più lungo di quanto Tervin controlli in una volta, quindi non si dichiara nulla in un senso o nell'altro.",
+  "triggers.thisProjectHasNoCommitted": "Questo progetto non ha trigger committati. Sono un",
+  "triggers.inTheRepositoryWhichTervin": "nel repository, che Tervin legge e non scrive mai.",
+  "triggers.openTheProjectDirectory": "Apri la cartella del progetto",
+  "triggers.showsWhereItGoes": "mostra dove va.",
+  "triggers.offInTheFile": "disattivato nel file",
+  "triggers.runs": "Esegue: {command}",
+  "triggers.startsAThread": "Avvia un Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(output del comando trovato allegato)",
+  "triggers.noOutputAttachedSoNothing": "(nessun output allegato, quindi non parte nulla)",
+  "triggers.asksToRunACommand":
+    "“{name}” chiede di eseguire un comando e la sua riga di comando è vuota. Una riga di comando vuota preme Return al prompt del riquadro che ha corrisposto.",
+  "triggers.asksToStartAThread":
+    "“{name}” chiede di avviare un Thread e il suo prompt è vuoto. Il prompt è tutto ciò che verrebbe inviato.",
+  "triggers.theNoteOnTheBlock": "la nota sul Block",
+  "triggers.theOutputItAttachesTo": "l'output che allega a un Thread",
+  "triggers.thePromptItWouldType": "il prompt al quale digiterebbe il suo comando",
+  "triggers.noOpenPaneIsForming2":
+    "Nessun riquadro aperto sta formando Block, quindi {what} non {n, plural, one {ha} other {hanno}} nulla a cui ancorarsi. Una corrispondenza viene comunque segnalata.",
+  "universalSearch.anyTime": "Qualsiasi momento",
+  "universalSearch.pastDay": "Ultimo giorno",
+  "universalSearch.pastWeek": "Ultima settimana",
+  "universalSearch.pastMonth": "Ultimo mese",
+  "universalSearch.and": "{controls} e {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Non è stato possibile costruire {n, plural, one {il filtro} other {i filtri}} {named}: {reasons} {n, plural, one {Manca} other {Mancano}} qui perché una lettura è fallita, non perché non ci sia nulla da scegliere.",
+  "universalSearch.blocks": "Block",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Nessun Block corrisponde a “{query}”. I Block richiedono l'integrazione della shell: esegui un comando in un terminale e il testo, l'output e il codice di uscita saranno cercabili qui.",
+  "universalSearch.prompts": "Prompt",
+  "universalSearch.noPromptOrReplyMatches":
+    "Nessun prompt o risposta corrisponde a “{query}”. Il ragionamento di un agente è volutamente escluso dall'indice, quindi una frase comparsa solo lì non si può trovare.",
+  "universalSearch.files": "File",
+  "universalSearch.noFileMatchesTheIndex":
+    "Nessun file corrisponde a “{query}”. L'indice percorre il progetto aperto e rispetta .gitignore, quindi un file fuori dalla radice del progetto, o ignorato da git, non viene cercato.",
+  "universalSearch.commits": "Commit",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Nessun commit corrisponde a “{query}”. Si cercano oggetti, nomi degli autori e l'inizio di uno sha, sulla cronologia recente di questo repository.",
+  "universalSearch.sessions": "Sessioni",
+  "universalSearch.noSessionMatches": "Nessuna sessione corrisponde a “{query}”.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agente",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Tag",
+  "universalSearch.thereIsNoFocusedPane": "Non c'è un riquadro attivo in cui mettere “{command}”.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Questa versione non sa cosa cerchi la fonte “{source}”, quindi non può dire cosa corrisponderebbe qui. L'host è più recente di questa interfaccia.",
+  "universalSearch.typeToSearchWhatThe":
+    "Digita per cercare ciò che tengono i riquadri aperti, i comandi che hai eseguito, i prompt e le risposte di ogni Thread, i nomi e il testo dei file di questo progetto e i commit di questo repository.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Block, prompt, nomi di file e commit non sono stati cercati.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter digita un comando al prompt del riquadro attivo. Nessun Return viene inviato; valgono le associazioni di tasti della tua shell. Un prompt apre il suo Thread; una riga di scrollback apre il riquadro in cui si trova, e una riga di un file apre lì il file.",
+  "universalSearch.searching": "Ricerca…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Solo ciò che hanno eseguito i Thread di {agent}. Un comando che hai digitato in un riquadro semplice non ha Thread, quindi non è qui anche se corrisponde.",
+  "universalSearch.thereIsNoTableBehind":
+    "Dietro a questi non c'è alcuna tabella, quindi non è la stessa risposta di “nessuna corrispondenza”.",
+  "universalSearch.undrawn":
+    "Questa fonte ha riportato {n, plural, one {# corrispondenza} other {# corrispondenze}} e questa versione non ha potuto disegnar{n, plural, one {la} other {le}}.",
+  "universalSearch.notSearched": "non cercato",
+  "universalSearch.matches": "{n, plural, one {# corrispondenza} other {# corrispondenze}}",
+  "universalSearch.soFar": "{counted} finora",
+  "universalSearch.theMostAskedFor": "{counted} · i più richiesti",
+  "universalSearch.aPaneThatHasClosed": "un riquadro che è stato chiuso",
+  "universalSearch.and2": "{set} e {last}",
+  "universalSearch.open": "apri",
+  "webPage.webPage": "pagina web: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Prima di tutto un terminale. Gli agenti girano accanto alla tua shell, e Tervin tiene un registro di ciò che ognuno ha fatto.",
+  "welcome.whereAgentsAreStarted": "Dove si avviano gli agenti",
+  "welcome.from": "Da",
+  "welcome.agents": "Agenti",
+  "welcome.n3OrACardOn": "(⌘3) o da una scheda sulla",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Un agente avviato lì gira sotto Tervin Rules, nel proprio worktree git a meno che tu scelga la cartella del progetto.",
+  "welcome.anAgentYouTypeInto": "Un agente che digiti tu in un riquadro, come",
+  "welcome.isRecordedAsAThread":
+    ", viene registrato come Thread ma non è soggetto a gate: Tervin vede cosa fa e non può fermarlo.",
+  "welcome.whatObservedMeans": "Cosa significa “observed” (osservato)",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin ha visto l'azione e non ha potuto fermarla. Dove un runtime attende la risposta di Tervin l'interfaccia dice approvato o negato; dove non attende, dice osservato, mai approvato.",
+  "welcome.offUntilYouTurnThem": "Spente finché non le accendi",
+  "welcome.externalControl": "Controllo esterno:",
+  "welcome.andApplescriptSettingsBridge": "e AppleScript (Impostazioni › Bridge)",
+  "welcome.andProjectFilesOverMcp":
+    ", e file di progetto via MCP, ciascuno con il proprio interruttore (Impostazioni › Bridge)",
+  "welcome.touchIdInFrontOf": "Touch ID davanti alle approvazioni High e Critical",
+  "welcome.bannersRaisedByAProgram":
+    "Banner sollevati da un programma in un riquadro (Impostazioni › Notifiche)",
+  "welcome.tokenUseCostMachineLoad":
+    "Uso di token, costo, carico della macchina, versioni degli strumenti, e l'ambiente Python, la versione di Node e il contesto Kubernetes di ogni riquadro (Impostazioni › Indicatori)",
+  "welcome.nothingLeavesThisMachineThat": "Nulla esce da questa macchina che tu non abbia allegato.",
+  "workflows.isNotInAnExtension":
+    "{path} non è più in un'estensione in uso. Questo elenco è stato letto proprio ora.",
+  "workflows.isNotInThisProjects":
+    "{path} non è più nel .tervin/ di questo progetto. Questo elenco è stato letto proprio ora.",
+  "workflows.wroteBytesTo": "Scritti {bytes} byte in {path}.",
+  "workflows.thereIsNoPaneTo": "Non c'è un riquadro in cui eseguire un workflow.",
+  "workflows.workflows": "Workflow",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ in {projectRoot}",
+  "workflows.close": "Chiudi",
+  "workflows.readingThisProjectsWorkflows": "Lettura dei workflow di questo progetto…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Questo progetto non ha workflow. Un workflow è un file YAML che committi in",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin legge quella cartella e non la scrive mai.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Il .tervin/ di questo progetto è cambiato da quando è stato abilitato, quindi nulla al suo interno si può avviare finché non è stato riletto.",
+  "workflows.thisProjectsTervinIsNot":
+    "Il .tervin/ di questo progetto non è abilitato, quindi nulla al suo interno si può avviare finché le righe di comando non sono state lette.",
+  "workflows.openProjectDirectory": "Apri la cartella del progetto",
+  "workflows.discoveryStoppedAtItsCap":
+    "La scoperta si è fermata al suo limite, quindi questa è una parte di ciò che c'è e non tutto.",
+  "workflows.aWorkflowRunsInThe":
+    "Un workflow gira nel riquadro attivo, un passo alla volta. Ogni passo passa prima da Tervin Rules, e l'esecuzione si ferma al primo che non riesce. Esporta scrive il file dove lo indichi su questa macchina.",
+  "workflows.warpFormatOneCommand": "Formato Warp · un comando",
+  "workflows.steps": "{n, plural, one {# passo} other {# passi}}",
+  "workflows.toFill": "{n} da compilare",
+  "workflows.exportToAFile": "Esporta in un file",
+  "workflows.foundNotEnabledItsCommand":
+    "Trovato · non abilitato. Le sue righe di comando non si possono preparare finché il .tervin/ di questo progetto non è abilitato.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} dichiarati sotto arguments: e non usati da alcun comando.",
+  "workflows.keysThisBuildDoesNot": "Chiavi su cui questa versione non agisce: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "I valori sono sostituiti come scritti e non vengono messi tra virgolette per la shell. La schermata successiva sono i comandi stessi, prima che ne venga inviato alcuno.",
+  "workflows.back": "Indietro",
+  "workflows.showTheCommands": "Mostra i comandi",
+  "workflows.warpFormatOneCommandWhich": "Formato Warp: un comando, che riesce oppure no.",
+  "workflows.stepsInThisOrderThe":
+    "{n} passi, in quest'ordine. L'esecuzione si ferma al primo che non riesce.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} non compilati. Restano nei comandi, quindi un passo fallisce al prompt invece di girare con un argomento mancante.",
+  "workflows.hasNotFinishedTervinFollows":
+    "“{name}” non è finito. Tervin segue una sequenza alla volta, quindi questa non si può avviare finché quella non è terminata.",
+  "workflows.theFocusedPaneHasNo":
+    "Il riquadro attivo non ha una shell in esecuzione, quindi non c'è nulla a cui inviare una sequenza.",
+  "workflows.eachStepIsPutTo":
+    "Ogni passo viene sottoposto a Tervin Rules, digitato al prompt del riquadro attivo e inviato. L'esecuzione si ferma al primo passo che non riesce.",
+  "workflows.nothingWillBeSubmittedWhile": "Nulla viene inviato mentre un'altra sequenza è ancora in corso.",
+  "workflows.thisPaneCannotReportWhat":
+    "Questo riquadro non può riferire cosa abbia fatto un passo, quindi non gli viene inviato nulla.",
+  "workflows.hasNotFinished": "“{name}” non è finito.",
+  "workflows.thisPaneCannotReportWhat2": "Questo riquadro non può riferire cosa abbia fatto un passo.",
+  "workflows.run": "Esegui",
+  "workflows.exit": "{status} · uscita {exitCode}",
+  "workflows.inFlight": "in volo",
+  "workflows.notSubmitted": "non inviato",
+  "workflows.waitingItsTurn": "in attesa del suo turno",
+  "workflows.everyStepThatRanLeft":
+    "Ogni passo eseguito ha lasciato un Block in questo riquadro, con il suo output e il codice di uscita.",
+  "workflows.cancellingStopsTheNextStep":
+    "Annullare impedisce che venga inviato il passo successivo. Un passo già in esecuzione nel riquadro non viene interrotto.",
+  "workflows.backToWorkflows": "Torna ai workflow",
+  "workflows.cancel": "Annulla",
+  "workspaceDirectory.readingThisProjectsTervinDirectory":
+    "Lettura della cartella .tervin/ di questo progetto…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Questo progetto non ha una cartella .tervin/. È una normale cartella committata nel repository, che contiene workflow, notebook, comandi salvati e configurazioni di avvio disponibili a tutti coloro che lavorano sul repository.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Questo progetto ha una cartella .tervin/ e ancora nulla dentro. Workflow e trigger sono file che vi committi; i notebook sono scritti da",
+  "workspaceDirectory.newNotebook": "Nuovo notebook",
 };
 
 export const READ: LanguageFile["READ"] = {};
