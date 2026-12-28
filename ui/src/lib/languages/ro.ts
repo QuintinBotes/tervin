@@ -6160,6 +6160,328 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.alternateScreen": "ecran alternativ",
   "terminalPane.aProgramIsPaintingThe":
     "Un program pictează toată grila; nu se înregistrează nimic cât o deține.",
+  "terminalPane.sessionEnded": "sesiune încheiată",
+  "terminalPane.theProcessExitedNothingIs":
+    "Procesul s-a încheiat; nu se înregistrează nimic până nu pornește o sesiune nouă.",
+  "terminalPane.noSessionYet": "nicio sesiune încă",
+  "terminalPane.tervinAskedForASession": "Tervin a cerut aici o sesiune și nu a primit răspuns.",
+  "terminalPane.notRecordingCommands": "comenzile nu se înregistrează",
+  "terminalPane.somePromptMarks": "unele marcaje de prompt",
+  "terminalPane.shellIntegrationOn": "integrare shell activă",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Hook-ul Tervin este încărcat aici, deci fiecare comandă pe care o raportează devine o rulare.",
+  "terminalPane.running": "{running} în rulare",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Acest panou ajunge dincolo de această mașină. Tervin nu a lansat transportul, deci nu îl poate numi.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} rulează în acest panou. Aceasta deschide înregistrarea Tervin despre el, „{title}”.",
+  "terminalPane.noBranch": "niciun branch",
+  "terminalPane.readingInputItDoesNot":
+    "Citește input pe care nu îl afișează: ecran nesalvat, difuzare reținută, lipire nepăstrată",
+  "terminalPane.searchScrollback": "Căutare în scrollback",
+  "terminalPane.noMatchFor": "Nicio potrivire pentru „{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl deplasare · w b cuvinte · gg G capete · / căutare · n următoarea · v V selectare · y copiere · Esc ieșire",
+  "terminalPane.finishedCommands": "· {finished} comenzi terminate",
+  "terminalPane.recordingIsPausedThisProgram": "Înregistrarea este în pauză: acest program deține grila",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Nimic nu este interceptat cât este activ acesta, iar lista de rulări revine când dispare.",
+  "terminalPane.jumpToBottom": "Săriți la final, {distance}",
+  "terminalPane.jumpToBottom2": "Săriți la final",
+  "terminalPane.connecting": "Se conectează",
+  "terminalPane.disconnected": "Deconectat",
+  "terminalPane.reconnect": "Reconectare",
+  "terminalPane.controlModeEnded": "Modul de control s-a încheiat",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nimic de mai sus nu se actualizează. {ended}",
+  "terminalPane.connections": "Conexiuni",
+  "terminalPane.startingANewSession": "Se pornește o sesiune nouă",
+  "terminalPane.supervisorUnreachable": "Supervizor inaccesibil",
+  "terminalPane.whateverWasRunningHereIs":
+    "Ce rula aici nu este reluat și poate rula încă undeva unde această fereastră nu poate vedea.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nimic de mai sus nu se actualizează. Sesiunea poate rula încă undeva unde această fereastră nu o poate vedea, deci nimic nu este raportat ca încheiat. „Reatașare” o cere unui supervizor",
+  "terminalPane.startsAFreshShell": "pornește un shell nou",
+  "terminalPane.runs": "rulează {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas": "; „Sesiune nouă” {hostCommand}, lăsând pe loc ce rula.",
+  "terminalPane.reattach": "Reatașare",
+  "terminalPane.newSession": "Sesiune nouă",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin nu mai are comanda care a ajuns la host, deci nu se poate reconecta. Deschideți din nou host-ul din Conexiuni.",
+  "terminalPane.ended": "{command} s-a încheiat.",
+  "terminalPane.exitedWithStatus": "{command} a ieșit cu starea {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} „Reconectare” o rulează din nou: {nEWSESSION}",
+  "terminalPane.runningAgain": "Se rulează din nou {command}: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "un shell nou pe host, sub output-ul de mai sus. Conexiunea cu cel anterior s-a încheiat și nimic de mai sus nu este restaurat.",
+  "terminalPane.copy": "Copiați",
+  "terminalPane.nothingSelected": "nimic selectat",
+  "terminalPane.paste": "Lipiți",
+  "terminalPane.selectAll": "Selectați tot",
+  "terminalPane.select": "Selectați {kind}",
+  "terminalPane.openWithDefaultApplication": "Deschideți cu aplicația implicită",
+  "terminalPane.sendSelectionToAgent": "Trimiteți selecția agentului",
+  "terminalPane.searchInThisPane": "Căutați în acest panou",
+  "terminalPane.renamePane": "Redenumiți panoul",
+  "terminalPane.clearTerminal": "Goliți terminalul",
+  "terminalPane.movePaneToTab": "Mutați panoul în fila: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Confirmați lipirea",
+  "terminalPane.pasteLines": "Lipiți {lines} linii?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Activarea lipirii între paranteze (bracketed paste) în shell elimină această întrebare.",
+  "terminalPane.cancel": "Anulați",
+  "terminalPane.confirmOpeningAPathOutside": "Confirmați deschiderea unei căi din afara proiectului",
+  "terminalPane.openAPathOutsideThe": "Deschideți o cale din afara proiectului?",
+  "terminalPane.opensInTheEditorYou": "Se deschide în editorul pe care l-ați ales în Setări.",
+  "terminalPane.opensWithYourDefaultApplication": "Se deschide cu aplicația implicită pentru acest fișier.",
+  "terminalPane.open": "Deschideți",
+  "themeEditor.defaultTextInTheWell": "Text implicit în terminal",
+  "themeEditor.cursor": "Cursor",
+  "themeEditor.copy": "{name} copie",
+  "themeEditor.thisIsNotAPalette": "Aceasta nu este încă o paletă.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "O paletă salvată are deja ID-ul {id}, iar salvarea acesteia ar înlocui-o. Dați-i acesteia un ID propriu sau deschideți acea paletă și editați-o.",
+  "themeEditor.writtenTo": "Scris în {path}",
+  "themeEditor.theColoursOf": "culorile din {name}",
+  "themeEditor.into": "în {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}S-a încărcat {editing} din {picked}{editing2}. Nimic nu este salvat până nu salvați.",
+  "themeEditor.editing": "Se editează {name}",
+  "themeEditor.newPaletteFrom": "Paletă nouă din {name}",
+  "themeEditor.cancel": "Anulați",
+  "themeEditor.saveChanges": "Salvați modificările",
+  "themeEditor.saveAndApply": "Salvați și aplicați",
+  "themeEditor.name": "Nume",
+  "themeEditor.id": "ID",
+  "themeEditor.drawnFor": "Desenată pentru",
+  "themeEditor.aDarkBackground": "Un fundal întunecat",
+  "themeEditor.aLightBackground": "Un fundal deschis",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Spune față de ce au fost alese aceste nuanțe. O paletă desenată pentru o pagină deschisă se citește slab pe terminalul întunecat.",
+  "themeEditor.note": "Notă",
+  "themeEditor.oneLineOnWhatThis": "O linie despre la ce folosește această paletă. Se arată în selector.",
+  "themeEditor.exportToAFile": "Exportați într-un fișier",
+  "themeEditor.importFromAFile": "Importați dintr-un fișier…",
+  "themeEditor.deleteConfirm": "Ștergeți {name} · confirmați",
+  "themeEditor.keepIt": "Păstrați-o",
+  "themeEditor.deletePalette": "Ștergeți paleta",
+  "themeEditor.previewTerminal": "Previzualizare · terminal {name}",
+  "themeEditor.oneColourIsNotA":
+    "O culoare nu este încă o valoare hex, deci aceasta este ultima paletă întreagă.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Contrastul nu poate fi măsurat până când fiecare culoare nu este o valoare hex.",
+  "themeEditor.whatTheWellIsRead": "prin ce se citește terminalul, unde WCAG AA este {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "output-ul propriu al unui program, ilizibil sub {aaLarge}:1",
+  "themeEditor.contrast": "Contrast",
+  "themeEditor.aWarningNotABlock": "Un avertisment, nu un blocaj: paleta se salvează oricum.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "negrul ansi este exact culoarea fundalului, deci un program care umple un bloc cu el nu pictează nimic",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · măsurat pe terminalul {name2}, cel în vigoare",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} poziții din paletă pe terminalul {name} · cea mai slabă {name2} la {ratio} · {n2} sub WCAG AA, ceea ce este obișnuit pentru pozițiile intense și estompate",
+  "themeEditor.ansiBlackAFillRather":
+    "negru ansi · {ratio} · o umplere, nu o culoare de text, deci este măsurat și nu este numărat mai sus",
+  "themeEditor.swatch": "mostră {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Niciun Thread deschis. Descrieți un task în caseta de mesaj de mai jos și trimiteți-l cu",
+  "threadPanel.theSendButton": "butonul de trimitere",
+  "threadPanel.nothingHasHappenedOnThis": "Nu s-a întâmplat încă nimic pe acest Thread.",
+  "threadPanel.typesThisAtTheFocused":
+    "Tastează aceasta la promptul panoului cu focus. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Reluare",
+  "threadPanel.tools": "Instrumente",
+  "threadPanel.edits": "Editări",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Cost",
+  "threadRecord.inProgress": "în desfășurare",
+  "threadRecord.toDo": "de făcut",
+  "tmuxSessions.detach": "Detașați",
+  "tmuxSessions.cancel": "Anulați",
+  "tmuxSessions.attachAsTabs": "Atașați ca file",
+  "triggers.newTrigger": "Trigger nou",
+  "triggers.yourTriggersCouldNotBe": "Trigger-ele dumneavoastră nu au putut fi citite: {unavailable}",
+  "triggers.readingYourTriggers": "Se citesc trigger-ele dumneavoastră…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin stochează cel mult {maxStored} trigger-e, iar această listă are deja {n}. Nu s-a adăugat nimic.",
+  "triggers.theLastSaveIsStill":
+    "Ultima salvare încă se stochează. Apăsați din nou „Salvați” după ce se termină.",
+  "triggers.nothingWasSaved": "Nu s-a salvat nimic. {blank}",
+  "triggers.nothingWasSaved2": "Nu s-a salvat nimic. {reason}",
+  "triggers.nothingWasSaved3": "Nu s-a salvat nimic. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Salvat. {n, plural, one {# trigger potrivește} few {# trigger-e potrivesc} other {# de trigger-e potrivesc}} output acum.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Lista arată acum versiunea lor cu modificările dumneavoastră deasupra; verificați-o, apoi salvați.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} potrivesc output acum, din {n} stocate aici și {n2} în acest proiect. Cel mult {maxEnabled} trigger-e pornite se compilează deodată; cel mult {maxStored} sunt stocate.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} dintre acestea sunt pornite, iar {maxEnabled} se compilează deodată. Salvarea acestei liste le lasă pe celelalte numite și fără să potrivească nimic.",
+  "triggers.youHaveNoTriggers": "Nu aveți niciun trigger.",
+  "triggers.addATrigger": "Adăugați un trigger",
+  "triggers.belowWritesAPatternAnd":
+    "de mai jos scrie un tipar și nimic altceva: nimic nu rulează și nimic nu se trimite până când o acțiune nu o cere.",
+  "triggers.save": "Salvați",
+  "triggers.changesHereAreNotSaved":
+    "Modificările de aici nu sunt salvate și nu potrivesc nimic până nu sunt.",
+  "triggers.isSwitchedOn": "{name} este pornit",
+  "triggers.close": "Închideți",
+  "triggers.edit": "Editați",
+  "triggers.remove": "Eliminați",
+  "triggers.tervinCouldNotPutThis": "Tervin nu a putut da acest tipar motorului: {reason}",
+  "triggers.editing": "Se editează „{name}”",
+  "triggers.name": "Nume",
+  "triggers.patternMatchedOneLineAt":
+    "Tipar. Se potrivește linie cu linie, cu secvențele de escape deja eliminate, deci",
+  "triggers.and": "și",
+  "triggers.areTheEndsOfThe": "sunt capetele liniei.",
+  "triggers.sampleOutputPasteWhatA":
+    "Output de probă. Lipiți ce a afișat un panou: acest text este scanat de motorul pe care îl rulează un panou, fără niciun panou, fișier sau proces în spate.",
+  "triggers.whatAMatchDoesChosen":
+    "Ce face o potrivire, ales aici. Un trigger care nu cere nimic din toate acestea potrivește în tăcere.",
+  "triggers.saySoInTheNotice": "Spuneți asta în bara de notificări",
+  "triggers.oneLineNamingThisTrigger":
+    "O linie care numește acest trigger și linia potrivită, numărată în loc să fie repetată cât continuă să potrivească.",
+  "triggers.noteTheMatchOnThe": "Notați potrivirea pe Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Scrie linia potrivită pe Block-ul în care a rulat comanda. Are nevoie de un Block: un panou fără integrare shell, sau unul deschis direct pe altă mașină, este potrivit și nu are pe ce scrie o notă.",
+  "triggers.noOpenPaneIsForming":
+    "Niciun panou deschis nu formează Block-uri chiar acum, deci o notă nu are unde ajunge.",
+  "triggers.runACommand": "Rulați o comandă",
+  "triggers.waitsForTheMatchedCommand":
+    "Așteaptă să se termine comanda potrivită, apoi o supune Tervin Rules ca actor nesupravegheat: tastată la prompt doar dacă o regulă sau o persoană o permite. Un trigger care rulează deja ceva nu o pornește din nou, iar o potrivire într-un panou fără limite de comandă este refuzată pe nume.",
+  "triggers.startAThreadAboutThe": "Porniți un Thread despre potrivire",
+  "triggers.waitsForTheMatchedCommand2":
+    "Așteaptă să se termine comanda potrivită, apoi pornește un Thread cu promptul dumneavoastră și cu output-ul acelei comenzi atașat.",
+  "triggers.attachTheOutputOfThe": "Atașați output-ul comenzii care a potrivit",
+  "triggers.theOnlyThingOnThis":
+    "Singurul lucru de pe această pagină care trimite ceva de pe această mașină și singurul consimțământ care există pentru asta. Fără el nu se pornește niciun Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Acest trigger cere și să {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Lipiți output mai sus ca să vedeți care dintre liniile lui se potrivesc cu acest tipar.",
+  "triggers.thePatternCompiledAndMatched":
+    "Tiparul s-a compilat și nu a potrivit nicio linie din această probă, ceea ce este un răspuns diferit de un tipar care nu a putut fi compilat.",
+  "triggers.matchingLines":
+    "{n, plural, one {# linie potrivită} few {# linii potrivite} other {# de linii potrivite}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numerele sunt cele pe care le numerotează un Block, numărând de la prima linie de output.",
+  "triggers.lineCutToWhatThe": "linie tăiată la cât citește scanerul",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Încă {suppressed} potriviri au fost găsite și nu sunt listate. Un tipar care ajunge la atât într-o probă lipită ajunge și pe output real.",
+  "triggers.onlyTheHeadOfThis":
+    "Doar începutul acestei probe a fost scanat. Restul este mai lung decât testează Tervin dintr-o dată, deci nu se afirmă nimic despre el într-un fel sau altul.",
+  "triggers.thisProjectHasNoCommitted": "Acest proiect nu are trigger-e în commit-uri. Ele sunt un",
+  "triggers.inTheRepositoryWhichTervin": "în repository, pe care Tervin îl citește și nu îl scrie niciodată.",
+  "triggers.openTheProjectDirectory": "Deschideți directorul proiectului",
+  "triggers.showsWhereItGoes": "arată unde se pune.",
+  "triggers.offInTheFile": "dezactivat în fișier",
+  "triggers.runs": "Rulează: {command}",
+  "triggers.startsAThread": "Pornește un Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(output-ul comenzii potrivite atașat)",
+  "triggers.noOutputAttachedSoNothing": "(niciun output atașat, deci nu pornește nimic)",
+  "triggers.asksToRunACommand":
+    "„{name}” cere să ruleze o comandă, iar linia de comandă este goală. O linie de comandă goală apasă Return la promptul panoului care a potrivit.",
+  "triggers.asksToStartAThread":
+    "„{name}” cere să pornească un Thread, iar promptul este gol. Promptul este tot ce s-ar trimite.",
+  "triggers.theNoteOnTheBlock": "nota de pe Block",
+  "triggers.theOutputItAttachesTo": "output-ul pe care îl atașează la un Thread",
+  "triggers.thePromptItWouldType": "promptul la care și-ar tasta comanda",
+  "triggers.noOpenPaneIsForming2":
+    "Niciun panou deschis nu formează Block-uri, deci {what} {n, plural, one {nu are} few {nu au} other {nu au}} de ce să se prindă. O potrivire este totuși raportată.",
+  "universalSearch.anyTime": "Oricând",
+  "universalSearch.pastDay": "Ultima zi",
+  "universalSearch.pastWeek": "Ultima săptămână",
+  "universalSearch.pastMonth": "Ultima lună",
+  "universalSearch.and": "{controls} și {last}",
+  "universalSearch.blocks": "Block-uri",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Niciun Block nu se potrivește cu „{query}”. Block-urile au nevoie de integrare shell: rulați o comandă într-un terminal, iar textul, output-ul și codul ei de ieșire pot fi căutate aici.",
+  "universalSearch.prompts": "Prompturi",
+  "universalSearch.noPromptOrReplyMatches":
+    "Niciun prompt și niciun răspuns nu se potrivește cu „{query}”. Raționamentul unui agent este lăsat intenționat în afara indexului, deci o frază care a apărut doar acolo nu poate fi găsită.",
+  "universalSearch.files": "Fișiere",
+  "universalSearch.noFileMatchesTheIndex":
+    "Niciun fișier nu se potrivește cu „{query}”. Indexul parcurge proiectul deschis și respectă .gitignore, deci un fișier din afara rădăcinii proiectului, sau unul ignorat de git, nu este căutat.",
+  "universalSearch.commits": "Commit-uri",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Niciun commit nu se potrivește cu „{query}”. Se caută în subiecte, numele autorilor și începutul unui sha, în istoricul recent al acestui repository.",
+  "universalSearch.sessions": "Sesiuni",
+  "universalSearch.noSessionMatches": "Nicio sesiune nu se potrivește cu „{query}”.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Host",
+  "universalSearch.tag": "Etichetă",
+  "universalSearch.thereIsNoFocusedPane": "Nu există niciun panou cu focus în care să se pună „{command}”.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Această versiune nu știe ce caută sursa „{source}”, deci nu poate spune ce s-ar potrivi aici. Host-ul este mai nou decât această interfață.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tastați ca să căutați în ce țin panourile deschise, în comenzile pe care le-ați rulat, în prompturile și răspunsurile fiecărui Thread, în numele și textul fișierelor din acest proiect și în commit-urile acestui repository.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Block-urile, prompturile, numele de fișiere și commit-urile nu au fost căutate.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter tastează o comandă la promptul panoului cu focus. Nu se trimite niciun Return odată cu ea; se aplică legăturile de taste ale shell-ului. Un prompt își deschide Thread-ul; o linie din scrollback deschide panoul în care se află, iar o linie dintr-un fișier deschide fișierul acolo.",
+  "universalSearch.searching": "Se caută…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Doar ce au rulat Thread-urile lui {agent}. O comandă pe care ați tastat-o într-un panou simplu nu are Thread, deci nu este aici nici dacă se potrivește.",
+  "universalSearch.thereIsNoTableBehind":
+    "Nu există niciun tabel în spatele acestora, deci nu este același răspuns ca „nimic nu s-a potrivit”.",
+  "universalSearch.undrawn":
+    "Această sursă a raportat {n, plural, one {# potrivire} few {# potriviri} other {# de potriviri}}, iar această versiune nu {n, plural, one {a putut-o desena} few {le-a putut desena} other {le-a putut desena}}.",
+  "universalSearch.notSearched": "necăutat",
+  "universalSearch.matches": "{n, plural, one {# potrivire} few {# potriviri} other {# de potriviri}}",
+  "universalSearch.soFar": "{counted} până acum",
+  "universalSearch.theMostAskedFor": "{counted} · cea mai cerută",
+  "universalSearch.aPaneThatHasClosed": "un panou care s-a închis",
+  "universalSearch.and2": "{set} și {last}",
+  "universalSearch.open": "deschis",
+  "webPage.webPage": "pagină web: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Mai întâi un terminal. Agenții rulează lângă shell, iar Tervin păstrează o înregistrare a ce a făcut fiecare.",
+  "welcome.whereAgentsAreStarted": "De unde se pornesc agenții",
+  "welcome.from": "Din",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) sau un card pe",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Un agent pornit de acolo rulează sub Tervin Rules, în propriul git worktree, dacă nu alegeți directorul proiectului.",
+  "welcome.anAgentYouTypeInto": "Un agent pe care îl tastați singur într-un panou, cum ar fi",
+  "welcome.isRecordedAsAThread":
+    ", este înregistrat ca Thread, dar nu trece printr-un gate: Tervin vede ce face și nu îl poate opri.",
+  "welcome.whatObservedMeans": "Ce înseamnă „observat”",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin a văzut acțiunea și nu a putut să o oprească. Unde un runtime așteaptă răspunsul Tervin, interfața spune aprobat sau refuzat; unde nu așteaptă, spune observat, niciodată aprobat.",
+  "welcome.offUntilYouTurnThem": "Dezactivate până le porniți",
+  "welcome.externalControl": "Control extern:",
+  "welcome.andApplescriptSettingsBridge": "și AppleScript (Setări › Punte)",
+  "welcome.andProjectFilesOverMcp":
+    ", și fișierele proiectului prin MCP, fiecare cu propriul comutator (Setări › Punte)",
+  "welcome.touchIdInFrontOf": "Touch ID înaintea aprobărilor High și Critical",
+  "welcome.bannersRaisedByAProgram": "Bannere ridicate de un program dintr-un panou (Setări › Notificări)",
+  "welcome.tokenUseCostMachineLoad":
+    "Utilizarea de tokeni, costul, încărcarea mașinii, versiunile instrumentelor și mediul Python, versiunea Node și contextul Kubernetes ale fiecărui panou (Setări › Indicatori)",
+  "welcome.nothingLeavesThisMachineThat": "Nimic din ce nu ați atașat nu părăsește această mașină.",
+  "workflows.isNotInAnExtension":
+    "{path} nu mai este într-o extensie în uz. Această listă tocmai a fost citită.",
+  "workflows.isNotInThisProjects":
+    "{path} nu mai este în .tervin/ al acestui proiect. Această listă tocmai a fost citită.",
+  "workflows.wroteBytesTo": "S-au scris {bytes} octeți în {path}.",
+  "workflows.thereIsNoPaneTo": "Nu există niciun panou în care să se ruleze un workflow.",
+  "workflows.workflows": "Workflow-uri",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ în {projectRoot}",
+  "workflows.close": "Închideți",
+  "workflows.readingThisProjectsWorkflows": "Se citesc workflow-urile acestui proiect…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Acest proiect nu are workflow-uri. Un workflow este un fișier YAML pe care îl adăugați în commit în",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin citește acel director și nu îl scrie niciodată.",
+  "workflows.thisProjectsTervinHasChanged":
+    ".tervin/ al acestui proiect s-a schimbat de când a fost activat, deci nimic din el nu poate fi pornit până nu este citit din nou.",
+  "workflows.thisProjectsTervinIsNot":
+    ".tervin/ al acestui proiect nu este activat, deci nimic din el nu poate fi pornit până nu sunt citite liniile de comandă.",
+  "workflows.openProjectDirectory": "Deschideți directorul proiectului",
+  "workflows.discoveryStoppedAtItsCap":
+    "Descoperirea s-a oprit la limita ei, deci aceasta este o parte din ce există acolo, nu totul.",
+  "workflows.aWorkflowRunsInThe":
+    "Un workflow rulează în panoul cu focus, pas cu pas. Fiecare pas trece mai întâi prin Tervin Rules, iar rularea se oprește la primul care nu reușește. „Exportați” scrie fișierul unde îl îndreptați pe această mașină.",
 };
 
 export const READ: LanguageFile["READ"] = {};
