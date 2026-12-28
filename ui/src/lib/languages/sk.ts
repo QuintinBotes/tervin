@@ -3354,6 +3354,946 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {# skill} few {# skilly} other {# skillov}} v .tervin/skills/: {names}. Tervin ho pridá, len keď povýšite schválenú poznámku.",
   "settings.skills.reading": "Číta sa .tervin/skills/…",
   "settings.skills.open": "Otvoriť Diagnostiku",
+  "settings.warden": "Warden",
+  "settings.warden.reading": "Hľadá sa CLI Warden…",
+  "settings.warden.line": "CLI {cli} · úložisko {store}",
+  "settings.warden.notFound": "Nenájdené",
+  "settings.warden.check": "Skontrolovať verziu",
+  "settings.decisions": "História rozhodnutí",
+  "settings.decisions.line":
+    "Každé Povoliť raz, Zamietnuť a pozorovaný príkaz, s kontrolou pečate a exportom.",
+  "settings.decisions.open": "Otvoriť v Histórii",
+  "settings.field.scope": "Rozsah",
+  "settings.field.scrollbackLinesPerPane": "Riadky scrollbacku na panel",
+  "settings.field.settings": "Nastavenia",
+  "template.newBranch": "Názov novej vetvy. Ešte nesmie existovať.",
+  "template.base": "Vetva, z ktorej začať. Prázdne znamená práve vyčekovaný commit.",
+  "template.pickFolder": "Vybrať priečinok…",
+  "template.worktree.makes": "Otvoriť vytvorí Git worktree v",
+  "template.worktree.on": "na novej vetve",
+  "template.worktree.from": "začínajúc od",
+  "template.worktree.head": "práve vyčekovaný commit",
+  "template.worktree.stays": "Tervin ho nikdy neodstraňuje.",
+  "template.worktree.leftUnopened":
+    "Worktree na {path} bol vytvorený a stále tam je. Nič sa v ňom neotvorilo a žiadny príkaz sa nespustil, pretože sa najprv zavrela jeho kontrola alebo zmenil projekt.",
+  "template.worktree.elsewhere":
+    "Žiadny príkaz sa nespustil. V novom worktree vedie {path} do iného priečinka, než ste videli. Každý príkaz je ponúknutý vo svojom termináli.",
+  "template.offered": "Nespustené. Je ponúknutý vo svojom termináli a Return stlačíte vy.",
+  "template.noShell": "Jeho shell sa nespustil.",
+  "template.worktree.dirs": "Panel, ktorého priečinok v tom commite nie je, sa otvorí v koreni worktree.",
+  "template.asksFirst":
+    "Toto rozloženie sa pred otvorením pýta. S vašimi odpoveďami sa tu najprv zobrazí všetko, čo by otvorilo a spustilo.",
+  "template.startsNothing": "Žiadny príkaz sa nespustí.",
+  "template.starts":
+    "Každý príkaz vyššie, okrem tých, kde je uvedené inak, sa spustí vo vlastnom termináli, keď ho prečítajú Tervin Rules. Karta otvorená za inou spustí svoje príkazy, keď na ňu prvýkrát prejdete.",
+  "template.open": "Otvoriť",
+  "template.openAndStart": "Otvoriť a spustiť {n, plural, one {# príkaz} few {# príkazy} other {# príkazov}}",
+  "template.review": "Skontrolovať",
+  "template.back": "Späť",
+  "template.cancel": "Zrušiť",
+  "template.window": "Okno {n}",
+  "template.windows": "okná: {n}",
+  "template.asks": "pýta si {names}",
+  "template.in": "v",
+  "template.runs": "Otvorí",
+  "template.notStarted": "{command} sa nespustil v {title}. {reason}",
+  "template.chosenGone":
+    "Rozloženie, ktoré otvára Nová karta, je preč, takže toto je terminál. Nastavenia, Vzhľad hovoria, čo otvára Nová karta.",
+  "template.opensIn": "Otvorí sa v",
+  "template.opensIn.saved": "Tie isté priečinky",
+  "template.opensIn.folder": "Priečinok, ktorý vyberiete",
+  "template.opensIn.worktree": "Nový Git worktree",
+  "template.kind.text": "Pýtať text",
+  "template.kind.folder": "Pýtať priečinok",
+  "template.kind.branch": "Pýtať vetvu",
+  "template.kind.host": "Pýtať hostiteľa",
+  "template.kind.none": "Nie je otázka",
+  "template.everyWindow": "Každé okno, nielen toto",
+  "template.editorHint":
+    "Ak chcete, aby sa na to pýtalo, napíšte do príkazu {example}. Rozloženie, ktoré sa pýta, vám ukáže každý príkaz s vašimi odpoveďami a spustí ich, keď stlačíte Otvoriť.",
+  "commandFile.title": "Spustiť tento súbor?",
+  "commandFile.where": "Súbor",
+  "commandFile.target": "Vedie k",
+  "commandFile.internet": "macOS označil tento súbor ako súbor z internetu.",
+  "commandFile.internetFrom":
+    "macOS označil tento súbor ako súbor z internetu, priniesla ho aplikácia {app}.",
+  "commandFile.hiddenText":
+    "Text obsahuje znaky, ktoré nič nekreslia alebo menia poradie čítaného ({marks}). Každý je pomenovaný tam, kde stojí.",
+  "commandFile.hiddenName":
+    "Cesta súboru obsahuje znaky, ktoré nič nekreslia alebo menia poradie čítaného ({marks}), takže sa odtiaľto nespustí.",
+  "commandFile.what": "Spustiť otvorí novú kartu v {cwd} a odošle",
+  "commandFile.run": "Spustiť",
+  "commandFile.cancel": "Zrušiť",
+  "commandFile.close": "Zavrieť",
+  "commandFile.notRun": "{path} sa nespustil. {reason}",
+  "commandFile.tabEnded": "Shell novej karty sa skončil skôr.",
+  "commandFile.remote": "Váš predvolený profil terminálu otvára shell na inom stroji a súbor je na tomto.",
+  "commandFile.denied": "Žiadosť o tom, čo obsahuje, nebola schválená.",
+  "commandFile.typed": "Jeho nová karta už nemala prázdny prompt.",
+  "commandFile.noPrompt":
+    "Shell novej karty do 20 sekúnd nezobrazil prázdny prompt. Možno sa niečo pýta alebo drží riadok, ktorý ste začali.",
+  "settings.app.editor": "Otvárať súbory v",
+  "settings.app.editor.line":
+    "Kde sa otvorí súbor po stlačení jeho cesty v paneli, na riadku, ktorý menuje výstup, a v stĺpci, ak ho editor prijíma.",
+  "settings.app.editor.panel": "Panel súborov Tervinu",
+  "settings.app.editor.own": "Vlastný príkaz",
+  "settings.app.editor.missing":
+    "Nenašiel sa program otvárajúci súbory pre: {names}. Aplikácia môže byť nainštalovaná bez nástroja pre príkazový riadok.",
+  "settings.app.editor.unproven": "Nedalo sa overiť: {names}. {reason}",
+  "settings.app.editor.gone":
+    "Vybraný je {name}, no nenašiel sa preň program otvárajúci súbory, takže súbory sa otvárajú v paneli súborov Tervinu.",
+  "settings.app.editor.command": "Váš príkaz",
+  "settings.app.editor.command.line":
+    "Program a jeho argumenty, spúšťané priamo a nikdy cez shell. Napíšte {file}, {line} a {column} tam, kam patria; bez {file} je súbor posledným argumentom.",
+  "settings.app.editor.save": "Použiť tento príkaz",
+  "settings.app.web": "Otvárať webové adresy v",
+  "settings.app.web.line":
+    "Vyberte aplikáciu pre stránku: github.com, *.example.com pre všetky stránky pod ním, alebo github.com/acme pre jednu časť. Vyhráva najpresnejšie pravidlo. Bez pravidla ju otvorí váš predvolený prehliadač.",
+  "settings.app.web.site": "Stránka",
+  "settings.app.web.add": "Vybrať aplikáciu…",
+  "settings.app.web.opens": "Otvára sa v aplikácii {name}.",
+  "settings.app.web.gone":
+    "{name} už nie je na {app}. Stlačenie adresy to povie a ponúkne predvolený prehliadač.",
+  "settings.app.web.remove": "Odstrániť",
+  "settings.app.web.removeWhat": "Odstrániť pravidlo pre {site}",
+  "link.layout.unreadable": "Odkaz menoval uložené rozloženie, ktoré sa nedalo prečítať. Nič sa neotvorilo.",
+  "link.busy": "Odkaz sa neotvoril, pretože bolo otvorené niečo iné. Zavrite to a použite odkaz znova.",
+  "settings.app.login": "Spustiť pri prihlásení",
+  "settings.app.login.line": "macOS otvorí Tervin po prihlásení. Vypnuté, kým to nezapnete.",
+  "settings.app.dock.stored": "Skrytie je uložené a ďalší štart ho skúsi znova.",
+  "settings.app.dock.keep": "Ponechať ikonu",
+  "settings.app.icon": "Ikona aplikácie",
+  "settings.app.icon.line":
+    "Ikona v Docku, kým Tervin beží. Finder a Dock, keď je Tervin zatvorený, si nechávajú štandardnú ikonu, pretože je súčasťou podpísanej aplikácie.",
+  "settings.app.icon.standard": "Štandardná",
+  "settings.app.icon.light": "Svetlá",
+  "settings.app.icon.grey": "Sivá",
+  "settings.app.icon.mono": "Čiernobiela",
+  "settings.app.dock": "Skryť ikonu v Docku",
+  "settings.app.dock.line":
+    "Tervin odíde z Docku a z prepínača aplikácií a jeho ponuky z lišty ponúk. Okno vráti jeho položka v lište ponúk a tiež opätovné otvorenie Tervinu z Findera alebo Spotlightu.",
+  "pane.link.openInEditor": "Otvoriť v mojom editore",
+  "settings.search": "Hľadať v nastaveniach",
+  "settings.search.results": "Nájdené nastavenia",
+  "settings.search.none":
+    "Žiadne nastavenie nezodpovedá. Prehľadali sa názvy a vysvetlenia na tejto stránke.",
+  "settings.search.one": "1 nastavenie. Return ho otvorí.",
+  "settings.search.count": "Počet nastavení: {count}. Return otvorí prvé.",
+  "settings.field.terminalFont": "Písmo terminálu",
+  "settings.field.terminalFontSize": "Veľkosť písma terminálu",
+  "settings.field.terminalLineHeight": "Výška riadka terminálu",
+  "settings.label.accessibility": "Prístupnosť",
+  "settings.label.adapters": "Adaptéry",
+  "settings.label.addAModelEndpoint": "Pridať koncový bod modelov",
+  "settings.label.addAnAcpAgent": "Pridať agenta ACP",
+  "settings.label.agentProfiles": "Profily agentov",
+  "settings.label.keepRunning": "Nechať bežať aj po zatvorení Tervinu",
+  "settings.label.secretAddress": "Tajné údaje podľa miestnej adresy",
+  "settings.label.mcpFile": "Servery MCP pre agentov ACP",
+  "settings.label.routingRules": "Vaše pravidlá smerovania",
+  "settings.label.aliasesAndFunctions": "Aliasy a funkcie",
+  "settings.label.allowExternalControl": "Povoliť externé ovládanie",
+  "settings.label.audibleBell": "Zvukový zvonček",
+  "settings.label.auditLog": "Auditný záznam",
+  "settings.label.blinkingCursor": "Blikajúci kurzor",
+  "settings.label.bypasspermissions": "bypassPermissions",
+  "settings.label.chrome": "Chrome",
+  "settings.label.clipboardWritesFromPrograms": "Zápisy programov do schránky",
+  "settings.label.completion": "Dopĺňanie",
+  "settings.label.copyOnSelect": "Kopírovať pri výbere",
+  "settings.label.cursor": "Kurzor",
+  "settings.label.discoveredRuntimes": "Zistené runtimy",
+  "settings.label.lookAgain": "Pozrieť znova",
+  "settings.lookAgain.why":
+    "Zisťovanie prebehlo pri otvorení tohto okna. Agent spustený odvtedy v zozname zatiaľ nie je.",
+  "settings.lookAgain.busy": "Hľadá sa…",
+  "settings.lookAgain.found":
+    "Pozreté znova: nájdené: {observed}, nenájdené: {absent}, nedalo sa overiť: {unproven}. {names}",
+  "settings.label.externalControl": "Externé ovládanie",
+  "settings.label.agentTeams": "Otvárať tímy agentov Claude ako rozdelenia",
+  "settings.label.ctlMode": "Komu externé ovládanie odpovedá",
+  "settings.ctlMode.spawned": "Programom spusteným v paneli Tervinu",
+  "settings.ctlMode.sameUser": "Každému programu bežiacemu pod vaším účtom",
+  "settings.label.flagCompletionFromHelp": "Dopĺňanie prepínačov z --help",
+  "settings.label.followTheSystemLight": "Riadiť sa svetlým/tmavým nastavením systému",
+  "settings.label.foundOnThisMachine": "Nájdené na tomto stroji",
+  "settings.label.globalHotkey": "Globálna klávesová skratka",
+  "settings.label.quickTerminalHotkey": "Rýchly terminál",
+  "settings.label.howMuchTervinExplains": "Koľko Tervin vysvetľuje",
+  "settings.label.editorVim": "Klávesy vim v editore súborov",
+  "settings.label.fileAutosave": "Ukladať súbory samy",
+  "settings.label.formatOnSave": "Formátovať pri ukladaní",
+  "settings.label.jumpToTheBottom": "Pri písaní skočiť na koniec",
+  "settings.label.keyboard": "Klávesnica",
+  "settings.label.keyboardHintBar": "Lišta s nápovedou ku klávesom",
+  "settings.label.layout": "Rozloženie",
+  "settings.label.ligaturesInTheInterface": "Ligatúry v rozhraní",
+  "settings.label.emojiWidths": "Šírky emoji",
+  "settings.label.localFirst": "Najprv lokálne",
+  "settings.label.mcpServer": "Server MCP",
+  "settings.label.knowledge": "Znalosti projektu cez MCP",
+  "settings.label.serveKnowledge": "Dovoliť agentom navrhovať a čítať poznámky projektu",
+  "settings.label.passages": "Súbory projektu cez MCP",
+  "settings.label.servePassages": "Dovoliť agentom hľadať v súboroch projektu a čítať nájdené riadky",
+  "settings.label.mcpServers": "Servery MCP",
+  "settings.label.orphanBindings": "Zmeny akcií, ktoré už nie sú",
+  "settings.label.paneSupervisor": "Dozorca panelov",
+  "settings.label.pasteHistory": "História vkladania",
+  "settings.label.policyRules": "Pravidlá politiky",
+  "settings.label.projectInstructions": "Čo tento projekt už agentom hovorí",
+  "settings.label.promptEditing": "Úpravy promptu",
+  "settings.label.reopenLastSession": "Znova otvoriť poslednú reláciu",
+  "settings.label.retentionWindow": "Doba uchovávania",
+  "settings.label.runHelp": "Spustiť príkaz s --help, keď shell nič neponúkne",
+  "settings.label.sealCheck": "Kontrola pečate",
+  "settings.label.serveTheLedgerOver": "Poskytovať Ledger cez MCP",
+  "settings.label.shellIntegration": "Integrácia so shellom",
+  "settings.label.show": "Zobraziť",
+  "settings.label.signature": "Podpis",
+  "settings.label.terminalFont": "Písmo terminálu",
+  "settings.label.terminalPalette": "Paleta terminálu",
+  "settings.label.terminalProfiles": "Profily terminálu",
+  "settings.label.terminalRenderer": "Vykresľovač terminálu",
+  "settings.label.translucency": "Priehľadnosť okna a rozmazanie pozadia · neponúka sa",
+  "settings.label.unclassified": "Správy, ktoré Tervin nevedel zaradiť",
+  "settings.label.visualBell": "Vizuálny zvonček",
+  "settings.label.whatThisTabReports": "Čo táto karta hlási",
+  "settings.label.yourBindings": "Vaše väzby",
+  "settings.placeholder.acpCommand": "gemini --acp",
+  "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
+  "settings.placeholder.keyVariable": "OPENAI_API_KEY",
+  "settings.placeholder.name": "Názov",
+  "settings.placeholder.work": "~/work",
+  "settings.placeholder.workspace": "workspace",
+  "settings.placeholder.workspaceFont": "workspace font",
+  "settings.placeholder.yourLoginShell": "váš prihlasovací shell",
+  "settings.title.tervinGates": "Tento runtime sa pred konaním pýta Tervinu, takže rozhodujú Tervin Rules.",
+  "triggers.field.commandToRun": "Príkaz na spustenie",
+  "triggers.field.pattern": "Vzor",
+  "triggers.field.promptForTheThread": "Prompt pre Thread",
+  "triggers.field.sampleOutput": "Ukážkový výstup",
+  "triggers.field.triggerName": "Názov spúšťača",
+  "triggers.label.thisProjectSOwn": "Vlastné spúšťače tohto projektu",
+  "triggers.label.yourTriggers": "Vaše spúšťače",
+  "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "Tento build zlyhal. Zisti prečo.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Commitnutý súbor tento spúšťač vypol.",
+  "settings.section.appearance": "Koľko Tervin vysvetľuje a ako pritom vyzerá.",
+  "settings.section.keys": "Platná skratka pre každú akciu a tie, ktoré si terminál necháva pre seba.",
+  "settings.section.shell": "Hook, ktorý z toho, čo píšete, robí Blocky, a ktoré shelly tu ho nesú.",
+  "settings.label.variables": "Sady premenných",
+  "settings.section.variables":
+    "Pomenované sady premenných, s ktorými otvoriť kartu terminálu, s tajnými údajmi vo vašej Kľúčenke.",
+  "settings.variables.hint":
+    "Otvorte niektorú odtiaľto alebo z palety príkazov. Spustí to, čo spúšťa Nový terminál, váš predvolený profil terminálu, so sadou. Panel, ktorý z nej oddelíte, sadu nedostane.",
+  "settings.variables.whoReads":
+    "Každý program, ktorý v tej karte spustíte, môže čítať všetky tieto, aj tajné údaje, a iné vaše programy si ich môžu vyhľadať, kým beží. Príkaz, ktorý niektorú vypíše, ju dostane do výstupu panela, ktorý Tervin zaznamenáva. Premenné sa uchovávajú vo variables.toml tak, ako ich píšete. Tajný údaj sa uchováva vo vašej Kľúčenke a už sa nikdy nezobrazí.",
+  "settings.variables.new": "Nová sada",
+  "settings.variables.name": "Názov",
+  "settings.variables.plain": "Premenné, na každom riadku NAME=value. Nie na heslá: tie sú v súbore",
+  "settings.variables.line": "Riadok {n} nie je NAME=value.",
+  "settings.variables.twice": "Riadok {n} menuje premennú, ktorá tam už je.",
+  "settings.variables.secret": "Názov premennej s tajným údajom",
+  "settings.variables.secretName": "{name} (tajný údaj)",
+  "settings.variables.value": "Hodnota",
+  "settings.variables.replace": "Nová hodnota, alebo prázdne, ak sa má ponechať tá, ktorú má",
+  "settings.variables.addSecret": "Pridať tajný údaj",
+  "settings.variables.takeOut": "Vybrať",
+  "settings.variables.save": "Uložiť",
+  "settings.variables.cancel": "Zrušiť",
+  "settings.variables.open": "Otvoriť kartu",
+  "settings.variables.open.named": "Otvoriť kartu so sadou {name}",
+  "settings.variables.edit": "Upraviť",
+  "settings.variables.edit.named": "Upraviť {name}",
+  "settings.variables.delete": "Vymazať",
+  "settings.variables.delete.named": "Vymazať {name} a jej tajné údaje",
+  "settings.section.terminals": "Uložený spôsob otvorenia terminálu: shell, hostiteľ SSH alebo tmux.",
+  "settings.section.ledger":
+    "Kam dosiahne prerezanie pri štarte, čo vám vie povedať kontrola pečate a kde sa dá skopírovať jedna stopa.",
+  "settings.section.agents":
+    "Nájdené na tomto stroji pri spustení, nie nastavené ručne, a čokoľvek, čo hovorí ACP, sa dá pridať bez vydania.",
+  "launch.skills.named": "pomenovaný v prompte; načíta ho hostiteľ, Tervin neposiela žiadny z jeho súborov",
+  "thread.skills.toggle": "Skilly",
+  "thread.skills.reading": "Čítajú sa adresáre skillov…",
+  "thread.skills.unread": "Adresáre skillov sa nedali prečítať: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin nepotvrdil, odkiaľ tento hostiteľ načítava skilly, takže žiadne neuvádza.",
+  "thread.skills.outside":
+    "Priečinky skillov projektu sa čítali v {project}, nie v priečinku tohto Threadu, takže tu sa porovnávajú len vaše vlastné.",
+  "thread.skills.none": "Tam, kde má tento hostiteľ podľa dokumentácie hľadať, sa nenašiel žiadny skill.",
+  "thread.skills.found": "nájdený na disku v {dirs}",
+  "thread.skills.reported": "nahlásený hostiteľom a nájdený na disku v {dirs}",
+  "thread.skills.reportedMany":
+    "nahlásený hostiteľom podľa názvu; ten názov majú priečinky v počte {n} a ktorý, to nepovedal",
+  "thread.skills.reportedOnly": "nahlásený hostiteľom, na disku sa nenašiel",
+  "thread.skills.elsewhere": "nie je v adresári, ktorý tento hostiteľ číta",
+  "settings.nav.agentSkills": "Skilly",
+  "settings.section.agentSkills":
+    "Priečinky skillov nájdené tam, kde má každý hostiteľ podľa dokumentácie hľadať; čítajú sa a nikdy nespúšťajú.",
+  "settings.agentSkills.hint":
+    "Každý riadok menuje adresár, v ktorom sa našiel, a hostiteľov, ktorí ho podľa dokumentácie čítajú. Nájdené tam neznamená načítané: opýtajte sa hostiteľa, ktorý použil.",
+  "settings.agentSkills.reading": "Čítajú sa adresáre skillov…",
+  "settings.agentSkills.asWritten": "Jeho priečinok a frontmatter, ako sú napísané",
+  "settings.agentSkills.unread": "Adresáre skillov sa nedali prečítať: {reason}",
+  "settings.agentSkills.user": "Vaše, v ~/{dir}",
+  "settings.agentSkills.project": "Tohto projektu, v {dir}",
+  "settings.agentSkills.readBy": "podľa dokumentácie ho čítajú: {hosts}",
+  "settings.agentSkills.readByNone": "žiadny hostiteľ, ktorého Tervin potvrdil, tento adresár nečíta",
+  "settings.agentSkills.projectNotOffered":
+    "Na rolu sa neponúka: súhlas so skillmi projektu nie je hotový. Hostiteľ ho môže z projektu načítať, nech sa tu rozhodne čokoľvek.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# skript. Tervin ho nespúšťa.} few {# skripty. Tervin žiadny z nich nespúšťa.} other {# skriptov. Tervin žiadny z nich nespúšťa.}}",
+  "settings.agentSkills.other": "Ďalší skill s názvom {name} je v {folder}.",
+  "settings.agentSkills.problems": "Nevypísané ako skilly",
+  "settings.agentSkills.partial":
+    "Tento zoznam je čiastočný: niektorý adresár nižšie obsahuje viac, než Tervin číta, alebo sa nedal prečítať.",
+  "settings.agentSkills.searched": "Hľadalo sa v",
+  "settings.agentSkills.state.absent": "nie je tam",
+  "settings.agentSkills.state.read": "prečítaný",
+  "settings.agentSkills.state.partial": "prečítaný sčasti, za limitom Tervinu",
+  "settings.agentSkills.state.unreadable": "nedal sa prečítať: {detail}",
+  "settings.agentSkills.state.inside_project": "vnútri tohto projektu, takže prečítaný raz, ako projektový",
+  "settings.section.bridge":
+    "Čo prechádza medzi Tervinom a runtimom a čo podľa každého adaptéra preniesť nevie.",
+  "settings.section.hosts":
+    "Pripojenia SSH, o ktorých sa Tervinu povedalo, upravované tu a prepínané cez ⌘K.",
+  "settings.section.triggers": "Čo sa spúšťa bez písania; každé z toho aj tak prechádza cez Tervin Rules.",
+  "settings.section.rules": "Ako sa klasifikuje riziko, čo politika odpovedá a záznam o oboch.",
+  "settings.section.macos": "Čo Tervin robí na tomto stroji natívne a čo nie.",
+  "settings.section.roles":
+    "Ako čo sa dá spustiť Task, definované pre každý projekt, a čo by stálo vymazanie.",
+  "settings.section.boardRules":
+    "Keď Task prejde do jedného stavu, presunúť ho do iného; pravidlo nikdy nespúšťa ani neukončuje Task.",
+  "settings.section.routines": "V zvolený čas vo zvolené dni spustiť Tasky, ktoré sú pripravené pre agenta.",
+  "settings.section.checks": "Príkazy, ktoré tento projekt spúšťa na vetve Tasku, keď jeho agent skončí.",
+  "settings.section.reviewers":
+    "Programy, ktorým Review vie odovzdať sadu zmien, tak ako ich menuje váš súbor recenzentov, ktorý Tervin len číta.",
+  "settings.section.reviewVoice":
+    "Vlastné úložisko vášho recenzenta kódu: čo zaznamenal a pravidlá, ktoré navrhuje z vašej spätnej väzby.",
+  "settings.changes": "História zmien",
+  "settings.changes.line": "Posledné zmeny bežných nastavení a spôsob, ako niektorú vrátiť.",
+  "settings.changes.covers":
+    "Posledných {n} zmien vzhľadu, rozloženia, ukazovateľov, miery vysvetľovania a klávesových skratiek, uchovávaných na tomto stroji.",
+  "settings.changes.leftOut":
+    "Nezaznamenávajú sa a odtiaľto sa nevracajú: pravidlá a schválenia, zápisy do schránky, história vkladania, znovuotvorenie poslednej relácie, spúšťače, upozornenia, agenti a ich povolenia, externé ovládanie, konektory, tokeny, profily terminálu, vaše vlastné väzby a palety, dve skratky, ktoré schvaľujú žiadosť alebo menia režim agenta, a to, či je otvorený prieskumník súborov. Tie zmeňte tam, kde sa nastavujú.",
+  "settings.changes.none": "Zatiaľ sa nezaznamenali žiadne zmeny.",
+  "settings.changes.unread":
+    "Históriu zmien sa nedalo prečítať, takže v tomto okne sa zmeny nezaznamenávajú.",
+  "settings.changes.list": "Nedávne zmeny",
+  "settings.changes.fromTo": "{before} na {after}",
+  "settings.changes.putBack": "Vrátiť",
+  "settings.changes.putBackNamed": "Vrátiť {name} na {value}",
+  "settings.changes.movedOn": "Odvtedy znova zmenené. Teraz je {value}.",
+  "settings.changes.done": "{name} je opäť {value}.",
+  "settings.changes.refused.movedOn": "{name} sa odvtedy znova zmenilo na {value}. Nič sa nezmenilo.",
+  "settings.changes.refused.palette": "Paleta {value} už nie je nainštalovaná. Nič sa nezmenilo.",
+  "settings.changes.refused.chord":
+    "{value} teraz spúšťa {rivals}. Najprv zmeňte tú skratku v časti Klávesnica. Nič sa nezmenilo.",
+  "settings.changes.chord": "Skratka: {name}",
+  "settings.changes.chord.none": "žiadna skratka",
+  "settings.changes.chord.default": "predvolená ({value})",
+  "settings.changes.empty": "prázdne",
+  "settings.changes.unset": "nenastavené v Tervine",
+  "settings.changes.name.gridLigatures": "Ligatúry v mriežke terminálu",
+  "settings.changes.name.inlineSuggestions": "Návrhy v riadku",
+  "settings.changes.name.commandColours": "Farby príkazov",
+  "settings.changes.name.hideSecrets": "Kľúče a heslá na obrazovke",
+  "settings.changes.name.shellSuggestions": "Návrhy z doplnení shellu",
+  "settings.changes.name.completions": "Kedy sa zobrazujú doplnenia",
+  "settings.changes.name.suggestionAcceptKey": "Kláves, ktorý prijíma návrh",
+  "settings.changes.name.graphemes": "Emoji merané po grafémových zhlukoch",
+  "settings.changes.name.blocksEnabled": "Blocky",
+  "settings.changes.name.wordSeparators": "Znaky, ktoré ukončujú slovo",
+  "settings.changes.name.optionAsMeta": "Option ako Meta",
+  "settings.changes.name.tabBarPosition": "Umiestnenie kariet",
+  "settings.changes.name.explorerSide": "Strana prieskumníka súborov",
+  "settings.changes.name.explorerShowHidden": "Skryté súbory v prieskumníku",
+  "settings.changes.name.explorerShowIgnored": "Ignorované súbory v prieskumníku",
+  "settings.changes.name.newButtonAction": "Čo otvoria Nový terminál a tlačidlo +",
+  "settings.section.about": "Čo je tento build, kam ukladá vaše údaje a kde sa dostáva na sieť.",
+  "settings.group.show": "Zobraziť {name}",
+  "settings.group.hide": "Skryť {name}",
+  "settings.group.showLabel": "Zobraziť",
+  "settings.advanced.more": "Ďalšie rozšírené nastavenia",
+  "settings.fold.terminal": "Písmo terminálu a ďalšie",
+  "settings.fold.terminal.line":
+    "Paleta, písmo a veľkosť, kurzor, scrollback, ligatúry, vykresľovač, relácia, história vkladania, prístupnosť, rozloženie a úpravy promptu.",
+  "settings.fold.approvals": "Ďalšie nastavenia schvaľovania",
+  "settings.fold.approvals.line":
+    "Koľko Tervin vysvetľuje, zápisy programov do schránky, pravidlá politiky a auditný záznam.",
+  "settings.group.hideLabel": "Skryť",
+  "settings.retention.hint":
+    "Pri spustení prerezáva prepisy agentov, uložený výstup a auditný záznam; nula to vypne. Ledger je vyňatý: databáza odmieta vymazať zapečatený beh.",
+  "settings.retention.never": "Nikdy neprerezáva",
+  "settings.retention.days": "{n, plural, one {# deň} few {# dni} other {# dní}}",
+  "settings.retention.unread": "Tervin to nedokázal prečítať. Okno, ktoré nevie prečítať, nič nevymazáva.",
+  "settings.retention.open": "Otvoriť Históriu",
+  "settings.retention.route":
+    "Zavrie Nastavenia a otvorí Históriu, kde je doba nastavená vedľa prepisov, ktoré prerezáva.",
+  "settings.seal.hint":
+    "Pomenuje prvý riadok, ktorý nesúhlasí s predchádzajúcim, alebo posledný riadok, ktorý nie je zaznamenaný koniec. Zásah sa dá odhaliť, nie je to však podpis: čo vie zapisovať do tejto databázy, vie aj znova zapečatiť každý riadok v nej.",
+  "settings.seal.unread": "Prechod sa nedokončil: {reason}. Na pečati sa nič nezmenilo.",
+  "settings.export.hint":
+    "Žiadna cesta neexportuje Ledger ako celok; jednu stopu možno skopírovať v Runoch ako Markdown alebo nepodpísané vyhlásenie in-toto. Pečať umožňuje odhaliť zásah a slovom dôkaz sa opisovať nesmie.",
+  "settings.export.control": "Exportovať",
+  "settings.aboutKeyboard.hint": "Platné skratky; časť Klávesnica má každú akciu a tam sa menia.",
+  "settings.signature.refused":
+    "Nepodpísané z rozhodnutia. Kontrolný súčet robí prácu, ktorú by robil podpis.",
+  "settings.signature.why":
+    "Developer ID stojí 99 $ ročne, takže každé vydanie zverejňuje kontrolný súčet a inštalačné cesty odmietnu stiahnutie, ktoré nesúhlasí. SECURITY.md hovorí, pred čím to chráni a pred čím nie.",
+  "settings.phone": "Telefón",
+  "settings.phone.line": "Odmietnite čakajúceho agenta z vlastného telefónu, ktorý nikdy nevie povoliť.",
+  "settings.phone.switch": "Dovoliť môjmu telefónu odmietať žiadosti",
+  "settings.phone.hint":
+    "Stránka v telefóne vypíše agentov, ktorí čakajú, a vie ich odmietnuť. Hovorí, aký druh akcie to je a aká riskantná, a nikdy príkaz, názov ani projekt. Povoľovanie ostáva na tomto Macu.",
+  "settings.phone.needs":
+    "Funguje, kým je Tervin otvorený a tento Mac nespí, cez váš vlastný Tailscale. So zapnutým https v Tailscale je názov tohto Macu verejný v záznamoch certifikátov.",
+  "settings.phone.open": "Otvorené len na tomto Macu, na porte {port}.",
+  "settings.phone.run":
+    "Toto spustite sami, raz. Tervin to nespúšťa. Nahradí to čokoľvek, čo Tailscale na tej adrese poskytuje teraz:",
+  "settings.phone.end": "Ukončíte to spustením {line}. Vypnutie tohto prepínača to neukončí.",
+  "settings.phone.address": "Potom na telefóne otvorte toto:",
+  "settings.phone.never":
+    "Zatiaľ sa neprihlásil žiadny telefón, takže Tervin nevie povedať, či sa ten váš k tomuto Macu dostane.",
+  "settings.phone.seen": "Naposledy sa prihlásil {time}, takže vtedy sa k tomuto Macu dostal.",
+  "settings.phone.pair": "Spárovať telefón",
+  "settings.phone.code": "Tento kód napíšte na telefóne do dvoch minút. Funguje raz.",
+  "settings.phone.yours": "Je toto váš?",
+  "settings.phone.asking": "Telefón, ktorý sa nazýva {name}, poznal kód a vytvoril passkey.",
+  "settings.phone.login":
+    "Hlavička Tailscale hovorí {login}. Tú vie napísať aj iný program na tomto Macu, takže to nie je dôkaz.",
+  "settings.phone.yes": "Áno, spárovať ho",
+  "settings.phone.no": "Nie",
+  "settings.phone.paired": "{name}, spárovaný {time}. Po 30 dňoch ho treba spárovať znova.",
+  "settings.phone.forget": "Zabudnúť tento telefón",
+  "settings.phone.lost":
+    "Ak ste ho stratili, odstráňte ho aj zo svojho účtu Tailscale. To Tervin nevie. Kým nestlačíte Zabudnúť, jeho passkey funguje aj na vašich ďalších zariadeniach, ktoré ho zdieľajú.",
+  "settings.newer": "Skontrolovať novšiu verziu",
+  "settings.newer.hint":
+    "Pýta sa api.github.com na najnovšie vydanie Tervinu, raz denne, kým je Tervin otvorený, a pri Skontrolovať teraz. Neposiela sa nič o vás, tomto Macu ani tejto verzii; GitHub vidí vašu sieťovú adresu.",
+  "settings.newer.check": "Skontrolovať teraz",
+  "settings.newer.checking": "Kontroluje sa…",
+  "settings.newer.notChecked": "Zatiaľ neskontrolované.",
+  "settings.newer.newer": "Vyšiel Tervin {latest}. Tento build uvádza {build}.",
+  "settings.newer.same": "Novšie vydanie nie je. Najnovšie je {latest}, a to uvádza aj tento build.",
+  "settings.newer.ahead":
+    "Novšie vydanie nie je. Tento build uvádza {build}, čo je pred najnovším vydaním {latest}.",
+  "settings.newer.failed": "Nedalo sa skontrolovať. {reason}",
+  "settings.newer.asked": "Pýtalo sa {time}.",
+  "settings.newer.numbers":
+    "Porovnávajú sa len čísla verzií. Build zo zdrojového kódu môže obsahovať iný kód, než hovorí jeho číslo.",
+  "settings.newer.steps": "Tervin ho neinštaluje. Ak ho chcete zostaviť, vo svojej pracovnej kópii Tervinu:",
+  "settings.newer.releases":
+    "Potom ukončite Tervin a otvorte nový build. Vydania sú na https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Thready po ukončení Tervinu nepokračujú: agenti, ktorých na tomto Macu spustil, s ním stratia spojenie a ten, ktorý to ignoruje, môže bežať ďalej. Presmerovania portov, brány, sidecary, review a partnerské behy, ktoré spustil, sa zastavia a shelly v jeho paneloch pokračujú, ak nie je vypnuté ponechávanie terminálov v behu. Nový build nemusí vedieť použiť proces, ktorý ich drží. Vtedy ich vymenuje a opýta sa skôr, než nejaký ukončí.",
+  "settings.localFirst.hint": "Tervin ako obsah kola posiela len váš prompt a prílohy, ktoré vyberiete.",
+  "settings.auditLog.hint":
+    "Zaznamenáva, čo sa žiadalo, čo sa rozhodlo, kým a čo bežalo. Záznamy staršie než nastavenie histórie sa mažú.",
+  "settings.policyRules.hint":
+    "Schvaľovanie patrí Tervinu, nech koná ktorýkoľvek agent. Schválenie je viazané na presnú akciu: schválenie `rm -rf build` nikdy neschváli `rm -rf /`.",
+  "settings.label.boardRules": "Pravidlá boardu",
+  "settings.boardRules.hint":
+    "Po jednej zmene najviac 10 presunov na pravidlo. Pravidlo, ktoré to prekročí, sa samo vypne a povie to tu.",
+  "settings.label.routines": "Rutiny",
+  "settings.routines.hint":
+    "Kým je Tervin otvorený, zapnutá rutina spustí Tasky tohto projektu, ktoré sú pripravené pre agenta, najviac 10 pri jednom spustení, bez toho, aby niekto niečo stlačil. Každý môže míňať platené tokeny. To, čo potrebuje vaše schválenie, na vás čaká.",
+  "routines.unread":
+    "Tervin nedokázal prečítať rutiny tohto projektu, takže žiadne nie sú vypísané. {problem}",
+  "routines.unreadable": "{name} sa nikdy nespustí: jej rozvrh sa nedal prečítať. {why}",
+  "routines.line":
+    "{name}: o {at} v dňoch {days} spustiť Tasky, ktoré sú pripravené pre agenta, s agentom {agent}.",
+  "routines.name": "Názov",
+  "routines.at": "Čas, 24 hodín",
+  "routines.days": "Dni",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Zmeniť",
+  "routines.change.off": "Zmena sa uloží vypnutá. Zapnite ju znova z jej riadka.",
+  "routines.change.named": "Zmeniť {name}",
+  "roles.level.ask": "pýta sa pred zmenami",
+  "roles.level.plan": "len plán",
+  "settings.label.checks": "Kontroly",
+  "settings.checks.hint":
+    "Spúšťajú sa v tomto poradí vo worktree Tasku zakaždým, keď jeho agent skončí, po prvú, ktorá neprejde. Každý príkaz najprv prečítajú Rules a ten, ktorý potrebuje schválenie, na vás čaká.",
+  "settings.checks.noproject":
+    "Otvorený projekt sa zatiaľ neprečítal, takže jeho kontroly sa prečítať nedajú.",
+  "settings.roleForm.instructions":
+    "Poskladá sa do spúšťacieho promptu, s ktorým súhlasíte; záznamom toho, čo bežalo, je zapečatený prompt v Ledgeri.",
+  "settings.roleForm.skillsNoneLeft": "Nenašiel sa žiadny ďalší váš skill na pridanie.",
+  "settings.roleForm.skillsProject": "Skilly projektu sa neponúkajú: súhlas s ich bajtmi nie je hotový.",
+  "settings.roleForm.skillsLaunch":
+    "Spustenie každý menuje vo svojom prompte tam, kde ho hostiteľ podľa dokumentácie číta, a tam, kde nie, povie prečo.",
+  "settings.roles.hint":
+    "Ako čo sa Task spúšťa: názov, dlaždica, akcent a jeho text. Definované pre každý projekt a spustenie zaznamená tú, ktorú vyberiete.",
+  "settings.roleForm.hint":
+    "Tvar dlaždice je jeden z piatich tvarov dizajnu a jej farba je akcent roly. Kreslí sa vedľa názvu, takže nikdy nie je jediným, čo hovorí, o ktorú rolu ide.",
+  "settings.roles.held":
+    "Drží ju {live, plural, one {# Task na boarde} few {# Tasky na boarde} other {# Taskov na boarde}} a {archived, plural, one {# archivovaný Task} few {# archivované Tasky} other {# archivovaných Taskov}}, spočítané pri čítaní tohto zoznamu.",
+  "settings.roles.unassign":
+    "Vymazaním sa odoberie: {live, plural, one {# Task na boarde} few {# Tasky na boarde} other {# Taskov na boarde}} a {archived, plural, one {# archivovaný Task} few {# archivované Tasky} other {# archivovaných Taskov}}. Každý si nechá svoju vetvu, stav a históriu.",
+  "settings.roles.unassigned":
+    "{name} je preč. Odobrala sa z: {live, plural, one {# Tasku na boarde} few {# Taskov na boarde} other {# Taskov na boarde}} a {archived, plural, one {# archivovaného Tasku} few {# archivovaných Taskov} other {# archivovaných Taskov}}.",
+  "settings.roles.recount":
+    "Zoznam uvádzal na boarde: {live}, archivované: {archived}; toto spočítalo vymazanie.",
+  "settings.roles.unbound":
+    "Definovaná skôr, než boli roly pre každý projekt zvlášť, takže sa ponúka v každom projekte a môžu ju držať Tasky v ktoromkoľvek z nich. Uložením tu sa naviaže na tento.",
+  "settings.clipboard.hint":
+    "Program v paneli môže žiadať o schránku cez OSC 52 a cez SSH je ten program na inom stroji. Opýtanie pomenuje hostiteľa a prvý riadok v lište oznámení. Zámerne tu nie je Povoliť: pokrylo by naraz každý panel aj hostiteľa. Trvalé povolenie sa dáva o jednom pomenovanom stroji, nižšie. Hostiteľ je to, čo shell nahlásil cez OSC 7, takže relácia ssh bez integrácie so shellom sa pamätá ako tento stroj, nie ako ona sama.",
+  "settings.label.clipboardReadsFromPrograms": "Čítanie schránky programami",
+  "settings.clipboardReads.hint":
+    "Tervin sa pýta zakaždým, s veľkosťou, nie s textom. Po odmietnutí sa panel minútu nemôže pýtať. Hostiteľ sa smie pýtať, keď mu to dovolíte; jeho názov je vlastný názov vzdialeného shellu a ssh, ktoré spustil skript, sa prehliadne.",
+  "settings.clipboardReads.asks": "smie žiadať",
+  "settings.acpAgent.hint":
+    "Každý agent, ktorý hovorí Agent Client Protocol, tu dostane skutočnú bránu povolení, pretože sa Tervinu pýta pred konaním. Zadajte príkaz, ktorý ho spustí v režime ACP.",
+  "settings.registry.read": "Prečítať register ACP z cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Číta sa register ACP…",
+  "settings.registry.head":
+    "Prečítané {time} z {url}. Zverejňuje projekt ACP. Prečítanie tohto zoznamu jeho položky nespúšťa ani neoveruje.",
+  "settings.registry.empty": "V registri nie sú žiadni agenti.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Jedna položka sa nedala prečítať alebo bola príliš veľká a nie je vypísaná.} few {# položky sa nedali prečítať alebo boli príliš veľké a nie sú vypísané.} other {# položiek sa nedalo prečítať alebo bolo príliš veľkých a nie sú vypísané.}}",
+  "settings.registry.version": "Zverejnená verzia",
+  "settings.registry.choose": "Vybrať {kind}",
+  "settings.registry.chooseFor": "Vybrať {kind} pre {name}",
+  "settings.registry.noDistribution": "Register neuvádza spôsob, ako ho spustiť.",
+  "settings.registry.unknownKind": "Tervin túto distribúciu nevie prečítať:",
+  "settings.registry.command": "Zverejnený príkaz:",
+  "settings.registry.npx":
+    "Pri spustení tento príkaz nechá npm stiahnuť {package} a spustiť ho s vašimi právami. `-y` preskočí potvrdenie samotného npm, pretože vstupom agenta je protokol. npm môže namiesto stiahnutia spustiť kópiu, ktorá už na tomto stroji je.",
+  "settings.registry.uvx":
+    "Pri spustení tento príkaz nechá uv stiahnuť {package} a spustiť ho s vašimi právami. uv môže namiesto stiahnutia spustiť kópiu, ktorá už na tomto stroji je.",
+  "settings.registry.needsEnv":
+    "Táto položka potrebuje premenné prostredia, ktoré formulár Pridať nevie preniesť; nastavte ju v agents.toml.",
+  "settings.registry.notTypable":
+    "Príkaz tejto položky sa nedá napísať do poľa príkazového riadka bez zmeny; nastavte ju v agents.toml.",
+  "settings.registry.notPinned":
+    "Táto položka nemenuje jednu verziu jedného balíka, takže Tervin nevie povedať, čo by jej príkaz spustil; nastavte ju v agents.toml.",
+  "settings.registry.archive": "Zverejnený archív:",
+  "settings.registry.noArchive": "Register nezverejňuje archív pre túto platformu, {platform}.",
+  "settings.registry.digest": "SHA-256 zverejnené registrom:",
+  "settings.registry.noDigest": "Register preň nezverejnil SHA-256.",
+  "settings.registry.install": "Nainštalujte ho a potom sem napíšte jeho cestu. Tervin nič nesťahuje.",
+  "settings.modelEndpoint.hint":
+    "Čokoľvek, čo hovorí dialektom OpenAI na adrese, ktorú Tervin ešte nezisťuje. Model odpovedá na otázky a prenáša kontext medzi agentmi; nevie spúšťať príkazy ani upravovať súbory.",
+  "settings.unclassified.hint":
+    "Čokoľvek, čo runtime poslal a žiadny adaptér nevedel modelovať, sa uchová a spočíta tu, nezahodí sa. Uložená správa je to, čo Tervin videl, nie to, čo si z toho vyložil.",
+  "settings.externalControl.hint":
+    "Predvolene vypnuté. Keď je zapnuté, Tervin poskytuje miestny socket pre tervin ctl (vypísať panely, prečítať Block, vložiť text k promptu, vyžiadať kartu, vypísať zadržané žiadosti o povolenie a jednu odmietnuť) a odpovedá na dve slovesá AppleScriptu, nová karta a spustenie workflow; keď je vypnuté, žiadny socket nie je a obe slovesá odmietnu slovami, ktoré menujú tento prepínač. Text vložený k promptu sa napíše bez Return a bez riadiacich znakov. Príkaz poslaný s --submit prechádza cez Tervin Rules ako externý pôvodca, ak potrebuje schválenie, predloží sa vám tu, a tak či tak skončí v auditnom zázname. Tri vlastnosti slovníka len na čítanie (počet panelov, koreň projektu, verzia) odpovedajú v oboch prípadoch a nevedia konať. Kým je zapnuté, k socketu sa dostane čokoľvek bežiace pod vaším účtom; voľba nižšie rozhoduje, ktorým z tých programov odpovie.",
+  "settings.ctlMode.spawned.why":
+    "Len programu spustenému v paneli Tervinu, kontrolované pri každej žiadosti, vrátane novej karty a spustenia workflow. Je to zúženie, nie hranica: program bežiaci pod vaším účtom stále môže písať do panela.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin odpovedá každému programu, ktorý spustíte, kdekoľvek na tomto Macu, ako predtým, než táto voľba existovala, vrátane novej karty a spustenia workflow. Pod jeho menom môže konať len sidecar a programy, ktoré spustí.",
+  "settings.agentTeams.why":
+    "Predvolene vypnuté. Keď je zapnuté, claude spustenému pri prompte v novom paneli sa povie, že beží vnútri tmux, a dostane náhradu od Tervinu, takže každý člen tímu agentov sa otvorí ako rozdelenie, najviac štyria. Každého člena pred spustením schválite, každého raz, nech vaše pravidlá povoľujú čokoľvek. Každé iné volanie tmux spustí váš vlastný tmux. Claude Code otvára panely len so zapnutými tímami agentov a s teammateMode nastaveným na auto v jeho nastaveniach. Kým je to zapnuté, jeho obrázky, upozornenia a kópie sú zabalené pre tmux a nemusia sa dostať do Tervinu. Shell na inom stroji alebo v kontajneri z toho nedostane nič.",
+  "settings.agentTeams.needs":
+    "Externé ovládanie je vypnuté, takže claude si drží tím vo vlastnom okne, kým ho nezapnete.",
+  "settings.mcpServer.hint":
+    "Predvolene vypnuté. Keď je zapnuté, agent, ktorý spustil `tervin mcp`, môže čítať, čo na tomto stroji bežalo, čo naposledy robil každý Thread agenta, a skontrolovať, či pečate Ledgeru stále súhlasia. Na vašom stroji nič nerobí a od klienta nevedie žiadna cesta k shellu. Neposiela žiadny výstup príkazov, obsah súborov ani prostredie a každá odpoveď sa zaznamená v Ledgeri ako externý nástroj, nikdy ako vy.",
+  "settings.knowledge.hint":
+    "Predvolene vypnuté a len kým je zapnutý server vyššie. Keď je zapnuté, agent, ktorý spustil `tervin mcp`, môže navrhnúť poznámku o svojom projekte a čítať poznámky, ktoré ste schválili. Cez Tervin ju schváliť nevie: to robíte v Diagnostike a žiadnemu agentovi sa poznámka neukáže, kým to neurobíte. Agent spustený vo Worktree beží pod vaším účtom a mohol by poznámku označiť ako schválenú vo vlastných súboroch Tervinu, takže tento sľub platí voči agentom v kontajneri alebo gVisor, pokiaľ žiadne pripojenie, ktoré ste pre projekt uložili, nesiaha do dátového priečinka Tervinu. Neposiela žiadny obsah súborov a každá odpoveď sa zaznamená v Ledgeri ako externý nástroj, nikdy ako vy.",
+  "settings.passages.hint":
+    "Predvolene vypnuté a len kým sú zapnuté oba prepínače vyššie. Keď je zapnuté, agent, ktorý spustil `tervin mcp`, môže prehľadávať text projektu, pre ktorý ste v Diagnostike zapli hľadanie, a dostane riadky, ktoré nájde: zakaždým najviac 20 úryvkov súboru, také, aké boli pri poslednom indexovaní. To je obsah súborov, ktorý ide agentovi, čo server spúšťa, takže to má vlastný prepínač. Keď je vypnuté, hľadanie odpovie bez textu. Každé hľadanie sa zaznamená v Ledgeri ako externý nástroj, s jeho slovami a počtom úryvkov, ktoré odišli.",
+  "settings.completions.key":
+    "Tervin sa shellu pýta, čo dopĺňa riadok, keď stlačíte ⌘E, a inokedy nie. Každý Tab patrí vášmu shellu.",
+  "settings.completions.tab":
+    "Tab čaká najviac sekundu, kým sa Tervin pýta shellu, ktorý spustí v tomto priečinku, bez siete. Dve odpovede a viac otvoria ponuku; inak Tab dostane váš shell. Ďalší Tab v ponuke ho odovzdá vášmu shellu, ktorého vlastná konfigurácia môže vedieť viac. Vaše skripty dopĺňania bežia pri každom takom Tabe a ešte raz, keď ho dostane váš shell.",
+  "settings.completions.typing":
+    "Keď prestanete písať vnútri slova, Tervin sa opýta shellu, ktorý spustí v tomto priečinku, bez siete, a vypíše odpovede pod riadkom. Vaše skripty dopĺňania bežia bez stlačenia klávesu a môžu tam spúšťať programy. ↓ prejde do zoznamu a Escape ho zavrie; Return spustí váš riadok, ak ste neoznačili položku.",
+  "settings.completions.where":
+    "Tab a písanie sa nechávajú tak v celoobrazovkových programoch, pri otázkach na heslo, na inom stroji a tam, kde za kurzorom je text alebo váš shell niečo nakreslil pod riadkom.",
+  "settings.completion.hint": "Na čo sa Tervin nemohol opýtať vášho shellu.",
+  "settings.mcpSessions.hint":
+    "Servery, ktoré relácia nahlásila počas behu, so stavom, ktorý nahlásila. Nečítané z mcp.json: server, ktorý je nakonfigurovaný a nikdy nespustený, na moste nie je.",
+  "settings.adapters.hint":
+    "Riadok na každý runtime a podpora MCP, ktorú deklaruje jeho adaptér: tvrdenie adaptéra, nie pozorovanie.",
+  "settings.bypass.refused":
+    "Zámerne chýba. Spôsob, ako jedným kliknutím vypnúť každú kontrolu, sa nedá zosúladiť s tým, že vám hovoríme, že vaše akcie sa dajú skontrolovať.",
+  "settings.bypass.why":
+    "Tervin ho odstraňuje zo zoznamu režimov každého agenta, povie to v tej relácii a odmieta ho pod každým zápisom: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Každý agent, ktorého Tervin rozpozná, nech má alebo nemá hlboký adaptér.",
+  "settings.breaker.none": "Žiadny na použitie",
+  "settings.breaker.link":
+    "Tervin sa `cb` pýta len tam, kde je otvorená relácia circuit-breaker, a potom jeho odmietnutie platí, nech vaše pravidlá povoľujú čokoľvek. Plugin nedáva `cb` do žiadnej PATH: prepojte vlastný bin/cb nástroja circuit-breaker do adresára v nej, inak sa odmietne každá akcia pod otvorenou reláciou.",
+  "settings.breaker.evals":
+    "Jeho vlastné evaly hodnotili vetvu s pluginom horšie v troch z piatich prípadov a lepšie v žiadnom (priemerný rozdiel -0.147) a odvtedy sa znova nehodnotili.",
+  "settings.foundAgents.hint":
+    "Prečítané z vašich aliasov shellu a konfiguračných adresárov; nič sa neprijíma automaticky.",
+  "settings.agentProfiles.hint":
+    "Jeden profil na inštaláciu alebo účet a úplne určuje, ktorý účet beží: aliasy shellu neplatia a CLAUDE_CONFIG_DIR z okolia sa vymaže, nikdy nezdedí.",
+  "settings.keepRunning.hint":
+    "Vypnuté, kým to nezapnete. Nový Codex Thread, ktorý spustíte vo vlastnom worktree, potom pokračuje po ukončení Tervinu, kým ho znova neotvoríte alebo neuplynie deň. Každý iný Thread sa končí s Tervinom, ako teraz.",
+  "settings.keepRunning.asks":
+    "Kým je Tervin zatvorený, na nič neodpovedá: to, čo sa agent pýta, čaká a predloží sa vám, keď Tervin otvoríte. Čo Codex robí bez pýtania, pokračuje bez dohľadu: príkazy, ktoré jeho sandbox povoľuje, a nástroje z vašich serverov MCP, ktoré bežia mimo toho sandboxu.",
+  "settings.keepRunning.risk":
+    "Riziko: každý program, ktorý beží pod vaším účtom, sa možno k agentovi dostane, kým je Tervin zatvorený, a schváli, čo sa pýta. Kontroly Tervinu to sťažujú, ale nezabránia tomu.",
+  "settings.keepRunning.limits":
+    "Tervin to nebol pozorovaný robiť so skutočným kolom Codexu ani cez aktualizáciu nainštalovanej aplikácie. Novší Tervin umiestnený tam, kde je tento, s agentom pokračuje. Tervin v inom priečinku s ním nevie ani pokračovať, ani ho zastaviť. Kým sa agent drží, neotvárajte starší: môže ho vedieť len zastaviť alebo nevedieť, že tam je.",
+  "settings.keepRunning.switch": "Nechať {name} bežať aj po zatvorení Tervinu",
+  "settings.keepRunning.secret":
+    "Tento profil používa tajný údaj cez miestnu adresu a tá adresa sa zatvára s Tervinom.",
+  "settings.keepRunning.none":
+    "Žiadny z vašich profilov agentov sa nedá ponechať: vie to len Codex cez svoj app-server.",
+  "settings.secretAddress.hint":
+    "Dovolí agentovi čítať zo stránky s tajným údajom bez toho, aby mu Tervin ten údaj odovzdal. Každý tajný údaj je pre jednu stránku. Vypnuté, kým tu nejaký nenastavíte.",
+  "settings.secretAddress.route":
+    "{profile} dostane náhradu ako {name} a adresu na tomto Macu ako {address_env}. Žiadosti na tú adresu idú na {host}.",
+  "settings.secretAddress.profile": "Profil agenta",
+  "settings.secretAddress.name": "Premenná tajného údaju",
+  "settings.secretAddress.host": "Stránka, na ktorú ide",
+  "settings.secretAddress.address": "Premenná pre adresu",
+  "settings.secretAddress.value": "Samotný tajný údaj",
+  "settings.secretAddress.valueFor": "Samotný tajný údaj pre {host}",
+  "settings.secretAddress.add": "Pridať tajný údaj",
+  "settings.secretAddress.row": "{host}, pre {profile}",
+  "settings.secretAddress.last": "Naposledy použité: {method} o {time} v {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Zatiaľ bez odpovede",
+  "settings.secretAddress.unused": "Od otvorenia Tervinu nepoužité.",
+  "settings.secretAddress.allows":
+    "Tervin pošle tajný údaj len na {host}, cez HTTPS, ako Authorization: Bearer, a len na čítanie (GET a HEAD). Niektoré stránky menia veci aj pri čítaní a Tervin to nevie rozlíšiť.",
+  "settings.secretAddress.hold": "Držať, kým sa Tervin nezatvorí",
+  "settings.secretAddress.held":
+    "Tervin drží tajný údaj v pamäti. {n, plural, one {Použiť ho teraz môže jeden Thread.} few {Použiť ho teraz môžu # Thready.} other {Použiť ho teraz môže # Threadov.}}",
+  "settings.secretAddress.forget": "Zabudnúť tajný údaj",
+  "settings.secretAddress.remove": "Odstrániť",
+  "settings.secretAddress.partial":
+    "Tervin pod každým menom odovzdáva náhradu. Kópia hodnoty inde sa stále môže nájsť a agent môže zneužiť to, čo tajný údaj dovoľuje. Použiť ho smie len Thread, ktorý spustíte v poli správy alebo v ktorom pokračujete. Zmena profilu jeho tajné údaje zabudne; pridanie ďalšieho nie.",
+  "settings.mcp.hint":
+    "Tervin ich odovzdáva agentom, ktorí hovoria ACP, pri spustení relácie. Claude Code a Codex čítajú vlastnú konfiguráciu a robia vlastné prihlásenie. Nič sa tu nežiada ani neotvára, kým to nestlačíte.",
+  "settings.mcp.none": "V {path} nie sú žiadne servery.",
+  "settings.mcp.kind": "Druh",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, starší druh",
+  "settings.mcp.off": "vypnuté v mcp.json",
+  "settings.mcp.tokenFrom": "Jeho token sa číta z {name}.",
+  "settings.mcp.check": "Skontrolovať",
+  "settings.mcp.checkFor": "Skontrolovať {name}",
+  "settings.mcp.checking": "Pýta sa {name}…",
+  "settings.mcp.answers": "{name} odpovedá a nežiada prihlásenie.",
+  "settings.mcp.answersSignedIn": "{name} odpovedá s vaším prihlásením.",
+  "settings.mcp.isOlder": "{name} hovorí starším druhom SSE a mcp.json uvádza HTTP.",
+  "settings.mcp.setOlder": "Zapísať ako SSE",
+  "settings.mcp.olderSet": "{name} je zapísaný ako SSE.",
+  "settings.mcp.signedInAt": "Prihlásené cez {issuer}, {time}.",
+  "settings.mcp.again": "Prihlásenie bolo odmietnuté. Stlačte Skontrolovať a prihláste sa znova.",
+  "settings.mcp.unsaved":
+    "Vaša Kľúčenka obnovený token neprijala. Funguje, kým sa Tervin nezatvorí, a potom sa prihlásite znova.",
+  "settings.mcp.signOut": "Odhlásiť sa",
+  "settings.mcp.signOutOf": "Odhlásiť sa z {name}",
+  "settings.mcp.signingOut": "Odhlasuje sa…",
+  "settings.mcp.signedOut.yes": "Tokeny sú tu vymazané a v službe ukončené.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokeny sú tu vymazané. Služba neponúka spôsob, ako ich ukončiť, takže vypršia samy.",
+  "settings.mcp.signedOut.failed": "Tokeny sú tu vymazané. Služba nepotvrdila, že ich ukončila.",
+  "settings.mcp.signedOut.nothing": "Žiadne tokeny sa nedržali.",
+  "settings.mcp.left": "Prihlásené, a už nie v mcp.json:",
+  "settings.mcp.remove": "Odstrániť",
+  "settings.mcp.removeNamed": "Odstrániť {name}",
+  "settings.mcp.removing": "Odstraňuje sa {name}…",
+  "settings.mcp.removed":
+    "{name} už nie je v mcp.json. Agent, ktorý práve beží, si ho nechá, kým sa neskončí.",
+  "settings.mcp.saving": "Zapisuje sa mcp.json…",
+  "settings.mcp.waiting": "Čaká sa na vás v prehliadači. Po piatich minútach sa to skončí.",
+  "settings.mcp.cancel": "Zrušiť prihlásenie",
+  "settings.mcp.signedIn": "Prihlásené do {name}. Agent ho má od svojej ďalšej relácie.",
+  "settings.mcp.sheet.title": "Prihlásiť sa do {name}",
+  "settings.mcp.sheet.server": "Token ide na",
+  "settings.mcp.sheet.issuer": "Prihlasuje",
+  "settings.mcp.sheet.opens": "Váš prehliadač otvorí",
+  "settings.mcp.sheet.exchanges": "Vymieňa sa na",
+  "settings.mcp.sheet.registers": "Tervin sa registruje na",
+  "settings.mcp.sheet.scopes": "Žiada",
+  "settings.mcp.sheet.noScopes": "nič menovite, takže rozhoduje služba",
+  "settings.mcp.sheet.kept":
+    "Tieto adresy uviedol server a nikto tu neoveril, kto za nimi je. Token sa uchováva vo vašej Kľúčenke. Agent dostane namiesto tokenu adresu na tomto Macu a môže používať to, čo prihlásenie dovoľuje.",
+  "settings.mcp.sheet.needsId":
+    "Id klienta, ktoré táto služba potrebuje. Zaregistrujte tam http://127.0.0.1/callback, s ľubovoľným portom",
+  "settings.mcp.sheet.ownId": "Id klienta, ak máte vlastné",
+  "settings.mcp.sheet.idFirst": "Najprv zadajte id klienta.",
+  "settings.mcp.sheet.signIn": "Otvoriť prehliadač a prihlásiť sa",
+  "settings.mcp.close": "Zavrieť",
+  "settings.mcp.addOne": "Pridať server…",
+  "settings.mcp.form": "Pridať server MCP",
+  "settings.mcp.add": "Pridať do mcp.json",
+  "settings.mcp.added": "{name} je v mcp.json. Agent ho má od svojej ďalšej relácie.",
+  "settings.mcp.name": "Názov",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumenty, jeden na riadok",
+  "settings.mcp.envFrom": "Premenné, ktoré dostane, podľa názvu",
+  "settings.mcp.url": "Adresa",
+  "settings.mcp.tokenEnv": "Premenná s jeho tokenom, ak ho potrebuje",
+  "settings.mcp.willRun":
+    "Agent, ktorý hovorí ACP, spustí tento program s vaším prístupom od svojej ďalšej relácie.",
+  "settings.mcp.willReach":
+    "Agent, ktorý hovorí ACP, môže tento server používať od svojej ďalšej relácie, ak prijíma servery cez HTTP. Tomu, ktorý nemôže, sa povie, že bol vynechaný.",
+  "settings.mcp.hidden":
+    "Tá položka obsahuje niečo, čo tieto polia nevedia zobraziť, napríklad skrytý znak alebo prázdny argument, takže sa nevyplnila.",
+  "settings.mcp.choose": "Vybrať zo zoznamu…",
+  "settings.mcp.unreviewed":
+    "Nikto z Tervinu žiadny z týchto serverov neskontroloval. Použiť vyplní formulár a nič sa nepridá, kým tam nestlačíte Pridať.",
+  "settings.mcp.from.app": "Vpísané do Tervinu, každý z vlastnej stránky vydavateľa:",
+  "settings.mcp.from.files":
+    "Menované v súboroch vašich iných nástrojov. Použiť zobrazí tú jednu položku bez hodnôt premenných a hlavičiek:",
+  "settings.mcp.from.noFiles": "Súbory vašich iných nástrojov nemenujú žiadne servery.",
+  "settings.mcp.from.registry":
+    "Z registra, ktorého adresu napíšete. Tervin žiadny nenavrhuje. Čítanie pošle žiadosť a slová, ktoré hľadáte, a nič iné.",
+  "settings.mcp.publisher": "Od: {name}:",
+  "settings.mcp.use": "Použiť",
+  "settings.mcp.useNamed": "Použiť {name}",
+  "settings.mcp.registry.address": "Adresa registra",
+  "settings.mcp.registry.words": "Hľadať, ak chcete",
+  "settings.mcp.registry.read": "Prečítať tento register",
+  "settings.mcp.registry.reading": "Číta sa register…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Jeden server} few {# servery} other {# serverov}}, ako sú vypísané na",
+  "settings.mcp.registry.more": "Register má viac než túto stránku. Zúžte ho hľadaním.",
+  "settings.mcp.registry.noWay": "Nič tu, čo by Tervin vedel zapísať ako jeden program alebo adresu.",
+  "settings.routing.rules": "{n, plural, one {# pravidlo} few {# pravidlá} other {# pravidiel}}",
+  "settings.routing.off": "vypnuté: {n}",
+  "settings.routing.default": "predvolený {runtime}",
+  "settings.routing.refused":
+    "To je to, čo má Tervin načítané, a nie to, čo súbor hovorí teraz; ten sa nedá použiť: {problem}",
+  "settings.routing.open": "Otvoriť súbor",
+  "settings.routing.outside": "{reason} Je to {path}. Stlačte znova Otvoriť súbor a otvorí sa.",
+  "settings.projectInstructions.hint":
+    "Súbory s pokynmi, ktoré tento repozitár už nesie, s tým, či sa každým z nich bude riadiť runtime, ktorý vyberiete.",
+  "settings.terminalProfileForm.hint":
+    "Nechajte program prázdny, ak chcete prihlasovací shell; argumenty potrebujú program, ktorému sa odovzdajú.",
+  "settings.terminalProfiles.hint":
+    "Jeden profil na každý pomenovaný terminál: program, argumenty, adresár, prostredie, vzhľad. Tu nastavený motív zafarbí len ten panel a rám okna nechá tak.",
+  "settings.helpCompletion.hint":
+    "Analyzovať --help pri príkazoch, pre ktoré váš shell nemá dopĺňanie. Predvolene vypnuté, pretože sa program spustí, aby sa prečítali jeho prepínače.",
+  "settings.aliases.hint":
+    "Prečítané z vášho shellu, aby sa alias rozvinul pred klasifikáciou rizika a videli ste, čo sa naozaj spustí.",
+  "settings.supervisor.hint":
+    "Ktorý proces vlastní pseudoterminály vašich panelov: vlastný proces na pozadí, nazývaný démon, alebo toto okno tam, kde sa démon nedal použiť. Démon udrží panely v behu aj po páde okna, každý panel podľa vlastných dôkazov hovorí, či sa jeho relácia vrátila, a panel, ktorého démon zmizol, sa nikdy nehlási ako ukončený: jeho ukončenie nič nepozorovalo.",
+  "settings.pauseAgents": "Pozastavovať nečinných agentov",
+  "settings.pauseAgents.hint":
+    "Pre agenta v paneli, ktorý hovorí, keď sa jeho kolo končí, ako to robí Claude Code. Nikdy kým pracuje alebo čaká na vás. On aj jeho servery MCP potom nerobia nič, kým tam neprejdete alebo nezačnete písať.",
+  "settings.pauseAgents.never": "Nikdy",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminály, ktoré bežia ďalej",
+  "settings.label.keepTerminals": "Nechať terminály bežať po ukončení Tervinu",
+  "settings.keepTerminals.hint":
+    "Drží ich vlastný proces Tervinu, takže pokračujú, keď Tervin ukončíte, aktualizujete alebo keď spadne. Spúšťa sa s Tervinom a nikdy pri prihlásení. Ak sa k nemu sedem dní nič nepripojí, skončí sa aj s terminálmi v ňom.",
+  "settings.keepTerminals.next":
+    "Platí od ďalšieho spustenia. Keď je vypnuté, nové terminály sa končia s Tervinom a tie už ponechané ostávajú, kým ich nezastavíte.",
+  "settings.keepTerminals.needsRestore":
+    "Znova otvoriť poslednú reláciu je vypnuté, takže by sa k nim žiadny panel nevrátil.",
+  "settings.keepTerminals.none": "Žiadny terminál sa nedrží.",
+  "settings.keepTerminals.attach": "Zobraziť ich vie každý iný terminál: tervin attach.",
+  "settings.label.attachPrefix": "Prefixový kláves príkazu tervin attach",
+  "settings.attachPrefix.hint":
+    "Napríklad ctrl+a. Prázdne znamená ten z vášho tmux.conf, inak Ctrl-b. Kláves zadaný cez --prefix má prednosť pred oboma.",
+  "settings.keepTerminals.unnamed": "Terminál",
+  "settings.keepTerminals.tab": "karta {n}",
+  "settings.keepTerminals.notShown": "nie je v tomto okne",
+  "settings.keepTerminals.otherVersion":
+    "Tento drží iná verzia Tervinu, takže táto verzia ho nevie zobraziť.",
+  "settings.keepTerminals.readAgain": "Prečítať znova",
+  "settings.keepTerminals.stop": "Zastaviť",
+  "settings.keepTerminals.stopOne": "Zastaviť {name}",
+  "settings.keepTerminals.stopping": "Zastavuje sa…",
+  "settings.keepTerminals.sure": "Zastaviť ho aj to, čo v ňom beží",
+  "settings.keepTerminals.keep": "Ponechať",
+  "settings.shellIntegration.hint":
+    "Voliteľné: s ňou sa každý príkaz stáva Blockom, ktorý nesie jeho presný text, stav ukončenia, trvanie a pracovný adresár. Tervin pripojí jeden ohradený riadok a súbor najprv zálohuje.",
+  "settings.orphanBindings.hint":
+    "Akcie, ktoré táto verzia Tervinu nemá: žiadna z nich teraz nič neviaže a odstránením sa zmení len to, čo je uložené.",
+  "settings.customBindings.hint":
+    "Akcia na skratke alebo sekvencii dvoch skratiek; prepadnutie sa ponúka len pri akciách, ktoré vedia odpovedať, či sa niečo stalo.",
+  "settings.hotkey.hint":
+    "Jedna skratka, ktorú drží operačný systém, prinesie Tervin dopredu a znova ho odloží.",
+  "settings.quickHotkey.hint":
+    "Druhá skratka, ktorá otvorí jeden shell pri okraji obrazovky, nad akoukoľvek aplikáciou, a znova ho odloží. Okna pracovného priestoru sa nedotýka.",
+  "settings.renderer.hint":
+    "WebGL udrží prúdiaci záznam zostavovania v snímkovej frekvencii; vykresľovač DOM je pomalší a rovnako správny.",
+  "settings.promptEditing.hint":
+    "Len pole správy; panel terminálu vždy dostane každé stlačenie nedotknuté. ⌘⏎ odosiela v každom režime, samotné ⏎ je nový riadok.",
+  "settings.layout.hint": "Kde je pás kariet a prieskumník súborov.",
+  "settings.screenReader.hint":
+    "Riadky, ktoré terminál kreslí, sa zrkadlia do živej oblasti, ktorú vie čítať čítačka obrazovky; pokrýva len mriežku.",
+  "settings.accessibility.hint":
+    "Rám pracovného priestoru nesie roly a názvy a počet čakajúcich je živá oblasť; mriežka terminálu sa číta inak, prepínačom nižšie.",
+  "settings.graphemes.hint":
+    "Platí pre panely otvorené po zmene. zsh a bash merajú spojené emoji po jednom znaku, takže so zapnutou voľbou môže kurzor pri úprave príkazu s ním stáť o bunku alebo viac vedľa.",
+  "settings.ligatures.toggle": "Kreslí => a != ako jeden znak tam, kde ich písmo má.",
+  "settings.ligatures.hint":
+    "Vlastný neproporcionálny text Tervinu a mriežka terminálu na vlastnom prepínači. Mriežka spája pevný zoznam sekvencií (=> != === -> a podobné), takže ligatúra, ktorú má vaše písmo pre čokoľvek iné, sa nekreslí.",
+  "settings.keyHints.hint":
+    "Riadok nad stavovou lištou, ktorý menuje platné väzby, vypíše, čo sa zmestí, a povie, koľko vynechal.",
+  "settings.audibleBell.hint": "Prehrá krátky tón pri hlasitosti výstupu vášho systému.",
+  "settings.visualBell.hint":
+    "Na chvíľu označí okraj panela a kartu, ak zazvonil v paneli, v ktorom nie ste.",
+  "settings.editorVim.hint":
+    "V paneli, ktorý sa otvára zo stromu súborov. Escape opúšťa režim a v normálnom režime zavrie panel a úpravu si nechá. :w je Uložiť.",
+  "settings.guessTyping": "Na pomalom spojení zobraziť napísané hneď",
+  "settings.guessTyping.hint":
+    "V paneli, ktorého shell je na inom stroji. Písmená sú podčiarknuté, kým ich nezobrazí. Kreslí sa, až keď ho bolo vidieť zobrazovať to, čo píšete, takže nie pri otázke na heslo a nie na rýchlom spojení.",
+  "settings.commandField": "Upravovať príkazy v textovom poli",
+  "settings.commandField.hint":
+    "Pre zsh a bash na tomto Macu. Vlastné klávesy shellu, režim vi a návrhy v ňom nefungujú.",
+  "commandField.label": "Príkaz pre",
+  "commandField.placeholder": "Napíšte príkaz. Return ho spustí, Shift-Return pridá riadok.",
+  "commandField.here": "Textové pole na príkaz",
+  "commandField.gone": "Textové pole je odložené",
+  "commandField.shell": "Upraviť v shelli",
+  "commandField.sending": "Čaká sa na váš shell",
+  "commandField.history": "Odoslané tak, ako je napísané: {what} tu neopakuje skorší príkaz.",
+  "commandField.unknown": "Tervin nevie povedať, či sa to spustilo. Pred ďalším odoslaním sa pozrite vyššie.",
+  "commandField.refused.held":
+    "Ten text obsahuje riadiaci znak ({held}), ktorý shell číta ako kláves. Nič sa nevložilo.",
+  "commandField.refused.control":
+    "Toto obsahuje riadiaci znak, ktorý shell číta ako kláves. Nič sa nespustilo.",
+  "commandField.refused.lines":
+    "bash spúšťa každý riadok ako samostatný príkaz, takže sa tam viac než jeden riadok neposiela. Nič sa nespustilo.",
+  "commandField.refused.lineBreaks":
+    "Tento terminál by zalomenia riadkov neodovzdal tak, ako ste ich napísali. Nič sa nespustilo.",
+  "commandField.refused.tooLong":
+    "zsh môže pri takto dlhom príkaze spadnúť. Skráťte ho alebo ho dajte do skriptu. Nič sa nespustilo.",
+  "commandField.refused.notNow": "Váš shell už nie je pri prázdnom prompte. Nič sa nespustilo.",
+  "commandField.refused.notEmptied":
+    "Váš shell neodpovedal, že jeho riadok je prázdny. Môže byť otvorené hľadanie alebo iný režim riadka. Nič sa nespustilo.",
+  "commandField.refused.changed":
+    "Váš shell neprevzal presne tento riadok: niečo z vášho nastavenia ho zmenilo alebo neprišiel celý. Pred ďalším odoslaním sa pozrite vyššie.",
+  "commandField.refused.shellLines":
+    "Riadok vášho shellu prijíma jeden riadok bez tabulátorov, pretože zalomenie je tam Return. Nič sa nepresunulo.",
+  "commandField.refused.shell": "Váš shell nie je pri prompte, ktorý toto môže prijať. Nič sa nepresunulo.",
+  "commandField.never.tmux":
+    "V tomto paneli nie je textové pole: Tervin nevie povedať, na ktorom stroji je panel tmux.",
+  "commandField.never.elsewhere": "V tomto paneli nie je textové pole: je pre shell na tomto Macu.",
+  "commandField.never.otherShell":
+    "V tomto paneli nie je textové pole: potrebuje zsh alebo bash na tomto Macu s integráciou shellu od Tervinu.",
+  "commandField.never.keyTaken":
+    "V tomto paneli nie je textové pole: na mieste tej, ktorou Tervin odovzdáva riadok, je iná klávesová väzba, alebo sú úpravy riadka vypnuté.",
+  "settings.fileAutosave.hint":
+    "V paneli súborov, sekundu po tom, čo prestanete písať, a len kým je súbor na obrazovke. Súbor, ktorý sa na disku zmenil alebo sa nedá zapísať, sa sám nikdy neuloží.",
+  "settings.formatOnSave.hint":
+    "V paneli súborov, jazykovým serverom, ktorý ste pre projekt zapli, pred každým uložením. Má na to šesť sekúnd. Bez odpovede sa súbor uloží tak, ako je, a panel to povie.",
+  "settings.scrollOnInput.hint":
+    "Stlačenie klávesu vráti pohľad na živý koniec; výstup pohľad nikdy neťahá so sebou.",
+  "settings.translucency.refused":
+    "Odmietnuté, nie chýbajúce: potrebuje prepínač pri kompilácii, ktorý tento build nemá.",
+  "settings.translucency.why":
+    "Obe potrebujú priehľadné okno, čo je na macOS súkromné API, ktoré Tauri kompiluje do celého buildu za macOSPrivateApi. Náhrada, teda stlmenie terminálu v nepriehľadnom okne, by ukázala pozadie Tervinu, nie plochu.",
+  "settings.terminalFont.hint":
+    "Glyfy powerlevel10k a starship potrebujú Nerd Font; bez neho prompty ukazujú štvorčeky.",
+  "settings.disclosure.hint":
+    "Žiadna úroveň neodstraňuje bezpečnostné potvrdenie ani nemení, čo smie agent robiť.",
+  "settings.chrome.hint":
+    "Rovnaké rozloženie a písmo na inej sade tokenov. Studňa ostáva pod oboma tmavá, takže farby programu sa neposunú.",
+  "settings.chrome.systemDeciding": "vyberá systém",
+  "triggers.project.hint":
+    "Commitnuté do repozitára v .tervin/triggers.toml a odtiaľ sa čítajú. Tervin .tervin/ nezapisuje, takže sa tu vypisujú a menia tam. Vo výstupe tohto projektu už zachytávajú, pretože zachytávanie nič nespúšťa; na odpoveď o tom adresári čaká príkaz, ktorý spúšťač spustí, a Thread, ktorý začne.",
+  "triggers.editing.hint": "Nič tu neplatí, kým sa sada neuloží.",
+  "triggers.own.hint":
+    "Regulárny výraz nad výstupom každého otvoreného panela, porovnávaný po riadkoch. Samotné porovnávanie nič nespúšťa a nič neposiela: čo zhoda urobí, sa volí pre každý spúšťač nižšie.",
+  "connections.layouts.hint":
+    "Pomenované usporiadania panelov, ktoré viete znova otvoriť. Uložený príkaz sa ponúkne a Return je na vás, ibaže sa usporiadanie na niečo pýta: potom vidíte každý príkaz a Otvoriť ich spustí.",
+  "connections.wsl.hint": "Distribúcie Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Existujúce relácie. Pripojenie reláciu znova použije namiesto spustenia novej.",
+  "connections.shells.hint":
+    "Vaše nainštalované shelly. Tervin ich spúšťa ako prihlasovacie shelly, takže váš prompt, aliasy a pluginy ostávajú nedotknuté.",
+  "connections.saved.hint":
+    "Vaše vlastné názvy pripojení, ktoré používate. Názov patrí Tervinu: nemení ~/.ssh/config a nič tajné sa neukladá.",
+  "palette.text.hint": "Cez čo sa studňa číta, keď program nemenuje vôbec žiadnu farbu.",
+  "palette.ansi.hint":
+    "Programy vyberajú pozíciu, nie farbu, takže týchto šestnásť rozhoduje, ako vyzerajú ls, git a framework promptu.",
+  "plan.revision": "navrhnuté {at}",
+  "plan.proposedBy.fallback": "Agent",
+  "plan.save": "Uložiť do súboru",
+  "plan.save.busy": "Ukladá sa…",
+  "plan.save.why": "Zapísať toto späť do {path} a nahradiť to, čo napísal agent",
+  "plan.save.unchanged": "Zatiaľ sa nič nezmenilo",
+  "plan.save.done": "Plán uložený do {path}.",
+  "plan.save.matches": "Súbor zodpovedá tomuto plánu.",
+  "plan.save.notYet": "Tento plán ešte nie je v súbore.",
+  "plan.rendered": "Prečítať vykreslený",
+  "plan.rendered.why": "Prečítať ho rozložený v zobrazení markdownu od Tervinu",
+  "plan.pane": "Panel, v ktorom beží",
+  "plan.pane.why":
+    "Zobraziť panel, v ktorom tento Thread pracuje, a ponúknuť cestu späť sem. Tervin zaznamenáva panel na Thread, nie na krok, takže je to panel celého plánu, nie jedného kroku.",
+  "plan.takeSteps":
+    "{n, plural, one {Vybrať jeho # krok} few {Vybrať jeho # kroky} other {Vybrať jeho # krokov}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Urobiť z # číslovanej položky krok} few {Urobiť z # číslovaných položiek kroky} other {Urobiť z # číslovaných položiek kroky}}, ktoré viete preusporiadať a preskočiť. Stanú sa vašou revíziou, nie plánom agenta.",
+  "plan.backToDocument": "Upraviť dokument",
+  "plan.backToDocument.why": "Vrátiť sa k plánu ako dokumentu, s každým preusporiadaním, ktoré v ňom už je",
+  "plan.onDisk": "Na disku v",
+  "plan.document.note":
+    "Dokument, nie zoznam krokov: tu niet čo preusporiadať ani preskočiť a markdown nižšie je tak, ako ho napísal agent.",
+  "plan.document.asWritten": "Tak, ako ho napísal agent",
+  "plan.document.asStands": "Plán, ako teraz stojí",
+  "plan.steps.label": "Kroky",
+  "plan.state.observedSuffix": " · pozorované",
+  "plan.step.skipped": "preskočený",
+  "plan.step.included": "zahrnutý",
+  "plan.step.skip": "Preskočiť",
+  "plan.step.include": "Zahrnúť",
+  "plan.dragHint": "Potiahnutím kroku ho preusporiadate.",
+  "plan.refused.staysOnRecord": "a ostáva v zázname",
+  "plan.guidance.ended":
+    "Tento Thread sa skončil, takže sa mu nič nedá poslať späť. Plán sa stále dá spustiť: upravte ho tu a začnite nový Thread.",
+  "plan.guidance.waiting.document":
+    "Agent čaká. Schváľte ho, alebo upravte plán vyššie a pošlite revíziu späť.",
+  "plan.guidance.waiting.steps": "Agent čaká. Schváľte, upravte kroky, alebo odovzdajte z hlavičky Threadu.",
+  "plan.guidance.working": "Agent sa od tohto plánu posunul ďalej a pracuje. Niet čo schvaľovať.",
+  "plan.guidance.idle.document":
+    "Agent zastal a nič tu nie je za bránou. Upravte plán vyššie a pošlite revíziu späť ako prompt.",
+  "plan.guidance.idle.steps":
+    "Agent zastal a nič tu nie je za bránou. Úprava krokov ich pošle späť ako prompt.",
+  "plan.sending": "Posiela sa…",
+  "plan.approve": "Schváliť a pokračovať",
+  "plan.approve.why": "Povedať agentovi, aby s týmto plánom pokračoval",
+  "plan.approve.notWaiting": "Agent teraz nečaká na rozhodnutie",
+  "plan.sendRevision": "Poslať upravený plán",
+  "plan.sendRevision.why": "Poslať preusporiadaný plán späť agentovi",
+  "plan.sendRevision.nothingEdited": "Najprv preusporiadajte, upravte alebo preskočte krok",
+  "plan.newThread": "Spustiť v novom Threade",
+  "plan.newThread.why":
+    "Vložiť tento plán do poľa správy ako prompt nového Threadu. Nič sa neposiela, kým nestlačíte Poslať.",
+  "plan.newThread.done": "Plán je v poli správy, ktoré teraz začne nový Thread. Zatiaľ sa nič neposlalo.",
+  "tasks.title": "Commitnuté v tomto repozitári",
+  "tasks.couldNotRead": "Nedalo sa prečítať",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Číta sa .tervin/…",
+  "tasks.notice.noPane": "Niet panela, v ktorom spustiť sekvenciu.",
+  "tasks.state.runsNothing": "vypísané, nič nespúšťa",
+  "tasks.state.consented": "odsúhlasené",
+  "tasks.state.stale": "zastarané, bajty sa zmenili",
+  "tasks.state.notEnabled": "vypísané, nepovolené",
+  "tasks.notEnabled.stale":
+    ".tervin/ tohto projektu sa od povolenia zmenil, takže sa z neho nič nedá spustiť, kým sa znova neprečíta.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ tohto projektu nie je povolený, takže sa z neho nič nedá spustiť, kým sa neprečítajú príkazové riadky.",
+  "tasks.openDirectory": "Otvoriť Adresár projektu",
+  "tasks.openInWorkflows": "Otvoriť vo Workflow",
+  "tasks.fillInWorkflows": "Vyplniť vo Workflow",
+  "tasks.run": "Spustiť",
+  "tasks.cancel": "Zrušiť",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {je kľúč, na ktorý tento build nereaguje} few {sú kľúče, na ktoré tento build nereaguje} other {je kľúčov, na ktoré tento build nereaguje}}",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {je deklarované a žiadny príkaz ho nepoužíva} few {sú deklarované a žiadny príkaz ich nepoužíva} other {je deklarovaných a žiadny príkaz ich nepoužíva}}",
+  "tasks.unused.adoptedByNothing": ". Prečítané a vypísané a nič to neprevzalo.",
+  "tasks.detail.reading": "Čítajú sa príkazy, ktoré by táto sekvencia odoslala…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {nemá hodnotu ani deklarovanú predvolenú, takže} few {nemajú hodnotu ani deklarovanú predvolenú, takže} other {nemá hodnotu ani deklarovanú predvolenú, takže}} sa táto sekvencia odtiaľto spustiť nedá.",
+  "tasks.step.notClassified": "neklasifikovaný",
+  "tasks.run.inFlight": "„{name}“ sa neskončila.",
+  "tasks.run.unfilled": "Táto sekvencia má hodnoty bez predvolenej.",
+  "tasks.run.unread": "Príkazy, ktoré by táto sekvencia odoslala, sa neprečítali.",
+  "tasks.run.unobserved": "Tento panel nevie nahlásiť, čo krok urobil.",
+  "tasks.consent.noCommandLine":
+    "Tento súbor nenesie žiadny príkazový riadok: niet čo spustiť ani s čím súhlasiť.",
+  "tasks.consent.stale":
+    ".tervin/ tohto projektu sa po vašom súhlase zmenil. Prečítajte nové riadky a súhlaste znova: Otvoriť Adresár projektu vyššie.",
+  "tasks.consent.unasked":
+    ".tervin/ tohto projektu nebol povolený, takže sa tu nič nedá spustiť. Otvoriť Adresár projektu vyššie.",
 };
 
 export const READ: LanguageFile["READ"] = {};
