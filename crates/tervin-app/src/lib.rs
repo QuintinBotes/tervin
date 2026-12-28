@@ -1514,7 +1514,9 @@ pub fn run() -> anyhow::Result<()> {
                     }
                     // Dropped rather than logged when the window is gone: the only
                     // failure this can have is that there is nothing left to tell.
-                    let _ = handle.emit(config_watch::RELOADED_EVENT, event);
+                    let recorder = config_watch::recorder(handle.webview_windows().into_keys());
+                    let heard = config_watch::Heard { event, recorder };
+                    let _ = handle.emit(config_watch::RELOADED_EVENT, heard);
                 },
             );
             Ok(())
@@ -1930,6 +1932,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::program_missing,
             commands::settings_get,
             commands::settings_set,
+            commands::settings_merge,
             commands::ctl_status,
             commands::ctl_set,
             commands::ctl_attach_screen,

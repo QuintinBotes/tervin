@@ -14536,6 +14536,7 @@ pub async fn settings_get(state: State<'_, Arc<AppState>>, key: String) -> Resul
 
 #[tauri::command]
 pub async fn settings_set(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     key: String,
     value: String,
@@ -14543,7 +14544,9 @@ pub async fn settings_set(
     let store = state.store.clone();
     blocking(move || {
         if !crate::settings_file::mirrors(&key) {
-            return write_setting(&store, &key, &value);
+            write_setting(&store, &key, &value)?;
+            setting_changed(&window, &key);
+            return Ok(());
         }
         // Into `settings.toml` as well (#333), under the lock its reload takes, so the row
         // and the file change in one order. An unreadable old row only means every field
@@ -14553,9 +14556,58 @@ pub async fn settings_set(
         write_setting(&store, &key, &value)?;
         let path = crate::settings_file::path();
         crate::settings_file::write_back(&store, &path, &key, before.as_deref(), &value);
+        setting_changed(&window, &key);
         Ok(())
     })
     .await
+}
+
+/// Change part of a row that every window keeps a copy of (#1022), and tell the other windows.
+#[tauri::command]
+pub async fn settings_merge(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    key: String,
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        if merge_setting(&store, &crate::settings_file::path(), &key, change)? {
+            setting_changed(&window, &key);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What [`settings_merge`] does with the row and with `settings.toml`: true when the row moved.
+///
+/// Read, changed and stored under one lock, so a window with an old copy, or two windows at the
+/// same moment, put back nothing that the other changed.
+pub fn merge_setting(
+    store: &block_engine::Store,
+    path: &Path,
+    key: &str,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    let _guard = crate::settings_file::lock();
+    let before = store.kv_get(key).map_err(CommandError::from)?;
+    let after = change.onto(before.as_deref());
+    if before.as_deref() == Some(after.as_str()) {
+        return Ok(false);
+    }
+    write_setting(store, key, &after)?;
+    crate::settings_file::write_back(store, path, key, before.as_deref(), &after);
+    Ok(true)
+}
+
+/// Every window but the one that did it, which knows, reads the row again.
+fn setting_changed(window: &tauri::WebviewWindow, key: &str) {
+    for (label, other) in window.app_handle().webview_windows() {
+        if label != window.label() {
+            let _ = other.emit_to(&label, crate::settings_file::CHANGED_EVENT, key);
+        }
+    }
 }
 
 /// Keys [`settings_set`] refuses, each with the writer that owns it (#261).
@@ -22737,8 +22789,95 @@ mod tests {
                 "{key}: {}",
                 refused.message
             );
+            let part = change(serde_json::json!({"fields": {"set": {"on": true}}}));
+            let refused = merge_setting(&store, Path::new("/dev/null"), &key, part)
+                .expect_err(&format!("settings_merge wrote {key}"));
+            assert_eq!(refused.code, "reserved_setting", "{key}");
             assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
         }
+    }
+
+    fn change(json: serde_json::Value) -> crate::settings_file::RowChange {
+        serde_json::from_value(json).expect("a change as a window sends it")
+    }
+
+    #[test]
+    fn a_window_with_an_old_copy_never_turns_back_on_what_another_window_switched_off() {
+        // #1022's own report. Both windows read the row while paste history was on.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        let row = r#"{"pasteHistory":true,"hideSecrets":false,"fontSize":13,"theme":"dark"}"#;
+        store.kv_set("appearance", row).unwrap();
+        let set = |fields| {
+            merge_setting(
+                &store,
+                &file,
+                "appearance",
+                change(serde_json::json!({"fields": {"set": fields}})),
+            )
+            .expect("storing it")
+        };
+        assert!(set(
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true})
+        ));
+        assert!(set(serde_json::json!({"fontSize": 16})));
+        assert!(
+            !set(serde_json::json!({"fontSize": 16})),
+            "nothing moved, so nobody is told"
+        );
+        let stored: serde_json::Value =
+            serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+        assert_eq!(
+            stored,
+            serde_json::json!({"pasteHistory": false, "hideSecrets": true, "fontSize": 16, "theme": "dark"})
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("hideSecrets = true") && text.contains("fontSize = 16"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("pasteHistory"),
+            "the file never holds it: {text}"
+        );
+    }
+
+    #[test]
+    fn changes_from_two_windows_at_the_same_moment_are_all_kept() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::thread::scope(|windows| {
+            for window in 0..2 {
+                let (store, file) = (&store, &file);
+                windows.spawn(move || {
+                    for n in 0..20 {
+                        let id = format!("{window}.{n}");
+                        for (key, part) in [
+                            (
+                                "keybindings",
+                                serde_json::json!({"fields": {"set": {&id: "mod+k"}}}),
+                            ),
+                            (
+                                "settingsHistory",
+                                serde_json::json!({"list": {"by": null, "front": true,
+                                    "put": [{"at": n, "setting": format!("s{window}")}]}}),
+                            ),
+                        ] {
+                            merge_setting(store, file, key, change(part)).expect("storing it");
+                        }
+                    }
+                });
+            }
+        });
+        let read = |key: &str| -> serde_json::Value {
+            serde_json::from_str(&store.kv_get(key).unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(read("keybindings").as_object().unwrap().len(), 40);
+        assert_eq!(read("settingsHistory").as_array().unwrap().len(), 40);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("mod+k").count(), 40, "{text}");
     }
 
     #[test]

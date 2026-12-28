@@ -13,11 +13,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, themeIsDark, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
 import { registerCustomPalettes } from "../../design/themes";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 beforeEach(() => {
   registerCustomPalettes([]);
@@ -26,6 +27,7 @@ beforeEach(() => {
     customPalettes: [],
     systemAppearance: "dark",
   });
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
 });
@@ -38,7 +40,7 @@ function inForce(): "dark" | "light" {
 }
 
 describe("choosing the theme", () => {
-  it("pressing_a_theme_repaints_the_workspace_and_stores_the_choice", () => {
+  it("pressing_a_theme_repaints_the_workspace_and_stores_the_choice", async () => {
     const view = render(<SettingsSurface />);
     expect(inForce()).toBe("dark");
 
@@ -46,9 +48,11 @@ describe("choosing the theme", () => {
     expect(inForce()).toBe("light");
     expect(view.getByTestId("settings-theme-light").getAttribute("aria-pressed")).toBe("true");
     expect(view.getByTestId("settings-theme-dark").getAttribute("aria-pressed")).toBe("false");
-    expect(api.settingsSet).toHaveBeenLastCalledWith(
-      "appearance",
-      expect.stringContaining('"theme":"light"'),
+    await waitFor(() =>
+      expect(api.settingsSet).toHaveBeenLastCalledWith(
+        "appearance",
+        expect.stringContaining('"theme":"light"'),
+      ),
     );
   });
 

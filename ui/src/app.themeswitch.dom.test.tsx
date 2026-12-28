@@ -18,7 +18,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import {
@@ -29,6 +29,7 @@ import {
   type Theme,
 } from "./lib/store";
 import { installThemeSheet, terminalPainted } from "./design/themesheet.testkit";
+import { mergeLikeTheHost } from "./settingsrows.harness";
 
 beforeAll(() => {
   installThemeSheet();
@@ -208,7 +209,7 @@ describe("a stored chrome, read by this build", () => {
     );
   });
 
-  it("the_three_chrome_keys_are_read_once_and_never_written_back", async () => {
+  it("the_three_chrome_keys_are_read_once_and_never_again", async () => {
     const a = appearanceFromStored({ chromeId: "graphite", themeSync: false, quietChrome: false });
     expect(a.theme).toBe("dark");
     // Quiet chrome off drew every readout, so all four start on.
@@ -221,12 +222,17 @@ describe("a stored chrome, read by this build", () => {
     vi.spyOn(api, "settingsGet").mockImplementation(async (key: string) =>
       key === "appearance" ? JSON.stringify({ chromeId: "paper", quietChrome: true }) : null,
     );
+    mergeLikeTheHost();
     const saved = vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
     await useWorkspace.getState().loadAppearance();
     act(() => useWorkspace.getState().setAppearance({ fontSize: 14 }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    // The old ones stay in the row, which is merged (#1022), and are read no more once these are there.
     const written = JSON.parse(saved.mock.calls.at(-1)![1]) as Record<string, unknown>;
-    expect(written.theme).toBe("light");
-    expect(Object.keys(written)).not.toContain("chromeId");
-    expect(Object.keys(written)).not.toContain("quietChrome");
+    expect(written).toMatchObject({ theme: "light", readouts: { tokens: false }, fontSize: 14 });
+    expect(appearanceFromStored({ ...written, theme: "dark", quietChrome: false })).toMatchObject({
+      theme: "dark",
+      readouts: { tokens: false },
+    });
   });
 });

@@ -29,6 +29,7 @@ import {
 } from "../app.harness";
 import { useWorkspace, type Pane } from "./store";
 import { keymapFor } from "./keymap";
+import { mergeLikeTheHost } from "../settingsrows.harness";
 
 /** Settings written, by key, most recent last. */
 let saved: [string, string][];
@@ -48,6 +49,7 @@ function backend(): void {
   });
   vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
   });

@@ -1,0 +1,69 @@
+[
+  {
+    "says": "a field another window changed stays, and inner objects are merged",
+    "row": "{\"pasteHistory\":false,\"fontSize\":13,\"readouts\":{\"cost\":true,\"load\":false}}",
+    "change": { "fields": { "set": { "fontSize": 16, "readouts": { "load": true } } } },
+    "after": { "pasteHistory": false, "fontSize": 16, "readouts": { "cost": true, "load": true } }
+  },
+  {
+    "says": "a key is dropped, and one taken away is kept as null",
+    "row": "{\"tab.new\":\"mod+t\",\"tab.close\":\"mod+w\"}",
+    "change": { "fields": { "set": { "tab.close": null }, "drop": ["tab.new", "not.there"] } },
+    "after": { "tab.close": null }
+  },
+  {
+    "says": "what is only for an empty place does not replace what is there",
+    "row": "{\"theme\":\"light\"}",
+    "change": {
+      "fields": {
+        "set": { "readouts": { "cost": true } },
+        "absent": { "theme": "dark", "readouts": { "cost": false, "load": true } }
+      }
+    },
+    "after": { "theme": "light", "readouts": { "cost": true, "load": true } }
+  },
+  {
+    "says": "a list of values replaces the one before it",
+    "row": "{\"hideSecretPatterns\":[\"a\",\"b\"]}",
+    "change": { "fields": { "set": { "hideSecretPatterns": ["c"] } } },
+    "after": { "hideSecretPatterns": ["c"] }
+  },
+  {
+    "says": "a row that is not there, or is not an object, is an empty one",
+    "row": null,
+    "change": { "fields": { "set": { "fontSize": 16 } } },
+    "after": { "fontSize": 16 }
+  },
+  {
+    "says": "an entry is changed in its place and a new one is last",
+    "row": "[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"B\"}]",
+    "change": { "list": { "by": "id", "put": [{ "id": "a", "name": "A2" }, { "id": "c", "name": "C" }] } },
+    "after": [{ "id": "a", "name": "A2" }, { "id": "b", "name": "B" }, { "id": "c", "name": "C" }]
+  },
+  {
+    "says": "a renamed entry takes the place of the one dropped",
+    "row": "[{\"name\":\"Day\"},{\"name\":\"Night\"}]",
+    "change": { "list": { "by": "name", "put": [{ "name": "Work" }], "drop": [{ "name": "Day" }] } },
+    "after": [{ "name": "Work" }, { "name": "Night" }]
+  },
+  {
+    "says": "a new history row is first, and only the very row named is dropped",
+    "row": "[{\"at\":2,\"setting\":\"x\"},{\"at\":2,\"setting\":\"y\"}]",
+    "change": {
+      "list": { "by": null, "put": [{ "at": 3, "setting": "x" }], "drop": [{ "at": 2, "setting": "x" }], "front": true }
+    },
+    "after": [{ "at": 3, "setting": "x" }, { "at": 2, "setting": "y" }]
+  },
+  {
+    "says": "words are told apart whole, and one another window took out does not come back",
+    "row": "[\"one.example\"]",
+    "change": { "list": { "by": null, "put": ["two.example"], "drop": ["three.example"] } },
+    "after": ["one.example", "two.example"]
+  },
+  {
+    "says": "a row that does not parse holds nothing to keep",
+    "row": "not json",
+    "change": { "list": { "by": "id", "put": [{ "id": "a" }] } },
+    "after": [{ "id": "a" }]
+  }
+]

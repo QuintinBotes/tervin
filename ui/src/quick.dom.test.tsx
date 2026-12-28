@@ -99,6 +99,22 @@ async function mountQuick(): Promise<string> {
 }
 
 describe("the quick terminal's window", () => {
+  it("a_setting_changed_in_a_workspace_window_or_in_settings_toml_is_in_force_here", async () => {
+    let fontSize = 13;
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key) =>
+      key === "appearance" ? JSON.stringify({ theme: "dark", fontSize }) : null,
+    );
+    await mountQuick();
+    fontSize = 16;
+    emit(api.SETTING_CHANGED_EVENT, "appearance");
+    await settle(() => useWorkspace.getState().appearance.fontSize === 16);
+    expect(useWorkspace.getState().appearance.fontSize).toBe(16);
+    fontSize = 18;
+    emit("config://reloaded", { file: "settings", applied: true, path: "", notice: null, recorder: "main" });
+    await settle(() => useWorkspace.getState().appearance.fontSize === 18);
+    expect(useWorkspace.getState().appearance.fontSize).toBe(18);
+  });
+
   it("the_quick_window_mounts_one_pane_and_no_app", async () => {
     await mountQuick();
 

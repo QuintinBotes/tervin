@@ -525,6 +525,94 @@ fn merge(into: &mut Json, from: Json) {
     }
 }
 
+/// What one window changed of a row that several windows keep a copy of (#1022). A window sends
+/// this and never the row, so what another one changed since stays as it is.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowChange {
+    Fields {
+        /// Put into the row, field by field, inner objects too.
+        #[serde(default)]
+        set: Map<String, Json>,
+        #[serde(default)]
+        drop: Vec<String>,
+        /// Written only where the row has no such field.
+        #[serde(default)]
+        absent: Map<String, Json>,
+    },
+    List {
+        /// The field that says two entries are the same one; none means the whole entry does.
+        by: Option<String>,
+        /// In place of the same entry. A new one goes where the first dropped one was, or last.
+        #[serde(default)]
+        put: Vec<Json>,
+        #[serde(default)]
+        drop: Vec<Json>,
+        /// New entries go first instead.
+        #[serde(default)]
+        front: bool,
+    },
+}
+
+impl RowChange {
+    /// The row with the change in it. One that is not what the change is for holds nothing to
+    /// keep, as every reader has it.
+    pub fn onto(self, stored: Option<&str>) -> String {
+        let stored: Option<Json> = stored.and_then(|s| serde_json::from_str(s).ok());
+        match self {
+            Self::Fields { set, drop, absent } => {
+                let mut row = stored
+                    .filter(Json::is_object)
+                    .unwrap_or_else(|| Json::Object(Map::new()));
+                if let Json::Object(fields) = &mut row {
+                    for (field, value) in absent {
+                        fields.entry(field).or_insert(value);
+                    }
+                    for field in &drop {
+                        fields.remove(field);
+                    }
+                }
+                merge(&mut row, Json::Object(set));
+                row.to_string()
+            }
+            Self::List {
+                by,
+                put,
+                drop,
+                front,
+            } => {
+                let same = |a: &Json, b: &Json| match &by {
+                    Some(field) => a.get(field) == b.get(field),
+                    None => a == b,
+                };
+                let mut rows = match stored {
+                    Some(Json::Array(rows)) => rows,
+                    _ => Vec::new(),
+                };
+                let mut new = Vec::new();
+                for entry in put {
+                    match rows.iter_mut().find(|row| same(row, &entry)) {
+                        Some(row) => *row = entry,
+                        None => new.push(entry),
+                    }
+                }
+                let dropped = |row: &Json| drop.iter().any(|gone| same(row, gone));
+                let at = if front {
+                    0
+                } else {
+                    rows.iter().position(dropped).unwrap_or(rows.len())
+                };
+                rows.splice(at..at, new);
+                rows.retain(|row| !dropped(row));
+                Json::Array(rows).to_string()
+            }
+        }
+    }
+}
+
+/// Said to every window but the one that changed a row, with the row's key.
+pub const CHANGED_EVENT: &str = "settings://changed";
+
 /// Serialises every read-modify-write of the rows this file mirrors and of the file itself.
 static WRITING: Mutex<()> = Mutex::new(());
 
@@ -808,6 +896,20 @@ mod tests {
             serde_json::json!({"fontSize":16,"clipboardWrites":"deny"})
         );
         assert_eq!(apply(&store, "[appearance]\nfontSize = 16\n"), Ok(false));
+    }
+
+    #[test]
+    fn a_change_from_a_window_gives_what_the_window_tests_stand_in_host_gives() {
+        // `ui/src/lib/settingsrows.test.ts` reads the same cases, so its stand-in is this.
+        let cases: Vec<Json> =
+            serde_json::from_str(include_str!("../../../ui/src/lib/settingsrows.cases.json"))
+                .unwrap();
+        assert!(cases.len() > 5);
+        for case in cases {
+            let change: RowChange = serde_json::from_value(case["change"].clone()).unwrap();
+            let after: Json = serde_json::from_str(&change.onto(case["row"].as_str())).unwrap();
+            assert_eq!(after, case["after"], "{}", case["says"]);
+        }
     }
 
     #[test]

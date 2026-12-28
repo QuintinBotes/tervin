@@ -12,10 +12,11 @@ import { cleanup, fireEvent, render, waitFor, within, type RenderResult } from "
 import * as api from "../../lib/api";
 import { GHOSTTY_OFF } from "../../lib/ghostty";
 import { DEFAULT_BINDINGS } from "../../lib/keymap";
-import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
-import { DEFAULT_PALETTE_ID, findPalette, registerCustomPalettes, resolvePalette } from "../../design/themes";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
+import { registerCustomPalettes, resolvePalette } from "../../design/themes";
 import { ChangesSection } from "./changes";
 import { OtherTerminalsSection } from "./otherterminals";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 const colours = (red: string): api.OtherTerminalColours => ({
   ansi: [null, red, ...Array<null>(14).fill(null)],
@@ -72,6 +73,7 @@ beforeEach(() => {
     terminalProfiles: onDisk,
     settingsHistory: [],
   });
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "otherTerminalSettings").mockResolvedValue(FOUND);
@@ -204,9 +206,7 @@ it("ticking_a_command_ticks_its_profile_and_takes_what_was_shown", async () => {
   expect(box(again, "command:1")!.checked).toBe(false);
 });
 
-it("what_another_window_saved_since_is_not_written_over", async () => {
-  const theirs = { ...findPalette(DEFAULT_PALETTE_ID), id: "theirs", name: "Theirs" };
-  vi.mocked(api.settingsGet).mockImplementation(async (key) => (key === CUSTOM_THEMES_KEY ? JSON.stringify([theirs]) : null));
+it("a_profile_another_window_saved_since_is_not_written_over", async () => {
   const view = await read();
   fireEvent.click(box(view, "profile:1")!);
   onDisk = { ...onDisk, profiles: [...onDisk.profiles, { id: "home", name: "Home" }] };
@@ -214,7 +214,6 @@ it("what_another_window_saved_since_is_not_written_over", async () => {
   await waitFor(() => expect(saved).toHaveBeenCalled());
   const [profiles] = saved.mock.calls[0] as [api.TerminalProfile[]];
   expect(profiles.map((p) => p.id)).toEqual(["work", "home", "work-2"]);
-  expect(s().customPalettes.map((p) => p.id)).toEqual(expect.arrayContaining(["theirs", "default-iterm2", "work-iterm2"]));
 });
 
 it("a_profile_that_opens_something_else_is_not_the_one_that_is_there", async () => {

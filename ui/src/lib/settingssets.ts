@@ -16,6 +16,7 @@ import * as api from "./api";
 import { paletteExists } from "../design/themes";
 import type { DisclosureLevel } from "./disclosure";
 import { DEFAULT_BINDINGS, Keymap, mergeBindings } from "./keymap";
+import { listChange } from "./settingsrows";
 import { fitsNow, inOnePress, ordinarySettings, type SettingValue } from "./settingshistory";
 import { describeError, useWorkspace, type Appearance } from "./store";
 import { t } from "./strings";
@@ -156,15 +157,17 @@ async function read(): Promise<SettingsSet[]> {
 /**
  * One read or write at a time, each over the row as it stands, so an old read never lands on a
  * newer write.
- *
- * shortcut: two windows saving a set within the same few milliseconds keep one of them; a command
- * of the host's own that adds one is the answer if that is ever seen.
  */
 let queue: Promise<unknown> = Promise.resolve();
 
 /** Read the row, again if it was read before: another window may have written it. */
 export function loadSettingsSets(): void {
   queue = queue.then(read).then(publish, () => undefined);
+}
+
+/** Another window changed the row, or another one, which this list does not follow. */
+export function rereadSettingsSets(key: string): void {
+  if (key === SETTINGS_SETS_KEY && sets !== null) loadSettingsSets();
 }
 
 export function useSettingsSets(): SettingsSet[] | null {
@@ -181,9 +184,10 @@ export function useSettingsSets(): SettingsSet[] | null {
 function change(to: (now: SettingsSet[]) => SettingsSet[] | string, done: string): Promise<string> {
   const run = queue.then(async () => {
     try {
-      const next = to(await read());
+      const now = await read();
+      const next = to(now);
       if (typeof next === "string") return next;
-      await api.settingsSet(SETTINGS_SETS_KEY, JSON.stringify(next));
+      await api.settingsMerge(SETTINGS_SETS_KEY, listChange("name", now, next));
       publish(next);
       return done;
     } catch (e) {

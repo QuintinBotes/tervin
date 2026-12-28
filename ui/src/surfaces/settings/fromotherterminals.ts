@@ -21,7 +21,7 @@ import {
 import { keymapInForce, overlap } from "../../lib/ghostty";
 import { canPutBack } from "../../lib/settingssets";
 import { APPEARANCE_NAMES, inOnePress } from "../../lib/settingshistory";
-import { CUSTOM_THEMES_KEY, DEFAULT_APPEARANCE, useWorkspace, type Appearance } from "../../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace, type Appearance } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { relativeLuminance } from "../../design/contrast";
 import { themeIdFromName } from "../../design/theme-file";
@@ -317,19 +317,6 @@ export function offersOf(app: string, found: api.OtherTerminalFound, s: Now): Of
   return out;
 }
 
-/** Palettes saved in another window since this one read them. The row is written whole, without them. */
-async function palettesOfOtherWindows(): Promise<void> {
-  try {
-    const stored: unknown = JSON.parse((await api.settingsGet(CUSTOM_THEMES_KEY)) ?? "[]");
-    const { customPalettes, saveCustomPalette } = useWorkspace.getState();
-    for (const palette of Array.isArray(stored) ? (stored as TerminalPalette[]) : []) {
-      if (!customPalettes.some((p) => p.id === palette?.id)) saveCustomPalette(palette);
-    }
-  } catch {
-    // Not a list this build reads, so there is nothing in it to keep.
-  }
-}
-
 /** Take the ticked lines and say what was done, and what was not. */
 export async function takeOffers(ticked: Offer[]): Promise<string> {
   const store = useWorkspace.getState;
@@ -342,7 +329,6 @@ export async function takeOffers(ticked: Offer[]): Promise<string> {
     return refused ? null : palette.id;
   };
 
-  if (takes.some((take) => "palette" in take && take.palette)) await palettesOfOtherWindows();
   const look: Partial<Appearance> = {};
   const keys: BindingOverrides = {};
   const chords: BindingOverrides = {};

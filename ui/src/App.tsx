@@ -67,7 +67,9 @@ import {
   type ThreadView,
   heldIfAgent,
   paneWantsYou,
+  rereadSetting,
 } from "./lib/store";
+import { rereadSettingsSets } from "./lib/settingssets";
 import type { LaunchConfiguration } from "./lib/layouts";
 import type { SavedPane, TabColour } from "./lib/session";
 import { findPalette } from "./design/themes";
@@ -1033,7 +1035,13 @@ export default function App() {
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
         if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
         // The host has written the file's values into the rows; read them as at launch.
-        if (p.file === "settings" && p.applied) void store().loadAppearance();
+        if (p.file === "settings" && p.applied)
+          void store().loadAppearance({ records: p.recorder === api.windowLabel() });
+      }),
+      // Another window changed a setting (#1022). One it keeps to itself is not read again here.
+      api.on<string>(api.SETTING_CHANGED_EVENT, (key) => {
+        void rereadSetting(key);
+        rereadSettingsSets(key);
       }),
       // Spec 015: a Slack post the person switched on, and what came of it.
       api.on<api.Delivery>("notification://delivery", (d) => {

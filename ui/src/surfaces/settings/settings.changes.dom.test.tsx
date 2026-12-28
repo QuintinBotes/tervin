@@ -12,6 +12,7 @@ import { DEFAULT_BINDINGS } from "../../lib/keymap";
 import { ONE_ADJUSTMENT_MS, SETTINGS_HISTORY_CAP } from "../../lib/settingshistory";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { ChangesSection } from "./changes";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 const rows = new Map<string, string>();
 const store = () => useWorkspace.getState();
@@ -25,6 +26,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T09:00:00Z") });
   rows.clear();
   vi.spyOn(api, "settingsGet").mockImplementation(async (key) => rows.get(key) ?? null);
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => void rows.set(key, value));
   vi.spyOn(api, "systemAppearance").mockResolvedValue("dark");
   useWorkspace.setState({

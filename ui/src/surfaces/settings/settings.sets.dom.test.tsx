@@ -15,6 +15,7 @@ import { MAX_SETS, deleteSet, loadSettingsSets, saveSet, switchToSet } from "../
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { ChangesSection } from "./changes";
 import { SettingsSetsSection } from "./settingssets";
+import { mergeLikeTheHost } from "../../settingsrows.harness";
 
 const s = () => useWorkspace.getState();
 let row: string | null;
@@ -31,6 +32,7 @@ beforeEach(() => {
     settingsHistory: [],
   });
   vi.spyOn(api, "settingsGet").mockImplementation(async (key) => (key === "settingsSets" ? row : null));
+  mergeLikeTheHost();
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     if (key === "settingsSets") row = value;
   });

@@ -2782,6 +2782,14 @@ or change what an agent may do, quiet hours, a mute and the switches that turn a
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
+**A window sends the part of a row it changed, and the host merges it** (#1022). Every window has its own copy of
+the appearance record, the keys, the palettes, the settings history and the hosts a clipboard write is allowed
+from, and a copy can be old. So `settings_merge` takes a `settings_file::RowChange`, fields to set and drop or
+list entries to put and drop, and changes the stored row under the lock above; nothing sends one of these rows
+whole. The host then says the row's key to every other window on `settings://changed`, and
+`ui/src/lib/settingsrows.ts` reads it again once no write of its own is under way. That reread does what the
+control does beside the setting: paste history that went off empties that window's list too.
+
 **The app around the terminal** (#985) is five modules, each holding one decision and its commands.
 
 - `tervin-app/src/editor.rs` opens a file in an editor at its line and column. The editors are looked
@@ -2815,7 +2823,8 @@ reads the elements the shared row pieces mark, so a new row is found by being dr
 the quick terminal, the editor or the Dock icon** (#926). `ui/src/lib/settingshistory.ts`
 compares them on every change to the window's store, so a control, a chord and a saved `settings.toml`
 are recorded by one path, and keeps the last fifty in a `kv` row of their own, `settingsHistory`,
-written by `settings_set` like the rest. What the file refuses because it loosens a guard is not
+written by `settings_merge` like the rest. Only the window that made a change records it. A saved
+`settings.toml` is no window's change, so `config://reloaded` names one `recorder`. What the file refuses because it loosens a guard is not
 recorded either, which `keeps_what_it_refuses_out_of_the_settings_history` holds against the Rust
 list; a rule, a grant or a token is written by a command of its own and never passes there. Putting a
 change back calls the setter its control calls, and only while the setting still holds what the row
@@ -2843,7 +2852,7 @@ finds the files Ghostty reads, follows `config-file` and `theme`, and answers on
 name any file. `ui/src/lib/ghostty.ts` decides what a line means. Its values are drawn over the
 appearance record and never stored in it: `store.ts` holds the drawn record in `appearance` and what
 is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything that stores or
-compares settings reads that. Once the switch has been on, `storedRecord` leaves out every such field
+compares settings reads that. Once the switch has been on, the record holds no such field
 nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
 default. Its keys are laid under the person's own by `keymapInForce`, which is
 what every caller resolves against. A sequence can be of any length: `App` holds its keys while a longer
