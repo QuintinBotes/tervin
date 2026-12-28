@@ -70,13 +70,9 @@ fn local_storage() -> Retained<NSSet<NSString>> {
     NSSet::from_slice(&[unsafe { WKWebsiteDataTypeLocalStorage }])
 }
 
-/// WebKit's network process for `store`, or 0 where there is none yet or it will not say.
+/// WebKit's network process for `store`, or 0 where there is none yet.
 fn network_of(store: &WKWebsiteDataStore) -> i32 {
-    let which = sel!(_networkProcessIdentifier);
-    if !store.respondsToSelector(which) {
-        return 0;
-    }
-    // SAFETY: asked of a store that has it, which answers a `pid_t`.
+    // SAFETY: [`Keeping::start`] has looked that a store has it, and it answers a `pid_t`.
     let pid: i32 = unsafe { msg_send![store, _networkProcessIdentifier] };
     pid.max(0)
 }
@@ -90,8 +86,10 @@ impl Keeping {
     ) -> Result<Self, String> {
         if !store.respondsToSelector(sel!(fetchDataOfTypes:completionHandler:))
             || !store.respondsToSelector(sel!(restoreData:completionHandler:))
+            // Not a published one. Without it an emptied store could not be told from a full one.
+            || !store.respondsToSelector(sel!(_networkProcessIdentifier))
         {
-            return Err("this macOS does not hand out what a site stored".into());
+            return Err("this macOS's WebKit lacks something that keeping sign-ins needs".into());
         }
         if !plain.is_empty() {
             give(store, plain)?;

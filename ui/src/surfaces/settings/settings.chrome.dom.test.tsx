@@ -32,7 +32,7 @@ const THEMES: readonly Theme[] = ["dark", "light"];
  * in spec 041, Integrations in spec 015, Routines in spec 030, Change history in #926, Variable sets in #984,
  * and Settings from another terminal and Sets of settings in #1015).
  */
-const SECTION_COUNT = 27;
+const SECTION_COUNT = 28;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {

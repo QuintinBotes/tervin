@@ -5104,6 +5104,13 @@ type 23, and `Delegate::sign_in` never answers for a certificate it does not acc
 fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
 to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
 
+**A window that keeps sign-ins is that process holding a seal** (#1038, `specs/059-browser-profile/plan.md`). Its web view's store still keeps
+nothing; `preview_keeps.rs` puts cookies and local storage into it at the start and takes them out again, and `profile_seal.rs` is the
+encrypted file and its Keychain key. Both run in the window's process alone. `browser_profile.rs` is Tervin's side: whether something is there, opening
+the window, and deleting the key and then the file. It is asked for by a word before the address on the channel, so `ps` shows any internet window. The channel stays
+open, so that Tervin can end the window and the window seals when Tervin goes. If WebKit's network process was replaced, its cookies went with it and the
+window stops keeping: an empty store must not be sealed over a full one.
+
 **A page in a pane is that same process, with a window that follows the pane** (#1029, `tervin-app/src/page_pane.rs`,
 `specs/page-pane-1029/plan.md`). A second web view in Tervin's own process would give up "a process with
 no Tauri", so there is none: `--in-pane` puts the preview's view in a borderless panel that does not

@@ -2326,7 +2326,7 @@ export const STRINGS = {
   "keptSignIns.forget": "Forget everything",
   "keptSignIns.settings": "The window that keeps sign-ins",
   "keptSignIns.settings.hint":
-    "Opened from the command palette, Open a web page and stay signed in. Cookies with an end date and what sites store in the page are in one encrypted file, whose key is in your Keychain. Agents cannot use the window.",
+    "Open a web page and stay signed in, in the command palette, opens it. Cookies and what sites store are in one encrypted file, whose key is in your Keychain. Agents cannot use the window.",
   "keptSignIns.settings.kept": "Kept on this Mac",
   "keptSignIns.settings.none": "Nothing is kept.",
   "keptSignIns.settings.broken": "The key is in your Keychain and its file is gone, so nothing can be opened.",

@@ -130,7 +130,7 @@ describe("settings, one page", () => {
       notifications: [],
       readouts: [],
       agentTools: ["agents", "agentSkills", "providers", "isolation", "bridge"],
-      advanced: ["integrations", "roles", "boardRules", "routines", "checks", "reviewers", "reviewVoice", "keys", "shell", "variables", "hosts", "sidecars", "extensions", "ledger", "macos", "changes", "about"],
+      advanced: ["integrations", "roles", "boardRules", "routines", "checks", "reviewers", "reviewVoice", "keys", "shell", "variables", "hosts", "sidecars", "extensions", "browser", "ledger", "macos", "changes", "about"],
     };
     for (const [section, groups] of Object.entries(filed)) {
       const under = [

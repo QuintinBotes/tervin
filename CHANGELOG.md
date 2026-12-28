@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### An internet window that stays signed in
+
+- **Open a web page and stay signed in**, in the command palette, opens a site in a window of your own that remembers you the next time. No agent can
+  open, read or use it. What it keeps is in one encrypted file on this Mac, whose key is in your Keychain, and Touch ID is asked each time
+  where the Mac has it (#1038).
+- **Forget everything** is in the window's bar and in Settings, Browser. After 30 days without use Tervin deletes it by itself.
+- It needs macOS 26. Some sites will still ask you to sign in each time. Google sign-in, passkeys, pop-ups and downloads do not work in it, and it closes when Tervin
+  does. Open internet page still keeps nothing.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
