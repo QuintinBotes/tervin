@@ -759,6 +759,562 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.block.output": "Tuloste",
   "inspector.block.reading": "Tallennettu esikatselu, kun koko tulostetta luetaan.",
   "inspector.block.full": "Koko tuloste sellaisena kuin se tallennettiin komennon päättyessä.",
+  "inspector.block.unreadable": "Koko tulostetta ei voitu lukea: {reason}. Yllä on tallennettu esikatselu.",
+  "inspector.block.empty": "Tämä komento ei tuottanut tulostetta.",
+  "workspace.label": "Projektihakemisto",
+  "workspace.header.at": ".tervin/ kansiossa {root}",
+  "workspace.header.reading": "Luetaan .tervin/-hakemistoa…",
+  "workspace.close": "Sulje",
+  "workspace.truncated": "Haku pysähtyi ylärajaansa, joten tässä on osa siellä olevasta eikä kaikkea.",
+  "workspace.member.workflow": "Työnkulku",
+  "workspace.member.notebook": "Muistikirja",
+  "workspace.member.savedCommands": "Tallennetut komennot",
+  "workspace.member.layout": "Käynnistysmääritys",
+  "workspace.member.triggers": "Liipaisimet",
+  "workspace.member.sidecars": "Apuprosessit",
+  "workspace.member.routing": "Reitityssäännöt",
+  "workspace.member.policy": "Säännöt Tervin Rulesille",
+  "workspace.policy.rules": "{n, plural, one {# sääntö} other {# sääntöä}}",
+  "settings.section.sidecars":
+    "Ohjelmat, joita tämän projektin .tervin/sidecars.toml pyytää Tervinia pitämään käynnissä.",
+  "settings.section.extensions":
+    "Paletit, työnkulut, tallennetut komennot ja ohjelmat, jotka asensit kansiosta tai Git-osoitteesta.",
+  "extensions.about":
+    "Laajennus on tiedostokansio, jonka Tervin kopioi ja säilyttää puolestasi, oli mikä tahansa projekti auki. Sellainen voi myös ajaa ohjelman, joka käynnistyy vasta, kun painat Käynnistä. Laajennuksen työnkulun käynnistät sinä, ja jokainen vaihe kulkee Tervin Rulesin kautta.",
+  "extensions.heading.installed": "Asennetut",
+  "extensions.heading.notUsed": "Näitä Tervin ei käytä",
+  "extensions.heading.add": "Lisää laajennus",
+  "extensions.loading": "Luetaan, mitä laajennuksia on asennettu.",
+  "extensions.none": "Yhtään laajennusta ei ole asennettu.",
+  "extensions.unread":
+    "Tervin ei voinut lukea, mitä laajennuksia on asennettu, joten tässä oleva luettelo voi olla vanhempi.",
+  "extensions.unread.again": "Lue luettelo uudelleen",
+  "extensions.switch": "Käytä: {id}",
+  "extensions.switchedOff": "{id} on pois päältä. Mitään siitä ei tarjota eikä käynnistetä.",
+  "extensions.stillNotUsed": "{id} ei ole käytössä. {why}",
+  "extensions.busy": "Tervin tekee vielä sitä, mitä painoit ennen tätä. Paina uudelleen, kun se on valmis.",
+  "extensions.switchedOn": "{id} on päällä. Mitään ei käynnistetty.",
+  "extensions.pick": "Asenna kansiosta",
+  "extensions.git.address": "Git-osoite",
+  "extensions.git.revision": "Commit, haara tai tagi",
+  "extensions.git.pick": "Asenna Git-osoitteesta",
+  "extensions.git.about":
+    "Tervin ottaa yhteyden kyseiseen osoitteeseen vain, kun painat painiketta. Se ei lähetä kirjautumistietoja. github.com-osoitteen kohdalla se kysyy myös api.github.comilta repositorion numeron omistajan ja nimen perusteella, jotta myöhempi tarkistus huomaa, jos nimi kuuluu toiselle repositoriolle. Se ei etsi uudempaa committia ennen kuin painat Tarkista päivitys.",
+  "extensions.git.reading": "Luetaan: {address}",
+  "extensions.fromUnknown": "Tervinillä ei ole merkintää siitä, mistä nämä tiedostot ovat.",
+  "extensions.fromSource": "Asennettu lähteestä {source}, {when}.",
+  "extensions.update.check": "Tarkista päivitys",
+  "extensions.update.check.label": "Tarkista päivitys: {id}",
+  "extensions.update.revision": "Commit, haara tai tagi: {id}",
+  "extensions.update.none":
+    "{id}: yksikään tiedosto ei eroa. Lähteen {source} tiedostot ovat ne, jotka sinulla on.",
+  "extensions.update.title": "Päivitetäänkö {id} versiosta {was} versioon {now}?",
+  "extensions.update.take": "Päivitä",
+  "extensions.update.leave": "Jätä ennalleen",
+  "extensions.update.until":
+    "Versio {version} pysyy asennettuna, kunnes painat Päivitä. Sen jälkeen Tervin säilyttää sen, jotta voit palata siihen.",
+  "extensions.update.untilSame":
+    "Versio {version} pysyy asennettuna, kunnes painat Päivitä. Tiedostot ovat samat, joten se muuttaa Tervinin ilmoittaman alkuperän eikä säilytä mitään, mihin palata.",
+  "extensions.update.untilProgram":
+    "Sen ohjelmaan ei kosketa siihen asti. Päivitä pysäyttää sen ensin eikä käynnistä mitään.",
+  "extensions.update.anotherRepository":
+    "Tämä on eri repositorio kuin se, josta asensit. GitHubin numero sille oli {was} ja on nyt {now}, joten suhtaudu siihen uutena julkaisijana: lue kaikki sen sisältö kuten ensimmäisellä kerralla.",
+  "extensions.update.elsewhere":
+    "Nämä tiedostot eivät ole sieltä, mistä asennetut ovat. Ne tulivat lähteestä {source}. Suhtaudu tähän uutena julkaisijana: lue kaikki sen sisältö kuten ensimmäisellä kerralla.",
+  "extensions.update.sameRepository": "GitHubin numero repositoriolle on yhä {now}.",
+  "extensions.update.notKnown": "Sitä, onko julkaisija yhä sama, ei tiedetä.",
+  "extensions.update.wider": "Se ulottuisi laajemmalle kuin sinulla oleva versio:",
+  "extensions.update.asks": "Se pyytää Terviniltä uutena:",
+  "extensions.update.off": "Kytkit tämän aiemmin pois, ja se pysyy pois päältä.",
+  "extensions.update.dropped": "Se ei enää pyydä:",
+  "extensions.update.program.new": "Versiossa {version} ei ollut ohjelmaa. Tämä ajaa ohjelman:",
+  "extensions.update.program.gone": "Se ei enää aja ohjelmaa. Tämä oli sen komento:",
+  "extensions.update.program.was": "Sen komento muuttui. Se oli:",
+  "extensions.update.program.now": "Se olisi:",
+  "extensions.update.nothingNew": "Se ei pyydä Terviniltä mitään uutta, ja sen komento on sama.",
+  "extensions.update.noFile": "Yksikään tiedosto ei eroa versiosta {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# tiedosto eroaa} other {# tiedostoa eroaa}} versiosta {version}.",
+  "extensions.update.everything": "Kaikki versiossa {version}",
+  "extensions.update.differs": "Mikä eroaa versiosta {version}",
+  "extensions.update.added": "Uusi tiedosto.",
+  "extensions.update.gone": "Poistettu.",
+  "extensions.update.madeExecutable": "Sen voi nyt ajaa ohjelmana.",
+  "extensions.update.notExecutable": "Sitä ei voi enää ajaa ohjelmana.",
+  "extensions.update.sameBytes": "Sen sisältö on sama.",
+  "extensions.update.notText": "Ei tekstiä, joten Tervin ei voi näyttää, mikä siinä muuttui.",
+  "extensions.update.tooLong": "Ei näytetä: tämä ero on suurempi kuin mitä Tervin piirtää yhdelle sivulle.",
+  "extensions.update.notCompared": "Ei näytetä: Tervin ei voinut verrata sen tekstiä.",
+  "extensions.update.failed": "Tervin ei voinut verrata tiedostojen tekstiä. {why}",
+  "extensions.update.hash.was": "SHA-256 ennen: {hash}",
+  "extensions.update.hash.now": "SHA-256 nyt: {hash}",
+  "extensions.previous":
+    "Tervin säilyttää tätä edeltävän version {version}, lähde {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Palaa versioon {version}",
+  "extensions.previous.back.label": "Palaa versioon {version}: {id}",
+  "extensions.previous.done": "{id} on taas versiossa {version}. Mitään ei käynnistetty.",
+  "extensions.source.git": "{address}, commit {commit}",
+  "extensions.source.folder": "kansio {folder}",
+  "extensions.source.unknown": "paikka, josta Tervinillä ei ole merkintää",
+  "extensions.dataOnly": "Vain tietoa",
+  "extensions.runsProgram": "Ajaa ohjelman",
+  "extensions.kindUnknown": "Ei tiedetä, ajaako se ohjelman",
+  "extensions.program.warning":
+    "Ajaa ohjelman sinun nimissäsi. Tervin ei pysäytä sitä, mitä tuo ohjelma tekee itse.",
+  "extensions.program.confined":
+    "macOS pitää tämän ohjelman erossa tiedostoistasi ja verkosta. Tervin tarkisti sen tällä Macilla, kun ohjelma käynnistyi. Ohjelma voi lukea oman kansionsa sekä macOS:n, Xcoden ja Homebrew'n kansiot ja kirjoittaa omaan kansioonsa.",
+  "extensions.program.confined.network":
+    "Se voi käyttää verkkoa, myös tämän Macin palvelimia. macOS pitää sen erossa tiedostoistasi.",
+  "extensions.program.confined.unchecked":
+    "Ajaa ohjelman, jonka macOS:n on määrä pitää erossa tiedostoistasi ja verkosta. Tervin tarkistaa sen tällä Macilla ennen ohjelman käynnistämistä eikä käynnistä sitä, jos tarkistus epäonnistuu.",
+  "extensions.program.confined.network.unchecked":
+    "Ajaa ohjelman, joka voi käyttää verkkoa, myös tämän Macin palvelimia, ja jonka macOS:n on määrä pitää erossa tiedostoistasi. Tervin tarkistaa sen tällä Macilla ennen ohjelman käynnistämistä eikä käynnistä sitä, jos tarkistus epäonnistuu.",
+  "extensions.program.network.asked": "Se pyytää saada käyttää verkkoa, myös tämän Macin palvelimia.",
+  "extensions.program.starts":
+    "Asentaminen ei käynnistä sitä. Käynnistät sen täällä Asetuksissa, ja Tervin Rules päättää tästä komennosta joka kerta. Laajennuksen poistaminen pysäyttää sen, mutta Tervin ei tiedä, mitä se on kirjoittanut muualle.",
+  "extensions.program.asks": "Mitä se voi pyytää Terviniltä:",
+  "extensions.program.asksNothing": "Se ei pyydä Terviniltä mitään.",
+  "extensions.program.switches":
+    "Mitä se voi pyytää Terviniltä. Pois kytkemäsi torjutaan seuraavasta kutsusta alkaen. Kytkin ei muuta sitä, mitä ohjelma tekee itse.",
+  "extensions.program.switch": "{ask}, laajennus {id}",
+  "extensions.program.reason": "Tekijän perustelu:",
+  "extensions.program.start.label": "Käynnistä ohjelma: {id}",
+  "extensions.program.stop.label": "Pysäytä ohjelma: {id}",
+  "extensions.program.log.label": "Loki: {id}",
+  "extensions.program.loading": "Luetaan, missä tilassa sen ohjelma on.",
+  "extensions.program.unread": "Tervin ei voinut lukea, missä tilassa sen ohjelma on: {why}",
+  "extensions.executable": "Voidaan ajaa ohjelmana",
+  "extensions.summary":
+    "{palettes, plural, one {# paletti} other {# palettia}}, {workflows, plural, one {# työnkulku} other {# työnkulkua}}, {commands, plural, one {# tallennettu komento} other {# tallennettua komentoa}}.",
+  "extensions.notUsed": "Ei käytössä.",
+  "extensions.again": "Lue sen tiedostot",
+  "extensions.again.label": "Lue uudelleen tiedostot: {id}",
+  "extensions.remove": "Poista",
+  "extensions.remove.label": "Poista {id}",
+  "extensions.installed": "Asennettu: {id}.",
+  "extensions.removed":
+    "Poistettu: {id}. Tervin poisti kopionsa, vanhemman version, jos sellaisen säilytti, ja sille mahdollisesti tekemänsä yksityisen kansion, eikä mitään muuta.",
+  "extensions.bytes": "{n, plural, one {# tavu} other {# tavua}}",
+  "extensions.adds.manifest": "Nimeää laajennuksen.",
+  "extensions.adds.program": "Ohjelma, jonka se ajaa.",
+  "extensions.adds.palette": "Terminaalin paletti:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Työnkulku, jossa # komento:} other {Työnkulku, jossa # komentoa:}}",
+  "extensions.adds.commands": "{n, plural, one {# tallennettu komento.} other {# tallennettua komentoa.}}",
+  "extensions.adds.nothing": "Ei lisää mitään. Se kopioidaan muiden mukana.",
+  "extensions.sheet.title": "Asennetaanko {id} {version}?",
+  "extensions.sheet.adds": "Mitä se lisää",
+  "extensions.sheet.program": "Sen ohjelma",
+  "extensions.sheet.noProgram": "Sen manifesti ei nimeä ohjelmaa.",
+  "extensions.sheet.files": "Sen tiedostot",
+  "extensions.sheet.off": "Kytkit pois: {id}. Se pysyy pois päältä, kunnes kytket sen päälle.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Tämä on kansion # tiedosto} other {Nämä ovat kansion kaikki # tiedostoa}}. Tervin kopioi ne, eikä kukaan ole katselmoinut niitä puolestasi. Jos jokin kopioista muuttuu myöhemmin, Tervin lakkaa käyttämästä laajennusta ja kysyy sinulta uudelleen.",
+  "extensions.sheet.from": "Lähde {address}, commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Tämä on kyseisen commitin # tiedosto} other {Nämä ovat kyseisen commitin kaikki # tiedostoa}}. Tervin kopioi ne, eikä kukaan ole katselmoinut niitä puolestasi. Jos jokin kopioista muuttuu myöhemmin, Tervin lakkaa käyttämästä laajennusta ja kysyy sinulta uudelleen.",
+  "extensions.sheet.replaces":
+    "Sinulla on jo {id}, eikä tuo kopio ole käytössä, joten Tervin ei vertaa näitä tiedostoja siihen. Tämän asentaminen korvaa sen.",
+  "extensions.sheet.digest":
+    "SHA-256 kaikista nimistä, kaikista tavuista ja siitä, mitkä tiedostot voidaan ajaa: {digest}",
+  "extensions.sheet.install": "Asenna",
+  "extensions.sheet.cancel": "Peruuta",
+  "extensions.sheet.listed":
+    "Luettelon osoitteessa {address} listaama. Tiedostot vastaavat luettelon tiivisteitä. Kukaan ei ole katselmoinut koodia puolestasi.",
+  "extensions.revoked":
+    "Luettelo osoitteessa {by} peruutti nämä tiedostot, sellaisena kuin Tervin luki sen {when}. Sen antama syy:",
+  "extensions.revoked.on": "Kytkit sen uudelleen päälle.",
+  "extensions.turnOn": "Kytke uudelleen päälle",
+  "extensions.turnOn.label": "Kytke uudelleen päälle: {id}",
+  "extensions.turnedOn":
+    "Kytketty uudelleen päälle: {id}. Luettelon uusi syy kytkee sen taas pois. Sen ohjelmaa, jos sellainen on, ei käynnistetty.",
+  "catalogues.title": "Luettelot",
+  "catalogues.about":
+    "Luettelo on allekirjoitettu lista laajennuksista, jota joku ylläpitää julkisessa Git-repositoriossa. Tervinissä ei ole yhtään valmiina. Se ottaa yhteyden osoitteeseen vain, kun painat painiketta tässä, joten luettelon peruutukset tulevat tietoosi vasta, kun luet sen uudelleen.",
+  "catalogues.loading": "Luetaan, mitä luetteloita olet lisännyt.",
+  "catalogues.none": "Yhtään luetteloa ei ole listattu.",
+  "catalogues.unread": "Tervin ei voinut lukea, mitä luetteloita olet lisännyt.",
+  "catalogues.address": "Luettelon osoite",
+  "catalogues.look": "Lue luettelo lisätäksesi sen",
+  "catalogues.read": "Lue uudelleen",
+  "catalogues.read.label": "Lue uudelleen: {address}",
+  "catalogues.read.when":
+    "Viimeksi luettu {when}. Sen listan numero on {number}, ja siinä on {n, plural, one {# laajennus} other {# laajennusta}}.",
+  "catalogues.stopped": "Lukeminen {when} pysäytettiin, ja aiemmin luettu säilytetään.",
+  "catalogues.key": "Allekirjoitettu avaimella {key}",
+  "catalogues.search": "Hae nimistä ja kuvauksista",
+  "catalogues.listed":
+    "Listattu ei tarkoita katselmoitua: luettelo kertoo, missä laajennuksen tiedostot ovat, eikä kukaan ole katselmoinut koodia puolestasi. Lista ei kerro, mikä ajaa ohjelman; asennusta edeltävä sivu kertoo.",
+  "catalogues.found": "{n, plural, one {# laajennus.} other {# laajennusta.}}",
+  "catalogues.found.first": "Ensimmäiset {n} piirretään.",
+  "catalogues.more": "Piirrä {n} lisää",
+  "catalogues.entry.from": "Lähde {repository}, listannut {address}",
+  "catalogues.install": "Asenna",
+  "catalogues.install.label": "Asenna {id} {version} osoitteesta {address}",
+  "catalogues.sheet.title": "Lisätäänkö tämä luettelo?",
+  "catalogues.sheet.key": "Lista on allekirjoitettu avaimella, jonka sormenjälki on tämä:",
+  "catalogues.sheet.means":
+    "Vertaa sitä siihen, jonka ylläpitäjä julkaisee muualla. Tervin ei tiedä, kenen avain se on. Tästä lähtien se pysäyttää lukemisen, joka löytää toisen avaimen.",
+  "catalogues.sheet.lists":
+    "Listan numero on {number}, ja siinä on {n, plural, one {# laajennus} other {# laajennusta}}.",
+  "catalogues.sheet.add": "Lisää",
+  "extensions.from": "lähde {id}",
+  "extensions.planChanged":
+    "Laajennuksen {id} tiedostot muuttuivat sen jälkeen, kun nämä rivit listattiin. Mitään ei ajettu. Tässä ovat sen rivit nyt.",
+  "extensions.notice":
+    "Laajennus {id} ei ole käytössä. {why} Se löytyy kohdasta Asetukset, Lisäasetukset, Laajennukset.",
+  "sidecars.unread": "Tervin ei voinut lukea tämän projektin apuprosesseja: {why}",
+  "sidecars.none": "{project}: ei apuprosesseja määritettynä.",
+  "sidecars.held": "Tervin Rules kysyi käynnistämisestä: {name}. Vastaa hyväksyntänäkymässä.",
+  "sidecars.cwd": "Ajetaan kansiossa {cwd}",
+  "sidecars.file": "{path}, tämän repositorion tiedosto, SHA-256 {sha}…",
+  "sidecars.start": "Käynnistä",
+  "sidecars.stop": "Pysäytä",
+  "sidecars.log": "Loki",
+  "sidecars.log.whose": "{name}, sen omat sanat sellaisina kuin se tulosti ne:",
+  "sidecars.log.none": "Tervin ei ole käynnistänyt sitä.",
+  "contributions.title": "Apuprosesseilta",
+  "contributions.none": "Yksikään apuprosessi ei ole tuonut mitään.",
+  "contributions.from": "Apuprosessilta {name}",
+  "contributions.badge": "Apuprosessilta {name}, aihe {target}",
+  "contributions.extension.title": "Mitä se näyttää",
+  "contributions.extension.from": "Laajennukselta {name}",
+  "contributions.extension.badge": "Laajennukselta {name}, aihe {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, varoituksena: {text}",
+  "contributions.more": "{n} lisää kohdassa Asetukset, Apuprosessit",
+  "contributions.answer": "Vastaa kysymykseen ({name}): {title}",
+  "form.asks": "{name} kysyy",
+  "form.no_password": "Älä kirjoita salasanaa tähän. Tämä menee vastaanottajalle {name}.",
+  "form.send": "Lähetä: {name}",
+  "form.decline": "Kieltäydy",
+  "form.choose": "Ei valittu",
+  "form.required": "{label} tarvitsee vastauksen ennen kuin tämän voi lähettää.",
+  "form.requiredMark": "(tarvitsee vastauksen)",
+  "form.whole": "{label} ottaa kokonaisluvun.",
+  "form.number": "{label} ottaa luvun.",
+  "workspace.entry.panes": " · {n, plural, one {# paneeli} other {# paneelia}}",
+  "workspace.tag.notRunning": "ei käynnissä",
+  "workspace.tag.notRunning.why": "Tämä liipaisin ei ole käynnissä, joten se ei osu mihinkään.",
+  "workspace.tag.offInFile": "pois tiedostossa",
+  "workspace.tag.offInFile.why": "Commitoitu tiedosto kytki tämän liipaisimen pois. Se ei osu mihinkään.",
+  "workspace.tag.outputAttached": "tuloste liitetään",
+  "workspace.tag.outputAttached.why":
+    "Tämä liipaisin pyytää, että osuman antaneen komennon tuloste lähetetään kehotteen mukana.",
+  "workspace.tag.noOutputAttached": "tulostetta ei liitetä",
+  "workspace.tag.noOutputAttached.why":
+    "Se ei pyytänyt liittämään osuman antaneen komennon tulostetta, eikä toiminto tee mitään ilman sitä.",
+  "workspace.tag.enabled": "käytössä",
+  "workspace.tag.enabled.why": "Alla kirjattu vastaus kattaa tämän.",
+  "workspace.tag.notEnabled": "ei käytössä",
+  "workspace.tag.notEnabled.why":
+    "Tervin löysi tämän, eikä sille ole kerrottu, että sitä saa käyttää. Liipaisin osuu silti; tätä toimintoa ei tapahdu.",
+  "workspace.tag.found": "löydetty · ei käytössä",
+  "workspace.tag.found.why": "Tervin löysi tämän tiedoston, eikä sille ole kerrottu, että sitä saa käyttää.",
+  "workspace.tag.matchingNow": "osuu nyt",
+  "workspace.tag.matchingNow.why":
+    "Käännetty projektin avauksessa ja osuu tämän projektin tulosteeseen. Alla oleva vastaus päättää toimintokohtaisesti.",
+  "workspace.tag.unreadable": "ei voitu lukea",
+  "workspace.tag.unreadable.why":
+    "Tervin ei voinut lukea tätä tiedostoa, joten tässä ei ole mitään otettavaa käyttöön.",
+  "workspace.action.runs": "Ajaa",
+  "workspace.action.startsThread": "Käynnistää Threadin",
+  "workspace.action.highlight": "Merkitsee rivin",
+  "workspace.action.notify": "Ilmoittaa siitä",
+  "workspace.action.capture": "Merkitsee sen Blockiin",
+  "workspace.active.highlight":
+    "Ei suoriteta: mikään tässä koontiversiossa ei merkitse riviä paneelin sisällä. Osumasta jäävä merkintä on huomautus sen Blockissa.",
+  "workspace.active.notify":
+    "Jo käytössä: yksi rivi ilmoituspalkissasi, jossa on tämän liipaisimen nimi tästä tiedostosta. Se ei aja eikä lähetä mitään.",
+  "workspace.active.capture": "Jo käytössä: tämä ei aja eikä lähetä mitään.",
+  "workspace.reach.notebook.prose": "Pelkkää tekstiä: tässä muistikirjassa ei ole komentosoluja.",
+  "workspace.reach.notebook.cells": "Komentosoluja, jotka ajetaan yksi kerrallaan Muistikirjat-paneelista.",
+  "workspace.reach.savedCommands":
+    "Listattu tässä, ei omaksuttu: Tallennetut komennot tarjoaa ne, jotka tallensit tällä koneella. Käyttöönotto ei lisää näitä niihin.",
+  "workspace.reach.layout":
+    "Avataan vain täältä, Katselmoi-painikkeella: se listaa jokaisen paneelin hakemiston ja komennon ja pudottaa kaiken, mitä tiedosto nimeää ajettavaksi, ennen kuin mitään avataan, eikä mitään avata ennen kuin painat siellä Avaa. Sen lukeminen vaatii, että tämä hakemisto on otettu käyttöön. Yhteydet → Käynnistysmääritykset tarjoaa vain tälle koneelle tallennetut.",
+  "workspace.layout.review": "Katselmoi",
+  "workspace.reach.sidecars":
+    "Ohjelmat, joita tämä projekti pyytää Tervinia pitämään käynnissä. Käyttöönotto ei käynnistä niistä yhtäkään: kukin käynnistyy vasta, kun painat Käynnistä kohdassa Asetukset, Lisäasetukset, Apuprosessit, ulkoisen ohjauksen ollessa päällä, ja sen komentorivi menee silti Tervin Rulesille. Se, mitä apuprosessi lähettää verkkoon, on sen omaa, eikä Tervin seuraa sitä.",
+  "workspace.reach.routing":
+    "Säännöt, jotka ehdottavat, mille agentille Task menee. Käyttöönotto antaa päällä olevien sääntöjen valita agentin ennen omiasi, omien profiiliesi joukosta; sääntö nimeää vain runtimen eikä mitään muuta, eikä aja mitään.",
+  "workspace.reach.policy":
+    "Tämän hakemiston käyttöönotto ei kata tätä. Asetukset, Hyväksynnät kertoo, mitkä näistä säännöistä ovat voimassa, ja siellä sallivan säännön hyväksyt.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# niistä sallii, ja on} other {# niistä sallii, ja ne ovat}} voimassa vain niin kauan kuin olet hyväksynyt tämän tiedoston täsmälliset tavut siellä.",
+  "workspace.routing.keywords": "kun Task sanoo",
+  "workspace.routing.categories": "tai luokalle",
+  "workspace.routing.off.why": "Commitoitu tiedosto kytki tämän säännön pois. Se ei valitse mitään.",
+  "workspace.routing.always": "ei koskaan itsestään: ei avainsanaa eikä luokkaa",
+  "workspace.decision.rules": "{lines} ja {n, plural, one {# reitityssääntö} other {# reitityssääntöä}}",
+  "workspace.reach.triggers":
+    "Nämä osuvat nyt tämän projektin tulosteeseen. Käyttöönotto kattaa vain ne kaksi toimintoa, jotka ulottuvat paneelin ulkopuolelle: komennon ajamisen ja Threadin käynnistämisen osuman antaneen komennon tuloste liitettynä. Liipaisimen ajama komento menee silti Tervin Rulesille, kuten kirjoittamasi.",
+  "workspace.stale":
+    "Nämä tiedostot ovat muuttuneet sen jälkeen, kun otit ne käyttöön ({when}), joten tuo vastaus ei enää kata yllä olevaa. Mitään täältä ei ajeta eikä käynnistetä ennen kuin se on luettu uudelleen.",
+  "workspace.stale.matching":
+    " Sen {n, plural, one {# liipaisin osuu} other {# liipaisinta osuu}} yhä tämän projektin tulosteeseen, mikä ei aja mitään.",
+  "workspace.unattended.lead": "Mitä käyttöönotto käynnistää ilman sinua: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# komennon} other {# komentoa}}, jonka tai jotka tämän kohdan liipaisin ajaa",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Threadin} other {# Threadia}}, jonka tai jotka tämän kohdan liipaisin käynnistää",
+  "workspace.unattended.and": ", ja ",
+  "workspace.unattended.rules":
+    ". Liipaisin laukeaa, kun kuvio osuu tämän projektin tulosteeseen, vaikka kukaan ei ole paikalla. Sen ajama komento viedään Tervin Rulesille kuten mikä tahansa muu: ne pysäyttävät sen, minkä jokin sääntö nimeää ja minkä luokittelija katsoo riskialttiiksi, ja sallivat muun kysymättä.",
+  "workspace.unattended.output":
+    " Thread, joka pyytää myös liittämään osuman antaneen komennon tulosteen, lähettää tulosteen sille agentille, joka ajaa sen; se on ainoa asia tässä hakemistossa, joka lähtee tältä koneelta.",
+  "workspace.decision.lines": "{n, plural, one {tämä # komentorivi} other {nämä # komentoriviä}}",
+  "workspace.decision.above": "mitä yllä on",
+  "workspace.decision.notPolicy": "{lines}, ei policy.yaml",
+  "workspace.decision.given":
+    "Otettu käyttöön {when}, täsmälleen seuraaville: {lines}. Mikä tahansa muutos mihin tahansa niistä kysyy uudelleen.",
+  "workspace.decision.pending":
+    "Käyttöönotto kirjaa, että olet lukenut: {lines}. Työnkulku, muistikirjan solu ja käynnistysmääritys käynnistetään yhä käsin, ja jokainen sellaisen vaihe menee Tervin Rulesille; muutos mihin tahansa näistä tiedostoista kysyy uudelleen eikä peri tätä vastausta.",
+  "workspace.decision.withdraw": "Peru",
+  "workspace.decision.enable": "Ota käyttöön tässä projektissa",
+  "keymap.scope.global": "Kaikkialla",
+  "keymap.scope.global.hint":
+    "Voimassa, missä näppäimistö onkin, myös paneelin sisällä. Tässä oleva yhdistelmä ei koskaan päädy terminaaliin.",
+  "keymap.scope.terminal": "Terminaalipaneelissa",
+  "keymap.scope.terminal.hint":
+    "Verrataan ennen yleisiä sidontoja, kun paneeli on kohdistettuna, joten tässä oleva sidonta varjostaa samanmuotoisen yleisen eikä törmää siihen.",
+  "keymap.scope.overlay": "Kun päällyskerros on auki",
+  "keymap.scope.overlay.hint":
+    "Paletti, haku, Asetukset ja muut. Niillä on jo näppäimistö, joten Escape on tässä sidonta eikä pelkkä kirjain vieläkään.",
+  "keymap.scope.composer": "Agentin viestikentässä",
+  "keymap.scope.composer.hint": "Agentit-näkymän kehotekenttä.",
+  "keymap.scope.approval": "Paneelissa, joka piirtää hyväksyntää",
+  "keymap.scope.approval.hint":
+    "Paneeli, jonka agentti odottaa pyyntöä, jonka Tervin voi vielä pysäyttää. Terminaalin näppäimet toimivat tässäkin. Vain torjuminen on sidottu: salliminen vaatii painalluksen kortilla.",
+  "keymap.none.searchNext":
+    "Mikään ei lähetä sitä. Osumien läpikäynti on vain haun päällyskerroksessa, näppäimillä Enter ja ⇧Enter.",
+  "keymap.none.searchPrev": "Mikään ei lähetä sitä. ⇧Enter siirtyy taaksepäin haun päällyskerroksessa.",
+  "keymap.none.agentMode":
+    "Mikään ei lähetä sitä, eikä agenttitilaa ole vaihdettavaksi: Thread toimii agenttiprofiilin alla, jonka ⇧⌘P avaa.",
+  "keymap.component.composerSend":
+    "Threadin viestikenttä käsittelee tämän itse; sidonnan vaihtaminen tässä ei siirrä sitä. Sekä ⌘⏎ että ⌃⏎ lähettävät.",
+  "keymap.component.agentInterrupt":
+    "Threadin viestikenttä käsittelee tämän itse; sidonnan vaihtaminen tässä ei siirrä sitä. Escape keskeyttää vuoron vain natiivissa kehotteen muokkaustilassa ja vain, kun runtime sanoo, että vuoron voi keskeyttää; vim- ja emacs-tiloissa sen tekee ⌘.",
+  "keymap.component.composerRoute":
+    "Threadin viestikenttä käsittelee tämän itse; sidonnan vaihtaminen tässä ei siirrä sitä. Sekä ⌘I että ⌃I vaihtavat reittiä, ja viestikentän Agentti | Terminaali -valitsin on sama kytkin napsautuksena.",
+  "keymap.sendText.empty": "Ei mitään lähetettävää. Kirjoita teksti, escape-merkinnät mukaan lukien.",
+  "keymap.sendText.controlChar":
+    "Teksti sisältää kirjaimellisen ohjausmerkin, jota sidonnan nimi ei voi näyttää. Kirjoita se muodossa \\r, \n, \\t tai \\xHH.",
+  "keymap.tabGoto.hint": "Välilehden sijainti rivillä, numerointi alkaa ykkösestä.",
+  "keymap.tabGoto.refusal": "Argumentti on välilehden sijainti: kokonaisluku, numerointi alkaa ykkösestä.",
+  "keymap.hotkey.modifierOnly": "Tuo on pelkkä muunnosnäppäin, joka on yhdistelmän alku eikä yhdistelmä.",
+  "keymap.hotkey.noModifier":
+    "Käyttöjärjestelmä varaa muunnosnäppäimettömän yleisen pikanäppäimen kaikille sovelluksille, joten näppäin lakkaisi päätymästä siihen, mihin kirjoitat. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin ei voi nimetä tuota näppäintä käyttöjärjestelmälle. Käytä kirjainta, numeroa, funktionäppäintä, nuolinäppäintä tai välimerkkinäppäintä.",
+  "keymap.advice.apple": "Lisää Command, Control tai Option.",
+  "keymap.advice.other": "Lisää Control tai Alt.",
+  "keymap.terminal.tab": "Tab täydentää sanan zsh:ssa ja fishissä.",
+  "keymap.terminal.escape": "Escape on näppäinpainallus, josta vim ja readline ovat riippuvaisia.",
+  "keymap.terminal.enter": "Enter ajaa komennon.",
+  "keymap.terminal.backspace": "Askelpalautin muokkaa komentoriviä.",
+  "disclosure.note.guided": "Yksi selkokielinen virke komennon alla, ei toista.",
+  "disclosure.note.standard": "Oletus. Selityksiä siellä, missä näkymällä on sellainen annettavana.",
+  "disclosure.note.expert":
+    "Ei selittävää tekstiä eikä vahvistusta, joka ei ole turvallisuuden kannalta olennainen. Turvallisuusvahvistukset jäävät: mikään Tervinin taso ei poista niitä.",
+  "disclosure.readsToday":
+    "Yksi näkymä lukee tason: Ohjatussa tilassa Blockissa on komennon alla yksi virke, kun Tervinin luokittelijalla on sellainen, eikä mitään, kun ei ole. Mikään muu ei vielä muutu. Asiantuntija ei poista tekstiä, eikä mikään taso poista turvallisuusvahvistusta.",
+  "ledger.unread":
+    "Ledgeriä ei voitu lukea: tämä ikkuna ei voinut kysyä, mikä ei kerro mitään siitä, mitä ajettiin. {detail}",
+  "ledger.reading": "Luetaan Ledgeriä…",
+  "ledger.actor.you": "Sinä, tämän koneen kehotteessa.",
+  "ledger.actor.agent": "Agentin vuoro. Runtime kutsui itseään nimellä {id}.",
+  "ledger.actor.trigger": "Määrittämäsi liipaisin nimeltä {name}.",
+  "ledger.actor.external":
+    "Jokin Tervinin ulkopuolinen, joka nimesi itsensä: {tool}. Socket ei voi todistaa, kuka siihen yhdisti.",
+  "ledger.actor.sidecar":
+    "Tämän projektin .tervin/-hakemiston apuprosessi {name}, jonka Tervin käynnisti: pyynnössä oli Tervinin sille antama nonce. Sinun nimissäsi ajettavalla prosessilla, joka lukisi apuprosessin ympäristön, olisi sama nonce.",
+  "ledger.actor.extension":
+    "Laajennuksen {id} ohjelma, jonka pyysit käynnistämään. Tervin Rules päätti siitä, eikä Tervin pysäytä sitä, mitä ohjelma tekee itse.",
+  "ledger.actor.unresolved":
+    "Tervin ei voinut päätellä, kuka ajoi tämän. Se ajettiin Threadille avatussa paneelissa, eikä siihen voitu yhdistää yhtään Tervinin näkemää lähetystä.",
+  "ledger.actor.unreadable":
+    "Toimija, jota tämä koontiversio ei osaa lukea. Kuka tämän ajoi, ei ole tässä tiedossa.",
+  "ledger.gate.unreadable":
+    "Portti, jota tämä koontiversio ei osaa lukea. Mikään tässä ei kerro, olisiko se voinut pysäyttää tämän.",
+  "ledger.gate.held": "Tervin pidätti tämän ennen ajamista ja odotti vastausta.",
+  "ledger.gate.observed": "Tervin näki tämän eikä voinut pysäyttää sitä. Se on kirjattu, ei hyväksytty.",
+  "ledger.gate.ungated":
+    "Mikään sääntö ei kysynyt tästä, joten mikään ei pidättänyt sitä. Se ei ole sama asia kuin salliminen.",
+  "ledger.column.stoppable": "Pidättikö Tervin tämän ennen ajamista vai vain katsoi sen menevän ohi.",
+  "ledger.when.unrecorded": "Tervin ei kirjannut, milloin tämä alkoi.",
+  "ledger.filter.notYou": "Agentit, liipaisimet ja kaikki Tervinin ulkopuolinen.",
+  "ledger.filter.couldntStop": "Tervin näki näiden menevän ohi eikä olisi voinut estää niitä.",
+  "ledger.filter.stopped": "Torjuttu ennen ajamista tai pysäytetty kesken.",
+  "ledger.controls.label": "Rajaa Ledgeriä",
+  "ledger.search.label": "Rajaa Ledgeriä tekstillä",
+  "ledger.search.placeholder": "rajaa komennon, ajajan tai hakemiston mukaan",
+  "ledger.count": "{shown}/{loaded} näytetään · uusin ensin",
+  "ledger.count.paged":
+    "{shown}/{loaded} näytetään · uusin ensin · uusimmat {limit}, niin pitkälle kuin tämä luettelo ulottuu",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Avaa Tervinin tallenne siitä agentti-istunnosta, jonka alle tämä run on kirjattu: sen kehotteet, muutokset ja se, mitä torjuttiin.",
+  "ledger.thread.gone":
+    "Sitä Threadia ei enää ole tässä työtilassa. Säilytysaika karsii agenttihistoriaa, ja Ledgerin rivi elää pidempään kuin se, mitä se nimeää.",
+  "ledger.back": "Takaisin Ledgeriin",
+  "ledger.seal.check": "Tarkista sinetti",
+  "ledger.seal.checking": "Tarkistetaan…",
+  "ledger.seal.checkRunning": "läpikäynti on käynnissä",
+  "ledger.seal.export": "Vie Ledger",
+  "ledger.seal.exportRefused":
+    "Mikään reitti ei vie Ledgeriä kokonaisuutena; yhden jäljen voi kopioida Runit-näkymässä Markdownina tai allekirjoittamattomana in-toto-lausuntona.",
+  "ledger.seal.state.checking": "sinettiä tarkistetaan",
+  "ledger.seal.detail.checking": "käydään läpi jokaista riviä",
+  "ledger.seal.why.checking": "Mitään ei ole todennettu ennen kuin läpikäynti päättyy.",
+  "ledger.seal.state.unchecked": "sinettiä ei tarkistettu",
+  "ledger.seal.detail.unchecked": "mikään ei ole käynyt sitä läpi",
+  "ledger.seal.why.unchecked":
+    "Mikään ei ole todentanut tätä tiedostoa tässä ikkunassa. Tarkistamaton sinetti ei ole ehjä sinetti.",
+  "ledger.seal.state.intact": "sinetti tarkistettu",
+  "ledger.seal.detail.empty": "Ledger on tyhjä",
+  "ledger.seal.detail.walked": "{n, plural, one {# rivi käyty läpi} other {# riviä käyty läpi}}",
+  "ledger.seal.why.intact": "Jokaisen rivin sinetti on yhtäpitävä edellisen rivin kanssa.",
+  "ledger.seal.state.broken": "sinetti rikki",
+  "ledger.seal.detail.broken": "rivi {seq} ei täsmää",
+  "ledger.seal.why.broken": "Yksi rivi ei täsmää omaan sinettiinsä.",
+  "ledger.seal.state.unsealable": "sinettiä ei voi ratkaista",
+  "ledger.seal.detail.unsealable": "riviä {seq} ei voi sinetöidä",
+  "ledger.seal.why.unsealable":
+    "Yhdellä rivillä on tavu, jolla sinetti erottaa kentät, joten mikään ei voi sanoa, onko sitä muutettu.",
+  "ledger.seal.state.unreadable": "sinettiä ei voi lukea",
+  "ledger.seal.detail.unreadable": "riviä {seq} ei voi lukea",
+  "ledger.seal.why.unreadable":
+    "Yhdellä rivillä on portti, lopputulos tai toimija, jota tämä koontiversio ei osaa lukea, joten sen sinettiä ei voi tarkistaa tässä.",
+  "ledger.unreadable": "ei voi lukea",
+  "ledger.seal.state.endMismatch": "loppu ei täsmää",
+  "ledger.seal.detail.endMismatch": "viimeinen rivi ei ole kirjattu loppu",
+  "ledger.seal.why.endMismatch":
+    "Jokainen mukana oleva rivi on yhtäpitävä edellisen kanssa, ja Ledgerin merkintä viimeisestä rivistään puuttuu tai nimeää eri lopun.",
+  "ledger.endMismatch.empty": "Loppu ei täsmää: {detail}.",
+  "ledger.endMismatch":
+    "Loppu ei täsmää: {detail}. {n, plural, one {Mukana oleva # rivi todentuu.} other {Mukana olevat # riviä todentuvat.}}",
+  "ledger.intact.empty": "Rivejä ei ole. Tyhjä Ledger on ehjä.",
+  "ledger.intact.walked":
+    "{n, plural, one {Käytiin läpi # run. Sen sinetti täsmää.} other {Käytiin läpi kaikki # runia. Jokainen sinetti täsmää edelliseen riviin.}}",
+  "ledger.row.seal": "Rivi {seq}, sinetti {hash}",
+  "ledger.intact.head":
+    "Viimeinen läpikäyty rivi on rivi {seq}, sinetti {hash}. Lopusta yhdessä Ledgerin loppumerkinnän kanssa leikattuja rivejä ei voisi erottaa tästä käsin.",
+  "ledger.broken":
+    "Rivi {seq} ei täsmää: {detail} {n, plural, one {Sitä edeltävä # rivi todentuu.} other {Sitä edeltävät # riviä todentuvat.}}",
+  "ledger.unsealable":
+    "Riviä {seq} ei voi sinetöidä: {detail} {n, plural, one {Sitä edeltävä # rivi todentuu.} other {Sitä edeltävät # riviä todentuvat.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Mitä auditointiloki sanoo tästä torjumisesta. Sinetti ei kata sitä.",
+  "ledger.row.does":
+    "Kirjoittaa tämän kohdistetun paneelin kehotteeseen. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "ledger.fill.noPane": "Yksikään paneeli ei ole kohdistettuna, joten komentoa ei voi laittaa minnekään.",
+  "ledger.fill.noShell":
+    "Kohdistetussa paneelissa ei ole shelliä, jonka tämä ikkuna tavoittaisi, joten mitään ei kirjoitettu.",
+  "ledger.nomatch.lead": "Yksikään run ei vastaa tätä.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Ainoa tämän ikkunan lataama rivi ei ole se.} other {Yksikään tämän ikkunan lataamista # rivistä ei ole se.}}",
+  "ledger.nomatch.clear": "Tyhjennä haku ja suodattimet",
+  "history.list.commands": "Historia",
+  "history.list.prompts": "Kehotteet",
+  "history.controls.label": "Hae ja rajaa historiaa",
+  "history.count.noMatches": "Ei osumia",
+  "history.count.nothingCaptured": "Mitään ei ole vielä tallennettu",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Blockia}}",
+  "history.count.shownOf": "{shown}/{matched} Blockia",
+  "history.count.running": "{n} käynnissä",
+  "history.count.searches": "hakee komentotekstistä, tulosteesta ja huomautuksista",
+  "history.count.capped":
+    "uusimmat {n} osumaa; kysely pysähtyy siihen, joten niiden takana voi olla vanhempia",
+  "history.filter.all": "Kaikki",
+  "history.filter.all.hint": "Jokainen tämän kyselyn palauttama komento, ilman rajaavaa valintaa",
+  "history.filter.failed": "Epäonnistuneet",
+  "history.filter.failed.hint":
+    "Vain komennot, jotka päättyivät nollasta poikkeavasti tai tuottivat virheitä",
+  "history.filter.slow": "Hitaat",
+  "history.filter.slow.hint":
+    "Vain komennot, jotka kestivät vähintään sekunnin, eli joiden kohdalla rivin kesto ei enää ole millisekunteja",
+  "history.filter.noted": "Huomautetut",
+  "history.filter.noted.hint": "Vain komennot, joihin kirjoitit huomautuksen",
+  "history.filter.bookmarked": "Kirjanmerkityt",
+  "history.filter.bookmarked.hint": "Komennot, jotka säilytit tarkoituksella",
+  "history.filter.thisProject": "Tämä projekti",
+  "history.filter.thisProject.hint": "Vain avoinna olevassa projektissa ajetut komennot",
+  "history.filter.tag": "Näytä vain Blockit, joissa on tagi {name}",
+  "history.filter.host": "Isäntä",
+  "history.filter.host.hint":
+    "Vain yhdellä koneella tallennetut komennot. Block, jonka isäntää ei koskaan ilmoitettu, listataan tuntemattomana eikä sitä voi valita tässä.",
+  "history.filter.host.all": "Kaikki isännät",
+  "history.search.placeholder": "Hae komennoista, tulosteesta ja huomautuksista",
+  "history.search.label": "Hae historiasta",
+  "history.stat.blocks": "Blockit",
+  "history.stat.failures": "Virheet",
+  "history.stat.withTests": "Testituloksia sisältävät",
+  "history.stat.outputStored": "Tulostetta tallennettu",
+  "history.stat.truncated": "Katkaistut",
+  "history.stat.truncated.hint":
+    "Tuloste ylitti sisäisen rajan ja valui levylle. Rivin laajentaminen noutaa sen kokonaan.",
+  "history.notes":
+    "Myös huomautuksista haetaan. Avaa Block ja kirjoita sellainen, niin valitsemasi sanat löytävät sen myöhemmin, vaikka tulosteessa ei olisi niitä.",
+  "history.about.show": "Näytä, mitä näistä tuloksista kertyy",
+  "history.about.hide": "Piilota, mitä näistä tuloksista kertyy",
+  "history.group.today": "Tänään",
+  "history.group.yesterday": "Eilen",
+  "history.group.noProject": "projektia ei kirjattu",
+  "history.group.why":
+    "Yksi paneeli, yksi haara, yksi päivä. Muualla tai keskiyön jälkeen ajettu komento aloittaa uuden ryhmän.",
+  "history.view.commands": "Komennot",
+  "history.view.commands.hint": "Jokainen ajamasi komento, haettavissa tulosteen perusteella",
+  "history.view.prompts": "Kehotteet",
+  "history.view.prompts.hint": "Kaikki, mitä kysyit agentilta, ja mitä se vastasi",
+  "history.detail.narrow": "Ikkuna on liian kapea tarkastimelle, joten rivi avautuu luettelossa.",
+  "history.detail.closed": "Tarkastin on suljettu, joten rivi avautuu luettelossa.",
+  "history.detail.request": "Tarkastimessa on lupapyyntö, joten rivi avautuu luettelossa.",
+  "block.noCommand": "(komentoa ei kirjattu)",
+  "block.noExitStatus": "poistumistilaa ei ilmoitettu",
+  "block.noExitStatus.why": "Runtime ilmoitti lopputuloksen mutta ei poistumistilaa",
+  "block.truncated.shell": "tuloste katkaistu tallennusrajan kohdalta",
+  "block.truncated.agent": "vain ote: runtimen antama rajattu näyte, ei koko loki",
+  "host.unknown": "kone, jota Tervin ei osaa nimetä",
+  "block.host.recorded": "Tallennettu, isäntä {host}",
+  "block.host.unknown":
+    "Tälle Blockille ei kirjattu isäntää. Tervin ei tiedä, millä koneella se ajettiin, eikä oleta, että tällä.",
+  "gate.stoppable": "voidaan pysäyttää",
+  "gate.unstoppable": "ei voida pysäyttää",
+  "inbox.label": "Sinua odottavat päätökset",
+  "inbox.count": "{n, plural, one {# päätös odottaa sinua} other {# päätöstä odottaa sinua}}",
+  "inbox.order": "järjestetty ulottuvuuden mukaan",
+  "inbox.held": "odottanut {age}",
+  "inbox.gate.stoppable.why": "Tervin pidättää tätä toimintoa eikä aja sitä ennen kuin vastaat.",
+  "inbox.gate.unstoppable.why":
+    "Tervin näki tämän toiminnon eikä voi pidättää sitä. Vastauksesi kirjataan sen kohdalle.",
+  "inbox.reach.named": "{n, plural, one {# nimetty polku, laajin} other {# nimettyä polkua, laajin}}",
+  "inbox.reach.none": "Tervin ei löytänyt tästä polkuja, joten sitä, mihin se ulottuu, ei tiedetä.",
+  "inbox.reach.none.why":
+    "blast_radius lukee komentoriviltä sen nimeämät polut. Tässä pyynnössä ei ole yhtään, jonka se voisi lukea.",
+  "inbox.observed": "Tervin ei olisi voinut pysäyttää tätä; vastaaminen kirjaa sen, mitä päätit.",
+  "inbox.tooLate":
+    "Agentti on lakannut odottamasta tätä. Vastauksesi kirjataan silti ja luo silti valitsemasi luvan.",
+  "inbox.detail": "Tiedot",
+  "inbox.detail.why": "Riskiluokat, sivuvaikutukset, jokainen tämän nimeämä polku ja mitä siitä seuraa.",
+  "inbox.detail.elsewhere":
+    "Näkymä vastaa siihen pyyntöön, joka kysyttiin ensin, ei tähän. Vastaa sen sijaan tässä.",
+  "approval.notConfirmed.reEvaluate":
+    "Alkuperäinen pyyntö kiellettiin. Vain käynnissä oleva työnkulku, muistikirja tai liipaisin voi ajaa muokatun komennon, ja sen on ensin läpäistävä Tervin Rules.",
+  "approval.notConfirmed.unknown": "Ei enää odottamassa: jokin muu vastasi siihen. Tässä ei päätetty mitään.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID ei vahvistanut tätä, joten mitään ei päätetty. Toimintoa ei ole ajettu, ja pyyntö odottaa yhä. Yritä uudelleen painamalla samaa vastausta.",
+  "approval.notConfirmed.notNow":
+    "Tähän ei voitu nyt vastata, joten mitään ei päätetty. Toimintoa ei ole ajettu, ja agentti odottaa yhä. Ilmoitus kertoo syyn.",
+  "approval.notConfirmed.unavailable":
+    "Tervin ei voinut pyytää sormenjälkeä, joten mitään ei päätetty. Toimintoa ei ole ajettu, ja pyyntö odottaa yhä. Asetukset → macOS → Turvallisuus ja järjestelmä kertoo, mitä tämä Mac ilmoitti, ja kun kytket siellä pois kohdan ”Vaadi sormenjälki”, näihin vastataan taas näkymässä.",
+  "approval.notConfirmed.undelivered":
+    "Agentti oli lakannut odottamasta tätä vastausta, joten se ei kuullut sitä eikä mitään ajettu sen perusteella.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin ei ottanut tuota vastausta vastaan, joten mitään ei päätetty, ja pyyntö odottaa yhä.",
+  "approval.onceOnly":
+    "Tämä agentti toimii Tervinin vastauksen mukaan suoraan, joten tämän yhden pyynnön voi sallia kerran tai kieltää, eikä siitä tehdä mitään pysyvää.",
 };
 
 export const READ: LanguageFile["READ"] = {};
