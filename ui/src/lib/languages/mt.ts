@@ -659,7 +659,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.notice.nothingToReopen": "Ma ngħalaq xejn fl-aħħar minuta, għalhekk m'hemm xejn x'terġa' tiftaħ.",
   "app.notice.noPaneForText": "L-ebda pannell mhu ffukat, għalhekk m'hemm imkien fejn tibgħat it-test.",
   "app.notice.noShellForText":
-    "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma ntbagħat xejn.",
+    "Il-pannell fil-fokus m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma ntbagħat xejn.",
   "app.notice.notOneLine":
     "Il-kmand huwa aktar minn linja waħda, u pannell iħaddem kull linja li tmiem ta' linja jtemm, għalhekk ma ġie ttajpjat xejn u ma ħadem xejn.",
   "app.notice.controlCharacter":
@@ -720,8 +720,8 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.noThread": "L-ebda Thread",
   "inspector.tierUnknown": "Livell mhux magħruf",
   "inspector.pin.unpinHeld":
-    "Erġa' segwi t-Thread iffukat. Il-mistoqsija mċaqilqa hawn iżżomm dan it-Thread fil-viżta sakemm tiġi mwieġba.",
-  "inspector.pin.unpin": "Erġa' segwi t-Thread iffukat",
+    "Erġa' segwi t-Thread fil-fokus. Il-mistoqsija mċaqilqa hawn iżżomm dan it-Thread fil-viżta sakemm tiġi mwieġba.",
+  "inspector.pin.unpin": "Erġa' segwi t-Thread fil-fokus",
   "inspector.pin.pinHeld": "Żomm dan it-Thread fl-ispettur wara li l-mistoqsija mċaqilqa hawn tiġi mwieġba",
   "inspector.pin.pin": "Żomm dan it-Thread fl-ispettur waqt li l-fokus jiċċaqlaq",
   "inspector.pin.on": "Neħħi l-pin",
@@ -761,7 +761,7 @@ export const LINES: LanguageFile["LINES"] = {
   "inspector.block.label": "Block",
   "inspector.block.note": "Nota",
   "inspector.block.clear": "Naddaf",
-  "inspector.block.clear.why": "Ieqaf uri dan il-Block. Il-panel jerġa' lura għat-Thread iffukat.",
+  "inspector.block.clear.why": "Ieqaf uri dan il-Block. Il-panel jerġa' lura għat-Thread fil-fokus.",
   "inspector.block.output": "Output",
   "inspector.block.reading": "Il-previżjoni maħżuna, sakemm jinqara l-output sħiħ.",
   "inspector.block.full": "L-output kollu, kif ġie maħżun meta spiċċa l-kmand.",
@@ -1112,7 +1112,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Immaniġġat mill-kaxxa tal-messaġġ tat-Thread stess; li tibdlu hawn ma jmexxihx. ⌘I u ⌃I t-tnejn jaqilbu r-rotta, u l-kontroll Aġent | Terminal fuq il-kaxxa huwa l-istess swiċċ bħal klikk.",
   "keymap.sendText.empty": "M'hemm xejn x'jintbagħat. Ikteb it-test, l-escapes inklużi.",
   "keymap.sendText.controlChar":
-    "It-test fih karattru ta' kontroll litterali, li t-tikketta tal-binding ma tistax turi. Iktbu bħala \\r, \n, \\t jew \\xHH minflok.",
+    "It-test fih karattru ta' kontroll litterali, li t-tikketta tal-binding ma tistax turi. Iktbu bħala \\r, \\n, \\t jew \\xHH minflok.",
   "keymap.tabGoto.hint": "Il-pożizzjoni tat-tab fl-istrixxa, magħduda minn 1.",
   "keymap.tabGoto.refusal": "L-argument huwa pożizzjoni ta' tab: numru sħiħ, magħdud minn 1.",
   "keymap.hotkey.modifierOnly": "Dak modifikatur waħdu, li huwa l-bidu ta' kombinazzjoni u mhux waħda.",
@@ -1220,10 +1220,10 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.row.refusal": "{by}: {detail}",
   "ledger.row.refusal.why": "X'jgħid ir-reġistru tal-awditjar dwar dan ir-rifjut. Is-siġill ma jkoprihx.",
   "ledger.row.does":
-    "Jittajpja dan fil-prompt tal-pannell iffukat. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek.",
+    "Jittajpja dan fil-prompt tal-pannell fil-fokus. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek.",
   "ledger.fill.noPane": "L-ebda pannell mhu ffukat, għalhekk m'hemm imkien fejn titpoġġa l-kmand.",
   "ledger.fill.noShell":
-    "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma ġie ttajpjat xejn.",
+    "Il-pannell fil-fokus m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma ġie ttajpjat xejn.",
   "ledger.nomatch.lead": "L-ebda run ma taqbel ma' dak.",
   "ledger.nomatch.way":
     "{n, plural, one {Ir-ringiela waħda li ġabet din it-tieqa mhix dik.} two {L-ebda waħda miż-# ringieli li ġabet din it-tieqa mhix.} few {L-ebda waħda mill-# ringieli li ġabet din it-tieqa mhix.} many {L-ebda waħda mill-#-il ringiela li ġabet din it-tieqa mhix.} other {L-ebda waħda mill-# ringiela li ġabet din it-tieqa mhix.}}",
@@ -1323,7 +1323,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.notConfirmed.notNow":
     "Din ma setgħetx tiġi mwieġba issa, għalhekk xejn ma ġie deċiż. L-azzjoni ma ħadmitx u l-aġent għadu jistenna. L-avviż jgħid għaliex.",
   "approval.notConfirmed.unavailable":
-    "Tervin ma setax jistaqsi għal marka tas-swaba', għalhekk xejn ma ġie deċiż. L-azzjoni ma ħadmitx u t-talba għadha tistenna. Settings → macOS → Security and system jgħid x'irrapporta dan il-Mac, u jekk titfi “Require a fingerprint” hemm dawn jerġgħu jiġu mwieġba fil-folja.",
+    "Tervin ma setax jistaqsi għal impressjoni tas-swaba', għalhekk xejn ma ġie deċiż. L-azzjoni ma ħadmitx u t-talba għadha tistenna. Settings → macOS → Security and system jgħid x'irrapporta dan il-Mac, u jekk titfi “Titlob impressjoni tas-swaba'” hemm dawn jerġgħu jiġu mwieġba fil-folja.",
   "approval.notConfirmed.undelivered":
     "L-aġent kien waqaf jistenna din it-tweġiba, għalhekk ma semagħhiex u xejn ma ħadem fuqha.",
   "approval.notConfirmed.onceOnly":
@@ -1436,7 +1436,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.age.why": "Minn mindu seħħ l-aħħar avveniment ta' dan it-Thread",
   "deck.interrupted": "ma baqax ħaj wara t-tluq mill-ġdid · kien {doing}",
   "deck.interrupted.why":
-    "Dan it-Thread ma baqax ħaj wara t-tluq mill-ġdid. L-aġent ħadem bħala wild tat-tieqa li ngħalqet, għalhekk ma baqa' xejn biex terġa' tqabbad miegħu. Kien {doing}{where}.",
+    "Dan it-Thread ma baqax ħaj wara li reġa' beda. L-aġent ħadem bħala wild tat-tieqa li ngħalqet, għalhekk ma baqa' xejn biex terġa' tqabbad miegħu. Kien {doing}{where}.",
   "deck.interrupted.in": " f'{cwd}",
   "deck.providerGated": "gate tal-fornitur",
   "deck.gate.why": "Tervin iżomm l-azzjonijiet ta' dan it-Thread u jistenna tweġiba qabel jaħdmu.",
@@ -1524,7 +1524,7 @@ export const LINES: LanguageFile["LINES"] = {
     "It-test huwa diversi linji, u pannell iħaddem kull linja li newline ttemm, għalhekk ma mtela xejn u ma ħadem xejn. Ibgħatu lil aġent minflok: ⌘I jaqleb ir-rotta.",
   "thread.fill.noPane": "L-ebda pannell mhu ffukat, għalhekk m'hemm imkien x'timla.",
   "thread.fill.noShell":
-    "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma mtela xejn.",
+    "Il-pannell fil-fokus m'għandux shell li din it-tieqa tista' tilħaq, għalhekk ma mtela xejn.",
   "thread.turnLimit.unstated":
     "Dan ir-runtime jirrapporta dawra li diġà għaddejja. Ma qalx għaliex it-tieni hija rifjutata.",
   "thread.turnLimit.held":
@@ -1560,7 +1560,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.route.terminal": "Terminal",
   "thread.route.agent.why": "Ibgħat it-test lill-aġent bħala prompt. ⌘I jaqleb ir-rotta.",
   "thread.route.terminal.why":
-    "Jittajpja t-test fil-prompt tal-pannell iffukat. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek. ⌘I jaqleb ir-rotta.",
+    "Jittajpja t-test fil-prompt tal-pannell fil-fokus. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek. ⌘I jaqleb ir-rotta.",
   "thread.profile.label": "Profil tal-aġent",
   "thread.profile.why": "Liema aġent u kont għandu jintuża",
   "thread.profile.shadowedTag": " · it-tieni profil taħt din l-id",
@@ -1700,10 +1700,11 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.nextThread": "Thread li jmiss",
   "thread.nextThread.why": "Dawn japplikaw meta jibda t-Thread li jmiss",
   "thread.cwd.pinned.why": "Imwaħħal. It-Thread li jmiss jibda hawn.",
-  "thread.cwd.following.why": "Qed isegwi l-pannell iffukat. Ikklikkja biex tittajpja direttorju differenti.",
+  "thread.cwd.following.why":
+    "Qed isegwi l-pannell fil-fokus. Ikklikkja biex tittajpja direttorju differenti.",
   "thread.cwd.pinnedPrefix": "imwaħħal · ",
   "thread.cwd.unpin": "aqla'",
-  "thread.cwd.unpin.why": "Erġa' segwi l-pannell iffukat",
+  "thread.cwd.unpin.why": "Erġa' segwi l-pannell fil-fokus",
   "thread.cwd.label": "Direttorju għat-Thread li jmiss",
   "thread.destination.running": "Dan il-prompt imur lit-Thread li jaħdem f'{cwd}.",
   "thread.destination.runningUnknown":
@@ -1844,7 +1845,7 @@ export const LINES: LanguageFile["LINES"] = {
   "handoff.sent.queued": "Il-pakkett tpoġġa fil-kju għal {where}. Tervin ma jistax jikkonferma li wasal.",
   "thread.event.receipt.edited": "pakkett li bena Tervin, editjat qabel intbagħat",
   "thread.event.risk.why": "Għaliex ġie mmarkat dan",
-  "thread.event.observed": "Tervin ra din l-azzjoni imma ma setax jipprevjeniha.",
+  "thread.event.observed": "Tervin osserva din l-azzjoni imma ma setax jipprevjeniha.",
   "thread.attachment.selection": "għażla · {n} karattri",
   "thread.attachment.block": "Block · {command}",
   "thread.attachment.image": "stampa {kind}",
@@ -2163,9 +2164,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Dak il-Block għadu ma spiċċax, għalhekk għad m'hemm xejn irreġistrat li minnu tagħmel Task.",
   "maketask.none": "Dan il-pannell m'għandu l-ebda Block lest li minnu tagħmel Task.",
   "maketask.unread": "Il-Block ma setax jinqara, għalhekk ma nbeda l-ebda Task: {reason}",
-  "palette.fill.noPane": "M'hemm l-ebda pannell iffukat fejn tpoġġi “{text}”.",
+  "palette.fill.noPane": "M'hemm l-ebda pannell fil-fokus fejn tpoġġi “{text}”.",
   "palette.fill.noShell":
-    "Il-pannell iffukat m'għandux shell li din it-tieqa tista' tilħaq, għalhekk “{text}” ma ntbagħatx.",
+    "Il-pannell fil-fokus m'għandux shell li din it-tieqa tista' tilħaq, għalhekk “{text}” ma ntbagħatx.",
   "search.label": "Fittex kullimkien",
   "search.placeholder": "Fittex fit-terminals, Blocks, prompts, fajls, it-test tagħhom u commits",
   "search.kind.scrollback": "Scrollback",
@@ -2462,7 +2463,7 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.bytes": " · {n} bytes",
   "viewer.back": "Lura",
   "viewer.split": "Iftaħ fi qasma",
-  "viewer.split.why": "Uri dan il-fajl f'pannell ħdejn dak iffukat. Editjar mhux issejvjat imur miegħu.",
+  "viewer.split.why": "Uri dan il-fajl f'pannell ħdejn dak fil-fokus. Editjar mhux issejvjat imur miegħu.",
   "viewer.save.otherView": "huwa miftuħ darbtejn hawn, u l-language server jaħdem mal-ieħor",
   "threadPane.name": "Konversazzjoni",
   "threadPane.reading": "Qed jinqara dan it-Thread…",
@@ -2498,7 +2499,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pagePane.notTerminal": "Dan il-pannell juri paġna web, mhux terminal. L-ewwel iffoka terminal.",
   "pagePane.noFind": "It-tiftix jaħdem f'terminal jew fajl, u dan il-pannell juri paġna web.",
   "previews.split": "Iftaħ fi qasma",
-  "previews.split.why": "Erġa' iftaħ dan l-indirizz f'pannell ħdejn dak iffukat. Din it-tieqa tibqa'.",
+  "previews.split.why": "Erġa' iftaħ dan l-indirizz f'pannell ħdejn dak fil-fokus. Din it-tieqa tibqa'.",
   "filePane.unsaved": "Mhux issejvjat",
   "filePane.kept":
     "It-test mhux issejvjat ta' {path} jinżamm f'din it-tieqa sakemm Tervin jagħlaq. Erġa' iftaħ il-fajl biex tissejvjah.",
@@ -2562,12 +2563,12 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.pdf.next": "Paġna li jmiss",
   "viewer.code.prompt": "Poġġih fil-prompt",
   "viewer.code.prompt.why":
-    "Jittajpja dan fil-prompt tal-pannell iffukat u jagħlaq dan il-panel. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek.",
+    "Jittajpja dan fil-prompt tal-pannell fil-fokus u jagħlaq dan il-panel. Ma jintbagħat l-ebda Return miegħu; japplikaw il-key bindings tax-shell tiegħek.",
   "viewer.code.noPane": "M'hemm l-ebda pannell fejn tittajpja dan.",
   "viewer.code.password":
-    "Il-pannell iffukat qed jaqra input li ma jurix, bħal password, għalhekk ma ġie ttajpjat xejn hemm.",
+    "Il-pannell fil-fokus qed jaqra input li ma jurix, bħal password, għalhekk ma ġie ttajpjat xejn hemm.",
   "viewer.code.noPrompt":
-    "Tervin ma jara l-ebda prompt fil-pannell iffukat: programm jista' jkun qed jaqra hemm, jew ix-shell tiegħu ma jgħidx fejn hu l-prompt tiegħu. Ma ġie ttajpjat xejn.",
+    "Tervin ma jara l-ebda prompt fil-pannell fil-fokus: programm jista' jkun qed jaqra hemm, jew ix-shell tiegħu ma jgħidx fejn hu l-prompt tiegħu. Ma ġie ttajpjat xejn.",
   "viewer.code.lines":
     "Dan il-blokk huwa aktar minn linja waħda, u shell iħaddem kull linja li tmiem ta' linja jtemm, għalhekk ma ġie ttajpjat xejn. Agħżel il-linja li trid u kkopjaha.",
   "viewer.diagram.alt": "Dijagramma mpinġija mit-test Mermaid f'dan il-fajl, li “Editja” juri",
@@ -2804,7 +2805,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.newTabFolder": "Tab ġdid jibda f'",
   "settings.label.newPaneFolder": "Pannell ġdid jibda f'",
   "settings.newTerminal.tab": "Il-buttuna + u “Terminal ġdid” jiftħu tab ġdid b'shell fih.",
-  "settings.newTerminal.pane": "Il-buttuna + u “Terminal ġdid” jaqsmu l-pannell iffukat.",
+  "settings.newTerminal.pane": "Il-buttuna + u “Terminal ġdid” jaqsmu l-pannell fil-fokus.",
   "settings.newTerminal.window": "Il-buttuna + u “Terminal ġdid” jiftħu tieqa oħra b'shell fiha.",
   "settings.title.useAsDefault": "Uża bħala prestabbilit",
   "triggers.consent.given": ".tervin/ ta' dan il-proġett huwa approvat.",
@@ -2847,7 +2848,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Mhux imqabbad ma' {host}. L-aħħar instema' fi {at}. Tervin ma jistax jara dak ix-shell issa.",
   "host.lost.task": "“Erġa' qabbad” qiegħed fuq il-kard tat-Task, fuq il-Board.",
   "host.here.files": "Dawn huma fajls fuq dan il-Mac. Dan il-pannell qiegħed fuq {host}.",
-  "host.here.git": "Dan huwa Git fuq dan il-Mac. Il-pannell iffukat qiegħed fuq {host}.",
+  "host.here.git": "Dan huwa Git fuq dan il-Mac. Il-pannell fil-fokus qiegħed fuq {host}.",
   "host.here.review":
     "Review jaqra l-checkout ta' dan il-Mac. Agħmel fetch ta' branch minn {host} biex tirrivedih hawn.",
   "hostRead.open.files": "Aqra l-fajls fuq {host}",
@@ -3378,7 +3379,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.rules.off.keep": "Kompli staqsi",
   "settings.rules.off.confirm": "Ieqaf staqsi",
   "settings.rules.unread":
-    "Tervin ma setax jaqra r-regoli tiegħu, għalhekk ma hu elenkat l-ebda wieħed. Il-magna xorta tapplika l-kopja tagħha stess. {reason}",
+    "Tervin ma setax jaqra r-regoli tiegħu, għalhekk ma hu elenkat l-ebda wieħed. L-engine xorta tapplika l-kopja tagħha stess. {reason}",
   "settings.rules.effect.allow": "Ħalli",
   "settings.rules.effect.ask": "Staqsi kull darba",
   "settings.rules.effect.classified": "Staqsi sakemm ma approvajtux",
@@ -3436,7 +3437,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.disabled": "Mitfi",
   "settings.hostPlugins.install": "Installa fuq {host}",
   "settings.hostPlugins.consent":
-    "“Ħaddem” jittajpja dawn il-linji fil-pannell iffukat waħda waħda, u kull waħda titressaq l-ewwel quddiem Tervin Rules. Xejn ma jintbagħat qabel tagħfas “Ħaddem”.",
+    "“Ħaddem” jittajpja dawn il-linji fil-pannell fil-fokus waħda waħda, u kull waħda titressaq l-ewwel quddiem Tervin Rules. Xejn ma jintbagħat qabel tagħfas “Ħaddem”.",
   "settings.hostPlugins.codexTrust":
     "Codex iżomm il-hooks tal-plugin mhux fdati sakemm tafdahom f'codex; Tervin qatt ma jaqbeż dan.",
   "settings.hostPlugins.run": "Ħaddem",
@@ -4386,7 +4387,7 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.run": "Ħaddem",
   "tasks.cancel": "Ikkanċella",
   "tasks.unused.keys":
-    "{keys} {n, plural, one {huwa ċavetta} two {huma ċwievet} few {huma ċwievet} many {huma ċwievet} other {huma ċwievet}} li din il-verżjoni ma taġixxix fuqhom",
+    "{keys} {n, plural, one {huwa key} two {huma keys} few {huma keys} many {huma keys} other {huma keys}} li din il-verżjoni ma taġixxix fuqhom",
   "tasks.unused.arguments":
     "{names} {n, plural, one {huwa ddikjarat} two {huma ddikjarati} few {huma ddikjarati} many {huma ddikjarati} other {huma ddikjarati}} u ma jintuża minn ebda kmand",
   "tasks.unused.adoptedByNothing": ". Moqri u elenkat, u mhux adottat minn xejn.",
@@ -4413,9 +4414,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Il-linji li din is-sekwenza kienet tibgħat ma setgħux jinqraw, għalhekk xejn ma jista' jinbeda minnha. Il-linji ta' fuq huma tal-fajl stess.",
   "tasks.consent.reading": "Il-kmandi qed jinqraw. Xejn ma jista' jinbeda qabel ikunu fuq l-iskrin.",
   "tasks.consent.unobserved":
-    "Sekwenza tieqaf fl-ewwel pass li ma jirnexxix, u l-pannell iffukat ma jistax jirrapporta x'għamel pass, għalhekk ma jintbagħat xejn lilu.",
+    "Sekwenza tieqaf fl-ewwel pass li ma jirnexxix, u l-pannell fil-fokus ma jistax jirrapporta x'għamel pass, għalhekk ma jintbagħat xejn lilu.",
   "tasks.consent.ready":
-    "Dawn huma l-linji tal-fajl stess, bit-toqob u kollox. Kull waħda titressaq quddiem Tervin Rules, tiġi ttajpjata fil-prompt tal-pannell iffukat u mibgħuta, u r-run tieqaf fl-ewwel pass li ma jirnexxix.",
+    "Dawn huma l-linji tal-fajl stess, bit-toqob u kollox. Kull waħda titressaq quddiem Tervin Rules, tiġi ttajpjata fil-prompt tal-pannell fil-fokus u mibgħuta, u r-run tieqaf fl-ewwel pass li ma jirnexxix.",
   "tasks.triggers.reading": "Qed jinqraw it-triggers tiegħek…",
   "tasks.triggers.inForce": "{n} fis-seħħ",
   "tasks.trigger.fromProject": "minn .tervin/",
@@ -4588,7 +4589,7 @@ export const LINES: LanguageFile["LINES"] = {
   "paneHead.runsIn.kube.why":
     "Il-kuntest kurrenti fil-fajl li x-shell ta' dan il-pannell jagħti lil kubectl, moqri fl-aħħar prompt f'kwalunkwe pannell. Bidla magħmula barra Tervin tidher fil-prompt li jmiss, u --context fuq kmand tirbaħha.",
   "paneHead.runsIn.none":
-    "Ix-shell tal-pannell iffukat ma rrappurta l-ebda ambjent Python, l-ebda verżjoni ta' Node li Tervin jista' jaqra u l-ebda kuntest ta' Kubernetes.",
+    "Ix-shell tal-pannell fil-fokus ma rrappurta l-ebda ambjent Python, l-ebda verżjoni ta' Node li Tervin jista' jaqra u l-ebda kuntest ta' Kubernetes.",
   "paneHead.branchOutside":
     "L-ebda branch mhi mpinġija: dan id-direttorju huwa barra mill-proġett miftuħ, u Tervin jaqra git biss ġewwa fih.",
   "glyph.running": "Għaddej",
@@ -4710,12 +4711,12 @@ export const LINES: LanguageFile["LINES"] = {
   "typedCompletions.count": "{count} b'kollox",
   "typedCompletions.quoting": "{count} oħra jeħtieġu l-virgoletti",
   "describe.noPrompt":
-    "Tervin ma jara l-ebda prompt fil-pannell iffukat: programm jista' jkun qed jaqra hemm, jew ix-shell tiegħu ma jgħidx fejn hu l-prompt tiegħu. Tervin ma jittajpjax il-linja hemm. Ikkopjaha minflok.",
+    "Tervin ma jara l-ebda prompt fil-pannell fil-fokus: programm jista' jkun qed jaqra hemm, jew ix-shell tiegħu ma jgħidx fejn hu l-prompt tiegħu. Tervin ma jittajpjax il-linja hemm. Ikkopjaha minflok.",
   "describe.fullScreen":
-    "Programm full-screen qed juża l-pannell iffukat u kien jaqra l-linja bħala t-tasti tiegħu, għalhekk Tervin ma jittajpjahiex hemm. Ikkopjaha minflok.",
+    "Programm full-screen qed juża l-pannell fil-fokus u kien jaqra l-linja bħala t-tasti tiegħu, għalhekk Tervin ma jittajpjahiex hemm. Ikkopjaha minflok.",
   "describe.password":
-    "Il-pannell iffukat qed jaqra input li ma jurix, bħal password, għalhekk Tervin ma jittajpjax hemm. Ikkopja l-linja minflok.",
-  "describe.taken": "Il-pannell iffukat m'għadux fi prompt, għalhekk ma ġie ttajpjat xejn.",
+    "Il-pannell fil-fokus qed jaqra input li ma jurix, bħal password, għalhekk Tervin ma jittajpjax hemm. Ikkopja l-linja minflok.",
+  "describe.taken": "Il-pannell fil-fokus m'għadux fi prompt, għalhekk ma ġie ttajpjat xejn.",
   "describe.copy": "Ikkopja",
   "describe.copied": "Il-linja ġiet ikkupjata.",
   "describe.notCopied": "Il-linja ma setgħetx tiġi kkupjata.",
@@ -5340,7 +5341,7 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {sett wieħed ta' bidliet} two {# settijiet ta' bidliet} few {# settijiet ta' bidliet} many {#-il sett ta' bidliet} other {# sett ta' bidliet}} x'tirrevedi",
   "app.commandsStillRunningOldest": "{n} kmandi għadhom għaddejjin, l-eqdem: {masked}",
   "app.stillRunning": "Għadu għaddej: {masked}",
-  "app.aPaneInThisTab": "Pannell f'din it-tab spiċċa",
+  "app.aPaneInThisTab": "Pannell f'dan it-tab spiċċa",
   "app.expandGroup": "Espandi l-grupp",
   "app.collapseGroup": "Iġbor il-grupp",
   "app.tabs": "· {members} tabs",
@@ -5368,7 +5369,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.allow": "Ħalli",
   "app.aShell": "shell",
   "app.thisPane": "dan il-pannell",
-  "app.newTab": "Tab ġdida",
+  "app.newTab": "Tab ġdid",
   "app.newPane": "Pannell ġdid",
   "app.newWindow": "Tieqa ġdida",
   "app.noTabToGoTo": "M'hemm l-ebda tab {arg} fejn tmur; l-istrixxa għandha {n}.",
@@ -5399,7 +5400,7 @@ export const LINES: LanguageFile["LINES"] = {
   "blocksPanel.noBlocksMatchThisFilter":
     "L-ebda Block ma jaqbel ma' dan il-filtru. Ħassar il-kaxxa tat-tiftix hawn fuq, jew itfi ċ-ċipep maġenbha; kwalunkwe wieħed minnhom jista' jkun qed iżomm il-lista vojta.",
   "blocksPanel.noBlocksYet": "Għad m'hemm l-ebda Block.",
-  "blocksPanel.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "blocksPanel.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "blocksPanel.opensAShellAndEach":
     "tiftaħ shell, u kull kmand li tħaddem fiha jsir Block. Dan jeħtieġ l-integrazzjoni tax-shell: Issettjar → Integrazzjoni tax-shell turi l-linja waħda li żżid.",
   "blocksPanel.failing": "{failed} qed ifallu",
@@ -5517,7 +5518,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ma setax jistaqsi lil din il-magna liema verżjonijiet huma installati: {reason}",
   "commandPalette.whatThisPaneRunsIn": "Fiex jaħdem dan il-pannell",
   "commandPalette.tervinCouldNotAskWhat": "Tervin ma setax jistaqsi fiex jaħdem dan il-pannell: {reason}",
-  "commandPalette.newTab": "Tab ġdida",
+  "commandPalette.newTab": "Tab ġdid",
   "commandPalette.newPane": "Pannell ġdid",
   "commandPalette.newThread": "Thread ġdid",
   "commandPalette.openThread": "Iftaħ Thread, {title}",
@@ -5546,7 +5547,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.arrangePanes": "Irranġa l-pannelli: {label}",
   "commandPalette.movePaneToTab": "Mexxi l-pannell għal tab: {tabDisplayTitle}",
   "commandPalette.swapPaneWithNext": "Ibdel il-pannell ma' dak li jmiss",
-  "commandPalette.detachPaneToNewTab": "Aqla' l-pannell għal tab ġdida",
+  "commandPalette.detachPaneToNewTab": "Aqla' l-pannell għal tab ġdid",
   "commandPalette.goTo2": "Mur fi {label}",
   "commandPalette.historyCommandsRunsAndDecisions": "Storja: kmandi, runs u deċiżjonijiet",
   "commandPalette.requestsTervinMade": "Talbiet li għamel Tervin",
@@ -5590,14 +5591,14 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.terminalPalettesAndTheirEditor": "Paletti tat-terminal u l-editur tagħhom, f'Issettjar",
   "commandPalette.renameTab": "Ibdel l-isem tat-tab",
   "commandPalette.thisTabTakesTheName":
-    "Din it-tab tieħu l-isem u żżommu, isejjaħ lilu nnifsu x'isejjaħ il-programm fiha. Return jibdel isimha; Escape jagħlaq mingħajr ma jibdlu. Biex tagħti l-isem lura lill-pannell, ibdel isem it-tab fl-istrixxa u ħalli l-qasam vojt.",
-  "commandPalette.newNameForThisTab": "Isem ġdid għal din it-tab",
+    "Dan it-tab jieħu l-isem u jżommu, isejjaħ lilu nnifsu x'isejjaħ il-programm fiha. Return jibdel isimha; Escape jagħlaq mingħajr ma jibdlu. Biex tagħti l-isem lura lill-pannell, ibdel isem it-tab fl-istrixxa u ħalli l-qasam vojt.",
+  "commandPalette.newNameForThisTab": "Isem ġdid għal dan it-tab",
   "commandPalette.renamePane": "Ibdel isem il-pannell",
   "commandPalette.inTheWellsHeader": "fir-ras tal-pannell",
-  "commandPalette.replaceThisTabWith": "Issostitwixxi din it-tab bi {name}",
-  "commandPalette.saveThisTabAsA": "Issejvja din it-tab bħala tqassim",
+  "commandPalette.replaceThisTabWith": "Issostitwixxi dan it-tab bi {name}",
+  "commandPalette.saveThisTabAsA": "Issejvja dan it-tab bħala tqassim",
   "commandPalette.theTabsAndPanesOf":
-    "It-tabs u l-pannelli ta' din it-tab, salvati taħt isem. Return jissejvja; Escape jagħlaq mingħajr ma jissejvja.",
+    "It-tabs u l-pannelli ta' dan it-tab, salvati taħt isem. Return jissejvja; Escape jagħlaq mingħajr ma jissejvja.",
   "commandPalette.nameForThisLayout": "Isem għal dan it-tqassim",
   "commandPalette.keyboardReference": "Referenza tat-tastiera",
   "commandPalette.welcomeToTervin": "Merħba f'Tervin",
@@ -5788,7 +5789,7 @@ export const LINES: LanguageFile["LINES"] = {
   "fileExplorer.aboveListsThem": "hawn fuq jelenkahom.",
   "fileExplorer.ignoredEntriesMayBeWithheld": "Daħliet injorati jistgħu jkunu miżmuma lura.",
   "fileExplorer.ignored": "Injorati",
-  "fileExplorer.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "fileExplorer.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "fileExplorer.opensAShellHere": "tiftaħ shell hawn.",
   "gitPanel.thisProjectIsNotA": "Dan il-proġett mhux repository git.",
   "gitPanel.stageAll": "Agħmel stage ta' kollox",
@@ -7094,7 +7095,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Linja chain iżżid azzjoni magħha li Tervin ma jistax, u nofsha mhux dak li jgħid il-config tiegħek.",
   "ghostty.itActsOnThePane": "Taġixxi fuq il-pannell li għandu t-tastiera sa dak il-ħin.",
   "ghostty.aKeyHeldSystemWide": "Key miżmuma fis-sistema kollha tiġi ssettjata f'Issettjar, Tastiera.",
-  "ghostty.tervinSendsAKeysAction": "Tervin jibgħat l-azzjoni ta' key lil pannell wieħed.",
+  "ghostty.tervinSendsAKeysAction": "Tervin jibgħat l-azzjoni ta' tast lil pannell wieħed.",
   "ghostty.tervinDoesNotBothAct": "Tervin ma jaġixxix fuq key u jgħaddiha wkoll.",
   "ghostty.tervinsOwnKeysStaySettings": "Il-keys ta' Tervin stess jibqgħu; Issettjar, Tastiera jibdilhom.",
   "ghostty.tervinCannotNameThatKey": "Tervin ma jistax isemmi dik il-key.",
@@ -7135,7 +7136,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.movePaneDown": "Mexxi l-pannell 'l isfel",
   "keymap.duplicatePane": "Idduplika l-pannell",
   "keymap.reopenClosedTabOrPane": "Erġa' iftaħ tab jew pannell magħluq",
-  "keymap.detachPaneToNewTab": "Aqla' l-pannell għal tab ġdida",
+  "keymap.detachPaneToNewTab": "Aqla' l-pannell għal tab ġdid",
   "keymap.floatPaneOrPutBack": "Itla' l-pannell, jew erġa' poġġih",
   "keymap.dockPaneLeft": "Waħħal il-pannell fuq ix-xellug",
   "keymap.dockPaneRight": "Waħħal il-pannell fuq il-lemin",
@@ -7144,13 +7145,13 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.newSpace": "Spazju ġdid",
   "keymap.nextSpace": "L-ispazju li jmiss",
   "keymap.previousSpace": "L-ispazju ta' qabel",
-  "keymap.newTabInThisSplit": "Tab ġdida f'din il-qasma",
+  "keymap.newTabInThisSplit": "Tab ġdid f'din il-qasma",
   "keymap.joinAnotherSplitsTabs": "Ingħaqad mat-tabs ta' qasma oħra",
   "keymap.leaveThisSplitsTabs": "Oħroġ mit-tabs ta' din il-qasma",
   "keymap.movePaneToNewWindow": "Mexxi l-pannell għal tieqa ġdida",
   "keymap.moveTabToNewWindow": "Mexxi t-tab għal tieqa ġdida",
-  "keymap.newTab": "Tab ġdida",
-  "keymap.newTabInAGit": "Tab ġdida f'worktree Git",
+  "keymap.newTab": "Tab ġdid",
+  "keymap.newTabInAGit": "Tab ġdid f'worktree Git",
   "keymap.newTerminal": "Terminal ġdid",
   "keymap.newWindow": "Tieqa ġdida",
   "keymap.closeTab": "Agħlaq it-tab",
@@ -7205,7 +7206,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.decreaseFontSize": "Ċekken il-font",
   "keymap.resetFontSize": "Irrisettja d-daqs tal-font",
   "keymap.completeThisCommand": "Lesti dan il-kmand",
-  "keymap.broadcastInputToThisTab": "Xandar l-input lil din it-tab",
+  "keymap.broadcastInputToThisTab": "Xandar l-input lil dan it-tab",
   "keymap.viModeScrollback": "Scrollback f'modalità vi",
   "keymap.hintLinksPathsAndHashes": "Immarka links, mogħdijiet u hashes",
   "keymap.takeSuggestedWord": "Ħu l-kelma ssuġġerita",
@@ -7224,12 +7225,12 @@ export const LINES: LanguageFile["LINES"] = {
     "\\u{hex} huwa nofs par surrogate, li l-ebda sekwenza ta' bytes UTF-8 ma tista' ġġorr waħdu. Ikteb il-karattru nnifsu.",
   "keymap.theTextEndsInA": "It-test jispiċċa b'backslash waħdu. Ikteb \\\\ għal wieħed letterali.",
   "keymap.isNotAnEscapeThis":
-    "\\{next} mhux escape li dan il-qasam jaqra. Il-lista sħiħa: \\\\, \\r, \n, \\t, \\xHH u \\uXXXX.",
+    "\\{next} mhux escape li dan il-qasam jaqra. Il-lista sħiħa: \\\\, \\r, \\n, \\t, \\xHH u \\uXXXX.",
   "keymap.goToATabBy": "Mur f'tab bil-pożizzjoni tiegħu",
   "keymap.goToTab": "Mur fit-tab {arg}",
   "keymap.sendTextToThePane": "Ibgħat test lill-pannell",
   "keymap.theTextAsItWill":
-    "It-test kif se jintbagħat, kull byte viżibbli: karattri letterali flimkien ma' \\\\, \\r, \n, \\t, \\xHH (00-7F) u \\uXXXX. Ma jiżdied xejn, għalhekk binding maħsub biex jagħfas Return jispiċċa b'\\r.",
+    "It-test kif se jintbagħat, kull byte viżibbli: karattri letterali flimkien ma' \\\\, \\r, \\n, \\t, \\xHH (00-7F) u \\uXXXX. Ma jiżdied xejn, għalhekk binding maħsub biex jagħfas Return jispiċċa b'\\r.",
   "keymap.then": "imbagħad {label}",
   "keymap.movesToTheStartOf": "imur fil-bidu tal-linja",
   "keymap.interruptsTheRunningCommand": "jinterrompi l-kmand għaddej",
@@ -7283,12 +7284,12 @@ export const LINES: LanguageFile["LINES"] = {
     "Is-siġar ta' dan it-tqassim iżommu aktar minn {mAXCOMMITTEDNODES} node, għalhekk xejn fih ma jinfetaħ.",
   "layouts.tabSTreeIsNested":
     "Is-siġra tat-tab {index} hija mbejta aktar minn {mAXCOMMITTEDDEPTH} livell fil-fond, għalhekk xejn f'dan it-tqassim ma jinfetaħ.",
-  "layouts.thisTabHoldsNoOther": "Din it-tab ma żżomm l-ebda pannell ieħor, għalhekk ma tinfetaħx.",
+  "layouts.thisTabHoldsNoOther": "Dan it-tab ma jżomm l-ebda pannell ieħor, għalhekk ma jinfetaħx.",
   "layouts.names": "issemmi",
   "layouts.andAnother": "; u",
   "layouts.which": ", li",
   "layouts.holds": "iżżomm",
-  "layouts.aPaneOpensInOne": ". Pannell jinfetaħ f'tab waħda biss, għalhekk jinfetaħ hemm.{notOpened}",
+  "layouts.aPaneOpensInOne": ". Pannell jinfetaħ f'tab wieħed biss, għalhekk jinfetaħ hemm.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", li dan it-tqassim ma jiddefinixxix, għalhekk dik il-parti tas-siġra tiegħu titħalla barra.{notOpened}",
   "layouts.holdsNoPaneSoIt": "ma żżomm l-ebda pannell, għalhekk ma tinfetaħx.",
@@ -7483,9 +7484,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Il-worktree ta' {title}, {worktree}, m'għadux fuq id-diska, għalhekk l-ebda terminal ma nfetaħ hemm. {reason}",
   "store.nothingToDetachThisPane": "Xejn x'taqla': dan il-pannell huwa l-uniku wieħed fit-tab tiegħu.",
   "store.broadcastNeedsASecondPane":
-    "Ix-xandir jeħtieġ pannell ieħor f'din it-tab: ikopri l-pannelli miftuħa meta tixgħelu, u pannelli miftuħa wara ma jingħaqdux.",
+    "Ix-xandir jeħtieġ pannell ieħor f'dan it-tab: ikopri l-pannelli miftuħa meta tixgħelu, u pannelli miftuħa wara ma jingħaqdux.",
   "store.broadcastWasNotSwitchedOn":
-    "Ix-xandir ma nxtegħelx: jeħtieġ mill-inqas żewġ pannelli li ma jħallix barra, u din it-tab għandha {n}. {leftOut}",
+    "Ix-xandir ma nxtegħelx: jeħtieġ mill-inqas żewġ pannelli li ma jħallix barra, u dan it-tab għandu {n}. {leftOut}",
   "store.whatYouTypeInThis": "Dak li tittajpja f'dan il-pannell jilħqu biss.",
   "store.focusOneAndChooseIn": "Iffoka wieħed u agħżel “{add}” fil-paletta biex iżżidu.",
   "store.moreWereAlsoRefused": "{n} oħra ġew irrifjutati wkoll.",
@@ -7849,7 +7850,7 @@ export const LINES: LanguageFile["LINES"] = {
   "history.clearTheSearchBoxAbove":
     "Ħassar il-kaxxa tat-tiftix hawn fuq, jew itfi ċ-ċipep maġenbha; kwalunkwe wieħed minnhom jista' jkun qed iżomm din il-lista vojta.",
   "history.noBlocksYet": "Għad m'hemm l-ebda Block.",
-  "history.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "history.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "history.opensAShellAndEach":
     "tiftaħ shell, u kull kmand li tħaddem fiha jsir Block. Dan jeħtieġ l-integrazzjoni tax-shell: Issettjar → Integrazzjoni tax-shell turi l-linja waħda li żżid.",
   "history.nothingToSummariseYetOnce":
@@ -7885,7 +7886,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.couldntStop": "Ma setax jitwaqqaf",
   "ledger.stopped": "Imwaqqaf",
   "ledger.failed": "Falla",
-  "ledger.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "ledger.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "ledger.opensAShellCommandsAnd": "tiftaħ shell; il-kmandi u r-rifjuti jidhru hawn hekk kif jispiċċaw.",
   "ledger.oneCommandOrOneAgent":
     "Kmand wieħed jew dawra waħda tal-aġent, kull ringiela tissiġilla dik ta' qabilha.",
@@ -8452,7 +8453,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.readRunsAgain": "Erġa' aqra r-runs",
   "runs.noRunsMatchThisPage": "L-ebda run ma taqbel ma' din il-paġna",
   "runs.showNewestRuns": "Uri l-aktar runs ġodda",
-  "runs.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "runs.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "runs.opensAShellItsFinished": "tiftaħ shell; il-kmandi lesti tagħha jidhru hawn.",
   "runs.theTraceCouldNotBe": "It-traċċa ma setgħetx tinqara",
   "runs.readTraceAgain": "Erġa' aqra t-traċċa",
@@ -8607,7 +8608,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Il-moviment isegwi Issettjar tas-Sistema → Aċċessibbiltà → Display → Naqqas il-moviment. L-animazzjoni stess ta' programm fit-terminal mhix affettwata: Tervin ma jeditjax l-output tiegħu.",
   "appearance.tabs": "Tabs",
   "appearance.newTerminal": "Terminal ġdid",
-  "appearance.newTab": "Tab ġdida",
+  "appearance.newTab": "Tab ġdid",
   "appearance.newPane": "Pannell ġdid",
   "appearance.newWindow": "Tieqa ġdida",
   "appearance.fileExplorer": "Esploratur tal-fajls",
@@ -8695,13 +8696,13 @@ export const LINES: LanguageFile["LINES"] = {
   "keyboard.suggestAgain": "Erġa' ssuġġerixxi {command}",
   "keyboard.suggestAgain2": "Erġa' ssuġġerixxi",
   "keyboard.eitherOptionKeySendsMeta":
-    "Kull wieħed mill-keys Option jibgħat Meta, għalhekk ⌥B imur lura kelma fix-shell.",
+    "Kull wieħed miż-żewġ tasti Option jibgħat Meta, għalhekk ⌥B imur lura kelma fix-shell.",
   "keyboard.leftOptionSendsMetaRight":
     "L-Option tax-xellug jibgħat Meta; l-Option tal-lemin jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm.",
   "keyboard.rightOptionSendsMetaLeft":
     "L-Option tal-lemin jibgħat Meta; l-Option tax-xellug jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm.",
   "keyboard.optionTypesTheCharacterYour":
-    "Option jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm; l-ebda key ma jibgħat Meta.",
+    "Option jittajpja l-karattru li t-tqassim tiegħek ipoġġi hemm; l-ebda tast ma jibgħat Meta.",
   "keyboard.pressTheChordForThe": "Agħfas iċ-chord għall-hotkey globali. Escape jikkanċella.",
   "keyboard.pressTheChordForThe2": "Agħfas iċ-chord għat-terminal malajr. Escape jikkanċella.",
   "keyboard.isAlsoHereAChord":
@@ -9302,7 +9303,7 @@ export const LINES: LanguageFile["LINES"] = {
   "readouts.hideInspector": "aħbi l-ispettur",
   "readouts.showInspector": "uri l-ispettur",
   "terminal.noPanesOpen": "L-ebda pannell miftuħ.",
-  "terminal.newTabInTheCommand": "“Tab ġdida” fil-paletta tal-kmandi",
+  "terminal.newTabInTheCommand": "“Tab ġdid” fil-paletta tal-kmandi",
   "terminal.opensOne": "tiftaħ waħda.",
   "threadsColumn.clear": "Naddaf",
   "threadsColumn.readingTheThreadsThisProject": "Qed jinqraw it-Threads li ħaddem dan il-proġett.",
@@ -9436,7 +9437,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Il-kmandi hawn ma jinqabdux bħala Blocks: il-bytes ta' dan il-pannell jaslu permezz tal-modalità ta' kontroll tmux, li Tervin ma jibbrakkettjax.",
   "triggers.named": "Trigger “{name}”",
   "triggers.matched": "It-trigger “{name}” qabbel: {line}",
-  "templates.worktreeTab": "Tab ġdida f'worktree Git",
+  "templates.worktreeTab": "Tab ġdid f'worktree Git",
   "terminal.filterDidNotStart": "il-thread tat-tiftix ma beda",
   "board.offBoard":
     "{n, plural, one {Kard waħda għandha} two {# kards għandhom} few {# kards għandhom} many {#-il kard għandhom} other {# kard għandhom}} stat li dan il-board ma jafx ({statuses}) u {n, plural, one {mhix impinġija} two {mhumiex impinġija} few {mhumiex impinġija} many {mhumiex impinġija} other {mhumiex impinġija}} f'ebda kolonna.",
