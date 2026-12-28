@@ -5070,6 +5070,310 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.column.agent": "Agentti",
   "usage.column.reports": "Ilmoitukset",
   "usage.column.tokens": "Tokenit",
+  "usage.column.cost": "Kustannus",
+  "usage.cell.noTokens": "tokeneita ei ilmoitettu",
+  "usage.cell.noCost": "kustannusta ei ilmoitettu",
+  "usage.cell.estimated": "{usd} arvioitu {date} voimassa olleilla hinnoilla",
+  "usage.reports": "{n, plural, one {# ilmoitus} other {# ilmoitusta}}",
+  "usage.reports.newest": "uusin {at}",
+  "usage.at": "aika {time}",
+  "usage.at.untimed": "aika, jota ei voitu jäsentää",
+  "usage.cost.none": "Yksikään tämän ikkunan agentti ei ole ilmoittanut kustannusta.",
+  "usage.cost.some":
+    "{usd}, ilmoittajina {priced}/{agents, plural, one {# agentti} other {# agenttia}} tässä ikkunassa.",
+  "usage.cost.all":
+    "{usd}, ilmoittajina {agents, plural, one {ainoa agentti} other {kaikki # agenttia}} tässä ikkunassa.",
+  "usage.work": "Taskin, haaran ja pull requestin mukaan",
+  "usage.work.about":
+    "Mitä agentit ilmoittivat tässä projektissa, tällä Macilla säilytetystä agenttihistoriasta. Keskustelu lasketaan kerran, jatkettiinpa sitä kuinka usein tahansa: juokseva summa suurimman ilmoituksensa mukaan, ja vain yksittäisen vuoron ilmoitukset lasketaan yhteen. Pull request on se, jonka GitHub viimeksi ilmoitti Taskin haaralle, ja se jätetään pois, kun Task ajettiin useammalla kuin yhdellä.",
+  "usage.work.reading": "Luetaan, mitä agentit ilmoittivat…",
+  "usage.work.unread": "Agenttien ilmoituksia ei voitu lukea: {problem}",
+  "usage.work.none":
+    "Tällä Macilla säilytetyssä historiassa ei ollut yhtään tälle projektille laskettavaa keskustelua.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Haara",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Keskustelut",
+  "usage.work.notLinked": "Ei linkitetty",
+  "usage.work.more": "{titles} ja {n} muuta",
+  "usage.work.all": "ilmoittaja {n, plural, one {agentti} other {kaikki # keskustelua}}",
+  "usage.work.some": "vajaa: {reported}/{n} keskustelua ilmoitti",
+  "usage.work.partial":
+    "vajaa: {partial, plural, one {# keskustelu} other {# keskustelua}} on voinut käyttää enemmän kuin ilmoitettiin",
+  "usage.work.somePartial":
+    "vajaa: {reported}/{n} keskustelua ilmoitti, ja niistä {partial} on voinut käyttää enemmän",
+  "usage.work.unplaced":
+    "{n, plural, one {# Threadia} other {# Threadia}} ei lasketa tässä, koska {n, plural, one {sen} other {niiden}} projektia ei kirjattu.",
+  "usage.work.shared":
+    "{n, plural, one {# keskustelu} other {# keskustelua}} ajettiin myös tämän projektin ulkopuolella tai paikassa, jonka projektia ei kirjattu, eikä {n, plural, one {sitä} other {niitä}} lasketa tässä: ilmoitettua ei voi jakaa.",
+  "usage.work.forked":
+    "{n, plural, one {# tässä laskettu keskustelu haarautettiin} other {# tässä laskettua keskustelua haarautettiin}}, siirrettiin uuteen istuntoon tai jatkettiin Threadista, jota ei enää ole historiassa. Ei tiedetä, sisältääkö myöhempi juokseva summa aiemman, joten niitä ei lasketa yhteen: vain suurin lasketaan, ja luku merkitään vajaaksi.",
+  "usage.work.unreadable":
+    "{n, plural, one {# tallennettua Threadia} other {# tallennettua Threadia}} ei voitu lukea.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# Taskin tai pull requestin tietuetta} other {# Taskin tai pull requestin tietuetta}} ei voitu lukea, joten {n, plural, one {siihen} other {niihin}} ei linkitetä tässä mitään.",
+  "usage.gates": "Porttien tulokset",
+  "usage.gates.all":
+    "{n, plural, one {Ainoa run} other {Kaikki # runia}} tämän koneen Ledgerissä sen mukaan, mikä oli kunkin ja ajamisen välissä.",
+  "usage.gates.newest":
+    "Uusimmat {n} runia tämän koneen Ledgerissä sen mukaan, mikä oli kunkin ja ajamisen välissä. Mahdolliset vanhemmat runit ovat Historiassa.",
+  "usage.gates.count": "{count}/{n}",
+  "usage.gates.unknown":
+    "Porttisana, jota tämä koontiversio ei tunne, lasketaan lukukelvottomaksi, ei koskaan joksikin yllä olevista porteista.",
+  "usage.gates.reading": "Luetaan Ledgeriä…",
+  "usage.board": "Tämän projektin boardilla",
+  "usage.board.about":
+    "Viimeiset 30 paikallista päivää, tämä päivä mukaan tähän mennessä. Rivi, joka ei kirjaa projektia, lasketaan erikseen, oli se kirjoitettu milloin tahansa, koska sitä ei voi sijoittaa mihinkään.",
+  "usage.board.reading": "Luetaan boardia…",
+  "usage.board.unread": "Boardia ei voitu lukea: {problem}",
+  "usage.verdicts": "Tuomioiden tulokset",
+  "usage.verdicts.total":
+    "{n, plural, one {# tuomio} other {# tuomiota}} kirjattu aikavälillä. Nämä ovat yhä tallessa olevia päätöksiä: takaisin lähetetty ja sitten hyväksytty Task on yksi kumpaakin, ja poistetun Taskin tuomiot lähtevät sen mukana.",
+  "usage.verdicts.none": "Aikavälillä ei kirjattu tuomioita.",
+  "usage.verdicts.approve": "Hyväksy",
+  "usage.verdicts.sendBack": "Palauta",
+  "usage.verdicts.reject": "Hylkää",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# tämän boardin tuomiota ei voitu lukea, eikä se ole} other {# tämän boardin tuomiota ei voitu lukea, eivätkä ne ole}} missään tuloksessa.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# tuomiota Taskille, joka ei kirjaa projektia, ei lasketa, annettiinpa se milloin tahansa: sitä ei voi} other {# tuomiota Taskeille, jotka eivät kirjaa projektia, ei lasketa, annettiinpa ne milloin tahansa: niitä ei voi}} sijoittaa projektiin.",
+  "usage.waits": "Kuinka kauan portit odottivat",
+  "usage.waits.about":
+    "Boardin katselmointiportit, kukin aikavälillä pyyntöaikansa mukaan. Agentin lupapyyntö ei ole sellainen.",
+  "usage.waits.median":
+    "Odotuksen mediaani {wait}, yli {answered} vastatun aikavälillä tehdyistä {requests, plural, one {# porttipyynnöstä} other {# porttipyynnöstä}}.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# porttipyyntö} other {# porttipyyntöä}} aikavälillä, yhdelläkään ei vastattua odotusta, joten mediaania ei ole.",
+  "usage.waits.none": "Aikavälillä ei pyydetty yhtään porttia.",
+  "usage.waits.open": "{n, plural, one {# on} other {# on}} yhä avoinna.",
+  "usage.waits.negative":
+    "{n, plural, one {# vastattiin ennen pyytämistä, eikä se ole} other {# vastattiin ennen pyytämistä, eivätkä ne ole}} missään mediaanissa.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# tämän boardin porttia} other {# tämän boardin porttia}} ei voitu lukea.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# portti ei kirjaa projektia eikä sitä lasketa, pyydettiinpä sitä milloin tahansa: sitä ei voi} other {# porttia ei kirjaa projektia eikä niitä lasketa, pyydettiinpä niitä milloin tahansa: niitä ei voi}} sijoittaa projektiin.",
+  "verdicts.title": "Tuomiot",
+  "verdicts.reading": "Luetaan boardin tuomioita…",
+  "verdicts.none":
+    "Tämän projektin boardille ei ole tallennettu tuomiota. Tuomio annetaan Review-näkymässä siellä odottavalle Taskille.",
+  "verdicts.noneListed": "Yhtään tämän projektin boardin tuomiota ei voitu listata.",
+  "verdicts.total": "{n, plural, one {# tuomio} other {# tuomiota}} tämän projektin boardilla, uusin ensin.",
+  "verdicts.capped": "Uusimmat {shown}/{n} tämän projektin boardin tuomiota.",
+  "verdicts.unreadable":
+    "{n, plural, one {# tuomiota ei voitu lukea, eikä sitä} other {# tuomiota ei voitu lukea, eikä niitä}} listata.",
+  "verdicts.unscoped":
+    "{n, plural, one {# tuomio on Taskilla, joka ei kirjaa projektia, eikä sitä} other {# tuomiota on Taskeilla, jotka eivät kirjaa projektia, eikä niitä}} listata.",
+  "verdicts.search": "Hae tuomioista",
+  "verdicts.search.placeholder": "Hae Taskin, tuloksen, huomautuksen tai antajan mukaan",
+  "verdicts.matching": "{k}/{n} vastaa",
+  "verdicts.noMatch": "Yksikään tuomio ei vastaa tätä hakua.",
+  "verdicts.noMatch.capped": "Yksikään uusimmista {shown} tuomiosta ei vastaa tätä hakua.",
+  "verdicts.outcome.approve": "Hyväksytty",
+  "verdicts.outcome.sendBack": "Palautettu",
+  "verdicts.outcome.reject": "Hylätty",
+  "verdicts.who.person": "Sinä",
+  "verdicts.note.none": "ei huomautusta",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Tuomio",
+  "verdicts.column.note": "Huomautus",
+  "verdicts.column.who": "Antaja",
+  "verdicts.column.when": "Milloin",
+  "usage.cycles": "Kuinka kauan Taskit kestivät",
+  "usage.cycles.about":
+    "Jokainen Task ensimmäisestä siirrosta tilaan In progress ensimmäiseen siirtoon tilaan Done, aikavälillä sen mukaan, milloin se ensimmäisen kerran valmistui.",
+  "usage.cycles.median":
+    "Mediaani {time} ensimmäisestä aloituksesta ensimmäiseen valmistumiseen, yli {n, plural, one {# Taskin} other {# Taskin}}, jotka valmistuivat ensimmäisen kerran aikavälillä. Palauttaminen ei nollaa kelloa.",
+  "usage.cycles.none": "Yksikään Task ei valmistunut ensimmäistä kertaa aikavälillä.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task valmistui} other {# Taskia valmistui}} ensimmäisen kerran aikavälillä, yksikään ei aloittamisen jälkeen, joten mediaania ei ole.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# valmistui aloittamatta ensin, eikä sillä ole} other {# valmistui aloittamatta ensin, eikä niillä ole}} aikaa.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# tämän boardin Taskilla} other {# tämän boardin Taskilla}} on siirto, jota ei voitu lukea.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task ei kirjaa projektia eikä sitä lasketa: sitä ei voi} other {# Taskia ei kirjaa projektia eikä niitä lasketa: niitä ei voi}} sijoittaa projektiin.",
+  "usage.routines": "Mitä rutiinit tekivät",
+  "usage.routines.about":
+    "Sen päivän mukaan, jona rutiini laukesi tai jäi väliin. Se, kuinka moni sen käynnistämistä on sinulle pidätetty tai epäonnistunut, luetaan nyt, eikä pyyntöä säilytetä uudelleenkäynnistyksen yli.",
+  "usage.routines.none": "Yksikään rutiini ei ole lauennut tällä aikavälillä.",
+  "usage.routines.some":
+    "{n, plural, one {# rutiini laukesi tai jätti päivän väliin} other {# rutiinia laukesi tai jätti päivän väliin}} tällä aikavälillä.",
+  "usage.routines.count":
+    "{fired} laukesi, {missed} jäi väliin; {launched} käynnistettiin, joista {held} pidätettiin sinulle ja {failed} epäonnistui; {refused} torjuttiin, {notStarted} ei käynnistynyt",
+  "usage.routines.unfinished":
+    "{n, plural, one {# laukaisulla ei ole} other {# laukaisulla ei ole}} kirjattua loppua, eikä {n, plural, one {sitä} other {niitä}} lasketa lauenneiksi.",
+  "usage.routines.unread":
+    "{n, plural, one {# käynnistettyä Threadia} other {# käynnistettyä Threadia}} ei voitu lukea, joten sitä, {n, plural, one {onko se pidätetty tai epäonnistunut} other {ovatko ne pidätettyjä tai epäonnistuneita}}, ei tiedetä.",
+  "usage.notDrawn": "Ei vielä piirretty",
+  "usage.notDrawn.days": "Kustannus ja tokenit päivässä",
+  "usage.notDrawn.days.why":
+    "Kaikki tallennetut käyttöilmoitukset eivät kerro, ovatko niiden luvut juokseva summa vai yhden vuoron, eikä juokseva summa kerro, missä se oli päivän alkaessa, joten näitä ilmoituksia ei voi luotettavasti laskea päivittäin.",
+  "usage.notDrawn.waits": "Kuinka kauan agenttien lupapyynnöt odottivat",
+  "usage.notDrawn.waits.why":
+    "Hyväksynnän odotusta ei kirjata: yhtäkään vastausta ei ole sidottu hetkeen, jolloin sen pyyntö esitettiin.",
+  "usage.notDrawn.where":
+    "Miksi kutakin ei lasketa ja mikä muuttaisi sen, on tiedostossa specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminaali",
+  "app.board": "Board",
+  "app.agents": "Agentit",
+  "app.review": "Review",
+  "app.history": "Historia",
+  "app.graph": "Graph",
+  "app.usage": "Käyttö",
+  "app.diagnostics": "Diagnostiikka",
+  "app.settings": "Asetukset",
+  "app.thisShellEnds": "Tämä shell päättyy:",
+  "app.theseShellsEnd": "Nämä shellit päättyvät:",
+  "app.cancel": "Peruuta",
+  "app.closePane": "Sulje paneeli",
+  "app.replaceTab": "Korvaa välilehti",
+  "app.repository": "Repositorio",
+  "app.connections": "Yhteydet",
+  "app.close": "Sulje",
+  "app.finishedInAPaneYou": "{command} päättyi ({status}) paneelissa, jota et katso",
+  "app.andMore": ", ja {others} muuta",
+  "app.changeSetsToReview": "{n, plural, one {# muutosjoukko} other {# muutosjoukkoa}} katselmoitavana",
+  "app.commandsStillRunningOldest": "{n} komentoa yhä käynnissä, vanhin: {masked}",
+  "app.stillRunning": "Yhä käynnissä: {masked}",
+  "app.aPaneInThisTab": "Tämän välilehden paneeli on lopetettu",
+  "app.expandGroup": "Laajenna ryhmä",
+  "app.collapseGroup": "Sulje ryhmä",
+  "app.tabs": "· {members} välilehteä",
+  "app.groupName": "Ryhmän nimi",
+  "app.tabName": "Välilehden nimi",
+  "app.colour": "Väri: {colour}",
+  "app.renamed": "{shown} · nimetty uudelleen",
+  "app.named": "nimetty",
+  "app.close2": "Sulje {shown}",
+  "app.closeTab": "Sulje välilehti",
+  "app.ownsTheGridNotRecording": "omistaa ruudukon: ei tallenneta",
+  "app.notFormingRuns": "runeja ei muodostu",
+  "app.recordingRunsNotDrawingThem": "runit tallennetaan, niitä ei piirretä",
+  "app.recordingEveryLine": "jokainen rivi tallennetaan",
+  "app.moreForAllOfThem": "{dropped} lisää · {referenceChord} näyttää kaikki",
+  "app.moreInSettingsUnderKeyboard": "{dropped} lisää Asetuksissa, kohdassa Näppäimistö",
+  "app.hide": "Piilota",
+  "app.cacheRead": "välimuistista luettu",
+  "app.cacheWrite": "välimuistiin kirjoitettu",
+  "app.theProgramNamedSelectionNot":
+    "Ohjelma nimesi valinnan ”{selection}”, ei leikepöytää; macOS:ssä on vain yksi leikepöytä, joten salliminen kirjoittaa sen sijaan sinne.",
+  "app.aProgramOnAskedTo": "Ohjelma koneella {where} pyysi kirjoittaa {bytes} tavua leikepöydälle.",
+  "app.alwaysAllowFrom": "Salli aina koneelta {where}",
+  "app.deny": "Kiellä",
+  "app.allow": "Salli",
+  "app.aShell": "shell",
+  "app.thisPane": "tämä paneeli",
+  "app.newTab": "Uusi välilehti",
+  "app.newPane": "Uusi paneeli",
+  "app.newWindow": "Uusi ikkuna",
+  "app.noTabToGoTo": "Välilehteä {arg} ei ole; rivillä on {n}.",
+  "app.theTurnWasNotInterrupted": "Vuoroa ei keskeytetty, joten se on yhä käynnissä: {reason}",
+  "app.openAProject": "Avaa projekti",
+  "app.noProject": "ei projektia",
+  "approvalSheet.thisLineHoldsCharactersThat":
+    "Tällä rivillä on merkkejä, jotka eivät piirrä mitään, joten se ei ole täsmälleen sitä, miltä näyttää: {unseenIn}.",
+  "approvalSheet.whoAsked": "Kuka kysyi",
+  "approvalSheet.itReaches": "Se ulottuu",
+  "approvalSheet.stoppable": "Pysäytettävissä",
+  "approvalSheet.afterwards": "Jälkeenpäin",
+  "approvalSheet.tervinCannotUndoItYour":
+    "Tervin ei voi kumota sitä. Vastauksesi menee auditointilokiin, Asetuksissa kohdassa Säännöt.",
+  "approvalSheet.workingDirectory": "Työhakemisto",
+  "approvalSheet.host": "Isäntä",
+  "approvalSheet.whateverYouChooseGoesTo":
+    "Valitsitpa mitä tahansa, se menee auditointilokiin päätöksenäsi, ja Asetukset listaa ne, joita se ei voinut kirjoittaa. Tämän salliminen sallii täsmälleen tämän toiminnon eikä muuta: kyllä komennolle",
+  "approvalSheet.isNeverAYesTo": "ei koskaan ole kyllä komennolle",
+  "approvalSheet.tervinDidNotWorkThis": "Tervin ei selvittänyt tätä: tämä pyyntö ei ole komentorivi.",
+  "approvalSheet.tervinCouldNotTellThe":
+    "Tervin ei voinut päätellä. Rivi koostuu sijoituksista, joten se, minne se osoittaa, ratkeaa vasta ajettaessa.",
+  "approvalSheet.nothingThisBuildCouldName": "Rivillä ei ole mitään, minkä tämä koontiversio osaisi nimetä.",
+  "approvalSheet.pathsOutsideTheCopyOf": "Polkuja tälle Threadille annetun repositorion kopion ulkopuolella.",
+  "approvalSheet.pathsInsideTheCopyOf": "Polkuja tälle Threadille annetun repositorion kopion sisällä.",
+  "blocksPanel.running": "Käynnissä",
+  "blocksPanel.commands": "{n} komentoa",
+  "blocksPanel.noBlocksMatchThisFilter":
+    "Yksikään Block ei vastaa tätä suodatinta. Tyhjennä yllä oleva hakukenttä tai kytke pois sen vieressä olevat valinnat; mikä tahansa niistä voi pitää tämän luettelon tyhjänä.",
+  "blocksPanel.noBlocksYet": "Ei vielä Blockeja.",
+  "blocksPanel.newTabInTheCommand": "Uusi välilehti komentopaletissa",
+  "blocksPanel.opensAShellAndEach":
+    "avaa shellin, ja jokaisesta siinä ajamastasi komennosta tulee Block. Se vaatii shell-integraation: Asetukset → Shell-integraatio näyttää sen lisäämän yhden rivin.",
+  "blocksPanel.failing": "{failed} epäonnistuu",
+  "blocksPanel.passed": "{passed} läpäisi",
+  "blocksPanel.runByAnAgentNot": "Agentin ajama, ei paneeliin kirjoitettu",
+  "blocksPanel.agent": "agentti",
+  "blocksPanel.portsMentionedInOutput": "Tulosteessa mainitut portit",
+  "blocksPanel.exit": "poistumiskoodi {exitCode}",
+  "blocksPanel.removeBookmark": "Poista kirjanmerkki",
+  "blocksPanel.bookmark": "Lisää kirjanmerkki",
+  "blocksPanel.bookmarked": "Kirjanmerkitty",
+  "blocksPanel.copyCommand": "Kopioi komento",
+  "blocksPanel.copyOutput": "Kopioi tuloste",
+  "blocksPanel.typeThisCommandAtThe":
+    "Kirjoita tämä komento kohdistetun paneelin kehotteeseen ilman Returnia",
+  "blocksPanel.noPaneIsFocusedSo":
+    "Yksikään paneeli ei ole kohdistettuna, joten komentoa ei voi laittaa minnekään.",
+  "blocksPanel.theFocusedPaneHasNo":
+    "Kohdistetussa paneelissa ei ole shelliä, jonka tämä ikkuna tavoittaisi, joten mitään ei kirjoitettu.",
+  "blocksPanel.reRun": "Aja uudelleen",
+  "blocksPanel.note": "Huomautus",
+  "blocksPanel.addANoteSearchableIn": "Lisää huomautus. Haettavissa Historiassa.",
+  "blocksPanel.line": "rivi {first}",
+  "blocksPanel.linesTo": "rivit {first}–{last}",
+  "blocksPanel.line2": "Rivi {n}",
+  "blocksPanel.clickALineNumberTo":
+    "Lisää huomautus napsauttamalla rivinumeroa. Kata alue Shift-napsauttamalla toista.",
+  "blocksPanel.annotate": "Lisää huomautus: {describeRange}",
+  "blocksPanel.annotation": "Huomautus",
+  "blocksPanel.whatThisShows": "Mitä tämä näyttää",
+  "blocksPanel.save": "Tallenna",
+  "blocksPanel.cancel": "Peruuta",
+  "blocksPanel.keptAgainstTheseLinesOf":
+    "Säilytetään näitä tämän Blockin tallennetun tulosteen rivejä vasten, joten se on yhä tässä uudelleenkäynnistyksen jälkeen ja haettavissa Historiasta sisältönsä perusteella.",
+  "blocksPanel.theFullOutputCouldNot":
+    "Koko tulostetta ei voitu lukea: {unreadable}. Rivinumerot lasketaan siitä, joten yllä on tallennettu esikatselu eikä tässä ole mitään huomautettavaa.",
+  "blocksPanel.thisOutputIsLinesThe":
+    "Tässä tulosteessa on {n} riviä. Rivinumeropalsta piirretään riviin {aNNOTATABLELINES} asti, joten sen alueen huomauttamista ei tarjota tässä.",
+  "blocksPanel.annotationsPointingPastTheEnd":
+    "Huomautukset, jotka osoittavat tämän tulosteen loppua pidemmälle",
+  "blocksPanel.annotationsOnThisBlock": "Tämän Blockin huomautukset",
+  "blocksPanel.trigger": "Liipaisin",
+  "blocksPanel.removeTheAnnotationOn": "Poista huomautus kohdasta {where}",
+  "blocksPanel.remove": "Poista",
+  "blocksPanel.theProgramReportsDoneBy":
+    "Ohjelma ilmoittaa olevansa {percent} % valmis, oman laskentansa mukaan",
+  "blocksPanel.theProgramReportsItsOperation": "Ohjelma ilmoittaa toimintonsa epäonnistuneen",
+  "blocksPanel.theProgramReportsItsOperation2":
+    "Ohjelma ilmoittaa toimintonsa epäonnistuneen kohdassa {percent} %",
+  "blocksPanel.theProgramReportsItIs": "Ohjelma ilmoittaa olevansa keskeytetty",
+  "blocksPanel.theProgramReportsItIs2": "Ohjelma ilmoittaa olevansa keskeytetty kohdassa {percent} %",
+  "blocksPanel.theProgramReportsActivityAnd":
+    "Ohjelma ilmoittaa toiminnasta eikä maininnut määrää, joten prosenttia ei voi näyttää",
+  "codeBlock.thisFenceIsNotClosed":
+    "Tätä koodilohkoa ei ole suljettu tiedostossa, joten kaikki sen jälkeen näytetään koodina.",
+  "commandHistory.moreLines": "{n, plural, one {… # rivi lisää} other {… # riviä lisää}}",
+  "commandHistory.thereIsNoPaneTo": "Paneelia, johon komennon voisi lähettää, ei ole.",
+  "commandHistory.theFocusedPaneHasNo":
+    "Kohdistetussa paneelissa ei ole shelliä, jonka tämä ikkuna tavoittaisi, joten mitään ei kirjoitettu.",
+  "commandHistory.commandHistory": "Komentohistoria",
+  "commandHistory.searchEveryCommandYouHave": "Hae jokaisesta ajamastasi komennosta",
+  "commandHistory.searchCommandHistory": "Hae komentohistoriasta",
+  "commandHistory.noCommandYouRanIn":
+    "Yksikään projektissa {project} ajamasi komento ei vastaa hakua ”{query}”. Hae jokaisesta projektista kytkemällä alla ”Vain {project2}” pois.",
+  "commandHistory.noCommandYouHaveRun": "Yksikään ajamasi komento ei vastaa hakua ”{query}”.",
+  "commandHistory.commandsAppearHereAsYou":
+    "Komennot ilmestyvät tänne sitä mukaa kuin ajat niitä, jokaisesta paneelista ja projektista.",
+  "commandHistory.closeBelow": "Sulje alla",
+  "commandHistory.returnsToThePane": "palaa paneeliin.",
+  "commandHistory.commandHistoryResults": "Komentohistorian tulokset",
+  "commandHistory.thisFailedTheLastTime": "Tämä epäonnistui, kun ajoit sen viimeksi",
+  "commandHistory.failedLastTime": "epäonnistui viimeksi",
+  "commandHistory.runs": "{uses} ajoa",
+  "commandHistory.enterFillsThePromptWith":
+    "Enter täyttää kehotteen komennolla kirjoitettuna tekstinä. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "commandHistory.onlyCommandsRunIn": "Vain projektissa {project} ajetut komennot",
+  "commandHistory.only": "Vain {project}",
+  "commandHistory.close": "Sulje",
+  "commandPalette.waitingOnYou": "Odottaa sinua",
 };
 
 export const READ: LanguageFile["READ"] = {};
