@@ -23,7 +23,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### The interface in other languages
 
-- Settings › Appearance › Language: the language of this Mac, English, Afrikaans, Chinese (simplified), Dutch, French, German or
+- Settings › Appearance › Language: the language of this Mac, English, Afrikaans, Chinese (simplified), Dutch, Estonian, French, German or
   Spanish. It changes at once, and your terminals and what you
   were typing stay. A Mac set to one of them gets it from the first launch (#1039).
 - A machine translated them. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no
