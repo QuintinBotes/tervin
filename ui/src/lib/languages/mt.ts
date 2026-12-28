@@ -459,6 +459,61 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id tat-task SCF",
   "scf.start.press": "Ibgħat u ibda f'SCF",
   "scf.start.close": "Agħlaq",
+  "move.row": "Mexxi għal magna oħra…",
+  "move.off.agent":
+    "Aġent ta' Claude Code biss jista' jitmexxa, għax Tervin ma jaf il-konversazzjoni tal-ebda aġent ieħor",
+  "move.off.working": "L-aġent tiegħu qed jaħdem. Mexxih meta jkun mistrieħ",
+  "move.off.waiting": "L-aġent tiegħu jistenna t-tweġiba tiegħek. Wieġbu qabel ma tmexxih",
+  "move.title": "Mexxi l-aġent ta' {key} għal magna oħra",
+  "move.what":
+    "Jitwaqqaf hawn u jkompli hemm, bil-konversazzjoni tiegħu u x-xogħol tiegħu mhux committed. Jmur kollox, jew ma jmur xejn.",
+  "move.noHosts": "L-issettjar ssh tiegħek ma jsemmi l-ebda magna.",
+  "move.machine": "Magna",
+  "move.machine.pick": "Agħżel magna",
+  "move.machines": "Hosts fl-ssh config tiegħek",
+  "move.repo": "Il-fowlder tal-proġett fuq {host}",
+  "move.asks": "“Iċċekkja” jistaqsi lil {host} x'għandu. Jingħadlu dan il-fowlder u xejn aktar.",
+  "move.asking": "Qed nistaqsi lil {host} x'għandu…",
+  "move.check": "Iċċekkja",
+  "move.notStopped":
+    "Hemm, Tervin ma jistax iwaqqaf il-kmandi tiegħu u lanqas jistaqsik dwarhom. Il-mistoqsijiet tal-aġent stess jistennew fil-pannell tiegħu.",
+  "move.host": "Il-magna u ċ-ċavetta tagħha",
+  "move.goes": "X'jmur, u fejn",
+  "move.goes.commits":
+    "{n, plural, one {Commit wieħed} two {# commits} few {# commits} many {#-il commit} other {# commit}} li {host} m'għandux.",
+  "move.changed":
+    "{n, plural, one {Fajl wieħed mibdul, jintbagħat} two {# fajls mibdula, jintbagħtu} few {# fajls mibdula, jintbagħtu} many {#-il fajl mibdul, jintbagħtu} other {# fajl mibdul, jintbagħtu}}",
+  "move.new":
+    "{n, plural, one {Fajl ġdid wieħed, jintbagħat} two {# fajls ġodda, jintbagħtu} few {# fajls ġodda, jintbagħtu} many {#-il fajl ġdid, jintbagħtu} other {# fajl ġdid, jintbagħtu}}",
+  "move.removed":
+    "{n, plural, one {Fajl wieħed imneħħi, jitneħħa hemm ukoll} two {# fajls imneħħija, jitneħħew hemm ukoll} few {# fajls imneħħija, jitneħħew hemm ukoll} many {#-il fajl imneħħi, jitneħħew hemm ukoll} other {# fajl imneħħi, jitneħħew hemm ukoll}}",
+  "move.talk": "Il-konversazzjoni",
+  "move.talk.size":
+    "{size} b'kollox, bi {n, plural, one {fajl wieħed} two {# fajls} few {# fajls} many {#-il fajl} other {# fajl}} maġenbha.",
+  "move.talk.secret": "Fiha kull ma l-aġent qara jew stampa hawn, ukoll kwalunkwe sigriet.",
+  "move.ignored":
+    "{n, plural, one {Fajl wieħed injorat, ma jintbagħatx} two {# fajls injorati, ma jintbagħtux} few {# fajls injorati, ma jintbagħtux} many {#-il fajl injorat, ma jintbagħtux} other {# fajl injorat, ma jintbagħtux}}",
+  "move.stays": "X'jibqa' wkoll hawn",
+  "move.checks": "Misjub fuq {host}",
+  "move.misses": "X'mhux se jkollu hemm",
+  "move.command": "Il-kmand hemm",
+  "move.message": "L-ewwel messaġġ li jirċievi hemm",
+  "move.left":
+    "Tħalla fuq {host} minn tmexxija li ma ntemmitx. “Mexxi” l-ewwel iħassru, fejn xejn fih ma jkun inbidel minn dakinhar",
+  "move.byHand":
+    "Il-kopja li hawn tibqa', tiġi mmarkata “Moved”, u Tervin ma jerġax jibdiha. It-tħaddim ta' claude --resume bl-idejn mhux imwaqqaf: imbagħad jaħdem fiż-żewġ postijiet.",
+  "move.press": "Mexxi għal {host}",
+  "move.cancel": "Ikkanċella",
+  "move.close": "Agħlaq",
+  "move.step.looking": "Qed inħares lejn iż-żewġ naħat darb'oħra…",
+  "move.step.stopping": "Qed inwaqqaf hawn…",
+  "move.step.packing": "Qed nippakkja…",
+  "move.step.sending": "Qed nibgħat…",
+  "move.step.checking": "Qed niċċekkja hemm…",
+  "move.step.starting": "Qed nibda hemm…",
+  "move.giveUp": "Kompli hawn xorta waħda",
+  "move.giveUp.why":
+    "“Erġa' qabbad” jistaqsi lill-magna u jiċċara l-każ. Li tkompli hawn ma jistaqsi lil ħadd. Jekk qed jaħdem hemm, imbagħad se jkun qed jaħdem darbtejn.",
   "scf.card": "Run SCF {id} fuq {server}, mitluba fi {at}. Ta' SCF, mhux l-istat ta' dan it-Task.",
   "scf.card.unseen": "SCF intbagħatlu bidu fi {at}, u t-tweġiba tiegħu ma dehritx.",
   "scf.steer": "Din ir-run hija ta' SCF. Idderieġiha f'SCF.",
@@ -708,6 +763,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Fhimt",
   "menu.keyboard.title": "Jiftaħ ir-referenza tat-tastiera: kull binding, kif inhu marbut issa.",
   "menu.log": "Log tad-debug",
+  "menu.log.title":
+    "Jiftaħ Dijanjostika: il-linji li din it-tieqa żammet fil-memorja. L-avvenimenti nfushom huma fuq id-diska.",
   "menu.docs": "Dokumentazzjoni",
   "menu.releases": "Noti tal-verżjoni",
   "menu.issues": "Irrapporta problema",

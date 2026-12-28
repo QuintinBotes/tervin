@@ -469,6 +469,62 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Aitheantas task SCF",
   "scf.start.press": "Seol agus tosaigh in SCF",
   "scf.start.close": "Dún",
+  "move.row": "Bog go meaisín eile…",
+  "move.off.agent":
+    "Ní féidir ach gníomhaire Claude Code a bhogadh, mar níl eolas ag Tervin ar chomhrá aon ghníomhaire eile",
+  "move.off.working": "Tá a ghníomhaire ag obair. Bog é nuair a bheidh sé ar a shuaimhneas",
+  "move.off.waiting": "Tá a ghníomhaire ag feitheamh le do fhreagra. Freagair é sula mbogann tú é",
+  "move.title": "Bog gníomhaire {key} go meaisín eile",
+  "move.what":
+    "Stoptar anseo é agus leanann sé air ansiúd, lena chomhrá agus lena chuid oibre gan tiomnú. Téann gach rud, nó ní théann rud ar bith.",
+  "move.noHosts": "Ní ainmníonn do shocruithe ssh meaisín ar bith.",
+  "move.machine": "Meaisín",
+  "move.machine.pick": "Roghnaigh meaisín",
+  "move.machines": "Óstaigh i do ssh config",
+  "move.repo": "Fillteán an tionscadail ar {host}",
+  "move.asks":
+    "Fiafraíonn Seiceáil de {host} cad atá aige. Insítear an fillteán seo dó agus ní insítear aon rud eile.",
+  "move.asking": "Á fhiafraí de {host} cad atá aige…",
+  "move.check": "Seiceáil",
+  "move.notStopped":
+    "Ansiúd, ní féidir le Tervin a chuid orduithe a stopadh ná ceist a chur ort fúthu. Fanfaidh ceisteanna an ghníomhaire féin ina phána.",
+  "move.host": "An meaisín agus a eochair",
+  "move.goes": "Cad a théann, agus cá háit",
+  "move.goes.commits":
+    "{n, plural, one {# tiomantas} two {# thiomantas} few {# thiomantas} many {# dtiomantas} other {# tiomantas}} nach bhfuil ag {host}.",
+  "move.changed":
+    "{n, plural, one {Comhad athraithe amháin} two {# chomhad athraithe} few {# chomhad athraithe} many {# gcomhad athraithe} other {# comhad athraithe}}, le seoladh",
+  "move.new":
+    "{n, plural, one {Comhad nua amháin} two {# chomhad nua} few {# chomhad nua} many {# gcomhad nua} other {# comhad nua}}, le seoladh",
+  "move.removed":
+    "{n, plural, one {Comhad bainte amháin} two {# chomhad bainte} few {# chomhad bainte} many {# gcomhad bainte} other {# comhad bainte}}, le baint ansiúd freisin",
+  "move.talk": "An comhrá",
+  "move.talk.size":
+    "{size} san iomlán, agus {n, plural, one {# chomhad} two {# chomhad} few {# chomhad} many {# gcomhad} other {# comhad}} taobh leis.",
+  "move.talk.secret": "Tá ann gach rud a léigh nó a phriontáil an gníomhaire anseo, aon rún san áireamh.",
+  "move.ignored":
+    "{n, plural, one {Comhad amháin a ndéantar neamhaird de} two {# chomhad a ndéantar neamhaird díobh} few {# chomhad a ndéantar neamhaird díobh} many {# gcomhad a ndéantar neamhaird díobh} other {# comhad a ndéantar neamhaird díobh}}, ní sheolfar",
+  "move.stays": "Cad eile a fhanann anseo",
+  "move.checks": "Aimsithe ar {host}",
+  "move.misses": "Cad nach mbeidh aige ansiúd",
+  "move.command": "An t-ordú ansiúd",
+  "move.message": "An chéad teachtaireacht a fhaigheann sé ansiúd",
+  "move.left":
+    "Fágtha ar {host} ag bogadh nár críochnaíodh. Scriosann Bog é ar dtús, sa chás nár athraíodh rud ar bith ann ó shin",
+  "move.byHand":
+    "Fanann an chóip anseo, marcáiltear “Moved” í, agus ní thosaíonn Tervin arís í. Ní choisctear claude --resume a rith de láimh: rithfeadh sé sa dá áit ansin.",
+  "move.press": "Bog go {host}",
+  "move.cancel": "Cealaigh",
+  "move.close": "Dún",
+  "move.step.looking": "Ag féachaint ar an dá thaobh uair amháin eile…",
+  "move.step.stopping": "Á stopadh anseo…",
+  "move.step.packing": "Á phacáil…",
+  "move.step.sending": "Á sheoladh…",
+  "move.step.checking": "Ag seiceáil ansiúd…",
+  "move.step.starting": "Á thosú ansiúd…",
+  "move.giveUp": "Lean ort anseo mar sin féin",
+  "move.giveUp.why":
+    "Fiafraíonn Athcheangail den mheaisín agus socraíonn sé an scéal. Má leantar ar aghaidh anseo, ní fhiafraítear d'aon duine. Má tá sé ag rith ansiúd, beidh sé ag rith faoi dhó ansin.",
   "scf.card": "Run SCF {id} ar {server}, iarrtha ag {at}. Is le SCF é, ní staid an Task seo é.",
   "scf.card.unseen": "Seoladh tosú chuig SCF ag {at}, agus ní fhacthas a fhreagra.",
   "scf.steer": "Is le SCF an run seo. Stiúir in SCF é.",
@@ -721,6 +777,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Tuigim",
   "menu.keyboard.title": "Osclaíonn sé tagairt an mhéarchláir: gach ceangal, mar atá sé ceangailte anois.",
   "menu.log": "Loga dífhabhtaithe",
+  "menu.log.title":
+    "Osclaíonn sé Diagnóisic: na línte a choinnigh an fhuinneog seo sa chuimhne. Tá na himeachtaí iad féin ar diosca.",
   "menu.docs": "Doiciméadú",
   "menu.releases": "Nótaí eisiúna",
   "menu.issues": "Tuairiscigh fadhb",
