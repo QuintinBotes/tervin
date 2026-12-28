@@ -644,6 +644,8 @@ impl ContextBundle {
         // The last record with no Block id: where output with no id goes when no command is
         // open. Never a keyed one, whose output arrives under its own id.
         let mut last_unkeyed: Option<usize> = None;
+        // Places in `commands` of the calls whose completion said they were refused.
+        let mut not_run: BTreeSet<usize> = BTreeSet::new();
         // Every step the stream began, oldest first, so one that never ended can be named as
         // unknown: a tool call by its id, and the command it ran when it ran one, which is
         // one step and is named once, by its command.
@@ -840,6 +842,7 @@ impl ContextBundle {
                     exit_observed,
                     block_id,
                     call_id,
+                    refused,
                     ..
                 } => {
                     last_completed = None;
@@ -893,6 +896,9 @@ impl ContextBundle {
                             i
                         }
                     };
+                    if *refused {
+                        not_run.insert(index);
+                    }
                     // Observed only where reported too: the adapter sets both or neither, and
                     // a stored event that said otherwise is not one to stand behind.
                     completions[index] = Some((
@@ -1092,6 +1098,23 @@ impl ContextBundle {
                           so check its last edits first."
                 .into(),
         };
+
+        // A refused call ran nothing. It is named all the same, because not every one of them came
+        // with a `permission.denied` for the list of refusals.
+        if !not_run.is_empty() {
+            let mut named = Vec::new();
+            for (i, record) in std::mem::take(&mut bundle.commands).into_iter().enumerate() {
+                match not_run.contains(&i) {
+                    true => named.push(format!("`{}`", one_line(&record.command))),
+                    false => bundle.commands.push(record),
+                }
+            }
+            let (named, _) = truncate(&named.join(", "), MAX_ASK);
+            bundle.omit(format!(
+                "{} refused command(s), which the runtime said it did not run: {named}",
+                not_run.len()
+            ));
+        }
 
         // Only a `test.completed` makes a line: each adapter emits one from the whole output it
         // holds, and the packet never re-reads output it saw only as clamped excerpts.
@@ -3136,6 +3159,42 @@ mod tests {
         let prompt = bundle.to_prompt();
         assert!(!prompt.contains("`cargo build` (succeeded)"), "{prompt}");
         assert!(prompt.contains("the runtime said it succeeded"), "{prompt}");
+    }
+
+    #[test]
+    fn a_call_refused_late_is_not_among_the_commands_that_ran() {
+        let mut events = Vec::new();
+        for (call, command, refused) in [("a", "git push", true), ("b", "git status", false)] {
+            events.push(event(EventPayload::CommandStarted {
+                command: command.into(),
+                block_id: None,
+                allowed: false,
+                call_id: Some(call.into()),
+                by_person: false,
+            }));
+            events.push(event(EventPayload::CommandCompleted {
+                command: command.into(),
+                exit_code: i32::from(refused),
+                duration_ms: 1,
+                exit_code_reported: false,
+                exit_observed: false,
+                block_id: None,
+                call_id: Some(call.into()),
+                refused,
+            }));
+        }
+        let bundle = ContextBundle::from_events(&events);
+        let ran: Vec<_> = bundle.commands.iter().map(|c| c.command.as_str()).collect();
+        assert_eq!(ran, ["git status"]);
+        // Named as what it is, and not as a step nobody knows the end of.
+        assert!(bundle.left_out.is_empty(), "{:?}", bundle.left_out);
+        let prompt = bundle.to_prompt();
+        assert!(
+            prompt.contains(
+                "1 refused command(s), which the runtime said it did not run: `git push`"
+            ),
+            "{prompt}"
+        );
     }
 
     #[test]
