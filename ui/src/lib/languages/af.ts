@@ -5745,6 +5745,453 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.readTheNewRestrictions": "Lees die nuwe beperkings",
   "launchModal.cancel": "Kanselleer",
   "launchModal.launchAgents": "Begin {others} agents",
+  "launchModal.launchAgent": "Begin agent",
+  "markdownView.viewing": "Besigtig {path}",
+  "markdownView.savedBytesTo": "{bytes} grepe na {path} gestoor. {unformatted}",
+  "markdownView.thisFileIsEmpty": "Hierdie lêer is leeg.",
+  "markdownView.switchTo": "Skakel oor na",
+  "markdownView.edit": "Redigeer",
+  "markdownView.toPutTheFirstLine": "om die eerste reël daarin te sit.",
+  "markdownView.nothingCanBeAddedTo": "Niks kan hier daaraan bygevoeg word nie: {notWritable}",
+  "markdownView.imageNotLoaded": "[prent nie gelaai nie",
+  "notebook.isStillBeingSavedIt": "{path} word nog gestoor. Dit gaan oop wanneer dit klaar is.",
+  "notebook.wroteBytesTo": "{bytes} grepe na {path} geskryf.",
+  "notebook.noRunsOutputWentInto": "Geen run se uitvoer is daarin nie.",
+  "notebook.whatRunsPrintedIsIn":
+    "{n, plural, one {Wat # run gedruk het, is} other {Wat # runs gedruk het, is}} in die lêer.",
+  "notebook.recordedRunsAreNamedIn":
+    "{n, plural, one {# aangetekende run word daarin sonder uitvoer genoem, omdat hierdie masjien nie het wat dit gedruk het nie.} other {# aangetekende runs word daarin sonder uitvoer genoem, omdat hierdie masjien nie het wat hulle gedruk het nie.}}",
+  "notebook.thereIsNoPaneTo": "Daar is geen paneel om 'n sel in te laat loop nie.",
+  "notebook.thisCellReadsHereAnd":
+    "Hierdie sel lees hier “{command}” en die lêer bevat nou “{command2}”. Niks is ingedien nie. Stoor hierdie notebook, of maak dit weer oop om te sien wat in die lêer is.",
+  "notebook.notebooks": "Notebooks",
+  "notebook.tervinNotebooksIn": ".tervin/notebooks/ in {projectRoot}",
+  "notebook.close": "Maak toe",
+  "notebook.isStillBeingSavedSo":
+    "{path} word nog gestoor, dus is geen notebook met daardie naam geskep nie.",
+  "notebook.readingThisProjectsNotebooks": "Lees tans hierdie projek se notebooks…",
+  "notebook.thisProjectHasNoNotebooks": "Hierdie projek het geen notebooks nie.",
+  "notebook.newNotebook": "Nuwe notebook",
+  "notebook.belowWritesOneAMarkdown": "hieronder skryf een: 'n markdown-lêer in",
+  "notebook.committedToTheRepositoryHolding":
+    ", na die repository gecommit, met prosa en opdragselle wat een op 'n slag loop.",
+  "notebook.commands": "{n, plural, one {# opdrag} other {# opdragte}}",
+  "notebook.runs": "{n, plural, one {# run} other {# runs}}",
+  "notebook.recorded": "aangeteken",
+  "notebook.discoveryStoppedAtItsCap":
+    "Die soektog het by sy limiet gestop, dus is dit 'n deel van wat daarin is eerder as alles.",
+  "notebook.newNotebookName": "Nuwe notebook-naam",
+  "notebook.typeANameFirst": "Tik eers 'n naam.",
+  "notebook.thisNotebookHasNotBeen":
+    "Hierdie notebook is nog nie geskryf nie. 'n Sel word laat loop soos die lêer dit het, dus stoor dit eers.",
+  "notebook.hasNotFinishedTervinFollows": "“{name}” is nog nie klaar nie. Tervin volg een reeks op 'n slag.",
+  "notebook.theFocusedPaneHasNo":
+    "Die gefokusde paneel het geen shell wat loop nie, dus is daar niks om 'n opdrag aan in te dien nie.",
+  "notebook.olderRunReferencesWere":
+    "{n, plural, one {# ouer run-verwysing is} other {# ouer run-verwysings is}}",
+  "notebook.droppedANotebookKeepsThe":
+    "laat val: 'n notebook hou die jongste paar per sel. Die Blocks self is nog in die geskiedenis.",
+  "notebook.line": "Reël {line}: {detail}",
+  "notebook.thisNotebookIsEmpty": "Hierdie notebook is leeg.",
+  "notebook.edit": "Redigeer",
+  "notebook.belowAddsProseAndCommand":
+    "hieronder voeg prosa en opdragselle by; 'n sel is een opdrag, wat een op 'n slag laat loop word.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Hierdie notebook is nog nie geskryf nie. 'n Uitvoer is van die lêer, dus stoor dit eers.",
+  "notebook.exportToAFile": "Voer uit na 'n lêer",
+  "notebook.includeWhatEachRunPrinted": "Sluit in wat elke run gedruk het",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Uitvoer skryf die markdown waarheen jy dit wys op hierdie masjien. Niks word iewers heen gestuur nie.",
+  "notebook.thisPutsWhatEachRun":
+    "Dit sit wat elke run gedruk het, in die uitgevoerde lêer. Uitvoer dra gereeld 'n token, 'n hostnaam of 'n tuisgids; die gecommitte notebook hou dit nooit nie.",
+  "notebook.whatEachRunPrintedStays":
+    "Wat elke run gedruk het, bly in die Blocks-geskiedenis en is nie in die lêer nie.",
+  "notebook.theExportIsTheFile":
+    "Die uitvoer is die lêer op skyf, dus is niks hier wat nie gestoor is nie, daarin nie.",
+  "notebook.notWrittenYetSavingRecords":
+    "Nog nie geskryf nie. Stoor teken die prosa en 'n verwysing na elke run aan: sy Block-id, afsluitkode en tyd. Nooit sy uitvoer nie.",
+  "notebook.aCellIsPutTo":
+    "'n Sel word aan Tervin Rules voorgelê, by die gefokusde paneel se prompt getik, en gestuur. Wat dit druk, bly in die Blocks-geskiedenis.",
+  "notebook.nothingHereDiffersFromThe": "Niks hier verskil van die lêer nie.",
+  "notebook.saving": "Stoor tans…",
+  "notebook.save": "Stoor",
+  "notebook.cancel": "Kanselleer",
+  "notebook.run": "Laat loop",
+  "notebook.ranJustNow": "Het pas geloop: {status}",
+  "notebook.exit": "· afsluitkode {exitCode}",
+  "notebook.notInTheFileUntil": ". Nie in die lêer totdat jy stoor nie.",
+  "notebook.recordedHere": "Hier aangeteken:",
+  "notebook.blockIsNotInThis":
+    "Block {blockId} is nie in hierdie masjien se geskiedenis nie, dus kan wat dit gedruk het nie gewys word nie. Die run het dalk op 'n ander masjien gebeur en saam met die lêer hier aangekom.",
+  "notebook.showAllBytes": "Wys al {outputBytes} grepe",
+  "notebook.commandCell": "Opdragsel",
+  "notebook.runsRecorded": "· {n, plural, one {# run} other {# runs}} aangeteken",
+  "notebook.remove": "Verwyder",
+  "notebook.addProse": "Voeg prosa by",
+  "notebook.addCommandCell": "Voeg opdragsel by",
+  "notebook.theFileIsMarkdownProse":
+    "Die lêer is markdown: prosa word as markdown geskryf en elke opdragsel is 'n omheinde blok wat Tervin as uitvoerbaar merk. Dit bly leesbaar in enige redigeerder en in 'n pull request.",
+  "paneTree.remote": "remote",
+  "paneTree.processExitedClosesThisPane": "Proses het afgesluit. {closeChord} maak hierdie paneel toe.",
+  "paneTree.processExited": "Proses het afgesluit.",
+  "paneTree.resizePanes": "Verander paneelgroottes",
+  "partnerSheet.reported": "{command}: gerapporteer {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Daar is geen paneel om in te plak nie.",
+  "pasteHistory.pasteHistory": "Plakgeskiedenis",
+  "pasteHistory.searchWhatYouCopiedOr": "Soek in wat jy hier gekopieer of geplak het",
+  "pasteHistory.searchPasteHistory": "Soek in plakgeskiedenis",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Plakgeskiedenis is in Instellings afgeskakel, dus word niks gehou nie.",
+  "pasteHistory.settingsUnderMoreInThe": "Instellings, onder Meer in die kantbalk,",
+  "pasteHistory.opensTheSettingThatSwitches": "maak die instelling oop wat dit weer aanskakel.",
+  "pasteHistory.nothingYouCopiedOrPasted": "Niks wat jy hier gekopieer of geplak het, pas by “{query}” nie.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Wat jy binne Tervin kopieer of plak, verskyn hier. Enigiets wat in 'n ander toepassing gekopieer is, doen nie: Tervin kan nie die stelsel se knipbord lees nie, en hou dit nie dop nie.",
+  "pasteHistory.closeBelow": "Toemaak hieronder",
+  "pasteHistory.returnsToThePane": "keer terug na die paneel.",
+  "pasteHistory.pasteHistoryEntries": "Plakgeskiedenis-inskrywings",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter plak dit by die paneel se prompt soos ⌘V sou. Geen Return word saam daarmee gestuur nie. Slegs in geheue gehou, hoogstens {pASTEHISTORYCAP} inskrywings, en weg wanneer Tervin afsluit.",
+  "pasteHistory.forgetEveryEntryNowRather": "Vergeet elke inskrywing, nou eerder as by afsluiting",
+  "pasteHistory.clear": "Maak skoon",
+  "pasteHistory.close": "Maak toe",
+  "pathComplete.couldNotCompletePaths": "Kon nie paaie aanvul nie: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Geen lêer pas by “{query}” nie. Die indeks loop deur die oop projek en eerbiedig .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Tik om die projek se lêers te deursoek. Die indeks loop deur die oop projek en eerbiedig .gitignore.",
+  "pathComplete.fileCompletions": "Lêeraanvullings",
+  "projectInstructions.cursorRules": "Cursor-reëls",
+  "projectInstructions.copilotInstructions": "Copilot-instruksies",
+  "projectInstructions.windsurfRules": "Windsurf-reëls",
+  "projectInstructions.clineRules": "Cline-reëls",
+  "projectInstructions.aLocalModel": "'n Plaaslike model",
+  "projectInstructions.couldNotReadTheProject": "Kon nie die projek lees nie: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Soek tans instruksielêers…",
+  "projectInstructions.instructionsInForce": "Instruksies wat geld",
+  "projectInstructions.readingAs": "Lees as",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime waarvoor leserskap gerapporteer moet word",
+  "projectInstructions.noInstructionFilesHere": "Geen instruksielêers hier nie.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Die geneste soektog is beperk; daar is dalk ander dieper in die boom. Die meeste agente lees 'n AGENTS.md by die projekwortel.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "'n AGENTS.md wat jy by die projekwortel commit, word deur die meeste agente gelees, insluitend Claude Code en Codex; Tervin lys wat daar is en skryf niks daarvan nie.",
+  "projectInstructions.personalNotCommitted": "· persoonlik, nie gecommit nie",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Die geneste soektog is beperk, dus is daar dalk meer as dit.",
+  "projectInstructions.mcpServers": "MCP-bedieners",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "In ander nutsdinge se lêers gekonfigureer. Slegs name: Tervin lees nie 'n bediener se opdrag of omgewing hier nie.",
+  "projectInstructions.couldNotBeParsed": "kon nie ontleed word nie: {error}",
+  "projectInstructions.noServersConfigured": "geen bedieners gekonfigureer nie",
+  "projectInstructions.couldBeAdopted": "Kan aangeneem word",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin verskaf MCP-bedieners aan ACP-agente, wat geen konfigurasie van hul eie het nie. Om een te kopieer, voeg nutsdinge by 'n agent, dus word niks outomaties aangeneem nie: kies dit onder Instellings, Agents, MCP-bedieners vir ACP-agente.",
+  "projectInstructions.from": "van {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin het reeds hierdie naam",
+  "projectInstructions.ignoredIsPresent": "geïgnoreer, {beside} is teenwoordig",
+  "projectInstructions.readAfterWorkspaceTrust": "gelees na werkruimtevertroue",
+  "projectInstructions.inForce": "geld",
+  "projectInstructions.afterTrust": "na vertroue",
+  "projectInstructions.thisRuntimeDoesNotRead": "Hierdie runtime lees nie hierdie lêer nie.",
+  "projectInstructions.notRead": "nie gelees nie",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Hierdie runtime lees geen instruksielêers nie, dus kan Tervin die teks invoer. Nie outomaties nie: dit verander wat die agent vertel is.",
+  "projectInstructions.tervinCanPassIn": "Tervin kan invoer",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin het geen geverifieerde inskrywing vir hierdie runtime nie. Dit lees dalk hierdie lêer of ignoreer dit, en om te raai, sou erger wees as om dit te sê.",
+  "projectInstructions.unknown": "onbekend",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code het CLAUDE.md / AGENTS.md-opsporing vas ingeprogrammeer (geverifieer in 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex lees AGENTS.md as sy instruksielêer",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse lees AGENTS.md, of CLAUDE.md waar daar geen AGENTS.md langsaan is nie, en slegs nadat jy die werkruimte in Muse vertrou het (waargeneem in 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lees GEMINI.md as sy kontekslêer",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lees .cursorrules en .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lees .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code laai AGENTS.md uit sy eie slegs waar die projek geen CLAUDE.md of CLAUDE.local.md het nie (sedert 2.1.277; geverifieer in 2.1.352). 'n CLAUDE.md wat @AGENTS.md invoer, of Claude se instructionFiles-instelling, laai dit steeds, en Tervin lees nie een van die twee nie",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse lees een lêer per gids, en AGENTS.md kom voor CLAUDE.md (waargeneem in 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "jou tuisgids, dus elke projek",
+  "projectInstructions.projectRoot": "projekwortel",
+  "promptHistory.keptTheLastDaysOf":
+    "Die laaste {days} dae se agentgeskiedenis is gehou en {n} ouer gebeurtenis(se) verwyder. Ouditinskrywings ouer as dit word in die agtergrond geskrap. Blocks is nie geraak nie.",
+  "promptHistory.agentHistoryAndTheAudit": "Agentgeskiedenis en die ouditlog sal onbepaald gehou word.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Agentgeskiedenis word {days} dae lank gehou, en niks was oud genoeg om te verwyder nie. Ouditinskrywings ouer as dit word in die agtergrond geskrap.",
+  "promptHistory.prompts": "Prompts",
+  "promptHistory.searching": "Soek tans…",
+  "promptHistory.noMatches": "Geen passings nie",
+  "promptHistory.nothingRecordedYet": "Nog niks aangeteken nie",
+  "promptHistory.results": "{n, plural, one {# resultaat} other {# resultate}}",
+  "promptHistory.searchWhatYouAskedAnd": "Soek in wat jy gevra het, en wat agente geantwoord het",
+  "promptHistory.searchPrompts": "Soek prompts",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Niks pas by “{query}” nie. Die soektog dek jou prompts en wat agente teruggeantwoord het.",
+  "promptHistory.noAgentPromptsRecordedYet": "Nog geen agent-prompts aangeteken nie.",
+  "promptHistory.newThreadOnTheAgents": "Nuwe Thread op die Agents-oppervlak",
+  "promptHistory.startsAThreadItsPrompts":
+    "begin 'n Thread; sy prompts en antwoorde word hier gehou en is deursoekbaar.",
+  "promptHistory.projectThisWasAskedIn": "Projek waarin dit gevra is",
+  "promptHistory.copy": "Kopieer",
+  "promptHistory.loadThisPromptIntoThe":
+    "Laai hierdie prompt in die Agents-boodskapveld. Dit word nie gestuur nie.",
+  "promptHistory.reuse": "Hergebruik",
+  "promptHistory.openThread": "Maak Thread oop",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin kon nie lees hoe lank agentgeskiedenis gehou word nie, dus is geen tydperk hieronder gemerk nie. Niks word deur 'n instelling wat dit nie kan lees nie, geskrap nie. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Hou agentgeskiedenis vir",
+  "promptHistory.neverDeleteAgentHistoryOr": "Moet nooit agentgeskiedenis of ouditinskrywings skrap nie",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Skrap agentgebeurtenisse en ouditinskrywings ouer as {days} dae",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Dit dek agentgeskiedenis, gestoorde paneeluitvoer en die ouditlog. Opdragte, en die uitvoer wat in hul blocks aangeteken is, word gehou.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: lees tans hoe aktueel sy momentopname is.",
+  "proofmeshFresh.stopKeepingItFresh": "Hou op om dit vars te hou",
+  "proofmeshFresh.keepItFresh": "Hou dit vars",
+  "proofmeshFresh.runs": "Loop: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh het gesê: {last}",
+  "savedCommands.thereIsNoPaneTo": "Daar is geen paneel om 'n opdrag heen te stuur nie.",
+  "savedCommands.fillIn": "Vul {name} in",
+  "savedCommands.saveACommand": "Stoor 'n opdrag",
+  "savedCommands.savedCommands": "Gestoorde opdragte",
+  "savedCommands.searchSavedCommands": "Soek in gestoorde opdragte",
+  "savedCommands.searchSavedCommands2": "Soek in gestoorde opdragte",
+  "savedCommands.nothingSavedMatches": "Niks wat gestoor is, pas by “{query}” nie.",
+  "savedCommands.nothingSavedYet": "Nog niks gestoor nie.",
+  "savedCommands.belowWritesOneWithThe": "hieronder skryf een, met die dele wat verander, benoem:",
+  "savedCommands.toFill": "{n} om in te vul",
+  "savedCommands.forgetThisCommand": "Vergeet hierdie opdrag",
+  "savedCommands.forget": "Vergeet",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter vul die prompt met die opdrag as getikte teks. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld.",
+  "savedCommands.close": "Maak toe",
+  "savedCommands.thisIsWhatWillBe": "Dit is wat getik sal word",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} nie ingevul nie. Een met 'n verstek word as daardie verstek gestuur; een sonder word as sy plekhouer gestuur, soos geskryf.",
+  "savedCommands.itIsTypedIntoThe":
+    "Dit word in die paneel getik met geen Return nie; jou shell se sleutelbindings geld.",
+  "savedCommands.back": "Terug",
+  "savedCommands.typeIntoThePane": "Tik in die paneel",
+  "savedCommands.name": "Naam",
+  "savedCommands.commandNameThePartsThat": "Opdrag. Benoem die dele wat verander:",
+  "savedCommands.or": "of",
+  "savedCommands.whatItDoesOptional": "Wat dit doen (opsioneel)",
+  "savedCommands.noPartsToFillIn": "Geen dele om in te vul nie; dit gaan reguit in die paneel.",
+  "savedCommands.youWillBeAskedFor": "Jy sal gevra word vir: {unique}",
+  "savedCommands.save": "Stoor",
+  "savedPrompts.noPromptIsKeptYet": "Nog geen prompt word gehou nie.",
+  "savedPrompts.keepAPrompt": "Hou 'n prompt",
+  "savedPrompts.belowWritesOneWithThe": "hieronder skryf een, met die dele wat verander, benoem:",
+  "searchOverlay.n1LongCommand": "1 lang opdrag",
+  "searchOverlay.longCommands": "{inPart} lang opdragte",
+  "searchOverlay.searchedInPart": ", {result} deels deursoek",
+  "searchOverlay.noMatch": "geen passing nie{inPart}",
+  "searchOverlay.inCommands": "in {commands} opdragte",
+  "searchOverlay.andOnScreen": "{commands} en op die skerm",
+  "searchOverlay.regularExpression": "Reguliere uitdrukking",
+  "searchOverlay.findInScrollback": "Soek in scrollback",
+  "searchOverlay.findInTerminal": "Soek in terminaal",
+  "searchOverlay.noPane": "geen paneel nie",
+  "searchOverlay.matchCase": "Pas hoofletters",
+  "searchOverlay.wholeWord": "Hele woord",
+  "searchOverlay.previousMatch": "Vorige passing",
+  "searchOverlay.previous": "Vorige (⇧⏎)",
+  "searchOverlay.nextMatch": "Volgende passing",
+  "searchOverlay.next": "Volgende (⏎)",
+  "searchOverlay.closeFindInTerminal": "Maak soektog in terminaal toe",
+  "searchOverlay.closeEsc": "Maak toe (Esc)",
+  "terminalPane.onTheAlternateScreen": "op die alternatiewe skerm",
+  "terminalPane.aPaneWasReattachedIts": "'n Paneel is weer aangeheg{boundary}; sy sessie loop nog.",
+  "terminalPane.notEverythingCameBack": "Nie alles het teruggekom nie: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocks hervat by sy shell se volgende prompt; 'n opdrag wat reeds aan die gang is, word nie aangeteken nie.",
+  "terminalPane.aCommandStartedInThis":
+    "'n Opdrag het in hierdie paneel begin met geen prompt-einde-merk daarvoor nie. Blocks word steeds aangeteken; die terminaal kan hulle nie teken nie en die reël wat jy tik, kan nie gelees word nie.",
+  "terminalPane.aPromptWasDrawnHere":
+    "'n Prompt is hier geteken en uitvoer het gevolg met nóg 'n prompt-einde nóg 'n opdragmerk daartussen. Niks in hierdie paneel word as 'n Block aangeteken nie.",
+  "terminalPane.theShellAtThisPrompt":
+    "Die shell by hierdie prompt merk sy opdragte, maar die merke dra nie hierdie paneel se handtekening nie, dus teken Tervin hulle nie aan nie. Maak 'n nuwe paneel op hierdie masjien oop vir Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Hierdie shell het die geheim gedruk wat sy merke teken, dus teken Tervin niks meer hier aan nie. Maak 'n nuwe paneel oop vir Blocks.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` los {target} op na {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Blocks vorm nie in hierdie paneel nie: `{command}` loop en geen prompt-merke het van binne dit aangekom nie.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Hierdie paneel het nog geen terminaal nie, dus is daar niks om te wys nie.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Wenkmodus is nie beskikbaar terwyl 'n volskermprogram loop nie: die etikette kan nie daar geteken word nie.",
+  "terminalPane.noLinkPathOrHash": "Geen skakel, pad of hash is op die skerm in hierdie paneel nie.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Hierdie paneel het nog geen terminaal nie, dus is daar geen scrollback om deur te beweeg nie.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Vi-modus-scrollback is nie beskikbaar terwyl 'n volskermprogram loop nie: die alternatiewe skerm hou geen scrollback nie.",
+  "terminalPane.theseRowsWereNotCaptured": "hierdie rye is nie vasgelê nie",
+  "terminalPane.thisShell": "hierdie shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Opdragte in hierdie paneel sal nie as Blocks vasgelê word nie: Tervin het geen shell-hook vir {shell} nie.",
+  "terminalPane.lostTheConnectionToThe":
+    "Die verbinding met die paneeltoesighouer is verloor: {reason} Elke paneel wat dit gehou het, sê so en bied aan om weer na sy sessie te soek; niks is as afgesluit gerapporteer nie, want niks is waargeneem om af te sluit nie.",
+  "terminalPane.interactiveSession": "interaktiewe sessie",
+  "terminalPane.localPty": "plaaslike pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC oor ssh",
+  "terminalPane.on": "op {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternatiewe skerm",
+  "terminalPane.aProgramIsPaintingThe":
+    "'n Program verf die hele rooster; niks word aangeteken terwyl dit dit hou nie.",
+  "terminalPane.sessionEnded": "sessie geëindig",
+  "terminalPane.theProcessExitedNothingIs":
+    "Die proses het afgesluit; niks word aangeteken totdat 'n nuwe sessie begin nie.",
+  "terminalPane.noSessionYet": "nog geen sessie nie",
+  "terminalPane.tervinAskedForASession": "Tervin het hier vir 'n sessie gevra en is nie beantwoord nie.",
+  "terminalPane.notRecordingCommands": "teken nie opdragte aan nie",
+  "terminalPane.somePromptMarks": "sommige prompt-merke",
+  "terminalPane.shellIntegrationOn": "shell-integrasie aan",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tervin se hook is hier gelaai, dus word elke opdrag wat dit rapporteer, 'n run.",
+  "terminalPane.running": "{running} loop",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Hierdie paneel reik verder as hierdie masjien. Tervin het nie die vervoer begin nie, dus kan dit dit nie noem nie.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} loop in hierdie paneel. Dit maak Tervin se rekord daarvan oop, “{title}”.",
+  "terminalPane.noBranch": "geen branch nie",
+  "terminalPane.readingInputItDoesNot":
+    "Lees invoer wat dit nie wys nie: skerm nie gestoor nie, uitsending teruggehou, plak nie gehou nie",
+  "terminalPane.searchScrollback": "Soek in scrollback",
+  "terminalPane.noMatchFor": "Geen passing vir “{missed}” nie",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl beweeg · w b woorde · gg G eindes · / soek · n volgende · v V kies · y kopieer · Esc verlaat",
+  "terminalPane.finishedCommands": "· {finished} voltooide opdragte",
+  "terminalPane.recordingIsPausedThisProgram": "Opname is onderbreek: hierdie program besit die rooster",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Niks word onderskep terwyl dit op is nie, en die run-lys kom terug wanneer dit weggaan.",
+  "terminalPane.jumpToBottom": "Spring na onder, {distance}",
+  "terminalPane.jumpToBottom2": "Spring na onder",
+  "terminalPane.connecting": "Verbind tans",
+  "terminalPane.disconnected": "Ontkoppel",
+  "terminalPane.reconnect": "Verbind weer",
+  "terminalPane.controlModeEnded": "Beheermodus het geëindig",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Niks hierbo word opgedateer nie. {ended}",
+  "terminalPane.connections": "Verbindings",
+  "terminalPane.startingANewSession": "Begin tans 'n nuwe sessie",
+  "terminalPane.supervisorUnreachable": "Toesighouer onbereikbaar",
+  "terminalPane.whateverWasRunningHereIs":
+    "Wat ook al hier geloop het, word nie hervat nie, en loop dalk nog waar hierdie venster dit nie kan sien nie.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Niks hierbo word opgedateer nie. Die sessie loop dalk nog waar hierdie venster dit nie kan sien nie, dus word niks as afgesluit gerapporteer nie. Heg weer aan vra 'n toesighouer daarvoor",
+  "terminalPane.startsAFreshShell": "begin 'n vars shell",
+  "terminalPane.runs": "laat {hostCommand} loop",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Nuwe sessie {hostCommand}, en laat wat ook al geloop het, waar dit is.",
+  "terminalPane.reattach": "Heg weer aan",
+  "terminalPane.newSession": "Nuwe sessie",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin het nie meer die opdrag wat die host bereik het nie, dus kan dit nie weer verbind nie. Maak die host weer oop vanuit Verbindings.",
+  "terminalPane.ended": "{command} het geëindig.",
+  "terminalPane.exitedWithStatus": "{command} het met status {exitCode} afgesluit.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Verbind weer laat dit weer loop: {nEWSESSION}",
+  "terminalPane.runningAgain": "Laat {command} weer loop: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "'n nuwe shell op die host, onder die uitvoer hierbo. Die verbinding met die vorige een het geëindig, en niks hierbo word herstel nie.",
+  "terminalPane.copy": "Kopieer",
+  "terminalPane.nothingSelected": "niks gekies nie",
+  "terminalPane.paste": "Plak",
+  "terminalPane.selectAll": "Kies alles",
+  "terminalPane.select": "Kies {kind}",
+  "terminalPane.openWithDefaultApplication": "Maak oop met verstektoepassing",
+  "terminalPane.sendSelectionToAgent": "Stuur seleksie na agent",
+  "terminalPane.searchInThisPane": "Soek in hierdie paneel",
+  "terminalPane.renamePane": "Hernoem paneel",
+  "terminalPane.clearTerminal": "Maak terminaal skoon",
+  "terminalPane.movePaneToTab": "Skuif paneel na tab: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Bevestig plak",
+  "terminalPane.pasteLines": "Plak {lines} reëls?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Om bracketed paste in jou shell te aktiveer, verwyder hierdie prompt.",
+  "terminalPane.cancel": "Kanselleer",
+  "terminalPane.confirmOpeningAPathOutside": "Bevestig dat 'n pad buite die projek oopgemaak word",
+  "terminalPane.openAPathOutsideThe": "'n Pad buite die projek oopmaak?",
+  "terminalPane.opensInTheEditorYou": "Maak oop in die redigeerder wat jy in Instellings gekies het.",
+  "terminalPane.opensWithYourDefaultApplication": "Maak oop met jou verstektoepassing vir hierdie lêer.",
+  "terminalPane.open": "Maak oop",
+  "themeEditor.defaultTextInTheWell": "Verstekteks in die terminaal",
+  "themeEditor.cursor": "Wyser",
+  "themeEditor.copy": "{name} kopie",
+  "themeEditor.thisIsNotAPalette": "Dit is nog nie 'n palet nie.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "'n Gestoorde palet het reeds die id {id}, en om hierdie een te stoor, sou dit vervang. Gee hierdie een sy eie id, of maak daardie palet oop en redigeer dit.",
+  "themeEditor.writtenTo": "Geskryf na {path}",
+  "themeEditor.theColoursOf": "die kleure van {name}",
+  "themeEditor.into": "in {name} in",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}{editing} van {picked}{editing2} gelaai. Niks word gestoor totdat jy dit stoor nie.",
+  "themeEditor.editing": "Redigeer {name}",
+  "themeEditor.newPaletteFrom": "Nuwe palet van {name} af",
+  "themeEditor.cancel": "Kanselleer",
+  "themeEditor.saveChanges": "Stoor veranderings",
+  "themeEditor.saveAndApply": "Stoor en pas toe",
+  "themeEditor.name": "Naam",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Geteken vir",
+  "themeEditor.aDarkBackground": "'n Donker agtergrond",
+  "themeEditor.aLightBackground": "'n Ligte agtergrond",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Sê waarteen hierdie skakerings gekies is. 'n Palet wat vir 'n ligte bladsy geteken is, lees swak op die donker terminaal.",
+  "themeEditor.note": "Nota",
+  "themeEditor.oneLineOnWhatThis": "Een reël oor waarvoor hierdie palet is. In die kieser gewys.",
+  "themeEditor.exportToAFile": "Voer uit na 'n lêer",
+  "themeEditor.importFromAFile": "Voer in van 'n lêer…",
+  "themeEditor.deleteConfirm": "Skrap {name} · bevestig",
+  "themeEditor.keepIt": "Hou dit",
+  "themeEditor.deletePalette": "Skrap palet",
+  "themeEditor.previewTerminal": "Voorskou · {name}-terminaal",
+  "themeEditor.oneColourIsNotA":
+    "Een kleur is nog nie 'n heks-waarde nie, dus is dit die laaste volledige palet.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontras kan nie gemeet word totdat elke kleur 'n heks-waarde is nie.",
+  "themeEditor.whatTheWellIsRead": "waardeur die terminaal gelees word, waar WCAG AA {aa}:1 is",
+  "themeEditor.aProgramsOwnOutputUnreadable": "'n program se eie uitvoer, onleesbaar onder {aaLarge}:1",
+  "themeEditor.contrast": "Kontras",
+  "themeEditor.aWarningNotABlock":
+    "'n Waarskuwing, nie 'n versperring nie: die palet word in elk geval gestoor.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi-swart is presies die terminaal, dus verf 'n program wat 'n blok daarmee vul, niks",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · gemeet op die {name2}-terminaal, die een wat geld",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} paletgleuwe op die {name}-terminaal · swakste {name2} teen {ratio} · {n2} onder WCAG AA, wat gewoon is vir die helder en dowwe gleuwe",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi-swart · {ratio} · 'n vulling eerder as 'n tekskleur, dus word dit gemeet en nie hierbo getel nie",
+  "themeEditor.swatch": "{key}-monster",
+  "threadPanel.noThreadOpenDescribeA":
+    "Geen Thread oop nie. Beskryf 'n taak in die boodskapveld hieronder en stuur dit met",
+  "threadPanel.theSendButton": "die Stuur-knoppie",
+  "threadPanel.nothingHasHappenedOnThis": "Niks het nog op hierdie Thread gebeur nie.",
+  "threadPanel.typesThisAtTheFocused":
+    "Tik dit by die gefokusde paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Hervat",
+  "threadPanel.tools": "Nutsdinge",
+  "threadPanel.edits": "Redigerings",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Koste",
+  "threadRecord.inProgress": "aan die gang",
+  "threadRecord.toDo": "om te doen",
+  "tmuxSessions.detach": "Ontkoppel",
+  "tmuxSessions.cancel": "Kanselleer",
+  "tmuxSessions.attachAsTabs": "Heg as tabs aan",
+  "triggers.newTrigger": "Nuwe trigger",
+  "triggers.yourTriggersCouldNotBe": "Jou triggers kon nie gelees word nie: {unavailable}",
+  "triggers.readingYourTriggers": "Lees tans jou triggers…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin stoor tot {maxStored} triggers en hierdie lys het reeds {n}. Niks is bygevoeg nie.",
+  "triggers.theLastSaveIsStill": "Die laaste Stoor word nog gestoor. Druk weer Stoor sodra dit klaar is.",
+  "triggers.nothingWasSaved": "Niks is gestoor nie. {blank}",
+  "triggers.nothingWasSaved2": "Niks is gestoor nie. {reason}",
+  "triggers.nothingWasSaved3": "Niks is gestoor nie. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Gestoor. {n, plural, one {# trigger pas} other {# triggers pas}} nou by uitvoer.",
 };
 
 export const READ: LanguageFile["READ"] = {};
