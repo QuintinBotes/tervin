@@ -3999,6 +3999,314 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.mcp.setOlder": "Anotarlo como SSE",
   "settings.mcp.olderSet": "{name} está anotado como SSE.",
   "settings.mcp.signedInAt": "Sesión iniciada con {issuer}, {time}.",
+  "settings.mcp.again": "Se rechazó el inicio de sesión. Pulsa Comprobar para volver a iniciar sesión.",
+  "settings.mcp.unsaved":
+    "Tu Llavero no aceptó el token renovado. Funciona hasta que Tervin se cierre, y después vuelves a iniciar sesión.",
+  "settings.mcp.signOut": "Cerrar sesión",
+  "settings.mcp.signOutOf": "Cerrar la sesión de {name}",
+  "settings.mcp.signingOut": "Cerrando sesión…",
+  "settings.mcp.signedOut.yes": "Los tokens se han eliminado aquí y anulado en el servicio.",
+  "settings.mcp.signedOut.notOffered":
+    "Los tokens se han eliminado aquí. El servicio no ofrece ninguna forma de anularlos, así que caducan por sí solos.",
+  "settings.mcp.signedOut.failed":
+    "Los tokens se han eliminado aquí. El servicio no confirmó que los anulara.",
+  "settings.mcp.signedOut.nothing": "No se guardaba ningún token.",
+  "settings.mcp.left": "Con sesión iniciada, y ya no en mcp.json:",
+  "settings.mcp.remove": "Quitar",
+  "settings.mcp.removeNamed": "Quitar {name}",
+  "settings.mcp.removing": "Quitando {name}…",
+  "settings.mcp.removed":
+    "{name} ya no está en mcp.json. Un agente que esté en ejecución ahora lo conserva hasta que termine.",
+  "settings.mcp.saving": "Escribiendo mcp.json…",
+  "settings.mcp.waiting": "Esperándote en el navegador. Esto termina a los cinco minutos.",
+  "settings.mcp.cancel": "Cancelar el inicio de sesión",
+  "settings.mcp.signedIn": "Sesión iniciada en {name}. Un agente lo tiene desde su siguiente sesión.",
+  "settings.mcp.sheet.title": "Iniciar sesión en {name}",
+  "settings.mcp.sheet.server": "El token va a",
+  "settings.mcp.sheet.issuer": "Inicio de sesión a cargo de",
+  "settings.mcp.sheet.opens": "Tu navegador abre",
+  "settings.mcp.sheet.exchanges": "Se intercambia en",
+  "settings.mcp.sheet.registers": "Tervin se registra en",
+  "settings.mcp.sheet.scopes": "Pide",
+  "settings.mcp.sheet.noScopes": "nada por su nombre, así que decide el servicio",
+  "settings.mcp.sheet.kept":
+    "El servidor nombró estas direcciones, y aquí nadie ha comprobado quién está detrás. El token se guarda en tu Llavero. A un agente se le da una dirección en este Mac en lugar del token, y puede usar lo que permita el inicio de sesión.",
+  "settings.mcp.sheet.needsId":
+    "Id de cliente, que este servicio necesita. Registra allí http://127.0.0.1/callback, con cualquier puerto",
+  "settings.mcp.sheet.ownId": "Id de cliente, si tienes uno propio",
+  "settings.mcp.sheet.idFirst": "Indica antes un id de cliente.",
+  "settings.mcp.sheet.signIn": "Abrir el navegador e iniciar sesión",
+  "settings.mcp.close": "Cerrar",
+  "settings.mcp.addOne": "Añadir un servidor…",
+  "settings.mcp.form": "Añadir un servidor MCP",
+  "settings.mcp.add": "Añadir a mcp.json",
+  "settings.mcp.added": "{name} está en mcp.json. Un agente lo tiene desde su siguiente sesión.",
+  "settings.mcp.name": "Nombre",
+  "settings.mcp.command": "Programa",
+  "settings.mcp.args": "Argumentos, uno por línea",
+  "settings.mcp.envFrom": "Variables que se le dan, por nombre",
+  "settings.mcp.url": "Dirección",
+  "settings.mcp.tokenEnv": "Variable que contiene su token, si necesita uno",
+  "settings.mcp.willRun":
+    "Un agente que hable ACP inicia este programa con tu acceso, desde su siguiente sesión.",
+  "settings.mcp.willReach":
+    "Un agente que hable ACP puede usar este servidor desde su siguiente sesión, si admite servidores por HTTP. A uno que no pueda se le dice que se dejó fuera.",
+  "settings.mcp.hidden":
+    "Esa entrada contiene algo que estos campos no pueden mostrar, como un carácter oculto o un argumento vacío, así que no se rellenó.",
+  "settings.mcp.choose": "Elegir de una lista…",
+  "settings.mcp.unreviewed":
+    "Nadie de Tervin ha revisado ninguno de estos servidores. Usar rellena el formulario, y no se añade nada hasta que pulses Añadir allí.",
+  "settings.mcp.from.app": "Incluidos en Tervin, cada uno de la página de su propio editor:",
+  "settings.mcp.from.files":
+    "Nombrados en los archivos de tus otras herramientas. Usar muestra esa única entrada, sin los valores de sus variables ni encabezados:",
+  "settings.mcp.from.noFiles": "Los archivos de tus otras herramientas no nombran ningún servidor.",
+  "settings.mcp.from.registry":
+    "De un registro cuya dirección escribes tú. Tervin no sugiere ninguno. Leer envía la solicitud y las palabras que buscas, y nada más.",
+  "settings.mcp.publisher": "De {name}:",
+  "settings.mcp.use": "Usar",
+  "settings.mcp.useNamed": "Usar {name}",
+  "settings.mcp.registry.address": "Dirección del registro",
+  "settings.mcp.registry.words": "Buscar, si quieres",
+  "settings.mcp.registry.read": "Leer este registro",
+  "settings.mcp.registry.reading": "Leyendo el registro…",
+  "settings.mcp.registry.head": "{n, plural, one {Un servidor} other {# servidores}}, según la lista de las",
+  "settings.mcp.registry.more": "El registro tiene más que esta página. Busca para acotarlo.",
+  "settings.mcp.registry.noWay":
+    "Aquí no hay nada que Tervin pueda anotar como un solo programa o dirección.",
+  "settings.routing.rules": "{n, plural, one {# regla} other {# reglas}}",
+  "settings.routing.off": "{n} desactivadas",
+  "settings.routing.default": "predeterminado {runtime}",
+  "settings.routing.refused":
+    "Eso es lo que Tervin tiene cargado, y no lo que dice el archivo ahora, que no se puede usar: {problem}",
+  "settings.routing.open": "Abrir el archivo",
+  "settings.routing.outside": "{reason} Es {path}. Pulsa Abrir el archivo de nuevo para abrirlo.",
+  "settings.projectInstructions.hint":
+    "Archivos de instrucciones que este repositorio ya tiene, con si el runtime que elijas obedecerá cada uno.",
+  "settings.terminalProfileForm.hint":
+    "Deja el programa vacío para usar tu shell de inicio de sesión; los argumentos necesitan un programa al que pasarlos.",
+  "settings.terminalProfiles.hint":
+    "Un perfil por cada terminal con nombre: programa, argumentos, directorio, entorno, apariencia. Un tema fijado aquí pinta solo ese panel y no toca el marco de la ventana.",
+  "settings.helpCompletion.hint":
+    "Interpretar --help de los comandos para los que tu shell no tiene completado. Desactivado por defecto, porque ejecuta el programa para leer sus opciones.",
+  "settings.aliases.hint":
+    "Se leen de tu shell para que un alias se expanda antes de clasificar su riesgo, y veas lo que se va a ejecutar de verdad.",
+  "settings.supervisor.hint":
+    "Qué proceso posee las pseudoterminales de tus paneles: un proceso propio en segundo plano, llamado el daemon, o esta ventana cuando aquello no se pudo usar. El daemon mantiene los paneles en ejecución aunque una ventana falle, cada panel dice con su propia evidencia si su sesión volvió, y un panel cuyo daemon desapareció nunca se informa como salido: nada observó que saliera.",
+  "settings.pauseAgents": "Pausar los agentes inactivos",
+  "settings.pauseAgents.hint":
+    "Para un agente en un panel que dice cuándo termina su turno, como hace Claude Code. Nunca mientras trabaja o te espera. Él y sus servidores MCP no hacen entonces nada hasta que vas allí o escribes.",
+  "settings.pauseAgents.never": "Nunca",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminales que siguen en ejecución",
+  "settings.label.keepTerminals": "Mantener las terminales en ejecución cuando Tervin se cierra",
+  "settings.keepTerminals.hint":
+    "Las mantiene un proceso propio de Tervin, así que continúan cuando cierras, actualizas o hay un fallo. Arranca con Tervin y nunca al iniciar sesión. Si nada se conecta a él en siete días, termina con las terminales que contiene.",
+  "settings.keepTerminals.next":
+    "Se aplica en el próximo arranque. Desactivado, las terminales nuevas terminan con Tervin, y las ya mantenidas se quedan hasta que las detengas.",
+  "settings.keepTerminals.needsRestore":
+    "Reabrir la última sesión está desactivado, así que ningún panel volvería a ellas.",
+  "settings.keepTerminals.none": "No se está manteniendo ninguna terminal.",
+  "settings.keepTerminals.attach": "Cualquier otra terminal puede mostrarlas: tervin attach.",
+  "settings.label.attachPrefix": "Tecla de prefijo de tervin attach",
+  "settings.attachPrefix.hint":
+    "Como ctrl+a. Vacío, es la de tu tmux.conf, y si no, Ctrl-b. Una tecla dada con --prefix va antes que ambas.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "pestaña {n}",
+  "settings.keepTerminals.notShown": "no está en esta ventana",
+  "settings.keepTerminals.otherVersion":
+    "Otra versión de Tervin mantiene esta, así que esta versión no puede mostrarla.",
+  "settings.keepTerminals.readAgain": "Volver a leer",
+  "settings.keepTerminals.stop": "Detener",
+  "settings.keepTerminals.stopOne": "Detener {name}",
+  "settings.keepTerminals.stopping": "Deteniendo…",
+  "settings.keepTerminals.sure": "Detenerla y lo que se ejecuta en ella",
+  "settings.keepTerminals.keep": "Conservarla",
+  "settings.shellIntegration.hint":
+    "Opcional: con ella, cada comando se convierte en un Block con su texto exacto, estado de salida, duración y directorio de trabajo. Tervin añade una línea delimitada y antes hace una copia de seguridad del archivo.",
+  "settings.orphanBindings.hint":
+    "Acciones que esta versión de Tervin no tiene: ninguna de ellas asigna nada ahora, y quitar una cambia solo lo que está guardado.",
+  "settings.customBindings.hint":
+    "Una acción en un atajo o en una secuencia de dos atajos; dejar pasar la tecla se ofrece solo para acciones que pueden responder si ocurrió algo.",
+  "settings.hotkey.hint":
+    "Un atajo, retenido por el sistema operativo, que trae Tervin al frente y lo vuelve a apartar.",
+  "settings.quickHotkey.hint":
+    "Un segundo atajo que abre una shell en un borde de la pantalla, sobre cualquier aplicación, y la vuelve a apartar. La ventana del espacio de trabajo no se toca.",
+  "settings.renderer.hint":
+    "WebGL es lo que mantiene un registro de compilación en flujo a la velocidad de los fotogramas; el renderizador DOM es más lento e igual de correcto.",
+  "settings.promptEditing.hint":
+    "Solo el cuadro de mensaje; un panel de terminal siempre recibe cada pulsación intacta. ⌘⏎ envía en todos los modos, ⏎ solo es un salto de línea.",
+  "settings.layout.hint": "Dónde viven la barra de pestañas y el explorador de archivos.",
+  "settings.screenReader.hint":
+    "Las líneas que dibuja la terminal se reflejan en una región viva que un lector de pantalla puede leer; cubre solo la cuadrícula.",
+  "settings.accessibility.hint":
+    "El marco del espacio de trabajo lleva roles y nombres, y el recuento de esperas es una región viva; la cuadrícula de la terminal se lee de otra forma, que es el interruptor de abajo.",
+  "settings.graphemes.hint":
+    "Llega a los paneles abiertos después de cambiarlo. zsh y bash miden un emoji compuesto carácter a carácter, así que con esto activado el cursor puede quedar una celda o más desplazado mientras editas un comando que contenga uno.",
+  "settings.ligatures.toggle": "Dibuja => y != como un solo glifo, donde la fuente los ofrezca.",
+  "settings.ligatures.hint":
+    "El texto monoespaciado propio de Tervin, y la cuadrícula de la terminal con su propio interruptor. La cuadrícula une una lista fija de secuencias (=> != === -> y parecidas), así que una ligadura que tu fuente tenga para cualquier otra cosa no se dibuja.",
+  "settings.keyHints.hint":
+    "Una fila sobre la barra de estado que nombra las asignaciones en vigor, que lista las que caben y dice cuántas dejó fuera.",
+  "settings.audibleBell.hint": "Reproduce un tono corto al volumen de salida de tu sistema.",
+  "settings.visualBell.hint":
+    "Marca el borde del panel un momento, y la pestaña cuando sonó en un panel en el que no estás.",
+  "settings.editorVim.hint":
+    "En el panel que se abre desde el árbol de archivos. Escape sale de un modo, y en modo normal cierra el panel y conserva tu edición. :w es Guardar.",
+  "settings.guessTyping": "Mostrar al momento lo que escribes en una conexión lenta",
+  "settings.guessTyping.hint":
+    "En un panel cuya shell está en otra máquina. Las letras van subrayadas hasta que ella las muestra. Se dibujan solo cuando se ha visto que muestra lo que escribes, así que no en una pregunta de contraseña, ni en una conexión rápida.",
+  "settings.fileAutosave.hint":
+    "En el panel de archivos, un segundo después de que dejes de escribir y solo mientras el archivo está en pantalla. Un archivo que cambió en disco, o que no se puede escribir, nunca se guarda solo.",
+  "settings.formatOnSave.hint":
+    "En el panel de archivos, con el servidor de lenguaje que activaste para el proyecto, antes de cada guardado. Tiene seis segundos. Sin respuesta, el archivo se guarda como está, y el panel lo dice.",
+  "settings.scrollOnInput.hint":
+    "Una pulsación devuelve la vista al final en directo; la salida nunca arrastra la vista.",
+  "settings.translucency.refused":
+    "Rechazado, no ausente: necesita un interruptor en tiempo de compilación que esta compilación no tiene.",
+  "settings.translucency.why":
+    "Las dos cosas necesitan una ventana transparente, que en macOS es una API privada que Tauri compila para toda la compilación tras macOSPrivateApi. El sucedáneo, atenuar la terminal dentro de una ventana opaca, mostraría el fondo de Tervin, no el escritorio.",
+  "settings.terminalFont.hint":
+    "Los glifos de powerlevel10k y starship necesitan una Nerd Font; sin ella, los prompts muestran recuadros.",
+  "settings.disclosure.hint":
+    "Ningún nivel quita una confirmación de seguridad ni cambia lo que un agente tiene permitido hacer.",
+  "settings.chrome.hint":
+    "La misma distribución y tipografía sobre otro juego de tokens. La terminal sigue oscura en ambos, así que los colores de un programa no cambian.",
+  "settings.chrome.systemDeciding": "decide el sistema",
+  "triggers.project.hint":
+    "Incluidos con commit en el repositorio en .tervin/triggers.toml y leídos de ahí. Tervin no escribe en .tervin/, así que se listan aquí y se cambian allí. Ya coinciden con la salida de este proyecto, porque coincidir no ejecuta nada; lo que espera la respuesta sobre ese directorio es el comando que un trigger ejecuta y el Thread que inicia.",
+  "triggers.editing.hint": "Nada de esto está en vigor hasta que se guarde el conjunto.",
+  "triggers.own.hint":
+    "Una expresión regular sobre la salida de cada panel abierto, comparada línea a línea. Coincidir en sí no ejecuta nada y no envía nada: lo que hace una coincidencia se elige por trigger abajo.",
+  "connections.layouts.hint":
+    "Disposiciones de paneles con nombre que puedes volver a abrir. Un comando guardado se ofrece y el Return es tuyo, salvo que la disposición te pregunte algo: entonces ves cada comando, y Abrir los ejecuta.",
+  "connections.wsl.hint": "Distribuciones de Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Sesiones existentes. Acoplarse reutiliza la sesión en lugar de iniciar una nueva.",
+  "connections.shells.hint":
+    "Tus shells instaladas. Tervin las ejecuta como shells de inicio de sesión, así que tu prompt, tus alias y tus plugins no se tocan.",
+  "connections.saved.hint":
+    "Tus propios nombres para las conexiones que usas. El nombre es de Tervin: no cambia ~/.ssh/config, y no se guarda nada secreto.",
+  "palette.text.hint": "A través de qué se lee la terminal cuando un programa no nombra ningún color.",
+  "palette.ansi.hint":
+    "Los programas eligen una posición, no un color, así que estos dieciséis deciden el aspecto de ls, git y un framework de prompt.",
+  "plan.revision": "propuesto a las {at}",
+  "plan.proposedBy.fallback": "El agente",
+  "plan.save": "Guardar en el archivo",
+  "plan.save.busy": "Guardando…",
+  "plan.save.why": "Escribir esto de vuelta en {path}, sustituyendo lo que escribió el agente",
+  "plan.save.unchanged": "Todavía no se ha cambiado nada",
+  "plan.save.done": "Plan guardado en {path}.",
+  "plan.save.matches": "El archivo coincide con este plan.",
+  "plan.save.notYet": "Este plan todavía no está en el archivo.",
+  "plan.rendered": "Leerlo con formato",
+  "plan.rendered.why": "Leerlo maquetado, en la vista de markdown de Tervin",
+  "plan.pane": "El panel en el que se ejecuta",
+  "plan.pane.why":
+    "Mostrar el panel en el que trabaja este Thread, y ofrecer el camino de vuelta aquí. Tervin registra el panel por Thread y no por paso, así que este es el panel del plan entero y no el de un paso.",
+  "plan.takeSteps": "{n, plural, one {Sacar su # paso} other {Sacar sus # pasos}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Convertir el # elemento numerado en un paso} other {Convertir los # elementos numerados en pasos}} que puedes reordenar y omitir. Pasan a ser tu revisión, no el plan del agente.",
+  "plan.backToDocument": "Editar el documento",
+  "plan.backToDocument.why": "Volver al plan como documento, con cada reordenación ya incluida",
+  "plan.onDisk": "En disco en",
+  "plan.document.note":
+    "Un documento y no una lista de pasos: aquí no hay nada que reordenar ni omitir, y el markdown de abajo está como lo escribió el agente.",
+  "plan.document.asWritten": "Como lo escribió el agente",
+  "plan.document.asStands": "El plan tal como está",
+  "plan.steps.label": "Pasos",
+  "plan.state.observedSuffix": " · observado",
+  "plan.step.skipped": "omitido",
+  "plan.step.included": "incluido",
+  "plan.step.skip": "Omitir",
+  "plan.step.include": "Incluir",
+  "plan.dragHint": "Arrastra un paso para reordenar.",
+  "plan.refused.staysOnRecord": "y queda en el registro",
+  "plan.guidance.ended":
+    "Este Thread ha terminado, así que no se le puede devolver nada. El plan aún se puede ejecutar: edítalo aquí e inicia un Thread nuevo.",
+  "plan.guidance.waiting.document":
+    "El agente está esperando. Apruébalo, o edita el plan de arriba y devuelve la revisión.",
+  "plan.guidance.waiting.steps":
+    "El agente está esperando. Aprueba, revisa los pasos o releva desde la cabecera del Thread.",
+  "plan.guidance.working": "El agente ha dejado atrás este plan y está trabajando. No hay nada que aprobar.",
+  "plan.guidance.idle.document":
+    "El agente se ha detenido y aquí nada está controlado por una gate. Edita el plan de arriba y devuelve la revisión como un prompt.",
+  "plan.guidance.idle.steps":
+    "El agente se ha detenido y aquí nada está controlado por una gate. Revisar los pasos los devuelve como un prompt.",
+  "plan.sending": "Enviando…",
+  "plan.approve": "Aprobar y continuar",
+  "plan.approve.why": "Decir al agente que siga adelante con este plan",
+  "plan.approve.notWaiting": "El agente no está esperando ninguna decisión ahora mismo",
+  "plan.sendRevision": "Enviar el plan revisado",
+  "plan.sendRevision.why": "Devolver al agente el plan reordenado",
+  "plan.sendRevision.nothingEdited": "Antes reordena, edita u omite un paso",
+  "plan.newThread": "Ejecutarlo en un Thread nuevo",
+  "plan.newThread.why":
+    "Poner este plan en el cuadro de mensaje como prompt de un Thread nuevo. No se envía nada hasta que pulses Enviar.",
+  "plan.newThread.done":
+    "El plan está en el cuadro de mensaje, que ahora inicia un Thread nuevo. Todavía no se ha enviado nada.",
+  "tasks.title": "Con commit en este repositorio",
+  "tasks.couldNotRead": "No se pudo leer",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Leyendo .tervin/…",
+  "tasks.notice.noPane": "No hay ningún panel en el que ejecutar una secuencia.",
+  "tasks.state.runsNothing": "listada, no ejecuta nada",
+  "tasks.state.consented": "consentida",
+  "tasks.state.stale": "desactualizada, los bytes cambiaron",
+  "tasks.state.notEnabled": "listada, no habilitada",
+  "tasks.notEnabled.stale":
+    "El .tervin/ de este proyecto ha cambiado desde que se habilitó, así que no se puede iniciar nada de él hasta que se haya vuelto a leer.",
+  "tasks.notEnabled.unasked":
+    "El .tervin/ de este proyecto no está habilitado, así que no se puede iniciar nada de él hasta que se hayan leído las líneas de comandos.",
+  "tasks.openDirectory": "Abrir Directorio del proyecto",
+  "tasks.openInWorkflows": "Abrirla en Workflows",
+  "tasks.fillInWorkflows": "Rellenarlos en Workflows",
+  "tasks.run": "Ejecutar",
+  "tasks.cancel": "Cancelar",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {es una clave} other {son claves}} sobre las que esta compilación no actúa",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {está declarado} other {están declarados}} y ningún comando los usa",
+  "tasks.unused.adoptedByNothing": ". Leídos y listados, y nada los adopta.",
+  "tasks.detail.reading": "Leyendo los comandos que esta secuencia enviaría…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {no tiene} other {no tienen}} valor ni valor predeterminado declarado, así que esta secuencia no se puede iniciar desde aquí.",
+  "tasks.step.notClassified": "sin clasificar",
+  "tasks.run.inFlight": "“{name}” no ha terminado.",
+  "tasks.run.unfilled": "Esta secuencia tiene valores sin valor predeterminado.",
+  "tasks.run.unread": "No se han leído los comandos que esta secuencia enviaría.",
+  "tasks.run.unobserved": "Este panel no puede informar de lo que hizo un paso.",
+  "tasks.consent.noCommandLine":
+    "Este archivo no lleva ninguna línea de comandos: nada que ejecutar, nada que consentir.",
+  "tasks.consent.stale":
+    "El .tervin/ de este proyecto cambió después de que consintieras. Lee las líneas nuevas y vuelve a consentir: Abrir Directorio del proyecto, arriba.",
+  "tasks.consent.unasked":
+    "El .tervin/ de este proyecto no se ha habilitado, así que aquí no se puede iniciar nada. Abrir Directorio del proyecto, arriba.",
+  "tasks.consent.notRead":
+    "Las líneas de arriba son las del propio archivo. No se ha leído lo que esta secuencia enviaría, así que no se ofrece Ejecutar.",
+  "tasks.consent.inFlight": "No se enviará nada mientras “{name}” siga en marcha.",
+  "tasks.consent.hole":
+    "Un valor sin valor predeterminado se queda en el comando como un hueco, así que esta secuencia no se puede iniciar desde aquí.",
+  "tasks.consent.unreadable":
+    "No se pudieron leer las líneas que esta secuencia enviaría, así que no se puede iniciar nada desde ella. Las líneas de arriba son las del propio archivo.",
+  "tasks.consent.reading":
+    "Se están leyendo los comandos. No se puede iniciar nada antes de que estén en pantalla.",
+  "tasks.consent.unobserved":
+    "Una secuencia se detiene en el primer paso que no tiene éxito, y el panel enfocado no puede informar de lo que hizo un paso, así que no se le envía nada.",
+  "tasks.consent.ready":
+    "Estas son las líneas del propio archivo, con huecos y todo. Cada una se somete a Tervin Rules, se escribe en el prompt del panel enfocado y se envía, y la ejecución se detiene en el primer paso que no tenga éxito.",
+  "tasks.triggers.reading": "Leyendo tus triggers…",
+  "tasks.triggers.inForce": "{n} en vigor",
+  "tasks.trigger.fromProject": "de .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Incluido con commit en el .tervin/triggers.toml de este proyecto. Tervin lee ese directorio y nunca lo escribe, así que este no se puede editar aquí ni en Ajustes.",
+  "tasks.trigger.neverMatched": "No ha coincidido desde que se abrió esta ventana",
+  "tasks.trigger.lastMatched": "Coincidió por última vez a las {at}",
+  "tasks.background.count": "{n} en esta sesión",
+  "tasks.background.running": "{n} en ejecución",
+  "tasks.reindex.why": "Sustituye el índice que leen el completado de @ruta y la búsqueda de archivos.",
+  "tasks.reindex.failed": "No se pudo reconstruir el índice de archivos: {error}",
+  "impact.dependents":
+    "{n, plural, one {# lugar depende} other {# lugares dependen}} de {what}, a tres pasos como máximo.",
 };
 
 export const READ: LanguageFile["READ"] = {};
