@@ -1647,6 +1647,320 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin няма запис за разговор, който да копира за този Thread. Копирайте пакета с контекст и го поставете в нов Thread.",
   "threads.fork.unseen":
     "Tervin не е видял този runtime да копира разговор. Копирайте пакета с контекст и го поставете в нов Thread.",
+  "threads.kebab.compact": "Съкращаване на разговора",
+  "threads.compact.ask":
+    "Да се поиска ли от агента да го съкрати? Той заменя по-ранната част от това, което помни, с обобщение, което пише. Може да се изгубят подробности, не може да се отмени тук и използва токени. Тази хронология остава цяла.",
+  "threads.compact.confirm": "Съкращаване",
+  "threads.compact.off": "Съкращаването е изключено: {why}",
+  "threads.compact.busy": "тече ход. Съкратете разговора, когато приключи.",
+  "threads.compact.none": "Tervin не държи сесия на този Thread, която да пита.",
+  "threads.compact.unseen": "Tervin не знае за начин, по който този runtime може да го направи.",
+  "threads.kebab.reason.record":
+    "Tervin не държи сесия за този Thread, затова няма какво да се постави на пауза или да се прекрати. Tervin няма и команда, която отваря втори прозорец върху Thread.",
+  "threads.kebab.reason.window":
+    "Tervin няма команда, която отваря втори прозорец върху Thread, затова „Отваряне в нов прозорец“ още не прави нищо.",
+  "threads.pause.none":
+    "Докато „Пауза“ беше натиснато, вече не течеше ход, затова нищо не беше поставено на пауза.",
+  "threads.kebab.reason.idle":
+    "Не тече ход, затова няма какво да се постави на пауза. Tervin няма и команда, която отваря втори прозорец върху Thread.",
+  "threads.kebab.reason.both":
+    "Този runtime не е съобщил, че ход може да бъде прекъснат, а Tervin няма команда, която отваря втори прозорец върху Thread.",
+  "threads.bundle.copied":
+    "Брифингът е в клипборда. Нищо не беше изпратено: поставете го там, където искате да бъде прочетен.",
+  "threads.bundle.refused": "Брифингът беше съставен, а клипбордът го отказа, затова нищо не беше копирано.",
+  "thread.model.label": "Модел",
+  "thread.model.why": "С кой модел стартира един Thread.{scope}",
+  "thread.effort.label": "Усилие",
+  "thread.effort.why": "Колко разсъждение да се изразходи.{scope}",
+  "thread.effort.perModel":
+    "Този runtime публикува нива на разсъждение по модел. Изберете модел, за да видите кои приема.",
+  "thread.startMode.label": "Начален режим",
+  "thread.startMode.why": "В кой режим стартира един Thread.{scope}",
+  "thread.startMode.default": "Начален режим: по подразбиране",
+  "thread.nextThread": "следващия Thread",
+  "thread.nextThread.why": "Тези важат, когато стартира следващият Thread",
+  "thread.cwd.pinned.why": "Закачено. Следващият Thread стартира тук.",
+  "thread.cwd.following.why": "Следва панела на фокус. Щракнете, за да въведете друга директория.",
+  "thread.cwd.pinnedPrefix": "закачено · ",
+  "thread.cwd.unpin": "откачане",
+  "thread.cwd.unpin.why": "Връщане към следване на панела на фокус",
+  "thread.cwd.label": "Директория за следващия Thread",
+  "thread.destination.running": "Този prompt отива към Thread-а, работещ в {cwd}.",
+  "thread.destination.runningUnknown":
+    "Този prompt отива към работещия Thread, който не е съобщил в коя директория работи.",
+  "thread.destination.projectRoot":
+    "Следващият Thread е насочен към корена на проекта. Tervin още не е прочел коя директория е това.",
+  "thread.destination.shared": "Следващият Thread е насочен към {cwd} и редактира самата тази директория.",
+  "thread.destination.own":
+    "Следващият Thread е насочен към {cwd}. Дали редактира тази директория или свое копие, се казва при стартирането му.",
+  "thread.destination.addressed":
+    "{handle} се обръща към Thread-а „{name}“. Този prompt отива там, а не към избрания Thread, и Tervin превключва към него.",
+  "thread.mention.lead": "Обръщане към жив Thread",
+  "thread.mention.label": "Живи Threads",
+  "thread.subagent.noun": "подагент",
+  "thread.subagent.tools": "{n, plural, one {# инструмент} other {# инструмента}}",
+  "thread.subagent.tokens": "{n, plural, one {# токен} other {# токена}}",
+  "thread.subagent.tokensK": "{n}k токена",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Режим",
+  "thread.mode.unnamed": "Режим",
+  "thread.mode.busy": "Чака се агентът да приеме новия режим.",
+  "thread.mode.noProcess":
+    "Няма работещ процес, на който да се зададе режим. Избирачът до този задава режима, в който стартира следващият Thread.",
+  "thread.mode.why": "Как този агент се отнася към разрешенията",
+  "thread.mode.inert": "няма работещ процес, на който да се зададе",
+  "thread.mode.refused": "{modes} не се предлагат",
+  "thread.mode.refused.why":
+    "Tervin не предлага режим, който изключва всяка проверка на разрешения наведнъж, защото продукт, който ви казва, че действията ви могат да се преглеждат, не може и да ви даде едно щракване, което спира преглеждането им.",
+  "thread.end": "Приключване на Thread",
+  "thread.end.why": "Спиране на тази сесия и решаване какво става с нейния worktree",
+  "thread.end.confirm": "Да се приключи ли? Работата без commit в нейния worktree се запазва.",
+  "thread.end.ending": "Приключва се…",
+  "thread.end.cancel": "Отказ",
+  "thread.worktree.none": "Thread приключи. Нямаше собствен worktree, затова нищо не беше премахнато.",
+  "thread.worktree.removed":
+    "Thread приключи. Неговият worktree беше чист, затова {path} и клонът {branch} ги няма.",
+  "thread.worktree.branchKept":
+    "Thread приключи. {path} беше премахнат; клонът {branch} беше запазен, защото git не пожела да го изтрие ({reason}).",
+  "thread.worktree.kept":
+    "Thread приключи. Неговият worktree {path} беше запазен цял в клон {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread приключи. Неговият worktree {path} беше запазен цял в клон {branch} с {n, plural, one {# файл без commit} other {# файла без commit}}: {reason}",
+  "thread.refusedBy.rules": "спряно от Tervin Rules",
+  "thread.refusedBy.role": "отказано под ролята, под която е работил",
+  "thread.refusedBy.runtime": "отказано от runtime, който е работил по него",
+  "thread.refusedBy.unattributed": "спряно от gate, който брифингът не назова",
+  "thread.briefing.chip": "брифинг",
+  "thread.briefing.chip.why":
+    "Текстът по-долу е брифинг, съставен от записа на друг Thread. Все още нищо не е споделено.",
+  "thread.briefing.source": "От „{title}“ · {origin}",
+  "thread.briefing.source.why": "Взето от Thread-а „{title}“, който работеше под {origin}.",
+  "thread.briefing.hop": ", който го имаше от {who}",
+  "thread.briefing.edited": "редактиран",
+  "thread.briefing.edited.why":
+    "Брифингът е променен, откакто беше подготвен. Всичко, което тази лента казва, е за записа, от който е съставен, а той не е променен.",
+  "thread.briefing.summary":
+    "Той {summary}, копирано от собствения запис на този Thread, а не обобщено. Все още нищо не е споделено.",
+  "thread.briefing.tests":
+    "Изпълнения на тестове: {observed} наблюдавани от Tervin, {reported} както агентът ги е съобщил.",
+  "thread.briefing.testsForeign":
+    "Изпълнения на тестове: {observed} наблюдавани от Tervin, {reported} както агентът ги е съобщил, {foreign} изпълнени от друг инструмент и пренесени в неговия пакет.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Едно действие беше спряно и то пътува с брифинга:} other {# действия бяха спрени и пътуват с брифинга:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Едно действие беше отказано и то пътува с брифинга:} other {# действия бяха отказани и пътуват с брифинга:}}",
+  "thread.briefing.refusalTo": ", към {who} преди този Thread",
+  "thread.briefing.undrawn": "Още {n}, изброени в брифинга по-долу.",
+  "thread.briefing.notPredictive":
+    "Нищо от това не казва, че и следващият агент ще бъде спрян; брифингът го моли да не ги опитва отново, без да ви попита.",
+  "thread.briefing.omissions": "Не е включено: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Един отказ в него идва} other {# отказа в него идват}} от {who}, преди този Thread.",
+  "thread.briefing.carriedAgents": "{n} агенти, които са го държали по-рано",
+  "thread.handoff": "Предаване",
+  "thread.handoff.preparing": "Подготвя се…",
+  "thread.handoff.why":
+    "Отваряне на записа на този Thread като пакет за друг агент, за четене, редактиране и изпращане. Нищо не се изпраща, докато не натиснете „Изпращане“ или „Стартиране“.",
+  "thread.hook.failed": "неуспешен (изходен код {code})",
+  "thread.hook.failedWith": "неуспешен (изходен код {code}): {message}",
+  "thread.hook.times": "{n} пъти",
+  "thread.hook.ran":
+    "{n, plural, one {# изпълнение на hook приключи} other {# изпълнения на hook приключиха}}",
+  "thread.hook.events": "Hook на Tervin",
+  "thread.hook.event.fired": "задействан",
+  "thread.hook.event.registered": "регистриран, още не е консултиран",
+  "thread.hook.blocked": "{n} блокира действие",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {Още # проблем, съобщен от този runtime.} other {Още # проблема, съобщени от този runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# друг ред от този runtime} other {# други реда от този runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Това се случи {n} пъти поред. Показаният час е на първия.",
+  "thread.event.receipt.unedited": "пакет, който Tervin съставя и предаде без редакция",
+  "handoff.title": "Предаване",
+  "handoff.text": "Пакетът, точно както ще бъде изпратен",
+  "handoff.target": "Изпращане към",
+  "handoff.target.launch": "Нов Thread на {name}",
+  "handoff.target.thread": "{title}, вече работи",
+  "handoff.ask": "Задача за следващия",
+  "handoff.askBlank": "Напишете една инструкция за следващия агент.",
+  "handoff.leftOut": "Пропуснати: по един на ред, след всяка стъпка, която Tervin намери все още в ход",
+  "handoff.preparing": "Пакетът се подготвя отново с вашите промени.",
+  "handoff.rebuildFailed": "Пакетът не съдържа вашите промени, затова не може да бъде изпратен.",
+  "handoff.prepareAgain": "Подготвяне отново",
+  "handoff.lockedByEdit": "Текстът е редактиран, затова променяйте задачата и пропуснатото в самия текст.",
+  "handoff.launch": "Стартиране",
+  "handoff.send": "Изпращане",
+  "handoff.cancel": "Отказ",
+  "handoff.close": "Затваряне",
+  "handoff.sendingTo": "Изпраща се към {where}",
+  "handoff.destinationGone":
+    "Избраният от вас Thread е спрял да приема prompt-ове. Изберете отново къде да се изпрати.",
+  "handoff.prepareSuperseded":
+    "Пакетът от {title} беше готов, след като беше отворен друг прозорец за предаване, затова не беше показан върху него. Натиснете „Предаване“ на {title} отново, за да го отворите.",
+  "handoff.sendingNote":
+    "Изпраща се. Затварянето на този прозорец не спира изпращането; отговорът му ще се появи като известие.",
+  "handoff.sending": "Изпращането още не се е върнало.",
+  "handoff.empty":
+    "Полето е празно, затова няма какво да се изпрати. Затворете, за да оставите пакета неизпратен.",
+  "handoff.usedUp": "Този пакет е изчерпан. Затворете и натиснете „Предаване“ отново, за да подготвите нов.",
+  "handoff.noDestination":
+    "Няма конфигуриран профил на агент и никой работещ Thread не може да приеме prompt.",
+  "handoff.estimate": "около {n} токена от 2000",
+  "handoff.estimate.cut": "около {n} токена от 2000; отрязано: {cuts}",
+  "handoff.over":
+    "над тавана с около {n} токена; отказите, тестовете, пренесената история, пропуснатото и задачата за следващия никога не се отрязват",
+  "handoff.newThread": "нов Thread",
+  "handoff.thatThread": "този Thread",
+  "handoff.sent.unedited":
+    "Пакетът беше предаден на {where} без редакция. Дали го е прочел, съобщава самият агент.",
+  "handoff.sent.edited":
+    "Пакетът беше предаден на {where}, редактиран преди изпращане. Дали го е прочел, съобщава самият агент.",
+  "handoff.sent.queued":
+    "Пакетът беше поставен на опашка за {where}. Tervin не може да потвърди, че е пристигнал.",
+  "thread.event.receipt.edited": "пакет, който Tervin съставя, редактиран преди изпращане",
+  "thread.event.risk.why": "Защо това беше отбелязано",
+  "thread.event.observed": "Tervin наблюдава това действие, но не можеше да го предотврати.",
+  "thread.attachment.selection": "селекция · {n} знака",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "изображение {kind}",
+  "staged.selection": "Избран изход от терминала",
+  "staged.secrets":
+    "{n, plural, one {# стойност в този текст прилича} other {# стойности в този текст приличат}} на ключ, token или парола. Изпраща се както е. Tervin намира само форми, които познава.",
+  "staged.path":
+    "Изпраща се само пътят на файла и агентът сам го отваря, ако може. На Thread със собствено копие на проекта се изпраща пътят на файла там.",
+  "staged.picture": "Изображението се изпраща цяло, с всичко четимо в него.",
+  "picture.alt": "Изображението, {size}",
+  "picture.kind": "Tervin прикачва PNG или JPEG, а това изображение не е нито едно от двете.",
+  "picture.large": "Изображението е по-голямо от {most} MB.",
+  "picture.refused": "На този агент не се изпраща изображение: {reason}",
+  "picture.unknown": "Tervin не знае този агент да приема изображения, затова не му изпраща такова.",
+  "picture.pathInstead": "Вместо това беше написан пътят.",
+  "picture.terminal":
+    "Маршрутът „Терминал“ пише текст в подкана. Изберете „Агент“, за да прикачите изображение.",
+  "picture.noPane": "В този панел не работи shell, затова нищо не беше написано.",
+  "picture.unseen":
+    "Изображението е файл на този Mac. Ако програмата в този панел работи на друга машина, тя не може да отвори този път.",
+  "picture.title": "Да се копира ли това изображение на {alias}?",
+  "picture.to": "Хост",
+  "picture.hostKeys": "Ключ на хоста",
+  "picture.file": "Нов файл",
+  "picture.size": "Размер",
+  "picture.runs": "Изпълнява там",
+  "picture.host.known":
+    "Този панел е отишъл на своя хост с ssh и името {alias}, а хостът по-горе е това, което ssh конфигурацията ви прави от това име сега. Ако конфигурацията се е променила оттогава, това е друга машина. Tervin не вижда и дали програмата работи по-нататък, на трета машина или в контейнер.",
+  "picture.then":
+    "След това пътят се написва в този панел. Заедно с него не се изпраща Return; важат клавишните обвързвания на вашия shell.",
+  "picture.left": "Този панел вече не е на този хост, затова нищо не беше написано.",
+  "picture.damaged": "Изображението е повредено и не може да бъде изчертано, затова не се изпраща.",
+  "picture.moved":
+    "Отишли сте в друг Thread, докато изображението се четеше, затова не беше прикачено. Прикачете го отново.",
+  "picture.copy": "Копиране на {alias}",
+  "picture.copying": "Копира се на {alias}. За това се дават две минути.",
+  "picture.copied": "Изображението е на {alias} в {path}.",
+  "thread.slash.lead": "Команди, съобщени от {agent}. Изборът на някоя попълва полето; нищо не се изпраща.",
+  "thread.slash.label": "Собствените команди на агента",
+  "thread.slash.more": "Още {n}. Продължете да пишете, за да ги стесните.",
+  "thread.slash.unfit": "{n} не са изброени: името крие знак или интервал.",
+  "thread.at.lead": "Прикачване. Виждате текста и размера му, преди да го изпратите.",
+  "thread.at.label": "Команди, разговори, commit-и и workflows",
+  "thread.at.commands": "команди",
+  "thread.at.conversations": "разговори",
+  "thread.at.commits": "commit-и",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Командите, чието стартиране този прозорец не е видял, са в „История“.",
+  "thread.at.reading": "Чете се",
+  "thread.at.unread": "{kind} не можаха да бъдат прочетени: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Показване на точния текст, който ще бъде изпратен",
+  "thread.tasks.line": "Списъкът със задачи на агента, съобщен в {at}: {count}.",
+  "thread.tasks.ended": "Агентът не работи сега, затова не обновява този списък.",
+  "thread.tasks.prompted": "Не е обновяван от последния ви prompt.",
+  "thread.tasks.unstated": "няма състояние",
+  "thread.export.copy": "Копиране като Markdown",
+  "thread.export.save": "Запазване като Markdown",
+  "thread.export.why":
+    "Какво е записал Tervin за този разговор. Пропуска разсъжденията, това, което командите и инструментите са върнали, и прикачения текст; първите редове го казват.",
+  "thread.export.copied": "Копирани {n} байта. Първите редове казват какво е пропуснато.",
+  "thread.export.saved": "Записани {n} байта в {path}. Първите редове казват какво е пропуснато.",
+  "thread.export.refused": "Клипбордът отказа текста, затова нищо не беше копирано.",
+  "thread.export.failed": "Разговорът не можа да бъде експортиран: {reason}",
+  "thread.observed.chip": "в панел",
+  "thread.observed.chip.why": "Tervin не е стартирал тази сесия",
+  "thread.observed.line":
+    "{agent} работи в терминален панел. Tervin записва какво се случва, но не може да изпрати prompt или да отговори на заявка за разрешение за сесия, която не е стартирал. Пишете в самия панел.",
+  "thread.observed.show": "Показване на панела",
+  "thread.observed.show.why":
+    "Фокусира този панел и показва терминала. Лентата там предлага пътя обратно към този Thread.",
+  "debug.title": "Поток от събития на живо",
+  "debug.jump": "Към дъното",
+  "debug.jump.label": "Към дъното, {behind}",
+  "debug.match": "Съвпадение",
+  "debug.match.label": "Текст за съвпадение",
+  "debug.counts": "{n, plural, one {# ред} other {# реда}}",
+  "debug.counts.hidden": " · {n} скрити от филтъра",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Само потокът от събития на агента, включително събитията, които Tervin е записал и не е могъл да прочете",
+  "debug.source.adapter": "адаптер",
+  "debug.source.adapter.hint": "Само това, което адаптер е съобщил за себе си",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Само стартиране и спиране на панели",
+  "debug.filter.all": "Всички",
+  "debug.filter.all.why":
+    "Всеки ред, каквато и да е тежестта му и откъдето и да идва. Изчиства и полето за съвпадение.",
+  "debug.filter.severity.why":
+    "Само редове с тежест {severity}. Тежестта се сравнява точно, а не като долна граница, затова това скрива другите три.",
+  "debug.filter.source.why": "{hint}. Предлагат се само източници, произвели ред.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin запази тялото на това събитие, вместо да гадае за него; нищо на тази повърхност не отваря такова.",
+  "debug.dock.groupedBySeverity": "групирани по тежест",
+  "debug.dock.ports": "портове {ports}",
+  "debug.dock.ports.more": "портове {ports} · още {rest}",
+  "debug.dock.ports.why":
+    "Портове, изведени от тези команди, прочетени от изхода им. Tervin не е питал системата какво слуша на тях сега.",
+  "debug.dock.scope": "прочетено от {n, plural, one {# команда} other {# команди}}",
+  "debug.dock.scope.capped":
+    "прочетено от {n} от {reporting} {n, plural, one {команда} other {команди}}, съобщили такъв",
+  "debug.dock.group.show": "Показване на {what}",
+  "debug.dock.group.hide": "Скриване на {what}",
+  "debug.diagnostic.open": "Отваряне на {path} в Review. Review показва diff-а на файла, а не ред {line}.",
+  "debug.diagnostic.noRoute": "{where}. Tervin не е виждал този път на диска, затова няма къде да се отиде.",
+  "debug.diagnostic.from": "{message}, от {command}",
+  "debug.diagnostic.route.opens": "Анализаторът видя този файл на диска, когато командата приключи.",
+  "debug.diagnostic.route.dead":
+    "Маршрут, който не се разрешава, не е същият факт като такъв, който се разрешава.",
+  "debug.diagnostic.route.none": "Анализаторът не съобщи файл за това, затова няма път за разрешаване.",
+  "palette.label": "Палитра с команди",
+  "palette.placeholder": "Напишете команда или търсете",
+  "palette.results": "Резултати",
+  "palette.limit": "Само",
+  "palette.limit.short": "Текстът във файловете се търси от три знака нагоре.",
+  "palette.limit.empty":
+    "Никой ред {kind} не съвпада с „{words}“. Търси се само в този вид, докато името му и двоеточие започват полето.",
+  "windowMove.tab.new": "Преместване на раздела в нов прозорец",
+  "windowMove.tabs.new": "Преместване на {n} раздела в нов прозорец",
+  "windowMove.tab.to": "Преместване на раздела в {window}",
+  "windowMove.tabs.to": "Преместване на {n} раздела в {window}",
+  "windowMove.pane.new": "Преместване на панела в нов прозорец",
+  "windowMove.pane.to": "Преместване на панела в {window}",
+  "windowMove.window": "прозорец {n}",
+  "windowMove.window.in": "прозорец {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Онзи прозорец има собствен незапазен текст на {path}. Първо запазете или отхвърлете единия от двата.",
+  "windowMove.typedSince":
+    "Текстът, написан в {path}, докато се местеше, е запазен в този прозорец. Отворете файла тук, за да го видите.",
+  "windowMove.sending":
+    "Съобщение до този Thread е на път или задържано и този прозорец го изпраща. Преместете панела, след като замине.",
+  "windowMove.typedThere":
+    "Онзи прозорец има свое неизпратено съобщение до този Thread. Първо изпратете или изчистете единия от двата.",
+  "windowMove.attached":
+    "Нещо е прикачено към следващото съобщение на този разговор и не може да отиде с него. Първо го изпратете или го махнете.",
+  "windowMove.unsentKept":
+    "Този прозорец остава отворен: в него е запазено неизпратено съобщение. Отворете неговия Thread тук, за да го видите.",
+  "windowMove.nothing": "Тук няма терминал за преместване.",
 };
 
 export const READ: LanguageFile["READ"] = {};
