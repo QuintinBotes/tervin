@@ -7683,6 +7683,259 @@ export const LINES: LanguageFile["LINES"] = {
   "templates.question": "ceist {index} {why}",
   "templates.isNotAQuestion": "ní ceist í",
   "templates.hasNoUsableName": "níl `name` inúsáidte aici",
+  "templates.hasTheNameOfAn": "tá ainm ceann níos luaithe uirthi",
+  "templates.hasAKindTervinDoes": "tá `kind` aici nach eol do Tervin",
+  "templates.hasAChoicesCommandWhich":
+    "tá `choices_command` aici, rud nach féidir a bheith ag ceist leagain amach",
+  "templates.hasAThatIsNot": "tá `{key}` aici nach gnáth-théacs é",
+  "templates.hasChoicesThatAreNot": "tá `choices` aici nach liosta gnáth-théacs iad",
+  "templates.didNotSayWhatIt": "Níor dhúirt {silent} cad a choinníonn sé.",
+  "templates.aLayoutHoldsAtMost":
+    "Coinníonn leagan amach {mAXLAYOUTWINDOWS} fuinneog ar a mhéad, mar sin níor sábháladh é.",
+  "templates.thisLayoutsSoItWas": "{problem} sa leagan amach seo, mar sin níor sábháladh é.",
+  "terminalimage.thePictureIsDamagedAnd": "Tá an pictiúr damáistithe agus ní féidir é a tharraingt.",
+  "terminalimage.thisWindowCouldNotDraw": "Níorbh fhéidir leis an bhfuinneog seo an pictiúr a tharraingt.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Feiceann Tervin a ndéanann an Thread seo ach ní féidir leis é a stopadh, mar sin is taifead é seo seachas geata.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Cinneann geataí SCF an rith seo. Freagair ceann in SCF, nó ó Board, SCF, Faomhadh; stiúir é in SCF.",
+  "threadstate.structured": "Struchtúrtha",
+  "threadstate.enhancedCli": "CLI feabhsaithe",
+  "threadstate.genericTerminal": "Teirminéal cineálach",
+  "threadstate.answers": "Freagraí",
+  "threadstate.cannotAct": "ní féidir leis gníomhú",
+  "toastverbs.view": "Féach",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Teirminéal",
+  "toastverbs.auditLog": "Loga iniúchta",
+  "toastverbs.refusedRecordedInTheAudit": "Diúltaithe. Taifeadta san iniúchadh.",
+  "toastverbs.verdictRequestedOn": "Iarradh breithiúnas ar {title}",
+  "triggers.notEnabled": "gan chumasú",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Taispeánann Comhadlann an tionscadail a bhfuil ann agus a gclúdaíonn an cumasú.",
+  "triggers.enabledForFilesThatHave": "cumasaithe do chomhaid a athraíodh ó shin",
+  "triggers.enabledButForOtherFiles":
+    "cumasaithe, ach do chomhaid eile seachas na cinn ar léadh an truicear seo astu",
+  "triggers.tervinLoadsTheEnabledOnes":
+    "Lódálann Tervin na cinn chumasaithe leis féin laistigh de chúpla soicind.",
+  "triggers.runACommand2": "ordú a rith",
+  "triggers.runCommands": "{run} ordú a rith",
+  "triggers.startAThread": "Thread a thosú",
+  "triggers.startThreads": "{startThread} Thread a thosú",
+  "triggers.triggerMatchedAndItComes":
+    "Mheaitseáil truicear “{triggerName}”, agus tagann sé ó chomhadlann .tervin/ an tionscadail seo, atá {because}. D'iarr sé {asked}. Ní dhearna Tervin.",
+  "triggers.noOtherTriggerRunsA":
+    "Ní ritheann aon truicear eile ordú sa phána sin ina áit go gcríochnaíonn an t-ordú ar mheaitseáil sé ann.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Mheaitseáil truicear “{triggerName}” arís fad a bhí sé fós ag feitheamh le críochnú an ordaithe ar mheaitseáil sé ann, mar sin níor seoladh `{first}` faoi dhó. Ritear ordú amháin don ordú a mheaitseáil, ní ceann do gach líne de.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Mheaitseáil truicear “{triggerName}” arís fad a bhí an t-ordú a rith sé an uair dheireanach fós ag rith, mar sin níor ritheadh `{first}` an dara huair.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Mheaitseáil truicear “{triggerName}” arís laistigh de {round} soicind óna rith féin, mar sin níor ritheadh `{first}` arís. Is é seo a choisceann truicear ó lasadh ar aschur an ordaithe a rith sé.",
+  "triggers.triggerMatchedInAPane":
+    "Mheaitseáil truicear “{triggerName}” i bpána nach bhfuil oscailte a thuilleadh, mar sin níor ritheadh `{first}`.",
+  "triggers.triggerMatchedAndThatPane":
+    "Mheaitseáil truicear “{triggerName}”, agus tá an pána sin coinnithe do thruicear de chuid .tervin/ an tionscadail seo ar coinníodh a ordú siar, go gcríochnaíonn an t-ordú ar mheaitseáil sé ann, mar sin níor seoladh `{first}` ina áit.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Mheaitseáil truicear “{triggerName}”, agus tá Tervin ag rith rud éigin cheana ag leid an phána sin, mar sin níor seoladh `{first}`.",
+  "triggers.triggerMatchedAndThePane":
+    "Mheaitseáil truicear “{triggerName}”, agus níor thuairiscigh an pána ar mheaitseáil sé ann aon teorainn ordaithe: pána taobh istigh de `ssh`, nó ceann nach bhfuil comhtháthú Tervin ag a bhlaosc. Ní féidir le Tervin a rá an bhfuil an pána sin ag leid, mar sin níor clóscríobhadh `{first}` isteach ann.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "D'fhan truicear “{triggerName}” {round} nóiméad agus ní fhaca sé an t-ordú ar mheaitseáil sé ann ag sroicheadh leide, mar sin níor seoladh `{first}`. Clóscríobhann Tervin ordú truicir ag leid agus in áit ar bith eile.",
+  "triggers.triggerCouldNotWatchFor":
+    "Níorbh fhéidir le truicear “{triggerName}” faire a dhéanamh ar chríochnú an ordaithe ar mheaitseáil sé ann, mar sin níor seoladh `{first}`: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Mheaitseáil truicear “{triggerName}” i bpána a dúnadh sular chríochnaigh an t-ordú ar mheaitseáil sé ann, mar sin níor ritheadh `{first}`.",
+  "triggers.triggerWaitedForTheCommand":
+    "D'fhan truicear “{triggerName}” le críochnú an ordaithe ar mheaitseáil sé ann, agus faoin am sin bhí Tervin ag rith rud éigin eile ag leid an phána sin, mar sin níor seoladh `{first}`.",
+  "triggers.triggerCouldNotBeRun":
+    "Níorbh fhéidir truicear “{triggerName}” a rith: {reason} Ní fios ar shroich `{first}` an pána.",
+  "triggers.triggerAsksToStartA":
+    "Iarrann truicear “{triggerName}” Thread a thosú agus ní iarrann sé an t-aschur a mheaitseáil sé a cheangal, mar sin níor tosaíodh rud ar bith agus níor fhág rud ar bith an meaisín seo. Ceanglaíonn an gníomh sin aschur an ordaithe ar mheaitseáil sé ann, agus ní dhéanann sé é ach do thruicear a deir amhlaidh.",
+  "triggers.triggerAsksToStartA2":
+    "Iarrann truicear “{triggerName}” Thread a thosú agus aschur an ordaithe mheaitseáilte ceangailte, agus níor thuairiscigh an pána ar mheaitseáil sé ann aon teorainn ordaithe: pána taobh istigh de `ssh`, nó ceann nach bhfuil comhtháthú Tervin ag a bhlaosc. Níl aon aschur stóráilte le ceangal, mar sin níor tosaíodh Thread.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Mheaitseáil truicear “{triggerName}” arís fad a bhí sé ag feitheamh cheana le críochnú an ordaithe ar mheaitseáil sé ann. Tosaítear Thread amháin don ordú sin, ní ceann do gach líne a mheaitseáil.",
+  "triggers.triggerStartedAThreadLess":
+    "Thosaigh truicear “{triggerName}” Thread níos lú ná {round} soicind ó shin, mar sin níor thosaigh sé ceann eile don ordú seo. Is é seo a choisceann lúb d'orduithe a theipeann ó bheith ina ghníomhaire do gach ceann.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "D'fhan truicear “{triggerName}” {round} nóiméad agus ní fhaca sé an t-ordú ar mheaitseáil sé ann ag críochnú, mar sin níor tosaíodh Thread agus níor seoladh rud ar bith.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Níorbh fhéidir le truicear “{triggerName}” faire a dhéanamh ar chríochnú an ordaithe ar mheaitseáil sé ann, mar sin níor tosaíodh Thread: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Níorbh fhéidir le truicear “{triggerName}” aschur `{command}` a léamh, mar sin níor tosaíodh Thread: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Thosaigh truicear “{triggerName}” Thread agus aschur `{command}` ceangailte.",
+  "triggers.triggerCouldNotStartA":
+    "Níorbh fhéidir le truicear “{triggerName}” Thread a thosú do `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Mheaitseáil truicear “{name}” {n} líne. An ceann is déanaí: {line}",
+  "triggers.markTheMatchedLine": "an líne mheaitseáilte a mharcáil",
+  "triggers.saySoInTheNotice2": "é sin a rá sa ráille fógraí",
+  "triggers.noteTheMatchOnThe2": "an mheaitseáil a bhreacadh ar an mBlock",
+  "triggers.runACommand3": "ordú a rith",
+  "triggers.startAThread2": "Thread a thosú",
+  "triggers.notPerformed": "{highlight} (gan déanamh)",
+  "triggers.withTheOutputAttached": "{startThread} agus an t-aschur ceangailte",
+  "triggers.notStartedNoOutputAttached": "{startThread} (gan tosú: níl aschur ceangailte)",
+  "triggers.nothingThisTriggerMatchesIn": "rud ar bith: meaitseálann an truicear seo go ciúin",
+  "triggers.whenOutputMatches": "nuair a mheaitseálann aschur /{pattern}/ · {trigger}",
+  "triggers.waiting": "ag feitheamh",
+  "triggers.aCommandThisTriggerAsked":
+    "Tá ordú a d'iarr an truicear seo a rith ag feitheamh le cinneadh. Ní sheoltar rud ar bith go bhfreagraítear é, agus ní rud é a fhreagairt is féidir le truicear a dhéanamh dó féin.",
+  "triggers.off": "múchta",
+  "triggers.theCommittedFileSwitchedThis": "Mhúch an comhad tiomanta an truicear seo.",
+  "triggers.notRunning": "gan rith",
+  "triggers.inForce": "i bhfeidhm",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}} a ritheann sé",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread} two {# Thread} few {# Thread} many {# Thread} other {# Thread}} a thosaíonn sé",
+  "triggers.withheldThisProjectsTervinIs":
+    "Coinnithe siar: {held}. Tá .tervin/ an tionscadail seo faofa, agus léadh an truicear seo ó chomhaid eile seachas na cinn fhaofa, a lódálann Tervin leis féin laistigh de chúpla soicind. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
+  "triggers.offUntilThisProjectsTervin":
+    "Múchta go bhfaomhtar .tervin/ an tionscadail seo{again}: {held}. Tá an patrún ag meaitseáil anois, rud nach ritheann rud ar bith.",
+  "viewport.linesBelow":
+    "{n, plural, one {# líne} two {# líne} few {# líne} many {# líne} other {# líne}} thíos",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Fógraí",
+  "toastHost.dismiss": "Ruaig",
+  "agents.answerTo": "Freagra ar: {question}",
+  "agents.howThisWasSettled": "Conas a socraíodh é seo",
+  "agents.resolve": "Réitigh",
+  "agents.nothingIsWaitingOnYou": "Níl rud ar bith ag feitheamh leat.",
+  "agents.readingTheThreadsThisProject": "Ag léamh na Thread a rith an tionscadal seo.",
+  "agents.theThreadsThisProjectHas":
+    "Níorbh fhéidir na Thread a rith an tionscadal seo a léamh, mar sin ní comhaireamh ar bith díobh an liosta folamh seo.",
+  "agents.noAgentThreadsYet": "Níl Thread gníomhaire ar bith fós.",
+  "previews.previews": "Réamhamhairc",
+  "previews.isDrivingThisPage": "Tá {name} ag tiomáint an leathanaigh seo",
+  "previews.noAgentIsDrivingThis": "Níl gníomhaire ar bith ag tiomáint an leathanaigh seo",
+  "previews.lastAction": "An gníomh deireanach: {last}",
+  "previews.stopDrivingAndCloseThis": "Stop an tiomáint agus dún an réamhamharc seo",
+  "previews.stop": "Stop",
+  "previews.letAnAgentDrive": "Lig do ghníomhaire tiomáint",
+  "agents.you": "Tusa",
+  "agents.observed": "{label} · breathnaithe",
+  "agents.approved": "Faofa.",
+  "agents.startAgentAbove": "Tosaigh gníomhaire thuas",
+  "agents.startsOne": "tosaíonn sé ceann.",
+  "agents.historyUnderMoreInThe": "Coinníonn Stair, faoi Tuilleadh sa bharra taoibh,",
+  "agents.holdsThemUnderDecisions": "iad faoi Cinntí.",
+  "agents.agents": "Gníomhairí",
+  "phases.circuitBreaker": "{state}, ciorcadbhriseoir",
+  "phases.sinceCircuitBreaker": "{state} ó {day}{at}, ciorcadbhriseoir",
+  "phases.circuitBreakerSessionOpenCb": "seisiún ciorcadbhriseora oscailte; níorbh fhéidir fiafraí de `cb`",
+  "board.board": "Board",
+  "board.newTask": "Task nua",
+  "board.theBoardCouldNotBe": "Níorbh fhéidir an Board a léamh",
+  "board.readTheBoardAgain": "Léigh an Board arís",
+  "board.nothingOnTheBoardYet": "Níl rud ar bith ar an Board fós.",
+  "board.openSpecs": "Oscail Specs",
+  "board.aTaskIsOnePiece":
+    "Is píosa amháin d'obair tharmligthe é Task: spec a scríobh duine éigin, Role, agus brainse ar a ritheann sé. Is iad na Specs na comhaid faoi .tervin/specs/ sa tionscadal seo, agus cinn spec-kit faoi specs/. Cuireann faomhadh plean nó iompórtáil tasks.md faoi Specs a Tasks isteach anseo, agus cuireann Task nua thuas ceann isteach.",
+  "board.deleteThisTask": "Scrios an Task seo?",
+  "board.goesWithItsTransitionsIts":
+    "Imíonn {key}, lena aistrithe, a bhreithiúnais agus aon iarratas geata atá ina sheasamh air. Tá a rónna Ledger séalaithe agus fanann siad. Ní féidir rud ar bith anseo a chealú.",
+  "board.goesWithItsAcceptanceCriteria":
+    "Imíonn {key}, lena {criteria} critéar glactha, a aistrithe, a bhreithiúnais agus aon iarratas geata atá ina sheasamh air. Tá a rónna Ledger séalaithe agus fanann siad. Ní féidir rud ar bith anseo a chealú.",
+  "board.archiveKeepsTheCardAnd":
+    "Coinníonn Cartlannaigh an cárta agus gach rud a thaifead sé, agus tógann sé den Board é.",
+  "board.keepIt": "Coinnigh é",
+  "board.delete": "Scrios",
+  "newTask.theOpenProjectHasNot":
+    "Níor léadh an tionscadal oscailte fós, mar sin níl Board ann le é seo a chur air.",
+  "newTask.filed": "Cuireadh {key} isteach.",
+  "newTask.newTask": "Task nua",
+  "newTask.anAgentLaunchedOnIt":
+    "Seoltar an teideal agus na critéir chuig gníomhaire a lainseáiltear air. Faoi Spec nár fhaomh aon duine, fanann sé sa riaráiste go bhfaomhann duine éigin é.",
+  "newTask.title": "Teideal",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Gan Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Gan Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Critéir ghlactha, ceann ar gach líne",
+  "newTask.notesFromTheBlock": "Nótaí ón mBlock",
+  "newTask.ranInKeptOnThe":
+    "Ritheadh in {cwd}. Coinnithe ar an Task. Ní sheolann lainseáil chuig a ghníomhaire iad; cuireann Grill, rith Orbit agus dréacht an pull request san áireamh iad.",
+  "newTask.cancel": "Cealaigh",
+  "newTask.filing": "Á chur isteach…",
+  "newTask.fileTask": "Cuir Task isteach",
+  "sendBack.sendBack": "Seol {key} ar ais",
+  "sendBack.itsAgentIsSentThis":
+    "Seoltar an nóta seo chuig a ghníomhaire. San áit a bhfuil an gníomhaire imithe, fanann an Task le ceann eile, a seoltar chuige é ag an lainseáil.",
+  "sendBack.note": "Nóta",
+  "sendBack.cancel": "Cealaigh",
+  "sendBack.sendBack2": "Seol ar ais",
+  "lanes.lane": "Lána {lane}",
+  "lanes.port": "Port {port}",
+  "lanes.tervinHasNoRecordThat": "Níl taifead ag Tervin gur thosaigh a ghníomhaire.",
+  "lanes.pickedByYou": "{title} roghnaithe agatsa",
+  "lanes.ofLanesStillWorking": "{working} as {n} lána fós ag obair",
+  "lanes.lanesNotAllObservedIn": "{n} lána, níor breathnaíodh iad ar fad san fhuinneog seo",
+  "lanes.noLaneIsStillWorking": "Níl aon lána ag obair a thuilleadh. Roghnaigh ceann i Review",
+  "board.backlog2": "Riaráiste",
+  "board.held": "Coinnithe",
+  "board.blocked": "Blocáilte",
+  "board.aVerdictIsPendingAnswer":
+    "Tá breithiúnas ar feitheamh. Freagair é i mbarra breithiúnais Review sula mbogann tú an cárta seo.",
+  "board.portIsAlsoRecordedOn": "Tá Port {port} taifeadta freisin ar {key}",
+  "board.portIsMentionedListeningIn": "Luaitear Port {port} ag éisteacht i mBlock {id} de {key}",
+  "board.theProjectMovedWhileThat":
+    "Bhog an tionscadal fad a bhí an roghchlár sin oscailte, mar sin níor deineadh rud ar bith leis an gcárta sin.",
+  "board.theProjectMovedDuringThat":
+    "Bhog an tionscadal le linn an tarraingthe sin, mar sin níor deineadh rud ar bith leis an gcárta sin.",
+  "board.openVerdictBar": "Oscail barra an bhreithiúnais",
+  "board.startAgentRun": "Tosaigh rith gníomhaire",
+  "board.startArenaRun": "Tosaigh rith Arena",
+  "board.moveToInProgress": "Bog go In progress",
+  "board.runChecks": "Rith seiceálacha",
+  "board.duplicate": "Déan cóip",
+  "board.archive": "Cartlannaigh",
+  "board.isArchivedEverythingItRecorded": "Tá {key} curtha sa chartlann. Coinnítear gach rud a thaifead sé.",
+  "board.delete2": "Scrios",
+  "board.filedACopyOf": "Cuireadh {key} isteach, cóip de {key2}.",
+  "board.filedACopyOfWith":
+    "Cuireadh {key} isteach, cóip de {key2} lena {n} critéar glactha, gan aon cheann acu comhlíonta.",
+  "board.hasMovedOnSinceIts": "Bhog {key} ar aghaidh ó stop a sheiceálacha. Níor seoladh rud ar bith.",
+  "board.isSentBack": "Seoltar {key} ar ais.",
+  "board.clarifying": "Á shoiléiriú",
+  "board.ofCriteriaMet": "{met} as {n} critéar comhlíonta",
+  "board.openQuestionsOn":
+    "{n, plural, one {# cheist oscailte} two {# cheist oscailte} few {# cheist oscailte} many {# gceist oscailte} other {# ceist oscailte}} ar {spec}",
+  "board.onGithub": "#{number} {entry} ar GitHub",
+  "board.port": "Port {port}",
+  "board.on": "ar {alias}",
+  "board.noAgentIsOnThis": "Níl gníomhaire ar bith ar an Task seo anseo; roghnaíonn cliceáil é.",
+  "board.clickToOpenItsThread": "Cliceáil chun a Thread a oscailt sa Teirminéal.",
+  "board.aVerdictIsPendingAnswer2":
+    "Tá breithiúnas ar feitheamh. Freagair é i mbarra breithiúnais Review sula gcuireann tú an Task seo sa chartlann.",
+  "board.resolveOpenQuestionsInThis": "Réitigh ceisteanna oscailte sa spec seo ar dtús",
+  "board.noReasonWasRecorded": "níor taifeadadh cúis",
+  "board.noDestinationColumnIsAvailable": "Níl colún ceann scríbe ar fáil faoi láthair.",
+  "board.youCanDropThisCard": "Is féidir leat an cárta seo a scaoileadh isteach in: {availableColumns}.",
+  "board.cannotDropInto": "Ní féidir scaoileadh isteach in {column}: {reason}{punctuation}",
+  "board.startedWithAProblem": "tosaithe, le fadhb",
+  "board.didNotStart": "níor thosaigh",
+  "board.lane": "Lána {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn":
+    "Lainseáladh Arena: {n, plural, one {# lána} two {# lána} few {# lána} many {# lána} other {# lána}} ar {title}",
+  "board.agentLaunchedOn": "Lainseáladh gníomhaire: {agent} ar {title}",
+  "board.agentLaunchedOn2": "Lainseáladh gníomhaire ar {title}",
+  "board.andItsCriteriaAreGone": "Tá {key} agus a chritéir imithe. Níl a rónna Ledger.",
+  "debug.opensInReview": "osclaíonn sé in Review",
+  "debug.noRoute": "gan bhealach",
+  "debug.noPathReported": "níor tuairiscíodh conair",
+  "debug.numbers": "uimhreacha",
+  "debug.noLogLinesYet": "Níl línte loga ar bith fós.",
+  "debug.newThreadInTheCommand": "Thread nua sa phailéad orduithe",
+  "debug.startsAThreadWhoseEvents": "tosaíonn sé Thread a dtaifeadtar a imeachtaí anseo.",
+  "debug.noLineMatchesThisFilter": "Ní mheaitseálann aon líne an scagaire seo.",
+  "debug.severityAndSourceMatchExactly":
+    "Meaitseálann déine agus foinse go beacht; meaitseálann an téacs in áit ar bith sa líne.",
+  "debug.all": "Gach ceann",
+  "debug.noCommandInThisList": "Níor thuairiscigh aon ordú sa liosta seo earráid ná rabhadh.",
+  "debug.terminalInTheCommandPalette": "Teirminéal sa phailéad orduithe",
 };
 
 export const READ: LanguageFile["READ"] = {};
