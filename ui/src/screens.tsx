@@ -464,6 +464,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   saved_commands: () => [],
   saved_prompts: () => [],
   variable_sets: () => [],
+  mcp_servers: () => ({ path: "mcp.json", servers: [], left: [], problem: null }),
   triggers_list: () => [],
   history_retention: () => null,
   system_load: () => null,

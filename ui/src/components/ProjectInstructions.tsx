@@ -203,7 +203,7 @@ export function ProjectInstructions() {
             <span className="text-xs font-medium text-muted-foreground">MCP servers</span>
             <span className={HEADER_NOTE}>
               Configured in other tools' files. Names only: Tervin does not read a
-              server's command or environment.
+              server's command or environment here.
             </span>
           </div>
           {discovered.mcp.map((cfg) => (
@@ -231,8 +231,8 @@ export function ProjectInstructions() {
             <span className="text-xs font-medium text-muted-foreground">Could be adopted</span>
             <span className={HEADER_NOTE}>
               Tervin supplies MCP servers to ACP agents, which have no config of their
-              own. Copying one here adds tools to an agent, so nothing is adopted
-              automatically.
+              own. Copying one adds tools to an agent, so nothing is adopted
+              automatically: choose it under Settings, Agents, MCP servers.
             </span>
           </div>
           {adoptable.map((c) => (
@@ -242,7 +242,7 @@ export function ProjectInstructions() {
               <span className="font-mono">{c.name}</span>
               <span className={DETAIL}>
                 from {c.source}
-                {c.conflicts && " · Tervin already has this name, so adopting replaces it"}
+                {c.conflicts && " · Tervin already has a server with this name"}
               </span>
             </div>
           ))}
