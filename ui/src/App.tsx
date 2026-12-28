@@ -30,6 +30,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -80,6 +81,7 @@ import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
+import { holdingKeyboard } from "./lib/panemove";
 import { giveBack } from "./terminal/heldkeys";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
@@ -973,13 +975,18 @@ export default function App() {
           return;
         }
         if (p.verb === "split-pane") {
-          const opened = p.split && splitBeside(useWorkspace, paneId, p.split, makePane);
-          s.pushNotice(
-            t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
-              actor: p.actor,
-              verb: p.verb,
-            }),
-          );
+          const { split } = p;
+          if (!split) return;
+          // Nobody pressed for this pane, so a default profile that starts an agent waits in it.
+          void heldIfAgent(makePane(split.cwd)).then((pane) => {
+            const opened = splitBeside(useWorkspace, paneId, split, pane);
+            s.pushNotice(
+              t(opened ? "app.notice.ctlActed" : "app.notice.ctlSplitRefused", {
+                actor: p.actor,
+                verb: p.verb,
+              }),
+            );
+          });
           return;
         }
         if (p.verb === "focus-pane" || p.verb === "focus-tab") {
@@ -1002,7 +1009,8 @@ export default function App() {
             return;
           }
         }
-        if (p.verb === "close-pane") s.removePane(paneId);
+        // A split that collapses draws the pane left in a new place, as splitting does.
+        if (p.verb === "close-pane") holdingKeyboard(() => flushSync(() => s.removePane(paneId)));
         if (p.verb === "close-tab") s.closeTab(tab.id);
         if (p.verb === "rename-pane") s.renamePane(paneId, p.name ?? "");
         if (p.verb === "rename-tab") s.renameTab(tab.id, p.name ?? "");

@@ -260,10 +260,10 @@ describe("undoing a layout change", () => {
   /** `tervin ctl split-pane`, arriving while a question is open. */
   const fromAProgram = (beside: string, cwd: string) =>
     act(async () => {
-      splitBeside(useWorkspace, beside, { direction: "right", cwd, token: cwd }, (at) => ({
-        ...pane(at.slice(1)),
-        cwd: at,
-      }));
+      splitBeside(useWorkspace, beside, { direction: "right", cwd, token: cwd }, {
+        ...pane(cwd.slice(1)),
+        cwd,
+      });
     });
 
   it("a_pane_a_program_opened_while_the_question_stood_is_kept_and_so_is_its_change", async () => {
