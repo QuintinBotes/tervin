@@ -1085,7 +1085,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Hanteras av Threadens skrivfält självt; att binda om här flyttar det inte. ⌘I och ⌃I växlar båda rutten, och kontrollen Agent | Terminal på skrivfältet är samma växling som ett klick.",
   "keymap.sendText.empty": "Det finns inget att skicka. Skriv texten, med eventuella escape-sekvenser.",
   "keymap.sendText.controlChar":
-    "Texten innehåller ett bokstavligt styrtecken, som bindningens etikett inte kan visa. Skriv det som \\r, \n, \\t eller \\xHH i stället.",
+    "Texten innehåller ett bokstavligt styrtecken, som bindningens etikett inte kan visa. Skriv det som \\r, \\n, \\t eller \\xHH i stället.",
   "keymap.tabGoto.hint": "Flikens position i raden, räknat från 1.",
   "keymap.tabGoto.refusal": "Argumentet är en flikposition: ett heltal, räknat från 1.",
   "keymap.hotkey.modifierOnly":
@@ -1291,7 +1291,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.notConfirmed.notNow":
     "Det här kunde inte besvaras nu, så ingenting avgjordes. Åtgärden har inte körts och agenten väntar fortfarande. Notisen säger varför.",
   "approval.notConfirmed.unavailable":
-    "Tervin kunde inte be om ett fingeravtryck, så ingenting avgjordes. Åtgärden har inte körts och begäran väntar fortfarande. Inställningar → macOS → Säkerhet och system säger vad den här Macen rapporterade, och om du slår av ”Kräv fingeravtryck” där besvaras de i dialogen igen.",
+    "Tervin kunde inte be om ett fingeravtryck, så ingenting avgjordes. Åtgärden har inte körts och begäran väntar fortfarande. Inställningar → macOS → Säkerhet och system säger vad den här Macen rapporterade, och om du slår av ”Kräv ett fingeravtryck” där besvaras de i dialogen igen.",
   "approval.notConfirmed.undelivered":
     "Agenten hade slutat vänta på det här svaret, så den hörde det inte och ingenting kördes på det.",
   "approval.notConfirmed.onceOnly":
@@ -1405,7 +1405,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.interrupted.why":
     "Den här Threaden överlevde inte omstarten. Agenten kördes som barn till fönstret som stängdes, så det fanns inget kvar att återansluta till. Den höll på med {doing}{where}.",
   "deck.interrupted.in": " i {cwd}",
-  "deck.providerGated": "styrs av leverantören",
+  "deck.providerGated": "grindad av leverantören",
   "deck.gate.why": "Tervin håller den här Threadens åtgärder och väntar på ett svar innan de körs.",
   "deck.cost.why": "Vad den här runtimen har rapporterat att den har kostat hittills.",
   "deck.cost.none": "inte rapporterat",
@@ -2605,7 +2605,7 @@ export const LINES: LanguageFile["LINES"] = {
   "review.cannot.untracked":
     "git spårar inte filen än, så Tervin kan inte stagea eller förkasta den. Använd git add, eller ta bort den, i ett skal.",
   "review.cannot.outside":
-    "Tervin skapade inte den här kopian av repot, så det stageear och förkastar ingenting i den. Använd git i ett skal.",
+    "Tervin skapade inte den här kopian av repot, så det stagear och förkastar ingenting i den. Använd git i ett skal.",
   "review.cannot.binary": "Tervin kan inte stagea eller förkasta en binärfil. Använd git i ett skal.",
   "review.cannot.unmerged": "Filen har en mergekonflikt. Lös den under Konflikter ovan.",
   "review.binary": "{path} är en binärfil. Tervin visar att den ändrades, inte hur.",
@@ -3713,15 +3713,15 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.retention.route":
     "Stänger Inställningar och öppnar Historik, där fönstret ställs in bredvid de transkript det rensar.",
   "settings.seal.hint":
-    "Namnger den första raden som inte stämmer med den före, eller en sista rad som inte är det registrerade slutet. Manipulation syns, men det är inte signerat: det som kan skriva i databasen kan också försegla om varje rad i den.",
+    "Namnger den första raden som inte stämmer med den före, eller en sista rad som inte är det registrerade slutet. Manipulering märks, men ingenting är signerat: det som kan skriva i databasen kan också försegla om varje rad i den.",
   "settings.seal.unread": "Genomgången blev inte klar: {reason}. Ingenting om sigillet ändrades.",
   "settings.export.hint":
-    "Ingen väg exporterar Ledgern som helhet; ett spår kan kopieras i Runs, som Markdown eller ett osignerat in-toto-uttalande. Sigillet visar manipulation, och bevis är det enda ord det inte får beskrivas med.",
+    "Ingen väg exporterar Ledgern som helhet; ett spår kan kopieras i Runs, som Markdown eller ett osignerat in-toto-uttalande. Sigillet visar manipulering, och bevis är det enda ord det inte får beskrivas med.",
   "settings.export.control": "Exportera",
   "settings.aboutKeyboard.hint":
     "Kortkommandona som gäller; avsnittet Tangentbord har varje åtgärd och är där de ändras.",
   "settings.signature.refused":
-    "Osignerad av ett beslut. Kontrollsumman gör det jobb en signatur skulle göra.",
+    "Osignerad efter ett medvetet beslut. Kontrollsumman gör det jobb en signatur skulle göra.",
   "settings.signature.why":
     "Ett Developer ID kostar $99 om året, så varje utgåva publicerar en kontrollsumma och installationsvägarna nekar en nedladdning som inte stämmer. SECURITY.md säger vad det skyddar mot och vad det inte skyddar mot.",
   "settings.newer": "Sök efter en nyare version",
@@ -4991,7 +4991,7 @@ export const LINES: LanguageFile["LINES"] = {
     "De nyaste {n} körningarna i den här maskinens ledger, efter vad som stod mellan var och en och att den kördes. Eventuella äldre körningar finns i Historik.",
   "usage.gates.count": "{count} av {n}",
   "usage.gates.unknown":
-    "Ett gateord som det här bygget inte känner räknas som oläsligt, aldrig som någon av gatesen ovan.",
+    "Ett gateord som det här bygget inte känner räknas som oläsligt, aldrig som någon av ovanstående gates.",
   "usage.gates.reading": "Läser Ledgern…",
   "usage.board": "På projektets Board",
   "usage.board.about":
@@ -6611,7 +6611,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Registrerad Run-rad och sigill",
   "runs.findingsItLeftOnA": "Fynd den lämnade på en Task",
   "runs.theSidecarsClaimsKeptOn":
-    "Sidoprocessens påståenden, sparade på Tasken under Från granskare i Review. Sigillet täcker dem inte.",
+    "Sidecarens påståenden, sparade på Tasken under Från granskare i Review. Sigillet täcker dem inte.",
   "runs.onlyTheFirst200Are": "Bara de första 200 läses.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, på Task {taskId}.",
   "runs.namedBlock": "Namngivet Block",
@@ -6906,7 +6906,7 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.commandHistory": "Kommandohistorik",
   "keymap.describeACommand": "Beskriv ett kommando",
   "keymap.dictateOrStop": "Diktera, eller sluta",
-  "keymap.pasteHistory": "Inklistringshistorik",
+  "keymap.pasteHistory": "Klistringshistorik",
   "keymap.findNext": "Sök nästa",
   "keymap.findPrevious": "Sök föregående",
   "keymap.keyboardReference": "Tangentbordsreferens",
@@ -7655,7 +7655,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ingen Task väntar på ett utslag. Flytta ett kort under Pågår till Granskning och godkännande på Board.",
   "verdictBar.verdictNote": "Anteckning till utslaget",
   "verdictBar.requiredForSendBackAnd":
-    "Krävs för Skicka tillbaka och Avslå. Skicka tillbaka skickar den här anteckningen, med kommentarerna på dess ändringsuppsättning, som nästa prompt.",
+    "Krävs för Skicka tillbaka och Avvisa. Skicka tillbaka skickar den här anteckningen, med kommentarerna på dess ändringsuppsättning, som nästa prompt.",
   "lineedit.line": "Rad {first}",
   "lineedit.linesTo": "Raderna {first} till {last}",
   "branchPull.readingThisBranchAndGithub": "Läser den här branchen, och GitHub via gh.",
@@ -7879,7 +7879,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.thatWasNotRecorded": "Det registrerades inte: {reason}",
   "findings.shortenedByTervin": "Kortat av Tervin: {cut}.",
   "findings.listedUnderItsFileTervin":
-    "Listat under sin fil: Tervin kunde inte placera det på Taskens ändringar när sidoprocessen namngav det.",
+    "Listat under sin fil: Tervin kunde inte placera det på Taskens ändringar när sidecaren namngav det.",
   "findings.readItsOwnDiffSo":
     "{reviewer} läste sin egen diff, så det här placeras inte på den som ritas här.",
   "findings.orItsHunkIsOver": ", eller så är dess hunk över 64 KiB",
@@ -7973,7 +7973,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.pullRequestIsOpenApprove":
     "Pull request #{number} är öppen. Godkänn registrerar utslaget på commit {short} och lämnar branchen orörd; Merga finns nedan, när den committen är godkänd.",
   "pullRequest.uncommittedChangesInTheWorktree":
-    "Ocommittade ändringar i worktreen ingår inte i den committen. Avslå och Skicka tillbaka lämnar pull requesten öppen på GitHub.",
+    "Ocommittade ändringar i worktreen ingår inte i den committen. Avvisa och Skicka tillbaka lämnar pull requesten öppen på GitHub.",
   "pullRequest.githubMergedPullRequestApprove":
     "GitHub mergade pull request #{number}. Godkänn markerar Tasken som Klart och mergar ingenting här; worktreen och branchen behålls.",
   "pullRequest.theBranchHereIsAt":
@@ -8119,7 +8119,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.pickALaneFirst": "Välj en bana först",
   "verdict.thePickedLanesBranchCould": "Den valda banans branch gick inte att läsa",
   "verdict.reconcileTheIncompleteLaunchBefore": "Stäm av den ofullständiga starten före Godkänn och merga",
-  "verdict.writeANoteBeforeSend": "Skriv en anteckning före Skicka tillbaka eller Avslå",
+  "verdict.writeANoteBeforeSend": "Skriv en anteckning före Skicka tillbaka eller Avvisa",
   "verdict.writeTheReasonForApproving": "Skriv skälet till att godkänna trots Unknot i anteckningen",
   "verdict.approvedAtNothingIsMerged": "{key}: Godkänd vid {head}. Ingenting mergades.",
   "verdict.approvedGithubHadAlreadyMerged":
@@ -8127,7 +8127,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.approvedAndSquashMergedThe": "Godkänd och squash-mergad; worktreen och branchen togs bort.",
   "verdict.approvedNoWorktreeToDelete": "Godkänd. Ingen worktree att ta bort och ingen merge utfördes.",
   "verdict.rejectedAndCancelledAnyWorktree":
-    "Avslagen och avbruten; en eventuell worktree behålls tills arkivering.",
+    "Avvisad och avbruten; en eventuell worktree behålls tills arkivering.",
   "verdict.sentBackToInProgress": "Skickad tillbaka till Pågår med anteckningen som nästa prompt.",
   "verdict.sentBackToReadyFor":
     "Skickad tillbaka till Redo för agent med anteckningen bifogad. Ingen Thread att prompta i det här fönstret.",
@@ -8135,18 +8135,18 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.pickTheLaneThisVerdict":
     "Välj den bana utslaget gäller. Dess arbete blir Taskens och valet görs en gång.",
   "verdict.rejectNeedsNoPickIt":
-    "Avslå behöver inget val: det stoppar varje bana och behåller deras worktrees tills Tasken arkiveras.",
+    "Avvisa behöver inget val: det stoppar varje bana och behåller deras worktrees tills Tasken arkiveras.",
   "verdict.anyVerdictStopsTheOther":
     "Varje utslag stoppar de andra banorna. Godkänn tar sedan bort deras worktrees där ingenting är ocommittat, och behåller deras brancher. Filer som git ignorerar försvinner med en worktree.",
   "verdict.reconcileTheIncompleteLaunchBefore2":
     "Stäm av den ofullständiga starten före Godkänn och merga; dess registrering av branch eller worktree saknas.",
   "verdict.worktreeRejectKeepsItUntil":
-    "Worktree: {worktree}. Avslå behåller den tills arkivering; Godkänn och merga tar bort den och dess branch efter att mergen gått in.",
+    "Worktree: {worktree}. Avvisa behåller den tills arkivering; Godkänn och merga tar bort den och dess branch efter att mergen gått in.",
   "verdict.noWorktreeToDeleteApprove":
     "Ingen worktree att ta bort. Godkänn registrerar utslaget utan att utföra en merge.",
   "verdict.or": "{approveLabel} eller",
   "verdict.aRunningThreadWasObserved":
-    "En körande Thread observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen innan anteckningen skickas; {github}Avslå ber den stoppa.",
+    "En körande Thread observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen innan anteckningen skickas; {github}Avvisa ber den stoppa.",
   "verdict.noThreadToPromptWas":
     "Ingen Thread att prompta observerades i det här fönstret vid senaste uppdateringen. Skicka tillbaka kontrollerar igen och bifogar anteckningen till Redo för agent om ingen körs.",
   "verdict.threadLivenessCoversThisWindow":
@@ -8164,7 +8164,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.tasksInReview": "Tasks under granskning",
   "verdict.noGateWasRecordedFor": "Ingen gate registrerades för den här Tasken",
   "verdict.sendBack": "Skicka tillbaka",
-  "verdict.reject": "Avslå",
+  "verdict.reject": "Avvisa",
   "runs.theRunsCouldNotBe": "Runs gick inte att läsa",
   "runs.readRunsAgain": "Läs Runs igen",
   "runs.noRunsMatchThisPage": "Inga Runs matchar den här sidan",
@@ -8185,7 +8185,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.tervinHoldsNoCheckpointOf":
     "Tervin har ingen kontrollpunkt för den här Threadens kommandon. De tas bara för en agent med en egen kopia av repot, och försvinner när den kopian tas bort.",
   "runs.you": "Du",
-  "runs.sidecarTervinStarted": "{name} (sidoprocess startad av Tervin)",
+  "runs.sidecarTervinStarted": "{name} (sidecar startad av Tervin)",
   "runs.extensionsProgram": "{id} (tilläggets program)",
   "runs.notKnown": "inte känt",
   "runs.anActorThisBuildCannot": "en aktör som det här bygget inte kan läsa",
@@ -8715,7 +8715,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keyboard": "Tangentbord",
   "settings.shellIntegration": "Shellintegration",
   "settings.hosts": "Värdar",
-  "settings.sidecars": "Sidoprocesser",
+  "settings.sidecars": "Sidecars",
   "settings.extensions": "Tillägg",
   "settings.ledger": "Ledger",
   "settings.about": "Om",

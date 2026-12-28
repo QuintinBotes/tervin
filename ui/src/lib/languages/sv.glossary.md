@@ -14,6 +14,8 @@ gate, hook, hunk, merge, notebook, prompt, pull request, push, rebase, remote, r
 scrollback, shell, stash, token, trigger, upstream, workflow, worktree, terminal, layout. Verbs:
 committa, pusha, merga, rebasa, stagea.
 
+`sidecar` stays too (`sidecaren`).
+
 Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting names in files.
 
 ## The words chosen
@@ -48,6 +50,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | refuse, refused | neka, nekad | never "misslyckades" |
 | reported | rapporterad | what a program says of itself |
 | restart | starta om | |
+| reject | avvisa | a verdict, a file or a hunk |
 | seal | sigill | |
 | secret | hemlighet | |
 | session | session | |
