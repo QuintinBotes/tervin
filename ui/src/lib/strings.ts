@@ -231,6 +231,8 @@ export const STRINGS = {
   "program.status.blocked": "blocked",
   "program.status.error": "error",
   "program.reportedBy": "reported by the program",
+  "pane.agentPaused": "[=] paused by Tervin",
+  "pane.agentPaused.title": "Nobody used this agent for a while, so Tervin paused it. It goes on when you click here or type.",
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
   "board.view.tasks": "Tasks",
   "board.view.specs": "Specs",
@@ -3907,6 +3909,11 @@ export const STRINGS = {
     "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
   "settings.supervisor.hint":
     "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
+  "settings.pauseAgents": "Pause idle agents",
+  "settings.pauseAgents.hint":
+    "For an agent in a pane that says when its turn ends, as Claude Code does. One that works or waits for you is left alone. Paused, it and the MCP servers it started do nothing, their own timers and connections included, until you go there or type.",
+  "settings.pauseAgents.never": "Never",
+  "settings.pauseAgents.after": "{n} min",
   "settings.keepTerminals": "Terminals that keep running",
   "settings.label.keepTerminals": "Keep terminals running when Tervin quits",
   "settings.keepTerminals.hint":
@@ -5377,6 +5384,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.shellIntegration.hint",
   "settings.agentProfiles.hint",
   "settings.secretAddress.hint",
+  "settings.pauseAgents.hint",
   "settings.keepTerminals.hint",
   "settings.keepTerminals.next",
   "settings.keepTerminals.needsRestore",

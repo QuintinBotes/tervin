@@ -394,6 +394,8 @@ export interface Pane {
    * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
    */
   programStatus?: api.ProgramStatus;
+  /** Tervin paused the idle agent in this pane (#1006). Not saved: it goes on before a restart. */
+  agentPaused?: boolean;
   /**
    * A line an external tool put on this pane's header with `tervin ctl set-status`, under
    * that tool's name as the host recorded it. A claim like `programStatus`, so it changes
@@ -1453,6 +1455,8 @@ export interface Appearance {
   restoreSession: boolean;
   /** Whether a launch starts the process that keeps terminals running (`kept.rs`, #992). */
   keepTerminals: boolean;
+  /** Minutes until an agent nobody uses is paused (`agent_pause.rs`, #1006). 0 is never. */
+  pauseAgentsAfter: number;
   /**
    * How far a pane without the keyboard fades toward the terminal background, as a
    * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
@@ -1737,6 +1741,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   keyHints: false,
   restoreSession: true,
   keepTerminals: true,
+  pauseAgentsAfter: 0,
   inactivePaneDim: 0,
   theme: "dark",
   terminalColours: "follow",
@@ -4083,6 +4088,7 @@ interface WorkspaceActions {
    * until replaced, withdrawn, or the pane's process ends.
    */
   applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  setPaneAgentPaused: (paneId: string, paused: boolean) => void;
   /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
@@ -7587,7 +7593,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7622,7 +7628,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not written here.
       // The program's reported status goes for the same reason, and silently: a pane
       // that dropped "working" must not be read as one whose program finished.
-      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
+      const { progress: _unobservable, programStatus: _unseen, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -7663,7 +7669,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),
@@ -7771,6 +7777,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
       const { programStatus: _withdrawn, ...without } = pane;
       return { panes: { ...s.panes, [paneId]: without } };
+    }),
+
+  setPaneAgentPaused: (paneId, agentPaused) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      return pane ? { panes: { ...s.panes, [paneId]: { ...pane, agentPaused } } } : {};
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -10265,6 +10277,11 @@ function followFocusChanges(
 }
 
 useWorkspace.subscribe(followFocusChanges);
+
+/** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
+export function paneLookedAt(s: WorkspaceState): string | null {
+  return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
+}
 
 /** One record and the Ghostty config, as they are drawn together. */
 function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceState, "appearance" | "ghostty"> {

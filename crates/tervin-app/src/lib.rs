@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod agent_pause;
 pub mod argument_choices;
 pub mod attach;
 pub mod block_watch;
@@ -1370,6 +1371,19 @@ pub fn run() -> anyhow::Result<()> {
                     commands::supervisor_lost(&lost_state, &lost_handle, lost);
                 }));
 
+            let pause_handle = handle.clone();
+            supervisor_state
+                .agent_pause
+                .announce_to(move |pane, paused| {
+                    let _ = pause_handle.emit(
+                        agent_pause::PAUSED_EVENT,
+                        serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
+                    );
+                });
+            if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
+                tracing::warn!("idle agents will not be paused: {e}");
+            }
+
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
             // both are in `tasks_list`, which is what the UI reads when it mounts, so
@@ -1528,6 +1542,7 @@ pub fn run() -> anyhow::Result<()> {
             notice_sound::notice_sound_save,
             notice_sound::notice_sound_choose,
             notice_sound::notice_sound_play,
+            commands::pane_looked_at,
             commands::window_new,
             commands::window_opening_take,
             commands::workspace_windows,
@@ -2046,6 +2061,8 @@ pub fn run() -> anyhow::Result<()> {
             if going_on > 0 {
                 tracing::info!("left {going_on} agent(s) running on the way out");
             }
+            // Before anything is ended, so what is ended can clean up (#1006).
+            link_state.agent_pause.go_on_all();
             // After the hand-over above and with every window's session saved (#992).
             quit::end_terminals(&link_state);
             let ended = connection_profiles::forwards_stop_all();

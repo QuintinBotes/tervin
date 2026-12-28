@@ -44,6 +44,7 @@ import {
   keyedApproval,
   paneHoldsApproval,
   newPaneCwd,
+  paneLookedAt,
   panePlaces,
   passwordWaits,
   profileAppearance,
@@ -1482,6 +1483,20 @@ export default function App() {
     void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
   }, [places]);
   useNoticeMuteReads();
+
+  // Which pane the keyboard is in, for the host: an agent paused there goes on (#1006).
+  const lookedAt = paneLookedAt(s);
+  useEffect(() => {
+    const tell = () =>
+      void api.paneLookedAt(document.hasFocus() ? lookedAt : null).catch(() => {});
+    tell();
+    window.addEventListener("focus", tell);
+    window.addEventListener("blur", tell);
+    return () => {
+      window.removeEventListener("focus", tell);
+      window.removeEventListener("blur", tell);
+    };
+  }, [lookedAt]);
 
   return (
     <>
@@ -2985,6 +3000,12 @@ export function TabStrip({
             )}
             {/* What a program in this tab says about itself, with whose words they are
                 written out on the tab and not left to a tooltip. */}
+            {/* Here as well as on the pane's head, which a pane alone in its tab does not draw. */}
+            {panes.some((id) => s.panes[id]?.agentPaused) && (
+              <span className="text-muted-foreground" title={t("pane.agentPaused.title")}>
+                {t("pane.agentPaused")}
+              </span>
+            )}
             {programStatus && (
               <span className="text-muted-foreground" data-program-status={programStatus.state}>
                 {programStatusLabel(programStatus.state)}

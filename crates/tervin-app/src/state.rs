@@ -1016,6 +1016,12 @@ impl Terminals {
         }
     }
 
+    /// The process `pane` was started with, whoever holds the pane. It asks the daemon.
+    pub fn pane_child(&self, pane: &PaneId) -> Option<terminal_core::process::ChildProcess> {
+        let panes = self.pane_children().ok()?;
+        panes.into_iter().find(|(id, _)| id == pane.as_str())?.1
+    }
+
     /// Be told whenever this window loses its connection to the daemon.
     ///
     /// A no-op for the in-process arm, and not because it is unimplemented there: a
@@ -1396,6 +1402,8 @@ pub struct AppState {
     /// Agents the user started themselves in a pane, which Tervin observes but
     /// cannot drive.
     pub pane_agents: crate::pane_agents::PaneAgents,
+    /// Agents in panes paused while nobody uses them (#1006).
+    pub agent_pause: crate::agent_pause::AgentPause,
     /// Whether the active theme's background is dark, and which panes asked to be told
     /// when that changes (DEC mode 2031).
     ///
@@ -1820,6 +1828,7 @@ impl AppState {
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
+            agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
@@ -2451,6 +2460,11 @@ impl AppState {
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
+        // It has to be running to read it (#1006).
+        self.agent_pause.go_on(pane_id);
+        if runs {
+            self.agent_pause.given_a_line(pane_id);
+        }
         Ok(self.terminals.write(pane_id, data)?)
     }
 
@@ -2469,6 +2483,7 @@ impl AppState {
         if self.tmux_cc.close(pane_id.as_str()) {
             return Ok(());
         }
+        self.agent_pause.forget(pane_id);
         Ok(self.terminals.close(pane_id)?)
     }
 

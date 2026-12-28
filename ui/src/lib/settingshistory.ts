@@ -113,6 +113,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   keyHints: "settings.label.keyboardHintBar",
   inactivePaneDim: "settings.field.dimInactivePanes",
   keepTerminals: "settings.keepTerminals",
+  pauseAgentsAfter: "settings.pauseAgents",
 };
 
 export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {

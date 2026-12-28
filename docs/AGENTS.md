@@ -366,7 +366,8 @@ already write. Nothing to configure, and no plugin to install.
 **An observed session is read-only.** Tervin has no channel to a process it did not
 spawn, so it cannot send a prompt, answer a permission request, or cancel a turn, and
 the Thread shows an explanation instead of a composer rather than a text box that
-silently does nothing. Type in the pane itself.
+silently does nothing. Type in the pane itself. The one thing it can do is stop and continue the
+process, with "Pause idle agents" in Settings › Shell integration, off by default.
 
 Two consequences worth knowing:
 

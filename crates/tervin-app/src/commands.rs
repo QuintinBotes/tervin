@@ -687,6 +687,7 @@ fn pane_sink(
                 // Colour-scheme handling before the Block engine, because it is not a Block
                 // concern: it is the terminal answering a question the program asked.
                 answer_color_scheme(&state, &chunk);
+                state.agent_pause.printed(&chunk.pane_id);
 
                 // A program stating its own progress, OSC 9;4. Read off the chunk here
                 // rather than routed through the Block engine, because the alternate
@@ -717,6 +718,7 @@ fn pane_sink(
                 for change in
                     terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
                 {
+                    state.agent_pause.claimed(&chunk.pane_id, &change);
                     let _ = app.emit(
                         "pane://program-status",
                         serde_json::json!({
@@ -762,6 +764,7 @@ fn pane_sink(
                 }
             }
             PtyEvent::Exited { pane_id, exit_code } => {
+                state.agent_pause.forget(&pane_id);
                 // Written onto the record, which `list-panes` on the control socket reads back.
                 let events = state.end_pane(&pane_id, exit_code);
                 handle_block_events(&state, &app, events);
@@ -947,6 +950,7 @@ pub async fn pty_attach(
         }
     });
 
+    state.agent_pause.go_on(&id);
     let status = match state.terminals.attach(&id, size, sink, boundary) {
         Ok(status) => status,
         Err(e) => {
@@ -1031,6 +1035,8 @@ pub fn supervisor_lost(state: &Arc<AppState>, app: &AppHandle, lost: terminal_co
     // Recorded first, so nothing can reach this process asking about a pane between the
     // event going out and the record being written.
     for pane_id in state.note_supervisor_lost(&lost) {
+        // Its terminal may have gone with the supervisor, and a stopped program cannot see that.
+        state.agent_pause.forget(&pane_id);
         // Any secure-input claim about this pane stops being an observation the moment
         // the connection carrying it goes. The pane may well still be at a `sudo`
         // prompt — this process simply cannot see, and a gate held on a reading that
@@ -1174,6 +1180,7 @@ pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
     for pane in subscribers {
         // A pane that has since exited simply fails to write; that is not an error worth
         // reporting, and the next chunk would have dropped it anyway.
+        state.agent_pause.go_on(&pane);
         if state.terminals.write(&pane, scheme.report()).is_ok() {
             told += 1;
         }
@@ -1457,6 +1464,21 @@ pub fn pane_places(
     }
 }
 
+/// Which pane the calling window's keyboard is in, or none: an agent paused there goes on, and one
+/// there is not paused (#1006).
+#[tauri::command]
+pub fn pane_looked_at(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    pane_id: Option<String>,
+) {
+    // A pane that moved is the other window's to speak for.
+    let ours =
+        |id: &PaneId| (state.panes.read().get(id)).is_some_and(|p| p.window == window.label());
+    let pane = pane_id.map(PaneId::from_external).filter(ours);
+    state.agent_pause.looked_at(window.label(), pane);
+}
+
 /// Raise a program's notification as a banner, when the person switched that on.
 ///
 /// The rule is [`crate::macos::notify::program::should_notify_program`] and the banner
@@ -1683,7 +1705,12 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // Taken here, in the order the pane said them: two of these threads can finish
                 // in the other one.
                 let order = state.thread_watch.order();
+                let word = state.agent_pause.said(&pane_id, &activity);
                 std::thread::spawn(move || {
+                    if let Some(child) = state.terminals.pane_child(&pane_id) {
+                        let started = activity.event == terminal_core::AgentEvent::SessionStart;
+                        state.agent_pause.spoke(&pane_id, word, started, child);
+                    }
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
                     if let Some(thread) = &observation.thread {
@@ -12416,8 +12443,10 @@ pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String)
         let Some(socket) = app.terminals.kept_socket() else {
             return Ok(());
         };
-        crate::kept::end(&socket, &PaneId::from_external(pane_id))
-            .map_err(|e| CommandError::new("kept_terminal_end", e))
+        let pane = PaneId::from_external(pane_id);
+        // It is told to end by a hangup, which a paused one would not hear.
+        app.agent_pause.go_on(&pane);
+        crate::kept::end(&socket, &pane).map_err(|e| CommandError::new("kept_terminal_end", e))
     })
     .await
 }
