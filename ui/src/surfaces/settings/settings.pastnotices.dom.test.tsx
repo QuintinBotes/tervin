@@ -59,7 +59,8 @@ describe("past notices", () => {
     vi.spyOn(api, "noticesPast").mockResolvedValue([notice({ id: 7 })]);
     const open = vi.spyOn(api, "noticeOpen").mockResolvedValue({ to: "pane" });
     const reveal = vi.fn(async () => true);
-    useWorkspace.setState({ revealThread: reveal });
+    const elsewhere = { id: "role_1", name: "Coder" } as never;
+    useWorkspace.setState({ revealThread: reveal, agentsRoleFilter: elsewhere });
     render(<PastNotices />);
     const row = await screen.findByTestId("past-notice");
 
@@ -70,6 +71,8 @@ describe("past notices", () => {
     open.mockResolvedValue({ to: "thread", id: "thr_1" });
     fireEvent.click(row);
     await waitFor(() => expect(reveal).toHaveBeenCalledWith("thr_1", "Back to past notices"));
+    // A filter for another Role would hide what was opened.
+    await waitFor(() => expect(useWorkspace.getState().agentsRoleFilter).toBeNull());
     expect(said).not.toHaveBeenCalled();
 
     open.mockResolvedValue({ to: "gone" });
@@ -114,7 +117,7 @@ describe("the notice sound", () => {
     fireEvent.pointerUp(slider);
     fireEvent.blur(slider);
     await waitFor(() => expect(slider.getAttribute("aria-valuetext")).toBe("40%"));
-    expect(save.mock.calls).toEqual([[{ name: "Ping", volume: 40 }]]);
+    expect(save.mock.calls).toEqual([[{ volume: 40 }]]);
   });
 
   it("says_why_a_chosen_file_cannot_be_played", async () => {
@@ -122,6 +125,8 @@ describe("the notice sound", () => {
     vi.spyOn(api, "noticeSound").mockResolvedValue({ ...SOUND, name: "own", problem });
     render(<NoticeSoundRows />);
     expect((await screen.findByRole("status")).textContent).toBe(problem);
+    // What is heard in its place has no volume Tervin can set.
+    expect(screen.queryByRole("slider")).toBeNull();
   });
 });
 
@@ -140,7 +145,7 @@ describe("muted projects", () => {
 
     fireEvent.click(within(box).getByRole("button", { name: "Mute app" }));
     const again = await within(box).findByRole("button", { name: "Unmute app" });
-    expect(mute).toHaveBeenCalledOnce();
+    expect(mute.mock.calls).toEqual([["/code/app"]]);
     expect(box.textContent).toContain("/code/app");
     expect(within(box).queryByRole("button", { name: "Mute app" })).toBeNull();
 

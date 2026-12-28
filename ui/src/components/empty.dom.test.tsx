@@ -1315,6 +1315,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
+  "surfaces/terminal/MutedMark.tsx": { sites: false, because: "One word on a tab, absent where nothing is muted." },
   "surfaces/terminal/Readouts.tsx": {
     sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
   },
@@ -1443,6 +1444,16 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/settings/newtabs.tsx": { sites: false, because: "Four selects whose fixed choices are always there; saved layouts only add to one." },
   "surfaces/settings/notices.tsx": { sites: false, because: "A fixed set of switches, a length and two times." },
+  "surfaces/settings/noticesound.tsx": {
+    sites: false,
+    because: "One choice, a file button and a volume. The choice always holds macOS's default.",
+  },
+  "surfaces/settings/pastnotices.tsx": {
+    sites: false,
+    because:
+      "Two short lists (#1011), each one plain line when it is empty: no notice has been given, which " +
+      "has no route because a notice follows an event, and no project is muted, with Mute under it.",
+  },
   "surfaces/settings/notifications.tsx": {
     sites: false,
     because:

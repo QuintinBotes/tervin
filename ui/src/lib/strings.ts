@@ -3088,7 +3088,7 @@ export const STRINGS = {
   "notices.kind.program": "Program",
   "notices.which": "Notice sound",
   "notices.which.line":
-    "For each kind switched on above. The macOS default goes with the notice, and a Focus silences it. Tervin plays any other itself: a Focus does not silence that. Quiet hours, a mute and the sound switch in System Settings silence both.",
+    "For the kinds switched on above. Tervin plays any but the macOS default itself, and a Focus does not silence those. Quiet hours, a mute and the sound switch in System Settings silence all.",
   "notices.which.default": "macOS default",
   "notices.which.own": "Your own file",
   "notices.which.choose": "Choose a file",

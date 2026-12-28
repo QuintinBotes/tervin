@@ -4534,8 +4534,8 @@ A log out, restart or shut down is never asked about, and neither is an `e2e` bu
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
 what programs said. A press sends the entry's number, and the host answers with the pane, the Thread, or that it is gone.
-A tab's mute comes with its panes in `pane_places` and is saved with the session; a project's is a row of folders on this Mac,
-which covers the linked worktrees too. A muted notice is listed, marked, and gets no banner, sound or bounce. The waiting slot,
+A tab's mute comes with its panes in `pane_places`, is kept by pane because a pane that moves is in no window's list for a moment, and is saved with the session; a project's is a row of folders on this Mac,
+which covers the linked worktrees too, found by reading a worktree's `.git` file: no git command runs between a request and its notice. A muted notice is listed, marked, and gets no banner, sound or bounce. The waiting slot,
 the live regions and the marks on tabs never ask, so a mute cannot hide an agent that waits. A saved or
 committed layout, `settings.toml` and `.tervin/` cannot mute anything.
 

@@ -9,26 +9,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import * as api from "../../lib/api";
-import { describeError, useWorkspace } from "../../lib/store";
+import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { SettingsNote } from "../../design/tervin/Settings";
 import { SettingRow } from "./controls";
 
 export function NoticeSoundRows() {
   const [sound, setSound] = useState<api.NoticeSound | null>(null);
   // Where the slider stands while it is dragged. Saved when it is let go: each save writes a file.
   const [dragged, setDragged] = useState<number | null>(null);
-  const say = (e: unknown) => useWorkspace.getState().pushNotice(describeError(e));
+  const [error, setError] = useState<string | null>(null);
+  const say = (e: unknown) => setError(describeError(e));
   useEffect(() => {
-    void api.noticeSound().then(setSound, say);
+    const read = () => void api.noticeSound().then(setSound, say);
+    read();
+    // Another window can have chosen since.
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
   }, []);
-  if (!sound) return null;
+  if (!sound) return error && <SettingsNote>{error}</SettingsNote>;
 
-  const change = (next: Promise<api.NoticeSound>) =>
+  const change = (next: Promise<api.NoticeSound>) => {
+    setError(null);
     void next
       // Refused, so what is drawn goes back to what is kept.
       .catch((e) => (say(e), api.noticeSound()))
       .then(setSound, say)
       .finally(() => setDragged(null));
+  };
   const names: Record<string, string> = {
     default: t("notices.which.default"),
     ...Object.fromEntries(sound.system.map((name) => [name, name])),
@@ -39,17 +47,18 @@ export function NoticeSoundRows() {
     if (dragged === null || dragged === sound.volume) return;
     // Taken as saved now, or leaving the slider would save what letting go of it just did.
     setSound({ ...sound, volume: dragged });
-    change(api.noticeSoundSave({ name: sound.name, volume: dragged }));
+    change(api.noticeSoundSave({ volume: dragged }));
   };
 
   return (
     <div>
+      {error && <SettingsNote>{error}</SettingsNote>}
       <SettingRow testId="notice-which" label={t("notices.which")} why={t("notices.which.line")}>
         <Select
           value={sound.name}
           items={names}
           onValueChange={(name) => {
-            if (name) change(api.noticeSoundSave({ name, volume: sound.volume }));
+            if (name) change(api.noticeSoundSave({ name }));
           }}
         >
           <SelectTrigger aria-label={t("notices.which")} className="w-36">
@@ -73,7 +82,8 @@ export function NoticeSoundRows() {
           {sound.problem}
         </p>
       )}
-      {sound.name !== "default" && (
+      {/* The alert sound that stands in for one that cannot be played has no volume either. */}
+      {sound.name !== "default" && !sound.problem && (
         <SettingRow testId="notice-volume" label={t("notices.volume")} why={t("notices.volume.line")}>
           <input
             type="range"

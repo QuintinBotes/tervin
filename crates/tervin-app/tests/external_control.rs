@@ -4592,7 +4592,7 @@ fn switching_external_control_off_withdraws_what_is_waiting() {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(match news {
-                ctl::News::Asked(_) => None,
+                ctl::News::Asked(..) => None,
                 ctl::News::Ended(said) => Some(said.to_string()),
                 ctl::News::Watching { .. } => panic!("nobody asked for a wait"),
             })

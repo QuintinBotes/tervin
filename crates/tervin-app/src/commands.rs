@@ -1441,7 +1441,7 @@ pub fn pane_places(
     window: tauri::Window,
     places: Vec<crate::macos::notify::program::Place>,
 ) {
-    let muted = places.iter().any(|place| place.muted);
+    let muted = crate::past_notices::tabs_told(&state, window.label(), &places);
     state
         .pane_places
         .lock()
@@ -14498,6 +14498,11 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
     (crate::dock_icon::KEY, "dock_icon"),
+    (
+        crate::past_notices::MUTED_PROJECTS_KEY,
+        "notice_project_mute",
+    ),
+    (crate::notice_sound::KEY, "notice_sound_save"),
 ];
 
 /// The prefixes a command of its own writes, each with that command.
@@ -22446,6 +22451,8 @@ mod tests {
             crate::state::LAST_PROJECT_KEY.to_string(),
             crate::mcp_server::SEEN_KEY.to_string(),
             crate::newer_version::KEY.to_string(),
+            crate::past_notices::MUTED_PROJECTS_KEY.to_string(),
+            crate::notice_sound::KEY.to_string(),
         ]
     }
 

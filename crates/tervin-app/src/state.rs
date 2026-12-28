@@ -2847,6 +2847,7 @@ impl AppState {
     /// Drop a pane's record, and what programs put on it.
     pub fn forget_pane(&self, pane_id: &PaneId) {
         self.panes.write().remove(pane_id);
+        crate::past_notices::pane_gone(pane_id);
         self.moves.forget(pane_id);
         self.screens.pane_gone(pane_id.as_str());
         crate::sidecar::target_gone(self, pane_id.as_str());

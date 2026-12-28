@@ -29,6 +29,6 @@ All three. `notices::deliver` was already the one way out for a macOS notice, so
    is said in Settings: a Focus does not silence it. macOS's sound switch for Tervin, quiet hours, a mute and
    Tervin being in front all do.
 6. **A file of the person's own** is copied, as the terminal picture is (#995): the host opens the dialog, no path
-   crosses IPC or stands in a setting. At most 20 MB and 30 seconds. Where it or a system sound cannot be played,
+   crosses IPC or stands in a setting. At most 6 MB and 30 seconds. Where it or a system sound cannot be played,
    the Mac's alert sound is, and the rail says so.
 7. **settings.toml** gets the sound's name and its volume, 10 to 100: not 0, which would silence.

@@ -1262,7 +1262,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: "notices.project",
         label: t(mutes.openMuted ? "palette.notices.unmute" : "palette.notices.mute", { project }),
         category: "Show",
-        run: () => void muteProject(mutes.openMuted ? mutes.open : null),
+        run: () => void muteProject(mutes.open, !mutes.openMuted),
       });
     }
     // One row per tab, under the name the strip shows it under rather than `tab.title`:

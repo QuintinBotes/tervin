@@ -131,9 +131,10 @@ pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notificatio
         .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
     let app = crate::connect::window();
     let state = app.and_then(|app| app.try_state::<Arc<AppState>>());
-    if past_notices::note(state.as_ref().map(|s| &***s), kind, &notification, about) {
+    let listed = past_notices::note(state.as_ref().map(|s| &***s), kind, &notification, about);
+    let Some(about) = listed else {
         return;
-    }
+    };
     // Read at each notice, so a changed clock or time zone is followed.
     let mut how = how(kind, prefs, now());
     let chosen = state
@@ -141,9 +142,13 @@ pub fn deliver(kind: Kind, prefs: &NotificationPrefs, notification: &Notificatio
         .map(|state| notice_sound::chosen(&state.store))
         .filter(|sound| !sound.is_macos_own());
     how.sound &= chosen.is_none();
+    past_notices::held(&about, notification.id.as_ref(), how.until.is_some());
     let given = notify::post(&notification, how);
     if let (notify::Delivery::Handed, Some(app), Some(sound)) = (given, app, chosen) {
-        notice_sound::ring(app, sound);
+        notice_sound::ring(app, sound, move |state| {
+            self::how(kind, &state.notification_prefs(), now()).sound
+                && !past_notices::is_muted(state, &about)
+        });
     }
     if !how.bounce {
         return;

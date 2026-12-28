@@ -9,8 +9,10 @@ use block_engine::BlockBuilder;
 use tervin_app::macos::notify::program::Place;
 use tervin_app::macos::notify::Notification;
 use tervin_app::notices::Kind;
-use tervin_app::past_notices::{leads_to, note, set_muted, Opened, Source};
-use tervin_app::state::{consent_key, AppState, PaneState};
+use tervin_app::past_notices::{
+    leads_to, note, pane_gone, project_folder, set_muted, tabs_told, Opened, Source,
+};
+use tervin_app::state::{AppState, PaneState};
 use tervin_core::thread::{AgentIdentity, Thread};
 use tervin_core::{PaneId, SessionId, ThreadId, Tier};
 
@@ -49,7 +51,7 @@ fn a_mute_holds_back_its_own_tab_or_project_and_a_press_leads_only_to_what_is_th
     };
     let (app, api) = (folder("app"), folder("api"));
     let [first, second] = [&app, &api].map(|dir| open_pane(&state, dir));
-    let places = |muted: bool| {
+    let says = |window: &str, muted: bool| {
         let place = |pane: &PaneId, tab, muted| Place {
             pane_id: pane.to_string(),
             tab,
@@ -58,7 +60,7 @@ fn a_mute_holds_back_its_own_tab_or_project_and_a_press_leads_only_to_what_is_th
             muted,
         };
         let now = vec![place(&first, 1, muted), place(&second, 2, false)];
-        state.pane_places.lock().insert("main".into(), now);
+        tabs_told(&state, window, &now);
     };
     let held = |source: &Source| {
         let notification = Notification {
@@ -68,44 +70,53 @@ fn a_mute_holds_back_its_own_tab_or_project_and_a_press_leads_only_to_what_is_th
             group: String::new(),
             id: None,
         };
-        note(Some(&state), Kind::Approval, &notification, source)
+        note(Some(&state), Kind::Approval, &notification, source).is_none()
     };
     let [in_first, in_second] = [&first, &second].map(Source::pane);
 
-    places(false);
+    says("main", false);
     assert!(!held(&in_first) && !held(&in_second));
 
     // The tab.
-    places(true);
+    says("main", true);
     assert!(held(&in_first) && !held(&in_second));
-    places(false);
+    // Another window does not speak for a pane it does not hold, and one in no window's list,
+    // as while it moves, is as muted as it was.
+    says("main-2", false);
+    tabs_told(&state, "main", &[]);
+    assert!(held(&in_first));
+    says("main", false);
 
     // The project: by the pane's folder, and by the folder of a request that names no pane.
-    set_muted(&state, &consent_key(std::path::Path::new(&api)), true).unwrap();
+    set_muted(&state, &project_folder(std::path::Path::new(&api)), true).unwrap();
     let asked_in = |dir: &str| Source {
         dir: Some(dir.to_string()),
         ..Source::default()
     };
     assert!(!held(&in_first) && held(&in_second));
     assert!(held(&asked_in(&api)) && !held(&asked_in(&app)));
-    set_muted(&state, &consent_key(std::path::Path::new(&api)), false).unwrap();
+    set_muted(&state, &project_folder(std::path::Path::new(&api)), false).unwrap();
     assert!(!held(&in_second));
 
-    // A press.
-    assert_eq!(leads_to(&state, &in_first), Opened::Pane);
-    state.panes.write().remove(&first);
-    assert_eq!(leads_to(&state, &in_first), Opened::Gone);
+    // An agent is where it was started, whose name for its project is no folder.
     let agent = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
-    let thread = Thread::new(agent, app, "one");
+    let mut thread = Thread::new(agent, api.clone(), "one");
+    thread.project = Some("api".into());
     state.store.upsert_thread(&thread).unwrap();
+    set_muted(&state, &project_folder(std::path::Path::new(&api)), true).unwrap();
+    assert!(held(&Source::thread(&thread.id)));
+
+    // A press.
+    let to_first = |thread: Option<&ThreadId>| leads_to(&state, Some(&first), thread);
+    let window = "main".to_string();
+    assert_eq!(to_first(None), Opened::Pane { window });
+    state.panes.write().remove(&first);
+    pane_gone(&first);
+    assert_eq!(to_first(None), Opened::Gone);
     // Its pane is closed and it is still on record.
-    let from = Source {
-        pane: Some(first),
-        ..Source::thread(&thread.id)
-    };
     let id = thread.id.to_string();
-    assert_eq!(leads_to(&state, &from), Opened::Thread { id });
-    let unknown = Source::thread(&ThreadId::from_external("thr_forgotten"));
-    assert_eq!(leads_to(&state, &unknown), Opened::Gone);
-    assert_eq!(leads_to(&state, &Source::default()), Opened::Nowhere);
+    assert_eq!(to_first(Some(&thread.id)), Opened::Thread { id });
+    let unknown = ThreadId::from_external("thr_forgotten");
+    assert_eq!(leads_to(&state, None, Some(&unknown)), Opened::Gone);
+    assert_eq!(leads_to(&state, None, None), Opened::Nowhere);
 }

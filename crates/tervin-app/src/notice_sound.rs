@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
 
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
@@ -34,8 +35,8 @@ pub const QUIETEST: u8 = 10;
 /// A notification's own sound may last this long on macOS; a longer one is a song.
 const LONGEST_SECS: f64 = 30.0;
 
-/// Half a minute of uncompressed studio stereo is 17 MB.
-const MAX_BYTES: u64 = 20 * 1024 * 1024;
+/// Half a minute of uncompressed CD stereo is 5.3 MB, and macOS reads it on the main thread.
+const MAX_BYTES: u64 = 6 * 1024 * 1024;
 
 /// Told to the window as a sentence for its notice rail.
 const FALLBACK_EVENT: &str = "notice://sound-fallback";
@@ -122,7 +123,7 @@ fn read_bounded(file: std::fs::File) -> std::result::Result<Vec<u8>, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("cannot be read: {e}"))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("is larger than 20 MB".into());
+        return Err("is larger than 6 MB".into());
     }
     Ok(bytes)
 }
@@ -203,10 +204,18 @@ fn called(name: &str) -> String {
 }
 
 /// Play the chosen sound for a notice macOS was just given, where macOS would play its own.
-pub fn ring(app: &tauri::AppHandle, sound: Sound) {
+/// `still` is asked once macOS has answered, because quiet hours or a mute can begin meanwhile.
+pub fn ring(
+    app: &tauri::AppHandle,
+    sound: Sound,
+    still: impl Fn(&AppState) -> bool + Send + Sync + 'static,
+) {
     let app = app.clone();
     crate::macos::notify::if_sound_allowed(move || {
         let read = bytes_of(&sound.name, &own_file());
+        if !still(&app.state::<std::sync::Arc<AppState>>()) {
+            return;
+        }
         let (sound, told) = (sound.clone(), app.clone());
         let _ = app.run_on_main_thread(move || {
             if player::in_front() {
@@ -273,11 +282,21 @@ pub async fn notice_sound(state: App<'_>) -> Result<SoundRow> {
     blocking(move || Ok(row(&store))).await
 }
 
-/// Choose one of macOS's sounds or the person's own file, and how loud.
+/// Choose one of macOS's sounds or the person's own file, or how loud. Only what is named is
+/// changed: another window can have chosen the other meanwhile.
 #[tauri::command]
-pub async fn notice_sound_save(state: App<'_>, sound: Sound) -> Result<SoundRow> {
+pub async fn notice_sound_save(
+    state: App<'_>,
+    name: Option<String>,
+    volume: Option<u8>,
+) -> Result<SoundRow> {
     let store = state.store.clone();
     blocking(move || {
+        let now = chosen(&store);
+        let sound = Sound {
+            name: name.unwrap_or(now.name),
+            volume: volume.unwrap_or(now.volume),
+        };
         if !(QUIETEST..=100).contains(&sound.volume) {
             return Err(CommandError::new("notice_sound", "A volume is 10 to 100."));
         }
@@ -330,8 +349,8 @@ fn keep(from: &Path, dest: &Path) -> std::result::Result<(), String> {
         .and_then(read_bounded)
         .and_then(|bytes| player::load(&bytes, 100).map(|_| bytes))
         .map_err(|why| {
-            let why = why.trim_end_matches('.');
-            format!("{} {why}.", from.display())
+            // Without its path, which is not the page's to know.
+            format!("That file {}.", why.trim_end_matches('.'))
         })?;
     tervin_core::paths::write_private_within(dest.parent().unwrap_or(dest), dest, bytes)
         .map_err(|e| format!("The sound could not be copied: {e}"))
@@ -430,11 +449,13 @@ mod tests {
         for (bytes, why) in [
             (b"AWS_SECRET=1".to_vec(), "not a sound"),
             (wav(31), "longer than 30 seconds"),
-            (vec![0; MAX_BYTES as usize + 1], "larger than 20 MB"),
+            (vec![0; MAX_BYTES as usize + 1], "larger than 6 MB"),
         ] {
             std::fs::write(&from, bytes).unwrap();
             let said = keep(&from, &dest).unwrap_err();
             assert!(said.contains(why) && !said.contains("SECRET"), "{said}");
+            // Nor where it is, which the page is never told.
+            assert!(!said.contains('/'), "{said}");
         }
         assert!(keep(dir.path(), &dest).unwrap_err().contains("not a file"));
         // The original may change or go: what is read is the copy.

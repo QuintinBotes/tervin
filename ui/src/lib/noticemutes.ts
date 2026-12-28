@@ -47,10 +47,10 @@ export function useNoticeMuteReads(): void {
   }, []);
 }
 
-/** Mute the open project, or let a named one through again. */
-export async function muteProject(unmute: string | null): Promise<void> {
+/** Mute the open project, by the name it was drawn under, or let a muted one through again. */
+export async function muteProject(project: string, on: boolean): Promise<void> {
   try {
-    await (unmute === null ? api.noticeProjectMute() : api.noticeProjectUnmute(unmute));
+    await (on ? api.noticeProjectMute(project) : api.noticeProjectUnmute(project));
     await read();
   } catch (e) {
     useWorkspace.getState().pushNotice(describeError(e));

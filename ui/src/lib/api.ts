@@ -1746,13 +1746,14 @@ export interface NoticeMutes {
 }
 
 export const noticeMutes = () => invoke<NoticeMutes>("notice_mutes");
-/** Mutes the open project, which the host names. */
-export const noticeProjectMute = () => invoke<NoticeMutes>("notice_project_mute");
+/** Mutes the open project. Refused where `project`, the one that was drawn, is not the open one any more. */
+export const noticeProjectMute = (project: string) => invoke<NoticeMutes>("notice_project_mute", { project });
 export const noticeProjectUnmute = (project: string) =>
   invoke<NoticeMutes>("notice_project_unmute", { project });
 /** The host's ids of the panes that are in a muted project. */
 export const noticeMutedPanes = () => invoke<string[]>("notice_muted_panes");
 export const NOTICE_MUTES_EVENT = "notice://mutes";
+export const NOTICE_LISTED_EVENT = "notice://listed";
 
 /** The sound a notice makes. Mirrors `notice_sound::SoundRow`. */
 export interface NoticeSound {
@@ -1767,8 +1768,9 @@ export interface NoticeSound {
 }
 
 export const noticeSound = () => invoke<NoticeSound>("notice_sound");
-export const noticeSoundSave = (sound: { name: string; volume: number }) =>
-  invoke<NoticeSound>("notice_sound_save", { sound });
+/** Changes only what is named. */
+export const noticeSoundSave = (change: { name?: string; volume?: number }) =>
+  invoke<NoticeSound>("notice_sound_save", change);
 /** The host opens the dialog and copies the file; no path crosses. */
 export const noticeSoundChoose = () => invoke<NoticeSound>("notice_sound_choose");
 export const noticeSoundPlay = () => invoke<void>("notice_sound_play");

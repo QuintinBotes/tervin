@@ -2590,7 +2590,7 @@ pub mod notify {
         }
 
         /// Run `then`, on a thread of macOS's, where the person lets Tervin post with a sound.
-        pub fn if_sound_allowed(then: impl Fn() + 'static) {
+        pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
             if !is_bundled() {
                 return;
             }
@@ -2851,7 +2851,7 @@ pub mod notify {
 
     /// Run `then` where macOS would play a sound of Tervin's: it is allowed to post, and its sound
     /// switch in System Settings is on. A Focus is not in that answer, and macOS tells nobody.
-    pub fn if_sound_allowed(then: impl Fn() + 'static) {
+    pub fn if_sound_allowed(then: impl Fn() + Send + Sync + 'static) {
         platform::if_sound_allowed(then)
     }
 

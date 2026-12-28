@@ -24,7 +24,12 @@ async function open(id: number): Promise<void> {
   try {
     const at = await api.noticeOpen(id);
     if (at.to === "pane") return;
-    if (at.to === "thread" && (await s.revealThread(at.id, t("notices.past.back")))) return;
+    if (at.to === "thread" && (await s.revealThread(at.id, t("notices.past.back")))) {
+      // As the palette's own row: a Role filter that leaves this Thread out would hide it.
+      const { agentsRoleFilter, threads } = useWorkspace.getState();
+      if (agentsRoleFilter && agentsRoleFilter.id !== threads[at.id]?.role?.id) s.setAgentsRoleFilter(null);
+      return;
+    }
     s.pushNotice(t(at.to === "nowhere" ? "notices.past.nowhere" : "notices.past.gone"));
   } catch (e) {
     s.pushNotice(describeError(e));
@@ -47,9 +52,8 @@ export function PastNotices() {
         (e) => setError(describeError(e)),
       );
     read();
-    // Most are given while Tervin is behind something else.
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
+    const heard = api.on(api.NOTICE_LISTED_EVENT, read);
+    return () => void heard.then((stop) => stop()).catch(() => {});
   }, [wanted]);
   const drawn = past !== null;
   useEffect(() => {
@@ -112,14 +116,14 @@ export function MutedProjects() {
               variant="outline"
               size="sm"
               aria-label={t("notices.mutes.removeNamed", { project: folderName(project) })}
-              onClick={() => void muteProject(project)}
+              onClick={() => void muteProject(project, false)}
             >
               {t("notices.mutes.remove")}
             </Button>
           </SettingRow>
         ))}
         {!mutes.openMuted && (
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => void muteProject(null)}>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => void muteProject(mutes.open, true)}>
             {t("notices.mutes.add", { project: folderName(mutes.open) })}
           </Button>
         )}
