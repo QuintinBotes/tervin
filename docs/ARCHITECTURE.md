@@ -1927,13 +1927,16 @@ because nothing else can be held. `specs/cold-start-1034/plan.md` has the reason
   `impl window::Tells`, which is the app's handle or `window::Nobody`. Then `holds::quit` lets the agent go as a
   quit does, whole or ended.
 - **It never runs beside an open Tervin.** Each open one shares the lock `holds/open`, and the command takes it alone.
-  A Tervin that opens meanwhile opens at once, and `holds::take_back` waits for the command before it looks.
+  A Tervin that opens meanwhile opens at once, and `holds::take_back` waits for the command to end before it looks.
 - **The command does nothing that opening Tervin does.** `AppState::for_one_launch` migrates, prunes, settles and
-  indexes nothing, and refuses a database that is not at this build's version. A new step in `AppState::build` that
+  indexes nothing, deletes no approval of a project's rules, and refuses a database that is not at this build's version. A new step in `AppState::build` that
   writes or sweeps goes behind `opens`.
 - **Nobody can be asked, so only a rule of the person's starts one**: `match: control`, `request: start-agent <profile-id>`,
   read as `launch-task`'s is, with its two audit rows written first.
-- `Held::only_kept` refuses a launch whose agent would end with the command, before the agent is sent anything.
+- `Held::only_kept` refuses a launch whose agent would end with the command, or whose worktree was cut from another
+  repository than the rules were asked about, before the agent is sent anything.
+- **`tervin agent stop` leaves the holder and the record**, by the holder's `End` message, because what the agent did is
+  nowhere else until Tervin reads it. The window's Stop ends both.
 
 ### Muse Code has a runtime, and nothing registers it
 

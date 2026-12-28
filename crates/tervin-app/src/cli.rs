@@ -1295,7 +1295,7 @@ pub static AGENT: WordSpec = WordSpec {
             sentence: "start an agent, print the id of its Thread and leave it running, for at \
                        most 24 hours if Tervin is not opened; only where a rule you wrote with \
                        match: control allows start-agent <profile-id>, and refused while Tervin \
-                       is open",
+                       is open; what the agent asks waits until Tervin is opened",
         },
         VerbSpec {
             verb: VERB_AGENT_LIST,
@@ -1310,7 +1310,9 @@ pub static AGENT: WordSpec = WordSpec {
                 value: "<thread-id>",
                 required: true,
             }],
-            sentence: "end an agent that no open Tervin has, and leave its worktree",
+            sentence:
+                "end an agent that no open Tervin has, and leave its worktree and what it did for \
+                       when Tervin is opened",
         },
     ],
 };

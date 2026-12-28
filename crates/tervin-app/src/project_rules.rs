@@ -250,7 +250,9 @@ fn reload_once(state: &AppState, root: &Path, met: u64) -> ProjectPolicy {
     let kept = state.store.kv_get(&key).ok().flatten();
     let approved = kept.is_some() && kept.as_deref() == digest;
     let mut problems = Vec::new();
-    if kept.is_some() && !approved {
+    // The app's to delete: one that opens beside `tervin agent start` can have saved a new approval
+    // since this was read (#1034). It decides nothing either way, by the comment below.
+    if kept.is_some() && !approved && !state.held.is_only_kept() {
         let dropped = block_engine::RecordedSetting {
             key: key.clone(),
             value: None,

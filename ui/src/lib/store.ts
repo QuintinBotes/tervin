@@ -6799,6 +6799,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       get().pushNotice(t("threads.kept.unread", { reason: describeError(e) }));
       return;
     }
+    // One that `tervin agent start` left while this window was opening is not in the list yet.
+    if (told.some((one) => !get().threads[one.thread_id])) await get().loadRecentThreads();
     const back = told.filter((one) => one.standing === "back");
     for (const one of told) if (one.standing !== "back") get().noteKept(one);
     // Announced as each was taken back; what it did before the quit is only on disk.

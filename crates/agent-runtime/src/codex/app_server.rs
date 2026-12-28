@@ -1000,14 +1000,16 @@ pub async fn open(
         );
         return Err(failed_before_hand_over(&session, guard.take(), same).await);
     }
-    // A copy is held to its original's sandbox, so one Codex says it put in a wider one ends here.
+    // A copy is held to its original's sandbox, and one that may run with nobody there to its
+    // profile's (#1034), so either that Codex says it put in a wider one ends here.
+    let bound = fork || shared.held.is_some();
     if let Some(said) = started
         .pointer("/sandbox/type")
         .and_then(Value::as_str)
-        .filter(|said| fork && *said != sandbox.policy_type() && *said != "readOnly")
+        .filter(|said| bound && *said != sandbox.policy_type() && *said != "readOnly")
     {
         let wider = RuntimeError::Protocol(format!(
-            "codex app-server put the copy in the sandbox `{said}`, and `{}` was asked for",
+            "codex app-server put the thread in the sandbox `{said}`, and `{}` was asked for",
             sandbox.wire()
         ));
         return Err(failed_before_hand_over(&session, guard.take(), wider).await);

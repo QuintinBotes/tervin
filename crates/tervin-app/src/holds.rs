@@ -18,7 +18,6 @@ use std::fs::File;
 use std::io::{Read, Seek};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -285,8 +284,8 @@ pub struct Held {
     tervin: Mutex<PathBuf>,
     /// The Threads being taken back.
     taking: Mutex<HashSet<ThreadId>>,
-    /// Whether this process starts nothing it cannot leave running. See [`Self::only_kept`].
-    only_kept: AtomicBool,
+    /// See [`Self::only_kept`].
+    only_kept: Mutex<Option<PathBuf>>,
     /// This Tervin's share of [`open_lock`].
     open: watch::Sender<Open>,
 }
@@ -321,7 +320,7 @@ impl Default for Held {
             program: File::open(&program).map_err(|e| e.to_string()),
             tervin: Mutex::new(program),
             taking: Mutex::default(),
-            only_kept: AtomicBool::new(false),
+            only_kept: Mutex::default(),
             open: watch::channel(Open::No).0,
         }
     }
@@ -333,14 +332,29 @@ impl Held {
         *self.tervin.lock() = tervin;
     }
 
-    /// Refuse a launch whose agent cannot be left running, before it is told anything: this
-    /// process ends once it has launched one (#1034).
-    pub fn only_kept(&self) {
-        self.only_kept.store(true, Ordering::SeqCst);
+    /// This process launches one agent, in a worktree of `repo`, and ends (#1034): one that cannot
+    /// be left running, or that another repository was found for since, is told nothing.
+    pub fn only_kept(&self, repo: PathBuf) {
+        *self.only_kept.lock() = Some(repo);
     }
 
     pub(crate) fn is_only_kept(&self) -> bool {
-        self.only_kept.load(Ordering::SeqCst)
+        self.only_kept.lock().is_some()
+    }
+
+    /// Why an agent working at `placement` is not to be started by this process, if it is not.
+    pub(crate) fn misplaced(&self, placement: &ThreadPlacement) -> Option<&'static str> {
+        let only = self.only_kept.lock();
+        let repo = only.as_ref()?;
+        let cut_from = placement.worktree()?.repo.canonicalize().ok();
+        (cut_from.as_ref() != Some(repo)).then_some(
+            "Another repository was found there than the one your rules were asked about.",
+        )
+    }
+
+    /// The agents this process holds.
+    pub(crate) fn threads(&self) -> Vec<ThreadId> {
+        self.entries.lock().keys().cloned().collect()
     }
 
     /// Be another build, for a test: this one has only its own.
@@ -416,28 +430,27 @@ fn opened_program() -> PathBuf {
 pub fn opened(state: &Arc<AppState>) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let lock = open_lock()?;
-    tervin_core::paths::write_private(&opened_program(), this_program().as_os_str().as_bytes())?;
+    // The lock first: with the file below unwritten, no command may start one beside this window.
     if lock.try_lock_shared().is_ok() {
         state.held.open.send_replace(Open::Yes(lock));
-        return Ok(());
+    } else {
+        state.held.open.send_replace(Open::Waits);
+        let state = state.clone();
+        std::thread::Builder::new()
+            .name("tervin-open".into())
+            .spawn(move || match lock.lock_shared() {
+                Ok(()) => drop(state.held.open.send_replace(Open::Yes(lock))),
+                Err(e) => {
+                    tracing::warn!("this Tervin could not say that it is open: {e}");
+                    state.held.open.send_replace(Open::No);
+                }
+            })?;
     }
-    state.held.open.send_replace(Open::Waits);
-    let state = state.clone();
-    std::thread::Builder::new()
-        .name("tervin-open".into())
-        .spawn(move || match lock.lock_shared() {
-            Ok(()) => drop(state.held.open.send_replace(Open::Yes(lock))),
-            Err(e) => {
-                tracing::warn!("this Tervin could not say that it is open: {e}");
-                state.held.open.send_replace(Open::No);
-            }
-        })?;
-    Ok(())
+    tervin_core::paths::write_private(&opened_program(), this_program().as_os_str().as_bytes())
 }
 
-/// How long a Tervin that opens waits for a `tervin agent start` under way, which is past what a
-/// launch and its hand-over may take. An agent started later than that is taken back at the next
-/// opening.
+/// Past what a `tervin agent start` under way may take for its launch and its hand-over. One that
+/// takes longer is stopped or stuck, and the person is told what the agents wait for.
 const ONE_STARTS: Duration = Duration::from_secs(180);
 
 /// Make sure that no Tervin is open and that the one the person opens could take an agent back,
@@ -487,7 +500,16 @@ pub fn closed() -> std::result::Result<File, String> {
 
 /// Why [`quit`] did not leave the agent of `thread` running, as its record has it.
 pub fn not_left(thread: &ThreadId) -> String {
-    let record = read(thread).ok().flatten();
+    let record = match read(thread) {
+        Ok(record) => record,
+        Err(why) => {
+            return format!(
+                "The agent was started and could not be left running, and its record cannot be \
+                 read ({why}). It may still be running."
+            )
+        }
+    };
+    // With no record at all, it was seen gone: only then is one removed.
     let why = (record.as_ref().and_then(|r| r.not_handed.clone()))
         .map(|why| format!(": {why}"))
         .unwrap_or_default();
@@ -518,27 +540,40 @@ pub async fn goes_on(thread: &ThreadId) -> std::result::Result<(), String> {
              said."
         )),
         Ok((_, now)) if now.owned_by.is_some() => Err(unsure("something else has it".into())),
+        // Only a hand-over leaves one. Without it the holder is ending the agent.
+        Ok((_, now)) if now.format.is_none() => Err(unsure("it was not handed over".into())),
         Ok(_) => Ok(()),
         Err(why) => Err(unsure(why)),
     }
 }
 
-/// Stop a held agent from a command line, as [`stop`] does from a window: where its worktree is
-/// left. `named` is what a person typed, so it is only ever compared.
-pub async fn stop_closed(named: &str) -> std::result::Result<PathBuf, String> {
+/// End a held agent from a command line, and what to tell of it. Its record and its holder stay,
+/// because what it did since Tervin closed is nowhere else until Tervin reads it. `named` is what a
+/// person typed, so it is only ever compared.
+pub async fn stop_closed(named: &str) -> std::result::Result<String, String> {
     let (_, record) = (records()?.into_iter())
         .find(|(id, _)| id.as_str() == named)
         .ok_or_else(|| {
             format!("No agent is kept running as `{named}`. `tervin agent list` names them.")
         })?;
     let record = record.map_err(|why| unreadable(&why, "it is not stopped"))?;
-    match record.at() {
-        At::Held => end(&record).await?,
-        At::Gone => {}
+    let ended = match record.at() {
+        At::Held
+            if (hold::look(&record.hold()).await).is_ok_and(|(_, now)| now.ended.is_some()) =>
+        {
+            format!("{named} has already ended. Open Tervin to read what it did.")
+        }
+        At::Held => {
+            end(&record, true).await?;
+            format!("Stopped {named}. Open Tervin to read what it did.")
+        }
+        At::Gone => format!("{named} is not running."),
         at => return Err(told_lost(&record, &at).said),
-    }
-    remove(&record.thread_id)?;
-    Ok(record.worktree)
+    };
+    Ok(format!(
+        "{ended} Its worktree is left at {}.",
+        record.worktree.display()
+    ))
 }
 
 // ------------------------------------------------------------------ what may be held
@@ -1068,8 +1103,17 @@ where
 {
     let mut open = state.held.open.subscribe();
     let settled = open.wait_for(|open| !matches!(open, Open::Waits));
-    if tokio::time::timeout(ONE_STARTS, settled).await.is_err() {
-        tracing::warn!("an agent is still being started from a command line");
+    tokio::pin!(settled);
+    if tokio::time::timeout(ONE_STARTS, &mut settled)
+        .await
+        .is_err()
+    {
+        state.notice(
+            "`tervin agent start` is still running in a terminal, and the agents kept running are \
+             taken back once it ends.",
+        );
+        // With no end: an agent it starts after this looked would be nobody's.
+        let _ = settled.await;
     }
     let records =
         blocking(|| records().map_err(|why| CommandError::new("holds_unreadable", why))).await?;
@@ -1402,7 +1446,7 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
             ))
         }
         At::Held if state.held.has(thread) => return Ok(()),
-        At::Held => end(&record).await.map_err(refused)?,
+        At::Held => end(&record, false).await.map_err(refused)?,
         At::Gone => {
             // Nothing is left to end, and its session here would answer that it lost it.
             state.threads.write().remove(thread);
@@ -1414,14 +1458,17 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
     blocking(move || remove(&id).map_err(|e| CommandError::new("thread_stop", e))).await
 }
 
-/// End the agent of `record`, which no Tervin has open: its holder refuses one that has.
-async fn end(record: &Record) -> std::result::Result<(), String> {
+/// End the agent of `record`, which no Tervin has open: its holder refuses one that has. With
+/// `keep`, what it printed and its ending wait there for the Tervin that takes it back.
+async fn end(record: &Record, keep: bool) -> std::result::Result<(), String> {
     if let Some(why) = record.elsewhere() {
         return Err(why);
     }
-    let ended = hold::stop_unowned(&record.hold())
-        .await
-        .map_err(|why| format!("This agent was not stopped: {why}."))?;
+    let ended = match keep {
+        true => hold::end_unread(&record.hold()).await,
+        false => hold::stop_unowned(&record.hold()).await,
+    };
+    let ended = ended.map_err(|why| format!("This agent was not stopped: {why}."))?;
     match ended.left {
         true => Err(format!(
             "The agent ended, and something it started (process group {}) is still running or \

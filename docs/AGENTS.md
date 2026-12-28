@@ -252,7 +252,7 @@ Tervin. No real Codex turn has been seen to go on this way, so the capability is
 ```sh
 tervin agent start --profile codex --in ~/projects/app "Fix the failing auth tests"   # prints the Thread's id
 tervin agent list                 # the agents kept running, and where each stands
-tervin agent stop <thread-id>     # ends one that no open Tervin has; its worktree stays
+tervin agent stop <thread-id>     # ends one that no open Tervin has; its worktree and what it did stay
 ```
 
 It needs four things: Tervin closed and opened at least once before, a Codex profile with "Keep running when
@@ -267,12 +267,16 @@ rules:
     effect: allow
 ```
 
-- **What it asks waits until you open Tervin**, also what a rule of yours allows, and nothing tells you that it waits.
-  With Codex's sandbox on, an agent often gets no further than its first command outside it.
+- **What it asks once the command has ended waits until you open Tervin**, also what a rule of yours allows, and nothing
+  tells you that it waits. With Codex's sandbox on, an agent often gets no further than its first command outside it.
+  What it asks in the moment before that meets your rules as in Tervin. An MCP server's question in that moment ends the
+  agent, and the command says so.
 - **It ends** when you stop it, 24 hours after you started it if Tervin was not opened, or when the Mac restarts.
   A finished agent also stays until then, idle.
 - When you open Tervin the Thread is there and live, as one kept over a quit is. The access mode is the profile's.
-- `tervin` has to be the Tervin you open. A link to it is fine; a copy or another build is refused and names the right one.
+- `tervin` has to be the program of the Tervin you open. A link to it is fine; a copy elsewhere is refused and names the right one.
+- The agent has the environment of the shell you type this in, which can differ from Tervin's. A `CODEX_HOME` exported
+  there picks the Codex account, unless the profile sets one.
 - Any other agent is refused: nothing can keep it running without a window. With Tervin open, start it there, or use
   `tervin ctl launch-task` for a Task.
 - No real Codex turn has been run this way, only a stand-in for it.

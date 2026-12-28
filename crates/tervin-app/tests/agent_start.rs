@@ -150,7 +150,11 @@ impl World {
             "default_profile = \"kept\"\n\n".to_string(),
             profile("kept", "codex", true),
             profile("plain", "codex", false),
-            profile("claude", "claude-code", false),
+            // Started in the app, it would first ask for this. Here nothing would help.
+            profile("claude", "claude-code", false).replace(
+                "[profile.env]",
+                "secrets_from_env = [\"NOT_SET_HERE\"]\n\n[profile.env]",
+            ),
         ];
         std::fs::write(config.join("agents.toml"), profiles.concat()).unwrap();
         let world = Self {
@@ -180,6 +184,13 @@ impl World {
         let shown = serde_json::to_value(project_rules::reload(&state, &self.project)).unwrap();
         let digest = shown["digest"].as_str().expect("a digest");
         project_rules::answer(&state, &self.project, Some(digest)).unwrap();
+    }
+
+    /// Have the stand-in Codex behave as `scenario` from here on.
+    fn codex_is(&self, scenario: &str) {
+        let at = tervin_core::paths::config_dir().join("agents.toml");
+        let text = std::fs::read_to_string(&at).unwrap();
+        std::fs::write(&at, text.replace("\"script\"", &format!("\"{scenario}\""))).unwrap();
     }
 
     fn command(&self, profile: &str, dir: &Path) -> Child {
@@ -358,7 +369,155 @@ async fn only_a_rule_the_person_wrote_starts_one_and_the_audit_has_both_rows() {
         !format!("{rows:?}").contains(PROMPT),
         "the prompt is in the audit"
     );
-    holds::stop_closed(thread.as_str()).await.unwrap();
+    let _ = taken_back(&state).await;
+    ends(&state, &thread).await;
+}
+
+/// The window's own Stop throws it away; from a command line nobody has read it yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_did_before_it_was_stopped_is_read_when_tervin_opens() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    let thread = world.runs("kept").expect("the rule allows it");
+    let cwd = record(&thread).worktree;
+    let said = json!({ "method": "item/completed", "params": { "threadId": SESSION,
+        "turnId": "turn_1", "completedAtMs": 0,
+        "item": { "type": "agentMessage", "id": "m1", "text": "the answer is 42" } } });
+    std::fs::write(cwd.join("next"), format!("{said}\n")).unwrap();
+    std::fs::rename(cwd.join("next"), cwd.join("say-1")).unwrap();
+    until("the agent to answer", || cwd.join("said-1").exists()).await;
+    let told = holds::stop_closed(thread.as_str()).await.unwrap();
+    assert!(told.contains("Open Tervin to read"), "{told}");
+    assert_eq!(record(&thread).agent.now(), Now::Gone);
+    let again = holds::stop_closed(thread.as_str()).await.unwrap();
+    assert!(again.contains("already ended"), "{again}");
+
+    let state = AppState::new().unwrap();
+    holds::opened(&state).unwrap();
+    let _ = taken_back(&state).await;
+    let read = || format!("{:?}", state.store.thread_events(&thread, 1000).unwrap());
+    until("the answer to be stored", || {
+        read().contains("the answer is 42")
+    })
+    .await;
+    until("its end to be stored", || {
+        read().contains("while Tervin was closed")
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_ran_and_was_ended_is_said_to_have_run_and_the_log_has_no_prompt() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    world.codex_is("refuse-turn");
+    let why = world.runs("kept").unwrap_err();
+    assert!(why.contains("was sent your prompt and was ended"), "{why}");
+    let kept = why.split("Its worktree ").nth(1).expect("where it worked");
+    let kept = Path::new(kept.split(" is kept").next().unwrap());
+    assert!(kept.join("worked").exists(), "{why}");
+
+    let state = AppState::new().unwrap();
+    let rows = audited(&state);
+    assert_eq!(rows.len(), 2, "said to be refused: {rows:?}");
+    assert_eq!(rows[1].1.as_deref(), Some("allowed"));
+    assert!(!format!("{rows:?}").contains(PROMPT), "{rows:?}");
+}
+
+/// The code alone: a program can say anything, the prompt included.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_agents_program_said_is_told_and_not_logged() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    for (is, says) in [
+        ("refuse-start", "not available"),
+        ("wider", "dangerFullAccess"),
+    ] {
+        world.codex_is(is);
+        let why = world.runs("kept").unwrap_err();
+        assert!(why.contains(says), "{why}");
+        assert!(
+            !world.sent().contains(PROMPT),
+            "{is}: it was sent the prompt"
+        );
+        let rows = audited(&AppState::new().unwrap());
+        let last = rows.last().unwrap();
+        assert_eq!(last.1.as_deref(), Some("denied"), "{rows:?}");
+        assert!(last.2.ends_with("(launch)."), "{rows:?}");
+        let at = tervin_core::paths::config_dir().join("agents.toml");
+        let text = std::fs::read_to_string(&at).unwrap();
+        std::fs::write(at, text.replace(&format!("\"{is}\""), "\"script\"")).unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_nobody_can_be_shown_is_not_answered_and_ends_the_agent() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    world.codex_is("ask-first");
+    let why = world.runs("kept").unwrap_err();
+    assert!(why.contains("could not be left running"), "{why}");
+    assert!(why.contains("question is open"), "{why}");
+    assert!(!world.sent().contains("decline"), "{}", world.sent());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_whose_thread_is_not_stored_is_ended_and_said_to_be() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    rusqlite::Connection::open(tervin_core::paths::workspace_db())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON threads BEGIN SELECT RAISE(ABORT, 'no room'); END",
+        )
+        .unwrap();
+    let why = world.runs("kept").unwrap_err();
+    assert!(why.contains("no room"), "{why}");
+    assert!(why.contains("so it was ended"), "{why}");
+    assert!(!why.contains("window"), "{why}");
+}
+
+/// The app is the one that deletes an approval: it can have saved a new one meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_command_deletes_no_approval_and_asks_the_rules_of_the_folder_it_was_given() {
+    let Some(world) = World::start() else { return };
+    world.rules(ALLOW);
+    let file = world.project.join(".tervin/policy.yaml");
+    std::fs::write(&file, format!("{ALLOW}# changed\n")).unwrap();
+    let why = world.runs("kept").unwrap_err();
+    assert!(why.contains("nobody to ask"), "{why}");
+    std::fs::write(&file, ALLOW).unwrap();
+    let (state, dir) = agent_cli::open(&world.project).unwrap();
+    // As if a checkout had appeared there after the rules were asked.
+    state.held.only_kept("/another/repository".into());
+    let asked = |dir: &Path| Asked {
+        profile: "kept".into(),
+        dir: dir.into(),
+        prompt: PROMPT.into(),
+    };
+    let why = agent_cli::start(&state, &asked(&dir), &dir)
+        .await
+        .unwrap_err();
+    assert!(why.contains("Another repository was found"), "{why}");
+    drop(state);
+    world.nothing_ran(&why);
+
+    // A project that is a folder of its repository, approved for itself alone.
+    std::fs::remove_file(&file).unwrap();
+    let app = world.project.join("packages/app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("main"), "x\n").unwrap();
+    git(&world.project, &["add", "packages"]);
+    git(&world.project, &["commit", "-q", "-m", "app"]);
+    let there = World {
+        project: app,
+        ..world
+    };
+    there.rules(ALLOW);
+    let thread = there.runs("kept").expect("its own rule allows it");
+    let state = AppState::new().unwrap();
+    let _ = taken_back(&state).await;
+    ends(&state, &thread).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -428,6 +587,18 @@ async fn it_is_refused_while_tervin_is_open_or_by_another_program_or_for_an_olde
         let why = world.runs("kept").unwrap_err();
         assert!(why.contains("Tervin is open"), "{why}");
         assert!(why.contains("launch-task"), "{why}");
+        drop(state);
+    }
+    {
+        // One that could not write down which program it is, is still open.
+        let program = tervin_core::paths::data_dir().join("holds/program");
+        std::fs::remove_file(&program).unwrap();
+        std::fs::create_dir(&program).unwrap();
+        let state = AppState::new().unwrap();
+        holds::opened(&state).unwrap_err();
+        let why = world.runs("kept").unwrap_err();
+        assert!(why.contains("Tervin is open"), "{why}");
+        std::fs::remove_dir(&program).unwrap();
         drop(state);
     }
     world.last_opened(Path::new("/bin/sh"));
@@ -582,7 +753,7 @@ fn the_real_command_prints_its_thread_and_ends_while_the_agent_goes_on_until_it_
     let id = said.trim();
     assert_eq!(said, format!("{id}\n"));
     assert!(told.contains("24 hours"), "{told}");
-    let agent = record(&ThreadId::from_external(id)).agent;
+    let Record { agent, holder, .. } = record(&ThreadId::from_external(id));
     assert_eq!(agent.now(), Now::Running);
 
     let (code, listed, _) = run(&["list"]);
@@ -597,5 +768,15 @@ fn the_real_command_prints_its_thread_and_ends_while_the_agent_goes_on_until_it_
     assert_eq!(code, Some(0), "{why}");
     assert!(stopped.contains(id), "{stopped}");
     assert_eq!(agent.now(), Now::Gone);
-    assert!(run(&["list"]).1.contains("No agent is kept running."));
+    let (_, listed, _) = run(&["list"]);
+    assert!(listed.contains("ended. Open Tervin to read"), "{listed}");
+    // It waits for a Tervin this test does not open.
+    // SAFETY: a signal to the process this test's command started, told by its id and start time.
+    assert_eq!(holder.now(), Now::Running);
+    unsafe { libc::kill(holder.pid as i32, libc::SIGTERM) };
+    let gone = Instant::now() + SOON;
+    while holder.now() != Now::Gone {
+        assert!(Instant::now() < gone, "what held it did not go");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

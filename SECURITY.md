@@ -2045,7 +2045,7 @@ process of Tervin's own then holds the agent's pipes while no window is open.
   yours. It could write the history itself, too.
 - **One can also be started with Tervin closed**, with `tervin agent start` (#1034), and any program that runs as you can type
   that. It starts only where a rule you wrote allows `start-agent <profile-id>` in that project, and is recorded in the
-  audit log first, without the prompt. The log cannot say which program asked. The rule covers any prompt. `tervin agent list`
+  audit log first, without the prompt and without what the agent's program said if it fails. The log cannot say which program asked. The rule covers any prompt. `tervin agent list`
   shows such an agent and `tervin agent stop` ends it.
 - **On disk** are a socket, an empty lock file and a record, readable by you alone. The record has process
   ids with start times, paths, the Thread's and Codex's ids and how it was launched, and no prompt,

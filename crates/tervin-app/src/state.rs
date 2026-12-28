@@ -2060,6 +2060,14 @@ impl AppState {
         let saved_endpoints = state.profiles.read().endpoints.clone();
         state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
+        if !opens {
+            state.held.only_kept(read_root.clone());
+            // A question nobody can be shown stays open, which ends the launch, because the answer
+            // given without a window would be a no the person did not give.
+            state
+                .thread_forms
+                .show_with(Box::new(|_| Some(Box::new(|| {}))));
+        }
         // The project open at launch meets its own rules before anything runs in it (#101).
         crate::project_rules::reload(&state, &read_root);
 

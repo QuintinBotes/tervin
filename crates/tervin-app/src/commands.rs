@@ -9228,6 +9228,10 @@ pub async fn start_thread_agent(
     let kept = crate::holds::wanted(state, profile, runtime, request, &placement, &thread_id);
     let may = match (&kept, may) {
         (Err(why), Ok(())) if state.held.is_only_kept() => Err(not_kept(why.as_deref())),
+        (Ok(_), Ok(())) => match state.held.misplaced(&placement) {
+            Some(why) => Err(not_kept(Some(why))),
+            None => Ok(()),
+        },
         (_, may) => may,
     };
     // Sent once what holds the agent is written down: one nobody could find again must not have
@@ -9300,7 +9304,7 @@ pub async fn start_thread_agent(
             }
             return Err(e);
         }
-        Err(e) => {
+        Err(mut e) => {
             state.starting.write().remove(&thread_id);
             state.release_hold(&thread_id);
             state.placing.write().remove(&thread_id);
@@ -9313,7 +9317,12 @@ pub async fn start_thread_agent(
                 // Asked where it was cut: a fork's branch is merged there and may not be in
                 // the project, and git keeps a branch it finds unmerged.
                 worktree.repo = cut_from.unwrap_or(worktree.repo);
-                let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                let retired = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+                // One that was sent its prompt can have worked there.
+                if let Ok(WorktreeOutcome::Kept { path, .. }) = retired {
+                    e.message
+                        .push_str(&format!(" Its worktree {path} is kept."));
+                }
             }
             return Err(e);
         }
@@ -9370,6 +9379,9 @@ fn not_kept(why: Option<&str>) -> CommandError {
     )
 }
 
+/// The code of a launch whose agent was sent its first prompt and then ended.
+pub(crate) const FIRST_PROMPT: &str = "first_prompt";
+
 /// Give a held agent the prompt it was started for.
 async fn send_first(
     state: &AppState,
@@ -9393,7 +9405,7 @@ async fn send_first(
             agent_runtime::runtime::FIRST_PROMPT.as_secs()
         ),
     };
-    Err(end_unsent(state, id, &launched, CommandError::new("launch", why)).await)
+    Err(end_unsent(state, id, &launched, CommandError::new(FIRST_PROMPT, why)).await)
 }
 
 /// End a held agent whose launch failed, and say so where that was not seen.
@@ -10212,7 +10224,17 @@ pub(crate) async fn register_launched_thread(
     }
 
     if let Some(error) = persistence_problem {
-        return Err(CommandError::new("launch_persistence", format!("Agent started and is tracked in this window, but its Thread record could not be saved: {}", error.message)));
+        let started = match app.window() {
+            Some(_) => "Agent started and is tracked in this window, but its",
+            None => "The agent was started, but its",
+        };
+        return Err(CommandError::new(
+            "launch_persistence",
+            format!(
+                "{started} Thread record could not be saved: {}",
+                error.message
+            ),
+        ));
     }
     Ok(ThreadStartResponse {
         thread_id: thread_id.to_string(),

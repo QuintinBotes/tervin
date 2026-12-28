@@ -50,7 +50,31 @@ end. A finished turn does not: Codex's app server stays, idle, until one of thes
 
 ## Protected surfaces
 
-- **IPC**: no new command. `threads_take_back` can wait up to three minutes for a command that is starting an agent.
+- **IPC**: no new command. `threads_take_back` waits for a command that is starting an agent, for as long as that runs, with a notice after
+  three minutes.
 - **Rules engine**: the classifier rates `tervin agent …` as it rates `tervin route run`, `tervin agent list`
   excepted. Only raises.
 - **Audit**: new rows, no new column. **SQLite**: no schema change, one new way to open. **Ledger seal, hooks**: none.
+- **Holder protocol**: one message more, `End`, which an older holder refuses.
+
+## After the review (`review-round1.md`)
+
+| # | What was done |
+|---|---|
+| 1 | Fixed for the command: `End` keeps the output and the ending for the next opening. The window's own Stop still throws it away, as before |
+| 2 | Fixed: the audit has the failure's code, the person its message |
+| 3 | Fixed: `Held::misplaced` compares the worktree's repository with the one the rules were asked about |
+| 4 | Fixed: the command deletes no approval |
+| 5 | Fixed for an agent that is kept. For other new Threads it is as before. The reported directory is not checked |
+| 6 | Fixed: the lock is taken before the file is written, and a failure is a notice |
+| 7 | Fixed: no time limit on the wait |
+| 8 | Fixed: a form nobody can be shown stays open, which ends the agent and is said |
+| 9 | Fixed: its own code, no second audit pair, and the worktree that was kept is named |
+| 10 | Fixed: what the quit saw of the agent is said |
+| 11 | The sentence is fixed. The gap in the record is as before |
+| 12 | Fixed: the approved rules of each folder down to the one named are read |
+| 13 | As before, and written down |
+| 14 | Fixed: whether it can be kept is asked first |
+| 15 | Fixed in the window: the list is read again for a Thread it does not have |
+| Hand-over, two details | Fixed: an unreadable record is not an ending, and only a hand-over the holder confirms by its state is one |
+| P3 | Fixed: a refusal that is not logged is said, the list's three sentences, the schema check. Left: the reason the classifier gives for `tervin agent stop`, which is rated as a start |

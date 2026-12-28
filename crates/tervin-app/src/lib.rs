@@ -1218,7 +1218,10 @@ pub fn run() -> anyhow::Result<()> {
 
     // Before the window asks for the agents left running: one being started is waited for.
     if let Err(e) = holds::opened(&state) {
-        tracing::warn!("this Tervin could not say that it is open: {e}");
+        state.notice(format!(
+            "Tervin could not write down that it is open: {e}. Do not use `tervin agent start` \
+             until Tervin was opened again."
+        ));
     }
 
     // Before any launch can be asked for: a question filed late is one a launch did not see.

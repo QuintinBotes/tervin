@@ -213,9 +213,9 @@ impl Store {
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
                 | rusqlite::OpenFlags::SQLITE_OPEN_URI,
         )?;
-        Self::refuse_a_future_schema(&conn, Some(path))
-            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
-        let found = Self::schema_version(&conn)?;
+        let found =
+            Self::schema_version(&conn).map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::refuse_a_stamp(found, Some(path))?;
         if found < SCHEMA_VERSION {
             return Err(StoreError::Invalid(format!(
                 "This workspace database records schema version {found} and this build reads \

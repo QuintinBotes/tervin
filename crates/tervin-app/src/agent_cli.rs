@@ -13,12 +13,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_runtime::hold::{self, Now};
+use agent_runtime::AgentProfile;
 use block_engine::Store;
 use rules_engine::{ActionContext, ActionKind, ControlEffect, Decision, Subject};
-use tervin_core::ThreadId;
+use tervin_core::{CapabilityLevel, ThreadId};
 
 use crate::cli;
-use crate::commands::{launch_thread, resolve_launch, ResolvedLaunch, ThreadStartRequest};
+use crate::commands::{launch_thread, resolve_launch, ThreadStartRequest};
 use crate::holds;
 use crate::state::AppState;
 
@@ -155,23 +156,31 @@ pub fn open(dir: &Path) -> Result<(Arc<AppState>, PathBuf), String> {
                 dir.display()
             )
         })?;
-    let state =
-        AppState::for_one_launch(root).map_err(|e| format!("{e:#} Nothing was started."))?;
+    let state = AppState::for_one_launch(root.clone())
+        .map_err(|e| format!("{e:#} Nothing was started."))?;
+    // A project can be a folder of its repository, with rules approved for it alone.
+    for project in dir.ancestors().take_while(|at| *at != root) {
+        crate::project_rules::reload(&state, project);
+    }
     Ok((state, dir))
 }
 
 /// Start the agent, let go of it, and say which Thread it is: `Ok` only for one that goes on.
 pub async fn start(state: &Arc<AppState>, asked: &Asked, dir: &Path) -> Result<Started, String> {
     let nothing = |why: String| format!("{why} Nothing was started.");
-    if state.profile(Some(&asked.profile)).is_none() {
-        return Err(nothing(format!(
+    let profile = state.profile(Some(&asked.profile)).ok_or_else(|| {
+        nothing(format!(
             "There is no profile `{}` in agents.toml.",
             asked.profile
-        )));
+        ))
+    })?;
+    // First, because what `resolve_launch` asks for would not make one of these run here.
+    let runtime = state.agents.read().get(&profile.runtime_id);
+    if let Some(runtime) = runtime {
+        can_go_on(&profile, runtime.capabilities().hold).map_err(nothing)?;
     }
     let resolved =
         resolve_launch(state, Some(&asked.profile), None, None).map_err(|e| nothing(e.message))?;
-    can_go_on(&resolved).map_err(nothing)?;
 
     let place = dir.display().to_string();
     let action = format!("{REQUEST} {}", resolved.profile.id);
@@ -187,17 +196,16 @@ pub async fn start(state: &Arc<AppState>, asked: &Asked, dir: &Path) -> Result<S
             Some(ORIGIN),
         )
     };
-    let refuse = |why: String| {
-        audit("denied", &why);
-        why
+    let refuse = |recorded: &str, said: String| match audit("denied", recorded) {
+        Some(_) => said,
+        None => format!("{said} This refusal could not be written to the audit log."),
     };
-    let reason = may(state, &action, &ctx).map_err(|why| refuse(nothing(why)))?;
+    let reason = may(state, &action, &ctx).map_err(|why| refuse(&why, nothing(why.clone())))?;
     // Recorded before it is done, and not done unrecorded (#587).
     if audit("allowed", &reason).is_none() {
         return Err(nothing(crate::recorder::NOT_RECORDED.into()));
     }
 
-    state.held.only_kept();
     let request = ThreadStartRequest {
         profile_id: Some(asked.profile.clone()),
         cwd: Some(place),
@@ -226,18 +234,33 @@ pub async fn start(state: &Arc<AppState>, asked: &Asked, dir: &Path) -> Result<S
     )
     .await;
     // Of a launch that failed late too: what is held and not on record is ended here.
+    let held = state.held.threads();
     let left = holds::quit(state, LETS_GO).await;
     let recorded = state.close_recorder(crate::recorder::QUIT_WAIT);
     let launched = launched.map_err(|e| match e.code.as_str() {
-        // Not recorded as refused: the agent ran, and may be running.
-        crate::work::PROCESS_UNCONFIRMED | "launch_persistence" => format!(
-            "{} It may still be running: look at `tervin agent list`.",
+        // None of these three is recorded as refused, because the agent ran.
+        crate::work::PROCESS_UNCONFIRMED => format!(
+            "{} It may still be running, and `tervin agent list` may not show it: look for \
+             `codex app-server` in Activity Monitor.",
             e.message
         ),
-        _ => refuse(format!(
-            "Tervin Rules allowed it, but the agent was not started: {}",
+        "launch_persistence" => {
+            let ended = held.first().map(holds::not_left).unwrap_or_default();
+            format!("{} {ended}", e.message)
+        }
+        crate::commands::FIRST_PROMPT => format!(
+            "The agent was started, was sent your prompt and was ended, because: {} It may have \
+             done some of the work.",
             e.message
-        )),
+        ),
+        // The message can quote what the agent's program said, so the log has the code alone.
+        code => refuse(
+            &format!("Tervin Rules allowed it, but the agent was not started ({code})."),
+            format!(
+                "Tervin Rules allowed it, but the agent was not started: {}",
+                e.message
+            ),
+        ),
     })?;
     let thread = ThreadId::from_external(launched.thread_id);
     if left == 0 {
@@ -255,17 +278,16 @@ pub async fn start(state: &Arc<AppState>, asked: &Asked, dir: &Path) -> Result<S
     })
 }
 
-/// Whether what `resolved` starts can be left running with no window, or why not and what to do.
-fn can_go_on(resolved: &ResolvedLaunch) -> Result<(), String> {
-    let name = &resolved.profile.name;
-    let level = resolved.runtime.capabilities().hold;
+/// Whether what `profile` starts can be left running with no window, or why not and what to do.
+fn can_go_on(profile: &AgentProfile, level: CapabilityLevel) -> Result<(), String> {
+    let name = &profile.name;
     if !level.is_usable() {
         return Err(format!(
             "`{name}` cannot run with Tervin closed: {} Open Tervin and start it there.",
             level.note().unwrap_or_default()
         ));
     }
-    if !resolved.profile.keep_on_quit {
+    if !profile.keep_on_quit {
         return Err(format!(
             "`{name}` is not to run with Tervin closed. Turn on \"Keep running when Tervin \
              closes\" for it in Settings, Agent tools, and read what that means there, or open \
@@ -340,15 +362,19 @@ fn list() -> Result<(), String> {
 }
 
 async fn standing(record: &holds::Record) -> String {
-    if let Now::Running = record.holder.now() {
+    let at = record.holder.now();
+    if let Now::Unknown(why) = at {
+        return format!("unknown: {why}.");
+    }
+    if let Now::Running = at {
         if let Some(why) = record.elsewhere() {
-            return format!("running. {why}");
+            return why;
         }
         return match hold::look(&record.hold()).await {
             Ok((_, welcome)) => match (welcome.ended, welcome.owned_by) {
                 (Some(_), _) => "ended. Open Tervin to read what it did.".into(),
                 (None, Some(owner)) => {
-                    format!("running, in the Tervin that is open (process {owner})")
+                    format!("running, in the Tervin of process {owner}")
                 }
                 (None, None) => "running with no Tervin".into(),
             },
@@ -359,10 +385,9 @@ async fn standing(record: &holds::Record) -> String {
 }
 
 fn stop(thread: &str) -> Result<(), String> {
-    let worktree = tauri::async_runtime::block_on(holds::stop_closed(thread))?;
     println!(
-        "Stopped {thread}. Its worktree is left at {}.",
-        worktree.display()
+        "{}",
+        tauri::async_runtime::block_on(holds::stop_closed(thread))?
     );
     Ok(())
 }

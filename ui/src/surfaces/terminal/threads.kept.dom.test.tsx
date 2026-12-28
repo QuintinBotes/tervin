@@ -151,3 +151,15 @@ it("a_look_that_failed_says_an_agent_may_still_be_running", async () => {
   await useWorkspace.getState().takeBackThreads();
   expect(useWorkspace.getState().notices.join()).toContain("one may still be running: no permission");
 });
+
+it("reads the list again for an agent that a command left while the window was opening", async () => {
+  useWorkspace.setState({ threads: {} });
+  vi.spyOn(api, "threadsTakeBack").mockResolvedValue([told()]);
+  const recent = vi.fn(async () => useWorkspace.setState({ threads: { [ID]: row() } }));
+  const before = useWorkspace.getState().loadRecentThreads;
+  useWorkspace.setState({ loadRecentThreads: recent });
+  await useWorkspace.getState().takeBackThreads();
+  useWorkspace.setState({ loadRecentThreads: before });
+  expect(recent).toHaveBeenCalledTimes(1);
+  expect(useWorkspace.getState().threads[ID]!.kept?.said).toBe(LOST);
+});
