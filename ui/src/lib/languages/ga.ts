@@ -830,6 +830,377 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.fromUnknown": "Níl aon taifead ag Tervin ar cá as na comhaid seo.",
   "extensions.fromSource": "Suiteáilte ó {source}, {when}.",
   "extensions.update.check": "Seiceáil le haghaidh nuashonraithe",
+  "extensions.update.check.label": "Seiceáil le haghaidh nuashonraithe ar {id}",
+  "extensions.update.revision": "Tiomantas, brainse nó clib {id}",
+  "extensions.update.none":
+    "{id}: níl difríocht in aon chomhad. Is iad na comhaid ag {source} na cinn atá agat.",
+  "extensions.update.title": "Nuashonraigh {id} ó {was} go {now}?",
+  "extensions.update.take": "Nuashonraigh",
+  "extensions.update.leave": "Fág mar atá",
+  "extensions.update.until":
+    "Fanann leagan {version} suiteáilte go dtí go mbrúnn tú Nuashonraigh. Coinníonn Tervin é ansin, ionas gur féidir leat dul ar ais chuige.",
+  "extensions.update.untilSame":
+    "Fanann leagan {version} suiteáilte go dtí go mbrúnn tú Nuashonraigh. Is iad na comhaid chéanna iad, mar sin athraíonn sé sin an áit a deir Tervin as a bhfuil siad agus ní choinníonn sé rud ar bith le dul ar ais chuige.",
+  "extensions.update.untilProgram":
+    "Fágtar a chlár mar atá go dtí sin. Stopann Nuashonraigh ar dtús é, agus ní thosaíonn sé rud ar bith.",
+  "extensions.update.anotherRepository":
+    "Is stór eile é seo seachas an ceann ar shuiteáil tú uaidh. Ba é {was} uimhir GitHub dó agus is é {now} anois é, mar sin caith leis mar fhoilsitheoir nua: léigh gach rud ann mar a léifeá an chéad uair é.",
+  "extensions.update.elsewhere":
+    "Ní ón áit chéanna leis na comhaid shuiteáilte iad na comhaid seo. Tháinig siad sin ó {source}. Caith leis seo mar fhoilsitheoir nua: léigh gach rud ann mar a léifeá an chéad uair é.",
+  "extensions.update.sameRepository": "Is é {now} uimhir GitHub don stór fós.",
+  "extensions.update.notKnown": "Ní fios an é an foilsitheoir céanna é seo fós.",
+  "extensions.update.wider": "Shroichfeadh sé níos mó ná an leagan atá agat:",
+  "extensions.update.asks": "Iarrann sé go nua ar Tervin:",
+  "extensions.update.off": "Mhúch tú é seo roimhe, agus fanann sé múchta.",
+  "extensions.update.dropped": "Ní iarrann sé a thuilleadh:",
+  "extensions.update.program.new": "Ní raibh aon chlár ag leagan {version}. Ritheann an ceann seo clár:",
+  "extensions.update.program.gone": "Ní ritheann sé clár a thuilleadh. Ba é seo a ordú:",
+  "extensions.update.program.was": "D'athraigh a ordú. Ba é:",
+  "extensions.update.program.now": "Bheadh sé:",
+  "extensions.update.nothingNew": "Ní iarrann sé rud ar bith nua ar Tervin, agus is é an t-ordú céanna aige.",
+  "extensions.update.noFile": "Níl difríocht in aon chomhad ó leagan {version}.",
+  "extensions.update.files":
+    "{n, plural, one {Tá # chomhad éagsúil} two {Tá # chomhad éagsúil} few {Tá # chomhad éagsúil} many {Tá # gcomhad éagsúil} other {Tá # comhad éagsúil}} ó leagan {version}.",
+  "extensions.update.everything": "Gach rud i leagan {version}",
+  "extensions.update.differs": "A bhfuil difriúil ó leagan {version}",
+  "extensions.update.added": "Comhad nua.",
+  "extensions.update.gone": "Bainte.",
+  "extensions.update.madeExecutable": "Is féidir é a rith mar chlár anois.",
+  "extensions.update.notExecutable": "Ní féidir é a rith mar chlár a thuilleadh.",
+  "extensions.update.sameBytes": "Is é an t-ábhar céanna ann.",
+  "extensions.update.notText": "Ní téacs é, mar sin ní féidir le Tervin a thaispeáint cad a d'athraigh ann.",
+  "extensions.update.tooLong":
+    "Ní thaispeántar: tá an difríocht seo níos mó ná mar a tharraingíonn Tervin ar aon leathanach amháin.",
+  "extensions.update.notCompared": "Ní thaispeántar: níorbh fhéidir le Tervin a théacs a chur i gcomparáid.",
+  "extensions.update.failed": "Níorbh fhéidir le Tervin téacs na gcomhad a chur i gcomparáid. {why}",
+  "extensions.update.hash.was": "SHA-256 roimhe: {hash}",
+  "extensions.update.hash.now": "SHA-256 anois: {hash}",
+  "extensions.previous":
+    "Coinníonn Tervin an leagan roimh an gceann seo, {version}, ó {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Téigh ar ais go {version}",
+  "extensions.previous.back.label": "Téigh ar ais go leagan {version} de {id}",
+  "extensions.previous.done": "Tá {id} ar {version} arís. Níor tosaíodh rud ar bith.",
+  "extensions.source.git": "{address} ag tiomantas {commit}",
+  "extensions.source.folder": "an fillteán {folder}",
+  "extensions.source.unknown": "áit nach bhfuil aon taifead ag Tervin uirthi",
+  "extensions.dataOnly": "Sonraí amháin",
+  "extensions.runsProgram": "Ritheann sé clár",
+  "extensions.kindUnknown": "Ní fios an ritheann sé clár",
+  "extensions.program.warning":
+    "Ritheann sé clár mar thusa. Ní stopann Tervin a ndéanann an clár sin uaidh féin.",
+  "extensions.program.confined":
+    "Coinníonn macOS an clár seo ó do chomhaid agus ón líonra. Sheiceáil Tervin é sin ar an Mac seo nuair a thosaigh sé. Is féidir leis an gclár a fhillteán féin a léamh agus fillteáin macOS, Xcode agus Homebrew, agus scríobh chuig fillteán dá chuid féin.",
+  "extensions.program.confined.network":
+    "Is féidir leis an líonra a úsáid, freastalaithe ar an Mac seo san áireamh. Coinníonn macOS ó do chomhaid é.",
+  "extensions.program.confined.unchecked":
+    "Ritheann sé clár atá le coinneáil ó do chomhaid agus ón líonra ag macOS. Seiceálann Tervin é sin ar an Mac seo sula dtosaíonn sé an clár, agus ní thosaíonn sé é má theipeann ar an tseiceáil.",
+  "extensions.program.confined.network.unchecked":
+    "Ritheann sé clár ar féidir leis an líonra a úsáid, freastalaithe ar an Mac seo san áireamh, agus atá le coinneáil ó do chomhaid ag macOS. Seiceálann Tervin é sin ar an Mac seo sula dtosaíonn sé an clár, agus ní thosaíonn sé é má theipeann ar an tseiceáil.",
+  "extensions.program.network.asked":
+    "Iarrann sé an líonra a úsáid, freastalaithe ar an Mac seo san áireamh.",
+  "extensions.program.starts":
+    "Ní thosaíonn suiteáil é. Tosaíonn tú anseo i Socruithe é, agus déanann Tervin Rules cinneadh ar an ordú seo gach uair. Stopann baint an bhreiseáin é, ach níl a fhios ag Tervin cad a scríobh sé in áit eile.",
+  "extensions.program.asks": "Cad a d'fhéadfadh sé a iarraidh ar Tervin:",
+  "extensions.program.asksNothing": "Ní iarrann sé rud ar bith ar Tervin.",
+  "extensions.program.switches":
+    "Cad a d'fhéadfadh sé a iarraidh ar Tervin. Diúltaítear do cheann a mhúchann tú ón gcéad ghlao eile. Ní athraíonn lasc a ndéanann an clár uaidh féin.",
+  "extensions.program.switch": "{ask}, do {id}",
+  "extensions.program.reason": "Cúis an údair:",
+  "extensions.program.start.label": "Tosaigh clár {id}",
+  "extensions.program.stop.label": "Stop clár {id}",
+  "extensions.program.log.label": "Loga {id}",
+  "extensions.program.loading": "Ag léamh cá seasann a chlár.",
+  "extensions.program.unread": "Níorbh fhéidir le Tervin a léamh cá seasann a chlár: {why}",
+  "extensions.executable": "Is féidir é a rith mar chlár",
+  "extensions.summary":
+    "{palettes, plural, one {# phailéad} two {# phailéad} few {# phailéad} many {# bpailéad} other {# pailéad}}, {workflows, plural, one {# sreabhadh oibre} two {# shreabhadh oibre} few {# shreabhadh oibre} many {# sreabhadh oibre} other {# sreabhadh oibre}}, {commands, plural, one {# ordú sábháilte} two {# ordú sábháilte} few {# ordú sábháilte} many {# n-ordú sábháilte} other {# ordú sábháilte}}.",
+  "extensions.notUsed": "Níl sé in úsáid.",
+  "extensions.again": "Léigh a chomhaid",
+  "extensions.again.label": "Léigh comhaid {id} arís",
+  "extensions.remove": "Bain",
+  "extensions.remove.label": "Bain {id}",
+  "extensions.installed": "Suiteáladh {id}.",
+  "extensions.removed":
+    "Baineadh {id}. Scrios Tervin a chóip, an leagan níos sine má choinnigh sé ceann, agus aon fhillteán príobháideach a rinne sé dó, agus rud ar bith eile.",
+  "extensions.bytes":
+    "{n, plural, one {# bheart} two {# bheart} few {# bheart} many {# mbeart} other {# beart}}",
+  "extensions.adds.manifest": "Ainmníonn sé an breiseán.",
+  "extensions.adds.program": "An clár a ritheann sé.",
+  "extensions.adds.palette": "Pailéad teirminéil:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Sreabhadh oibre le # ordú:} two {Sreabhadh oibre le # ordú:} few {Sreabhadh oibre le # ordú:} many {Sreabhadh oibre le # n-ordú:} other {Sreabhadh oibre le # ordú:}}",
+  "extensions.adds.commands":
+    "{n, plural, one {# ordú sábháilte.} two {# ordú sábháilte.} few {# ordú sábháilte.} many {# n-ordú sábháilte.} other {# ordú sábháilte.}}",
+  "extensions.adds.nothing": "Ní chuireann sé rud ar bith leis. Cóipeáiltear é leis an gcuid eile.",
+  "extensions.sheet.title": "Suiteáil {id} {version}?",
+  "extensions.sheet.adds": "Cad a chuireann sé leis",
+  "extensions.sheet.program": "A chlár",
+  "extensions.sheet.noProgram": "Ní ainmníonn a fhorógra aon chlár.",
+  "extensions.sheet.files": "A chomhaid",
+  "extensions.sheet.off": "Mhúch tú {id}. Fanann sé múchta go dtí go gcuireann tú ar siúl é.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Is é seo an # chomhad} two {Is iad seo an # chomhad} few {Is iad seo na # chomhad} many {Is iad seo na # gcomhad} other {Is iad seo na # comhad}} ar fad san fhillteán. Cóipeálann Tervin iad, agus níl siad athbhreithnithe ag aon duine duit. Má athraíonn ceann de na cóipeanna níos déanaí, stopann Tervin d'úsáid an bhreiseáin agus fiafraíonn sé díot arís.",
+  "extensions.sheet.from": "Ó {address} ag tiomantas {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Is é seo an # chomhad} two {Is iad seo an # chomhad} few {Is iad seo na # chomhad} many {Is iad seo na # gcomhad} other {Is iad seo na # comhad}} ar fad ag an tiomantas sin. Cóipeálann Tervin iad, agus níl siad athbhreithnithe ag aon duine duit. Má athraíonn ceann de na cóipeanna níos déanaí, stopann Tervin d'úsáid an bhreiseáin agus fiafraíonn sé díot arís.",
+  "extensions.sheet.replaces":
+    "Tá {id} agat cheana, agus níl an chóip sin in úsáid, mar sin ní chuireann Tervin na comhaid seo i gcomparáid léi. Cuireann suiteáil an ceann seo ina háit.",
+  "extensions.sheet.digest":
+    "SHA-256 thar gach ainm, gach beart agus cé na comhaid is féidir a rith: {digest}",
+  "extensions.sheet.install": "Suiteáil",
+  "extensions.sheet.cancel": "Cealaigh",
+  "extensions.sheet.listed":
+    "Liostaithe ag an gcatalóg ag {address}. Tagann na comhaid le haiseanna na catalóige. Níl an cód athbhreithnithe ag aon duine duit.",
+  "extensions.revoked":
+    "Chúlghair an chatalóg ag {by} na comhaid seo, mar a léigh Tervin í ar {when}. An chúis a thugann sí:",
+  "extensions.revoked.on": "Chuir tú ar siúl arís é.",
+  "extensions.turnOn": "Cuir ar siúl arís",
+  "extensions.turnOn.label": "Cuir {id} ar siúl arís",
+  "extensions.turnedOn":
+    "Cuireadh {id} ar siúl arís. Múchann cúis nua ó chatalóg arís é. Níor tosaíodh a chlár, má tá ceann aige.",
+  "catalogues.title": "Catalóga",
+  "catalogues.about":
+    "Is éard is catalóg ann ná liosta sínithe breiseán a choinníonn duine i stór Git poiblí. Ní thagann ceann ar bith le Tervin. Ní théann sé i dteagmháil le seoladh ach nuair a bhrúnn tú cnaipe anseo, mar sin ní shroicheann a gcúlghaireann catalóg tú ach nuair a léann tú arís í.",
+  "catalogues.loading": "Ag léamh cé na catalóga a chuir tú leis.",
+  "catalogues.none": "Níl aon chatalóg liostaithe.",
+  "catalogues.unread": "Níorbh fhéidir le Tervin a léamh cé na catalóga a chuir tú leis.",
+  "catalogues.address": "Seoladh na catalóige",
+  "catalogues.look": "Léigh catalóg chun í a chur leis",
+  "catalogues.read": "Léigh arís",
+  "catalogues.read.label": "Léigh {address} arís",
+  "catalogues.read.when":
+    "Léite go deireanach ar {when}. Is é {number} uimhir a liosta, le {n, plural, one {# bhreiseán} two {# bhreiseán} few {# bhreiseán} many {# mbreiseán} other {# breiseán}}.",
+  "catalogues.stopped": "Stopadh an léamh ar {when}, agus coinnítear a léadh roimhe.",
+  "catalogues.key": "Sínithe le {key}",
+  "catalogues.search": "Cuardaigh ainmneacha agus cur síos",
+  "catalogues.listed":
+    "Ní hionann liostaithe agus athbhreithnithe: deir catalóg cá bhfuil comhaid breiseáin, agus níl an cód athbhreithnithe ag aon duine duit. Ní deir an liosta cad a ritheann clár; deir an leathanach a fheiceann tú roimh shuiteáil é.",
+  "catalogues.found":
+    "{n, plural, one {# bhreiseán.} two {# bhreiseán.} few {# bhreiseán.} many {# mbreiseán.} other {# breiseán.}}",
+  "catalogues.found.first": "Tarraingítear an chéad {n}.",
+  "catalogues.more": "Tarraing {n} eile",
+  "catalogues.entry.from": "Ó {repository}, liostaithe ag {address}",
+  "catalogues.install": "Suiteáil",
+  "catalogues.install.label": "Suiteáil {id} {version} ó {address}",
+  "catalogues.sheet.title": "Cuir an chatalóg seo leis?",
+  "catalogues.sheet.key": "Tá an liosta sínithe leis an eochair a bhfuil an mhéarlorg seo uirthi:",
+  "catalogues.sheet.means":
+    "Cuir i gcomparáid é leis an gceann a fhoilsíonn a cothaitheoir in áit eile. Níl a fhios ag Tervin cé leis an eochair. As seo amach stopann sé léamh a aimsíonn eochair eile.",
+  "catalogues.sheet.lists":
+    "Is é {number} uimhir an liosta, le {n, plural, one {# bhreiseán} two {# bhreiseán} few {# bhreiseán} many {# mbreiseán} other {# breiseán}}.",
+  "catalogues.sheet.add": "Cuir leis",
+  "extensions.from": "ó {id}",
+  "extensions.planChanged":
+    "D'athraigh comhaid {id} tar éis na línte seo a liostú. Níor ritheadh rud ar bith. Is iad seo a línte anois.",
+  "extensions.notice": "Níl an breiseán {id} in úsáid. {why} Tá sé ag Socruithe, Casta, Breiseáin.",
+  "sidecars.unread": "Níorbh fhéidir le Tervin sidecars an tionscadail seo a léamh: {why}",
+  "sidecars.none": "Ní fhógraíonn {project} aon sidecar.",
+  "sidecars.held": "D'fhiafraigh Tervin Rules faoi {name} a thosú. Freagair ar an mbileog faofa é.",
+  "sidecars.cwd": "Ritheann sé in {cwd}",
+  "sidecars.file": "{path}, comhad sa stór seo, SHA-256 {sha}…",
+  "sidecars.start": "Tosaigh",
+  "sidecars.stop": "Stop",
+  "sidecars.log": "Loga",
+  "sidecars.log.whose": "Focail {name} féin, mar a chlóigh sé iad:",
+  "sidecars.log.none": "Níor thosaigh Tervin é.",
+  "contributions.title": "Ó sidecars",
+  "contributions.none": "Níor chuir aon sidecar rud ar bith leis.",
+  "contributions.from": "Ó sidecar {name}",
+  "contributions.badge": "Ó sidecar {name}, faoi {target}",
+  "contributions.extension.title": "A thaispeánann sé",
+  "contributions.extension.from": "Ón mbreiseán {name}",
+  "contributions.extension.badge": "Ón mbreiseán {name}, faoi {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, mar rabhadh: {text}",
+  "contributions.more": "{n} eile i Socruithe, Sidecars",
+  "contributions.answer": "Freagair ceist {name}: {title}",
+  "form.asks": "Fiafraíonn {name}",
+  "form.no_password": "Ná clóscríobh focal faire anseo. Téann sé seo chuig {name}.",
+  "form.send": "Seol chuig {name}",
+  "form.decline": "Diúltaigh",
+  "form.choose": "Gan roghnú",
+  "form.required": "Teastaíonn freagra ar {label} sular féidir é seo a sheoladh.",
+  "form.requiredMark": "(teastaíonn freagra)",
+  "form.whole": "Glacann {label} slánuimhir.",
+  "form.number": "Glacann {label} uimhir.",
+  "workspace.entry.panes":
+    " · {n, plural, one {# phána} two {# phána} few {# phána} many {# bpána} other {# pána}}",
+  "workspace.tag.notRunning": "gan rith",
+  "workspace.tag.notRunning.why": "Níl an truicear seo ag rith, mar sin ní mheaitseálann sé rud ar bith.",
+  "workspace.tag.offInFile": "múchta sa chomhad",
+  "workspace.tag.offInFile.why":
+    "Mhúch an comhad tiomnaithe an truicear seo. Ní mheaitseálann sé rud ar bith.",
+  "workspace.tag.outputAttached": "aschur ceangailte",
+  "workspace.tag.outputAttached.why":
+    "Iarrann an truicear seo go seolfaí aschur an ordaithe inar mheaitseáil sé leis an leid sin.",
+  "workspace.tag.noOutputAttached": "gan aschur ceangailte",
+  "workspace.tag.noOutputAttached.why":
+    "Níor iarr sé aschur an ordaithe mheaitseáilte a cheangal, agus ní dhéanann an gníomh sin rud ar bith gan é.",
+  "workspace.tag.enabled": "cumasaithe",
+  "workspace.tag.enabled.why": "Clúdaithe ag an bhfreagra atá taifeadta thíos.",
+  "workspace.tag.notEnabled": "gan chumasú",
+  "workspace.tag.notEnabled.why":
+    "Fuair Tervin é seo agus níor dúradh leis go bhféadfar é a úsáid. Meaitseálann an truicear fós; ní tharlaíonn an gníomh seo.",
+  "workspace.tag.found": "aimsithe · gan chumasú",
+  "workspace.tag.found.why": "Fuair Tervin an comhad seo agus níor dúradh leis go bhféadfar é a úsáid.",
+  "workspace.tag.matchingNow": "ag meaitseáil anois",
+  "workspace.tag.matchingNow.why":
+    "Tiomsaíodh é ag oscailt an tionscadail agus tá sé ag meaitseáil aschur an tionscadail seo. Is gníomh ar ghníomh a chinneann an freagra thíos.",
+  "workspace.tag.unreadable": "níorbh fhéidir a léamh",
+  "workspace.tag.unreadable.why":
+    "Níorbh fhéidir le Tervin an comhad seo a léamh, mar sin níl rud ar bith anseo le cumasú.",
+  "workspace.action.runs": "Ritheann",
+  "workspace.action.startsThread": "Tosaíonn Thread",
+  "workspace.action.highlight": "Marcálann an líne",
+  "workspace.action.notify": "Deir é",
+  "workspace.action.capture": "Breacann ar an Block é",
+  "workspace.active.highlight":
+    "Ní dhéantar: ní mharcálann rud ar bith sa leagan seo líne laistigh de phána. Is é an marc a fhágann meaitseáil an nóta ar a Block.",
+  "workspace.active.notify":
+    "Gníomhach cheana: líne amháin i do ráille fógraí le hainm an truiceir seo ón gcomhad seo. Ní ritheann sé rud ar bith agus ní sheolann sé rud ar bith.",
+  "workspace.active.capture":
+    "Gníomhach cheana: ní ritheann sé seo rud ar bith agus ní sheolann sé rud ar bith.",
+  "workspace.reach.notebook.prose": "Prós amháin: níl aon chealla orduithe sa leabhar nótaí seo.",
+  "workspace.reach.notebook.cells": "Cealla orduithe, a ritear ceann ar cheann ón bpainéal Leabhair nótaí.",
+  "workspace.reach.savedCommands":
+    "Liostaithe anseo, agus níor glacadh leo: ní thairgeann Orduithe sábháilte ach na cinn a shábháil tú ar an meaisín seo. Ní chuireann cumasú iad seo leis.",
+  "workspace.reach.layout":
+    "Ní osclaítear é ach ón áit seo, trí Review: liostaíonn sé comhadlann agus ordú gach pána, agus caitheann sé amach aon rud a ainmníonn an comhad le rith, sula n-osclaítear rud ar bith, agus ní osclaítear rud ar bith go dtí go mbrúnn tú Oscail ansin. Teastaíonn an chomhadlann seo a bheith cumasaithe chun é a léamh. Ní thairgeann Naisc → Cumraíochtaí lainseála ach na cinn atá stóráilte ar an meaisín seo.",
+  "workspace.layout.review": "Review",
+  "workspace.reach.sidecars":
+    "Cláir a iarrann an tionscadal seo ar Tervin iad a choinneáil ag rith. Ní thosaíonn cumasú aon cheann acu: ní thosaíonn gach ceann ach nuair a bhrúnn tú Tosaigh i Socruithe, Casta, Sidecars, agus rialú seachtrach ar siúl, agus téann a líne ordaithe chuig Tervin Rules fós. Is leis an sidecar féin a seolann sé thar an líonra, agus ní fhaireann Tervin air.",
+  "workspace.reach.routing":
+    "Rialacha a mholann cén gníomhaire a dtéann Task chuige. Ligeann cumasú do na rialacha atá ar siúl an gníomhaire a roghnú chun tosaigh ar do chuidse, as measc do phróifílí féin; ní ainmníonn riail ach runtime agus rud ar bith eile, agus ní ritheann sí rud ar bith.",
+  "workspace.reach.policy":
+    "Ní chlúdaíonn cumasú na comhadlainne seo é. Deir Socruithe, Faomhadh cé na rialacha seo atá i bhfeidhm, agus is ansin a fhaomhtar riail a cheadaíonn.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {Ceadaíonn # cheann acu, agus níl sé} two {Ceadaíonn # cheann acu, agus níl siad} few {Ceadaíonn # cheann acu, agus níl siad} many {Ceadaíonn # gcinn acu, agus níl siad} other {Ceadaíonn # ceann acu, agus níl siad}} i bhfeidhm ach amháin fad atá bearta beachta an chomhaid seo faofa agat ansin.",
+  "workspace.routing.keywords": "nuair a deir an Task",
+  "workspace.routing.categories": "nó don chatagóir",
+  "workspace.routing.off.why": "Mhúch an comhad tiomnaithe an riail seo. Ní roghnaíonn sí rud ar bith.",
+  "workspace.routing.always": "choíche uaithi féin: gan eochairfhocal ná catagóir",
+  "workspace.decision.rules":
+    "{lines} agus {n, plural, one {# riail ródaithe} two {# riail ródaithe} few {# riail ródaithe} many {# riail ródaithe} other {# riail ródaithe}}",
+  "workspace.reach.triggers":
+    "Tá siad seo ag meaitseáil aschur an tionscadail seo anois. Ní chlúdaíonn cumasú ach an dá ghníomh a fhágann an pána: ordú a rith, agus Thread a thosú le haschur an ordaithe mheaitseáilte ceangailte. Téann ordú a ritheann truicear chuig Tervin Rules fós, cosúil le ceann a chlóscríobh tú.",
+  "workspace.stale":
+    "D'athraigh na comhaid seo ó chumasaigh tú iad ar {when}, mar sin ní chlúdaíonn an freagra sin a bhfuil thuas a thuilleadh. Ní ritheann ná ní thosaíonn rud ar bith uaidh seo go dtí go léitear arís é.",
+  "workspace.stale.matching":
+    " Tá a {n, plural, one {# thruicear} two {# thruicear} few {# thruicear} many {# dtruicear} other {# truicear}} fós ag meaitseáil aschur an tionscadail seo, rud nach ritheann rud ar bith.",
+  "workspace.unattended.lead": "A dtosaíonn cumasú gan tusa: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}} a ritheann truicear anseo",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} two {# Thread} few {# Thread} many {# Thread} other {# Thread}} a thosaíonn truicear anseo",
+  "workspace.unattended.and": ", agus ",
+  "workspace.unattended.rules":
+    ". Scaoileann truicear nuair a mheaitseálann patrún aschur an tionscadail seo, gan aon duine i láthair. Cuirtear ordú a ritheann sé faoi bhráid Tervin Rules mar aon ordú eile: stopann siad a n-ainmníonn riail agus a ndeir an rangaitheoir go bhfuil riosca leis, agus ceadaíonn siad an chuid eile gan fiafraí.",
+  "workspace.unattended.output":
+    " Seolann Thread a iarrann freisin aschur an ordaithe mheaitseáilte a cheangal an t-aschur sin chuig cibé gníomhaire a ritheann é; sin an t-aon rud sa chomhadlann seo a fhágann an meaisín seo.",
+  "workspace.decision.lines":
+    "{n, plural, one {an # líne ordaithe seo} two {an # líne ordaithe seo} few {na # líne ordaithe seo} many {na # líne ordaithe seo} other {na # líne ordaithe seo}}",
+  "workspace.decision.above": "a bhfuil thuas",
+  "workspace.decision.notPolicy": "{lines}, ní policy.yaml",
+  "workspace.decision.given":
+    "Cumasaithe ar {when}, do {lines} go beacht. Fiafraítear arís má athraítear aon cheann acu.",
+  "workspace.decision.pending":
+    "Taifeadann cumasú gur léigh tú {lines}. Is de láimh a thosaítear sreabhadh oibre, cill leabhair nótaí agus cumraíocht lainseála fós, agus téann gach céim de cheann chuig Tervin Rules; má athraítear aon cheann de na comhaid seo fiafraítear arís seachas an freagra seo a fháil le hoidhreacht.",
+  "workspace.decision.withdraw": "Tarraing siar",
+  "workspace.decision.enable": "Cumasaigh don tionscadal seo",
+  "keymap.scope.global": "I ngach áit",
+  "keymap.scope.global.hint":
+    "I bhfeidhm cibé áit a bhfuil an méarchlár, istigh i bpána san áireamh. Ní shroicheann teaglaim anseo an teirminéal choíche.",
+  "keymap.scope.terminal": "I bpána teirminéil",
+  "keymap.scope.terminal.hint":
+    "Meaitseáiltear roimh na ceangail dhomhanda iad fad atá an fócas ar phána, mar sin folaíonn ceangal anseo ceann domhanda den chruth céanna seachas teacht salach air.",
+  "keymap.scope.overlay": "Fad atá forleagan oscailte",
+  "keymap.scope.overlay.hint":
+    "An pailéad, an cuardach, Socruithe agus an chuid eile. Tá an méarchlár acu seo cheana, mar sin is ceangal é Escape anseo agus ní ceangal é litir lom fós.",
+  "keymap.scope.composer": "I mbosca teachtaireachta gníomhaire",
+  "keymap.scope.composer.hint": "An bosca leide ar dhromchla na nGníomhairí.",
+  "keymap.scope.approval": "I bpána a bhfuil faomhadh tarraingthe ann",
+  "keymap.scope.approval.hint":
+    "Pána a bhfuil a ghníomhaire ag feitheamh ar iarratas ar féidir le Tervin é a stopadh fós. Oibríonn eochracha an teirminéil anseo freisin. Níl ach diúltú ceangailte: teastaíonn brú ar an gcárta chun ceadú.",
+  "keymap.none.searchNext":
+    "Ní sheolann rud ar bith é. Níl céimniú trí mheaitseálacha ann ach laistigh den fhorleagan cuardaigh, ar Enter agus ⇧Enter.",
+  "keymap.none.searchPrev":
+    "Ní sheolann rud ar bith é. Céimníonn ⇧Enter siar laistigh den fhorleagan cuardaigh.",
+  "keymap.none.agentMode":
+    "Ní sheolann rud ar bith é, agus níl mód gníomhaire le timthriall tríd: ritheann Thread faoi phróifíl gníomhaire, a osclaíonn ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Is é bosca teachtaireachta an Thread féin a láimhseálann é; má athcheanglaítear anseo é ní bhogann sé é. Seolann ⌘⏎ agus ⌃⏎ araon.",
+  "keymap.component.agentInterrupt":
+    "Is é bosca teachtaireachta an Thread féin a láimhseálann é; má athcheanglaítear anseo é ní bhogann sé é. Ní idirbhriseann Escape an babhta ach sa mhód dúchasach eagarthóireachta leide, agus ní ach nuair a deir an runtime gur féidir babhta a idirbhriseadh; i móid vim agus emacs déanann ⌘. é.",
+  "keymap.component.composerRoute":
+    "Is é bosca teachtaireachta an Thread féin a láimhseálann é; má athcheanglaítear anseo é ní bhogann sé é. Iompaíonn ⌘I agus ⌃I araon an bealach, agus is í an lasc chéanna an rialtán Gníomhaire | Teirminéal ar an mbosca teachtaireachta le cliceáil.",
+  "keymap.sendText.empty": "Níl rud ar bith le seoladh. Scríobh an téacs, éaluithe san áireamh.",
+  "keymap.sendText.controlChar":
+    "Tá carachtar rialaithe litriúil sa téacs, nach féidir le lipéad an cheangail a thaispeáint. Scríobh é mar \\r, \n, \\t nó \\xHH ina ionad.",
+  "keymap.tabGoto.hint": "Suíomh an chluaisín ar an stiall, comhairthe ó 1.",
+  "keymap.tabGoto.refusal": "Is suíomh cluaisín é an argóint: slánuimhir, comhairthe ó 1.",
+  "keymap.hotkey.modifierOnly": "Is mionathraitheoir é sin leis féin, arb é tús teaglama é agus ní teaglaim.",
+  "keymap.hotkey.noModifier":
+    "Coinníonn an córas oibriúcháin eochair theo dhomhanda gan mhionathraitheoir do gach feidhmchlár, mar sin ní shroichfeadh an eochair cibé áit a bhfuil tú ag clóscríobh a thuilleadh. {advice}",
+  "keymap.hotkey.unnameable":
+    "Ní féidir le Tervin an eochair sin a ainmniú don chóras oibriúcháin. Úsáid litir, digit, eochair feidhme, saighead nó eochair phoncaíochta.",
+  "keymap.advice.apple": "Cuir Command, Control nó Option leis.",
+  "keymap.advice.other": "Cuir Control nó Alt leis.",
+  "keymap.terminal.tab": "Comhlánaíonn Tab focal in zsh agus fish.",
+  "keymap.terminal.escape": "Is eochairbhrú é Escape a bhfuil vim agus readline ag brath air.",
+  "keymap.terminal.enter": "Ritheann Enter an t-ordú.",
+  "keymap.terminal.backspace": "Cuireann Backspace an líne ordaithe in eagar.",
+  "disclosure.note.guided": "Abairt shimplí amháin faoi ordú, agus gan an dara ceann.",
+  "disclosure.note.standard": "An réamhshocrú. Mínithe san áit a bhfuil ceann le tabhairt ag dromchla.",
+  "disclosure.note.expert":
+    "Gan téacs mínitheach, agus gan deimhniú ar bith nach mbaineann le sábháilteacht. Fanann deimhnithe sábháilteachta: ní bhaineann aon leibhéal i Tervin ceann.",
+  "disclosure.readsToday":
+    "Léann dromchla amháin an leibhéal: in Guided, iompraíonn Block abairt amháin faoin ordú nuair atá ceann ag rangaitheoir Tervin, agus gan ceann nuair nach bhfuil. Ní athraíonn rud ar bith eile go fóill. Ní bhaineann Expert téacs ar bith, agus ní bhaineann aon leibhéal deimhniú sábháilteachta.",
+  "ledger.unread":
+    "Níorbh fhéidir an ledger a léamh: níorbh fhéidir leis an bhfuinneog seo fiafraí, rud nach ndeir rud ar bith faoina ritheadh. {detail}",
+  "ledger.reading": "Ag léamh an ledger…",
+  "ledger.actor.you": "Tusa, ag leid ar an meaisín seo.",
+  "ledger.actor.agent": "Babhta gníomhaire. {id} a thug an runtime air féin.",
+  "ledger.actor.trigger": "Truicear a chumraigh tú, darb ainm {name}.",
+  "ledger.actor.external":
+    "Rud éigin lasmuigh de Tervin a thug {tool} air féin. Ní féidir le soicéad a chruthú cé a cheangail leis.",
+  "ledger.actor.sidecar":
+    "An sidecar {name} ó .tervin/ an tionscadail seo, a thosaigh Tervin: bhí an nonce a thug Tervin dó leis an iarratas. Bheadh an nonce céanna ag próiseas atá ag rith mar thusa a léigh timpeallacht an sidecar.",
+  "ledger.actor.extension":
+    "Clár an bhreiseáin {id}, a d'iarr tú a thosú. Chinn Tervin Rules é sin, agus ní stopann Tervin a ndéanann an clár uaidh féin.",
+  "ledger.actor.unresolved":
+    "Níorbh fhéidir le Tervin a insint cé a rith é seo. Rith sé i bpána a osclaíodh do Thread, agus níor meaitseáladh aon seoladh a chonaic Tervin leis.",
+  "ledger.actor.unreadable":
+    "Gníomhaí nach féidir leis an leagan seo a léamh. Ní fios anseo cé a rith é seo.",
+  "ledger.gate.unreadable":
+    "Geata nach féidir leis an leagan seo a léamh. Ní deir rud ar bith anseo an bhféadfadh sé é seo a stopadh.",
+  "ledger.gate.held": "Choinnigh Tervin é seo sular ritheadh é agus d'fhan sé le freagra.",
+  "ledger.gate.observed":
+    "Chonaic Tervin é seo agus níorbh fhéidir leis é a stopadh. Tá sé taifeadta, ní faofa.",
+  "ledger.gate.ungated":
+    "Níor fhiafraigh aon riail faoin gceann seo, mar sin níor choinnigh rud ar bith é. Ní hionann sin agus é a cheadú.",
+  "ledger.column.stoppable":
+    "Ar choinnigh Tervin é seo sular ritheadh é, nó nár fhéach sé ach air ag dul thart.",
+  "ledger.when.unrecorded": "Níor thaifead Tervin cathain a thosaigh sé seo.",
+  "ledger.filter.notYou": "Gníomhairí, truicir agus aon rud lasmuigh de Tervin.",
+  "ledger.filter.couldntStop": "Chonaic Tervin iad seo ag dul thart agus níorbh fhéidir leis iad a chosc.",
+  "ledger.filter.stopped": "Diúltaithe sular ritheadh é, nó stoptha leath bealaigh.",
+  "ledger.controls.label": "Cúngaigh an ledger",
+  "ledger.search.label": "Cúngaigh an ledger de réir téacs",
+  "ledger.search.placeholder": "cúngaigh de réir ordaithe, cé a rith é, nó comhadlainne",
+  "ledger.count": "{shown} as {loaded} á dtaispeáint · na cinn is nuaí ar dtús",
+  "ledger.count.paged":
+    "{shown} as {loaded} á dtaispeáint · na cinn is nuaí ar dtús · na {limit} is nuaí, a fhad is a shroicheann an liosta seo",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Oscail taifead Tervin den seisiún gníomhaire a bhfuil an run seo comhdaithe faoi: a leideanna, cad a d'athraigh sé, agus cad a diúltaíodh.",
+  "ledger.thread.gone":
+    "Níl an Thread sin sa spás oibre seo a thuilleadh. Gearrann coinneáil stair an ghníomhaire siar, agus maireann ró ledger níos faide ná an rud a ainmníonn sé.",
+  "ledger.back": "Ar ais chuig an Ledger",
+  "ledger.seal.check": "Seiceáil an séala",
+  "ledger.seal.checking": "Á sheiceáil…",
+  "ledger.seal.checkRunning": "tá an siúl ag rith",
+  "ledger.seal.export": "Easpórtáil an ledger",
 };
 
 export const READ: LanguageFile["READ"] = {};
