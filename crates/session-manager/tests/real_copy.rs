@@ -15,7 +15,13 @@ fn copy(sshd: &SshdFixture, way: CopyWay, local: &Path, remote: &str) -> Result<
         remote: remote.to_string(),
         name: String::new(),
     };
-    let argv = plan(&request, None)?.argv;
+    let plan = plan(&request, None)?;
+    // As the shown line does, by the real mkdir.
+    if let Some(folder) = &plan.make {
+        let made = Command::new("/bin/mkdir").arg(folder).status();
+        assert!(made.map_err(|e| e.to_string())?.success());
+    }
+    let argv = plan.argv;
     let out = Command::new(&argv[0])
         .arg("-F")
         .arg(sshd.client_config())
@@ -68,14 +74,16 @@ fn every_awkward_name_arrives_as_itself_both_ways() {
         copy(&sshd, CopyWay::ToHost, &here.join(name), &far).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(std::fs::read_to_string(there.join(name)).unwrap(), name);
         copy(&sshd, CopyWay::FromHost, &back, &far).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(std::fs::read_to_string(back.join(name)).unwrap(), name);
+        let got = back.join(format!("{name} from {ALIAS}"));
+        assert_eq!(std::fs::read_to_string(got.join(name)).unwrap(), name);
+        assert_eq!(std::fs::read_dir(&got).unwrap().count(), 1);
     }
     // One entry for each name and no more, so nothing ran and nothing else was fetched.
     assert_eq!(std::fs::read_dir(&back).unwrap().count(), NAMES.len());
 }
 
 #[test]
-fn a_folder_is_copied_whole_and_home_on_the_host_is_the_accounts() {
+fn a_folder_goes_there_whole_and_only_a_file_comes_back() {
     let sshd = match SshdFixture::start() {
         Ok(sshd) => sshd,
         Err(reason) => {
@@ -99,10 +107,15 @@ fn a_folder_is_copied_whole_and_home_on_the_host_is_the_accounts() {
     // Out of the home folder and back down, so that nothing is written in a real one.
     let up = "../".repeat(dirs::home_dir().unwrap().components().count());
     let through_home = format!("~/{up}{}", far.trim_start_matches('/'));
-    copy(&sshd, CopyWay::FromHost, &root.join("back"), &through_home)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let back = root.join("back");
+    let page = format!("{through_home}/deep/page");
+    copy(&sshd, CopyWay::FromHost, &back, &page).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        std::fs::read_to_string(root.join("back/sent/deep/page")).unwrap(),
+        std::fs::read_to_string(back.join(format!("page from {ALIAS}/page"))).unwrap(),
         "text"
     );
+    // Its names could become one file here, so scp is never told it may take a folder.
+    assert!(copy(&sshd, CopyWay::FromHost, &back, &through_home).is_err());
+    let empty = back.join(format!("sent from {ALIAS}"));
+    assert_eq!(std::fs::read_dir(empty).unwrap().count(), 0);
 }

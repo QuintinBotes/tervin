@@ -4,9 +4,9 @@
 
 | Finding | Done |
 | --- | --- |
-| 1, P1: a file made on this Mac after the checks and before `scp` writes is replaced | Narrowed: said on the sheet, in SECURITY.md and the changelog for as long as it holds. `scp` has no way to refuse, and Tervin does not run it |
-| 2, P1: names that differ only in capitals become one file on this Mac | Narrowed: said on the sheet. `scp` offers no way to see it beforehand |
-| 3, P2: a folder fetched from a host follows links too | Fixed: said on the sheet |
+| 1, P1: a file made on this Mac after the checks and before `scp` writes is replaced | Fixed after the review: the line makes a new folder with `/bin/mkdir`, which refuses a taken name, and `scp` runs only after it |
+| 2, P1: names that differ only in capitals become one file on this Mac | Fixed after the review: only files are fetched, never `-r`. Whole folders are a question for the owner |
+| 3, P2: a folder fetched from a host follows links too | Gone: a folder is no longer fetched |
 | 4, P2: `mosh` found through the login shell's PATH and started by a bare name | Fixed: started by its path, with the PATH its `mosh-client` is on |
 | 5, P2: `--predict-overwrite` not known | Fixed |
 | 6, P2: a file link in a pane where `mosh` was typed opens this Mac's file | Pre-existing, and the same for a typed `ssh`; not changed |

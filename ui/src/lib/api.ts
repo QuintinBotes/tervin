@@ -7038,9 +7038,9 @@ export interface CopyRequest {
   name: string;
 }
 
-/** The `scp` command that makes a copy, as words. Runs nothing and reaches no host. */
+/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
 export const hostCopyPlan = (request: CopyRequest) =>
-  invoke<{ argv: string[]; notes: string[] }>("host_copy_plan", { request });
+  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
 
 /** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
 export interface TailscaleMachine {

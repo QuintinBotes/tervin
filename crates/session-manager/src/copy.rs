@@ -1,4 +1,4 @@
-//! The `scp` command that copies one file or folder to a host, or from it (#1012).
+//! The `scp` command that copies a file or a folder to a host, or a file from it (#1012).
 //!
 //! Tervin composes the words and runs none of them. The person reads the line, and it is their
 //! own Return in a pane that starts it, so `scp`'s questions and progress are theirs to see.
@@ -16,8 +16,8 @@ pub enum CopyWay {
     FromHost,
 }
 
-/// What a person asked to copy. `name` is what it is called on this Mac, and is read only on the
-/// way from a host; empty takes the name it has there.
+/// What a person asked to copy. `name` is what the new folder on this Mac is called, and is read
+/// only on the way from a host; empty names it after the file and the host.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyRequest {
@@ -32,6 +32,9 @@ pub struct CopyRequest {
 /// The command, and what a person should know before running it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CopyPlan {
+    /// The folder `/bin/mkdir` has to make before `argv` may start. It refuses a name that is
+    /// taken, which `scp` has no way to do.
+    pub make: Option<String>,
     pub argv: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -79,51 +82,58 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             }
             argv.push(local.display().to_string());
             argv.push(format!("{alias}:{remote}"));
-            Ok(CopyPlan { argv, notes })
+            Ok(CopyPlan {
+                make: None,
+                argv,
+                notes,
+            })
         }
         CopyWay::FromHost => {
             let source = remote.trim_end_matches('/');
             if source.is_empty() {
-                return Err(format!("Say which file or folder on {alias} to copy."));
+                return Err(format!("Say which file on {alias} to copy."));
             }
             if !local.is_dir() {
                 return Err(format!("{} is not a folder on this Mac.", local.display()));
             }
+            let file = source.rsplit('/').next().unwrap_or_default();
             let name = match name.as_str() {
-                "" => source.rsplit('/').next().unwrap_or_default(),
-                given => given,
+                "" => format!("{file} from {alias}"),
+                given => given.to_string(),
             };
-            if matches!(name, "" | "." | ".." | "~") || name.contains('/') {
-                return Err("Give it a plain name for this Mac.".to_string());
+            if [file, &name]
+                .iter()
+                .any(|n| matches!(*n, "" | "." | ".." | "~"))
+                || name.contains('/')
+            {
+                return Err(
+                    "Give a file there and a plain name for the new folder here.".to_string(),
+                );
             }
-            let to = local.join(name);
-            // `symlink_metadata`, so a link that leads nowhere counts: scp would write through it.
-            match std::fs::symlink_metadata(&to) {
+            let folder = local.join(name);
+            // `symlink_metadata`, so a link that leads nowhere counts: mkdir refuses that too.
+            match std::fs::symlink_metadata(&folder) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{} could not be looked at: {e}", to.display())),
+                Err(e) => return Err(format!("{} could not be looked at: {e}", folder.display())),
                 Ok(_) => {
                     return Err(format!(
-                        "{} already exists, and scp would replace it or write into it without a \
-                         question. Give the copy another name.",
-                        to.display()
+                        "{} already exists. Give the new folder another name.",
+                        folder.display()
                     ))
                 }
             }
-            // It takes a file as well, and from here nothing says which of the two this is.
-            argv.push("-r".to_string());
+            // No `-r`. Two names in a folder there that differ only in capitals would become one
+            // file on most Macs' disks, and scp says nothing of it.
             argv.push(format!("{alias}:{}", literal(source)));
-            argv.push(to.display().to_string());
+            argv.push(folder.join(file).display().to_string());
             Ok(CopyPlan {
+                make: Some(folder.display().to_string()),
                 argv,
                 notes: vec![
-                    format!(
-                        "Nothing on this Mac is called {} now. scp does not ask, so a file made \
-                         there before it starts to write is replaced.",
-                        to.display()
-                    ),
-                    "If it is a folder, scp follows links inside it, so what they point at on the \
-                     host is copied too. Two names in it that differ only in capitals become one \
-                     file on a disk that does not tell them apart, as most Macs' do not."
+                    "The file goes into a new folder, so nothing on this Mac is replaced. If that \
+                     name is taken when you press Return, nothing is copied."
+                        .to_string(),
+                    "One file at a time: scp refuses a folder here and leaves the new one empty."
                         .to_string(),
                 ],
             })
@@ -177,26 +187,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("report.csv"), "mine").unwrap();
         std::os::unix::fs::symlink("/nowhere/at/all", dir.path().join("gone")).unwrap();
-        for (remote, name) in [
-            ("/srv/report.csv", ""),
-            ("/srv/x", "report.csv"),
-            ("gone", ""),
-        ] {
+        for (remote, name) in [("/srv/x", "report.csv"), ("/srv/x", "gone")] {
             let why =
                 plan(&request(CopyWay::FromHost, dir.path(), remote, name), None).unwrap_err();
             assert!(why.contains("already exists"), "{why}");
         }
         let free = plan(
-            &request(
-                CopyWay::FromHost,
-                dir.path(),
-                "/srv/report.csv",
-                "theirs.csv",
-            ),
+            &request(CopyWay::FromHost, dir.path(), "/srv/report.csv", ""),
             None,
         )
         .unwrap();
-        assert_eq!(free.argv[..4], ["scp", "-s", "-r", "prod:/srv/report.csv"]);
+        let folder = dir.path().join("report.csv from prod");
+        assert_eq!(free.make, Some(folder.display().to_string()));
+        // Never `-r`: a folder's names could become one file here.
+        assert_eq!(
+            free.argv,
+            [
+                "scp",
+                "-s",
+                "prod:/srv/report.csv",
+                &folder.join("report.csv").display().to_string()
+            ]
+        );
     }
 
     #[test]

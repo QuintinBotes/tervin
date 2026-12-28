@@ -2904,11 +2904,11 @@ export const STRINGS = {
   "hostCopy.sheet": "Copy files: {host}",
   "hostCopy.from": "From {host}",
   "hostCopy.to": "To {host}",
-  "hostCopy.remote.from": "File or folder on {host}. Without a leading / it starts at your home there.",
+  "hostCopy.remote.from": "File on {host}, one at a time. Without a leading / it starts at your home there.",
   "hostCopy.remote.to": "Where it goes on {host}: a folder, or a new name. Empty is your home there.",
-  "hostCopy.local.into": "Folder on this Mac to put it in",
+  "hostCopy.local.into": "Where on this Mac the new folder goes",
   "hostCopy.local.what": "File or folder on this Mac",
-  "hostCopy.name": "Name on this Mac. Empty keeps the name it has there.",
+  "hostCopy.name": "Name of the new folder the file goes into. Empty names it after the file and the host.",
   "hostCopy.pick.file": "Choose a file",
   "hostCopy.pick.folder": "Choose a folder",
   "hostCopy.show": "Show the command",
@@ -2916,7 +2916,7 @@ export const STRINGS = {
   "hostCopy.press": "Open a pane with it",
   "hostCopy.pane": "Copy · {host}",
   "hostCopy.shell":
-    "A path here holds a quote or a backslash, which your shell reads in its own way, so Tervin cannot write the command for it.",
+    "Your shell reads a quote, a backslash or && in its own way, so Tervin cannot write this command for it.",
   "keptShell.open": "Open a shell that stays",
   "keptShell.open.why":
     "Kept by the host's own tmux. You read what it does there before anything is sent.",

@@ -1,5 +1,5 @@
 /**
- * Copy a file or a folder to a host, or from it, with the person's own `scp` (#1012).
+ * Copy a file or a folder to a host, or a file from it, with the person's own `scp` (#1012).
  *
  * The line is shown whole and Tervin never runs it. The press opens a pane with the line waiting
  * for its prompt, as a saved layout's command waits, and the Return is the person's: `scp` then
@@ -46,7 +46,7 @@ export function HostCopySheet({
     try {
       const plan = await api.hostCopyPlan(asked);
       if (mine !== turn.current) return null;
-      const line = copyLine(plan.argv, useWorkspace.getState().environment?.shell);
+      const line = copyLine(plan.argv, useWorkspace.getState().environment?.shell, plan.make);
       setShown(line === null ? null : { line, notes: plan.notes });
       setProblem(line === null ? t("hostCopy.shell") : null);
       return line;

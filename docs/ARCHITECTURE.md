@@ -3143,8 +3143,9 @@ verbatim.
 Neither runs it: the press opens a new pane with the line waiting, offered as a saved layout's command is, and the Return
 is the person's, so `scp`'s questions and progress are where they are and a restart never copies again. It asks for the
 SFTP protocol by name, because under the old one a remote path is a line for the host's shell. A path it fetches is still
-a pattern to `scp`, so `a[1].txt` is escaped. A name that exists on this Mac is refused rather than warned about, since
-`scp` has no way to refuse it itself.
+a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
+that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
+way: names that differ only in capitals would become one file here.
 
 `session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and

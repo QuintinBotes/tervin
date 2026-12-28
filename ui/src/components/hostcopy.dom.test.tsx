@@ -6,6 +6,9 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
@@ -15,8 +18,9 @@ import { HostCopySheet } from "./HostCopy";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
-const ARGV = ["scp", "-s", "-r", "prod:/srv/two words", "/Users/me/Downloads/two words"];
-const LINE = "scp -s -r 'prod:/srv/two words' '/Users/me/Downloads/two words'";
+const MAKE = "/Users/me/Downloads/new one";
+const ARGV = ["scp", "-s", "prod:/srv/two words", `${MAKE}/two words`];
+const LINE = `/bin/mkdir '${MAKE}' && scp -s 'prod:/srv/two words' '${MAKE}/two words'`;
 const panes = () => Object.values(useWorkspace.getState().panes);
 
 beforeEach(() => {
@@ -28,11 +32,11 @@ afterEach(() => {
 });
 
 it("shows the whole command, and a press leaves it waiting in a new pane of this Mac's own shell", async () => {
-  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ argv: ARGV, notes: ["scp does not ask."] });
+  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, notes: ["scp does not ask."] });
   const write = vi.spyOn(api, "ptyWrite");
   const opened = vi.fn();
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={opened} />);
-  fireEvent.change(screen.getByLabelText(/File or folder on prod/), { target: { value: "/srv/two words" } });
+  fireEvent.change(screen.getByLabelText(/File on prod/), { target: { value: "/srv/two words" } });
   fireEvent.click(screen.getByText("Show the command"));
   expect((await screen.findByTestId("host-copy-line")).textContent).toBe(LINE);
   expect(screen.getByText("scp does not ask.")).toBeDefined();
@@ -48,9 +52,9 @@ it("shows the whole command, and a press leaves it waiting in a new pane of this
   expect(write).not.toHaveBeenCalled();
 });
 
-it("opens nothing when a file with that name appeared after the command was shown", async () => {
+it("opens nothing when the new folder's name was taken after the command was shown", async () => {
   vi.spyOn(api, "hostCopyPlan")
-    .mockResolvedValueOnce({ argv: ARGV, notes: [] })
+    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, notes: [] })
     .mockRejectedValueOnce({ code: "copy", message: "/x already exists" });
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
   fireEvent.click(screen.getByText("Show the command"));
@@ -71,4 +75,21 @@ it("a_line_reads_back_as_the_same_words_in_a_real_shell_or_is_not_written", () =
     expect(copyLine(["scp", "it's", "x"], shell)).toBeNull();
     expect(copyLine(["scp", "a,b", "x"], shell)).toBe("scp 'a,b' 'x'");
   }
+});
+
+it("a_download_starts_only_where_its_folder_was_newly_made_and_replaces_nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "it's new "));
+  const folder = join(dir, "a b");
+  // `cp` stands in for `scp`; the real one is driven in real_copy.rs.
+  writeFileSync(join(dir, "theirs"), "theirs");
+  const line = copyLine(["cp", join(dir, "theirs"), join(folder, "f")], "zsh", folder)!;
+  const run = () => execFileSync("/bin/sh", ["-c", line], { stdio: "ignore" });
+  run();
+  expect(readFileSync(join(folder, "f"), "utf8")).toBe("theirs");
+  writeFileSync(join(folder, "f"), "mine");
+  expect(run).toThrow();
+  expect(readFileSync(join(folder, "f"), "utf8")).toBe("mine");
+  rmSync(dir, { recursive: true });
+  for (const shell of ["nu", "nushell", "pwsh", null]) expect(copyLine(["scp", "a", "b"], shell, "/n")).toBeNull();
+  expect(copyLine(["scp", "a", "b"], "fish", "/n")).toBe("'/bin/mkdir' '/n' && scp 'a' 'b'");
 });
