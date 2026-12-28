@@ -43,7 +43,18 @@ fn main() {
     assert_eq!(keys.len(), 2, "{keys:?}");
     let keys = run("keys with terminals");
     assert_eq!(keys[1..], ["Quit=", "Quit and End Terminals="], "{keys:?}");
-    println!("quit_question: 6 passed");
+    // a_shutdown_waits_only_where_unsaved_text_would_be_lost
+    assert_eq!(run("shutdown at once"), ["ended"]);
+    assert_eq!(
+        run("shutdown with unsaved text"),
+        ["asked", "still running"]
+    );
+    // and_so_it_does_while_the_question_about_that_text_is_open
+    assert_eq!(
+        run("unsaved text, then shutdown"),
+        ["asked", "still running"]
+    );
+    println!("quit_question: 8 passed");
 }
 
 #[cfg(target_os = "macos")]
@@ -56,6 +67,7 @@ mod child {
     use objc2_app_kit::{NSApplication, NSApplicationDelegate};
     use objc2_foundation::{NSDate, NSRunLoop};
     use tervin_app::quit::{platform, Answer, Question};
+    use tervin_app::window_files::{AllFiles, WindowFiles};
 
     define_class!(
         #[unsafe(super(NSObject))]
@@ -101,12 +113,24 @@ mod child {
         let asks = move || (mode != "idle").then(|| question(&mode));
         platform::install(Box::new(asks), answer).expect("the question is installed");
 
-        app.terminate(None);
+        let mode = std::env::var("TERVIN_QUIT_CHILD").unwrap();
+        if mode.contains("unsaved text") {
+            AllFiles::default().told(
+                "main",
+                WindowFiles {
+                    panes: vec![],
+                    unsaved: vec!["/p/notes.md".into()],
+                },
+            );
+        }
+        if mode.starts_with("shutdown ") {
+            shut_down();
+        } else {
+            app.terminate(None);
+        }
         turn();
         println!("still running");
-        if ASKED.load(Ordering::SeqCst) == 1
-            && std::env::var("TERVIN_QUIT_CHILD").unwrap() == "person"
-        {
+        if ASKED.load(Ordering::SeqCst) == 1 && mode == "person" {
             app.terminate(None);
             turn();
             println!("not reached");
@@ -118,7 +142,7 @@ mod child {
         println!("asked");
         let nth = ASKED.fetch_add(1, Ordering::SeqCst);
         match question.title.as_str() {
-            "shutdown" => shut_down(),
+            "shutdown" | "unsaved text, then shutdown" => shut_down(),
             "twice" => {
                 NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).terminate(None);
                 turn();

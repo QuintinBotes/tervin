@@ -1653,6 +1653,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/Mark.tsx": { sites: false, because: "The mark: one inline SVG and no data." },
   "components/MarkdownView.tsx": { sites: true },
   "components/Notebook.tsx": { sites: true },
+  "components/FilePane.tsx": {
+    sites: false,
+    because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
+  },
+  "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
   "components/PaneTree.tsx": {
     sites: false,
     because:

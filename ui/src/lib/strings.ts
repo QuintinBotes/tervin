@@ -251,6 +251,8 @@ export const STRINGS = {
   "broadcast.addTab": "Broadcast also to {at}, “{tab}”: {panes}",
   "broadcast.added.one": "{names} was added to the broadcast: what you type in any member reaches it too.",
   "broadcast.added.many": "{names} were added to the broadcast: what you type in any member reaches them too.",
+  "broadcast.leftOut.files":
+    "{n, plural, one {1 pane showing a file was left out} other {# panes showing a file were left out}}: {names}.",
   "broadcast.otherTabs": "For a pane in another tab, search the palette for “Broadcast also to”.",
   "settings.label.tabCycle": "Ctrl+Tab",
   "settings.tabCycle.recent": "Last used",
@@ -2212,6 +2214,10 @@ export const STRINGS = {
   "windowMove.pane.to": "Move pane to {window}",
   "windowMove.window": "window {n}",
   "windowMove.window.in": "window {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "That window has its own unsaved text of {path}. Save or discard one of the two first.",
+  "windowMove.typedSince":
+    "Text typed in {path} while it moved is kept in this window. Open the file here to see it.",
   "windowMove.nothing": "There is no terminal here to move.",
   "windowMove.only": "Nothing to move: this is the only tab here, so a new window would look the same as this one.",
   "windowMove.tmux":
@@ -2288,6 +2294,7 @@ export const STRINGS = {
   // named when it is switched on (spec 051, US9).
   "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.openInSplit": "Open in a split: {path}",
   "palette.broadcast.add": "Add this pane to the broadcast",
   "palette.group.new": "Group this tab…",
   "palette.group.join": "Move this tab to group: {group}",
@@ -2606,11 +2613,20 @@ export const STRINGS = {
   "viewer.picture": "Picture",
   "viewer.bytes": " · {n} bytes",
   "viewer.back": "Back",
+  "viewer.split": "Open in a split",
+  "viewer.split.why": "Show this file in a pane beside the one in focus. An unsaved edit goes with it.",
+  "viewer.save.otherView":
+    "it is open twice here, and the language server works with the other one",
+  "filePane.unsaved": "Unsaved",
+  "filePane.kept": "The unsaved text of {path} is kept in this window until Tervin quits. Open the file again to save it.",
+  "filePane.notTerminal": "This pane shows a file, not a terminal. Focus a terminal first.",
+  "filePane.noFind": "This file is not open in an editor, so there is nothing to search here.",
   "viewer.closeAll": "{n, plural, one {Close} other {Close all #}}",
   "viewer.tabs.label": "Files open in this panel",
   "viewer.tabs.close": "Close {name}",
 
   "viewer.changed.reloaded": "This file changed on disk and the panel reloaded it.",
+  "viewer.changed.goneClean": "This file is no longer on disk. This is what it held.",
   "viewer.changed.gone": "This file is no longer on disk. Your edit is still here.",
   "viewer.changed.conflict": "This file changed on disk while you were editing it.",
   "viewer.changed.counts":

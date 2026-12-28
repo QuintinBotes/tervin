@@ -28,8 +28,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tervin_app::commands::{
-    forget_project_file, read_project_text, save_project_text, watch_project_file,
-    write_project_text,
+    forget_file, read_project_text, save_project_text, watch_project_file, write_project_text,
 };
 use tervin_app::open_files::{attribute, Attribution, OpenFileState, OpenFiles, ThreadLocation};
 
@@ -159,8 +158,7 @@ fn a_file_the_panel_has_closed_is_never_reported_again() {
     let files = OpenFiles::new();
     open(&files, &path, &root);
 
-    let closed = forget_project_file(&files, path.display().to_string(), &root, &[])
-        .expect("could not close");
+    let closed = forget_file(&files, &path.display().to_string());
     assert!(
         closed,
         "the close should report that something was watching"
@@ -173,12 +171,62 @@ fn a_file_the_panel_has_closed_is_never_reported_again() {
         "a closed file is not watched, whatever happens to it"
     );
 
-    let again = forget_project_file(&files, path.display().to_string(), &root, &[])
-        .expect("could not close");
+    let again = forget_file(&files, &path.display().to_string());
     assert!(
         !again,
         "closing twice is not an error, and says so honestly"
     );
+}
+
+/// The same file open in two windows is two copies on screen (#1029), so one window letting go of
+/// it, or saving it, says nothing for the other.
+#[test]
+fn a_file_closed_or_saved_in_one_window_is_still_watched_in_the_other() {
+    let project = Project::new();
+    let root = project.root();
+    let path = project.write("src/lib.rs", "one\n");
+    let name = path.display().to_string();
+    let (first, second) = (OpenFiles::new(), OpenFiles::new());
+    open(&first, &path, &root);
+    open(&second, &path, &root);
+
+    save_project_text(&first, name.clone(), "one\n", "two\n", &root, &[]).expect("a save");
+    assert!(settle(&first).is_empty(), "its own save");
+    assert_eq!(settle(&second).len(), 1, "somebody else's, for this window");
+
+    assert!(forget_file(&first, &name));
+    // Back to what the second one opened, which is news to it alone.
+    std::fs::write(&path, "one\n").expect("could not write");
+    assert!(settle(&first).is_empty());
+    assert_eq!(settle(&second).len(), 1);
+}
+
+#[test]
+fn of_two_windows_saving_over_the_same_version_at_once_one_is_refused() {
+    let project = Project::new();
+    let root = project.root();
+    let path = project.write("src/lib.rs", "0\n");
+    let name = path.display().to_string();
+    // Many rounds, because without the lock most of them happen to come out right.
+    for round in 0..50 {
+        let was = std::fs::read_to_string(&path).expect("could not read");
+        let start = std::sync::Barrier::new(2);
+        let saved = std::thread::scope(|scope| {
+            let save = |text: String| {
+                let (name, was, root, start) = (name.clone(), &was, &root, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    save_project_text(&OpenFiles::new(), name, was, &text, root, &[]).is_ok()
+                })
+            };
+            let both = [
+                save(format!("first {round}\n")),
+                save(format!("second {round}\n")),
+            ];
+            both.map(|one| one.join().expect("a save"))
+        });
+        assert_eq!(saved.iter().filter(|ok| **ok).count(), 1, "round {round}");
+    }
 }
 
 #[test]

@@ -15,6 +15,7 @@ import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Literal } from "@/design/tervin/Literal";
+import { setPaneFile } from "../lib/filepane";
 import { DRAFTS, isUnder, moveDrafts, unsavedUnder } from "./drafts";
 
 /** What was asked for. `at` is the folder something is made in, or the entry it is about. */
@@ -70,6 +71,12 @@ export function FileChangeBar({
       if (kind === "trash") for (const [path, text] of agreed) if (DRAFTS.get(path) === text) DRAFTS.delete(path);
       for (const path of kind === "rename" ? moveDrafts(at, to) : unsavedUnder(at)) {
         now.pushNotice(t("explorer.change.editLeft", { path }));
+      }
+      // After the edits, so the pane opens the new name with its text.
+      if (kind === "rename") {
+        for (const { id, content } of Object.values(now.panes)) {
+          if (content && isUnder(content.path, at)) setPaneFile(id, to + content.path.slice(at.length));
+        }
       }
     }
     onDone(kind === "trash" ? null : to);

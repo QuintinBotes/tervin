@@ -107,6 +107,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HostNote } from "./HostNote";
 import * as api from "../lib/api";
 import { handOver } from "../lib/attach";
+import { openFileInSplit } from "../lib/filepane";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
@@ -1108,6 +1109,11 @@ function RowMenu({
       label: t("explorer.menu.open"),
       testid: "explorer-menu-open",
       run: () => onOpen(state.path),
+    });
+    items.push({
+      label: t("viewer.split"),
+      testid: "explorer-menu-split",
+      run: () => openFileInSplit(state.path),
     });
   }
   items.push(

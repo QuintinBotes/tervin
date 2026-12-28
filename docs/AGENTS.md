@@ -2336,6 +2336,10 @@ group still shows the tab on screen and any tab that wants you.
 
 ### Windows
 
+Each row of `list-panes` has a `kind`. `terminal` is a shell or a program. `file` is a pane that shows
+a file (#1029), with its path in `file`; it takes no text and has no screen, and every verb that needs a
+terminal is refused with that reason.
+
 `list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
 it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
 that pane. It runs nothing (Low), goes through Tervin Rules as itself and leaves the two audit rows.

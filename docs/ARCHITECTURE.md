@@ -2983,7 +2983,7 @@ The gap it closes is real. `fs_write_text` compares the whole file against the b
 and refuses a write over somebody else's edit, but that check runs only at a save, so ten
 minutes of typing against a file an agent rewrote in the first thirty seconds ended in a refusal
 with all of that work behind it. Registration is explicit at both ends, `fs_watch_open` and
-`fs_watch_close`, so the watch set is exactly what is on screen, and a caller that stops closing
+`fs_watch_close`, so the watch set is exactly what is on screen, one set for each window, and a caller that stops closing
 files is refused with a sentence rather than silently unwatched. **A watch that could not be
 established is reported as not established:** `WatchedFile` carries `watching: false` and the
 operating system's own sentence, so the panel knows the only protection left is the check at Save.
@@ -3519,7 +3519,8 @@ past 32 pane definitions, 128 tree nodes or 16 levels, walked with a stack befor
 recurses, and for one id defined twice; it drops `program`, `args`, `env`, `profileId`, `remote`
 and `backendId` whatever their values and names each, by a table typed over `SavedPane`'s keys so
 a new field does not compile unclassified; it refuses a command holding a control character, a
-bidirectional formatting character, a line or paragraph separator or a lone surrogate; and it
+bidirectional formatting character, a line or paragraph separator or a lone surrogate; it drops a
+pane's `content` too, so a pane that showed a file opens as a terminal and the review says so; and it
 opens a directory only where the host resolved it, else at the root, said. Its configuration
 carries no project root and only absolute directories, so the window's project at Open cannot
 move one. The review draws every text from the file or the host through `visibleRuns`, with every
@@ -4759,7 +4760,8 @@ hours is given to macOS with a calendar trigger at their end; nothing in the win
 The banner for a password question is decided here too, from the terminal's `secure_input` edge and one
 second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
-A log out, restart or shut down is never asked about, and neither is an `e2e` build.
+A log out, restart or shut down is asked about only while a file holds unsaved text (`window_files.rs`), and an
+`e2e` build never asks.
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
@@ -5005,7 +5007,7 @@ workspace window in front (`window::front_workspace`, `main` when none is). An a
 one window is sent to the others as `rules://resolved`, as a banner's answer is.
 
 **Closing and quitting.** Closing `main` hides it, as before. Closing a later window is
-`window::closed`: its panes end, its pane places and kept output are dropped, its session row is
+`window::closed`, after a question where it holds a file's unsaved text: its panes end, its pane places and kept output are dropped, its session row is
 deleted, and the webview's last `pagehide` save is dropped by `workspace_save`. Only a close request
 does this; quitting destroys windows without one, so every window's session survives a quit.
 
@@ -5942,6 +5944,24 @@ vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up an
 the card registry is a second reader of the same markers, keyed by Block id, kept apart so that a
 change to how a Block is drawn does not take the chord's index with it, which is what let the losing
 prototype be deleted as a directory.
+
+### What a pane holds is on its record, not in the tree
+
+A pane holds a terminal unless its record carries `content`, a union told apart by `kind` whose one
+member is `file`, with a path (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
+from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
+it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
+pane shows a file and never picks the terminal beside it.
+
+One viewer, `FileViewer` in `components/MarkdownView.tsx`, is drawn by the file panel and by
+`components/FilePane.tsx`. What was read, what is unsaved and a save that is out are kept by path in
+`components/openfile.ts` and `components/drafts.ts`, outside both, so one file in two panes is one text
+and closing a pane does not end an edit. The session keeps the path and never the text.
+
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show files and which
+files hold unsaved text. `list-panes` prints the first with `kind` `file`, and `quit.rs` asks about the
+second before Tervin quits or a later window closes, since either ends the memory the text is in.
 
 ### Pane layouts are tree functions
 

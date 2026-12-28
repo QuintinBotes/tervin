@@ -86,6 +86,7 @@ import {
   startsAgent,
   type AgentSession,
   type HeldCommand,
+  type PaneContent,
   type SavedPane,
   type TabColour,
 } from "./session";
@@ -304,9 +305,19 @@ export const LAYOUT_MODES: LayoutMode[] = [
  */
 export type PaneProgressShown = Exclude<api.PaneProgress, { state: "clear" }>;
 
+/** A line of a file to go to. A new object each time, so asking for the same one goes there again. */
+export interface OpenLine {
+  path: string;
+  line: number;
+}
+
 /** A pane in the terminal canvas. */
 export interface Pane {
   id: string;
+  /** What it shows where that is not a terminal (#1029). A pane without it has a shell or had one. */
+  content?: PaneContent;
+  /** The line its file was opened at. Never saved. */
+  fileLine?: OpenLine;
   /**
    * What this pane was opened as — "Shell", or the host of an SSH session.
    *
@@ -767,8 +778,8 @@ function tabPaneTitles(
     const pane = panes[id];
     // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
     const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
-    const full = pane?.oscTitle ?? dir ?? tab.title;
-    const short = shortTabTitle(full);
+    const full = pane?.content?.path ?? pane?.oscTitle ?? dir ?? tab.title;
+    const short = pane?.content ? pane.title : shortTabTitle(full);
     if (seen.has(short)) continue;
     seen.add(short);
     out.push({ full, short });
@@ -971,7 +982,7 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
  * which it is. A pane that is both is counted once, as an agent's. A literal at its call
  * site, as {@link BROADCAST_NOTICE} is.
  */
-function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[], files: string[]): string | null {
   const named = (ids: string[]) =>
     ids
       .map((id) => panes.find((p) => p.id === id))
@@ -992,6 +1003,7 @@ function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]):
         : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
     );
   }
+  if (files.length > 0) parts.push(t("broadcast.leftOut.files", { n: files.length, names: named(files) }));
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -2701,7 +2713,7 @@ interface WorkspaceState {
    */
   markdownFile: string | null;
   /** The line of that file it was opened at, from a search result, or null. */
-  markdownLine: { path: string; line: number } | null;
+  markdownLine: OpenLine | null;
   /**
    * Every file the panel has open, in the order they were opened.
    *
@@ -5339,6 +5351,7 @@ function paneFromSaved(
     ...profileAppearance(profiles, saved.profileId),
     ...(saved.remote ? { remote: true } : {}),
     ...(saved.command ? { pendingCommand: saved.command } : {}),
+    ...(saved.content ? { content: saved.content } : {}),
   };
 }
 
@@ -7628,11 +7641,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Decided here, the one action the chord and the palette row both call with nothing
     // to pass, so neither entry point can let in what the other leaves out (spec 051
     // review round 1, run B).
+    const files = inTab.filter((id) => s.panes[id]?.content);
     const agents = inTab.filter((id) => s.panes[id]?.threadId);
     const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
-    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    const paneIds = inTab.filter((id) => ![...files, ...agents, ...fullScreen].includes(id));
     const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
-    const leftOut = leftOutSentence(named, agents, fullScreen);
+    const leftOut = leftOutSentence(named, agents, fullScreen, files);
     if (paneIds.length < 2) {
       // A broadcast of one member is ordinary typing with a mark over it, and of none a
       // mark over nothing. Whether the members it would have can be reached is a separate
@@ -7647,11 +7661,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `broadcastTargets` fans out only from a member, so a focused pane left out is the
     // one place typing does not go where the marks suggest.
     const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    // Files last and apart: the palette has no way to add one.
+    const canJoin = leftOutSentence(named, agents, fullScreen, []);
     const second =
-      leftOut === null
-        ? undefined
-        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
-          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+      [
+        canJoin,
+        focusedOut && "What you type in this pane reaches only it.",
+        canJoin && `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`,
+        leftOutSentence(named, [], [], files),
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined;
     set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
     if (second) s.pushNotice(second);

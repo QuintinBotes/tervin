@@ -273,12 +273,7 @@ pub(super) fn window(deps: &CtlDeps, pane_id: &str, act: WindowAct, tool: &str) 
         _ => act.verb().to_string(),
     };
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &action,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &action, super::no_terminal(deps, pane_id));
     };
     // Where the pane stands, its host included: a project's rule speaks only on this machine.
     let ctx = submit_context(deps, tool, &pane.cwd, &pane.host);
@@ -377,12 +372,7 @@ pub(super) fn send_key(deps: &CtlDeps, pane_id: &str, names: &[String], tool: &s
             .join(" ")
     );
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            &asked,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, &asked, super::no_terminal(deps, pane_id));
     };
     if names.is_empty() || names.len() > MOST_KEYS {
         return refused_unread(

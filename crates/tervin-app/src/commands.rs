@@ -44,13 +44,15 @@
 //!   written somewhere none of them was talking about. It
 //!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
-//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
-//!   it has on screen. The same helper for a fourth and fifth time and for the reason
-//!   the three above give: a path that could be watched but not read, or read but not
-//!   watched, would be a fourth answer to a question that has one. Neither writes
-//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//! - [`fs_watch_open`] — the same panel again, saying which files it has on screen. The same
+//!   helper and for the reason the three above give: a path that could be watched but not
+//!   read, or read but not watched, would be a fourth answer to a question that has one. It
+//!   writes nothing; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_watch_close`] is not confined: it only ends a watch the calling window made, and the
+//!   project may be another one by the time the file is closed. `crate::window_files` keeps paths
+//!   a window names, to print in `list-panes` and in the quit question, and opens none.
 //! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
 //!   the entry goes through the same helper and is then held open; the entry's own name is one
 //!   plain name and never followed (`crate::file_ops`).
@@ -13747,17 +13749,15 @@ pub struct WrittenFile {
 #[tauri::command]
 pub async fn fs_write_text(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
     text: String,
 ) -> Result<WrittenFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || {
-        save_project_text(&files.open_files, path, &expected, &text, &root, &worktrees)
-    })
-    .await
+    let files = state.open_files_of(window.label());
+    blocking(move || save_project_text(&files, path, &expected, &text, &root, &worktrees)).await
 }
 
 /// All of [`fs_write_text`] but the state lookup: the write, and the watch baseline that
@@ -13778,7 +13778,13 @@ pub fn save_project_text(
     project_root: &Path,
     thread_worktrees: &[PathBuf],
 ) -> Result<WrittenFile> {
+    // Two windows can have one file open. Without this both could compare with the same version
+    // before either wrote, and the second would replace the first unseen.
+    // shortcut: one lock for every file, until saves are frequent enough to wait for each other.
+    static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let saving = SAVING.lock();
     let written = write_project_text(requested, expected, text, project_root, thread_worktrees)?;
+    drop(saving);
     files.note_written(Path::new(&written.path), text);
     Ok(written)
 }
@@ -13941,14 +13947,14 @@ fn lsp_refused(why: String) -> CommandError {
 #[tauri::command]
 pub async fn fs_watch_open(
     state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
     path: String,
     expected: String,
 ) -> Result<crate::open_files::WatchedFile> {
     let root = state.project_root();
     let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || watch_project_file(&files.open_files, path, &expected, &root, &worktrees))
-        .await
+    let files = state.open_files_of(window.label());
+    blocking(move || watch_project_file(&files, path, &expected, &root, &worktrees)).await
 }
 
 /// All of [`fs_watch_open`] but the state lookup, so a test drives what the command runs
@@ -13971,23 +13977,26 @@ pub fn watch_project_file(
 /// same way as one whose watch was established — and a caller that believed otherwise
 /// should be able to find out rather than be told nothing.
 #[tauri::command]
-pub async fn fs_watch_close(state: State<'_, Arc<AppState>>, path: String) -> Result<bool> {
-    let root = state.project_root();
-    let worktrees = state.worktree_roots();
-    let files = state.inner().clone();
-    blocking(move || forget_project_file(&files.open_files, path, &root, &worktrees)).await
+pub async fn fs_watch_close(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::Window,
+    path: String,
+) -> Result<bool> {
+    let files = state.open_files_of(window.label());
+    blocking(move || Ok(forget_file(&files, &path))).await
 }
 
 /// All of [`fs_watch_close`] but the state lookup, so a test drives what the command runs
 /// rather than a second copy of it.
-pub fn forget_project_file(
-    files: &crate::open_files::OpenFiles,
-    requested: String,
-    project_root: &Path,
-    thread_worktrees: &[PathBuf],
-) -> Result<bool> {
-    let target = confined_to_project(Some(requested), project_root, thread_worktrees)?;
-    Ok(files.forget(&target))
+///
+/// Not confined to the open project, which can be another one by now: refusing would leave the
+/// watch standing for good. It reads nothing and answers only about a watch this window made.
+pub fn forget_file(files: &crate::open_files::OpenFiles, requested: &str) -> bool {
+    let requested = Path::new(requested);
+    files.forget(requested)
+        || requested
+            .canonicalize()
+            .is_ok_and(|target| files.forget(&target))
 }
 
 /// All of [`fs_write_text`] but the state lookup, so a test drives what the command

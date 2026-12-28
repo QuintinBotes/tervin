@@ -147,6 +147,7 @@ pub mod warden;
 pub mod web_links;
 mod web_page;
 pub mod window;
+pub mod window_files;
 pub mod work;
 
 use parking_lot::RwLock;
@@ -1280,6 +1281,9 @@ pub fn run() -> anyhow::Result<()> {
                     .state::<Arc<state::AppState>>()
                     .language_servers
                     .left(window.label());
+                let state = window.state::<Arc<state::AppState>>();
+                state.open_files.lock().remove(window.label());
+                state.window_files.window_closed(window.label());
             }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -1305,7 +1309,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 // A later workspace window the person closed: only its own panes end (#330).
                 window::CloseIntent::LetItClose if window::is_workspace(window.label()) => {
-                    if window::waits_for_a_move(window) {
+                    if window::waits_for_a_move(window) || quit::asks_to_close(window) {
                         api.prevent_close();
                         return;
                     }
@@ -1501,7 +1505,11 @@ pub fn run() -> anyhow::Result<()> {
                 // Dropped rather than logged when the window is gone, for the config
                 // watcher's reason: the only failure this can have is that there is
                 // nothing left to tell.
-                let _ = open_files_handle.emit(open_files::CHANGED_EVENT, event);
+                let _ = open_files_handle.emit_to(
+                    event.window.clone(),
+                    open_files::CHANGED_EVENT,
+                    event,
+                );
             });
 
             // After the project is known and the window is there: a fire's Threads are drawn in it.
@@ -1940,6 +1948,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::fs_write_text,
             commands::fs_watch_open,
             commands::fs_watch_close,
+            window_files::window_files,
             commands::fs_create,
             commands::fs_rename,
             commands::fs_trash,

@@ -10580,6 +10580,17 @@ export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_par
 export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
   invoke<string[]>("pane_move_take", { id, panes });
 
+/** A pane that shows a file, as `tervin ctl` lists it (#1029). */
+export interface FilePane {
+  id: string;
+  path: string;
+  cwd: string;
+}
+
+/** Every pane of this window that shows a file, and every file it holds unsaved text for. */
+export const windowFiles = (panes: FilePane[], unsaved: string[]) =>
+  invoke<void>("window_files", { panes, unsaved });
+
 /** This window's last tab went to another one. */
 export const paneMoveEmptied = () => invoke<void>("pane_move_emptied");
 
