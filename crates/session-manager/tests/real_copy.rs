@@ -35,13 +35,17 @@ fn run(sshd: &SshdFixture, plan: &CopyPlan) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
-    match out.status.success() {
-        true => Ok(()),
-        false => Err(format!(
+    if !out.status.success() {
+        return Err(format!(
             "{argv:?}: {}",
             String::from_utf8_lossy(&out.stderr)
-        )),
+        ));
     }
+    if let [mv, rest @ ..] = &plan.then[..] {
+        let moved = Command::new(mv).args(rest).status();
+        assert!(moved.map_err(|e| e.to_string())?.success());
+    }
+    Ok(())
 }
 
 /// Names `scp`, a shell or a pattern would read as something else.
@@ -192,7 +196,7 @@ fn a_whole_folder_comes_back_with_every_awkward_name() {
     assert_eq!(plan.names.len(), tree(&there).len());
     run(&sshd, &plan).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(tree(&back.join("new")), tree(&there));
-    // And never over what is there: the same line again makes no folder, so it copies nothing.
+    // And never over what is there.
     let again = plan_folder(&asked(&back, &there), false, None, Some(&config)).unwrap_err();
     assert!(again.contains("already exists"), "{again}");
 }
@@ -219,10 +223,11 @@ fn a_folder_that_changes_after_it_was_read_loses_nothing_in_silence() {
     std::fs::remove_file(there.join("sub/b")).unwrap();
     let why = run(&sshd, &plan).unwrap_err();
     assert!(why.contains("sub/b"), "{why}");
+    // What did arrive does not have the name of a whole copy.
+    assert!(!back.join("new").exists());
 
     // A file that became a folder is not passed over either.
     std::fs::write(there.join("sub/b"), "b").unwrap();
-    std::fs::remove_dir_all(back.join("new")).unwrap();
     let plan = plan_folder(&asked(&back, &there), false, None, Some(&config)).unwrap();
     std::fs::remove_file(there.join("sub/b")).unwrap();
     std::fs::create_dir(there.join("sub/b")).unwrap();
@@ -349,6 +354,14 @@ fn two_names_that_are_one_here_are_refused_and_one_added_later_replaces_nothing(
         got.into_iter().collect::<Vec<_>>(),
         [("Report.txt".into(), Some("the first".into()))]
     );
+
+    // One saved under the new name while the copy ran is not written over.
+    std::fs::remove_dir_all(back.join("new")).unwrap();
+    std::fs::create_dir(back.join("new")).unwrap();
+    std::fs::write(back.join("new/Report.txt"), "mine").unwrap();
+    run(&sshd, &early).unwrap_or_else(|e| panic!("{e}"));
+    let mine = std::fs::read_to_string(back.join("new/Report.txt")).unwrap();
+    assert_eq!((mine.as_str(), tree(&back.join("new")).len()), ("mine", 3));
 
     // Onto a disk that tells them apart, both come.
     let whole = plan_folder(&asked(&disk.0, &there), false, None, Some(&config)).unwrap();

@@ -52,7 +52,7 @@ export function HostCopySheet({
     try {
       const plan = await (whole ? api.hostCopyFolder(asked, leaveOut) : api.hostCopyPlan(asked));
       if (mine !== turn.current) return null;
-      const line = copyLine(plan.argv, useWorkspace.getState().environment?.shell, plan.make);
+      const line = copyLine(plan.argv, useWorkspace.getState().environment?.shell, plan.make, plan.then);
       setShown(line === null ? null : { line, plan });
       setProblem(line === null ? t("hostCopy.shell") : null);
       return line;

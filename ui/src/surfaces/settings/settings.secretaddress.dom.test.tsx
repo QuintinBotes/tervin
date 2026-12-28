@@ -61,7 +61,7 @@ it("the_paste_sends_the_route_that_was_read_and_leaves_the_value_nowhere_on_scre
   fireEvent.change(field, { target: { value: VALUE } });
   fireEvent.click(view.getByText("Hold it until Tervin closes"));
 
-  await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith("claude", ROUTE, VALUE));
+  await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith(profile(), ROUTE, VALUE));
   expect(field.value).toBe("");
   expect(view.container.innerHTML).not.toContain(VALUE);
 });
@@ -114,4 +114,37 @@ it("each_secret_is_a_row_of_its_own_with_its_last_use_and_only_that_one_is_remov
   expect(row("api.example.com, for Home").queryByTestId("secret-address-held")).toBeNull();
   fireEvent.click(row("other.example.com, for Claude Code").getByText("Remove"));
   await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith("claude", second.host));
+});
+
+it("a_value_pasted_before_the_site_was_changed_is_gone", async () => {
+  withProfiles(profile());
+  const view = render(<SecretAddressGroup />);
+  await act(async () => {});
+  fireEvent.change(view.getByLabelText("Site it goes to"), { target: { value: ROUTE.host } });
+  fireEvent.change(view.getByLabelText("The secret itself"), { target: { value: VALUE } });
+  fireEvent.change(view.getByLabelText("Site it goes to"), { target: { value: "other.example.com" } });
+  expect((view.getByLabelText("The secret itself") as HTMLInputElement).value).toBe("");
+});
+
+it("a_remove_that_failed_does_not_go_on_saying_the_value_is_held_and_a_use_is_drawn_when_it_comes", async () => {
+  vi.useFakeTimers();
+  try {
+    withProfiles(profile({ secret_addresses: [ROUTE] }));
+    vi.mocked(api.secretAddressState).mockResolvedValueOnce([held()]).mockResolvedValueOnce([held({ held: false })]);
+    vi.spyOn(api, "secretAddressRemove").mockRejectedValue({ code: "save_profiles", message: "not saved" });
+    const view = render(<SecretAddressGroup />);
+    expect(view.container.textContent).not.toContain("Not used since");
+    await act(async () => {});
+    expect(view.getByTestId("secret-address-held")).toBeTruthy();
+    await act(async () => { fireEvent.click(view.getByText("Remove")); });
+    expect(view.getByRole("alert").textContent).toContain("not saved");
+    expect(view.queryByTestId("secret-address-held")).toBeNull();
+    vi.mocked(api.secretAddressState).mockResolvedValue([
+      held({ last: { at: "2026-12-28T10:00:00Z", thread: "t-1", method: "GET", outcome: "HTTP 200" } }),
+    ]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(view.container.textContent).toContain("HTTP 200");
+  } finally {
+    vi.useRealTimers();
+  }
 });

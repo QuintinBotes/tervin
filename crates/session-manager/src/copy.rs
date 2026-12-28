@@ -36,6 +36,8 @@ pub struct CopyPlan {
     /// taken, which `scp` has no way to do.
     pub make: Option<String>,
     pub argv: Vec<String>,
+    /// What gives a folder its own name once `argv` has worked. Empty for anything else.
+    pub then: Vec<String>,
     pub notes: Vec<String>,
     /// Every name a folder's copy brings, folders with a closing slash. Empty for anything else,
     /// whose name is in the line.
@@ -81,6 +83,7 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             Ok(CopyPlan {
                 make: None,
                 argv,
+                then: Vec::new(),
                 notes,
                 names: Vec::new(),
                 left_out: Vec::new(),
@@ -96,6 +99,7 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
             Ok(CopyPlan {
                 make: Some(folder.display().to_string()),
                 argv,
+                then: Vec::new(),
                 notes: vec![
                     "The file goes into a new folder, so nothing on this Mac is replaced. If that \
                      name is taken when you press Return, nothing is copied."

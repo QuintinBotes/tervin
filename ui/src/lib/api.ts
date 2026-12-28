@@ -2657,9 +2657,12 @@ export interface SecretAddressState {
 
 export const secretAddressState = () => invoke<SecretAddressState[]>("secret_address_state");
 
-/** Put `route` on a profile and hold `value` in the host's memory. No command gives it back. */
-export const secretAddressSet = (profileId: string, route: SecretAddress, value: string) =>
-  invoke<SecretAddressState[]>("secret_address_set", { profileId, route, value });
+/**
+ * Put `route` on a profile and hold `value` in the host's memory. No command gives it back. `seen`
+ * is the profile as it was drawn, and one that has changed since is refused.
+ */
+export const secretAddressSet = (seen: AgentProfile, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState[]>("secret_address_set", { seen, route, value });
 
 export const secretAddressForget = (profileId: string, host: string) =>
   invoke<SecretAddressState[]>("secret_address_forget", { profileId, host });
@@ -7292,6 +7295,8 @@ export interface CopyRequest {
 export interface CopyPlan {
   make: string | null;
   argv: string[];
+  /** What gives a folder its own name once it is whole; empty for anything else. */
+  then: string[];
   notes: string[];
   names: string[];
   left_out: string[];

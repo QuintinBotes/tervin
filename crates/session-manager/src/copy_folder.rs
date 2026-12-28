@@ -8,7 +8,7 @@
 //! A name added after the reading could then replace another, and no look at what arrived would show
 //! it: this Mac would hold the very names that were read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Write as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
@@ -23,17 +23,18 @@ use crate::copy::{new_folder, no_control, on_this_mac, CopyPlan, CopyRequest};
 
 /// Fixed text: the path is read from standard input, so no shell quotes it. No quote of its own, no
 /// backslash and no `!`, which [`crate::tmux_control::host_argv`] refuses. Three reads, each ended
-/// by a `.` alone, which no name under the folder is: folders, files, and all that is neither.
+/// by a `.` alone, which no name under the folder is: folders, files, and everything, last, so that
+/// what changed its kind between the first two is still seen.
 const READ: &str = "IFS= read -r p && CDPATH= cd -- \"$p\" && pwd -P \
     && find . -type d -print0 && find . -prune -print0 \
     && find . -type f -print0 && find . -prune -print0 \
-    && find . -type d -o -type f -o -print0 && find . -prune -print0";
+    && find . -print0 && find . -prune -print0";
 
 /// A folder of [`MOST_NAMES`] on a slow disk is read in seconds. The person is waiting for this.
 const READ_WAIT: Duration = Duration::from_secs(60);
 
-/// 200 bytes for each of [`MOST_NAMES`], which is a long path.
-const LONGEST_READ: u64 = 4 * 1024 * 1024;
+/// 200 bytes for each of [`MOST_NAMES`], which is a long path, and each is said twice.
+const LONGEST_READ: u64 = 8 * 1024 * 1024;
 
 /// Each is made and removed once on this Mac, some seconds in all, and fetched by a `get` of its
 /// own. A larger tree is better packed into one file there.
@@ -55,7 +56,7 @@ struct Names {
     /// Each before what is in it.
     folders: Vec<String>,
     files: Vec<String>,
-    /// Links, sockets, pipes and devices.
+    /// Links, sockets, pipes and devices, and what became a file or a folder during the reading.
     others: Vec<String>,
 }
 
@@ -91,9 +92,20 @@ pub fn plan_folder(
         return Err(format!("There is nothing to copy in {source} on {alias}."));
     }
     fits(&into, &names)?;
-    let list = write_list(&list(&names, &folder)?)?;
+    // Under a name of its own until all of it is here: `get` writes over a file somebody saves in
+    // the new folder meanwhile, and what a copy that stopped leaves behind does not pass for whole.
+    let part = into.join(unused("copying"));
+    let list = write_list(&list(&names, &part)?)?;
+    let part = part.display().to_string();
     Ok(CopyPlan {
-        make: Some(folder.display().to_string()),
+        make: Some(part.clone()),
+        // `-n`, and in one folder: a name that is taken by then is never replaced.
+        then: vec![
+            "/bin/mv".to_string(),
+            "-n".to_string(),
+            part.clone(),
+            folder.display().to_string(),
+        ],
         // The person is at the pane, so `sftp` may ask there, which `-b` alone turns off.
         argv: [
             "sftp",
@@ -106,11 +118,14 @@ pub fn plan_folder(
         .map(String::from)
         .into(),
         notes: vec![
-            "It all goes into a new folder, so nothing on this Mac is replaced. If that name is \
-             taken when you press Return, nothing is copied."
-                .to_string(),
+            format!(
+                "It arrives in {part} and gets its own name once all of it is here, so nothing on \
+                 this Mac is replaced. If that name is taken by then, it stays under the first \
+                 one, or goes inside the folder that has it."
+            ),
             "Only the names below are copied. A file added there after they were read is not, and \
-             sftp stops with an error at the first one it cannot fetch."
+             sftp stops with an error at the first one it cannot fetch. What a name leads to is \
+             what the host has there then."
                 .to_string(),
         ],
         names: (names.folders.iter().map(|name| format!("{name}/")))
@@ -168,7 +183,7 @@ fn read(alias: &str, source: &str, ssh_config: Option<&Path>) -> Result<Names, S
 
 fn too_many(source: &str, alias: &str) -> String {
     format!(
-        "{source} on {alias} holds more than {MOST_NAMES} names, or 4 MiB of them, so nothing is \
+        "{source} on {alias} holds more than {MOST_NAMES} names, or 8 MiB of them, so nothing is \
          copied. Pack it into one file there, or copy a folder inside it."
     )
 }
@@ -201,45 +216,61 @@ fn parsed(answer: &[u8], source: &str, alias: &str) -> Result<Names, String> {
         root: text(root)?.trim_end_matches('/').to_string(),
         ..Names::default()
     };
-    // The folder itself is the first line of the first read, and each read then ends in a marker.
+    let mut all: Vec<&[u8]> = Vec::new();
+    // The folder itself is first in the first read and in the last, and each ends in a marker.
     let mut markers = 0;
     let mut count = 0;
-    for (at, entry) in entries.split(|b| *b == 0).enumerate() {
+    for entry in entries.split(|b| *b == 0) {
         if entry == b"." {
             markers += 1;
             continue;
         }
         let name = entry.strip_prefix(b"./").ok_or_else(unread)?;
-        if at == 0 {
-            return Err(unread());
-        }
-        let part = match markers {
-            1 => &mut names.folders,
-            2 => &mut names.files,
-            3 => &mut names.others,
+        match markers {
+            1 => names.folders.push(text(name)?),
+            2 => names.files.push(text(name)?),
+            4 => all.push(name),
             _ => return Err(unread()),
-        };
-        part.push(text(name)?);
+        }
         count += 1;
-        if count > MOST_NAMES {
+        if count > 2 * MOST_NAMES || all.len() > MOST_NAMES {
             return Err(too_many(source, alias));
         }
     }
-    match markers {
-        4 => Ok(names),
-        _ => Err(unread()),
+    if markers != 5 {
+        return Err(unread());
     }
+    let mut known: HashSet<&str> = HashSet::new();
+    let told = names.folders.iter().chain(&names.files);
+    let twice = told.map(|name| known.insert(name)).any(|new| !new);
+    let before = known.len();
+    let mut others = Vec::new();
+    for name in all {
+        match std::str::from_utf8(name).is_ok_and(|name| known.remove(name)) {
+            true => {}
+            false => others.push(text(name)?),
+        }
+    }
+    // Said to be there by an earlier read and not by the last.
+    if twice || !known.is_empty() {
+        return Err(format!(
+            "{source} on {alias} changed while its {before} names were read, so nothing is copied. \
+             Try again."
+        ));
+    }
+    names.others = others;
+    Ok(names)
 }
 
 /// Refuse names the disk under `into` calls the same, or cannot hold, by making each of them there.
 fn fits(into: &Path, names: &Names) -> Result<(), String> {
-    let trial = Trial::new(into)
+    let mut trial = Trial::new(into)
         .map_err(|e| format!("Tervin could not try the names in {}: {e}", into.display()))?;
     let mut made: HashMap<u64, &str> = HashMap::new();
     let (mut same, mut refused) = (Vec::new(), Vec::new());
     let folders = names.folders.iter().map(|name| (name, true));
     for (name, folder) in folders.chain(names.files.iter().map(|name| (name, false))) {
-        let path = trial.0.join(name);
+        let path = trial.at.join(name);
         let tried = match folder {
             true => std::fs::create_dir(&path),
             false => std::fs::File::create_new(&path).map(drop),
@@ -247,7 +278,9 @@ fn fits(into: &Path, names: &Names) -> Result<(), String> {
         let there = || std::fs::symlink_metadata(&path).map(|at| at.ino());
         match tried {
             Ok(()) => {
-                made.insert(there().map_err(|e| e.to_string())?, name);
+                let ino = there().map_err(|e| e.to_string())?;
+                made.insert(ino, name);
+                trial.made.push((path, ino));
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 match there().ok().and_then(|ino| made.get(&ino)) {
@@ -279,7 +312,11 @@ fn fits(into: &Path, names: &Names) -> Result<(), String> {
 }
 
 /// A folder of empty files, for as long as the names are tried.
-struct Trial(PathBuf);
+struct Trial {
+    at: PathBuf,
+    /// Each before what is in it.
+    made: Vec<(PathBuf, u64)>,
+}
 
 /// A name nothing else has made: this process, the time and a count.
 fn unused(kind: &str) -> String {
@@ -292,14 +329,28 @@ fn unused(kind: &str) -> String {
 impl Trial {
     fn new(into: &Path) -> std::io::Result<Self> {
         let at = into.join(format!(".{}", unused("names")));
-        std::fs::create_dir(&at).map(|()| Self(at))
+        std::fs::create_dir(&at)?;
+        Ok(Self {
+            at,
+            made: Vec::new(),
+        })
     }
 }
 
 impl Drop for Trial {
+    /// Only what was made here, and only while it is still that and empty: a program that watches
+    /// the folder may have put something of its own in it.
     fn drop(&mut self) {
-        if let Err(e) = std::fs::remove_dir_all(&self.0) {
-            tracing::warn!("{} was left behind: {e}", self.0.display());
+        for (path, ino) in self.made.iter().rev() {
+            match std::fs::symlink_metadata(path) {
+                Ok(at) if at.ino() != *ino => {}
+                Ok(at) if at.is_dir() => drop(std::fs::remove_dir(path)),
+                Ok(at) if at.len() == 0 => drop(std::fs::remove_file(path)),
+                _ => {}
+            }
+        }
+        if let Err(e) = std::fs::remove_dir(&self.at) {
+            tracing::warn!("{} was left behind: {e}", self.at.display());
         }
     }
 }
@@ -415,8 +466,30 @@ mod tests {
     }
 
     #[test]
+    fn what_another_program_puts_among_the_tried_names_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut trial = Trial::new(dir.path()).unwrap();
+        let at = trial.at.clone();
+        for name in ["ours", "filled", "replaced"] {
+            std::fs::write(at.join(name), "").unwrap();
+            let ino = std::fs::metadata(at.join(name)).unwrap().ino();
+            trial.made.push((at.join(name), ino));
+        }
+        std::fs::write(at.join("filled"), "theirs").unwrap();
+        std::fs::write(at.join("other"), "theirs").unwrap();
+        std::fs::write(at.join("new"), "").unwrap();
+        std::fs::rename(at.join("new"), at.join("replaced")).unwrap();
+        drop(trial);
+        let mut left: Vec<_> = (std::fs::read_dir(&at).unwrap())
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["filled", "other", "replaced"]);
+    }
+
+    #[test]
     fn an_answer_that_is_not_a_whole_list_is_refused() {
-        let whole = b"/srv/site\n.\0./a\0.\0./a/f\0.\0./link\0.\0";
+        let whole = b"/srv/site\n.\0./a\0.\0./a/f\0.\0.\0./a\0./a/f\0./link\0.\0";
         let read = parsed(whole, "site", "prod").unwrap();
         assert_eq!(read.folders, ["a"]);
         assert_eq!(read.files, ["a/f"]);
@@ -425,18 +498,33 @@ mod tests {
             assert!(parsed(&whole[..cut], "site", "prod").is_err(), "{cut}");
         }
         for odd in [
-            &b"welcome\n/srv/site\n.\0.\0.\0.\0"[..],
-            b"/srv\n.\0.\0./two\nlines\0.\0.\0",
-            b"/srv\n.\0.\0./not-\xff-text\0.\0.\0",
-            b"/srv\n.\0.\0/etc/passwd\0.\0.\0",
+            &b"welcome\n/srv/site\n.\0.\0.\0.\0.\0"[..],
+            b"/srv\n.\0.\0./two\nlines\0.\0.\0./two\nlines\0.\0",
+            b"/srv\n.\0.\0./not-\xff-text\0.\0.\0./not-\xff-text\0.\0",
+            b"/srv\n.\0.\0.\0.\0./not-\xff-text\0.\0",
+            b"/srv\n.\0.\0/etc/passwd\0.\0.\0/etc/passwd\0.\0",
+            // There, then gone; and a file that was a folder a moment before.
+            b"/srv\n.\0.\0./f\0.\0.\0.\0",
+            b"/srv\n.\0./f\0.\0./f\0.\0.\0./f\0.\0",
         ] {
             assert!(parsed(odd, "site", "prod").is_err());
         }
+        // A link that became a file after the files were read is in neither of the first two.
+        let odd = parsed(
+            b"/srv\n.\0.\0./keep\0.\0.\0./current\0./keep\0.\0",
+            "s",
+            "prod",
+        );
+        assert_eq!(odd.unwrap().others, ["current"]);
         let mut many = b"/srv\n.\0.\0".to_vec();
         for at in 0..=MOST_NAMES {
             many.extend(format!("./{at}\0").bytes());
         }
         many.extend(b".\0.\0");
+        for at in 0..=MOST_NAMES {
+            many.extend(format!("./{at}\0").bytes());
+        }
+        many.extend(b".\0");
         let why = parsed(&many, "site", "prod").unwrap_err();
         assert!(why.contains("more than 20000"), "{why}");
     }

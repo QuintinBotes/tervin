@@ -16,26 +16,32 @@ import { Group } from "./controls";
 import { t } from "../../lib/strings";
 import { formatClock } from "../../lib/time";
 
+/** A use changes nothing else in the window, so it is asked for while this is on screen. */
+const ASK_AGAIN_MS = 5000;
+
 const EMPTY: api.SecretAddress = { name: "", host: "", address_env: "" };
 
 export function SecretAddressGroup() {
   const agents = useWorkspace((s) => s.agents);
   const refreshAgents = useWorkspace((s) => s.refreshAgents);
   const threads = useWorkspace((s) => Object.values(s.threads).map((th) => `${th.id} ${th.state}`).join());
-  const [state, setState] = useState<api.SecretAddressState[]>([]);
+  const [state, setState] = useState<api.SecretAddressState[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [draft, setDraft] = useState(EMPTY);
   const [picked, setPicked] = useState("");
 
   // Again when the profiles change, because a profile that changed is a value forgotten, and when a
-  // Thread starts, ends or finishes a turn, because the last use and the count are drawn.
+  // Thread starts or ends, because the count of those that may use it is drawn.
   useEffect(() => {
     let live = true;
-    api.secretAddressState().then(
-      (answer) => { if (live) setState(answer); },
-      (e) => { if (live) setProblem(describeError(e)); },
-    );
-    return () => { live = false; };
+    const ask = () =>
+      void api.secretAddressState().then(
+        (answer) => { if (live) setState(answer); },
+        (e) => { if (live) setProblem(describeError(e)); },
+      );
+    ask();
+    const again = setInterval(ask, ASK_AGAIN_MS);
+    return () => { live = false; clearInterval(again); };
   }, [agents, threads]);
 
   // One that starts no program has nothing to give an address to.
@@ -50,6 +56,8 @@ export function SecretAddressGroup() {
       return true;
     } catch (e) {
       setProblem(describeError(e));
+      // A Remove that could not be saved has forgotten the value all the same.
+      await api.secretAddressState().then(setState, () => {});
       return false;
     }
   }
@@ -64,7 +72,8 @@ export function SecretAddressGroup() {
               key={`${p.id} ${route.host}`}
               profile={p}
               route={route}
-              state={state.find((s) => s.profile === p.id && s.host === route.host)}
+              known={state !== null}
+              state={state?.find((s) => s.profile === p.id && s.host === route.host)}
               tell={tell}
             />
           )),
@@ -76,7 +85,7 @@ export function SecretAddressGroup() {
           host={draft.host}
           label={t("settings.secretAddress.value")}
           onPaste={(value) =>
-            void tell(api.secretAddressSet(profile.id, draft, value)).then((kept) => {
+            void tell(api.secretAddressSet(profile, draft, value)).then((kept) => {
               if (kept) setDraft(EMPTY);
             })
           }
@@ -128,11 +137,14 @@ export function SecretAddressGroup() {
 function SecretRow({
   profile,
   route,
+  known,
   state,
   tell,
 }: {
   profile: api.AgentProfile;
   route: api.SecretAddress;
+  /** Whether the host has answered at all: until then nothing is said to be unused. */
+  known: boolean;
   state: api.SecretAddressState | undefined;
   tell: (asked: Promise<api.SecretAddressState[]>) => Promise<boolean>;
 }) {
@@ -154,7 +166,7 @@ function SecretRow({
           key={JSON.stringify(profile)}
           host={route.host}
           label={t("settings.secretAddress.valueFor", { host: route.host })}
-          onPaste={(value) => void tell(api.secretAddressSet(profile.id, route, value))}
+          onPaste={(value) => void tell(api.secretAddressSet(profile, route, value))}
         />
       )}
       <p className={`m-0 [overflow-wrap:anywhere] ${NOTE}`}>
@@ -165,7 +177,7 @@ function SecretRow({
               thread: title ?? last.thread,
               outcome: last.outcome ?? t("settings.secretAddress.noOutcome"),
             })
-          : t("settings.secretAddress.unused")}
+          : known && t("settings.secretAddress.unused")}
       </p>
       <div className="flex gap-2">
         {state?.held && (
@@ -209,7 +221,8 @@ function PasteForm({
       <div className="flex flex-wrap items-end gap-2">
         <label className={`flex flex-col gap-1 ${NOTE}`}>
           {label}
-          <Input type="password" name="secret" autoComplete="off" spellCheck={false} />
+          {/* Another site typed after the paste empties it: the value was pasted for the first. */}
+          <Input key={host} type="password" name="secret" autoComplete="off" spellCheck={false} />
         </label>
         <Button type="submit" size="sm" variant="outline">{t("settings.secretAddress.hold")}</Button>
       </div>

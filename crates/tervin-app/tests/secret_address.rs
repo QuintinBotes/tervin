@@ -859,7 +859,7 @@ async fn every_change_to_the_profile_forgets_the_value() {
         return;
     };
     let held = || world.is_held();
-    let paste = || set(&world.state, "fixture-acp", route(), Pasted::new(VALUE)).unwrap();
+    let paste = || set(&world.state, &world.profile(), route(), Pasted::new(VALUE)).unwrap();
     let kept = world.state.profiles.read().clone();
 
     // Saved again as it was, it is the profile that was approved.
@@ -906,7 +906,7 @@ async fn a_value_pasted_in_the_wrong_field_too_is_not_saved_as_a_name() {
     };
     let refused = set(
         &world.state,
-        "fixture-acp",
+        &world.profile(),
         route,
         Pasted::new(NAME_AND_VALUE),
     );
@@ -1384,7 +1384,13 @@ async fn each_of_two_secrets_goes_to_its_own_site_and_never_to_the_others() {
         return;
     };
     // The second leaves the first held.
-    set(&world.state, ID, second_route(), Pasted::new(SECOND_VALUE)).unwrap();
+    set(
+        &world.state,
+        &world.profile(),
+        second_route(),
+        Pasted::new(SECOND_VALUE),
+    )
+    .unwrap();
     assert!(world.is_held());
     let one = world.launched().await;
     let two = second(&one);
@@ -1426,7 +1432,15 @@ async fn each_of_two_secrets_goes_to_its_own_site_and_never_to_the_others() {
     assert_eq!(status(&two.curl("/v1/items", &[]).await.0), "200");
     let said = why(world.launch_with(world.request("")).await);
     assert!(said.contains(HOST) && !said.contains(ELSEWHERE), "{said}");
+    // Another secret for that site has not been used, whatever the one before it was.
+    let used = || {
+        let state = world.state.secret_address.state();
+        let last = |host: &str| state.iter().any(|s| s.host == host && s.last.is_some());
+        (last(HOST), last(ELSEWHERE))
+    };
+    assert_eq!(used(), (true, true));
     remove(&world.state, ID, HOST).unwrap();
+    assert_eq!(used(), (false, true));
     assert_eq!(world.profile().secret_addresses, [second_route()]);
     assert_eq!(status(&two.curl("/v1/items", &[]).await.0), "200");
     // Stop ends all of them.
@@ -1440,34 +1454,36 @@ async fn one_sites_value_is_not_taken_for_another_nor_handed_to_a_thread_with_a_
     let Some(world) = World::start().await else {
         return;
     };
-    let refused = set(&world.state, ID, second_route(), Pasted::new(VALUE)).unwrap_err();
+    let refused = set(
+        &world.state,
+        &world.profile(),
+        second_route(),
+        Pasted::new(VALUE),
+    )
+    .unwrap_err();
     assert!(refused.message.contains(HOST), "{}", refused.message);
     assert!(!refused.message.contains(VALUE), "{}", refused.message);
     assert_eq!(world.profile().secret_addresses, [route()]);
 
     // Another profile's secret, written in this one's prompt.
-    {
-        let mut live = world.state.profiles.write();
-        let other = AgentProfile {
-            id: "other".into(),
-            secret_addresses: Vec::new(),
-            ..live.profiles[0].clone()
-        };
-        live.profiles.push(other);
-    }
+    let other = AgentProfile {
+        id: "other".into(),
+        secret_addresses: Vec::new(),
+        ..world.profile()
+    };
+    world.state.profiles.write().profiles.push(other.clone());
     let pasted = Pasted::new(SECOND_VALUE);
-    set(&world.state, "other", second_route(), pasted).unwrap();
+    set(&world.state, &other, second_route(), pasted).unwrap();
     let asked = world.request(&format!("use {SECOND_VALUE}"));
     let said = why(world.launch_with(asked).await);
     assert!(said.contains("the prompt"), "{said}");
+    let third = || Pasted::new("made-up-value-number-three");
+    // As it was before the secret above, which is not what is there now.
+    let stale = set(&world.state, &other, route(), third()).unwrap_err();
+    assert!(stale.message.contains("changed after"), "{}", stale.message);
     // Two profiles, one site: each its own row, and forgetting one leaves the other.
-    set(
-        &world.state,
-        "other",
-        route(),
-        Pasted::new("made-up-value-number-three"),
-    )
-    .unwrap();
+    let other = world.state.profile(Some("other")).unwrap();
+    set(&world.state, &other, route(), third()).unwrap();
     world.state.secret_address.forget("other", HOST);
     let state = world.state.secret_address.state();
     let held: Vec<_> = (state.iter().filter(|s| s.held))

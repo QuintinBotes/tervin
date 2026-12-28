@@ -8,7 +8,7 @@ No schema change, nothing in the rules engine, no hook.
 - **The read.** On the press of Show the command, one `ssh` through `tmux_control::host_command`, on a connection of its own
   that asks nothing and forwards nothing. The command is fixed text; the folder's path goes in on standard input, so no
   shell quotes it. It answers with the folder's real path, then the names of folders, of files, and of everything else
-  (links, sockets), NUL-separated, with a marker after each part. At most 60 s, 4 MiB and 20,000 names. A limit, a
+  (links, sockets) from a last read of all names held against the first two, NUL-separated, with a marker after each part. At most 60 s, 8 MiB and 20,000 names. A limit, a
   folder there that cannot be read, or a missing last marker is a refusal.
 - **The clash check asks the disk.** The names are made as empty files and folders in a hidden folder beside the place they
   will go, each with "only if new", and it is removed again. What that disk calls one name (capitals, composed accents)
@@ -18,7 +18,8 @@ No schema change, nothing in the rules engine, no hook.
   would hold exactly the names that were read. So the line runs `sftp -b <list>`, from the same OpenSSH and over the same
   protocol, with one `get` for each file that was read, to its own path. `sftp -b` stops with an error at the first name
   it cannot fetch. A file added later is not copied, and the sheet says so.
-- **The new folder** is made by `/bin/mkdir` in the same line, as for a file, so nothing on this Mac is replaced.
+- **The new folder** is made by `/bin/mkdir` in the same line under a name of its own, and `/bin/mv -n` gives it the one asked
+  for once all of it is there, so nothing on this Mac is replaced and half a copy does not pass for a whole one.
 - **Links and the like** are refused by name, unless the person ticks that they are left out.
 - **Names with a line break or a control character, or not UTF-8**, are refused: the list has one name on a line.
 - The person sees every name in the sheet, the line waits in a pane, and the Return is theirs.

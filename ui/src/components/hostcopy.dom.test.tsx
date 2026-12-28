@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 it("shows the whole command, and a press leaves it waiting in a new pane of this Mac's own shell", async () => {
-  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, notes: ["scp does not ask."], names: [], left_out: [] });
+  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, then: [], notes: ["scp does not ask."], names: [], left_out: [] });
   const write = vi.spyOn(api, "ptyWrite");
   const opened = vi.fn();
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={opened} />);
@@ -54,7 +54,7 @@ it("shows the whole command, and a press leaves it waiting in a new pane of this
 
 it("opens nothing when the new folder's name was taken after the command was shown", async () => {
   vi.spyOn(api, "hostCopyPlan")
-    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, notes: [], names: [], left_out: [] })
+    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, then: [], notes: [], names: [], left_out: [] })
     .mockRejectedValueOnce({ code: "copy", message: "/x already exists" });
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
   fireEvent.click(screen.getByText("Show the command"));
@@ -69,7 +69,7 @@ it("a folder's names are asked for on a press, drawn whole, and the line opened 
   const folder = vi
     .spyOn(api, "hostCopyFolder")
     .mockRejectedValueOnce({ code: "copy", message: "Report.txt and report.txt" })
-    .mockResolvedValue({ make: MAKE, argv, notes: [], names: ["sub/", "sub/one"], left_out: ["link"] });
+    .mockResolvedValue({ make: MAKE, argv, then: ["/bin/mv", "-n", MAKE, "/x/site"], notes: [], names: ["sub/", "sub/one"], left_out: ["link"] });
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
   fireEvent.click(screen.getByText("Folder from prod"));
   fireEvent.change(screen.getByLabelText(/Folder on prod/), { target: { value: "site" } });
@@ -87,7 +87,7 @@ it("a folder's names are asked for on a press, drawn whole, and the line opened 
   await waitFor(() => expect(panes()).toHaveLength(1));
   // Not asked again: another reading could be another list than the one on screen.
   expect(folder).toHaveBeenCalledTimes(2);
-  expect(panes()[0]?.pendingCommand).toBe(`/bin/mkdir '${MAKE}' && sftp -o 'BatchMode=no' -b /tmp/list.sftp prod`);
+  expect(panes()[0]?.pendingCommand).toBe(`/bin/mkdir '${MAKE}' && sftp -o 'BatchMode=no' -b /tmp/list.sftp prod && /bin/mv -n '${MAKE}' /x/site`);
 });
 
 it("a_line_reads_back_as_the_same_words_in_a_real_shell_or_is_not_written", () => {

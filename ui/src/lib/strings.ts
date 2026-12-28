@@ -3023,7 +3023,7 @@ export const STRINGS = {
   "tailscale.none": "Tailscale knows no other machine on your tailnet.",
   "tailscale.unreadable": "Not listed, because their name and address could not be read: {n}",
   "hostCopy.open": "Copy files",
-  "hostCopy.open.why": "Shows the scp command first. You press Return on it yourself.",
+  "hostCopy.open.why": "Shows the command first. You press Return on it yourself.",
   "hostCopy.sheet": "Copy files: {host}",
   "hostCopy.from": "File from {host}",
   "hostCopy.folder": "Folder from {host}",

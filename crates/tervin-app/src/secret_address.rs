@@ -166,8 +166,8 @@ struct OnDesk {
     /// At most one for a profile and a host.
     secrets: Vec<Held>,
     grants: HashMap<ThreadId, Vec<Grant>>,
-    /// Kept after a Forget and until Remove, by profile and host.
-    used: BTreeMap<(String, String), LastUse>,
+    /// By profile and host. Kept after a Forget, and until the route itself is gone.
+    used: BTreeMap<(String, String), (SecretAddress, LastUse)>,
     /// Launches that may still be given a right. A Stop takes one out, so a launch it overtook is
     /// given none.
     expected: HashSet<ThreadId>,
@@ -345,7 +345,8 @@ impl Desk {
                 threads: (desk.grants.values().flatten())
                     .filter(|g| g.profile == profile && g.route.host == host && usable(g))
                     .count(),
-                last: desk.used.get(&(profile.clone(), host.clone())).cloned(),
+                last: (desk.used.get(&(profile.clone(), host.clone())))
+                    .map(|(_, last)| last.clone()),
                 profile,
                 host,
             })
@@ -391,6 +392,11 @@ impl Desk {
         for (profile, host) in gone {
             desk.forget(&profile, &host);
         }
+        // One use is not said of another secret that took its place.
+        desk.used.retain(|(profile, _), (route, _)| {
+            let now = profiles.get(profile);
+            now.is_some_and(|now| now.secret_addresses.contains(route))
+        });
     }
 
     /// A launch the person has just asked for, which [`Desk::issue`] may give a right unless a
@@ -597,7 +603,8 @@ impl Desk {
         let mut header = HeaderValue::from_str(&format!("Bearer {value}")).ok()?;
         header.set_sensitive(true);
         let key = (grant.profile.clone(), grant.route.host.clone());
-        desk.used.insert(key.clone(), used.clone());
+        let route = grant.route.clone();
+        desk.used.insert(key.clone(), (route, used.clone()));
         Some((header, key))
     }
 
@@ -613,7 +620,7 @@ impl Desk {
 
     /// How the use `began` ended, unless the secret was removed or used again since.
     fn ended(&self, key: &(String, String), began: &LastUse, outcome: &str) {
-        if let Some(last) = self.held.lock().used.get_mut(key) {
+        if let Some((_, last)) = self.held.lock().used.get_mut(key) {
             if last == began {
                 last.outcome = Some(outcome.to_string());
             }
@@ -1294,11 +1301,24 @@ pub fn put_in_force(state: &AppState, next: ProfileConfig) -> Result<std::path::
     Ok(path)
 }
 
-/// Put a route on a profile and hold the value for it.
-pub fn set(state: &AppState, profile_id: &str, route: SecretAddress, value: Pasted) -> Result<()> {
+/// Put a route on a profile and hold the value for it. `seen` is the profile as it was on screen
+/// when the value was pasted: what was not read is not approved.
+pub fn set(
+    state: &AppState,
+    seen: &AgentProfile,
+    route: SecretAddress,
+    value: Pasted,
+) -> Result<()> {
     let desk = &state.secret_address;
     let _changing = desk.changing();
-    let (next, profile) = with_route(&state.profiles.read(), profile_id, &route)?;
+    let profiles = state.profiles.read().clone();
+    if profiles.get(&seen.id) != Some(seen) {
+        return Err(refused(
+            "That profile changed after it was drawn here, so nothing was saved or kept. Read it \
+             again, then paste the value.",
+        ));
+    }
+    let (next, profile) = with_route(&profiles, &seen.id, &route)?;
     // Looked at before the file is written: a value pasted into the wrong field would be in it.
     let value = value.usable()?;
     {
@@ -1318,7 +1338,7 @@ pub fn set(state: &AppState, profile_id: &str, route: SecretAddress, value: Past
             )));
         }
     }
-    desk.forget(profile_id, &route.host);
+    desk.forget(&seen.id, &route.host);
     put_in_force(state, next)?;
     desk.hold(&profile, &route, value);
     Ok(())
@@ -1332,9 +1352,6 @@ pub fn remove(state: &AppState, profile_id: &str, host: &str) -> Result<()> {
         routes.retain(|route| route.host != host)
     })?;
     put_in_force(state, next)?;
-    let mut desk = state.secret_address.held.lock();
-    desk.used
-        .remove(&(profile_id.to_string(), host.to_string()));
     Ok(())
 }
 
@@ -1348,13 +1365,13 @@ pub fn secret_address_state(state: State<'_, Arc<AppState>>) -> Vec<SecretAddres
 #[tauri::command]
 pub async fn secret_address_set(
     state: State<'_, Arc<AppState>>,
-    profile_id: String,
+    seen: AgentProfile,
     route: SecretAddress,
     value: Pasted,
 ) -> Result<Vec<SecretAddressState>> {
     let state = state.inner().clone();
     blocking(move || {
-        set(&state, &profile_id, route, value)?;
+        set(&state, &seen, route, value)?;
         Ok(state.secret_address.state())
     })
     .await
