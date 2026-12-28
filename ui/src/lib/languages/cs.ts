@@ -7162,6 +7162,392 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewvoice.reviewVoiceExited": "review-voice skončil s {exit}.",
   "runrecord.neverRunFromTervin": "Nikdy nespuštěno z Tervinu",
   "runrecord.atStepOf": "na kroku {what} z {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Odmítnuto dříve, než se cokoli odeslalo",
+  "runrecord.failedExit": "Selhalo{where}, návratový kód {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Přestalo se čekat{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Odmítnuto{where}: několik příkazových řádků",
+  "runrecord.paneStoppedReporting": "Panel přestal hlásit{where} · {took}",
+  "scrollback.scrollbackViMode": "Vi-režim historie posouvání",
+  "scrollback.lineOf": "řádek {line} z {total}",
+  "scrollback.selectingLines": "vybírají se řádky",
+  "scrollback.pending": "čeká: {pending}",
+  "session.tabsSplitsEachPanesDirectory":
+    "Karty, rozdělení, adresář každého panelu a jeho nedávný výstup se při spuštění vrátí.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Nedávný výstup se ukládá nešifrovaně, každých 30 sekund, dokud panel vypisuje, do téže místní databáze jako Blocks a zastarává ve stejné době uchovávání. Vypnutím se smaže a řekne se, zda se to povedlo.",
+  "session.aPaneWhoseSessionThe":
+    "Panel, jehož relaci démon stále drží, se vrátí běžící pod řádkem, že relace nad ním je živá; panel, který nedokáže vrátit, spustí pod starým výstupem čerstvý shell, pod řádkem, že nic výše neběží. Každý panel říká, který z těch dvou to je.",
+  "session.theProcessesDoNotThey":
+    "Procesy ne; skončily s aplikací, takže každý panel spustí pod starým výstupem čerstvý shell a řekne to.",
+  "severity.refused": "Odmítnuto",
+  "severity.error": "Chyba",
+  "severity.warning": "Upozornění",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin neřekl, pro který adresář se o tomto kroku rozhodlo. Spusťte ho znovu.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {# krok po něm nebyl odeslán} few {# kroky po něm nebyly odeslány} other {# kroků po něm nebylo odesláno}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {proběhl # krok a uspěl} few {proběhly # kroky a každý uspěl} other {proběhlo # kroků a každý uspěl}}.",
+  "steprunner.wasNotStarted": "{name} se nespustil. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name}: zastaveno před krokem ({where}): {reason} Nic se pro něj neodeslalo.{rest}",
+  "steprunner.stoppedAt": "{name}: zastaveno ({where}): {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name}: přestalo se čekat ({where}): {n, plural, one {do # minuty} few {do # minut} other {do # minut}} pro něj nedorazil žádný Block. V panelu může stále běžet. Nic nebylo ukončeno a nic dalšího se neodeslalo.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name}: zastaveno ({where}): `{command}` v tomto panelu skončil a běh ho neodeslal, takže to, co panel dělá, už není tato sekvence.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name}: zastaveno před krokem ({where}): jde o {n, plural, one {# příkazový řádek} few {# příkazové řádky} other {# příkazových řádků}} a program v tomto panelu nezapnul bracketed paste, takže by dorazily jako {n, plural, one {# samostatný příkaz} few {# samostatné příkazy} other {# samostatných příkazů}} místo jednoho kroku. Nic se pro něj neodeslalo.{rest}",
+  "steprunner.stoppedAt2": "{name}: zastaveno ({where}): {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name}: zrušeno ({where}). Nic po něm se neodeslalo; to, co už v panelu běží, běží dál.{rest}",
+  "steprunner.exit": "{status} · návratový kód {exitCode}",
+  "steprunner.beingChecked": "kontroluje se",
+  "steprunner.waitingForPermission": "čeká na oprávnění",
+  "steprunner.waitingItsTurn": "čeká, až na něj přijde řada",
+  "steprunner.notSubmitted": "neodesláno",
+  "steprunner.theSequence": "sekvence",
+  "steprunner.stepOf": "krok {what} z {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "čeká na oprávnění pro",
+  "steprunner.finishedAt": "skončeno v",
+  "steprunner.itFailed": "selhal.",
+  "steprunner.itExited": "skončil s {exitCode}.",
+  "steprunner.itWasInterrupted": "byl přerušen.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin nedokázal zjistit, zda uspěl, takže se sekvence tam zastavila.",
+  "steprunner.thisPaneHasNoShell": "V tomto panelu neběží žádný shell, takže není kam sekvenci odeslat.",
+  "steprunner.aSequenceStopsOnThe":
+    "Sekvence se zastaví na prvním kroku, který neuspěje, a tento panel nedokáže hlásit, co krok udělal. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} obsahuje řídicí znak {control}, který terminál vykoná jako klávesu, místo aby ho napsal jako text, takže by nedorazil jako jediný uvedený příkaz.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} obsahuje {unseen}, který se v seznamu kroků nevykresluje sám za sebe, takže to, co by běželo, by nebyl zobrazený řádek.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which}: {n, plural, one {# příkazový řádek} few {# příkazové řádky} other {# příkazových řádků}}, a Tervin odesílá krok jako jeden řádek: jejich nové řádky by byly každý jeden Return, nebo by je editor, do kterého Tervin nevidí, četl jako klávesy. Spusťte to ručně, nebo to rozdělte do kroků.",
+  "steprunner.isBlankSoItsReturn":
+    "{which}: je prázdné, takže jeho Return by spustil to, co je napsáno ve výzvě.",
+  "steprunner.thisSequenceHasNoSteps": "Tato sekvence nemá žádné kroky.",
+  "steprunner.stepOf2": "Krok {what} z {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin už nemá jak do tohoto panelu zapisovat.",
+  "steprunner.theSequenceEndedBeforeThis": "Sekvence „{name}“ skončila dřív, než se na tohle odpovědělo.",
+  "steprunner.tervinRulesCouldNotBe": "Na tento krok se nepodařilo zeptat Tervin Rules: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Žádost o oprávnění byla zamítnuta.",
+  "steprunner.thisStepWasEditedTimes": "Tento krok byl upraven {mAXEDITSPERSTEP}krát, aniž by byl schválen.",
+  "steprunner.theEditedCommand": "Upravený příkaz",
+  "steprunner.thePermissionRequestCameBack":
+    "Žádost o oprávnění se vrátila jako „{result}“, což není odpověď, podle které toto sestavení umí jednat.",
+  "store.terminalFirst": "Nejdřív terminál",
+  "store.terminalInspectorClosed": "Terminál, inspektor zavřený",
+  "store.missionControl": "Řídicí středisko",
+  "store.agentsNoInspectorBesideIt": "Agenti, bez inspektoru vedle",
+  "store.reviewDesk": "Stůl pro Review",
+  "store.reviewInspectorOpen": "Review, inspektor otevřený",
+  "store.debugBench": "Ladicí stůl",
+  "store.diagnosticsInspectorOpen": "Diagnostika, inspektor otevřený",
+  "store.panesInTabs": "panely v {tabs} kartách",
+  "store.broadcast": "Vysílání · {total} {panes}",
+  "store.oneShellHasExited": "jeden shell skončil",
+  "store.shellsHaveExited": "skončené shelly: {exited}",
+  "store.oneHasNoSessionYet": "jeden zatím nemá relaci",
+  "store.haveNoSessionYet": "bez relace: {starting}",
+  "store.oneHasLostItsSupervisor": "jeden ztratil svého správce",
+  "store.haveLostTheirSupervisor": "ztratili svého správce: {lost}",
+  "store.broadcastOf": "Vysílání · {reachable} z {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Vysílání je zapnuté: co napíšete v panelu, který pokrývá, jde najednou do všech panelů, které pokrývá. Nic to nehlídá a vložení, které jednou potvrdíte, se pošle do všech. Nové panely se nepřidají; vypněte ho a znovu zapněte, abyste je zahrnuli.",
+  "store.broadcastIsHoldingAPane":
+    "Vysílání se drží zpátky: panel, který pokrývá, čte vstup, který nevypisuje (výzva k heslu), takže nic, co napíšete, se do ostatních nedostane. Obnoví se, až na tu výzvu odpovíte.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "Vynechán 1 panel s běžícím agentem: {agents}.",
+  "store.panesRunningAnAgentWere": "Vynechané panely s běžícím agentem: {n} ({agents}).",
+  "store.n1PaneOnTheAlternate": "Vynechán 1 panel na alternativní obrazovce: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "Vynechané panely na alternativní obrazovce: {n} ({fullScreen}).",
+  "store.thisMachine": "tento stroj",
+  "store.theWindowIsTooNarrow":
+    "Okno je příliš úzké na to, aby se inspektor dal vedle terminálu a terminál zůstal aspoň na 80 sloupcích. Rozšiřte okno a inspektor se vrátí, pokud byl otevřený.",
+  "store.theAgentsSurfaceIsThe":
+    "Plocha Agenti je Thread, takže inspektor vedle ní nemá co přidat. Otevírá se na každé jiné ploše.",
+  "store.sWorktreeIsNotOn":
+    "Worktree {worktree} ({title}) už není na disku, takže se tam neotevřel žádný terminál. {reason}",
+  "store.nothingToDetachThisPane": "Není co odpojovat: tento panel je ve své kartě jediný.",
+  "store.broadcastNeedsASecondPane":
+    "Vysílání potřebuje v této kartě druhý panel: pokrývá panely otevřené v okamžiku zapnutí a panely otevřené později se nepřidají.",
+  "store.broadcastWasNotSwitchedOn":
+    "Vysílání se nezapnulo: potřebuje aspoň dva panely, které nevynechá, a tato karta jich má {n}. {leftOut}",
+  "store.whatYouTypeInThis": "To, co napíšete v tomto panelu, dorazí jen do něj.",
+  "store.focusOneAndChooseIn": "Zaměřte jeden a v paletě zvolte „{add}“, abyste ho přidali.",
+  "store.moreWereAlsoRefused": "Odmítnuto bylo také dalších: {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Načtena # vlastní paleta} few {Načteny # vlastní palety} other {Načteno # vlastních palet}}. Odmítnuto: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Dopředu bylo posunuto také dalších: {n}.",
+  "store.theStoredWindowThemeIs":
+    "Uložený motiv okna {jSON} toto sestavení nemá, takže okno je tmavé. Zvolte motiv v Nastavení → Vzhled.",
+  "store.theStoredTerminalPaletteIs":
+    "Uložená paleta terminálu {jSON} tady není nainstalovaná, takže panely se kreslí v {findPalette}. Nahraďte ji volbou v Nastavení → Vzhled.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin nedokázal přečíst, jakou práci na pozadí v této relaci udělal, takže Deck žádnou nevypisuje. {reason}",
+  "store.aProgramOnAskedTo":
+    "Program na {where} požádal o zápis do schránky (bajty: {bytes}). Zápisy do schránky jsou nastaveny na Zamítnout, takže se nic nezapsalo.",
+  "store.aProgramOnWroteTo":
+    "Program na {where} zapsal do schránky. Tomuto hostiteli povolujete vždy; vrátit to lze v Nastavení → Tervin Rules.",
+  "store.aProgramOnAskedTo2":
+    "Program na {where} požádal o zápis do schránky (bajty: {bytes}). Tomuto hostiteli povolujete, ale systém zápis odmítl, takže schránka se nezměnila. Aby zápis dorazil, musí mít okno fokus.",
+  "store.theClipboardWriteFromWas":
+    "Zápis do schránky od {host} byl povolen, ale systém ho odmítl, takže schránka se nezměnila. Webview do ní nemůže zapisovat, když jeho okno nemá fokus.",
+  "store.thereIsNoTerminalProfile": "Neexistuje žádný profil terminálu {id}.",
+  "store.couldNotBeRead": "{name} se nepodařilo přečíst: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} je uloženo jako konfigurace spuštění, a už jí není. Zapomeňte ji a uložte uspořádání znovu.",
+  "store.aLaunchConfigurationNeedsA": "Konfigurace spuštění potřebuje název.",
+  "store.thereIsNothingHereThat":
+    "Není tu nic, co by šlo znovu otevřít, takže není co uložit. Panel s běžícím agentem nelze restartovat; jeho Thread je v Historii.",
+  "store.describesNoPaneThatCan":
+    "„{name}“ nepopisuje žádný panel, který by šel otevřít, takže se nic neotevřelo.",
+  "store.tervinCouldNotReadIts":
+    "Tervin nedokázal přečíst své čekající žádosti o oprávnění, takže některá čekající nemusí být na obrazovce a jinde zodpovězená tam ještě může být. {reason}",
+  "store.backTo": "Zpět na {title}",
+  "store.thePane": "panel",
+  "store.backTo2": "Zpět na {panes}",
+  "store.theSessionEndedBeforeA":
+    "Relace skončila dřív, než se mohl odeslat zadržený prompt. Je uchován nad polem zprávy: „{summarise}“",
+  "store.theSessionEndedBeforeHeld":
+    "Relace skončila dřív, než se mohly odeslat zadržené prompty ({n}). Jsou uchovány nad polem zprávy.",
+  "store.sendingAHeldPromptFailed": "Odeslání zadrženého promptu selhalo: {unsent} („{summarise}“)",
+  "store.hasNoWindowsToAttach": "„{session}“ nemá žádná okna k připojení, takže se nic neotevřelo.",
+  "store.aTmuxSession": "relace tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux přidal do {session} okno, které se tu nezobrazuje. Odpojte se a znovu se připojte, abyste ho viděli jako kartu.",
+  "store.tmuxControlModeEnded": "režim ovládání tmux skončil",
+  "store.controlModeToEnded": "Režim ovládání k {session} skončil. {ended}",
+  "store.files": "{n, plural, one {# soubor} few {# soubory} other {# souborů}}",
+  "store.commands": "{n, plural, one {# příkaz} few {# příkazy} other {# příkazů}}",
+  "store.openProjectDirectoryInThe": "Otevřete „Adresář projektu“ v paletě příkazů a přečtěte si ho.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Jeho # spouštěč už odpovídá} few {Jeho # spouštěče už odpovídají} other {Jeho # spouštěčů už odpovídá}} výstupu tohoto projektu, což nic nespouští; zapnutí tam pokrývá příkazy, které spouštějí, a Thready, které začínají.",
+  "store.itsPolicyYamlHas1":
+    "Jeho policy.yaml má 1 pravidlo, které zamítá nebo se ptá a které nečeká na zapnutí tohoto adresáře. Zda platí, říká Nastavení, Schvalování.",
+  "store.itsPolicyYamlHasRules":
+    "Jeho policy.yaml má pravidla, která zamítají nebo se ptají a nečekají na zapnutí tohoto adresáře (počet: {restricting}). Která platí, říká Nastavení, Schvalování.",
+  "store.theRestOfTheDirectory": "{rules} Zbytek adresáře není zapnutý, dokud se znovu nepřečte.",
+  "store.nothingFromItIsEnabled": "Nic z něj není zapnuto, dokud se znovu nepřečte.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} má commitnutý adresář .tervin/, který se od vašeho zapnutí změnil: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Zbytek adresáře není zapnutý a nic se nespustilo.",
+  "store.nothingInItIsEnabled": "Nic v něm není zapnuto a nic se nespustilo.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} má commitnutý adresář .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Kořen projektu je teď {root}; {kept} a přesun platí pro další spuštěný Thread.",
+  "store.aFew": "několik",
+  "tasklist.inProgress": "probíhá",
+  "tasklist.toDo": "k udělání",
+  "tasklist.withNoStateGiven": "bez uvedeného stavu",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` není ani `folder`, ani `worktree`",
+  "templates.questionsIsNotAList": "`questions` není seznam o nejvýše {mAXQUESTIONS} položkách",
+  "templates.question": "otázka {index} {why}",
+  "templates.isNotAQuestion": "není otázka",
+  "templates.hasNoUsableName": "nemá použitelné `name`",
+  "templates.hasTheNameOfAn": "má stejný název jako dřívější",
+  "templates.hasAKindTervinDoes": "má `kind`, které Tervin nezná",
+  "templates.hasAChoicesCommandWhich": "má `choices_command`, který otázka rozložení mít nemůže",
+  "templates.hasAThatIsNot": "má `{key}`, které není prostý text",
+  "templates.hasChoicesThatAreNot": "má `choices`, které nejsou seznam prostého textu",
+  "templates.didNotSayWhatIt": "{silent} neřeklo, co obsahuje.",
+  "templates.aLayoutHoldsAtMost": "Rozložení obsahuje nejvýše {mAXLAYOUTWINDOWS} oken, takže se neuložilo.",
+  "templates.thisLayoutsSoItWas": "V tomto rozložení: {problem}, takže se neuložilo.",
+  "terminalimage.thePictureIsDamagedAnd": "Obrázek je poškozený a nelze ho vykreslit.",
+  "terminalimage.thisWindowCouldNotDraw": "Toto okno nedokázalo obrázek vykreslit.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin vidí, co tento Thread dělá, ale nemůže ho zastavit, takže jde o záznam, ne o bránu.",
+  "threadstate.scfsGatesDecideThisRun":
+    "O tomto běhu rozhodují brány SCF. Odpovězte na ni v SCF, nebo z Boardu, SCF, Schvalování; řiďte ho v SCF.",
+  "threadstate.structured": "Strukturovaný",
+  "threadstate.enhancedCli": "Rozšířené CLI",
+  "threadstate.genericTerminal": "Obecný terminál",
+  "threadstate.answers": "Odpovídá",
+  "threadstate.cannotAct": "nemůže jednat",
+  "toastverbs.view": "Zobrazit",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminál",
+  "toastverbs.auditLog": "Auditní protokol",
+  "toastverbs.refusedRecordedInTheAudit": "Odmítnuto. Zaznamenáno v auditu.",
+  "toastverbs.verdictRequestedOn": "Vyžádán verdikt k: {title}",
+  "triggers.notEnabled": "nezapnutý",
+  "triggers.projectDirectoryShowsWhatIs": "Adresář projektu ukazuje, co v něm je a co zapnutí pokrývá.",
+  "triggers.enabledForFilesThatHave": "zapnutý pro soubory, které se od té doby změnily",
+  "triggers.enabledButForOtherFiles":
+    "zapnutý, ale pro jiné soubory než ty, ze kterých byl tento spouštěč přečten",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin sám během několika sekund načte zapnuté.",
+  "triggers.runACommand2": "spustit příkaz",
+  "triggers.runCommands": "spustit příkazy: {run}",
+  "triggers.startAThread": "spustit Thread",
+  "triggers.startThreads": "spustit Thready: {startThread}",
+  "triggers.triggerMatchedAndItComes":
+    "Spouštěč „{triggerName}“ odpovídal a pochází z adresáře .tervin/ tohoto projektu, který je {because}. Žádal: {asked}. Tervin to neudělal.",
+  "triggers.noOtherTriggerRunsA":
+    "Žádný jiný spouštěč v tom panelu místo něj nespustí příkaz, dokud neskončí příkaz, ve kterém odpovídal.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Spouštěč „{triggerName}“ odpovídal znovu, zatímco stále čekal, až skončí příkaz, ve kterém odpovídal, takže `{first}` se neodeslal dvakrát. Pro odpovídající příkaz se spouští jeden příkaz, ne jeden pro každý jeho řádek.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Spouštěč „{triggerName}“ odpovídal znovu, zatímco stále běžel příkaz, který spustil minule, takže `{first}` se nespustil podruhé.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Spouštěč „{triggerName}“ odpovídal znovu do {round} sekund od vlastního běhu, takže `{first}` se znovu nespustil. Tím se brání tomu, aby se spouštěč spouštěl na výstup příkazu, který sám spustil.",
+  "triggers.triggerMatchedInAPane":
+    "Spouštěč „{triggerName}“ odpovídal v panelu, který už není otevřený, takže `{first}` se nespustil.",
+  "triggers.triggerMatchedAndThatPane":
+    "Spouštěč „{triggerName}“ odpovídal a ten panel je vyhrazen pro spouštěč z .tervin/ tohoto projektu, jehož příkaz byl zadržen, dokud neskončí příkaz, ve kterém odpovídal, takže `{first}` se místo něj neodeslal.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Spouštěč „{triggerName}“ odpovídal a Tervin už ve výzvě toho panelu něco spouští, takže `{first}` se neodeslal.",
+  "triggers.triggerMatchedAndThePane":
+    "Spouštěč „{triggerName}“ odpovídal a panel, ve kterém odpovídal, nehlásil žádnou hranici příkazu: panel uvnitř `ssh`, nebo panel, jehož shell nemá integraci Tervinu. Tervin nemůže zjistit, zda je ten panel u výzvy, takže do něj `{first}` nenapsal.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Spouštěč „{triggerName}“ čekal {round} minut a neviděl, že by příkaz, ve kterém odpovídal, došel k výzvě, takže `{first}` se neodeslal. Tervin píše příkaz spouštěče do výzvy a nikam jinam.",
+  "triggers.triggerCouldNotWatchFor":
+    "Spouštěč „{triggerName}“ nemohl sledovat, až skončí příkaz, ve kterém odpovídal, takže `{first}` se neodeslal: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Spouštěč „{triggerName}“ odpovídal v panelu, který se zavřel dřív, než skončil příkaz, ve kterém odpovídal, takže `{first}` se nespustil.",
+  "triggers.triggerWaitedForTheCommand":
+    "Spouštěč „{triggerName}“ čekal, až skončí příkaz, ve kterém odpovídal, a tou dobou už Tervin ve výzvě toho panelu spouštěl něco jiného, takže `{first}` se neodeslal.",
+  "triggers.triggerCouldNotBeRun":
+    "Spouštěč „{triggerName}“ nebylo možné spustit: {reason} Zda `{first}` dorazil do panelu, není známo.",
+  "triggers.triggerAsksToStartA":
+    "Spouštěč „{triggerName}“ žádá o spuštění Threadu a nežádá o přiložení odpovídajícího výstupu, takže se nic nespustilo a nic neopustilo tento stroj. Ta akce přikládá výstup příkazu, ve kterém odpovídal, a dělá to jen u spouštěče, který to říká.",
+  "triggers.triggerAsksToStartA2":
+    "Spouštěč „{triggerName}“ žádá o spuštění Threadu s přiloženým výstupem odpovídajícího příkazu a panel, ve kterém odpovídal, nehlásil žádnou hranici příkazu: panel uvnitř `ssh`, nebo panel, jehož shell nemá integraci Tervinu. Není žádný uložený výstup k přiložení, takže se žádný Thread nespustil.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Spouštěč „{triggerName}“ odpovídal znovu, zatímco už čekal, až skončí příkaz, ve kterém odpovídal. Pro ten příkaz se spustí jeden Thread, ne jeden pro každý odpovídající řádek.",
+  "triggers.triggerStartedAThreadLess":
+    "Spouštěč „{triggerName}“ spustil Thread před méně než {round} sekundami, takže pro tento příkaz nespustil další. Tím se brání tomu, aby se ze smyčky selhávajících příkazů stal agent pro každý z nich.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Spouštěč „{triggerName}“ čekal {round} minut a neviděl, že by příkaz, ve kterém odpovídal, skončil, takže se žádný Thread nespustil a nic se neodeslalo.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Spouštěč „{triggerName}“ nemohl sledovat, až skončí příkaz, ve kterém odpovídal, takže se žádný Thread nespustil: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Spouštěč „{triggerName}“ nedokázal přečíst výstup `{command}`, takže se žádný Thread nespustil: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Spouštěč „{triggerName}“ spustil Thread s přiloženým výstupem `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Spouštěč „{triggerName}“ nedokázal spustit Thread pro `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Spouštěč „{name}“ odpovídal řádkům: {n}. Nejnovější: {line}",
+  "triggers.markTheMatchedLine": "zvýraznit odpovídající řádek",
+  "triggers.saySoInTheNotice2": "oznámit to v liště oznámení",
+  "triggers.noteTheMatchOnThe2": "poznamenat shodu k Blocku",
+  "triggers.runACommand3": "spustit příkaz",
+  "triggers.startAThread2": "spustit Thread",
+  "triggers.notPerformed": "{highlight} (neprovedeno)",
+  "triggers.withTheOutputAttached": "{startThread} s přiloženým výstupem",
+  "triggers.notStartedNoOutputAttached": "{startThread} (nespuštěno: výstup nepřiložen)",
+  "triggers.nothingThisTriggerMatchesIn": "nic: tento spouštěč odpovídá potichu",
+  "triggers.whenOutputMatches": "když výstup odpovídá /{pattern}/ · {trigger}",
+  "triggers.waiting": "čeká",
+  "triggers.aCommandThisTriggerAsked":
+    "Příkaz, o jehož spuštění tento spouštěč požádal, čeká na rozhodnutí. Nic se neodešle, dokud se neodpoví, a odpovědět na to spouštěč sám nemůže.",
+  "triggers.off": "vypnuto",
+  "triggers.theCommittedFileSwitchedThis": "Commitnutý soubor tento spouštěč vypnul.",
+  "triggers.notRunning": "neběží",
+  "triggers.inForce": "platí",
+  "triggers.commandsItRuns": "{n, plural, one {# příkaz} few {# příkazy} other {# příkazů}}, které spouští",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} few {# Thready} other {# Threadů}}, které začíná",
+  "triggers.withheldThisProjectsTervinIs":
+    "Zadrženo: {held}. .tervin/ tohoto projektu je schválen a tento spouštěč byl přečten z jiných souborů než schválených, které Tervin sám během několika sekund načte. Vzor teď odpovídá, což nic nespouští.",
+  "triggers.offUntilThisProjectsTervin":
+    "Vypnuto, dokud nebude .tervin/ tohoto projektu schválen{again}: {held}. Vzor teď odpovídá, což nic nespouští.",
+  "viewport.linesBelow": "{n, plural, one {# řádek níže} few {# řádky níže} other {# řádků níže}}",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Oznámení",
+  "toastHost.dismiss": "Zavřít",
+  "agents.answerTo": "Odpověď na: {question}",
+  "agents.howThisWasSettled": "Jak se to vyřešilo",
+  "agents.resolve": "Vyřešit",
+  "agents.nothingIsWaitingOnYou": "Na vás nic nečeká.",
+  "agents.readingTheThreadsThisProject": "Čtou se Thready, které tento projekt spustil.",
+  "agents.theThreadsThisProjectHas":
+    "Thready, které tento projekt spustil, se nepodařilo přečíst, takže tento prázdný seznam není jejich počet.",
+  "agents.noAgentThreadsYet": "Zatím žádné Thready agentů.",
+  "previews.previews": "Náhledy",
+  "previews.isDrivingThisPage": "{name} ovládá tuto stránku",
+  "previews.noAgentIsDrivingThis": "Tuto stránku neovládá žádný agent",
+  "previews.lastAction": "Poslední akce: {last}",
+  "previews.stopDrivingAndCloseThis": "Zastavit ovládání a zavřít tento náhled",
+  "previews.stop": "Zastavit",
+  "previews.letAnAgentDrive": "Nechat agenta ovládat",
+  "agents.you": "Vy",
+  "agents.observed": "{label} · pozorováno",
+  "agents.approved": "Schváleno.",
+  "agents.startAgentAbove": "Spustit agenta výše",
+  "agents.startsOne": "jeden spustí.",
+  "agents.historyUnderMoreInThe": "Historie, v postranní liště pod Více,",
+  "agents.holdsThemUnderDecisions": "je uchovává v Rozhodnutích.",
+  "agents.agents": "Agenti",
+  "phases.circuitBreaker": "{state}, jistič",
+  "phases.sinceCircuitBreaker": "{state} od {day}{at}, jistič",
+  "phases.circuitBreakerSessionOpenCb": "relace jističe je otevřená; `cb` se nešlo zeptat",
+  "board.board": "Board",
+  "board.newTask": "Nový Task",
+  "board.theBoardCouldNotBe": "Board se nepodařilo přečíst",
+  "board.readTheBoardAgain": "Přečíst Board znovu",
+  "board.nothingOnTheBoardYet": "Na Boardu zatím nic není.",
+  "board.openSpecs": "Otevřít Specs",
+  "board.aTaskIsOnePiece":
+    "Task je jedna delegovaná práce: spec, který někdo napsal, Role a větev, na které běží. Specs jsou soubory pod .tervin/specs/ v tomto projektu a spec-kit pod specs/. Schválením plánu nebo importem tasks.md v části Specs se sem založí jeho Tasky a Nový Task výše založí jeden.",
+  "board.deleteThisTask": "Smazat tento Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} zmizí i se svými přechody, verdikty a případnou žádostí brány, která na něm stojí. Jeho řádky v Ledgeru jsou zapečetěné a zůstanou. Nic z toho nelze vrátit zpět.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} zmizí i se svými akceptačními kritérii ({criteria}), přechody, verdikty a případnou žádostí brány, která na něm stojí. Jeho řádky v Ledgeru jsou zapečetěné a zůstanou. Nic z toho nelze vrátit zpět.",
+  "board.archiveKeepsTheCardAnd": "Archivací se kartička a vše, co zaznamenala, uchová a zmizí z Boardu.",
+  "board.keepIt": "Ponechat",
+  "board.delete": "Smazat",
+  "newTask.theOpenProjectHasNot":
+    "Otevřený projekt ještě nebyl přečten, takže není Board, na který to založit.",
+  "newTask.filed": "Založeno {key}.",
+  "newTask.newTask": "Nový Task",
+  "newTask.anAgentLaunchedOnIt":
+    "Agent na něm spuštěný dostane titulek a kritéria. Pod Specem, který nikdo neschválil, čeká v backlogu, dokud ho někdo neschválí.",
+  "newTask.title": "Titulek",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Bez Specu",
+  "newTask.role": "Role",
+  "newTask.noRole": "Bez Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Akceptační kritéria, na každém řádku jedno",
+  "newTask.notesFromTheBlock": "Poznámky z Blocku",
+  "newTask.ranInKeptOnThe":
+    "Běželo v {cwd}. Uchovává se u Tasku. Spuštění je jeho agentovi neposílá; Grill, běh Orbit a koncept pull requestu je obsahují.",
+  "newTask.cancel": "Zrušit",
+  "newTask.filing": "Zakládá se…",
+  "newTask.fileTask": "Založit Task",
+  "sendBack.sendBack": "Vrátit {key}",
+  "sendBack.itsAgentIsSentThis":
+    "Jeho agent dostane tuto poznámku. Kde agent odešel, Task čeká na jiného, který ji dostane při spuštění.",
+  "sendBack.note": "Poznámka",
+  "sendBack.cancel": "Zrušit",
+  "sendBack.sendBack2": "Vrátit",
+  "lanes.lane": "Dráha {lane}",
+  "lanes.port": "Port {port}",
+  "lanes.tervinHasNoRecordThat": "Tervin nemá záznam, že by se jeho agent spustil.",
+  "lanes.pickedByYou": "{title} vybráno vámi",
+  "lanes.ofLanesStillWorking": "stále pracuje {working} z {n} drah",
+  "lanes.lanesNotAllObservedIn": "dráhy: {n}, ne všechny pozorovány v tomto okně",
+  "lanes.noLaneIsStillWorking": "Žádná dráha už nepracuje. Vyberte jednu v Review",
+  "board.backlog2": "Backlog",
+  "board.held": "Zadrženo",
+  "board.blocked": "Zablokováno",
+  "board.aVerdictIsPendingAnswer":
+    "Čeká verdikt. Než kartičku přesunete, odpovězte na něj v liště verdiktu v Review.",
+  "board.portIsAlsoRecordedOn": "Port {port} je zaznamenán také u {key}",
+  "board.portIsMentionedListeningIn": "Port {port} je zmíněn jako naslouchající v Blocku {id} u {key}",
+  "board.theProjectMovedWhileThat":
+    "Zatímco byla nabídka otevřená, projekt se změnil, takže se s kartičkou nic neudělalo.",
+  "board.theProjectMovedDuringThat": "Během tažení se projekt změnil, takže se s kartičkou nic neudělalo.",
+  "board.openVerdictBar": "Otevřít lištu verdiktu",
+  "board.startAgentRun": "Spustit běh agenta",
+  "board.startArenaRun": "Spustit arénový běh",
+  "board.moveToInProgress": "Přesunout do „Probíhá“",
+  "board.runChecks": "Spustit kontroly",
+  "board.duplicate": "Duplikovat",
+  "board.archive": "Archivovat",
+  "board.isArchivedEverythingItRecorded": "{key} je archivován. Vše, co zaznamenal, je uchováno.",
 };
 
 export const READ: LanguageFile["READ"] = {};
