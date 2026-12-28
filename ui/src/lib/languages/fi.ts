@@ -8309,6 +8309,314 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.approvedNoWorktreeToDelete": "Hyväksytty. Poistettavaa worktreetä ei ole, eikä mergeä tehty.",
   "verdict.rejectedAndCancelledAnyWorktree":
     "Hylätty ja peruutettu; mahdollinen worktree säilytetään arkistointiin asti.",
+  "verdict.sentBackToInProgress": "Palautettiin kohtaan Työn alla huomautus seuraavana kehotteena.",
+  "verdict.sentBackToReadyFor":
+    "Palautettiin kohtaan Valmis agentille huomautus liitettynä. Tässä ikkunassa ei ole Threadia, jolle antaa kehote.",
+  "verdict.itsCardSaysWhatBecame": "Sen kortti kertoo, mitä muille kaistoille tapahtui.",
+  "verdict.pickTheLaneThisVerdict":
+    "Valitse kaista, jota tämä tuomio koskee. Sen työstä tulee Taskin työ, ja valinta tehdään kerran.",
+  "verdict.rejectNeedsNoPickIt":
+    "Hylkää ei tarvitse valintaa: se pysäyttää jokaisen kaistan ja säilyttää niiden worktreet, kunnes Task arkistoidaan.",
+  "verdict.anyVerdictStopsTheOther":
+    "Mikä tahansa tuomio pysäyttää muut kaistat. Hyväksy poistaa sitten niiden worktreet, joissa mitään ei ole commitoimatta, ja säilyttää niiden haarat. Gitin ohittamat tiedostot poistuvat worktreen mukana.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Selvitä keskeneräinen käynnistys ennen toimintoa Hyväksy ja yhdistä; sen haaran tai worktreen merkintä puuttuu.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Hylkää säilyttää sen arkistointiin asti; Hyväksy ja yhdistä poistaa sen ja sen haaran, kun merge on tehty.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Poistettavaa worktreetä ei ole. Hyväksy kirjaa tuomion tekemättä mergeä.",
+  "verdict.or": "{approveLabel} tai",
+  "verdict.aRunningThreadWasObserved":
+    "Viimeisimmässä päivityksessä tässä ikkunassa havaittiin käynnissä oleva Thread. Palauta tarkistaa uudelleen ennen tämän huomautuksen lähettämistä; {github}Hylkää pyytää sitä pysähtymään.",
+  "verdict.noThreadToPromptWas":
+    "Viimeisimmässä päivityksessä tässä ikkunassa ei havaittu Threadia, jolle antaa kehote. Palauta tarkistaa uudelleen ja liittää huomautuksen kohtaan Valmis agentille, jos yhtään ei ole käynnissä.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Threadien elossaolo koskee vain tätä ikkunaa; Threadia sellaisen daemonin alla, jota tämä ikkuna ei käynnistänyt, ei havaita tässä.",
+  "verdict.squashIntoAsReviewLast": "Squash kohteeseen {landsOn}, sellaisena kuin Review viimeksi luki sen",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash projektin haaraan, joka nimetään tässä, kun Taskin muutos on luettu",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Projektikohtaisia squash-, merge- tai rebase-asetuksia ei ole vielä rakennettu.",
+  "verdict.theCommitMessageUsesThe":
+    "Commit-viesti käyttää Taskin avainta, otsikkoa ja saatavilla olevaa tekijätietoa; sen muokkaamista tässä ei ole vielä rakennettu.",
+  "verdict.theLanesConvergedEveryOne": "Kaistat päätyivät samaan: jokainen ajettu commitoi saman sisällön",
+  "verdict.taskAwaitingVerdict": "Tuomiota odottava Task",
+  "verdict.chooseATask": "Valitse Task",
+  "verdict.tasksInReview": "Tarkastuksessa olevat Taskit",
+  "verdict.noGateWasRecordedFor": "Tälle Taskille ei ole tallennettu porttia",
+  "verdict.sendBack": "Palauta",
+  "verdict.reject": "Hylkää",
+  "runs.theRunsCouldNotBe": "Runeja ei voitu lukea",
+  "runs.readRunsAgain": "Lue runit uudelleen",
+  "runs.noRunsMatchThisPage": "Yksikään run ei vastaa tätä sivua",
+  "runs.showNewestRuns": "Näytä uusimmat runit",
+  "runs.newTabInTheCommand": "Uusi välilehti komentopaletissa",
+  "runs.opensAShellItsFinished": "avaa shellin; sen päättyneet komennot näkyvät tässä.",
+  "runs.theTraceCouldNotBe": "Jälkeä ei voitu lukea",
+  "runs.readTraceAgain": "Lue jälki uudelleen",
+  "runCheckpoints.passed": "{passed} läpäisi",
+  "runCheckpoints.failed": "{failed} epäonnistui",
+  "runCheckpoints.theSameFilesAsThe": "Samat tiedostot kuin uloskirjatussa commitissa",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Ei muutoksia edellisen tarkistuspisteen jälkeen",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} edellisen tarkistuspisteen jälkeen",
+  "runCheckpoints.checkpointsOnRun": "Tarkistuspisteet kohteessa run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Luetaan tarkistuspisteitä.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Ei vielä tarkistuspisteitä. Sellainen otetaan jokaisen tämän Threadin repon kopiossa päättyvän komennon jälkeen.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervinillä ei ole tarkistuspistettä tämän Threadin komennoista. Niitä otetaan vain agentille, jolla on oma repon kopionsa, ja ne häviävät, kun se kopio poistetaan.",
+  "runs.you": "sinä",
+  "runs.sidecarTervinStarted": "{name} (Tervinin käynnistämä apuprosessi)",
+  "runs.extensionsProgram": "{id} (laajennuksen ohjelma)",
+  "runs.notKnown": "ei tiedossa",
+  "runs.anActorThisBuildCannot": "toimija, jota tämä versio ei osaa lukea",
+  "runs.notObserved": "ei havaittu",
+  "runs.rowsCheckedEverySealAgreed": "{checked} riviä tarkistettu; jokainen sinetti täsmäsi.",
+  "runs.firstBrokenSealRowRun":
+    "Ensimmäinen rikkinäinen sinetti: rivi {atSeq}, Run {runId}; {checked} riviä tarkistettu. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Riviä {atSeq}, Run {runId}, ei voi lukea; {checked} riviä tarkistettu. {detail}",
+  "runs.theEndDoesNotMatch": "Loppu ei täsmää: {detail}; {checked} riviä tarkistettu.",
+  "runs.sealCannotDecideAtRow":
+    "Sinetti ei voi ratkaista rivillä {atSeq}, Run {runId}; {checked} riviä tarkistettu. {detail}",
+  "runs.theTraceCouldNotBe2": "Jälkeä ei voitu kopioida: {reason}",
+  "runs.theChainCouldNotBe": "Ketjua ei voitu tarkistaa: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runit tallentavat, mitä tapahtui; Thread-tapahtumat näyttävät, mitä havaittiin.",
+  "runs.thisPageReachedItsLimit": "; tämä sivu saavutti rajansa, joten lisää voi olla jäljellä",
+  "runs.rowsReadNewestFirst": "{n} riviä luettu, uusin ensin{runs}.",
+  "runs.traceCopiedAsMarkdown": "Jälki kopioitiin Markdownina.",
+  "runs.theClipboardRefusedTheTrace": "Leikepöytä torjui jäljen.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopioitiin allekirjoittamattomana in-toto-lausumana. Tämä ei ole allekirjoitus: jokainen, joka voi kirjoittaa koko tiedoston uudelleen, voi kirjoittaa ketjun uudelleen sen mukana.",
+  "runs.theClipboardRefusedTheStatement": "Leikepöytä torjui lausuman.",
+  "settings.typeACommandLineTo": "Kirjoita ensin kokeiltava komentorivi.",
+  "about.theAgentNativeTerminalWorkspace": "Agenttinatiivi terminaalityötila.",
+  "about.version": "Versio {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Työtilan tietokanta, Blockit, tapahtumat ja auditointiloki tallennetaan paikallisesti.",
+  "about.noTelemetryNoCloudSync": "Ei telemetriaa. Ei pilvisynkronointia. Ei tiliä.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin itse ottaa yhteyttä verkkoon vain niissä kohdissa, jotka SECURITY.md luettelee, kunkin kohdalla sen, mitä se kuljettaa. Ajamasi agentti on erillinen ohjelma, joka ottaa yhteyttä omaan palveluntarjoajaansa. Jokaisen käyttöön ottamasi HTTP MCP -palvelimen URL-osoitteen ja otsakkeet, mahdollinen bearer-token mukaan lukien, Tervin antaa yhteensopivalle ACP-agentille. Agentti ottaa yhteyden palvelimeen.",
+  "agents.tervinDidNotFindThe":
+    "Tervin ei löytänyt kohdetta {displayName}. Alla oleva huomautus kertoo, miten se asennetaan.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin löysi kohteen {displayName} valmiina käynnistettäväksi. Etsintä ei aja yhtään vuoroa, joten tämä ei todista, että se toimii.",
+  "agents.tervinFoundAndItIs":
+    "Tervin löysi kohteen {displayName}, eikä se ole valmis. Alla oleva huomautus kertoo miksi.",
+  "agents.duplicateId": "kaksoistunnus: {shadowedProfileNote}",
+  "agents.sharedAccount": "jaettu tili",
+  "agents.aVariableShownAs": "Muuttuja, joka näytetään muodossa",
+  "agents.isReadFromTheEnvironment":
+    "luetaan ympäristöstä, jossa Tervin käynnistettiin; Tervin ei tallenna sen arvoa. Jos sitä ei ole asetettu siellä, Thread ei käynnisty ja kertoo, mikä puuttuu.",
+  "agents.profilesLiveIn": "Profiilit ovat hakemistossa",
+  "agents.theTervinConfigDirectory": "Tervinin määrityshakemisto",
+  "agents.andAnEditThatDoes":
+    ", ja muokkauksesta, joka ei jäsenny, ilmoitetaan, ja ladatut profiilit pysyvät käytössä.",
+  "agents.mcpServersForAcpAgents": "ACP-agenttien MCP-palvelimet ovat tiedostossa",
+  "agents.readByEachSessionAs": ", jonka jokainen istunto lukee käynnistyessään.",
+  "agents.addProfile": "Lisää profiili",
+  "agents.lookingForInstalledAgents": "Etsitään asennettuja agentteja…",
+  "agents.tervinGates": "Tervin portittaa",
+  "agents.observed2": "Havaittu",
+  "agents.theListsBelowAreThings":
+    "Alla olevissa luetteloissa on asioita, jotka tapahtuivat, ja runtime, jolla ei ole kumpaakaan, puuttuu eikä näy nollana.",
+  "agents.supportedWhereARuntimeSupports":
+    "Tuettu siellä, missä runtime tukee sitä, eikä vaadittu missään: Tervinin oma lupaportti sekä suunnitelma- ja työkalutapahtumat eivät kulje MCP:n kautta.",
+  "agents.channelRelay": "Kanavavälitys {level}: {channelRelay}",
+  "agents.servers": "{n} palvelinta",
+  "agents.n1ToolInTheSession": "1 työkalu istunnossa",
+  "agents.toolsInTheSession": "{tools} työkalua istunnossa",
+  "agents.mcpServersForAcpAgents2": "ACP-agenttien MCP-palvelimet määritetään tiedostossa",
+  "agents.whichEachSessionReadsAs":
+    ", jonka jokainen istunto lukee käynnistyessään; palvelin näkyy yllä, kun istunto on ilmoittanut siitä.",
+  "agents.notSupported": "ei tuettu",
+  "agents.askingTheHostWhetherThe": "Kysytään isäntäprosessilta, onko MCP-palvelin päällä…",
+  "agents.add": "Lisää",
+  "agents.asAnMcpServerIn":
+    "MCP-palvelimeksi agenttisi määritykseen. Mikään ei kuuntele ennen kuin agentti käynnistää sen: ei socketia eikä porttia, vain kyseisen prosessin stdin ja stdout.",
+  "agents.askingTheHostWhetherProject": "Kysytään isäntäprosessilta, tarjotaanko projektin muistiinpanot…",
+  "agents.askingTheHostWhetherPassages":
+    "Kysytään isäntäprosessilta, tarjotaanko projektin tiedostojen otteita…",
+  "agents.askingTheHostWhetherExternal": "Kysytään isäntäprosessilta, onko ulkoinen ohjaus päällä…",
+  "agents.noSocketIsBoundSo":
+    "Socketia ei ole sidottu, joten tervin ctl ei voi yhdistää mihinkään. Kaksi AppleScript-komentoa vastaavat yhä ohjelmille, jotka alla oleva valinta päästää sisään. Sulje ne kytkemällä tämä pois, tai yritä socketia uudelleen kytkemällä se pois ja takaisin päälle.",
+  "agents.messages": "{n} viestiä",
+  "agents.mostRecent": "Viimeisimmät, {row}",
+  "agents.hideMessage": "Piilota viesti",
+  "agents.showMessage": "Näytä viesti",
+  "agents.noMessageBodyWasKept": "Viestin sisältöä ei säilytetty",
+  "agents.partsOfThisMessageWere":
+    "Osia tästä viestistä poistettiin ennen tallentamista. Seuraava ei ole kokonaan se, mitä runtime lähetti.",
+  "agents.reading": "Luetaan…",
+  "agents.nothingIsStoredUnderThis":
+    "Tämän tapahtuman osoittimen alle ei ole tallennettu mitään. Joko sovitin ei säilyttänyt sisältöä sen mukana, tai säilytysaika on jo poistanut sen.",
+  "agents.checking": "Tarkistetaan…",
+  "agents.add2": "Lisää",
+  "agents.theEndpointIsBeingChecked": "Päätettä tarkistetaan.",
+  "agents.aNameAndAnAddress": "Nimi ja osoite tarvitaan.",
+  "agents.theNameAndAddressAre": "Nimi ja osoite kirjoitetaan tiedostoon agents.toml, ja",
+  "agents.addedIfYouLeaveIt":
+    "lisätään, jos jätät sen pois, joten pääte säilyy uudelleenkäynnistyksen yli. Kolmas kenttä on ympäristömuuttujan nimi, ei avain: sen arvo luetaan ympäristöstä, jossa Tervin käynnistettiin, eikä sitä koskaan kirjoiteta levylle. Jos sitä ei ole asetettu, Local-rivi kohdassa Mallintarjoajat kertoo sen ja nimeää sen.",
+  "agents.added": "Lisätty: {displayName}{discovery}.",
+  "agents.adding": "Lisätään…",
+  "agents.theAgentIsBeingAdded": "Agenttia lisätään.",
+  "agents.aNameAndACommand": "Nimi ja komento tarvitaan.",
+  "appearance.block": "Lohko",
+  "appearance.underline": "Alleviivaus",
+  "appearance.bar": "Palkki",
+  "appearance.full16ColourTerminalPalettes":
+    "Mukana tulee {n} täyttä 16-väristä terminaalipalettia sekä kirjoittamasi. Yllä oleva teema ei muuta niitä.",
+  "appearance.weakest1": "heikoin {ratio}:1",
+  "appearance.newPalette": "Uusi paletti",
+  "appearance.edit": "Muokkaa: {name}",
+  "appearance.toChangeAPaletteYou": "Muuta kirjoittamaasi palettia ottamalla se ensin käyttöön.",
+  "appearance.startsFromTheAppliedPalette":
+    "Lähtee käytössä olevasta paletista; tuo palettitiedosto editorin sisältä.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Jos nuolten jälkeiset neljä merkkiä näkyvät laatikoina, valittu fontti ei ole Nerd Font.",
+  "appearance.sizePx": "Koko · {fontSize}px",
+  "appearance.lineHeight": "Riviväli · {lineHeight}",
+  "appearance.dimInactivePanes": "Himmennä passiiviset paneelit · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Paneelit, joilla näppäimistö ei ole, häipyvät kohti terminaalin taustaa ja pysähtyvät kohtaan {round} %, jotta äänimerkin merkki reunassa pysyy näkyvissä.",
+  "appearance.scrollbackLines": "Vierityshistoria · {scrollback} riviä",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rivit, jotka kukin paneeli pitää muistissa elinaikansa. Etsi ja Hae kaikkialta lukevat ne kaikki.",
+  "appearance.measuredByGraphemeCluster": "Mitataan grafeemiryppäittäin",
+  "appearance.measuredOneCharacterAtA": "Mitataan merkki kerrallaan",
+  "appearance.drawsAFlagASkin": "Piirtää lipun, ihonsävyn tai ZWJ-perheen yhtenä kahden solun merkkinä.",
+  "appearance.commandColours": "Komentovärit",
+  "appearance.colourTheCommandAsYou": "Väritä komento sitä kirjoittaessa",
+  "appearance.inZshAndBashUnless":
+    "Zshissä ja bashissa, ellei shellisi jo väritä riviä. Zshissä ohjelma, jota ei ole olemassa, saa pisteviivan alle; kun Tervin ei voi tietää, mitään ei piirretä. Shellille ei lähetetä mitään.",
+  "appearance.onForInterfaceText": "Käytössä käyttöliittymätekstissä",
+  "appearance.off": "Pois",
+  "appearance.onInTheTerminalGrid": "Käytössä terminaalin ruudukossa",
+  "appearance.offInTheTerminalGrid": "Pois terminaalin ruudukossa",
+  "appearance.joinsAndTheLikeIn":
+    "Yhdistää merkit => != ja vastaavat paneeleissa, kun fontti piirtää ne yhtenä merkkinä.",
+  "appearance.reopeningTheLastSession": "Viimeisimmän istunnon avaaminen uudelleen",
+  "appearance.startingWithOneEmptyPane": "Aloittaminen yhdellä tyhjällä paneelilla",
+  "appearance.inMemoryOnlyNeverOn":
+    "Vain muistissa, ei koskaan levyllä, enintään {pASTEHISTORYCAP} merkintää ja tyhjennetään heti, kun kytket tämän pois. Ei järjestelmän leikepöydän historia: sitä Tervin ei voi lukea.",
+  "appearance.keepingTheLast": "Säilytetään viimeiset {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Ei säilytetä mitään",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Liike noudattaa kohtaa Järjestelmäasetukset → Käyttöapu → Näyttö → Vähennä liikettä. Ohjelman oma animaatio terminaalissa ei muutu: Tervin ei muokkaa sen tulostetta.",
+  "appearance.tabs": "Välilehdet",
+  "appearance.newTerminal": "Uusi terminaali",
+  "appearance.newTab": "Uusi välilehti",
+  "appearance.newPane": "Uusi paneeli",
+  "appearance.newWindow": "Uusi ikkuna",
+  "appearance.fileExplorer": "Tiedostoselain",
+  "appearance.left": "vasemmalla",
+  "appearance.right": "oikealla",
+  "appearance.clickingAFileOpensIt": "Tiedoston napsauttaminen avaa sen paneeliin.",
+  "appearance.copyPath": "Kopioi polku",
+  "appearance.besideTheNameTypesThe":
+    "nimen vierellä kirjoittaa shellille lainatun polun kohdistetun paneelin kehotteeseen ilman Returnia.",
+  "appearance.theFallbackRecordHasBeen":
+    "Varajärjestelyn merkintä on tyhjennetty, mutta renderöijä on yhä kiinnitetty arvoon {renderer}. Valitse alta Automaattinen, niin Tervin voi kokeilla WebGL:ää uudelleen.",
+  "appearance.tryTheFastRendererAgain": "Kokeile nopeaa renderöijää uudelleen",
+  "appearance.use": "Käytä",
+  "appearance.untilTheyHaveBeenOut": "kunnes ne ovat olleet minuutin poissa näkyvistä",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderöijä on kiinnitetty arvoon {renderer}. Tästä lähtien avattavat paneelit käyttävät sitä; jo avoimet säilyttävät renderöijän, jonka ne liittivät{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin ei voinut lukea tämän projektin Boardin sääntöjä, joten yhtään ei luetella. {unread}",
+  "boardrules.noBoardRulesInThis": "Tässä projektissa ei ole Boardin sääntöjä",
+  "boardrules.addRule": "Lisää sääntö",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Valitse alta kaksi tilaa; Lisää sääntö tallentaa sen parin päälle kytkettynä.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "kun Task siirtyy tilaan",
+  "boardrules.moveItTo": "siirrä se tilaan",
+  "boardrules.moveItTo2": "Siirrä se tilaan",
+  "checks.checkName": "Tarkistus {n}, nimi",
+  "checks.checkCommand": "Tarkistus {n}, komento",
+  "checks.runCheckEarlier": "Aja tarkistus {n} aiemmin",
+  "checks.runEarlier": "Aja aiemmin",
+  "checks.removeCheck": "Poista tarkistus {n}",
+  "checks.remove": "Poista",
+  "checks.addCheck": "Lisää tarkistus",
+  "checks.saveChecks": "Tallenna tarkistukset",
+  "fromotherterminals.on": "{name}, näppäimet {keys}",
+  "hostdisconnect.wait": "Odota",
+  "hostdisconnect.pauseTheRun": "Keskeytä run",
+  "hostdisconnect.whileNoOneIsAttached": "Kun kukaan ei ole liitettynä runiin isännällä {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Pysäyttää agentin SIGSTOP-signaalilla, kun viimeinen asiakas irtautuu, ja jatkaa sitä liitettäessä; käynnissä oleva pyyntö voi kadota. Suljettu kansi lasketaan vasta, kun isäntä huomaa sen: kenties tuntien kuluttua.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin ei aseta sinne mitään: kun agentin komentorivityökalu kysyy, sen kehote odottaa paneelissaan, kunnes liität uudelleen. Sen omat asetukset isännällä, joita Tervin ei lue, voivat antaa sen toimia kysymättä.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Pysyvää vain kieltävää käytäntöä isännällä ei ole rakennettu: se vaatii tarkastetun suunnitelman. Se olisi toinen sääntöjen arvioija koneella, jota Tervin ei hallitse.",
+  "integrations.gaveNoAnswer": "ei antanut vastausta",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Kontti",
+  "isolation.savingTheImagesIdIs": "Tallennetaan: imagen tunnus luetaan dockerilta.",
+  "isolation.checkingShortContainersStartAnd":
+    "Tarkistetaan: lyhytikäiset kontit käynnistyvät ja poistetaan 75 sekunnin kuluessa.",
+  "isolation.noTerminalPaneIsOpen":
+    "Yhtään terminaalipaneelia ei ole auki, johon käännöskomennon voisi kirjoittaa.",
+  "isolation.theFocusedPaneIsOn":
+    "Kohdistettu paneeli on toisella koneella, eikä tämän projektin tiedosto ole siellä.",
+  "isolation.thisProjectsPathHoldsA":
+    "Tämän projektin polussa on lainausmerkki tai kenoviiva, jotka shellit lainaavat eri tavoin, joten riviä ei kirjoiteta.",
+  "isolation.theFocusedPaneHasNo": "Kohdistetussa paneelissa ei ole shelliä, johon kirjoittaa.",
+  "isolation.readingDockerNoContainerIs": "Luetaan dockeria. Konttia ei käynnistetä.",
+  "isolation.defaultTier": "Oletustaso",
+  "isolation.containerImage": "Kontin image",
+  "isolation.imageTag": "Imagen tagi",
+  "isolation.mounts": "Liitokset",
+  "isolation.dockerAndRunsc": "docker ja runsc",
+  "isolation.save": "Tallenna",
+  "isolation.savedForThisProjectIn": "Tallennettu tälle projektille tiedostoon isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Avointa projektia ei vielä tiedetä, joten ei ole, minne tallentaa.",
+  "isolation.checkTheImage": "Tarkista image",
+  "isolation.runsTheChosenProfilesAgent":
+    "Ajaa valitun profiilin agentin valitsimella --version ja sitten yhden havaintokontin, kumpikin käynnistyksen omilla lipuilla. Mitään ei noudeta.",
+  "isolation.profileToCheck": "Tarkistettava profiili",
+  "isolation.selectAProfile": "Valitse profiili",
+  "isolation.profiles": "Profiilit",
+  "isolation.selectAProfileToCheck": "Valitse profiili tarkistaaksesi sen agentin imagessa.",
+  "isolation.check": "Tarkista",
+  "isolation.saveRecordsYourConsentTo":
+    "Tallenna kirjaa suostumuksesi täsmälleen alla olevaan tekstiin, SHA-256 {digest}, ja kiinnittää imagen {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Tämän projektin oma tiedosto, SHA-256 {digest}. Lue se, käännä se ja ota sitten käyttöön. Käännä image kirjoittaa docker-rivin terminaaliisi eikä paina Returnia.",
+  "isolation.buildImage": "Käännä image",
+  "isolation.useThisFile": "Käytä tätä tiedostoa",
+  "isolation.theTextOfTervinDockerfile": "Tiedoston .tervin/Dockerfile teksti",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Komennot, joita olet kieltänyt Terviniä ehdottamasta, kaikissa projekteissa.",
+  "keyboard.commandsNotSuggested": "Komennot, joita ei ehdoteta",
+  "keyboard.suggestAgain": "Ehdota komentoa {command} taas",
+  "keyboard.suggestAgain2": "Ehdota taas",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Kumpikin Option-näppäin lähettää Metan, joten ⌥B siirtyy shellissä sanan taaksepäin.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Vasen Option lähettää Metan; oikea Option kirjoittaa merkin, jonka asettelusi sinne sijoittaa.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Oikea Option lähettää Metan; vasen Option kirjoittaa merkin, jonka asettelusi sinne sijoittaa.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option kirjoittaa merkin, jonka asettelusi sinne sijoittaa; yksikään näppäin ei lähetä Metaa.",
+  "keyboard.pressTheChordForThe": "Paina yleisen pikanäppäimen yhdistelmää. Escape peruuttaa.",
+  "keyboard.pressTheChordForThe2": "Paina pikaterminaalin yhdistelmää. Escape peruuttaa.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} on täällä myös {shadowed}. Käyttöjärjestelmän hallussa oleva yhdistelmä toimitetaan Tervinille pikanäppäimenä, missä tahansa sitä painetaan, joten se sidonta lakkaa vastaamasta siihen.",
+  "keyboard.theHostCouldNotBe": "Isäntäprosessilta ei voitu kysyä: {unreadable}",
+  "keyboard.readingTheSetting": "Luetaan asetusta…",
+  "keyboard.notSet": "Ei asetettu",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} on tallennettu, eikä tämä versio osaa lukea sitä. Tyhjennä se tai tallenna toinen yhdistelmä.",
+  "keyboard.registeredWithTheSystem": "rekisteröity järjestelmään",
+  "keyboard.notRegistered": "ei rekisteröity",
+  "keyboard.cancel": "Peruuta",
+  "keyboard.record": "Tallenna yhdistelmä",
+  "keyboard.clear": "Tyhjennä",
+  "keyboard.registeredMeansTheSystemTook":
+    "Rekisteröity tarkoittaa, että järjestelmä otti rekisteröinnin vastaan; se ei todista, että yhdistelmä saapuu. Paina sitä kerran toisesta sovelluksesta varmistaaksesi.",
 };
 
 export const READ: LanguageFile["READ"] = {};
