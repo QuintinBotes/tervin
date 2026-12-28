@@ -4817,12 +4817,12 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.knowledge.written": "Zapsáno: {path}.",
   "diagnostics.knowledge.proposed": "Navržené",
   "diagnostics.knowledge.approved": "Schválené",
-  "diagnostics.knowledge.refused": "{n, plural, one {# zamítnutá} few {# zamítnuté} other {# zamítnutých}}",
-  "diagnostics.knowledge.reason": "Zamítnuto: {reason}",
+  "diagnostics.knowledge.refused": "{n, plural, one {# odmítnutá} few {# odmítnuté} other {# odmítnutých}}",
+  "diagnostics.knowledge.reason": "Odmítnuto: {reason}",
   "diagnostics.knowledge.byYou": "Napsáno vámi",
   "diagnostics.knowledge.byProgram": "Navrhl program, který si říká {name}, a to jméno Tervin nemůže ověřit",
   "diagnostics.knowledge.approve": "Schválit",
-  "diagnostics.knowledge.refuse": "Zamítnout",
+  "diagnostics.knowledge.refuse": "Odmítnout",
   "diagnostics.knowledge.takeBack": "Vzít zpět",
   "diagnostics.knowledge.why": "Proč",
   "diagnostics.knowledge.keep": "Zrušit",
@@ -4892,8 +4892,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.code.verb.asked": "požádal o čtení",
   "graph.code.verb.proposed": "navrhl změnu",
   "graph.code.verb.changed": "změnil",
-  "graph.code.overlay.outside":
-    "{n, plural, one {# soubor mimo tuto mapu} few {# soubory mimo tuto mapu} other {# souborů mimo tuto mapu}}, umístěno podle cesty, kterou použil agent.",
+  "graph.code.overlay.outside": "{n, plural, one {# soubor mimo tuto mapu, umístěný} few {# soubory mimo tuto mapu, umístěné} other {# souborů mimo tuto mapu, umístěných}} podle cesty, kterou použil agent.",
   "graph.code.overlay.offLevel":
     "{n, plural, one {# soubor} few {# soubory} other {# souborů}} v tomto projektu na žádném uzlu této úrovně.",
   "graph.code.overlay.unplaced":
@@ -5304,7 +5303,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandHistory.failedLastTime": "naposledy selhalo",
   "commandHistory.runs": "spuštění: {uses}",
   "commandHistory.enterFillsThePromptWith":
-    "Enter vloží příkaz do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové zkratky vašeho shellu.",
+    "Enter vloží příkaz do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové vazby vašeho shellu.",
   "commandHistory.onlyCommandsRunIn": "Jen příkazy spuštěné v {project}",
   "commandHistory.only": "Jen {project}",
   "commandHistory.close": "Zavřít",
@@ -5441,7 +5440,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.nothingMatchesAndThereIs":
     "„{query}“ nic neodpovídá a není panel s fokusem, do kterého by se to vložilo.",
   "commandPalette.nothingMatchesReturnTypesIt":
-    "„{query}“ nic neodpovídá. Return to napíše do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové zkratky vašeho shellu.",
+    "„{query}“ nic neodpovídá. Return to napíše do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové vazby vašeho shellu.",
   "commandPalette.thePaletteCoversWhatIs":
     "Paleta pokrývá to, co na vás čeká, akce a zkratky, na které jsou navázány, plochy, rozložení, uspořádání, karty, úlohy na pozadí, profily agentů, workflow, notebooky a všechny soubory tohoto projektu, historii příkazů, aliasy, větve, posledních {rECENTCOMMITS} commitů, SSH hostitele a uložená připojení. Články nápovědy nejsou: přehled klávesových zkratek je jediný dokument, který Tervin dodává.",
   "commandPalette.namesTervinInItsMessage": "{shortSha} · ve své zprávě jmenuje Tervin",
@@ -5455,7 +5454,7 @@ export const LINES: LanguageFile["LINES"] = {
   "completionMenu.yourOwnShellsCompletionAnswered":
     "Odpovědělo doplňování vašeho vlastního shellu v adresáři tohoto panelu; dotazem se do výzvy nic neposlalo. Tervin nedodává žádné specifikace doplňování.",
   "completionMenu.toMoveToInsertAccepting":
-    "↑↓ pro pohyb, ↵ pro vložení. Přijetím se do výzvy napíšou chybějící znaky. Return se s nimi neposílá; platí klávesové zkratky vašeho shellu.",
+    "↑↓ pro pohyb, ↵ pro vložení. Přijetím se do výzvy napíšou chybějící znaky. Return se s nimi neposílá; platí klávesové vazby vašeho shellu.",
   "completionMenu.close": "Zavřít",
   "completionMenu.tervinRules": "Tervin Rules",
   "completionMenu.commands": "Příkazy: {n}",
@@ -5582,7 +5581,7 @@ export const LINES: LanguageFile["LINES"] = {
   "describeCommand.asking": "Ptáme se: {displayName}.",
   "describeCommand.didNotGiveALine": "{displayName} nedal řádek: {reason}",
   "describeCommand.enterAsksEnterFillsThe":
-    "Enter se zeptá; ⌘Enter vloží řádek do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové zkratky vašeho shellu.",
+    "Enter se zeptá; ⌘Enter vloží řádek do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové vazby vašeho shellu.",
   "describeCommand.noModelEndpointAnsweredSo":
     "Neodpověděl žádný endpoint modelu, takže se není koho zeptat.",
   "describeCommand.typeWhatTheCommandShould": "Nejprve napište, co má příkaz udělat.",
@@ -5606,7 +5605,7 @@ export const LINES: LanguageFile["LINES"] = {
   "directoryJump.rankedByHowOftenYou":
     "Seřazeno podle toho, jak často a jak nedávno tam chodíte, a pak podle toho, co jste napsali. Vloží",
   "directoryJump.andLeavesTheReturnTo":
-    "a Return nechá na vás. Return se s tím neposílá; platí klávesové zkratky vašeho shellu.",
+    "a Return nechá na vás. Return se s tím neposílá; platí klávesové vazby vašeho shellu.",
   "directoryJump.close": "Zavřít",
   "fileExplorer.nothingHere": "Nic tu není.",
   "fileExplorer.dotfilesAreHidden": "Soubory začínající tečkou jsou skryté.",
@@ -5940,12 +5939,12 @@ export const LINES: LanguageFile["LINES"] = {
   "savedCommands.forgetThisCommand": "Zapomenout tento příkaz",
   "savedCommands.forget": "Zapomenout",
   "savedCommands.enterFillsThePromptWith":
-    "Enter vloží příkaz do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové zkratky vašeho shellu.",
+    "Enter vloží příkaz do výzvy jako napsaný text. Return se s ním neposílá; platí klávesové vazby vašeho shellu.",
   "savedCommands.close": "Zavřít",
   "savedCommands.thisIsWhatWillBe": "Toto se napíše",
   "savedCommands.notFilledInOneWith":
     "Nevyplněno: {unfilled}. Parametr s výchozí hodnotou se pošle jako tato hodnota; bez ní se pošle jako svůj zástupný text, jak je napsán.",
-  "savedCommands.itIsTypedIntoThe": "Napíše se do panelu bez Return; platí klávesové zkratky vašeho shellu.",
+  "savedCommands.itIsTypedIntoThe": "Napíše se do panelu bez Return; platí klávesové vazby vašeho shellu.",
   "savedCommands.back": "Zpět",
   "savedCommands.typeIntoThePane": "Napsat do panelu",
   "savedCommands.name": "Název",
@@ -6140,7 +6139,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPanel.theSendButton": "tlačítka Odeslat",
   "threadPanel.nothingHasHappenedOnThis": "V tomto Threadu se zatím nic nestalo.",
   "threadPanel.typesThisAtTheFocused":
-    "Napíše to do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové zkratky vašeho shellu.",
+    "Napíše to do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové vazby vašeho shellu.",
   "threadPanel.plan": "Plán",
   "threadPanel.resume": "Obnovit",
   "threadPanel.tools": "Nástroje",
@@ -6270,7 +6269,7 @@ export const LINES: LanguageFile["LINES"] = {
   "universalSearch.blocksPromptsFileNamesAnd":
     "{failure} Blocky, prompty, názvy souborů a commity se neprohledaly.",
   "universalSearch.enterTypesACommandAt":
-    "Enter napíše příkaz do výzvy panelu s fokusem. Return se s ním neposílá; platí klávesové zkratky vašeho shellu. Prompt otevře svůj Thread; řádek historie posouvání otevře panel, ve kterém je, a řádek souboru tam otevře soubor.",
+    "Enter napíše příkaz do výzvy panelu s fokusem. Return se s ním neposílá; platí klávesové vazby vašeho shellu. Prompt otevře svůj Thread; řádek historie posouvání otevře panel, ve kterém je, a řádek souboru tam otevře soubor.",
   "universalSearch.searching": "Hledá se…",
   "universalSearch.onlyWhatSThreadsRan":
     "Jen to, co spustily Thready agenta {agent}. Příkaz, který jste napsali v obyčejném panelu, nemá Thread, takže tu není, ani když odpovídá.",
@@ -8183,7 +8182,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Zamítnuto a zrušeno; případný worktree se uchová, dokud nebude archivován.",
   "verdict.sentBackToInProgress": "Vráceno do „Probíhá“ s poznámkou jako dalším promptem.",
   "verdict.sentBackToReadyFor":
-    "Vráceno do stavu Ready for agent s přiloženou poznámkou. V tomto okně není Thread, kterému by šlo poslat prompt.",
+    "Vráceno do stavu „Připraveno pro agenta“ s přiloženou poznámkou. V tomto okně není Thread, kterému by šlo poslat prompt.",
   "verdict.itsCardSaysWhatBecame": "Jeho kartička říká, co se stalo s ostatními drahami.",
   "verdict.pickTheLaneThisVerdict":
     "Vyberte dráhu, které se tento verdikt týká. Její práce se stane prací Tasku a výběr se provede jednou.",
@@ -8201,7 +8200,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.aRunningThreadWasObserved":
     "Při posledním obnovení byl v tomto okně pozorován běžící Thread. Vrátit před odesláním této poznámky zkontroluje znovu; {github}Zamítnout ho požádá, aby se zastavil.",
   "verdict.noThreadToPromptWas":
-    "Při posledním obnovení nebyl v tomto okně pozorován žádný Thread, kterému by šlo poslat prompt. Vrátit zkontroluje znovu, a pokud žádný neběží, přiloží poznámku ke stavu Ready for agent.",
+    "Při posledním obnovení nebyl v tomto okně pozorován žádný Thread, kterému by šlo poslat prompt. Vrátit zkontroluje znovu, a pokud žádný neběží, přiloží poznámku ke stavu „Připraveno pro agenta“.",
   "verdict.threadLivenessCoversThisWindow":
     "Živost Threadů pokrývá jen toto okno; Thread pod démonem, který toto okno nikdy nespustilo, se tu nepozoruje.",
   "verdict.squashIntoAsReviewLast": "Squash do {landsOn}, jak ho Review naposledy přečetlo",
@@ -9085,7 +9084,7 @@ export const LINES: LanguageFile["LINES"] = {
   "panefacts.outsideTheProjectRoot": "{where}\nMimo kořen projektu {root}.",
   "panefacts.insideTheProjectRoot": "{where}\nUvnitř kořene projektu {root}.",
   "composer.typesThisAtTheFocused":
-    "Napíše to do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové zkratky vašeho shellu.",
+    "Napíše to do výzvy panelu s fokusem. Return se s tím neposílá; platí klávesové vazby vašeho shellu.",
   "terminal.hideThreads": "Skrýt Thready",
   "terminal.showThreads": "Zobrazit Thready",
   "terminal.hideTheDock": "Skrýt dok",
