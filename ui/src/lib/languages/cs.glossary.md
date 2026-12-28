@@ -18,7 +18,7 @@ Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode. Those that take a case are
 masculine inanimate (Block, Blocku; Thread, Threadu; Task, Tasku; Run, Runu; Ledger, Ledgeru).
 
 What Czech developers say in English: agent, checkpoint, commit, diff, endpoint, hook, hunk,
-notebook, prompt, pull request, push, rebase, runtime, scrollback, shell, stash, token, trigger,
+notebook, prompt, pull request, push, rebase, runtime, shell, stash, token,
 upstream, workflow, worktree. Verbs: commitnout, pushnout, sloučit, rebasovat, stagovat.
 
 Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting names in files.
@@ -90,3 +90,6 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | reject (hunk or file) | zamítnout | "zahodit" is discard |
 | layout / arrangement | rozložení / uspořádání | |
 | board columns | Backlog, K udělání, Probíhá, V Review, Hotovo | |
+| trigger | spouštěč | |
+| scrollback | historie posouvání | |
+| key bindings | klávesové vazby | |
