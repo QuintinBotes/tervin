@@ -1766,32 +1766,51 @@ export function ThreadPanel({ zone = "all", paneThread }: { zone?: ThreadZone; p
           <div className="mt-2" data-testid="thread-queue">
             {/* Not "queued by the agent". The runtime has never been told these exist,
                 which is exactly why each one can still be cancelled. */}
-            <div className={META}>{t("thread.held", { n: held.length })}</div>
-            {held.map((entry) => (
+            <div className={META}>
+              {held[0]!.unsent ? t("thread.held.stopped") : t("thread.held", { n: held.length })}
+            </div>
+            {held.map((entry, at) => (
               <div key={entry.id} className="mt-1 flex min-w-0 items-center gap-1">
+                <div className="flex min-w-0 flex-1 flex-col">
                 <span
                   // Body size, not the secondary line: this is the user's own words, and
                   // it is what they read to decide whether to cancel. The label above it
                   // is the annotation and wears the smaller rung.
-                  className={cn(CLIP, "flex-1")}
+                  // One that was not sent is drawn whole, so it can be read and copied.
+                  className={
+                    entry.unsent
+                      ? "max-h-40 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+                      : CLIP
+                  }
                   data-testid="thread-queued-prompt"
                   // The runtime's own words for why this is waiting, on the thing that
                   // is waiting. The sentence above says who is holding it; this says why.
-                  title={turnLimit ?? undefined}
+                  title={entry.unsent ? undefined : (turnLimit ?? undefined)}
                 >
                   {entry.text}
                 </span>
+                {entry.unsent && (
+                  <span className="text-xs text-destructive [overflow-wrap:anywhere]">
+                    {t("thread.held.unsent", { reason: entry.unsent })}
+                  </span>
+                )}
+                </div>
                 {entry.attachments.length > 0 && (
                   <Badge variant="secondary" data-testid="thread-queued-attachments">
                     {t("thread.held.attachments", { n: entry.attachments.length })}
                   </Badge>
+                )}
+                {at === 0 && entry.unsent && (
+                  <Button variant="outline" size="xs" onClick={() => void s.retryQueuedPrompts(thread.id)}>
+                    {t("thread.held.again")}
+                  </Button>
                 )}
                 <Button
                   variant="outline"
                   size="xs"
                   data-testid="thread-queued-cancel"
                   onClick={() => s.cancelQueuedPrompt(thread.id, entry.id)}
-                  title={t("thread.held.cancel.why")}
+                  title={t(entry.unsent ? "thread.held.drop.why" : "thread.held.cancel.why")}
                 >
                   {t("thread.held.cancel")}
                 </Button>

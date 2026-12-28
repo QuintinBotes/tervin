@@ -3758,6 +3758,11 @@ export interface QueuedPrompt {
    * another's text, which is the honesty rule failing in the direction that leaks.
    */
   attachments: Record<string, unknown>[];
+  /**
+   * Why it did not go, where it was tried or its session ended first. It then waits for the
+   * person, and so does everything held behind it: no poll sends it again (#1047).
+   */
+  unsent?: string;
 }
 
 /**
@@ -4939,6 +4944,8 @@ interface WorkspaceActions {
    * turn is its own trap. Safe in a way cancelling a sent prompt is not: the runtime
    * has never been told this exists.
    */
+  /** The person's Send again: what did not go is tried once more, in order. */
+  retryQueuedPrompts: (threadId: string) => Promise<void>;
   cancelQueuedPrompt: (threadId: string, id: string) => void;
   /**
    * Record what is typed in a Thread's composer, or in the composer that has no Thread
@@ -10120,16 +10127,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const held = get().queuedPrompts[threadId] ?? [];
     if (held.length === 0) return;
 
-    // The same reasoning as dropping `info` above, carried through to the prompt. There
-    // is no session left to release into, and holding text for a Thread that is gone is
-    // a wait that would never end. Said out loud rather than dropped quietly: Tervin
-    // took responsibility for this text when it held it.
+    // One that did not go holds back what is behind it until the person says what to do.
+    if (held[0]!.unsent) return;
+
+    // There is no session left to release into. Kept and marked rather than dropped: Tervin
+    // took responsibility for this text when it held it, and it is nowhere else.
     if (!info) {
-      set((s) => ({ queuedPrompts: { ...s.queuedPrompts, [threadId]: [] } }));
+      set((s) => ({
+        queuedPrompts: {
+          ...s.queuedPrompts,
+          [threadId]: (s.queuedPrompts[threadId] ?? []).map((p) => ({ ...p, unsent: t("thread.held.ended") })),
+        },
+      }));
       get().pushNotice(
         held.length === 1
-          ? `The session ended before a held prompt could be sent: “${summarise(held[0]!.text, 60)}”`
-          : `The session ended before ${held.length} held prompts could be sent.`,
+          ? `The session ended before a held prompt could be sent. It is kept above the message box: “${summarise(held[0]!.text, 60)}”`
+          : `The session ended before ${held.length} held prompts could be sent. They are kept above the message box.`,
       );
       return;
     }
@@ -10142,8 +10155,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     // One prompt per release, in order. Taken out of the queue before the send is
     // awaited rather than after, so a poll landing in the meantime cannot find it and
-    // send it a second time; the cost is that a failed send is a sentence below rather
-    // than an entry that reappears, which is the trade the `catch` explains.
+    // send it a second time.
     const next = held[0]!;
     releaseGeneration.set(threadId, generation + 1);
     releasing.add(threadId);
@@ -10160,13 +10172,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         get().pushNotice(notice);
       }
     } catch (e) {
-      // Not put back. A send refused for a reason the runtime will keep giving would be
-      // retried on every poll for the rest of the session, and a prompt that reappears
-      // in the queue after failing is indistinguishable from one that never left. Said
-      // once, naming the text, so what was lost can be identified rather than guessed.
-      get().pushNotice(
-        `Held prompt not sent: ${describeError(e)} (“${summarise(next.text, 60)}”)`,
+      // Back at the front with the reason on it, which is what keeps the next poll from trying
+      // it again and tells it from one that never left.
+      const unsent = describeError(e);
+      set((s) =>
+        s.threads[threadId]
+          ? {
+              queuedPrompts: {
+                ...s.queuedPrompts,
+                [threadId]: [{ ...next, unsent }, ...(s.queuedPrompts[threadId] ?? [])],
+              },
+            }
+          : {},
       );
+      get().pushNotice(`Sending a held prompt failed: ${unsent} (“${summarise(next.text, 60)}”)`);
     } finally {
       releasing.delete(threadId);
     }
@@ -10185,6 +10204,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         },
       };
     }),
+
+  retryQueuedPrompts: async (threadId) => {
+    set((s) => ({
+      queuedPrompts: {
+        ...s.queuedPrompts,
+        [threadId]: (s.queuedPrompts[threadId] ?? []).map((p) => ({ ...p, unsent: undefined })),
+      },
+    }));
+    await get().refreshThreadInfo(threadId);
+  },
 
   cancelQueuedPrompt: (threadId, id) =>
     set((s) => {

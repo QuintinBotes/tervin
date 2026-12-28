@@ -285,30 +285,62 @@ describe("a prompt sent while the agent is working", () => {
     expect(useWorkspace.getState().queuedPrompts.thr_q).toEqual([]);
   });
 
-  it("is dropped, and said out loud, when the session ends before the turn does", async () => {
+  it("is kept and says why when the session ends before the turn does", async () => {
     const threadInfo = vi.spyOn(api, "threadInfo").mockResolvedValue(info(true));
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = openComposer();
+    const { getByTestId, getByText } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "finish the refactor" } });
     fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
 
     // `thread_info` answers null for a session the registry no longer holds — what
-    // `thread_stop` leaves behind. There is nothing left to release into, so holding on
-    // would be a wait that never ends.
+    // `thread_stop` leaves behind. There is nothing left to release into.
     threadInfo.mockResolvedValue(null);
     useWorkspace.getState().setThreadState("thr_q", "completed");
 
-    await waitFor(() => expect(queryByTestId("composer-queue")).toBeNull());
+    await waitFor(() => expect(getByText(/The session ended before it could be sent/)).toBeTruthy());
+    expect(getByTestId("composer-queued-prompt").textContent).toBe("finish the refactor");
     expect(send).not.toHaveBeenCalled();
-    // Dropped is not the same as never held. Tervin took responsibility for this text
-    // when it kept it back, so losing it is a sentence rather than a silence.
-    await waitFor(() =>
-      expect(useWorkspace.getState().notices).toContain(
-        "The session ended before a held prompt could be sent: “finish the refactor”",
-      ),
-    );
+    const said = () => useWorkspace.getState().notices.filter((n) => n.includes("The session ended"));
+    expect(said()).toHaveLength(1);
+    // Asked again, it is one sentence and not one for each poll.
+    await useWorkspace.getState().refreshThreadInfo("thr_q");
+    expect(said()).toHaveLength(1);
+  });
+
+  it("a_refused_one_stays_whole_holds_back_the_next_and_goes_only_on_send_again", async () => {
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info(false));
+    const send = vi.spyOn(api, "threadSend").mockRejectedValueOnce("the agent said no").mockResolvedValue([]);
+    const first = `${"a long instruction ".repeat(10)}end`;
+    const file = { kind: "file", path: "src/a.ts" };
+    useWorkspace.setState({
+      activeThreadId: "thr_q",
+      threads: { thr_q: workingThread() },
+      queuedPrompts: {
+        thr_q: [
+          { id: "1", text: first, attachments: [file] },
+          { id: "2", text: "and the changelog", attachments: [] },
+        ],
+      },
+    });
+    const { findByText, getByRole, getAllByTestId } = openComposer();
+    await useWorkspace.getState().refreshThreadInfo("thr_q");
+    await findByText("Sending it failed: the agent said no");
+    expect(getAllByTestId("composer-queued-prompt").map((row) => row.textContent)).toEqual([first, "and the changelog"]);
+
+    await useWorkspace.getState().refreshThreadInfo("thr_q");
+    expect(send).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(getByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith("thr_q", first, [file]);
+    // The next turn's end, as the poll reports it.
+    await waitFor(async () => {
+      await useWorkspace.getState().refreshThreadInfo("thr_q");
+      expect(send).toHaveBeenLastCalledWith("thr_q", "and the changelog", []);
+    });
+    expect(useWorkspace.getState().queuedPrompts.thr_q).toEqual([]);
   });
 });

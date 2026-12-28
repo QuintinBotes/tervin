@@ -1862,6 +1862,12 @@ export const STRINGS = {
   "thread.held.attachments": "{n, plural, one {# attachment} other {# attachments}}",
   "thread.held.cancel": "Cancel",
   "thread.held.cancel.why": "Drop this prompt. Nothing was sent, so nothing is interrupted.",
+  "thread.held.stopped":
+    "Held by Tervin. The first was not sent, and nothing here goes until you send it again or cancel it.",
+  "thread.held.unsent": "Sending it failed: {reason}",
+  "thread.held.ended": "The session ended before it could be sent.",
+  "thread.held.again": "Send again",
+  "thread.held.drop.why": "Remove this prompt and what is attached to it.",
 
   "thread.send.type": "Type into the pane",
   "thread.send.working": "Working…",

@@ -19,6 +19,11 @@ marked superseded. Each entry below says what a person who used one of them does
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
 
+### A held prompt that was not sent is kept
+
+- A prompt held for a busy agent used to be lost when sending it failed or the session ended first. It now stays above the message
+  box, whole and with its attachments, and says why. It goes when you press Send again, and what is held behind it waits (#1047).
+
 ### A password typed in a tmux tab stays out of tmux's log
 
 - tmux keeps what it is sent in its message log, so a password typed at `sudo` in a tmux tab could be read there afterwards. On this

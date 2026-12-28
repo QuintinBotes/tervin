@@ -550,17 +550,32 @@ export function Composer() {
           <div className="text-xs text-muted-foreground">{composer.heldLine}</div>
           {composer.held.map((entry) => (
             <div key={entry.id} className="flex min-w-0 items-center gap-2">
-              <span
-                className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-                data-testid="composer-queued-prompt"
-                title={entry.why ?? undefined}
-              >
-                {entry.text}
-              </span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {/* One that was not sent is drawn whole, so it can be read and copied. */}
+                <span
+                  className={
+                    entry.unsent
+                      ? "max-h-40 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+                      : "overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                  data-testid="composer-queued-prompt"
+                  title={entry.unsent ? undefined : (entry.why ?? undefined)}
+                >
+                  {entry.text}
+                </span>
+                {entry.unsent && (
+                  <span className="text-xs text-destructive [overflow-wrap:anywhere]">{entry.unsent}</span>
+                )}
+              </div>
               {entry.attachments > 0 && (
                 <Badge variant="outline" data-testid="composer-queued-attachments">
                   {entry.attachmentsLabel}
                 </Badge>
+              )}
+              {entry.onAgain && (
+                <Button variant="outline" size="xs" onClick={entry.onAgain}>
+                  {entry.again}
+                </Button>
               )}
               <Button
                 variant="ghost"

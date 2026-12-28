@@ -1312,7 +1312,7 @@ export function useComposer() {
     attachmentsClear: t("thread.attachments.clear"),
     onAttachmentsClear: s.clearAttachments,
 
-    held: held.map((entry) => ({
+    held: held.map((entry, at) => ({
       id: entry.id,
       text: entry.text,
       why: turnLimit,
@@ -1320,9 +1320,14 @@ export function useComposer() {
       attachmentsLabel: t("thread.held.attachments", { n: entry.attachments.length }),
       onCancel: () => thread && s.cancelQueuedPrompt(thread.id, entry.id),
       cancel: t("thread.held.cancel"),
-      cancelWhy: t("thread.held.cancel.why"),
+      cancelWhy: t(entry.unsent ? "thread.held.drop.why" : "thread.held.cancel.why"),
+      unsent: entry.unsent ? t("thread.held.unsent", { reason: entry.unsent }) : null,
+      again: t("thread.held.again"),
+      // On the first alone: they go in order, so a later one cannot be sent before it.
+      onAgain: at === 0 && entry.unsent ? () => thread && void s.retryQueuedPrompts(thread.id) : null,
     })),
-    heldLine: held.length > 0 ? t("thread.held", { n: held.length }) : null,
+    heldLine:
+      held.length === 0 ? null : held[0]!.unsent ? t("thread.held.stopped") : t("thread.held", { n: held.length }),
 
     primary,
   };
