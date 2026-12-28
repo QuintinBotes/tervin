@@ -8324,6 +8324,227 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.recordingTheVerdict": "Enregistrement du verdict",
   "verdict.waitingForGithub": "En attente de GitHub",
   "verdict.readingPendingVerdicts": "Lecture des verdicts en attente",
+  "verdict.chooseTheTaskThisVerdict": "Choisissez la Task sur laquelle porte ce verdict",
+  "verdict.pickALaneFirst": "Choisissez d’abord une voie",
+  "verdict.thePickedLanesBranchCould": "La branche de la voie choisie n’a pas pu être lue",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Réconciliez le lancement incomplet avant Approuver et fusionner",
+  "verdict.writeANoteBeforeSend": "Écrivez une note avant Renvoyer ou Rejeter",
+  "verdict.writeTheReasonForApproving": "Écrivez dans la note la raison d’approuver malgré Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key} : approuvé à {head}. Rien n’est fusionné.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Approuvé. GitHub l’avait déjà fusionnée ; le worktree et la branche sont gardés.",
+  "verdict.approvedAndSquashMergedThe":
+    "Approuvé et fusionné en squash ; le worktree et la branche ont été supprimés.",
+  "verdict.approvedNoWorktreeToDelete": "Approuvé. Aucun worktree à supprimer et aucune fusion effectuée.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Rejetée et annulée ; tout worktree est gardé jusqu’à l’archivage.",
+  "verdict.sentBackToInProgress": "Renvoyée en En cours avec la note comme prochain prompt.",
+  "verdict.sentBackToReadyFor":
+    "Renvoyée à Prête pour un agent avec la note jointe. Aucun Thread à qui envoyer un prompt dans cette fenêtre.",
+  "verdict.itsCardSaysWhatBecame": "Sa carte dit ce que sont devenues les autres voies.",
+  "verdict.pickTheLaneThisVerdict":
+    "Choisissez la voie sur laquelle porte ce verdict. Son travail devient celui de la Task et le choix se fait une seule fois.",
+  "verdict.rejectNeedsNoPickIt":
+    "Rejeter ne demande aucun choix : il arrête toutes les voies et garde leurs worktrees jusqu’à l’archivage de la Task.",
+  "verdict.anyVerdictStopsTheOther":
+    "Tout verdict arrête les autres voies. Approuver retire ensuite leurs worktrees là où rien n’est non commité, et garde leurs branches. Les fichiers que git ignore partent avec un worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Réconciliez le lancement incomplet avant Approuver et fusionner ; l’enregistrement de sa branche ou de son worktree manque.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree : {worktree}. Rejeter le garde jusqu’à l’archivage ; Approuver et fusionner le supprime, ainsi que sa branche, après que la fusion a abouti.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Aucun worktree à supprimer. Approuver enregistre le verdict sans effectuer de fusion.",
+  "verdict.or": "{approveLabel} ou",
+  "verdict.aRunningThreadWasObserved":
+    "Un Thread en cours a été observé dans cette fenêtre à la dernière actualisation. Renvoyer vérifie de nouveau avant d’envoyer cette note ; {github}Rejeter lui demande de s’arrêter.",
+  "verdict.noThreadToPromptWas":
+    "Aucun Thread à qui envoyer un prompt n’a été observé dans cette fenêtre à la dernière actualisation. Renvoyer vérifie de nouveau et joint la note à Prête pour un agent si aucun ne s’exécute.",
+  "verdict.threadLivenessCoversThisWindow":
+    "L’état de vie des Threads ne couvre que cette fenêtre ; un Thread sous un daemon que cette fenêtre n’a jamais démarré n’est pas observé ici.",
+  "verdict.squashIntoAsReviewLast": "Squash dans {landsOn}, tel que Review l’a lu en dernier",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash dans la branche du projet, qui est nommée ici une fois le changement de la Task lu",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Les réglages de squash, fusion ou rebase par projet ne sont pas encore construits.",
+  "verdict.theCommitMessageUsesThe":
+    "Le message du commit utilise la clé et le titre de la Task et l’attribution disponible ; le modifier ici n’est pas encore construit.",
+  "verdict.theLanesConvergedEveryOne":
+    "Les voies ont convergé : chacune de celles qui ont tourné a commité le même contenu",
+  "verdict.taskAwaitingVerdict": "Task en attente de verdict",
+  "verdict.chooseATask": "Choisissez une Task",
+  "verdict.tasksInReview": "Tasks en relecture",
+  "verdict.noGateWasRecordedFor": "Aucun gate n’a été enregistré pour cette Task",
+  "verdict.sendBack": "Renvoyer",
+  "verdict.reject": "Rejeter",
+  "runs.theRunsCouldNotBe": "Les runs n’ont pas pu être lus",
+  "runs.readRunsAgain": "Relire les runs",
+  "runs.noRunsMatchThisPage": "Aucun run ne correspond à cette page",
+  "runs.showNewestRuns": "Montrer les runs les plus récents",
+  "runs.newTabInTheCommand": "Nouvel onglet dans la palette de commandes",
+  "runs.opensAShellItsFinished": "ouvre un shell ; ses commandes terminées apparaissent ici.",
+  "runs.theTraceCouldNotBe": "La trace n’a pas pu être lue",
+  "runs.readTraceAgain": "Relire la trace",
+  "runCheckpoints.passed": "{passed} réussis",
+  "runCheckpoints.failed": "{failed} échoués",
+  "runCheckpoints.theSameFilesAsThe": "Les mêmes fichiers que le commit extrait",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Inchangé depuis le checkpoint précédent",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} depuis le checkpoint précédent",
+  "runCheckpoints.checkpointsOnRun": "Checkpoints sur run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Lecture des checkpoints.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Aucun checkpoint pour l’instant. Un est pris après chaque commande qui se termine dans la copie du dépôt de ce Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin ne détient aucun checkpoint des commandes de ce Thread. Ils ne sont pris que pour un agent ayant sa propre copie du dépôt, et disparaissent quand cette copie est retirée.",
+  "runs.you": "Vous",
+  "runs.sidecarTervinStarted": "{name} (sidecar démarré par Tervin)",
+  "runs.extensionsProgram": "{id} (programme d’une extension)",
+  "runs.notKnown": "inconnu",
+  "runs.anActorThisBuildCannot": "un acteur que cette version ne peut pas lire",
+  "runs.notObserved": "non observé",
+  "runs.rowsCheckedEverySealAgreed": "{checked} lignes vérifiées ; tous les sceaux concordaient.",
+  "runs.firstBrokenSealRowRun":
+    "Premier sceau rompu : ligne {atSeq}, Run {runId} ; {checked} lignes vérifiées. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Impossible de lire la ligne {atSeq}, Run {runId} ; {checked} lignes vérifiées. {detail}",
+  "runs.theEndDoesNotMatch": "La fin ne correspond pas : {detail} ; {checked} lignes vérifiées.",
+  "runs.sealCannotDecideAtRow":
+    "Le sceau ne peut pas trancher à la ligne {atSeq}, Run {runId} ; {checked} lignes vérifiées. {detail}",
+  "runs.theTraceCouldNotBe2": "La trace n’a pas pu être copiée : {reason}",
+  "runs.theChainCouldNotBe": "La chaîne n’a pas pu être vérifiée : {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Les Runs enregistrent ce qui s’est passé ; les événements de Thread montrent ce qui a été observé.",
+  "runs.thisPageReachedItsLimit": "; cette page a atteint sa limite, il peut donc en rester",
+  "runs.rowsReadNewestFirst": "{n} lignes lues, des plus récentes aux plus anciennes{runs}.",
+  "runs.traceCopiedAsMarkdown": "Trace copiée en Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Le presse-papiers a refusé la trace.",
+  "runs.copiedAsAnUnsignedIn":
+    "Copiée comme déclaration in-toto non signée. Ce n’est pas une signature : quiconque peut réécrire le fichier entier peut réécrire la chaîne avec.",
+  "runs.theClipboardRefusedTheStatement": "Le presse-papiers a refusé la déclaration.",
+  "settings.typeACommandLineTo": "Tapez d’abord une ligne de commande à essayer.",
+  "about.theAgentNativeTerminalWorkspace": "L’espace de travail terminal natif pour les agents.",
+  "about.version": "Version {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "La base de données de l’espace de travail, les Blocks, les événements et le journal d’audit sont stockés localement.",
+  "about.noTelemetryNoCloudSync": "Aucune télémétrie. Aucune synchronisation cloud. Aucun compte.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin lui-même n’atteint le réseau qu’aux endroits que liste SECURITY.md, chacun avec ce qu’il transporte. Un agent que vous exécutez est un programme distinct et se connecte à son propre fournisseur. Pour chaque serveur MCP HTTP que vous activez, Tervin donne à un agent ACP compatible l’URL et les en-têtes, y compris tout token bearer. L’agent se connecte au serveur.",
+  "agents.tervinDidNotFindThe":
+    "Tervin n’a pas trouvé {displayName}. La note ci-dessous dit comment l’installer.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin a trouvé {displayName} prêt à démarrer. La découverte n’exécute aucun tour, ce n’est donc pas la preuve qu’il fonctionne.",
+  "agents.tervinFoundAndItIs":
+    "Tervin a trouvé {displayName}, et il n’est pas prêt. La note ci-dessous dit pourquoi.",
+  "agents.duplicateId": "identifiant en double : {shadowedProfileNote}",
+  "agents.sharedAccount": "compte partagé",
+  "agents.aVariableShownAs": "Une variable montrée comme",
+  "agents.isReadFromTheEnvironment":
+    "est lue dans l’environnement dans lequel Tervin a été lancé ; Tervin ne stocke pas sa valeur. Si elle n’y est pas définie, le Thread ne démarre pas et dit laquelle manque.",
+  "agents.profilesLiveIn": "Les profils se trouvent dans",
+  "agents.theTervinConfigDirectory": "le répertoire de configuration de Tervin",
+  "agents.andAnEditThatDoes":
+    ", et une modification qui ne s’analyse pas est signalée, les profils chargés restant en usage.",
+  "agents.mcpServersForAcpAgents": "Les serveurs MCP pour les agents ACP se trouvent dans",
+  "agents.readByEachSessionAs": ", lus par chaque session à son démarrage.",
+  "agents.addProfile": "Ajouter un profil",
+  "agents.lookingForInstalledAgents": "Recherche des agents installés…",
+  "agents.tervinGates": "Tervin sous gate",
+  "agents.observed2": "Observé",
+  "agents.theListsBelowAreThings":
+    "Les listes ci-dessous sont des choses qui se sont passées, et un runtime sans aucune des deux est absent plutôt que montré à zéro.",
+  "agents.supportedWhereARuntimeSupports":
+    "Pris en charge là où un runtime le prend en charge, et requis nulle part : le gate de permission propre à Tervin et les événements de plan et d’outil ne passent pas par MCP.",
+  "agents.channelRelay": "Relais de canal {level} : {channelRelay}",
+  "agents.servers": "{n} serveurs",
+  "agents.n1ToolInTheSession": "1 outil dans la session",
+  "agents.toolsInTheSession": "{tools} outils dans la session",
+  "agents.mcpServersForAcpAgents2": "Les serveurs MCP pour les agents ACP sont configurés dans",
+  "agents.whichEachSessionReadsAs":
+    ", que chaque session lit à son démarrage ; un serveur apparaît ci-dessus une fois qu’une session l’a signalé.",
+  "agents.notSupported": "non pris en charge",
+  "agents.askingTheHostWhetherThe": "Demande à l’hôte si le serveur MCP est activé…",
+  "agents.add": "Ajouter",
+  "agents.asAnMcpServerIn":
+    "comme serveur MCP dans la configuration de votre agent. Rien n’écoute tant qu’un agent ne le démarre pas : aucun socket ni port, seulement le stdin et le stdout de ce processus.",
+  "agents.askingTheHostWhetherProject": "Demande à l’hôte si les notes de projet sont servies…",
+  "agents.askingTheHostWhetherPassages":
+    "Demande à l’hôte si des passages de fichiers du projet sont servis…",
+  "agents.askingTheHostWhetherExternal": "Demande à l’hôte si le contrôle externe est activé…",
+  "agents.noSocketIsBoundSo":
+    "Aucun socket n’est lié, tervin ctl n’a donc rien auquel se connecter. Les deux verbes AppleScript répondent toujours aux programmes que le choix ci-dessous admet. Désactivez ceci pour les fermer, ou désactivez puis réactivez pour réessayer le socket.",
+  "agents.messages": "{n} messages",
+  "agents.mostRecent": "Le plus récent, {row}",
+  "agents.hideMessage": "Masquer le message",
+  "agents.showMessage": "Afficher le message",
+  "agents.noMessageBodyWasKept": "Aucun corps de message n’a été gardé",
+  "agents.partsOfThisMessageWere":
+    "Des parties de ce message ont été retirées avant qu’il soit stocké. Ce qui suit n’est pas, en entier, ce que le runtime a envoyé.",
+  "agents.reading": "Lecture…",
+  "agents.nothingIsStoredUnderThis":
+    "Rien n’est stocké sous le pointeur de cet événement. Soit l’adaptateur n’a gardé aucun corps avec, soit la rétention l’a déjà retiré.",
+  "agents.checking": "Vérification…",
+  "agents.add2": "Ajouter",
+  "agents.theEndpointIsBeingChecked": "L’endpoint est en cours de vérification.",
+  "agents.aNameAndAnAddress": "Un nom et une adresse sont nécessaires.",
+  "agents.theNameAndAddressAre": "Le nom et l’adresse sont écrits dans agents.toml, avec",
+  "agents.addedIfYouLeaveIt":
+    "ajouté si vous le laissez vide, pour que l’endpoint survive à un redémarrage. Le troisième champ est le nom d’une variable d’environnement, pas une clé : sa valeur est lue dans l’environnement dans lequel Tervin a été lancé et n’est jamais écrite sur le disque. Si elle n’est pas définie, la ligne Local sous Fournisseurs de modèles le dit et la nomme.",
+  "agents.added": "{displayName} ajouté{discovery}.",
+  "agents.adding": "Ajout…",
+  "agents.theAgentIsBeingAdded": "L’agent est en cours d’ajout.",
+  "agents.aNameAndACommand": "Un nom et une commande sont nécessaires.",
+  "appearance.block": "Bloc",
+  "appearance.underline": "Souligné",
+  "appearance.bar": "Barre",
+  "appearance.full16ColourTerminalPalettes":
+    "{n} palettes de terminal complètes à 16 couleurs sont livrées, plus celles que vous écrivez. Le thème ci-dessus ne les change pas.",
+  "appearance.weakest1": "le plus faible {ratio}:1",
+  "appearance.newPalette": "Nouvelle palette",
+  "appearance.edit": "Modifier {name}",
+  "appearance.toChangeAPaletteYou": "Pour changer une palette que vous avez écrite, appliquez-la d’abord.",
+  "appearance.startsFromTheAppliedPalette":
+    "Part de la palette appliquée ; importez un fichier de palette depuis l’éditeur.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Si les quatre glyphes après les flèches apparaissent comme des carrés, la police choisie n’est pas une Nerd Font.",
+  "appearance.sizePx": "Taille · {fontSize}px",
+  "appearance.lineHeight": "Hauteur de ligne · {lineHeight}",
+  "appearance.dimInactivePanes": "Estomper les volets inactifs · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Les volets sans le clavier s’estompent vers le fond du terminal, en s’arrêtant à {round}% pour que la marque d’une cloche sur la bordure reste visible.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} lignes",
+  "appearance.rowsEachPaneKeepsIn":
+    "Lignes que chaque volet garde en mémoire pendant sa vie. Rechercher et Rechercher partout les lisent toutes.",
+  "appearance.measuredByGraphemeCluster": "Mesuré par grappe de graphèmes",
+  "appearance.measuredOneCharacterAtA": "Mesuré un caractère à la fois",
+  "appearance.drawsAFlagASkin":
+    "Dessine un drapeau, un ton de peau ou une famille ZWJ comme un seul caractère sur deux cellules.",
+  "appearance.commandColours": "Couleurs des commandes",
+  "appearance.colourTheCommandAsYou": "Colorer la commande pendant que vous la tapez",
+  "appearance.inZshAndBashUnless":
+    "Dans zsh et bash, sauf si votre shell colore déjà la ligne. Dans zsh, un programme qui n’existe pas reçoit un soulignement pointillé ; là où Tervin ne peut pas le savoir, rien n’est dessiné. Rien n’est envoyé au shell.",
+  "appearance.onForInterfaceText": "Activé pour le texte de l’interface",
+  "appearance.off": "Désactivé",
+  "appearance.onInTheTerminalGrid": "Activé dans la grille du terminal",
+  "appearance.offInTheTerminalGrid": "Désactivé dans la grille du terminal",
+  "appearance.joinsAndTheLikeIn":
+    "Joint => != et autres dans les volets, là où la police les dessine comme un seul glyphe.",
+  "appearance.reopeningTheLastSession": "Réouverture de la dernière session",
+  "appearance.startingWithOneEmptyPane": "Démarrage avec un volet vide",
+  "appearance.inMemoryOnlyNeverOn":
+    "En mémoire seulement, jamais sur le disque, plafonné à {pASTEHISTORYCAP} entrées et vidé dès que vous désactivez ceci. Ce n’est pas l’historique du presse-papiers du système : Tervin ne peut pas le lire.",
+  "appearance.keepingTheLast": "Les {pASTEHISTORYCAP} derniers sont gardés",
+  "appearance.keepingNothing": "Rien n’est gardé",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Le mouvement suit Réglages Système → Accessibilité → Affichage → Réduire les animations. L’animation propre d’un programme dans le terminal n’est pas touchée : Tervin ne modifie pas sa sortie.",
+  "appearance.tabs": "Onglets",
+  "appearance.newTerminal": "Nouveau terminal",
+  "appearance.newTab": "Nouvel onglet",
+  "appearance.newPane": "Nouveau volet",
+  "appearance.newWindow": "Nouvelle fenêtre",
+  "appearance.fileExplorer": "Explorateur de fichiers",
+  "appearance.left": "gauche",
+  "appearance.right": "droite",
+  "appearance.clickingAFileOpensIt": "Cliquer sur un fichier l’ouvre dans un panneau.",
 };
 
 export const READ: LanguageFile["READ"] = {};
