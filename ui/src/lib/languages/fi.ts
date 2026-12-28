@@ -3872,6 +3872,351 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.clipboardReads.asks": "saa pyytää",
   "settings.acpAgent.hint":
     "Mikä tahansa Agent Client Protocolia puhuva agentti saa täällä oikean lupaportin, koska se kysyy Terviniltä ennen toimimista. Anna komento, joka käynnistää sen ACP-tilassa.",
+  "settings.registry.read": "Lue ACP-rekisteri osoitteesta cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Luetaan ACP-rekisteriä…",
+  "settings.registry.head":
+    "Luettu {time} osoitteesta {url}. ACP-projektin julkaisema. Tämän luettelon lukeminen ei aja eikä todenna sen merkintöjä.",
+  "settings.registry.empty": "Rekisteri ei listaa agentteja.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Yhtä merkintää ei voitu lukea, tai se oli liian suuri, eikä sitä listata.} other {# merkintää ei voitu lukea, tai ne olivat liian suuria, eikä niitä listata.}}",
+  "settings.registry.version": "Julkaistu versio",
+  "settings.registry.choose": "Valitse {kind}",
+  "settings.registry.chooseFor": "Valitse {kind}, nimi {name}",
+  "settings.registry.noDistribution": "Rekisteri ei nimeä mitään tapaa käynnistää sitä.",
+  "settings.registry.unknownKind": "Tervin ei osaa lukea tätä jakelua:",
+  "settings.registry.command": "Julkaistu komento:",
+  "settings.registry.npx":
+    "Kun se käynnistetään, tämä komento antaa npm:n noutaa paketin {package} ja ajaa sen sinun oikeuksillasi. `-y` ohittaa npm:n oman vahvistuksen, koska agentin syöte on protokolla. npm voi ajaa tällä koneella jo olevan kopion noutamisen sijaan.",
+  "settings.registry.uvx":
+    "Kun se käynnistetään, tämä komento antaa uv:n noutaa paketin {package} ja ajaa sen sinun oikeuksillasi. uv voi ajaa tällä koneella jo olevan kopion noutamisen sijaan.",
+  "settings.registry.needsEnv":
+    "Tämä merkintä tarvitsee ympäristömuuttujia, joita Lisää-lomake ei voi välittää; määritä se tiedostossa agents.toml.",
+  "settings.registry.notTypable":
+    "Tämän merkinnän komentoa ei voi kirjoittaa komentorivikenttään muuttamatta sitä; määritä se tiedostossa agents.toml.",
+  "settings.registry.notPinned":
+    "Tämä merkintä ei nimeä yhden paketin yhtä versiota, joten Tervin ei voi sanoa, mitä sen komento ajaisi; määritä se tiedostossa agents.toml.",
+  "settings.registry.archive": "Julkaistu arkisto:",
+  "settings.registry.noArchive": "Rekisteri ei julkaise arkistoa tälle alustalle, {platform}.",
+  "settings.registry.digest": "Rekisterin julkaisema SHA-256:",
+  "settings.registry.noDigest": "Rekisteri ei julkaissut sille SHA-256:ta.",
+  "settings.registry.install": "Asenna se ja kirjoita sitten sen polku tähän. Tervin ei lataa mitään.",
+  "settings.modelEndpoint.hint":
+    "Mikä tahansa OpenAI-murretta puhuva osoitteessa, jota Tervin ei jo tutki. Malli vastaa kysymyksiin ja kuljettaa kontekstia agenttien välillä; se ei voi ajaa komentoja eikä muokata tiedostoja.",
+  "settings.unclassified.hint":
+    "Kaikki runtimen lähettämä, mitä mikään sovitin ei osannut mallintaa, säilytetään ja lasketaan tässä, ei pudoteta. Tallennettu viesti on se, mitä Tervin näki, ei se, miksi se sen tulkitsi.",
+  "settings.externalControl.hint":
+    "Oletuksena pois päältä. Päällä Tervin palvelee paikallista socketia komennolle tervin ctl (listaa paneelit, lue Block, laita teksti kehotteeseen, pyydä välilehti, listaa pidätetyt lupapyynnöt ja torju yksi) ja vastaa kahteen AppleScript-verbiin, new tab ja run workflow; pois päältä socketia ei ole ja kumpikin verbi torjuu sanoin, jotka nimeävät tämän kytkimen. Kehotteeseen laitettu teksti kirjoitetaan ilman Returnia ja ilman ohjausmerkkiä. Valitsimella --submit lähetetty komento läpäisee Tervin Rulesin ulkoisena toimijana, se esitetään sinulle tässä, jos se tarvitsee hyväksynnän, ja se päätyy auditointilokiin kummassakin tapauksessa. Sanaston kolme vain luku -ominaisuutta (paneelien määrä, projektin juuri, versio) vastaavat kummassakin tapauksessa eivätkä voi toimia. Kun se on päällä, mikä tahansa sinun nimissäsi ajettava voi tavoittaa socketin; alla oleva valinta päättää, mille niistä ohjelmista se vastaa.",
+  "settings.ctlMode.spawned.why":
+    "Vain Tervin-paneelissa käynnistetty ohjelma, tarkistettuna jokaisella pyynnöllä, mukana new tab ja run workflow. Tämä on kavennus, ei raja: sinun nimissäsi ajettava ohjelma voi silti kirjoittaa paneeliin.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin vastaa jokaiselle ajamallesi ohjelmalle, missä tahansa tällä Macilla, kuten ennen tämän valinnan olemassaoloa, mukana new tab ja run workflow. Vain apuprosessi ja sen käynnistämät ohjelmat voivat toimia sen nimissä.",
+  "settings.agentTeams.why":
+    "Oletuksena pois päältä. Päällä uuden paneelin kehotteessa käynnistetylle claudelle kerrotaan, että se toimii tmuxin sisällä, ja sille annetaan Tervinin sijainen sille, joten jokainen agenttitiimin jäsen avautuu jakona, enintään neljä. Hyväksyt jokaisen jäsenen ennen sen käynnistymistä, kunkin kerran, sallivatpa sääntösi mitä tahansa. Mikä tahansa muu tmux-kutsu ajaa oman tmuxisi. Claude Code avaa paneeleja vain, kun agenttitiimit ovat päällä ja sen asetuksissa teammateMode on auto. Kun tämä on päällä, sen kuvat, ilmoitukset ja kopiot kääritään tmuxille eivätkä välttämättä tavoita Terviniä. Toisella koneella tai kontissa olevalle shellille ei anneta mitään tästä.",
+  "settings.agentTeams.needs":
+    "Ulkoinen ohjaus on pois päältä, joten claude pitää tiiminsä omassa ikkunassaan, kunnes kytket sen päälle.",
+  "settings.mcpServer.hint":
+    "Oletuksena pois päältä. Päällä komentoa `tervin mcp` ajava agentti voi lukea, mitä tällä koneella on ajettu, mitä kukin agentin Thread viimeksi teki, ja tarkistaa, että Ledgerin sinetit yhä täsmäävät. Se ei tee mitään koneellasi, eikä asiakkaalta ole reittiä shelliin. Se ei lähetä komentojen tulostetta, tiedostojen sisältöä eikä ympäristöä, ja jokainen vastaus kirjataan Ledgeriin ulkoisena työkaluna, ei koskaan sinuna.",
+  "settings.knowledge.hint":
+    "Oletuksena pois päältä ja vain, kun yllä oleva palvelin on päällä. Päällä komentoa `tervin mcp` ajava agentti voi ehdottaa projektistaan muistiinpanoa ja lukea hyväksymäsi muistiinpanot. Se ei voi hyväksyä sellaista Tervinin kautta: sen teet Diagnostiikassa, eikä yhdellekään agentille näytetä muistiinpanoa ennen kuin olet tehnyt niin. Worktreessä käynnistetty agentti toimii sinun nimissäsi ja voisi merkitä sellaisen hyväksytyksi Tervinin omissa tiedostoissa, joten tuo lupaus pitää kontissa tai gVisorissa oleviin agentteihin nähden, kunhan mikään projektille tallentamasi liitos ei ulotu Tervinin tietokansioon. Se ei lähetä tiedostojen sisältöä, ja jokainen vastaus kirjataan Ledgeriin ulkoisena työkaluna, ei koskaan sinuna.",
+  "settings.passages.hint":
+    "Oletuksena pois päältä ja vain, kun kumpikin yllä oleva kytkin on päällä. Päällä komentoa `tervin mcp` ajava agentti voi hakea sellaisen projektin tekstistä, jolle kytkit haun päälle Diagnostiikassa, ja sille annetaan löytämänsä rivit: enintään 20 otetta tiedostosta kerralla, sellaisina kuin ne olivat viimeksi indeksoitaessa. Se on tiedostojen sisältöä, joka menee sille agentille, joka ajaa palvelinta, joten se on oma kytkimensä. Pois päältä haku vastaa ilman tekstiä. Jokainen haku kirjataan Ledgeriin ulkoisena työkaluna, sen sanoineen ja sen, montako otetta meni.",
+  "settings.completions.key":
+    "Tervin kysyy shelliltä, mikä täydentää rivin, kun painat ⌘E, eikä muulloin. Jokainen Tab on shellisi.",
+  "settings.completions.tab":
+    "Tab odottaa enintään sekunnin, kun Tervin kysyy shelliltä, jonka se käynnistää tässä kansiossa ilman verkkoa. Kaksi vastausta tai enemmän avaa valikon; muuten shellisi saa Tabin. Tab valikossa uudelleen antaa sen shellillesi, jonka oma määritys voi tietää enemmän. Täydennysskriptisi ajetaan jokaisella tällaisella Tabilla ja vielä kerran, kun shellisi saa sen.",
+  "settings.completions.typing":
+    "Kun lopetat kirjoittamisen sanan sisällä, Tervin kysyy shelliltä, jonka se käynnistää tässä kansiossa ilman verkkoa, ja listaa vastaukset rivin alle. Täydennysskriptisi ajetaan ilman näppäinpainallusta, ja ne voivat ajaa siellä ohjelmia. ↓ siirtyy luetteloon ja Escape sulkee sen; Return ajaa rivisi, ellet merkinnyt riviä.",
+  "settings.completions.where":
+    "Tabiin ja kirjoittamiseen ei kosketa koko näytön ohjelmissa, salasanakysymyksissä, toisella koneella eikä silloin, kun kohdistimen perässä on tekstiä tai shellisi piirsi jotain rivin alle.",
+  "settings.completion.hint": "Mitä Tervin ei voinut kysyä shelliltäsi.",
+  "settings.mcpSessions.hint":
+    "Istunnon ajon aikana ilmoittamat palvelimet ilmoittamine tiloineen. Ei luettu mcp.jsonista: määritetty ja koskaan käynnistämätön palvelin ei ole sillalla.",
+  "settings.adapters.hint":
+    "Yksi rivi runtimea kohti ja MCP-tuki, jonka sen sovitin ilmoittaa: sovittimen väite, ei havainto.",
+  "settings.bypass.refused":
+    "Tarkoituksella poissa. Yhden napsautuksen keinoa poistaa kaikki tarkistukset ei voi sovittaa yhteen sen kanssa, että sinulle kerrotaan toimintojesi olevan katselmoitavissa.",
+  "settings.bypass.why":
+    "Tervin poistaa sen kaikkien agenttien tilaluettelosta, kertoo sen kyseisessä istunnossa ja torjuu sen joka kirjoitusasulla: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint": "Jokainen Tervinin tunnistama agentti, on sillä syvä sovitin tai ei.",
+  "settings.breaker.none": "Ei käytettävää",
+  "settings.breaker.link":
+    "Tervin kysyy `cb`:ltä vain, kun circuit-breaker-istunto on auki, ja silloin sen torjuminen pitää, sallivatpa sääntösi mitä tahansa. Liitännäinen ei laita `cb`:tä mihinkään PATHiin: linkitä circuit-breakerin oma bin/cb siinä olevaan hakemistoon, tai jokainen toiminto avoimen istunnon alla torjutaan.",
+  "settings.breaker.evals":
+    "Sen omat arvioinnit antoivat liitännäisversiolle huonomman tuloksen kolmessa viidestä tapauksesta eivätkä yhdessäkään parempaa (keskimääräinen ero -0.147), eikä uutta pisteytystä ole sen jälkeen tehty.",
+  "settings.foundAgents.hint":
+    "Luettu shellin aliaksista ja asetushakemistoista, eikä mitään omaksuta automaattisesti.",
+  "settings.agentProfiles.hint":
+    "Yksi profiili asennusta tai tiliä kohti, ja se määrää täysin, mikä tili ajaa: shellin aliakset eivät päde, ja ympäristön CLAUDE_CONFIG_DIR tyhjennetään, sitä ei koskaan peritä.",
+  "settings.keepRunning.hint":
+    "Pois päältä, kunnes kytket sen. Uusi Codex-Thread, jonka käynnistät omassa worktreessään, jatkaa silloin Tervinin sulkemisen jälkeen, kunnes avaat sen taas tai päivä on kulunut. Muu Thread päättyy Tervinin mukana, kuten nytkin.",
+  "settings.keepRunning.asks":
+    "Kun Tervin on suljettuna, se ei vastaa mihinkään: se, mitä agentti kysyy, odottaa ja esitetään sinulle, kun avaat Tervinin. Se, mitä Codex tekee kysymättä, jatkuu kenenkään katsomatta: sen hiekkalaatikon sallimat komennot ja omien MCP-palvelimiesi työkalut, jotka toimivat hiekkalaatikon ulkopuolella.",
+  "settings.keepRunning.risk":
+    "Riski: mikä tahansa sinun nimissäsi ajettava ohjelma voi ehkä tavoittaa agentin, kun Tervin on suljettuna, ja hyväksyä sen pyytämän. Tervinin tarkistukset vaikeuttavat sitä eivätkä estä sitä.",
+  "settings.keepRunning.limits":
+    "Tervinin ei ole nähty tekevän tätä oikealla Codex-vuorolla eikä asennetun sovelluksen päivityksen yli. Uudempi Tervin, joka on laitettu tämän paikalle, jatkaa agentin kanssa. Toisessa kansiossa oleva ei voi jatkaa sen kanssa eikä pysäyttää sitä. Älä avaa vanhempaa, kun agenttia säilytetään: se voi ehkä vain pysäyttää sen tai olla tietämättä sen olemassaolosta.",
+  "settings.keepRunning.switch": "Pidä {name} käynnissä, kun Tervin suljetaan",
+  "settings.keepRunning.secret":
+    "Tämä profiili käyttää salaisuutta paikallisen osoitteen kautta, ja se osoite sulkeutuu Tervinin mukana.",
+  "settings.keepRunning.none":
+    "Yhtäkään agenttiprofiileistasi ei voi pitää käynnissä: vain Codexin voi, sen app-serverin kautta.",
+  "settings.secretAddress.hint":
+    "Antaa agentin lukea sivustolta salaisuuden kanssa ilman, että Tervin antaa sille salaisuutta. Kukin salaisuus on yhdelle sivustolle. Pois päältä, kunnes määrität sellaisen tässä.",
+  "settings.secretAddress.route":
+    "{profile} saa sijaisen nimellä {name} ja osoitteen tällä Macilla nimellä {address_env}. Pyynnöt kyseiseen osoitteeseen menevät kohteeseen {host}.",
+  "settings.secretAddress.profile": "Agenttiprofiili",
+  "settings.secretAddress.name": "Salaisuuden muuttuja",
+  "settings.secretAddress.host": "Sivusto, jolle se menee",
+  "settings.secretAddress.address": "Osoitteen muuttuja",
+  "settings.secretAddress.value": "Itse salaisuus",
+  "settings.secretAddress.valueFor": "Itse salaisuus, kohde {host}",
+  "settings.secretAddress.add": "Lisää salaisuus",
+  "settings.secretAddress.row": "{host}, profiili {profile}",
+  "settings.secretAddress.last": "Viimeksi käytetty: {method} aika {time}, käyttäjä {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Ei vielä vastausta",
+  "settings.secretAddress.unused": "Ei käytetty Tervinin avaamisen jälkeen.",
+  "settings.secretAddress.allows":
+    "Tervin lähettää salaisuuden vain kohteeseen {host}, HTTPS:n yli, muodossa Authorization: Bearer, ja vain lukemiseen (GET ja HEAD). Jotkin sivustot muuttavat asioita luettaessa, eikä Tervin voi tietää sitä.",
+  "settings.secretAddress.hold": "Pidä, kunnes Tervin suljetaan",
+  "settings.secretAddress.held":
+    "Tervin pitää salaisuuden muistissa. {n, plural, one {Yksi Thread} other {# Threadia}} voi käyttää sitä nyt.",
+  "settings.secretAddress.forget": "Unohda salaisuus",
+  "settings.secretAddress.remove": "Poista",
+  "settings.secretAddress.partial":
+    "Tervin välittää sijaisen kunkin nimen alla. Arvon kopio muualla voi silti löytyä, ja agentti voi käyttää väärin sitä, mitä salaisuus sallii. Vain viestikentässä käynnistämäsi tai jatkamasi Thread voi käyttää sitä. Profiilin muuttaminen unohtaa sen salaisuudet; toisen lisääminen ei.",
+  "settings.mcp.hint":
+    "Tervin antaa nämä ACP:tä puhuville agenteille istunnon alkaessa. Claude Code ja Codex lukevat oman määrityksensä ja hoitavat oman kirjautumisensa. Tässä ei kysytä eikä avata mitään ennen kuin pyydät sitä painalluksella.",
+  "settings.mcp.none": "Polussa {path} ei ole palvelimia.",
+  "settings.mcp.kind": "Laji",
+  "settings.mcp.kind.stdio": "ohjelma",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, vanhempi laji",
+  "settings.mcp.off": "pois päältä mcp.jsonissa",
+  "settings.mcp.tokenFrom": "Sen token luetaan muuttujasta {name}.",
+  "settings.mcp.check": "Tarkista",
+  "settings.mcp.checkFor": "Tarkista {name}",
+  "settings.mcp.checking": "Kysytään: {name}…",
+  "settings.mcp.answers": "{name} vastaa eikä pyydä kirjautumista.",
+  "settings.mcp.answersSignedIn": "{name} vastaa kirjautumisellasi.",
+  "settings.mcp.isOlder": "{name} puhuu vanhempaa SSE-lajia, ja mcp.jsonin mukaan HTTP:tä.",
+  "settings.mcp.setOlder": "Kirjaa SSE:ksi",
+  "settings.mcp.olderSet": "{name} on kirjattu SSE:ksi.",
+  "settings.mcp.signedInAt": "Kirjautunut palvelussa {issuer}, {time}.",
+  "settings.mcp.again": "Kirjautuminen torjuttiin. Kirjaudu uudelleen painamalla Tarkista.",
+  "settings.mcp.unsaved":
+    "Keychainisi ei ottanut uusittua tokenia. Se toimii, kunnes Tervin suljetaan, ja sitten kirjaudut uudelleen.",
+  "settings.mcp.signOut": "Kirjaudu ulos",
+  "settings.mcp.signOutOf": "Kirjaudu ulos: {name}",
+  "settings.mcp.signingOut": "Kirjaudutaan ulos…",
+  "settings.mcp.signedOut.yes": "Tokenit poistettiin täältä ja päätettiin palvelussa.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokenit poistettiin täältä. Palvelu ei tarjoa keinoa päättää niitä, joten ne vanhenevat itsestään.",
+  "settings.mcp.signedOut.failed": "Tokenit poistettiin täältä. Palvelu ei vahvistanut päättäneensä niitä.",
+  "settings.mcp.signedOut.nothing": "Tokeneita ei ollut.",
+  "settings.mcp.left": "Kirjautunut, eikä enää mcp.jsonissa:",
+  "settings.mcp.remove": "Poista",
+  "settings.mcp.removeNamed": "Poista {name}",
+  "settings.mcp.removing": "Poistetaan: {name}…",
+  "settings.mcp.removed":
+    "{name} on poistettu mcp.jsonista. Nyt käynnissä oleva agentti pitää sen, kunnes se päättyy.",
+  "settings.mcp.saving": "Kirjoitetaan mcp.jsonia…",
+  "settings.mcp.waiting": "Odotetaan sinua selaimessa. Tämä päättyy viiden minuutin kuluttua.",
+  "settings.mcp.cancel": "Peruuta kirjautuminen",
+  "settings.mcp.signedIn": "Kirjauduttu: {name}. Agentti saa sen seuraavasta istunnostaan alkaen.",
+  "settings.mcp.sheet.title": "Kirjaudu: {name}",
+  "settings.mcp.sheet.server": "Token menee",
+  "settings.mcp.sheet.issuer": "Kirjautumisen hoitaa",
+  "settings.mcp.sheet.opens": "Selaimesi avaa",
+  "settings.mcp.sheet.exchanges": "Vaihdetaan osoitteessa",
+  "settings.mcp.sheet.registers": "Tervin rekisteröityy osoitteessa",
+  "settings.mcp.sheet.scopes": "Se pyytää",
+  "settings.mcp.sheet.noScopes": "ei mitään nimeltä, joten palvelu päättää",
+  "settings.mcp.sheet.kept":
+    "Palvelin nimesi nämä osoitteet, eikä kukaan täällä ole tarkistanut, kuka niiden takana on. Token säilytetään Keychainissasi. Agentille annetaan tokenin sijaan osoite tällä Macilla, ja se voi käyttää sitä, mitä kirjautuminen sallii.",
+  "settings.mcp.sheet.needsId":
+    "Asiakastunniste, jonka tämä palvelu tarvitsee. Rekisteröi siellä http://127.0.0.1/callback millä tahansa portilla",
+  "settings.mcp.sheet.ownId": "Asiakastunniste, jos sinulla on oma",
+  "settings.mcp.sheet.idFirst": "Anna ensin asiakastunniste.",
+  "settings.mcp.sheet.signIn": "Avaa selain ja kirjaudu",
+  "settings.mcp.close": "Sulje",
+  "settings.mcp.addOne": "Lisää palvelin…",
+  "settings.mcp.form": "Lisää MCP-palvelin",
+  "settings.mcp.add": "Lisää mcp.jsoniin",
+  "settings.mcp.added": "{name} on mcp.jsonissa. Agentti saa sen seuraavasta istunnostaan alkaen.",
+  "settings.mcp.name": "Nimi",
+  "settings.mcp.command": "Ohjelma",
+  "settings.mcp.args": "Argumentit, yksi riviä kohti",
+  "settings.mcp.envFrom": "Sille annettavat muuttujat, nimellä",
+  "settings.mcp.url": "Osoite",
+  "settings.mcp.tokenEnv": "Muuttuja, jossa sen token on, jos se tarvitsee sellaisen",
+  "settings.mcp.willRun":
+    "ACP:tä puhuva agentti käynnistää tämän ohjelman sinun käyttöoikeuksillasi seuraavasta istunnostaan alkaen.",
+  "settings.mcp.willReach":
+    "ACP:tä puhuva agentti voi käyttää tätä palvelinta seuraavasta istunnostaan alkaen, jos se ottaa palvelimia HTTP:n yli. Sille, joka ei voi, kerrotaan, että se jätettiin pois.",
+  "settings.mcp.hidden":
+    "Merkinnässä on jotain, mitä nämä kentät eivät voi näyttää, kuten piilomerkki tai tyhjä argumentti, joten sitä ei täytetty.",
+  "settings.mcp.choose": "Valitse luettelosta…",
+  "settings.mcp.unreviewed":
+    "Kukaan Tervinillä ei ole katselmoinut yhtäkään näistä palvelimista. Käytä täyttää lomakkeen, eikä mitään lisätä ennen kuin painat siellä Lisää.",
+  "settings.mcp.from.app": "Kirjoitettu Terviniin, kukin julkaisijansa omalta sivulta:",
+  "settings.mcp.from.files":
+    "Nimetty muiden työkalujesi tiedostoissa. Käytä näyttää kyseisen yhden merkinnän ilman sen muuttujien ja otsakkeiden arvoja:",
+  "settings.mcp.from.noFiles": "Muiden työkalujesi tiedostot eivät nimeä palvelimia.",
+  "settings.mcp.from.registry":
+    "Rekisteristä, jonka osoitteen kirjoitat. Tervin ei ehdota yhtään. Lukeminen lähettää pyynnön ja hakemasi sanat eikä mitään muuta.",
+  "settings.mcp.publisher": "Lähde {name}:",
+  "settings.mcp.use": "Käytä",
+  "settings.mcp.useNamed": "Käytä: {name}",
+  "settings.mcp.registry.address": "Rekisterin osoite",
+  "settings.mcp.registry.words": "Haettavat sanat, jos haluat",
+  "settings.mcp.registry.read": "Lue tämä rekisteri",
+  "settings.mcp.registry.reading": "Luetaan rekisteriä…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Yksi palvelin} other {# palvelinta}}, sellaisina kuin ne on listattu osoitteessa",
+  "settings.mcp.registry.more": "Rekisterissä on enemmän kuin tällä sivulla. Rajaa haulla.",
+  "settings.mcp.registry.noWay":
+    "Täällä ei ole mitään, minkä Tervin voisi kirjata yhdeksi ohjelmaksi tai osoitteeksi.",
+  "settings.routing.rules": "{n, plural, one {# sääntö} other {# sääntöä}}",
+  "settings.routing.off": "{n} pois päältä",
+  "settings.routing.default": "oletus {runtime}",
+  "settings.routing.refused":
+    "Tuo on se, minkä Tervin on ladannut, ei se, mitä tiedosto nyt sanoo, eikä sitä voi käyttää: {problem}",
+  "settings.routing.open": "Avaa tiedosto",
+  "settings.routing.outside": "{reason} Se on {path}. Avaa se painamalla Avaa tiedosto uudelleen.",
+  "settings.projectInstructions.hint":
+    "Tässä repositoriossa jo olevat ohjetiedostot ja se, noudattaako valitsemasi runtime kutakin.",
+  "settings.terminalProfileForm.hint":
+    "Jätä ohjelma tyhjäksi käyttääksesi kirjautumisshelliäsi; argumentit tarvitsevat ohjelman, jolle ne annetaan.",
+  "settings.terminalProfiles.hint":
+    "Yksi profiili nimettyä terminaalia kohti: ohjelma, argumentit, hakemisto, ympäristö, ulkoasu. Tässä asetettu teema maalaa vain kyseisen paneelin ja jättää ikkunan kehyksen ennalleen.",
+  "settings.helpCompletion.hint":
+    "Jäsennä --help komennoille, joille shellilläsi ei ole täydennyksiä. Oletuksena pois päältä, koska se ajaa ohjelman lukeakseen sen liput.",
+  "settings.aliases.hint":
+    "Luettu shellistäsi, jotta alias laajennetaan ennen sen riskin luokittelua ja näet, mitä todella ajetaan.",
+  "settings.supervisor.hint":
+    "Mikä prosessi omistaa paneeliesi pseudoterminaalit: oma taustaprosessinsa, nimeltään daemon, tai tämä ikkuna, kun sitä ei voitu käyttää. Daemon pitää paneelit käynnissä ikkunan kaatumisen yli, kukin paneeli kertoo oman näyttönsä perusteella, tuliko sen istunto takaisin, eikä paneelia, jonka daemon katosi, koskaan ilmoiteta päättyneeksi: mikään ei havainnut sen päättyvän.",
+  "settings.pauseAgents": "Keskeytä jouten olevat agentit",
+  "settings.pauseAgents.hint":
+    "Paneelissa olevalle agentille, joka kertoo vuoronsa päättymisestä, kuten Claude Code. Ei koskaan, kun se työskentelee tai odottaa sinua. Se ja sen MCP-palvelimet eivät silloin tee mitään ennen kuin menet sinne tai kirjoitat.",
+  "settings.pauseAgents.never": "Ei koskaan",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Käynnissä pysyvät terminaalit",
+  "settings.label.keepTerminals": "Pidä terminaalit käynnissä, kun Tervin suljetaan",
+  "settings.keepTerminals.hint":
+    "Tervinin oma prosessi pitää niitä, joten ne jatkavat, kun suljet, päivität tai sovellus kaatuu. Se käynnistyy Tervinin kanssa eikä koskaan kirjautuessa. Jos mikään ei yhdistä siihen seitsemään päivään, se päättyy terminaaleineen.",
+  "settings.keepTerminals.next":
+    "Tulee voimaan seuraavalla käynnistyksellä. Pois päältä uudet terminaalit päättyvät Tervinin mukana, ja jo säilytetyt pysyvät, kunnes pysäytät ne.",
+  "settings.keepTerminals.needsRestore":
+    "Avaa viimeisin istunto uudelleen on pois päältä, joten yksikään paneeli ei palaisi niihin.",
+  "settings.keepTerminals.none": "Yhtään terminaalia ei säilytetä.",
+  "settings.keepTerminals.attach": "Mikä tahansa muu terminaali voi näyttää ne: tervin attach.",
+  "settings.label.attachPrefix": "Komennon tervin attach etuliitenäppäin",
+  "settings.attachPrefix.hint":
+    "Kuten ctrl+a. Tyhjänä se on tmux.conf-tiedostossasi oleva ja muuten Ctrl-b. Valitsimella --prefix annettu näppäin menee kummankin edelle.",
+  "settings.keepTerminals.unnamed": "Terminaali",
+  "settings.keepTerminals.tab": "välilehti {n}",
+  "settings.keepTerminals.notShown": "ei tässä ikkunassa",
+  "settings.keepTerminals.otherVersion":
+    "Toinen Tervinin versio pitää tätä, joten tämä versio ei voi näyttää sitä.",
+  "settings.keepTerminals.readAgain": "Lue uudelleen",
+  "settings.keepTerminals.stop": "Pysäytä",
+  "settings.keepTerminals.stopOne": "Pysäytä {name}",
+  "settings.keepTerminals.stopping": "Pysäytetään…",
+  "settings.keepTerminals.sure": "Pysäytä se ja siinä ajettava",
+  "settings.keepTerminals.keep": "Säilytä",
+  "settings.shellIntegration.hint":
+    "Valinnainen: sen avulla jokaisesta komennosta tulee Block, joka sisältää sen täsmällisen tekstin, poistumistilan, keston ja työhakemiston. Tervin lisää yhden merkityn rivin ja varmuuskopioi tiedoston ensin.",
+  "settings.orphanBindings.hint":
+    "Toiminnot, joita tällä Tervinin versiolla ei ole: yksikään niistä ei nyt sido mitään, ja sellaisen poistaminen muuttaa vain tallennettua.",
+  "settings.customBindings.hint":
+    "Toiminto yhdistelmälle tai kahden yhdistelmän sarjalle; läpipäästö tarjotaan vain toiminnoille, jotka voivat vastata, tapahtuiko mitään.",
+  "settings.hotkey.hint":
+    "Yksi käyttöjärjestelmän varaama yhdistelmä, joka tuo Tervinin eteen ja laittaa sen taas pois.",
+  "settings.quickHotkey.hint":
+    "Toinen yhdistelmä, joka avaa yhden shellin näytön reunaan minkä tahansa sovelluksen päälle ja laittaa sen taas pois. Työtilan ikkunaan ei kosketa.",
+  "settings.renderer.hint":
+    "WebGL pitää suoratoistavan koontilokin ruudunpäivitysnopeudessa; DOM-piirrin on hitaampi ja yhtä oikea.",
+  "settings.promptEditing.hint":
+    "Vain viestikenttä; terminaalipaneeli saa aina jokaisen näppäinpainalluksen koskemattomana. ⌘⏎ lähettää joka tilassa, pelkkä ⏎ on rivinvaihto.",
+  "settings.layout.hint": "Missä välilehtirivi ja tiedostoselain sijaitsevat.",
+  "settings.screenReader.hint":
+    "Terminaalin piirtämät rivit peilataan live-alueelle, jonka ruudunlukija voi lukea; se kattaa vain ruudukon.",
+  "settings.accessibility.hint":
+    "Työtilan kehyksellä on roolit ja nimet, ja odottavien määrä on live-alue; terminaalin ruudukko luetaan eri tavalla, joka on alla oleva kytkin.",
+  "settings.graphemes.hint":
+    "Koskee sen muuttamisen jälkeen avattuja paneeleja. zsh ja bash mittaavat yhdistetyn emojin merkki kerrallaan, joten tämän ollessa päällä kohdistin voi olla solun tai enemmän sivussa, kun muokkaat sellaisen sisältävää komentoa.",
+  "settings.ligatures.toggle": "Piirtää => ja != yksittäisinä glyfeinä, kun fontti tarjoaa ne.",
+  "settings.ligatures.hint":
+    "Tervinin oma tasalevyinen teksti, ja terminaalin ruudukko omalla kytkimellään. Ruudukko yhdistää kiinteän sarjaluettelon (=> != === -> ja vastaavat), joten ligatuuria, joka fontissasi on muulle, ei piirretä.",
+  "settings.keyHints.hint":
+    "Tilapalkin yläpuolinen rivi, joka nimeää voimassa olevat sidonnat, listaa mahtuvat ja kertoo, montako jätti pois.",
+  "settings.audibleBell.hint": "Soittaa lyhyen äänen järjestelmän äänenvoimakkuudella.",
+  "settings.visualBell.hint":
+    "Merkitsee paneelin reunan hetkeksi ja välilehden, kun se soi paneelissa, jossa et ole.",
+  "settings.editorVim.hint":
+    "Tiedostopuusta avautuvassa paneelissa. Escape poistuu tilasta, ja normaalitilassa se sulkee paneelin ja säilyttää muokkauksesi. :w on Tallenna.",
+  "settings.guessTyping": "Näytä kirjoittamasi heti hitaalla yhteydellä",
+  "settings.guessTyping.hint":
+    "Paneelissa, jonka shell on toisella koneella. Kirjaimet on alleviivattu, kunnes se on näyttänyt ne. Piirretään vain, kun sen on nähty näyttävän kirjoittamasi, joten ei salasanakysymyksessä eikä nopealla yhteydellä.",
+  "settings.commandField": "Muokkaa komentoja tekstikentässä",
+  "settings.commandField.hint":
+    "zsh:lle ja bashille tällä Macilla. Shellisi omat näppäimet, vi-tila ja ehdotukset eivät toimi siinä.",
+  "commandField.label": "Komento, kohde",
+  "commandField.placeholder": "Kirjoita komento. Return ajaa sen, Shift-Return lisää rivin.",
+  "commandField.here": "Tekstikenttä komennolle",
+  "commandField.gone": "Tekstikenttä on poissa",
+  "commandField.shell": "Muokkaa shellissä",
+  "commandField.sending": "Odotetaan shelliäsi",
+  "commandField.history": "Lähetetty kirjoitettuna: {what} ei toista aiempaa komentoa täällä.",
+  "commandField.unknown":
+    "Tervin ei voi sanoa, ajettiinko tämä. Katso yläpuolelta ennen kuin lähetät sen uudelleen.",
+  "commandField.refused.held":
+    "Teksti sisältää ohjausmerkin ({held}), jonka shell lukee näppäimenä. Mitään ei laitettu sisään.",
+  "commandField.refused.control":
+    "Tämä sisältää ohjausmerkin, jonka shell lukee näppäimenä. Mitään ei ajettu.",
+  "commandField.refused.lines":
+    "bash ajaa jokaisen rivin omana komentonaan, joten useampaa kuin yhtä riviä ei lähetetä sinne. Mitään ei ajettu.",
+  "commandField.refused.lineBreaks":
+    "Tämä terminaali ei välittäisi rivinvaihtoja kirjoittamallasi tavalla. Mitään ei ajettu.",
+  "commandField.refused.tooLong":
+    "zsh voi kaatua näin pitkään komentoon. Lyhennä sitä tai laita se skriptiin. Mitään ei ajettu.",
+  "commandField.refused.notNow": "Shellisi ei enää ole tyhjässä kehotteessa. Mitään ei ajettu.",
+  "commandField.refused.notEmptied":
+    "Shellisi ei vastannut, että sen rivi on tyhjä. Haku tai jokin muu rivin tila voi olla auki. Mitään ei ajettu.",
+  "commandField.refused.changed":
+    "Shellisi ei ottanut täsmälleen tätä riviä: jokin omasi muutti sitä, tai se ei saapunut kokonaisena. Katso yläpuolelta ennen kuin lähetät sen uudelleen.",
+  "commandField.refused.shellLines":
+    "Shellisi rivi ottaa yhden rivin ilman sarkaimia, koska rivinvaihto on siellä Return. Mitään ei siirretty.",
+  "commandField.refused.shell": "Shellisi ei ole kehotteessa, joka voisi ottaa tämän. Mitään ei siirretty.",
+  "commandField.never.tmux":
+    "Tässä paneelissa ei ole tekstikenttää: Tervin ei voi sanoa, millä koneella tmux-paneeli on.",
+  "commandField.never.elsewhere": "Tässä paneelissa ei ole tekstikenttää: se on tämän Macin shellille.",
+  "commandField.never.otherShell":
+    "Tässä paneelissa ei ole tekstikenttää: se tarvitsee zsh:n tai bashin tällä Macilla sekä Tervinin shell-integraation.",
+  "commandField.never.keyTaken":
+    "Tässä paneelissa ei ole tekstikenttää: toinen näppäinsidonta on sen paikalla, jolla Tervin ojentaa rivin, tai rivin muokkaus on pois päältä.",
+  "settings.fileAutosave.hint":
+    "Tiedostopaneelissa, sekunti sen jälkeen, kun lopetat kirjoittamisen, ja vain kun tiedosto on ruudulla. Levyllä muuttunutta tai kirjoittamattomissa olevaa tiedostoa ei koskaan tallenneta itsestään.",
+  "settings.formatOnSave.hint":
+    "Tiedostopaneelissa, projektille käyttöön ottamasi kielipalvelimen toimesta, ennen jokaista tallennusta. Sillä on kuusi sekuntia. Ilman vastausta tiedosto tallennetaan sellaisenaan, ja paneeli kertoo sen.",
+  "settings.scrollOnInput.hint":
+    "Näppäinpainallus palauttaa näkymän elävään loppuun; tuloste ei koskaan vedä näkymää mukanaan.",
+  "settings.translucency.refused":
+    "Torjuttu, ei puuttuva: se tarvitsee käännösaikaisen kytkimen, jota tässä koontiversiossa ei ole.",
+  "settings.translucency.why":
+    "Kumpikin tarvitsee läpinäkyvän ikkunan, joka on macOS:ssä yksityinen rajapinta, jonka Tauri kääntää mukaan koko koontiversioon macOSPrivateApi-asetuksen takana. Sijaisratkaisu, terminaalin häivyttäminen läpinäkymättömän ikkunan sisällä, näyttäisi Tervinin taustan, ei työpöytää.",
+  "settings.terminalFont.hint":
+    "powerlevel10k:n ja starshipin glyfit tarvitsevat Nerd Fontin; ilman sitä kehotteissa näkyy ruutuja.",
+  "settings.disclosure.hint":
+    "Mikään taso ei poista turvallisuusvahvistusta eikä muuta sitä, mitä agentti saa tehdä.",
+  "settings.chrome.hint":
+    "Sama asettelu ja typografia eri tokenjoukolla. Terminaalin pinta pysyy tummana kummankin alla, joten ohjelman värit eivät siirry.",
+  "settings.chrome.systemDeciding": "järjestelmä valitsee",
+  "triggers.project.hint":
+    "Commitoitu repositorioon tiedostoon .tervin/triggers.toml ja luettu sieltä. Tervin ei kirjoita .tervin/-hakemistoon, joten ne listataan tässä ja muutetaan siellä. Ne osuvat jo tämän projektin tulosteeseen, koska osuminen ei aja mitään; hakemistoa koskevaa vastausta odottaa liipaisimen ajama komento ja sen käynnistämä Thread.",
+  "triggers.editing.hint": "Mikään tässä ei ole voimassa ennen kuin joukko tallennetaan.",
+  "triggers.own.hint":
+    "Säännöllinen lauseke jokaisen avoimen paneelin tulosteeseen, verrattuna rivi kerrallaan. Itse osuminen ei aja eikä lähetä mitään: se, mitä osuma tekee, valitaan liipaisinkohtaisesti alla.",
 };
 
 export const READ: LanguageFile["READ"] = {};
