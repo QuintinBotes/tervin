@@ -239,7 +239,7 @@ fn from_tmux(conf: &str) -> Option<String> {
             let mut words = words.skip_while(|word| word.starts_with('-'));
             (words.next()? == "prefix").then(|| words.next())?
         })
-        .last()
+        .next_back()
         .map(|key| key.trim_matches(['"', '\'']).replace("\\\\", "\\"))
 }
 
@@ -267,7 +267,7 @@ pub fn chosen(setting: Option<&str>) -> (u8, Option<String>) {
         .iter()
         .filter_map(|file| read_bounded(file))
         .filter_map(|text| from_tmux(&text))
-        .last();
+        .next_back();
     decide(setting, tmux.as_deref())
 }
 
