@@ -1367,6 +1367,9 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// Set where a save found the file saying something else (#1042), so that the watcher reads it
+    /// again though its time and size are the ones it has read.
+    pub profiles_again: std::sync::atomic::AtomicBool,
     /// The terminal profiles in force.
     ///
     /// The same arrangement as `profiles` above and for the same reasons — loaded from
@@ -1673,7 +1676,7 @@ impl AppState {
             ),
         }
 
-        let (profiles, profile_error) = ProfileConfig::load();
+        let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);
         }
@@ -1681,8 +1684,9 @@ impl AppState {
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
         if ProfileConfig::path().symlink_metadata().is_err() {
-            if let Err(e) = profiles.save() {
-                notices.push(format!("Could not write the agent profile file: {e}"));
+            match profiles.save() {
+                Ok(_) => profiles = profiles.as_written(),
+                Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
 
@@ -1854,6 +1858,7 @@ impl AppState {
             discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            profiles_again: std::sync::atomic::AtomicBool::new(false),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,
@@ -2698,6 +2703,7 @@ impl AppState {
                 clear_key: pane.builder.line_clearing().0.map(str::to_string),
                 cleared: pane.builder.line_clearing().1,
                 taken: pane.builder.line_taken().map(str::to_string),
+                names: pane.builder.names(),
             })
             .collect()
     }

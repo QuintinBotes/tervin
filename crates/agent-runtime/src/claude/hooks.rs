@@ -1104,18 +1104,19 @@ pub const HOOK_STDERR_PREFIX: &str = "Tervin hook: ";
 ///
 /// The workspace binary doubles as the hook command so the path is exact and no
 /// second artefact has to be installed or found on `PATH`.
+///
+/// Only the first argument, where [`hook_settings`] puts it: anywhere later it is a word of
+/// somebody's text (#1043).
 pub fn hook_socket_from_args<I, S>(args: I) -> Option<PathBuf>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
     let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
-        if arg.as_ref() == HOOK_FLAG {
-            return iter.next().map(|s| PathBuf::from(s.as_ref()));
-        }
+    if iter.next()?.as_ref() != HOOK_FLAG {
+        return None;
     }
-    None
+    iter.next().map(|s| PathBuf::from(s.as_ref()))
 }
 
 #[cfg(test)]
@@ -1244,12 +1245,15 @@ mod tests {
     #[test]
     fn the_hook_flag_is_recognised_before_anything_else_starts() {
         assert_eq!(
-            hook_socket_from_args(["tervin", "--tervin-hook", "/run/h.sock"]),
+            hook_socket_from_args(["--tervin-hook", "/run/h.sock"]),
             Some(PathBuf::from("/run/h.sock"))
         );
-        assert_eq!(hook_socket_from_args(["tervin"]), None);
+        assert_eq!(hook_socket_from_args(["ctl"]), None);
         // A flag with no value must not be treated as a hook run.
-        assert_eq!(hook_socket_from_args(["tervin", "--tervin-hook"]), None);
+        assert_eq!(hook_socket_from_args(["--tervin-hook"]), None);
+        // Nor one that is a word of somebody's message (#1043).
+        let sent = ["ctl", "send-text", "p", "--", "--tervin-hook", "/x"];
+        assert_eq!(hook_socket_from_args(sent), None);
     }
 
     #[test]

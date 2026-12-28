@@ -151,7 +151,7 @@ marked superseded. Each entry below says what a person who used one of them does
   beside the pane you started `claude` in. It is off until you turn it on, and needs external control on.
 - You approve each member's start once. At most four panes, and your keyboard stays where it is. Your own `tmux` works as before.
 - It was tested with a program that makes the calls Claude Code is known to make. No real team has been seen opening here yet.
-- Fixed with it: `split-pane` no longer starts an agent your default terminal profile runs, which waits for your press as at launch,
+- Fixed with it: `split-pane` and `open-tab` no longer start an agent your default terminal profile runs, which waits for your press as at launch,
   and `close-pane` no longer moves your keyboard into the pane that is left.
 
 ### Command cards in tmux tabs
@@ -163,6 +163,18 @@ marked superseded. Each entry below says what a person who used one of them does
   line that sets it up. You press to send it.
 - Attach again and recording goes on. What ran in between is on the screen and not in the cards, and the next card says so.
 - fish and other shells, and a tmux on a host, have no cards in tmux tabs yet.
+
+### External control and agent profiles, made stricter
+
+- A line a tool submits is read with the aliases its pane has now, in zsh. Before, an alias you had changed in the pane was read as it was
+  when Tervin started, so a rule could answer for one line while another ran.
+- Where Tervin cannot know what a line runs, you are asked each time and told why, whatever a rule allows: a line that runs a shell
+  function, and **every line a tool submits in bash, fish, Nushell or PowerShell**, which do not tell Tervin their names. A deny still denies.
+- A word of a message that spells one of Tervin's own hidden flags is only a word: `tervin ctl send-text … -- --tervin-daemon notes.txt`
+  started a daemon and deleted the file.
+- Saving an agent profile no longer writes over an edit of `agents.toml` that Tervin has not read yet, or a change made in another
+  window. Nothing is saved, Tervin says so and reads the profiles again. An edit saved in the same instant
+  as the profile can still be lost.
 
 ### Model endpoints
 

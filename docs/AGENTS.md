@@ -2052,7 +2052,8 @@ Tervin put to you ended (below).
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
-project or your home, nothing else.
+project or your home, nothing else. A default terminal profile Tervin can tell starts an agent waits for your
+press in the new tab.
 
 `split-pane` opens a pane beside the one its caller runs in, and only that one: Tervin finds it by
 walking the caller's parent chain, and a request that names a pane, a text or a submit is refused.
@@ -2091,6 +2092,10 @@ checked again immediately before the line is written. A prompt still being drawn
 seconds at most. A submit Tervin never answers, or whose shell did not say that it took the line, exits 1 and prints `"submitted": null`: the line may
 have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
+
+**The rules read the line with the pane's own aliases.** zsh tells Tervin the ones it has. Where what a name runs cannot be read, the
+line is put to you each time, whatever a rule allows, and the request says why: a shell function, an alias in an unusual place, and
+every line in bash, fish, Nushell and PowerShell, which do not tell Tervin their names. `try-command` with a pane answers the same.
 
 ### A command that needs your approval is put to you
 

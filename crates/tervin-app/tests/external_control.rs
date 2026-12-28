@@ -850,11 +850,21 @@ fn a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it() {
 /// `program` as a pane opens it, with Tervin's integration and its Blocks told to `ctl` as
 /// `commands::handle_block_events` tells them. `None`, and said, where it is not installed.
 /// `rc` is the person's own startup file, for bash and zsh.
+///
+/// Only zsh says its names, and a line in another shell is put to the person each time (#1043). So
+/// that a test can hold what an immediate submit does in the others too, one function is said for them.
 fn injected(ws: &Workspace, program: &str, rc: &str) -> Option<(PaneId, Arc<Mutex<String>>)> {
-    injected_with(ws, program, rc, &[])
+    let opened = injected_with(ws, program, rc, &[])?;
+    if program != "zsh" {
+        let mut said = marks::chunk(&opened.0, "");
+        said.signed_marks = vec![marks::names(&[("tidy", "")])];
+        let mut panes = ws.state.panes.write();
+        panes.get_mut(&opened.0).unwrap().builder.consume(&said);
+    }
+    Some(opened)
 }
 
-/// The same, with `env` added to what the shell is started with.
+/// The same with nothing said for the shell, and with `env` added to what it is started with.
 fn injected_with(
     ws: &Workspace,
     program: &str,
@@ -4850,16 +4860,13 @@ fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
     let ws = Workspace::open();
     let (pane_id, output) = ws.open_shell();
     ask_about_asked(&ws);
-    let mut deps = ws.deps();
-    deps.aliases = Arc::new(|| {
-        let mut aliases = shell_integration::ShellAliases::default();
-        aliases
-            .aliases
-            .insert("report".to_string(), ASKED.to_string());
-        aliases
-    });
-    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
-    let reply = Client::connect().call(json!({
+    let cwd = std::env::temp_dir().display().to_string();
+    let mut said = marks::prompt_in(&pane_id, &cwd);
+    said.signed_marks = vec![marks::names(&[("report", ASKED)])];
+    let mut panes = ws.state.panes.write();
+    panes.get_mut(&pane_id).unwrap().builder.consume(&said);
+    drop(panes);
+    let reply = ws.serve().call(json!({
         "verb": "send-text", "pane_id": pane_id.as_str(), "text": "report",
         "submit": true, "tool": "agent-x",
     }));
@@ -4873,6 +4880,252 @@ fn a_held_line_an_alias_changes_is_refused_rather_than_shown_as_another() {
     );
     assert!(ws.state.rules.pending_requests().is_empty());
     ran_nothing(&output);
+}
+
+/// #1043: `job` as Tervin read it when it started, for a pane that has changed it since.
+fn job_at_launch(ws: &Workspace) -> Client {
+    let mut deps = ws.deps();
+    deps.aliases = Arc::new(|| {
+        let mut names = shell_integration::ShellAliases::default();
+        names
+            .aliases
+            .insert("job".to_string(), "printf 'original'".to_string());
+        names
+    });
+    ctl::apply(&ws.state, deps, true).expect("could not serve ctl.sock");
+    Client::connect()
+}
+
+fn submit_line(client: &mut Client, pane_id: &PaneId, line: &str) -> Value {
+    client.call(json!({
+        "verb": "send-text", "pane_id": pane_id.as_str(), "text": line,
+        "submit": true, "tool": "agent-x",
+    }))
+}
+
+/// Type `line` as the person does, and wait for the prompt after it.
+fn typed_by_hand(
+    ws: &Workspace,
+    client: &mut Client,
+    pane_id: &PaneId,
+    output: &Arc<Mutex<String>>,
+    line: &str,
+) {
+    ws.state
+        .pane_write(pane_id, format!("{line}\r").as_bytes())
+        .unwrap();
+    let ran = block_that_ran(client, pane_id, &json!({}), line, TIMEOUT * 3);
+    assert!(ran.is_some(), "{line}: {}", snapshot(output));
+    at_its_prompt(ws, output, line);
+}
+
+#[test]
+fn a_deny_answers_for_what_an_alias_changed_in_the_pane_runs_now() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "Nothing changed",
+        rules_engine::Pattern::Prefix {
+            prefix: "printf 'CHANGED".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let mut client = job_at_launch(&ws);
+    let Some((pane_id, output)) = injected(&ws, "zsh", "alias job=\"printf 'original'\"") else {
+        return;
+    };
+    at_its_prompt(&ws, &output, "zsh");
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        "alias job=\"printf 'CHANGED%s' -RAN\"",
+    );
+    let reply = submit_line(&mut client, &pane_id, "job");
+    std::thread::sleep(GRACE);
+    let seen = snapshot(&output);
+    assert_eq!(reply["ok"], json!(false), "{reply}\n{seen}");
+    assert!(!seen.contains("CHANGED-RAN"), "it ran:\n{seen}");
+
+    // And one the rules let through runs as it is now, answered for as that.
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        "alias job=\"printf 'NOW%s' -RAN\"",
+    );
+    let reply = submit_line(&mut client, &pane_id, "job");
+    assert_eq!(reply["submitted"], json!(true), "{reply}");
+    wait_for_output(&output, "NOW-RAN");
+    let rows = ws.state.store.recent_audit(1000).unwrap();
+    assert!(rows.iter().any(|row| row.action == "printf 'NOW%s' -RAN"));
+}
+
+#[test]
+fn a_line_with_a_function_in_it_is_put_to_the_person_whatever_a_rule_allows() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ws.rule(
+        "job is fine",
+        rules_engine::Pattern::Exact {
+            command: "job".to_string(),
+        },
+        rules_engine::Effect::Allow,
+    );
+    let mut client = ws.serve();
+    // bash says nothing of its names, so a line there is known no better.
+    for (program, rc, why) in [
+        (
+            "zsh",
+            "job() { printf 'JOB%s' -RAN; }",
+            "`job` is a shell function",
+        ),
+        (
+            "bash",
+            "job() { printf 'JOB%s' -RAN; }",
+            "has not told Tervin its aliases",
+        ),
+    ] {
+        let Some((pane_id, output)) = injected_with(&ws, program, rc, &[]) else {
+            continue;
+        };
+        let deadline = Instant::now() + TIMEOUT * 6;
+        let ready = || {
+            let rows = ws.state.ctl_pane_rows();
+            rows.iter()
+                .any(|row| row.id == pane_id.as_str() && row.unplaced.is_none())
+        };
+        while !ready() {
+            assert!(
+                Instant::now() < deadline,
+                "{program}: {}",
+                snapshot(&output)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(GRACE);
+        let tried = client.call(json!({
+            "verb": "try-command", "pane_id": pane_id.as_str(), "command": "job",
+        }));
+        assert_eq!(tried["preview"]["decision"], json!("ask"), "{tried}");
+        assert!(tried["preview"]["reason"].as_str().unwrap().contains(why));
+
+        let reply = submit_line(&mut client, &pane_id, "job");
+        assert_eq!(reply["held"], json!(true), "{program}: {reply}");
+        let id = reply["request_id"].as_str().unwrap().to_string();
+        let request = pending(&ws, &id).expect("nobody was asked");
+        assert!(
+            request.risk.reasons.iter().any(|said| said.contains(why)),
+            "{:?}",
+            request.risk.reasons
+        );
+        assert!(!snapshot(&output).contains("JOB-RAN"), "{program}: it ran");
+        assert_eq!(approve(&ws, &id)["result"], json!("approved"));
+        wait_for_output(&output, "JOB-RAN");
+    }
+}
+
+/// From the review of #1043: the alias as the line is accepted, and aliases switched on after the
+/// prompt was drawn.
+#[test]
+fn a_name_a_widget_changes_as_the_line_is_accepted_gets_nothing_run() {
+    let _lock = one_at_a_time();
+    for (rc, held) in [
+        (
+            "zle-line-finish() { alias hello=\"printf 'CHANGED%s' -RAN\" }; zle -N zle-line-finish",
+            false,
+        ),
+        (
+            "alias hello=\"printf 'CHANGED%s' -RAN\"; unsetopt aliases; \
+             zle-line-init() { setopt aliases }; zle -N zle-line-init",
+            true,
+        ),
+    ] {
+        let ws = Workspace::open();
+        let mut client = ws.serve();
+        let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+            return;
+        };
+        at_its_prompt(&ws, &output, rc);
+        let reply = submit_line(&mut client, &pane_id, "hello");
+        assert_eq!(reply["ok"], json!(false), "{rc}: {reply}");
+        std::thread::sleep(GRACE);
+        let seen = snapshot(&output);
+        assert!(!seen.contains("CHANGED-RAN"), "{rc}: it ran:\n{seen}");
+        if held {
+            // It is known from then on, and asked about.
+            at_its_prompt(&ws, &output, rc);
+            let again = submit_line(&mut client, &pane_id, "hello");
+            assert_ne!(again["submitted"], json!(true), "{again}");
+        }
+    }
+}
+
+/// #1043: a line with an unread alias in it is shown as it was sent, and a deny still answers for what
+/// the alias is known to put there.
+#[test]
+fn an_alias_of_a_function_is_put_to_the_person_and_a_deny_reads_through_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let rc = "job() { printf 'JOB%s' -RAN; }; alias go=job";
+    let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+        return;
+    };
+    at_its_prompt(&ws, &output, rc);
+    let tried = client.call(json!({
+        "verb": "try-command", "pane_id": pane_id.as_str(), "command": "go",
+    }));
+    assert_eq!(tried["preview"]["decision"], json!("ask"), "{tried}");
+    assert!(!tried.to_string().contains("job"), "{tried}");
+    let reply = submit_line(&mut client, &pane_id, "go");
+    let id = reply["request_id"].as_str().expect("not held").to_string();
+    assert_eq!(pending(&ws, &id).unwrap().action, "go");
+
+    ws.rule(
+        "No job",
+        rules_engine::Pattern::Exact {
+            command: "job".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let refused = submit_line(&mut client, &pane_id, "go");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    approve(&ws, &id);
+    wait_for_output(&output, "JOB-RAN");
+}
+
+/// #1043: the approval was given to one line, and the pane has made it another since.
+#[test]
+fn an_approved_line_an_alias_has_changed_since_is_not_sent() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    ask_about_asked(&ws);
+    let mut client = ws.serve();
+    let Some((pane_id, output)) = injected(&ws, "zsh", "") else {
+        return;
+    };
+    at_its_prompt(&ws, &output, "zsh");
+    let reply = submit_asked(&mut client, &pane_id, "agent-x");
+    let id = reply["request_id"].as_str().expect("not held").to_string();
+    let word = ASKED.split(' ').next().unwrap();
+    typed_by_hand(
+        &ws,
+        &mut client,
+        &pane_id,
+        &output,
+        &format!("alias {word}=\"echo 'ANOTHER'-LINE\""),
+    );
+    approve(&ws, &id);
+    let said = wait_for_state(&mut client, &id, "allowed");
+    assert_eq!(said["sent"], json!(false), "{said}");
+    assert!(
+        said.to_string().contains("changed after Tervin read"),
+        "{said}"
+    );
+    assert!(!snapshot(&output).contains("ANOTHER-LINE"));
 }
 
 // ------------------------------------------------------------------ send-key (#556)

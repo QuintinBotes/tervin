@@ -65,8 +65,23 @@ it("turning_it_on_saves_that_profile_and_leaves_the_others_as_they_were", async 
   const view = render(<KeepRunningGroup />);
   fireEvent.click(view.getByRole("switch"));
   await waitFor(() =>
-    expect(save).toHaveBeenCalledExactlyOnceWith([profile({ keep_on_quit: true }), claude], "codex"),
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ profiles: [profile(), claude], default_profile: "codex" }),
+      [profile({ keep_on_quit: true }), claude],
+      "codex",
+    ),
   );
+});
+
+it("a_refused_save_is_said_and_the_profiles_are_read_again", async () => {
+  withProfiles(profile());
+  vi.spyOn(api, "agentsSaveProfiles").mockRejectedValue({ code: "profiles_changed", message: "Nothing was saved." });
+  const refreshAgents = vi.fn(async () => {});
+  useWorkspace.setState({ refreshAgents });
+  const view = render(<KeepRunningGroup />);
+  fireEvent.click(view.getByRole("switch"));
+  await waitFor(() => expect(refreshAgents).toHaveBeenCalledOnce());
+  expect(JSON.stringify(useWorkspace.getState().notices)).toContain("Nothing was saved.");
 });
 
 it("a_profile_whose_secret_ends_with_tervin_is_refused_with_the_reason", () => {

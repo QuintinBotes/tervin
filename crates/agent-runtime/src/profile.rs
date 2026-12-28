@@ -493,7 +493,18 @@ impl ProfileConfig {
     pub fn read(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
-        let mut config = toml::from_str::<Self>(&text)
+        Self::parse(&text, path)
+    }
+
+    /// This as it reads back from the file it is written to, which is what the file is compared with
+    /// before the next save (#1042).
+    pub fn as_written(self) -> Self {
+        let text = toml::to_string_pretty(&self).unwrap_or_default();
+        Self::parse(&text, &Self::path()).unwrap_or(self)
+    }
+
+    fn parse(text: &str, path: &Path) -> Result<Self, String> {
+        let mut config = toml::from_str::<Self>(text)
             .map_err(|e| format!("{} could not be parsed: {e}", path.display()))?;
         config.routing_problem().map_or(Ok(()), |problem| {
             Err(format!("{}: {problem}", path.display()))

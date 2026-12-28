@@ -139,7 +139,7 @@ or `deny`, the reason, the rule that decided (`rule`) or the classifier's check 
 (`check`) and Tervin's reading of its risk. For a line one of the person's aliases changed, it
 says `"alias": true` and gives the decision without the expansion. It refuses what `send-text`
 would refuse for its words, and still answers for a busy pane, for the last directory its shell reported. It is what the person sees under Settings, Approvals, "Try a command", except that a
-write outside the open project asks only for you. Nothing is sent, held for
+write outside the open project asks only for you, and so does a line that runs a function of that shell, or any line in a shell that is not zsh. Nothing is sent, held for
 the person or recorded, so it never needs an approval. A rule added or a grant given later can
 change the answer.
 

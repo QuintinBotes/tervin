@@ -804,6 +804,7 @@ describe("Pane layouts in the real window (spec 051)", () => {
     );
     const model = "e2e-fixture";
     await ipc("agents_save_profiles", {
+      was: { profiles, default_profile },
       profiles: profiles.map((p) => (p.id === profileIdFor(name) ? { ...p, model } : p)),
       defaultProfile: default_profile,
     });
