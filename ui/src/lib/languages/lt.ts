@@ -2339,6 +2339,378 @@ export const LINES: LanguageFile["LINES"] = {
     "Terminale, viso ekrano programose, komandų kortelėse, Istorijoje, paieškoje ir kopijuotame tekste. Paspaudus rodoma 10 sekundžių, o kopijuojant pirma paklausiama.",
   "cover.settings.hint":
     "Tai keičia tik tai, kas nupiešiama, ir nieko daugiau. Programa reikšmę išspausdino, ji vis tiek įrašyta Istorijoje, o agentai ir scenarijai ją skaito kaip anksčiau. Reikšmė randama pagal formą, todėl šablonas gali vieną praleisti. Patvirtinimai, agentų Thread gijos, Review ir failų rengyklė neuždengiami.",
+  "cover.settings.patterns":
+    "Jūsų šablonai · po vieną reguliarųjį reiškinį eilutėje, saugomi paprastu tekstu, todėl rašykite reikšmės formą, o ne pačią reikšmę",
+  "dictation.off":
+    "Diktavimas išjungtas, todėl mikrofonas neatvertas. Įjunkite jį Nustatymuose, „Išvaizda“, „Diktavimas“.",
+  "dictation.nowhere": "Diktuokite iš Terminalo srities: į žinutės lauką arba skydelio komandų raginimą.",
+  "dictation.noPrompt":
+    "Šis skydelis neturi raginimo, kurį Tervin matytų, o programa žodžius skaito kaip klavišus, todėl niekas neįvesta. Diktuokite į žinutės lauką, perskaitykite, tada paspauskite „Įvesti“.",
+  "dictation.password":
+    "Šis skydelis skaito tai, ko nerodo, pavyzdžiui, slaptažodį. Mikrofonas išjungtas ir niekas neįvesta.",
+  "dictation.gone": "Ten nėra kur diktuoti, todėl niekas neįvesta.",
+  "dictation.paneGone": "Skydelis, į kurį diktavote, pasibaigė. Mikrofonas išjungtas, o žodžiai neišsaugoti.",
+  "dictation.limit": "Mikrofonas užsiveria po dviejų minučių. Paspauskite dar kartą, kad tęstumėte.",
+  "dictation.microphone": "Mikrofonas sustojo pats, kaip kai nusiimamos ausinės.",
+  "dictation.failed": "macOS nustojo klausytis: {reason}",
+  "dictation.nothing": "Negirdėta nė vieno žodžio.",
+  "dictation.unheard": "Šis langas negalėjo girdėti atpažintuvo atsakymų, todėl mikrofonas neatvertas.",
+  "dictation.stillOn":
+    "Tervin nepavyko užverti mikrofono: {reason}. Jis užsiveria pats po dviejų minučių nuo atvėrimo.",
+  "dictation.mark.asking": "Atveriamas mikrofonas",
+  "dictation.mark.on": "Mikrofonas įjungtas",
+  "dictation.mark.closing": "Mikrofonas išjungtas, paskutiniai žodžiai",
+  "dictation.mark.composer": "žinutės laukui",
+  "dictation.mark.pane": "šio skydelio raginimui",
+  "dictation.mark.stop": "Sustabdyti",
+  "dictation.mark.discard": "Atmesti",
+  "dictation.mark.cancel": "Atšaukti",
+  "dictation.button": "Diktuoti",
+  "dictation.button.stop": "Baigti diktuoti",
+  "dictation.settings": "Diktavimas",
+  "dictation.settings.hint":
+    "macOS paverčia jūsų kalbą tekstu šiame Mac. Kalba, kurią jis gali atpažinti tik siųsdamas garsą Apple, atmetama. Tervin nesaugo jokio garso ir nieko neatsisiunčia.",
+  "dictation.settings.programs":
+    "Pirmą kartą macOS paklausia du kartus. Kai jis leidžia Tervin naudoti mikrofoną, juo gali naudotis ir skydelyje esanti programa, įskaitant agentą, ir macOS daugiau neklausia.",
+  "dictation.settings.switch": "Siūlyti diktavimą",
+  "dictation.settings.switch.hint":
+    "Paspaudus mikrofonas atveriamas, o paspaudus antrą kartą, Escape arba po dviejų minučių – užveriamas. Žodžiai laukia žinutės lauke arba raginime ir nėra siunčiami.",
+  "dictation.settings.language": "Diktavimo kalba",
+  "dictation.settings.language.why":
+    "Tik kalbos, kurias macOS atpažįsta šiame Mac. Pridėkite kalbą per „System Settings“, „Keyboard“, „Dictation“.",
+  "dictation.settings.own": "Šio Mac kalba",
+  "dictation.settings.absent": "{language} (šiame Mac nėra)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Dar # kalba praleista} few {Dar # kalbos praleistos} many {Dar # kalbos praleista} other {Dar # kalbų praleista}}, nes macOS siųstų garsą Apple.",
+  "pane.mouse.keep": "Neleisti programoms čia naudoti pelės",
+  "pane.mouse.give": "Leisti programoms čia naudoti pelę",
+  "pane.mouse.kept": "Šio skydelio programos pelės nebegauna: vilkimu žymimas tekstas.",
+  "pane.mouse.given": "Šio skydelio programos vėl gauna pelę, kai jos paprašo.",
+  "pane.mouse.none": "Čia nėra terminalo, kurio pelę būtų galima pakeisti.",
+  "pane.duplicate.noCommand":
+    "Niekas neduplikuota. Tervin nebeturi komandos, pasiekiančios šio skydelio serverį, o shell čia būtų šiame kompiuteryje.",
+  "pane.link.remoteFile":
+    "Tas failas yra skydelio serveryje. Tervin nieko neatidarė, nes toks pat kelias šiame kompiuteryje yra kitas failas.",
+  "pane.attachScreen": "Leisti agentui kartą perskaityti ar stebėti šį ekraną",
+  "pane.attachScreen.noTerminal": "Šis skydelis neturi veikiančio terminalo, kurį perskaityti.",
+  "pane.attachScreen.done":
+    "Per penkias minutes agentas gali kartą gauti šį ekraną su tervin ctl read-screen arba kartą stebėti skydelį, laukdamas teksto, su wait-text, kuriam pasakoma tik taip arba ne.",
+  "pane.watchScreen.began":
+    "Agentas stebi jūsų prisegtą skydelį, laukdamas tam tikro teksto. Jo meniu yra „Atsiimti šį ekraną“.",
+  "pane.takeScreenBack": "Atsiimti šį ekraną",
+  "pane.takeScreenBack.done": "Dabar joks agentas negali skaityti ar stebėti to ekrano.",
+  "pane.takeScreenBack.late": "Nebuvo ką atsiimti: agentas jau juo pasinaudojo arba praėjo penkios minutės.",
+  "explorer.copyPath": "Kopijuoti kelią",
+  "explorer.menu.label": "Veiksmai su {name}",
+  "explorer.menu.open": "Atidaryti",
+  "explorer.menu.insert": "Įterpti kelią į terminalą",
+  "explorer.menu.agent": "Prisegti prie agento užklausos",
+  "explorer.menu.file": "Naujas failas",
+  "explorer.menu.folder": "Naujas aplankas",
+  "explorer.menu.rename": "Pervadinti",
+  "explorer.menu.trash": "Perkelti į šiukšlinę",
+  "explorer.new": "Naujas",
+  "explorer.new.why": "Sukurti failą ar aplanką {name} viduje.",
+  "explorer.change.name": "Pavadinimas",
+  "explorer.change.cancel": "Atšaukti",
+  "explorer.change.keep": "Palikti",
+  "explorer.change.file.title": "Naujas failas aplanke",
+  "explorer.change.file.go": "Sukurti failą",
+  "explorer.change.folder.title": "Naujas aplankas aplanke",
+  "explorer.change.folder.go": "Sukurti aplanką",
+  "explorer.change.rename.title": "Pervadinti",
+  "explorer.change.rename.go": "Pervadinti",
+  "explorer.change.trash.title": "Perkelti į šiukšlinę:",
+  "explorer.change.trash.go": "Perkelti į šiukšlinę",
+  "explorer.change.trash.folder": "ir viską, kas jame.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Čia yra # neįrašytas pakeitimas, ir jis keliauja kartu. Jo nėra jokiame faile, todėl Tervin negali jo grąžinti.} few {Čia yra # neįrašyti pakeitimai, ir jie keliauja kartu. Jų nėra jokiame faile, todėl Tervin negali jų grąžinti.} many {Čia yra # neįrašyto pakeitimo, ir jis keliauja kartu. Jo nėra jokiame faile, todėl Tervin negali jo grąžinti.} other {Čia yra # neįrašytų pakeitimų, ir jie keliauja kartu. Jų nėra jokiame faile, todėl Tervin negali jų grąžinti.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Čia yra # neįrašytas pakeitimas. Jis keliauja su failu į naują pavadinimą ir vis dar neįrašytas.} few {Čia yra # neįrašyti pakeitimai. Jie keliauja su failais į naują pavadinimą ir vis dar neįrašyti.} many {Čia yra # neįrašyto pakeitimo. Jis keliauja su failu į naują pavadinimą ir vis dar neįrašytas.} other {Čia yra # neįrašytų pakeitimų. Jie keliauja su failais į naują pavadinimą ir vis dar neįrašyti.}}",
+  "explorer.change.busy": "Paprašyta, laukiama atsakymo.",
+  "explorer.change.needsName": "Pirmiausia įveskite naują pavadinimą.",
+  "explorer.change.reads": "Pavadinime yra paslėptas simbolis:",
+  "explorer.change.editLeft":
+    "Tervin tebelaiko neįrašytą pakeitimą po {path}, kur dabar nėra failo. Sukurkite tokio pavadinimo failą ir atverkite jį, kad atgautumėte pakeitimą.",
+  "explorer.change.editThere":
+    "Niekas nepervadinta. Tervin tebelaiko neįrašytą pakeitimą tuo pavadinimu, ir šis jį pakeistų.",
+  "explorer.menu.insert.nopane": "Nėra atverto skydelio, todėl kelio nėra kur įrašyti.",
+  "explorer.copyPath.why": "Kopijuoti {name} kelią.",
+  "explorer.copyPath.done": "Nukopijuota: {path}.",
+  "explorer.copyPath.refused":
+    "Iškarpinė atsisakė priimti įrašą, todėl niekas nenukopijuota. Kelias yra šios eilutės patarime.",
+  "explorer.footer.click":
+    "Spustelėjus failas atveriamas skydelyje: markdown atvaizduojamas, paveikslėlis ar PDF parodomas, visa kita – kaip paties failo tekstas, redaguojamas ten, kur Tervin gali jį įrašyti.",
+  "explorer.footer.menu":
+    "Spustelėkite eilutę dešiniuoju mygtuku arba paspauskite Shift-F10, kad atidarytumėte, kopijuotumėte, įterptumėte, parodytumėte, sukurtumėte, pervadintumėte ar išmestumėte į šiukšlinę. „Įterpti“ įveda kelią komandų raginime be Return.",
+  "viewer.document": "Dokumentas",
+  "viewer.file": "Failas",
+  "viewer.picture": "Paveikslėlis",
+  "viewer.bytes": " · baitų: {n}",
+  "viewer.back": "Atgal",
+  "viewer.split": "Atidaryti padalijime",
+  "viewer.split.why":
+    "Rodyti šį failą skydelyje šalia židinyje esančio. Neįrašytas pakeitimas keliauja su juo.",
+  "viewer.save.otherView": "jis čia atvertas du kartus, o kalbos serveris dirba su kitu",
+  "threadPane.name": "Pokalbis",
+  "threadPane.reading": "Skaitoma ši Thread gija…",
+  "threadPane.missing":
+    "Šios Thread gijos čia nėra. Ji pamiršta, paseno ir iškrito iš istorijos arba ją įrašė kita Tervin kopija. Skydelis paliekamas: uždarykite jį, kai baigsite.",
+  "threadPane.unread": "Šios Thread gijos perskaityti nepavyko: {reason}",
+  "threadPane.again": "Perskaityti dar kartą",
+  "threadPane.deaf":
+    "Ši Thread gija dabar žinučių nepriima: jos agentas neveikia. Tai, ką rašote, laikoma čia, ir niekas nesiunčiama.",
+  "threadPane.astray":
+    "Tai skirta „{title}“, o šis skydelis siunčia tik savo Thread gijai. Siųskite iš laukelio po terminalais arba pašalinkite @vardą.",
+  "threadPane.notTerminal":
+    "Šis skydelis rodo agento pokalbį, o ne terminalą. Pirmiausia sufokusuokite terminalą.",
+  "threadPane.noFind": "Paieška veikia terminale arba faile, o šis skydelis rodo pokalbį.",
+  "pagePane.name": "Tinklalapis",
+  "pagePane.bar": "Šis puslapis",
+  "pagePane.back": "Atgal",
+  "pagePane.forward": "Pirmyn",
+  "pagePane.reload": "Įkelti iš naujo",
+  "pagePane.stop": "Nebeįkelti",
+  "pagePane.opening": "Atveriama…",
+  "pagePane.local": "Tinklalapis šiame Mac",
+  "pagePane.internet": "Interneto puslapis",
+  "pagePane.keys": "Klavišai keliauja į puslapį. ⌘L juos grąžina",
+  "pagePane.hidden":
+    "Puslapis paslėptas, kol kažkas jį dengia arba kol dalis šio skydelio nematoma. Kai jis grįš, paspauskite Return čia, kad jame rašytumėte.",
+  "pagePane.gone": "Puslapis užsidarė. Iš jo nieko neišsaugota.",
+  "pagePane.again": "Atverti dar kartą",
+  "pagePane.notKept":
+    "Tervin neįrašo, kur buvote internete, todėl šio puslapio adreso čia nebėra. Įveskite jį, kad atvertumėte puslapį dar kartą.",
+  "pagePane.address": "Adresas",
+  "pagePane.open": "Atidaryti",
+  "pagePane.notTerminal": "Šis skydelis rodo tinklalapį, o ne terminalą. Pirmiausia sufokusuokite terminalą.",
+  "pagePane.noFind": "Paieška veikia terminale arba faile, o šis skydelis rodo tinklalapį.",
+  "previews.split": "Atidaryti padalijime",
+  "previews.split.why": "Atverti šį adresą dar kartą skydelyje šalia židinyje esančio. Šis langas lieka.",
+  "filePane.unsaved": "Neįrašyta",
+  "filePane.kept":
+    "Neįrašytas {path} tekstas laikomas šiame lange, kol Tervin neužsidaro. Atverkite failą dar kartą, kad jį įrašytumėte.",
+  "filePane.notTerminal": "Šis skydelis rodo failą, o ne terminalą. Pirmiausia sufokusuokite terminalą.",
+  "filePane.noFind": "Šis failas neatvertas rengyklėje, todėl čia nėra kur ieškoti.",
+  "viewer.closeAll":
+    "{n, plural, one {Uždaryti} few {Uždaryti visus #} many {Uždaryti visus #} other {Uždaryti visus #}}",
+  "viewer.tabs.label": "Šiame skydelyje atverti failai",
+  "viewer.tabs.close": "Uždaryti {name}",
+  "viewer.changed.reloaded": "Šis failas pasikeitė diske, ir skydelis įkėlė jį iš naujo.",
+  "viewer.changed.goneClean": "Šio failo diske nebėra. Štai kas jame buvo.",
+  "viewer.changed.gone": "Šio failo diske nebėra. Jūsų pakeitimas tebėra čia.",
+  "viewer.changed.conflict": "Šis failas pasikeitė diske, kol jį redagavote.",
+  "viewer.changed.counts":
+    "{added, plural, one {Pridėta # eilutė} few {Pridėtos # eilutės} many {Pridėta # eilutės} other {Pridėta # eilučių}} ir diske {removed, plural, one {pašalinta #} few {pašalintos #} many {pašalinta #} other {pašalinta #}}.",
+  "viewer.changed.reading": "Skaitoma diske esanti versija…",
+  "viewer.changed.others":
+    "{n, plural, one {# kitas atvertas failas pasikeitė diske} few {# kiti atverti failai pasikeitė diske} many {# kito atverto failo pasikeitė diske} other {# kitų atvertų failų pasikeitė diske}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin nestebi šio failo, todėl negali pasakyti, ar jis keičiasi: {reason} Įrašant vis tiek palyginamas visas failas ir vis tiek atsisakoma perrašyti kažkieno kito pakeitimą.",
+  "viewer.keepMine": "Palikti manąjį",
+  "viewer.keepMine.why":
+    "Palieka jūsų pakeitimą, o diske esančią versiją padaro ta, kurią pakeistų įrašymas. Niekas neįrašoma, kol nepaspaudžiate „Įrašyti“.",
+  "viewer.takeTheirs": "Paimti jų",
+  "viewer.takeTheirs.why": "Pakeičia jūsų pakeitimą diske esančia versija; bus paprašyta patvirtinti",
+  "viewer.takeTheirs.ask":
+    "Paimti diske esančią versiją? Jūsų pakeitimas dingsta, ir Tervin negali jo grąžinti.",
+  "viewer.takeTheirs.confirm": "Paimti jų",
+  "viewer.takeTheirs.cancel": "Palikti manąjį",
+  "viewer.compare": "Palyginti",
+  "viewer.compare.close": "Grįžti į failą",
+  "viewer.compare.why": "Rodo jūsų pakeitimą ir diske esančią versiją greta. Nė vienas neįrašomas.",
+  "viewer.compare.mine": "Jūsų pakeitimas",
+  "viewer.compare.theirs": "Diske",
+  "viewer.reading": "Skaitoma…",
+  "viewer.mode.label": "Kaip rodomas šis failas",
+  "viewer.mode.edit": "Redaguoti",
+  "viewer.mode.edit.why": "Failo simboliai laukelyje, kuriame galite rašyti",
+  "viewer.mode.preview": "Peržiūra",
+  "viewer.mode.preview.why": "Dokumentas, kurį sudaro tie simboliai, įskaitant neįrašytą pakeitimą",
+  "viewer.discard.ask": "Atmesti šį pakeitimą? Tervin negali jo grąžinti.",
+  "viewer.discard.confirm": "Atmesti",
+  "viewer.discard.cancel": "Palikti",
+  "viewer.discard": "Atmesti pakeitimą",
+  "viewer.discard.why": "Išmeta šį pakeitimą; bus paprašyta patvirtinti",
+  "viewer.state.edited": "Šis pakeitimas dar neįrašytas į failą.",
+  "viewer.state.saved": "Failas atitinka tai, kas ekrane.",
+  "viewer.save": "Įrašyti",
+  "viewer.saving": "Įrašoma…",
+  "viewer.save.why": "Įrašyti tai į {path}, pakeičiant tai, kas ten yra",
+  "viewer.save.nothing": "Kol kas niekas nepakeista",
+  "viewer.save.unformatted": "Neformatuota: {why}",
+  "viewer.autosave.done": "Įrašyta savaime.",
+  "viewer.autosave.held":
+    "Savaime neįrašoma, nes failas nėra tas, nuo kurio prasidėjo šis pakeitimas, arba paskutinis įrašymas buvo atmestas. Paspauskite „Įrašyti“, kad pabandytumėte.",
+  "viewer.picture.damaged": "Paveikslėlis sugadintas arba tokios rūšies, kurios šis langas nupiešti negali.",
+  "viewer.pdf.page": "{page} puslapis iš {pages}",
+  "viewer.pdf.previous": "Ankstesnis puslapis",
+  "viewer.pdf.next": "Kitas puslapis",
+  "viewer.code.prompt": "Įdėti į raginimą",
+  "viewer.code.prompt.why":
+    "Įveda tai pasirinkto skydelio komandų raginime ir uždaro šį skydelį. Return kartu nesiunčiamas; galioja jūsų shell klavišų priskyrimai.",
+  "viewer.code.noPane": "Nėra skydelio, kuriame tai įvesti.",
+  "viewer.code.password":
+    "Pasirinktas skydelis skaito įvestį, kurios nerodo, pavyzdžiui, slaptažodį, todėl ten niekas neįvesta.",
+  "viewer.code.noPrompt":
+    "Tervin nemato raginimo pasirinktame skydelyje: ten gali skaityti programa arba jos shell nenurodo, kur yra raginimas. Niekas neįvesta.",
+  "viewer.code.lines":
+    "Šis blokas yra ilgesnis nei viena eilutė, o shell įvykdo kiekvieną eilutės lūžiu baigtą eilutę, todėl niekas neįvesta. Pažymėkite norimą eilutę ir ją nukopijuokite.",
+  "viewer.diagram.alt": "Diagrama, nupiešta iš šio failo Mermaid teksto, kurį rodo „Redaguoti“",
+  "viewer.diagram.broken": "Nenupiešta, todėl rodomas tekstas. {why}",
+  "viewer.editable.label": "{name}, redaguojamas",
+  "viewer.refused.copyPath": "Kopijuoti kelią",
+  "viewer.refused.copyPath.why": "Nukopijuoja {path}, kad galėtumėte atverti kitur",
+  "viewer.find": "Rasti",
+  "viewer.vim.missing": "Vim klavišai įjungti Nustatymuose, bet neįsikėlė, todėl ši rengyklė jų neturi.",
+  "viewer.find.why": "Rasti ir pakeisti šiame faile",
+  "viewer.language.none": "Paprastas tekstas",
+  "viewer.language.none.why":
+    "Tervin neturi šios rūšies failų gramatikos, todėl jis nespalvinamas. Failas bet kuriuo atveju nekeičiamas.",
+  "viewer.language.why":
+    "Analizuojama kaip {name}, parinkta pagal šio failo pavadinimą. Spalva yra ta analizė, ir niekas daugiau netikrinta.",
+  "viewer.footer.editor":
+    "Neįrašytas pakeitimas išsaugomas, kol žiūrite kitus failus ir kol šis skydelis uždarytas, ir grįžta kartu su failu. Spalva yra analizė: failo pavadinimas parenka vieną gramatiką iš fiksuotos lentelės, pavadinimas, kurio nėra nė viename įraše, nespalvinamas, ir Tervin netikrina, ar failas susikompiliuoja. Ką sako jūsų įjungtas kalbos serveris, rodoma viršuje esančioje juostoje.",
+  "viewer.footer.editor.press": "Niekas neįrašoma, kol nepaspaudžiate „Įrašyti“.",
+  "viewer.footer.editor.autosave":
+    "Pakeitimas įrašomas praėjus sekundei, kai nustojate rašyti, kol šis failas ekrane. Neįrašoma ten, kur failas pasikeitė diske.",
+  "viewer.footer.picture": "Perskaityta atveriant. Failo pakeitimas parodomas atvėrus jį iš naujo.",
+  "viewer.footer.svg":
+    "Paveikslėlis, kurį piešia šis tekstas. Jame esantis scenarijus nevykdomas, ir niekas, ką jis nurodo, neparsiunčiama.",
+  "viewer.footer.pdf":
+    "Kiekvienas puslapis piešiamas kaip paveikslėlis. Nuorodos, pastabos ir formų laukai nepiešiami, niekas faile nevykdoma, o jo teksto čia pažymėti negalima.",
+  "viewer.footer.rendered.edit": "jūsų neįrašyto pakeitimo",
+  "viewer.footer.rendered.file": "paties failo teksto",
+  "viewer.footer.rendered":
+    "Atvaizduota iš {from}. HTML rodomas kaip parašytas, o ne nupiešiamas, paveikslėliai įvardijami, o ne parsiunčiami, o nuoroda atveriama per Tervin (naršyklėje, rengyklėje arba čia) ir niekada šiame lange.",
+  "viewer.footer.plain":
+    "Niekas nespalvinama pagal kalbą: kokia failo kalba, būtų spėjimas iš pavadinimo, o Tervin spėjimo nespalvina.",
+  "viewer.footer.noEditor":
+    " Čia rengyklės nėra: rašyti į šį failą nebuvo galima, ir priežastis nurodyta viršuje.",
+  "viewer.noNewline": "Failo pabaigoje nėra naujos eilutės.",
+  "lsp.label": "Kalbos serveris",
+  "lsp.off":
+    "Klaidos, užvedus rodoma informacija ir perėjimas prie apibrėžimo iš {server} šiam projektui išjungti.",
+  "lsp.absent": "Čia nėra klaidų, užvedus rodomos informacijos ar apibrėžimų: {why}",
+  "lsp.idle": "{server} šiam projektui įjungtas ir neveikia.",
+  "lsp.starting": "{server} paleidžiamas.",
+  "lsp.stopped": "{server} sustojo, todėl šio failo niekas netikrina: {why}",
+  "lsp.waiting": "{server} veikia ir apie šį tekstą dar neatsakė.",
+  "lsp.busy": "Jis dar dirba: {what}.",
+  "lsp.nothing": "{server} apie šį tekstą nieko nepranešė.",
+  "lsp.nothingYet": "{server} apie šį tekstą kol kas nieko nepranešė.",
+  "lsp.counts":
+    "{server}: šiame tekste {errors, plural, one {# klaida} few {# klaidos} many {# klaidos} other {# klaidų}}, {warnings, plural, one {# įspėjimas} few {# įspėjimai} many {# įspėjimo} other {# įspėjimų}}, {notes, plural, one {# pastaba} few {# pastabos} many {# pastabos} other {# pastabų}}.",
+  "lsp.unnumbered": "Jis nenurodo, apie kurį pakeitimą jo pranešimai, todėl jie gali būti apie ankstesnį.",
+  "lsp.notRead": "Kalbos serveris šio teksto dar neperskaitė. Netrukus bandykite dar kartą.",
+  "lsp.moved": "Kalbos serveriui atsakinėjant tekstas pasikeitė.",
+  "lsp.said": "{server} sako: {words}",
+  "lsp.refused": "{server} paprašė Tervin {what}. Tervin atsisakė.",
+  "lsp.severity.error": "Klaida",
+  "lsp.severity.warning": "Įspėjimas",
+  "lsp.severity.information": "Pastaba",
+  "lsp.severity.hint": "Užuomina",
+  "lsp.list.show": "Rodyti sąrašą",
+  "lsp.list.hide": "Slėpti sąrašą",
+  "lsp.list.more":
+    "{n, plural, one {Dar # neišvardytas.} few {Dar # neišvardyti.} many {Dar # neišvardyta.} other {Dar # neišvardyta.}}",
+  "lsp.describe": "Aprašyti",
+  "lsp.describe.why": "Ką kalbos serveris sako apie pavadinimą ties žymekliu",
+  "lsp.describe.none": "Kalbos serveris apie šią vietą neturi ką pasakyti.",
+  "lsp.define": "Eiti į apibrėžimą",
+  "lsp.define.why": "Atveria vietą, kur apibrėžtas pavadinimas ties žymekliu ({key} rengyklėje)",
+  "lsp.define.none": "Kalbos serveris šiai vietai apibrėžimo nerado.",
+  "lsp.define.closed": "Neatverta: {why}",
+  "lsp.format.none": "Tervin neturi šios rūšies failų kalbos serverio.",
+  "lsp.format.notRunning": "{server} šiam projektui neveikia.",
+  "lsp.format.cannot": "{server} sako, kad neformatuoja.",
+  "lsp.format.notYet": "Tervin šio failo kalbos serverio dar neieškojo.",
+  "lsp.format.outside": "{server} paprašė pakeisti eilutes, kurių šiame faile nėra.",
+  "lsp.format.large": "Suformatuotas jis būtų didesnis, nei šis skydelis įrašo.",
+  "lsp.format.slow": "{server} laiku neatsakė.",
+  "lsp.look": "Patikrinti iš naujo",
+  "lsp.turnOn": "Įjungti…",
+  "lsp.turnOff": "Išjungti",
+  "lsp.turnOff.why": "Sustabdo jį ir pamiršta jūsų „taip“ šiam projektui",
+  "lsp.again": "Paleisti iš naujo",
+  "lsp.consent.what":
+    "Paleisti {server} šiam projektui? Tervin paleidžia jį dabar ir kaskart, kai atveriate čia failą, kurį jis skaito, kol jo neišjungiate.",
+  "lsp.consent.program": "Programa",
+  "lsp.consent.real": "Kuri yra",
+  "lsp.consent.args": "Argumentai",
+  "lsp.consent.noArgs": "nėra",
+  "lsp.consent.folder": "Aplankas",
+  "lsp.consent.can":
+    "Ji veikia su jūsų teisėmis: gali vykdyti šio projekto kodą ir naudotis tinklu, o Tervin to nestebi ir nestabdo. Jai perduodamas čia atvertų failų tekstas, įskaitant neįrašytus pakeitimus.",
+  "lsp.consent.yes": "Paleisti šiam projektui",
+  "lsp.consent.no": "Ne dabar",
+  "viewer.link.external": "Atidaro {url} jūsų naršyklėje arba tam parinktoje programoje",
+  "viewer.link.here": "Atidaro {path} čia",
+  "viewer.link.anchor": "Perkelia į tą vietą šiame dokumente",
+  "viewer.link.noOpener": "{url} atverti nepavyko: šioje versijoje nėra atidarymo priemonės.",
+  "review.count":
+    "{n, plural, one {# pakeitimų rinkinys} few {# pakeitimų rinkiniai} many {# pakeitimų rinkinio} other {# pakeitimų rinkinių}}",
+  "review.files": "{n, plural, one {# failas} few {# failai} many {# failo} other {# failų}}",
+  "review.filesChanged":
+    "{n, plural, one {# pakeistas failas} few {# pakeisti failai} many {# pakeisto failo} other {# pakeistų failų}}",
+  "review.position": "{i} failas iš {n}",
+  "review.more":
+    "{n, plural, one {Rodyti dar # failą} few {Rodyti dar # failus} many {Rodyti dar # failo} other {Rodyti dar # failų}}",
+  "review.scopeWord.uncommitted": "Neįrašyta",
+  "review.refresh": "Atnaujinti",
+  "review.refresh.busy": "Atnaujinama",
+  "review.checkout.project": "Jūsų projekto katalogas",
+  "review.notice.noChangeInScope": "{path} neturi neįrašytų pakeitimų. Review rodo tai, kas turi.",
+  "review.notice.worktreeGone":
+    "Ta atskira agento repozitorijos kopija nebeatverta. Review rodo projekto katalogą.",
+  "review.changedBy": "pakeitė {who}",
+  "review.changedBy.none": "joks agentas nepranešė jį pakeitęs",
+  "review.empty.worktree":
+    "{branch} nėra neįrašytų pakeitimų. Darbas, kurį tas agentas įrašė į šaką su commit, čia nerodomas.",
+  "review.empty.committed": "{branch} nėra neįrašytų pakeitimų. Tai, ką įrašė jo šaka, yra viršuje.",
+  "review.empty.project":
+    "Nė viena čia išvardyta repozitorijos kopija jų taip pat neturi. Task užduoties kopijos šiame sąraše nėra: ji parodoma, kai Task atsiduria peržiūroje ir pasirenkama viršuje. Tervin niekada nedaro commit jūsų vardu.",
+  "review.acceptFile": "Priimti failą",
+  "review.rejectFile": "Atmesti failą",
+  "review.acceptHunk": "Priimti hunk",
+  "review.rejectHunk": "Atmesti hunk",
+  "review.reject.hunk.confirm":
+    "Atmesti šį {path} hunk? Jo nėra jokiame commit ir indekse, todėl Tervin negali jo grąžinti.",
+  "review.acceptAll":
+    "{n, plural, one {Priimti # failą} few {Priimti visus # failus} many {Priimti visus # failo} other {Priimti visus # failų}}",
+  "review.rejectAll": "Atmesti viską",
+  "review.reject.file.confirm":
+    "Atmesti nepriimtus {path} pakeitimus? Jų nėra jokiame commit ir indekse, todėl Tervin negali jų grąžinti.",
+  "review.reject.all.confirm":
+    "Atmesti nepriimtus pakeitimus {n, plural, one {# faile} few {# failuose} many {# failo} other {# failų}}? Jų nėra jokiame commit ir indekse, todėl Tervin negali jų grąžinti.",
+  "review.reject.do": "Atmesti",
+  "review.reject.cancel": "Atšaukti",
+  "review.applying": "Taikoma",
+  "review.applied":
+    "{done} iš {n, plural, one {# failo} few {# failų} many {# failo} other {# failų}} pritaikyta.",
+  "review.failed": "{path} nepritaikytas: {reason}",
+  "review.changedSince":
+    "jis pasikeitė po to, kai jį perskaitė Review. Prieš priimdami ar atmesdami dar kartą jį peržiūrėkite.",
+  "review.nothingToAccept":
+    "Čia nėra ką priimti: kiekvienas pakeitimas jau paruoštas (staged) arba yra faile, kurio Tervin negali paruošti.",
+  "review.accepted": "Visi šio failo pakeitimai paruošti (staged).",
+  "review.cannot.untracked":
+    "git šio failo dar neseka, todėl Tervin negali jo nei paruošti, nei atmesti. Shell naudokite git add arba jį ištrinkite.",
+  "review.cannot.outside":
+    "Šios repozitorijos kopijos Tervin nekūrė, todėl joje nieko neparuošia ir neatmeta. Naudokite git shell.",
+  "review.cannot.binary": "Tervin negali paruošti ar atmesti dvejetainio failo. Naudokite git shell.",
+  "review.cannot.unmerged":
+    "Šiame faile yra sujungimo konfliktas. Išspręskite jį viršuje, skiltyje „Konfliktai“.",
+  "review.binary": "{path} yra dvejetainis failas. Tervin rodo, kad jis pasikeitė, o ne kaip.",
+  "review.tests": "Testai: {passed} praėjo, {failed} nepraėjo",
+  "review.tests.skipped": ", praleista: {n}",
+  "review.tests.from": "naujausias šio agento įrašytas vykdymas: {command}",
+  "review.tests.show": "Rodyti nepraėjusį testą",
+  "review.attribution.noMerge": "Tervin jų nesulieja.",
+  "review.attribution.fileLevel":
+    "Priskyrimas yra failo lygio: įvykiai nurodo pasikeitusį failą, o ne eilutes.",
+  "review.attribution.fileLevel.overlap":
+    "Priskyrimas yra failo lygio: įvykiai nurodo pasikeitusį failą, o ne eilutes, todėl tai tas pats failas, bet nebūtinai ta pati vieta.",
 };
 
 export const READ: LanguageFile["READ"] = {};
