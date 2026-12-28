@@ -3659,6 +3659,542 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.visualBell": "Qanpiena viżiva",
   "settings.label.whatThisTabReports": "X'jirrapporta dan it-tab",
   "settings.label.yourBindings": "Il-bindings tiegħek",
+  "settings.placeholder.acpCommand": "gemini --acp",
+  "settings.placeholder.endpointUrl": "http://127.0.0.1:1234",
+  "settings.placeholder.keyVariable": "OPENAI_API_KEY",
+  "settings.placeholder.name": "Isem",
+  "settings.placeholder.work": "~/work",
+  "settings.placeholder.workspace": "workspace",
+  "settings.placeholder.workspaceFont": "font tal-ispazju tax-xogħol",
+  "settings.placeholder.yourLoginShell": "ix-shell tal-illoggjar tiegħek",
+  "settings.title.tervinGates":
+    "Dan ir-runtime jistaqsi lil Tervin qabel jaġixxi, għalhekk jiddeċiedu Tervin Rules.",
+  "triggers.field.commandToRun": "Kmand x'jitħaddem",
+  "triggers.field.pattern": "Mudell",
+  "triggers.field.promptForTheThread": "Prompt għat-Thread",
+  "triggers.field.sampleOutput": "Output ta' kampjun",
+  "triggers.field.triggerName": "Isem tat-trigger",
+  "triggers.label.thisProjectSOwn": "It-triggers ta' dan il-proġett stess",
+  "triggers.label.yourTriggers": "It-triggers tiegħek",
+  "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "Din il-build falliet. Sib għaliex.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Il-fajl committed tefa dan it-trigger.",
+  "settings.section.appearance": "Kemm jispjega Tervin lilu nnifsu, u kif jidher waqt li jagħmel dan.",
+  "settings.section.keys": "Il-kombinazzjoni fis-seħħ għal kull azzjoni, u dawk li t-terminal iżomm għalih.",
+  "settings.section.shell": "Il-hook li jibdel dak li tittajpja f'Blocks, u liema shells hawn iġorruh.",
+  "settings.label.variables": "Settijiet ta' varjabbli",
+  "settings.section.variables":
+    "Settijiet imsemmija ta' varjabbli li bihom tiftaħ tab tat-terminal, bis-sigrieti fil-Keychain tiegħek.",
+  "settings.variables.hint":
+    "Iftaħ wieħed minn hawn jew mill-paletta tal-kmandi. Jibda dak li jibda “Terminal ġdid”, il-profil tat-terminal prestabbilit tiegħek, bis-sett. Pannell li taqsam minnu ma jiħux is-sett.",
+  "settings.variables.whoReads":
+    "Kull programm li tħaddem f'dak it-tab jista' jaqra dawn kollha, is-sigrieti wkoll, u programmi oħra tiegħek jistgħu jfittxuhom waqt li jaħdem. Kmand li jipprintja wieħed ipoġġih fl-output tal-pannell, li Tervin jirreġistra. Il-varjabbli jinżammu f'variables.toml kif tittajpjahom. Sigriet jinżamm fil-Keychain tiegħek u qatt ma jerġa' jintwera.",
+  "settings.variables.new": "Sett ġdid",
+  "settings.variables.name": "Isem",
+  "settings.variables.plain": "Varjabbli, NAME=value f'kull linja. Mhux għall-passwords: dawn jinsabu f'fajl",
+  "settings.variables.line": "Il-linja {n} mhix NAME=value.",
+  "settings.variables.twice": "Il-linja {n} ssemmi varjabbli li diġà hemm.",
+  "settings.variables.secret": "Isem tal-varjabbli tas-sigriet",
+  "settings.variables.secretName": "{name} (sigriet)",
+  "settings.variables.value": "Valur",
+  "settings.variables.replace": "Valur ġdid, jew vojt biex iżżomm dak li għandu",
+  "settings.variables.addSecret": "Żid sigriet",
+  "settings.variables.takeOut": "Neħħi",
+  "settings.variables.save": "Issejvja",
+  "settings.variables.cancel": "Ikkanċella",
+  "settings.variables.open": "Iftaħ tab",
+  "settings.variables.open.named": "Iftaħ tab bi {name}",
+  "settings.variables.edit": "Editja",
+  "settings.variables.edit.named": "Editja {name}",
+  "settings.variables.delete": "Ħassar",
+  "settings.variables.delete.named": "Ħassar {name} u s-sigrieti tiegħu",
+  "settings.section.terminals": "Mod issejvjat biex tiftaħ terminal: shell, host SSH, jew tmux.",
+  "settings.section.ledger":
+    "Fejn jilħaq it-tnaqqir tal-bidu, x'jista' jgħidlek kontroll tas-siġill, u fejn traċċa waħda tista' tiġi kkupjata.",
+  "settings.section.agents":
+    "Misjuba fuq din il-magna fit-tnedija minflok ikkonfigurati bl-idejn, u kull ħaġa li titkellem ACP tista' tiżdied mingħajr release.",
+  "launch.skills.named": "imsemmi fil-prompt; il-host jgħabbih, Tervin ma jibgħat l-ebda fajl tiegħu",
+  "thread.skills.toggle": "Skills",
+  "thread.skills.reading": "Qed jinqraw id-direttorji tal-iskills…",
+  "thread.skills.unread": "Id-direttorji tal-iskills ma setgħux jinqraw: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin ma kkonfermax minn fejn dan il-host jgħabbi l-iskills, għalhekk ma jiddikjara l-ebda waħda.",
+  "thread.skills.outside":
+    "Il-fowlders tal-iskills tal-proġett inqraw f'{project}, mhux fil-fowlder ta' dan it-Thread, għalhekk hawn jitqabblu tiegħek biss.",
+  "thread.skills.none": "Ma nstabet l-ebda skill fejn dan il-host huwa ddokumentat li jfittex.",
+  "thread.skills.found": "misjuba fuq id-diska f'{dirs}",
+  "thread.skills.reported": "irrappurtata mill-host, u misjuba fuq id-diska f'{dirs}",
+  "thread.skills.reportedMany":
+    "irrappurtata mill-host bl-isem; {n} fowlders għandhom dak l-isem, u liema wieħed, ma qalx",
+  "thread.skills.reportedOnly": "irrappurtata mill-host, mhux misjuba fuq id-diska",
+  "thread.skills.elsewhere": "mhux f'direttorju li dan il-host jaqra",
+  "settings.nav.agentSkills": "Skills",
+  "settings.section.agentSkills":
+    "Fowlders tal-iskills misjuba fejn kull host huwa ddokumentat li jfittex, moqrija u qatt imħaddma.",
+  "settings.agentSkills.hint":
+    "Kull ringiela ssemmi d-direttorju li fih instabet u l-hosts iddokumentati li jaqraw dak id-direttorju. Misjuba hemm ma tfissirx mgħobbija: staqsi lill-host liema uża.",
+  "settings.agentSkills.reading": "Qed jinqraw id-direttorji tal-iskills…",
+  "settings.agentSkills.asWritten": "Il-fowlder u l-frontmatter tagħha, kif miktuba",
+  "settings.agentSkills.unread": "Id-direttorji tal-iskills ma setgħux jinqraw: {reason}",
+  "settings.agentSkills.user": "Tiegħek, f'~/{dir}",
+  "settings.agentSkills.project": "Ta' dan il-proġett, f'{dir}",
+  "settings.agentSkills.readBy": "iddokumentat li jinqara minn {hosts}",
+  "settings.agentSkills.readByNone": "l-ebda host li Tervin ikkonferma ma jaqra dan id-direttorju",
+  "settings.agentSkills.projectNotOffered":
+    "Mhix offruta fuq Role: il-kunsens għall-iskills ta' proġett ma nbeniex. Host jista' jgħabbiha mill-proġett hu x'jiġi deċiż hawn.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {script wieħed. Tervin ma jħaddmux.} two {# scripts. Tervin ma jħaddem l-ebda wieħed minnhom.} few {# scripts. Tervin ma jħaddem l-ebda wieħed minnhom.} many {#-il script. Tervin ma jħaddem l-ebda wieħed minnhom.} other {# script. Tervin ma jħaddem l-ebda wieħed minnhom.}}",
+  "settings.agentSkills.other": "Skill oħra bl-isem {name} tinsab f'{folder}.",
+  "settings.agentSkills.problems": "Mhux elenkati bħala skills",
+  "settings.agentSkills.partial":
+    "Din il-lista hija parzjali: direttorju hawn taħt fih aktar milli jaqra Tervin, jew ma setax jinqara.",
+  "settings.agentSkills.searched": "Fittex fi",
+  "settings.agentSkills.state.absent": "mhux hemm",
+  "settings.agentSkills.state.read": "moqri",
+  "settings.agentSkills.state.partial": "moqri parzjalment, 'il fuq mil-limitu ta' Tervin",
+  "settings.agentSkills.state.unreadable": "ma setax jinqara: {detail}",
+  "settings.agentSkills.state.inside_project":
+    "ġewwa dan il-proġett, għalhekk jinqara darba, bħala tal-proġett",
+  "settings.section.bridge":
+    "X'jgħaddi bejn Tervin u runtime, u dak li kull adapter jgħid li ma jistax iġorr.",
+  "settings.section.hosts":
+    "Il-konnessjonijiet SSH li Tervin ġie mgħarraf bihom, editjati hawn u mibdula minn ⌘K.",
+  "settings.section.triggers":
+    "Dak li jibda mingħajr ma jiġi ttajpjat; kull wieħed xorta jgħaddi minn Tervin Rules.",
+  "settings.section.rules": "Kif jiġi kklassifikat ir-riskju, x'twieġeb il-politika, u r-rekord tat-tnejn.",
+  "settings.section.macos": "Dak li Tervin jagħmel b'mod nattiv fuq din il-magna, u dak li ma jagħmilx.",
+  "settings.section.roles":
+    "X'jista' jiġi mniedi bħala Task, definit għal kull proġett, u x'jiswa li tħassar wieħed.",
+  "settings.section.boardRules":
+    "Meta Task jimxi fi status wieħed, mexxih f'ieħor; regola qatt ma tniedi jew ittemm Task.",
+  "settings.section.routines": "F'ħin fil-jiem li tagħżel, niedi t-Tasks li huma lesti għal aġent.",
+  "settings.section.checks":
+    "Il-kmandi li dan il-proġett iħaddem fuq il-branch ta' Task meta l-aġent tiegħu jispiċċa.",
+  "settings.section.reviewers":
+    "Programmi li Review jista' jgħaddilhom sett ta' bidliet, kif isemmihom il-fajl tar-reviewers tiegħek, li Tervin jaqra biss.",
+  "settings.section.reviewVoice":
+    "Il-ħażna tar-reviewer tal-kodiċi tiegħek stess: x'irreġistra, u r-regoli li jipproponi mill-feedback tiegħek.",
+  "settings.changes": "Storja tal-bidliet",
+  "settings.changes.line": "L-aħħar bidliet fl-issettjar ordinarju tiegħek, u mod kif tpoġġi waħda lura.",
+  "settings.changes.covers":
+    "L-aħħar {n} bidliet fid-dehra, fit-tqassim, fil-qari, f'kemm jispjega Tervin u fl-iskorċjaturi tat-tastiera, miżmuma fuq din il-magna.",
+  "settings.changes.leftOut":
+    "Mhux irreġistrati, u ma jitpoġġewx lura minn hawn: regoli u approvazzjonijiet, kitbiet fil-clipboard, l-istorja tal-waħħal, il-ftuħ mill-ġdid tal-aħħar sessjoni, triggers, notifiki, aġenti u l-permessi tagħhom, kontroll estern, konnetturi, tokens, profili tat-terminal, il-bindings u l-paletti tiegħek stess, iż-żewġ skorċjaturi li japprovaw talba jew jibdlu l-modalità ta' aġent, u jekk l-esploratur tal-fajls huwiex miftuħ. Ibdel dawk fejn jiġu ssettjati.",
+  "settings.changes.none": "Għad m'hemm l-ebda bidla rreġistrata.",
+  "settings.changes.unread":
+    "L-istorja tal-bidliet ma setgħetx tinqara, għalhekk il-bidliet mhux qed jiġu rreġistrati f'din it-tieqa.",
+  "settings.changes.list": "Bidliet riċenti",
+  "settings.changes.fromTo": "{before} għal {after}",
+  "settings.changes.putBack": "Poġġi lura",
+  "settings.changes.putBackNamed": "Poġġi lura {name}, għal {value}",
+  "settings.changes.movedOn": "Reġa' nbidel minn dakinhar. Issa huwa {value}.",
+  "settings.changes.done": "{name} reġa' huwa {value}.",
+  "settings.changes.refused.movedOn": "{name} reġa' nbidel minn dakinhar, għal {value}. Ma nbidel xejn.",
+  "settings.changes.refused.palette": "Il-paletta {value} m'għadhiex installata. Ma nbidel xejn.",
+  "settings.changes.refused.chord":
+    "{value} issa jħaddem {rivals}. L-ewwel ibdel dik l-iskorċjatura, taħt Tastiera. Ma nbidel xejn.",
+  "settings.changes.chord": "Skorċjatura: {name}",
+  "settings.changes.chord.none": "l-ebda skorċjatura",
+  "settings.changes.chord.default": "il-prestabbilit ({value})",
+  "settings.changes.empty": "vojt",
+  "settings.changes.unset": "mhux issettjat f'Tervin",
+  "settings.changes.name.gridLigatures": "Ligatures fil-grid tat-terminal",
+  "settings.changes.name.inlineSuggestions": "Suġġerimenti inline",
+  "settings.changes.name.commandColours": "Kuluri tal-kmandi",
+  "settings.changes.name.hideSecrets": "Ċwievet u passwords fuq l-iskrin",
+  "settings.changes.name.shellSuggestions": "Suġġerimenti mit-tlestijiet tax-shell",
+  "settings.changes.name.completions": "Meta jintwerew it-tlestijiet",
+  "settings.changes.name.suggestionAcceptKey": "Tast li jaċċetta suġġeriment",
+  "settings.changes.name.graphemes": "Emojis imkejla bil-grapheme cluster",
+  "settings.changes.name.blocksEnabled": "Blocks",
+  "settings.changes.name.wordSeparators": "Karattri li jtemmu kelma",
+  "settings.changes.name.optionAsMeta": "Option bħala Meta",
+  "settings.changes.name.tabBarPosition": "Pożizzjoni tat-tabs",
+  "settings.changes.name.explorerSide": "Naħa tal-esploratur tal-fajls",
+  "settings.changes.name.explorerShowHidden": "Fajls moħbija fl-esploratur",
+  "settings.changes.name.explorerShowIgnored": "Fajls injorati fl-esploratur",
+  "settings.changes.name.newButtonAction": "X'jiftħu “Terminal ġdid” u l-buttuna +",
+  "settings.section.about": "X'inhi din il-verżjoni, fejn iżżomm id-data tiegħek, u fejn tilħaq in-netwerk.",
+  "settings.group.show": "Uri {name}",
+  "settings.group.hide": "Aħbi {name}",
+  "settings.group.showLabel": "Uri",
+  "settings.advanced.more": "Aktar issettjar avvanzat",
+  "settings.fold.terminal": "Font tat-terminal u aktar",
+  "settings.fold.terminal.line":
+    "Paletta, font u daqs, kursur, scrollback, ligatures, renderer, sessjoni, storja tal-waħħal, aċċessibbiltà, tqassim u editjar tal-prompt.",
+  "settings.fold.approvals": "Aktar issettjar tal-approvazzjonijiet",
+  "settings.fold.approvals.line":
+    "Kemm jispjega Tervin, kitbiet fil-clipboard minn programmi, regoli tal-politika u r-reġistru tal-awditjar.",
+  "settings.group.hideLabel": "Aħbi",
+  "settings.retention.hint":
+    "Fit-tnedija jnaqqar it-traskrizzjonijiet tal-aġenti, l-output issejvjat u r-reġistru tal-awditjar; żero jitfih. Il-Ledger huwa eżentat: id-database tirrifjuta li tħassar run issiġillata.",
+  "settings.retention.never": "Qatt ma jnaqqar",
+  "settings.retention.days":
+    "{n, plural, one {ġurnata waħda} two {# jiem} few {# jiem} many {#-il ġurnata} other {# ġurnata}}",
+  "settings.retention.unread": "Tervin ma setax jaqrah. Xejn ma jitħassar minn tieqa li ma jistax jaqra.",
+  "settings.retention.open": "Iftaħ l-Istorja",
+  "settings.retention.route":
+    "Jagħlaq Issettjar u jiftaħ l-Istorja, fejn il-perjodu huwa ssettjat ħdejn it-traskrizzjonijiet li jnaqqar.",
+  "settings.seal.hint":
+    "Isemmi l-ewwel ringiela li ma taqbilx ma' dik ta' qabilha, jew l-aħħar ringiela li mhix it-tmiem irreġistrat. Juri tbagħbis, mhux iffirmat: dak li jista' jikteb din id-database jista' wkoll jerġa' jissiġilla kull ringiela fiha.",
+  "settings.seal.unread": "Il-mixja ma spiċċatx: {reason}. Xejn dwar is-siġill ma nbidel.",
+  "settings.export.hint":
+    "L-ebda rotta ma tesporta l-Ledger kollu; traċċa waħda tista' tiġi kkupjata f'Runs, bħala Markdown jew dikjarazzjoni in-toto mhux iffirmata. Is-siġill juri tbagħbis, u “prova” hija l-kelma waħda li ma jistax jiġi deskritt biha.",
+  "settings.export.control": "Esporta",
+  "settings.aboutKeyboard.hint":
+    "Il-kombinazzjonijiet fis-seħħ; it-taqsima Tastiera għandha kull azzjoni u hija fejn jinbidlu.",
+  "settings.signature.refused":
+    "Mhux iffirmata b'deċiżjoni. Il-checksum qed jagħmel ix-xogħol li kienet tagħmel firma.",
+  "settings.signature.why":
+    "Developer ID jiswa $99 fis-sena, għalhekk kull release tippubblika checksum u r-rotot tal-installazzjoni jirrifjutaw download li ma jaqbilx. SECURITY.md jgħid dak jiddefendix u x'ma jiddefendix.",
+  "settings.phone": "Telefon",
+  "settings.phone.line":
+    "Irrifjuta aġent li qed jistenna mit-telefon tiegħek, li qatt ma jista' jippermetti wieħed.",
+  "settings.phone.switch": "Ħalli lit-telefon tiegħi jirrifjuta talbiet",
+  "settings.phone.hint":
+    "Paġna fuq it-telefon tiegħek telenka l-aġenti li jistennew u tista' tirrifjutahom. Tgħid liema tip ta' azzjoni u kemm hi riskjuża, u qatt il-kmand, it-titlu jew il-proġett. Li tippermetti jibqa' fuq dan il-Mac.",
+  "settings.phone.needs":
+    "Jaħdem waqt li Tervin ikun miftuħ u dan il-Mac ikun imqajjem, fuq it-Tailscale tiegħek stess. Bil-https ta' Tailscale mixgħul, l-isem ta' dan il-Mac huwa pubbliku fil-logs taċ-ċertifikati.",
+  "settings.phone.open": "Miftuħ fuq dan il-Mac biss, fil-port {port}.",
+  "settings.phone.run":
+    "Ħaddem dan int stess, darba. Tervin ma jħaddmux. Jieħu l-post ta' kull ħaġa li Tailscale iservi f'dak l-indirizz issa:",
+  "settings.phone.end": "Biex ittemmu, ħaddem {line}. Li titfi dan l-iswiċċ ma jagħmilx dan.",
+  "settings.phone.address": "Imbagħad iftaħ dan fuq it-telefon tiegħek:",
+  "settings.phone.never":
+    "L-ebda telefon għad ma lloggja, għalhekk Tervin ma jistax jgħid jekk tiegħek jistax jilħaq dan il-Mac.",
+  "settings.phone.seen": "L-aħħar illoggja {time}, għalhekk dak il-ħin seta' jilħaq dan il-Mac.",
+  "settings.phone.pair": "Qabbad telefon",
+  "settings.phone.code": "Ittajpja dan il-kodiċi fuq it-telefon tiegħek fi żmien żewġ minuti. Jaħdem darba.",
+  "settings.phone.yours": "Dan tiegħek?",
+  "settings.phone.asking": "Telefon li jsejjaħ lilu nnifsu {name} kien jaf il-kodiċi u għamel passkey.",
+  "settings.phone.login":
+    "Il-header ta' Tailscale jgħid {login}. Programm ieħor fuq dan il-Mac jista' jikteb dak ukoll, għalhekk mhux prova.",
+  "settings.phone.yes": "Iva, qabbdu",
+  "settings.phone.no": "Le",
+  "settings.phone.paired": "{name}, imqabbad {time}. Irid jerġa' jiġi mqabbad wara 30 jum.",
+  "settings.phone.forget": "Insa dan it-telefon",
+  "settings.phone.lost":
+    "Jekk tlifthu, neħħih ukoll mill-kont ta' Tailscale tiegħek. Tervin ma jistax jagħmel dak. Sakemm tagħfas “Insa”, il-passkey tiegħu jaħdem ukoll fuq l-apparat l-ieħor tiegħek li jaqsmuh.",
+  "settings.newer": "Iċċekkja għal verżjoni aktar ġdida",
+  "settings.newer.hint":
+    "Jistaqsi lil api.github.com għall-aħħar release ta' Tervin, darba kuljum waqt li Tervin ikun miftuħ u ma' “Iċċekkja issa”. Ma jintbagħat xejn dwarek, dwar dan il-Mac jew din il-verżjoni; GitHub jara l-indirizz tan-netwerk tiegħek.",
+  "settings.newer.check": "Iċċekkja issa",
+  "settings.newer.checking": "Qed jiċċekkja…",
+  "settings.newer.notChecked": "Għadu ma ġiex iċċekkjat.",
+  "settings.newer.newer": "Tervin {latest} ġie ppubblikat. Din il-verżjoni tgħid {build}.",
+  "settings.newer.same":
+    "M'hemmx release aktar ġdida. L-aħħar waħda hija {latest}, li hija dak li din il-verżjoni tgħid li hi.",
+  "settings.newer.ahead":
+    "M'hemmx release aktar ġdida. Din il-verżjoni tgħid {build}, li hija qabel l-aħħar release, {latest}.",
+  "settings.newer.failed": "Ma setax jiġi ċċekkjat. {reason}",
+  "settings.newer.asked": "Mistoqsi {time}.",
+  "settings.newer.numbers":
+    "Jitqabblu biss in-numri tal-verżjoni. Build mis-sors jista' jkun fih kodiċi differenti minn dak li jgħid in-numru tiegħu.",
+  "settings.newer.steps": "Tervin ma jinstallahiex. Biex tibniha, fil-checkout tiegħek ta' Tervin:",
+  "settings.newer.releases":
+    "Imbagħad agħlaq Tervin u iftaħ il-build il-ġdida. Ir-releases jinsabu fi https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "It-Threads ma jkomplux meta Tervin jagħlaq: l-aġenti li beda fuq dan il-Mac jitilfu l-konnessjoni tagħhom miegħu, u wieħed li jinjora dak jista' jibqa' għaddej. Il-port forwards, gates, sidecars, reviżjonijiet u runs tas-sieħeb li beda jitwaqqfu, u x-shells fil-pannelli tiegħu jkomplu, sakemm li t-terminals jibqgħu għaddejjin ma jkunx mitfi. Build ġdida forsi ma tkunx tista' tuża l-proċess li jżommhom. Imbagħad issemmihom u tistaqsi qabel ittemm xi wieħed.",
+  "settings.localFirst.hint":
+    "Tervin jibgħat biss il-prompt tiegħek u d-dokumenti mehmuża li tagħżel bħala l-kontenut ta' dawra.",
+  "settings.auditLog.hint":
+    "Jirreġistra x'intalab, x'ġie deċiż, minn min, u x'ħadem. Entrati eqdem mill-issettjar tal-istorja jitħassru.",
+  "settings.policyRules.hint":
+    "L-approvazzjonijiet huma ta' Tervin, hu liema aġent ikun qed jaġixxi. Approvazzjoni hija marbuta mal-azzjoni eżatta: li tapprova `rm -rf build` qatt ma japprova `rm -rf /`.",
+  "settings.label.boardRules": "Regoli tal-board",
+  "settings.boardRules.hint":
+    "L-aktar 10 ċaqliqiet għal kull regola wara bidla waħda. Regola li tilħaqhom titfi lilha nnifisha u tgħid dan hawn.",
+  "settings.label.routines": "Rutini",
+  "settings.routines.hint":
+    "Waqt li Tervin ikun miftuħ, rutina mixgħula tniedi t-Tasks ta' dan il-proġett li huma lesti għal aġent, l-aktar 10 kull darba, bla ħadd jagħfas. Kull wieħed jista' juża tokens bil-ħlas. Dak li jeħtieġ l-approvazzjoni tiegħek jistennik.",
+  "routines.unread":
+    "Tervin ma setax jaqra r-rutini ta' dan il-proġett, għalhekk ma hi elenkata l-ebda waħda. {problem}",
+  "routines.unreadable": "{name} qatt ma tiskatta: l-iskeda tagħha ma setgħetx tinqara. {why}",
+  "routines.line": "{name}: fi {at} fi {days}, niedi t-Tasks li huma lesti għal aġent bi {agent}.",
+  "routines.name": "Isem",
+  "routines.at": "Ħin, 24 siegħa",
+  "routines.days": "Jiem",
+  "routines.agent": "Aġent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Ibdel",
+  "routines.change.off": "Bidla tiġi ssejvjata mitfija. Erġa' ixgħelha mir-ringiela tagħha.",
+  "routines.change.named": "Ibdel {name}",
+  "roles.level.ask": "jistaqsi qabel bidliet",
+  "roles.level.plan": "pjan biss",
+  "settings.label.checks": "Kontrolli",
+  "settings.checks.hint":
+    "Imħaddma f'din l-ordni fil-worktree ta' Task kull meta l-aġent tiegħu jispiċċa, sal-ewwel wieħed li ma jgħaddix. Ir-Rules jaqraw kull kmand l-ewwel, u wieħed li jeħtieġ approvazzjoni jistennik.",
+  "settings.checks.noproject":
+    "Il-proġett miftuħ għadu ma nqarax, għalhekk il-kontrolli tiegħu ma jistgħux jinqraw.",
+  "settings.roleForm.instructions":
+    "Imdaħħla fil-prompt tat-tnedija li taqbel miegħu; il-prompt issiġillat tal-Ledger huwa r-rekord ta' dak li ħadem.",
+  "settings.roleForm.skillsNoneLeft": "Ma nstabet l-ebda skill oħra tiegħek x'tiżdied.",
+  "settings.roleForm.skillsProject":
+    "L-iskills ta' proġett mhumiex offruti: il-kunsens għall-bytes tagħhom ma nbeniex.",
+  "settings.roleForm.skillsLaunch":
+    "Tnedija ssemmi kull waħda fil-prompt tagħha fejn il-host huwa ddokumentat li jaqraha, u tgħid għaliex le fejn mhux.",
+  "settings.roles.hint":
+    "Bħalma jiġi mniedi Task: isem, madum, aċċent, u t-test tiegħu. Definit għal kull proġett, u tnedija tirreġistra dak li tagħżel.",
+  "settings.roleForm.hint":
+    "Il-forma tal-madum hija waħda mill-ħamsa tad-disinn u l-kulur tiegħu huwa l-aċċent tar-Role. Jiġi mpinġi ħdejn l-isem, għalhekk qatt mhu l-unika ħaġa li tgħid liema Role hu dan.",
+  "settings.roles.held":
+    "Miżmum minn {live, plural, one {Task wieħed fuq il-board} two {# Tasks fuq il-board} few {# Tasks fuq il-board} many {#-il Task fuq il-board} other {# Task fuq il-board}} u {archived, plural, one {Task arkivjat wieħed} two {# Tasks arkivjati} few {# Tasks arkivjati} many {#-il Task arkivjat} other {# Task arkivjat}}, magħduda meta nqrat din il-lista.",
+  "settings.roles.unassign":
+    "Li tħassru jneħħih minn {live, plural, one {Task wieħed fuq il-board} two {# Tasks fuq il-board} few {# Tasks fuq il-board} many {#-il Task fuq il-board} other {# Task fuq il-board}} u {archived, plural, one {Task arkivjat wieħed} two {# Tasks arkivjati} few {# Tasks arkivjati} many {#-il Task arkivjat} other {# Task arkivjat}}. Kull wieħed iżomm il-branch, l-istatus u l-istorja tiegħu.",
+  "settings.roles.unassigned":
+    "{name} marret. Tneħħiet minn {live, plural, one {Task wieħed fuq il-board} two {# Tasks fuq il-board} few {# Tasks fuq il-board} many {#-il Task fuq il-board} other {# Task fuq il-board}} u {archived, plural, one {Task arkivjat wieħed} two {# Tasks arkivjati} few {# Tasks arkivjati} many {#-il Task arkivjat} other {# Task arkivjat}}.",
+  "settings.roles.recount":
+    "Il-lista kienet qalet {live} fuq il-board u {archived} arkivjati; dawn huma dak li għadd it-tħassir.",
+  "settings.roles.unbound":
+    "Definit qabel ir-Roles kienu għal kull proġett, għalhekk huwa offrut f'kull proġett u Tasks fi kwalunkwe wieħed minnhom jistgħu jżommuh. Li tissejvjah hawn jorbtu ma' dan.",
+  "settings.clipboard.hint":
+    "Programm f'pannell jista' jitlob il-clipboard b'OSC 52, u fuq SSH dak il-programm qiegħed fuq magna oħra. “Staqsi” isemmi l-host u l-ewwel linja fil-binarju tal-avviżi. Apposta m'hemmx “Ħalli” hawn: kien ikopri kull pannell u host f'daqqa. “Dejjem ħalli” jitwieġeb dwar magna waħda msemmija, hawn taħt. Il-host huwa dak li rrapporta x-shell permezz ta' OSC 7, għalhekk sessjoni ssh mingħajr integrazzjoni tax-shell tiġi mfakkra bħala din il-magna minflok lilha nnifisha.",
+  "settings.label.clipboardReadsFromPrograms": "Qari mill-clipboard minn programmi",
+  "settings.clipboardReads.hint":
+    "Tervin jistaqsi kull darba, bid-daqs u mhux bit-test. Wara le, pannell ma jistax jistaqsi għal minuta. Host jista' jistaqsi ladarba tħallih; ismu huwa dak tax-shell il-bogħod stess, u ssh li beda script jinqabeż.",
+  "settings.clipboardReads.asks": "jista' jistaqsi",
+  "settings.acpAgent.hint":
+    "Kull aġent li jitkellem l-Agent Client Protocol jikseb gate ta' permess reali hawn, għax jistaqsi lil Tervin qabel jaġixxi. Agħti l-kmand li jibdih fil-modalità ACP.",
+  "settings.registry.read": "Aqra r-reġistru ACP minn cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Qed jinqara r-reġistru ACP…",
+  "settings.registry.head":
+    "Moqri {time} minn {url}. Ippubblikat mill-proġett ACP. Li taqra din il-lista ma jħaddimx u ma jivverifikax l-entrati tagħha.",
+  "settings.registry.empty": "Ir-reġistru ma jelenka l-ebda aġent.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Entrata waħda ma setgħetx tinqara, jew kienet kbira wisq, u mhix elenkata.} two {# entrati ma setgħux jinqraw, jew kienu kbar wisq, u mhumiex elenkati.} few {# entrati ma setgħux jinqraw, jew kienu kbar wisq, u mhumiex elenkati.} many {#-il entrata ma setgħux jinqraw, jew kienu kbar wisq, u mhumiex elenkati.} other {# entrata ma setgħux jinqraw, jew kienu kbar wisq, u mhumiex elenkati.}}",
+  "settings.registry.version": "Verżjoni ppubblikata",
+  "settings.registry.choose": "Agħżel {kind}",
+  "settings.registry.chooseFor": "Agħżel {kind} għal {name}",
+  "settings.registry.noDistribution": "Ir-reġistru ma jsemmi l-ebda mod kif jinbeda.",
+  "settings.registry.unknownKind": "Tervin ma jistax jaqra din id-distribuzzjoni:",
+  "settings.registry.command": "Kmand ippubblikat:",
+  "settings.registry.npx":
+    "Meta jiġi mniedi, dan il-kmand iġiegħel lil npm iġib {package} u jħaddmu bil-privileġġi tiegħek. `-y` jaqbeż il-konferma ta' npm stess, għax l-input tal-aġent huwa l-protokoll. npm jista' jħaddem kopja li diġà tinsab fuq din il-magna minflok iġib waħda.",
+  "settings.registry.uvx":
+    "Meta jiġi mniedi, dan il-kmand iġiegħel lil uv iġib {package} u jħaddmu bil-privileġġi tiegħek. uv jista' jħaddem kopja li diġà tinsab fuq din il-magna minflok iġib waħda.",
+  "settings.registry.needsEnv":
+    "Din l-entrata teħtieġ varjabbli tal-ambjent li l-formola “Żid” ma tistax iġġorr; issettjaha f'agents.toml.",
+  "settings.registry.notTypable":
+    "Il-kmand ta' din l-entrata ma jistax jiġi ttajpjat fil-kamp tal-linja tal-kmandi mingħajr ma jinbidel; issettjah f'agents.toml.",
+  "settings.registry.notPinned":
+    "Din l-entrata ma ssemmix verżjoni waħda ta' pakkett wieħed, għalhekk Tervin ma jistax jgħid x'kien iħaddem il-kmand tagħha; issettjaha f'agents.toml.",
+  "settings.registry.archive": "Arkivju ppubblikat:",
+  "settings.registry.noArchive":
+    "Ir-reġistru ma jippubblika l-ebda arkivju għal din il-pjattaforma, {platform}.",
+  "settings.registry.digest": "Is-SHA-256 ippubblikat tar-reġistru:",
+  "settings.registry.noDigest": "Ir-reġistru ma ppubblika l-ebda SHA-256 għalih.",
+  "settings.registry.install": "Installah, imbagħad ittajpja l-mogħdija tiegħu hawn. Tervin ma jniżżel xejn.",
+  "settings.modelEndpoint.hint":
+    "Kull ħaġa li titkellem id-djalett ta' OpenAI f'indirizz li Tervin ma jippruvax diġà. Mudell iwieġeb mistoqsijiet u jġorr kuntest bejn aġenti; ma jistax iħaddem kmandi jew jeditja fajls.",
+  "settings.unclassified.hint":
+    "Kull ħaġa li bagħat runtime li l-ebda adapter ma seta' jimmudella tinżamm u tingħadd hawn, ma titwarrabx. Il-messaġġ maħżun huwa dak li ra Tervin, mhux dak li għamel minnu.",
+  "settings.externalControl.hint":
+    "Mitfi b'mod prestabbilit. Mixgħul, Tervin iservi socket lokali għal tervin ctl (elenka pannelli, aqra Block, poġġi test fi prompt, itlob tab, elenka talbiet għal permess miżmuma u rrifjuta waħda) u jwieġeb żewġ verbi ta' AppleScript, tab ġdid u ħaddem workflow; mitfi, m'hemm l-ebda socket u ż-żewġ verbi jirrifjutaw bi kliem li jsemmi dan l-iswiċċ. Test imqiegħed fi prompt jiġi ttajpjat mingħajr Return u mingħajr karattru ta' kontroll. Kmand mibgħut b'--submit jgħaddi minn Tervin Rules bħala attur estern, jitressaq quddiemek hawn jekk jeħtieġ approvazzjoni, u jinżel fir-reġistru tal-awditjar fi kwalunkwe każ. It-tliet proprjetajiet għall-qari biss tad-dizzjunarju (għadd ta' pannelli, għerq tal-proġett, verżjoni) iwieġbu fi kwalunkwe każ u ma jistgħux jaġixxu. Kull ħaġa li taħdem bħala l-utent tiegħek tista' tilħaq is-socket waqt li jkun mixgħul; l-għażla hawn taħt tiddeċiedi liema minn dawk il-programmi jwieġeb.",
+  "settings.ctlMode.spawned.why":
+    "Programm mibdi f'pannell ta' Tervin biss, iċċekkjat f'kull talba, inklużi tab ġdid u ħaddem workflow. Dan huwa tidjiq, mhux konfini: programm li jaħdem f'ismek xorta jista' jittajpja f'pannell.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin iwieġeb kull programm li tħaddem, kullimkien fuq dan il-Mac, kif kien jagħmel qabel kienet teżisti din l-għażla, inklużi tab ġdid u ħaddem workflow. Sidecar u l-programmi li jibda biss jistgħu jaġixxu taħt ismu.",
+  "settings.agentTeams.why":
+    "Mitfi b'mod prestabbilit. Mixgħul, claude mibdi fi prompt f'pannell ġdid jingħad li jaħdem ġewwa tmux u jingħata s-sostitut ta' Tervin għalih, għalhekk kull membru ta' tim ta' aġenti jinfetaħ bħala qasma, l-aktar erbgħa. Int tapprova kull membru qabel jibda, darba kull wieħed, hu x'jippermettu r-regoli tiegħek. Kull sejħa oħra ta' tmux tħaddem it-tmux tiegħek stess. Claude Code jiftaħ pannelli biss bit-timijiet ta' aġenti mixgħula u teammateMode issettjat għal auto fl-issettjar tiegħu. Waqt li dan ikun mixgħul, l-immaġnijiet, in-notifiki u l-kopji tiegħu huma mgeżwra għal tmux u jista' jkun li ma jilħqux lil Tervin. Shell fuq magna oħra jew f'container ma jingħata xejn minnu.",
+  "settings.agentTeams.needs":
+    "Il-kontroll estern huwa mitfi, għalhekk claude jżomm it-tim tiegħu fit-tieqa tiegħu stess sakemm tixgħelu.",
+  "settings.mcpServer.hint":
+    "Mitfi b'mod prestabbilit. Mixgħul, aġent li jħaddem `tervin mcp` jista' jaqra x'ħadem fuq din il-magna, x'kien qed jagħmel l-aħħar kull Thread ta' aġent, u jiċċekkja li s-siġilli tal-Ledger għadhom jaqblu. Ma jagħmel xejn fuq il-magna tiegħek, u m'hemm l-ebda rotta minn klijent għal shell. Ma jibgħat l-ebda output ta' kmand, l-ebda kontenut ta' fajl u l-ebda ambjent, u kull tweġiba hija rreġistrata fil-Ledger bħala għodda esterna, qatt bħala int.",
+  "settings.knowledge.hint":
+    "Mitfi b'mod prestabbilit, u biss waqt li s-server ta' fuq ikun mixgħul. Mixgħul, aġent li jħaddem `tervin mcp` jista' jipproponi nota dwar il-proġett tiegħu u jaqra n-noti li approvajt. Ma jistax japprova waħda permezz ta' Tervin: tagħmel dan f'Dijanjostika, u l-ebda aġent ma jintwera nota qabel ma tkun approvajtha. Aġent mniedi f'Worktree jaħdem f'ismek u jista' jimmarka waħda approvata fil-fajls ta' Tervin stess, għalhekk dik il-wegħda żżomm kontra aġenti f'Container jew gVisor, sakemm l-ebda mount li ssejvjajt għall-proġett ma jilħaq il-fowlder tad-data ta' Tervin. Ma jibgħat l-ebda kontenut ta' fajl, u kull tweġiba hija rreġistrata fil-Ledger bħala għodda esterna, qatt bħala int.",
+  "settings.passages.hint":
+    "Mitfi b'mod prestabbilit, u biss waqt li ż-żewġ swiċċijiet ta' fuq ikunu mixgħula. Mixgħul, aġent li jħaddem `tervin mcp` jista' jfittex fit-test ta' proġett li xgħelt it-tiftix għalih f'Dijanjostika, u jingħata l-linji li jsib: sa 20 silta ta' fajl kull darba, kif kienu meta ġew indiċjati l-aħħar. Dak huwa kontenut ta' fajl, li jmur lil liema aġent iħaddem is-server, għalhekk huwa swiċċ tiegħu stess. Mitfi, it-tiftix iwieġeb bl-ebda test. Kull tiftixa hija rreġistrata fil-Ledger bħala għodda esterna, bil-kliem tagħha u kemm-il silta marru.",
+  "settings.completions.key":
+    "Tervin jistaqsi lil shell x'itemm il-linja meta tagħfas ⌘E, u fl-ebda ħin ieħor. Kull Tab huwa tax-shell tiegħek.",
+  "settings.completions.tab":
+    "Tab jistenna sa sekonda waqt li Tervin jistaqsi lil shell li jibda f'dan il-fowlder, bla netwerk. Żewġ tweġibiet jew aktar jiftħu l-menu; inkella x-shell tiegħek jieħu t-Tab. Tab mill-ġdid fil-menu jagħtih lix-shell tiegħek, li l-konfigurazzjoni tiegħu tista' tkun taf aktar. Il-completion scripts tiegħek jaħdmu f'kull Tab bħal dan, u darba oħra meta x-shell tiegħek jiħdu.",
+  "settings.completions.typing":
+    "Meta tieqaf tittajpja ġewwa kelma, Tervin jistaqsi lil shell li jibda f'dan il-fowlder, bla netwerk, u jelenka t-tweġibiet taħt il-linja. Il-completion scripts tiegħek jaħdmu mingħajr għafsa ta' tast, u jistgħu jħaddmu programmi hemm. ↓ tmur fil-lista u Escape tagħlaqha; Return tħaddem il-linja tiegħek sakemm ma mmarkajtx ringiela.",
+  "settings.completions.where":
+    "Tab u l-ittajpjar jitħallew waħedhom fi programmi full-screen, f'mistoqsijiet għal password, fuq magna oħra, u fejn hemm test wara l-kursur jew ix-shell tiegħek pinġa xi ħaġa taħt il-linja.",
+  "settings.completion.hint": "Dak li Tervin ma setax jistaqsi lix-shell tiegħek għalih.",
+  "settings.mcpSessions.hint":
+    "Servers li sessjoni rrappurtat waqt li kienet għaddejja, bl-istatus li rrappurtat. Mhux moqrija minn mcp.json: server konfigurat u qatt mibdi mhux fuq il-bridge.",
+  "settings.adapters.hint":
+    "Ringiela waħda għal kull runtime, u l-appoġġ MCP li jiddikjara l-adapter tiegħu: dikjarazzjoni tal-adapter, mhux osservazzjoni.",
+  "settings.bypass.refused":
+    "Apposta mhux hemm. Mod ta' klikk waħda biex titfi kull kontroll ma jistax jaqbel ma' li ngħidulek li l-azzjonijiet tiegħek jistgħu jiġu riveduti.",
+  "settings.bypass.why":
+    "Tervin ineħħiha mil-lista tal-modalitajiet ta' kull aġent, jgħid dan f'dik is-sessjoni, u jirrifjutaha taħt kull kitba: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint": "Kull aġent li Tervin jagħraf, għandux adapter fil-fond jew le.",
+  "settings.breaker.none": "Xejn x'tuża",
+  "settings.breaker.link":
+    "Tervin jistaqsi lil `cb` biss fejn sessjoni ta' circuit-breaker tkun miftuħa, u mbagħad ir-rifjut tiegħu jibqa' hu x'jippermettu r-regoli tiegħek. Il-plugin ma jpoġġi `cb` f'ebda PATH: għamel link tal-bin/cb ta' circuit-breaker stess ġo direttorju fih, inkella kull azzjoni taħt sessjoni miftuħa tiġi rifjutata.",
+  "settings.breaker.evals":
+    "L-evals tiegħu stess taw lill-fergħa tal-plugin riżultat agħar fi tlieta minn ħames każijiet u aħjar f'l-ebda (delta medja -0.147), u ma ġewx ikklassifikati mill-ġdid minn dakinhar.",
+  "settings.foundAgents.hint":
+    "Moqri mill-aliases tax-shell u d-direttorji tal-konfigurazzjoni tiegħek, u xejn ma jiġi adottat awtomatikament.",
+  "settings.agentProfiles.hint":
+    "Profil wieħed għal kull installazzjoni jew kont, u jiddetermina kompletament liema kont jaħdem: l-aliases tax-shell ma japplikawx, u CLAUDE_CONFIG_DIR tal-ambjent jitnaddaf, qatt ma jintiret.",
+  "settings.keepRunning.hint":
+    "Mitfi sakemm tixgħelu. Thread ġdid ta' Codex li tibda f'worktree tiegħu stess imbagħad jibqa' għaddej wara li tagħlaq Tervin, sakemm terġa' tiftħu jew tgħaddi ġurnata. Kull Thread ieħor jintemm ma' Tervin, bħal issa.",
+  "settings.keepRunning.asks":
+    "Waqt li Tervin ikun magħluq ma jwieġeb xejn: dak li jistaqsi l-aġent jistenna, u jitressaq quddiemek meta tiftaħ Tervin. Dak li Codex jagħmel mingħajr ma jistaqsi jkompli bla ħadd jara: kmandi li s-sandbox tiegħu jippermetti, u għodod mis-servers MCP tiegħek stess, li jaħdmu barra minn dak is-sandbox.",
+  "settings.keepRunning.risk":
+    "Ir-riskju: kull programm li jaħdem f'ismek jista' jkun kapaċi jilħaq l-aġent waqt li Tervin ikun magħluq, u japprova dak li jistaqsi. Il-kontrolli ta' Tervin jagħmluha aktar diffiċli u ma jipprevjenuhiex.",
+  "settings.keepRunning.limits":
+    "Tervin ma deherx jagħmel dan b'dawra reali ta' Codex, jew minn aġġornament ta' app installata għall-ieħor. Tervin aktar ġdid imqiegħed fejn hu dan ikompli bl-aġent. Wieħed f'fowlder ieħor la jista' jkompli bih u lanqas iwaqqfu. Tiftaħx wieħed eqdem waqt li aġent ikun miżmum: jista' jkun li jista' biss iwaqqfu, jew ma jafx li hu hemm.",
+  "settings.keepRunning.switch": "Żomm {name} għaddej meta Tervin jingħalaq",
+  "settings.keepRunning.secret":
+    "Dan il-profil juża sigriet b'indirizz lokali, u dak l-indirizz jingħalaq ma' Tervin.",
+  "settings.keepRunning.none":
+    "L-ebda wieħed mill-profili tal-aġenti tiegħek ma jista' jinżamm: Codex biss, permezz tal-app-server tiegħu, jista'.",
+  "settings.secretAddress.hint":
+    "Iħalli aġent jaqra minn sit b'sigriet, mingħajr ma Tervin jgħaddilu s-sigriet. Kull sigriet huwa għal sit wieħed. Mitfi sakemm tissettja wieħed hawn.",
+  "settings.secretAddress.route":
+    "{profile} jingħata sostitut bħala {name}, u indirizz fuq dan il-Mac bħala {address_env}. It-talbiet lil dak l-indirizz imorru għand {host}.",
+  "settings.secretAddress.profile": "Profil tal-aġent",
+  "settings.secretAddress.name": "Varjabbli tas-sigriet",
+  "settings.secretAddress.host": "Sit li jmur għandu",
+  "settings.secretAddress.address": "Varjabbli għall-indirizz",
+  "settings.secretAddress.value": "Is-sigriet innifsu",
+  "settings.secretAddress.valueFor": "Is-sigriet innifsu, għal {host}",
+  "settings.secretAddress.add": "Żid sigriet",
+  "settings.secretAddress.row": "{host}, għal {profile}",
+  "settings.secretAddress.last": "L-aħħar użat: {method} fi {time} minn {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Għad m'hemmx tweġiba",
+  "settings.secretAddress.unused": "Ma ntużax minn mindu nfetaħ Tervin.",
+  "settings.secretAddress.allows":
+    "Tervin se jibgħat is-sigriet lil {host} biss, fuq HTTPS, bħala Authorization: Bearer, u biss biex jaqra (GET u HEAD). Xi siti jibdlu affarijiet fuq qari, u Tervin ma jistax jgħid.",
+  "settings.secretAddress.hold": "Żommu sakemm Tervin jingħalaq",
+  "settings.secretAddress.held":
+    "Tervin iżomm is-sigriet fil-memorja. {n, plural, one {Thread wieħed jista' jużah} two {# Threads jistgħu jużawh} few {# Threads jistgħu jużawh} many {#-il Thread jistgħu jużawh} other {# Thread jistgħu jużawh}} issa.",
+  "settings.secretAddress.forget": "Insa s-sigriet",
+  "settings.secretAddress.remove": "Neħħi",
+  "settings.secretAddress.partial":
+    "Tervin jgħaddi sostitut taħt kull isem. Kopja tal-valur band'oħra xorta tista' tinstab, u aġent jista' juża ħażin dak li jippermetti s-sigriet. Thread li tibda fil-kaxxa tal-messaġġ jew li tkompli biss jista' jużah. Li tibdel il-profil jinsa s-sigrieti tiegħu; li żżid ieħor le.",
+  "settings.mcp.hint":
+    "Tervin jgħaddi dawn lill-aġenti li jitkellmu ACP meta tibda sessjoni. Claude Code u Codex jaqraw il-konfigurazzjoni tagħhom stess u jagħmlu l-illoggjar tagħhom stess. Xejn mhu mistoqsi jew miftuħ hawn sakemm tagħfas għalih.",
+  "settings.mcp.none": "M'hemm l-ebda server f'{path}.",
+  "settings.mcp.kind": "Tip",
+  "settings.mcp.kind.stdio": "programm",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, it-tip l-antik",
+  "settings.mcp.off": "mitfi f'mcp.json",
+  "settings.mcp.tokenFrom": "It-token tiegħu jinqara minn {name}.",
+  "settings.mcp.check": "Iċċekkja",
+  "settings.mcp.checkFor": "Iċċekkja {name}",
+  "settings.mcp.checking": "Qed jistaqsi lil {name}…",
+  "settings.mcp.answers": "{name} iwieġeb, u ma jitlob l-ebda illoggjar.",
+  "settings.mcp.answersSignedIn": "{name} iwieġeb bl-illoggjar tiegħek.",
+  "settings.mcp.isOlder": "{name} jitkellem it-tip SSE l-antik u mcp.json jgħid HTTP.",
+  "settings.mcp.setOlder": "Iktbu bħala SSE",
+  "settings.mcp.olderSet": "{name} huwa miktub bħala SSE.",
+  "settings.mcp.signedInAt": "Illoggjat ma' {issuer}, {time}.",
+  "settings.mcp.again": "L-illoggjar ġie rifjutat. Agħfas “Iċċekkja” biex terġa' tilloggja.",
+  "settings.mcp.unsaved":
+    "Il-Keychain tiegħek ma ħax it-token imġedded. Jaħdem sakemm Tervin jingħalaq, u mbagħad terġa' tilloggja.",
+  "settings.mcp.signOut": "Illoggja 'l barra",
+  "settings.mcp.signOutOf": "Illoggja 'l barra minn {name}",
+  "settings.mcp.signingOut": "Qed jilloggja 'l barra…",
+  "settings.mcp.signedOut.yes": "It-tokens huma mħassra hawn u mitmuma fis-servizz.",
+  "settings.mcp.signedOut.notOffered":
+    "It-tokens huma mħassra hawn. Is-servizz ma joffri l-ebda mod kif jintemmu, għalhekk jiskadu waħedhom.",
+  "settings.mcp.signedOut.failed": "It-tokens huma mħassra hawn. Is-servizz ma kkonfermax li temmhom.",
+  "settings.mcp.signedOut.nothing": "Ma kien miżmum l-ebda token.",
+  "settings.mcp.left": "Illoggjat, u m'għadux f'mcp.json:",
+  "settings.mcp.remove": "Neħħi",
+  "settings.mcp.removeNamed": "Neħħi {name}",
+  "settings.mcp.removing": "Qed jitneħħa {name}…",
+  "settings.mcp.removed": "{name} ħareġ minn mcp.json. Aġent li qed jaħdem issa jżommu sakemm jintemm.",
+  "settings.mcp.saving": "Qed jinkiteb mcp.json…",
+  "settings.mcp.waiting": "Qed jistennik fil-browser. Dan jintemm wara ħames minuti.",
+  "settings.mcp.cancel": "Ikkanċella l-illoggjar",
+  "settings.mcp.signedIn": "Illoggjat f'{name}. Aġent ikollu mis-sessjoni li jmiss tiegħu.",
+  "settings.mcp.sheet.title": "Illoggja f'{name}",
+  "settings.mcp.sheet.server": "It-token imur lil",
+  "settings.mcp.sheet.issuer": "L-illoggjar isir minn",
+  "settings.mcp.sheet.opens": "Il-browser tiegħek jiftaħ",
+  "settings.mcp.sheet.exchanges": "Skambjat fi",
+  "settings.mcp.sheet.registers": "Tervin jirreġistra fi",
+  "settings.mcp.sheet.scopes": "Jitlob għal",
+  "settings.mcp.sheet.noScopes": "xejn bl-isem, għalhekk jiddeċiedi s-servizz",
+  "settings.mcp.sheet.kept":
+    "Is-server semma dawn l-indirizzi, u ħadd hawn ma ċċekkja min hemm warajhom. It-token jinżamm fil-Keychain tiegħek. Aġent jingħata indirizz fuq dan il-Mac minflok it-token, u jista' juża dak li jippermetti l-illoggjar.",
+  "settings.mcp.sheet.needsId":
+    "Id tal-klijent, li dan is-servizz jeħtieġ. Irreġistra http://127.0.0.1/callback hemm, bi kwalunkwe port",
+  "settings.mcp.sheet.ownId": "Id tal-klijent, jekk għandek wieħed tiegħek",
+  "settings.mcp.sheet.idFirst": "L-ewwel agħti id tal-klijent.",
+  "settings.mcp.sheet.signIn": "Iftaħ il-browser u lloggja",
+  "settings.mcp.close": "Agħlaq",
+  "settings.mcp.addOne": "Żid server…",
+  "settings.mcp.form": "Żid server MCP",
+  "settings.mcp.add": "Żid ma' mcp.json",
+  "settings.mcp.added": "{name} qiegħed f'mcp.json. Aġent ikollu mis-sessjoni li jmiss tiegħu.",
+  "settings.mcp.name": "Isem",
+  "settings.mcp.command": "Programm",
+  "settings.mcp.args": "Argumenti, wieħed f'kull linja",
+  "settings.mcp.envFrom": "Varjabbli li jingħata, bl-isem",
+  "settings.mcp.url": "Indirizz",
+  "settings.mcp.tokenEnv": "Varjabbli li żżomm it-token tiegħu, jekk jeħtieġ wieħed",
+  "settings.mcp.willRun":
+    "Aġent li jitkellem ACP jibda dan il-programm bl-aċċess tiegħek, mis-sessjoni li jmiss tiegħu.",
+  "settings.mcp.willReach":
+    "Aġent li jitkellem ACP jista' juża dan is-server mis-sessjoni li jmiss tiegħu, jekk jaċċetta servers fuq HTTP. Wieħed li ma jistax jingħad li tħalla barra.",
+  "settings.mcp.hidden":
+    "Dik l-entrata fiha xi ħaġa li dawn il-kampi ma jistgħux juru, bħal karattru moħbi jew argument vojt, għalhekk ma mtlietx.",
+  "settings.mcp.choose": "Agħżel minn lista…",
+  "settings.mcp.unreviewed":
+    "Ħadd f'Tervin ma rreveda xi wieħed minn dawn is-servers. “Uża” jimla l-formola, u xejn ma jiżdied sakemm tagħfas “Żid” hemm.",
+  "settings.mcp.from.app": "Miktuba f'Tervin, kull waħda mill-paġna tal-pubblikatur tagħha:",
+  "settings.mcp.from.files":
+    "Imsemmija fil-fajls tal-għodod l-oħra tiegħek. “Uża” juri dik l-entrata waħda, mingħajr il-valuri tal-varjabbli u l-headers tagħha:",
+  "settings.mcp.from.noFiles": "Il-fajls tal-għodod l-oħra tiegħek ma jsemmu l-ebda server.",
+  "settings.mcp.from.registry":
+    "Minn reġistru li l-indirizz tiegħu tittajpja int. Tervin ma jissuġġerixxi l-ebda wieħed. Il-qari jibgħat it-talba u l-kliem li tfittex, u xejn aktar.",
+  "settings.mcp.publisher": "Minn {name}:",
+  "settings.mcp.use": "Uża",
+  "settings.mcp.useNamed": "Uża {name}",
+  "settings.mcp.registry.address": "Indirizz tar-reġistru",
+  "settings.mcp.registry.words": "Fittex għal, jekk trid",
+  "settings.mcp.registry.read": "Aqra dan ir-reġistru",
+  "settings.mcp.registry.reading": "Qed jinqara r-reġistru…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Server wieħed} two {# servers} few {# servers} many {#-il server} other {# server}}, kif elenkati f'",
+  "settings.mcp.registry.more": "Ir-reġistru għandu aktar minn din il-paġna. Fittex biex tnaqqas.",
+  "settings.mcp.registry.noWay": "Xejn hawn li Tervin jista' jikteb bħala programm jew indirizz wieħed.",
+  "settings.routing.rules":
+    "{n, plural, one {regola waħda} two {# regoli} few {# regoli} many {#-il regola} other {# regola}}",
+  "settings.routing.off": "{n} mitfija",
+  "settings.routing.default": "prestabbilit {runtime}",
+  "settings.routing.refused":
+    "Dak huwa dak li Tervin għabba, u mhux dak li jgħid il-fajl issa, li ma jistax jintuża: {problem}",
+  "settings.routing.open": "Iftaħ il-fajl",
+  "settings.routing.outside": "{reason} Huwa {path}. Erġa' agħfas “Iftaħ il-fajl” biex tiftħu.",
+  "settings.projectInstructions.hint":
+    "Fajls ta' istruzzjonijiet li dan ir-repository diġà jġorr, u jekk ir-runtime li tagħżel hux se jobdi kull wieħed.",
+  "settings.terminalProfileForm.hint":
+    "Ħalli l-programm vojt biex tuża x-shell tal-illoggjar tiegħek; l-argumenti jeħtieġu programm li jingħaddu lilu.",
+  "settings.terminalProfiles.hint":
+    "Profil wieħed għal kull terminal imsemmi: programm, argumenti, direttorju, ambjent, dehra. Tema ssettjata hawn tpinġi dak il-pannell biss u tħalli l-kromu tat-tieqa waħdu.",
+  "settings.helpCompletion.hint":
+    "Analizza --help għal kmandi li x-shell tiegħek m'għandux tlestijiet għalihom. Mitfi b'mod prestabbilit, għax iħaddem il-programm biex jaqra l-flags tiegħu.",
+  "settings.aliases.hint":
+    "Moqri mix-shell tiegħek biex alias jiġi espandut qabel jiġi kklassifikat ir-riskju tiegħu, u tara x'fil-fatt se jaħdem.",
+  "settings.supervisor.hint":
+    "Liema proċess jippossjedi l-psewdo-terminals tal-pannelli tiegħek: proċess tiegħu stess fl-isfond, imsejjaħ id-daemon, jew din it-tieqa fejn dak ma setax jintuża. Id-daemon iżomm il-pannelli għaddejjin minkejja tieqa li taqa', kull pannell jgħid fuq l-evidenza tiegħu stess jekk is-sessjoni tiegħu ġietx lura, u pannell li d-daemon tiegħu marr qatt ma jiġi rrappurtat bħala maħruġ: xejn ma osservah joħroġ.",
+  "settings.pauseAgents": "Waqqaf temporanjament l-aġenti wieqfa",
+  "settings.pauseAgents.hint":
+    "Għal aġent f'pannell li jgħid meta tintemm id-dawra tiegħu, bħalma jagħmel Claude Code. Qatt waqt li jaħdem jew jistennik. Hu u s-servers MCP tiegħu imbagħad ma jagħmlu xejn sakemm tmur hemm jew tittajpja.",
+  "settings.pauseAgents.never": "Qatt",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminals li jibqgħu għaddejjin",
+  "settings.label.keepTerminals": "Żomm it-terminals għaddejjin meta Tervin jagħlaq",
+  "settings.keepTerminals.hint":
+    "Proċess ta' Tervin stess iżommhom, għalhekk ikomplu meta tagħlaq, taġġorna jew jaqa'. Jibda ma' Tervin u qatt mal-illoggjar. Jekk xejn ma jikkonnettja miegħu għal sebat ijiem, jintemm bit-terminals fih.",
+  "settings.keepTerminals.next":
+    "Japplika fit-tnedija li jmiss. Mitfi, terminals ġodda jintemmu ma' Tervin, u dawk diġà miżmuma jibqgħu sakemm twaqqafhom.",
+  "settings.keepTerminals.needsRestore":
+    "“Erġa' iftaħ l-aħħar sessjoni” huwa mitfi, għalhekk l-ebda pannell ma kien jiġi lura għalihom.",
+  "settings.keepTerminals.none": "L-ebda terminal mhu miżmum.",
+  "settings.keepTerminals.attach": "Kull terminal ieħor jista' jurihom: tervin attach.",
+  "settings.label.attachPrefix": "Tast prefiss ta' tervin attach",
 };
 
 export const READ: LanguageFile["READ"] = {};
