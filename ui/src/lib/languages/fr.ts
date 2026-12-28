@@ -6195,6 +6195,233 @@ export const LINES: LanguageFile["LINES"] = {
   "themeEditor.newPaletteFrom": "Nouvelle palette à partir de {name}",
   "themeEditor.cancel": "Annuler",
   "themeEditor.saveChanges": "Enregistrer les modifications",
+  "themeEditor.saveAndApply": "Enregistrer et appliquer",
+  "themeEditor.name": "Nom",
+  "themeEditor.id": "Identifiant",
+  "themeEditor.drawnFor": "Dessinée pour",
+  "themeEditor.aDarkBackground": "Un fond sombre",
+  "themeEditor.aLightBackground": "Un fond clair",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Indique contre quoi ces teintes ont été choisies. Une palette dessinée pour une page claire se lit mal sur le terminal sombre.",
+  "themeEditor.note": "Note",
+  "themeEditor.oneLineOnWhatThis": "Une ligne sur l’usage de cette palette. Affichée dans le sélecteur.",
+  "themeEditor.exportToAFile": "Exporter vers un fichier",
+  "themeEditor.importFromAFile": "Importer depuis un fichier…",
+  "themeEditor.deleteConfirm": "Supprimer {name} · confirmer",
+  "themeEditor.keepIt": "La garder",
+  "themeEditor.deletePalette": "Supprimer la palette",
+  "themeEditor.previewTerminal": "Aperçu · terminal {name}",
+  "themeEditor.oneColourIsNotA":
+    "Une couleur n’est pas encore une valeur hex, ceci est donc la dernière palette complète.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Le contraste ne peut pas être mesuré tant que chaque couleur n’est pas une valeur hex.",
+  "themeEditor.whatTheWellIsRead": "ce à travers quoi le puits est lu, où le WCAG AA est de {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "la sortie propre d’un programme, illisible sous {aaLarge}:1",
+  "themeEditor.contrast": "Contraste",
+  "themeEditor.aWarningNotABlock":
+    "Un avertissement, pas un blocage : la palette s’enregistre dans les deux cas.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "le noir ansi est exactement le puits, un programme qui remplit un bloc avec ne peint donc rien",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · mesuré sur le terminal {name2}, celui en vigueur",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} emplacements de palette sur le terminal {name} · le plus faible {name2} à {ratio} · {n2} sous le WCAG AA, ce qui est ordinaire pour les emplacements vifs et estompés",
+  "themeEditor.ansiBlackAFillRather":
+    "noir ansi · {ratio} · une couleur de remplissage plutôt que de texte, elle est donc mesurée et non comptée ci-dessus",
+  "themeEditor.swatch": "échantillon {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Aucun Thread ouvert. Décrivez une tâche dans la zone de saisie ci-dessous et envoyez-la avec",
+  "threadPanel.theSendButton": "le bouton Envoyer",
+  "threadPanel.nothingHasHappenedOnThis": "Rien ne s’est encore passé sur ce Thread.",
+  "threadPanel.typesThisAtTheFocused":
+    "Tape ceci à l’invite du volet qui a le focus. Aucun Return n’est envoyé avec ; les raccourcis de votre shell s’appliquent.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Reprendre",
+  "threadPanel.tools": "Outils",
+  "threadPanel.edits": "Modifications",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Coût",
+  "threadRecord.inProgress": "en cours",
+  "threadRecord.toDo": "à faire",
+  "tmuxSessions.detach": "Détacher",
+  "tmuxSessions.cancel": "Annuler",
+  "tmuxSessions.attachAsTabs": "Attacher en onglets",
+  "triggers.newTrigger": "Nouveau déclencheur",
+  "triggers.yourTriggersCouldNotBe": "Vos déclencheurs n’ont pas pu être lus : {unavailable}",
+  "triggers.readingYourTriggers": "Lecture de vos déclencheurs…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin stocke jusqu’à {maxStored} déclencheurs et cette liste en a déjà {n}. Rien n’a été ajouté.",
+  "triggers.theLastSaveIsStill":
+    "Le dernier Enregistrer est encore en cours de stockage. Appuyez de nouveau sur Enregistrer quand il sera fini.",
+  "triggers.nothingWasSaved": "Rien n’a été enregistré. {blank}",
+  "triggers.nothingWasSaved2": "Rien n’a été enregistré. {reason}",
+  "triggers.nothingWasSaved3": "Rien n’a été enregistré. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Enregistré. {n, plural, one {# déclencheur compare} other {# déclencheurs comparent}} la sortie maintenant.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} La liste montre maintenant la leur avec vos changements par-dessus ; vérifiez-la, puis Enregistrer.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} comparent la sortie maintenant, sur {n} stockés ici et {n2} dans ce projet. Jusqu’à {maxEnabled} déclencheurs activés sont compilés à la fois ; jusqu’à {maxStored} sont stockés.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} de ceux-ci sont activés et {maxEnabled} sont compilés à la fois. Enregistrer cette liste laisse les autres nommés et ne comparant rien.",
+  "triggers.youHaveNoTriggers": "Vous n’avez aucun déclencheur.",
+  "triggers.addATrigger": "Ajouter un déclencheur",
+  "triggers.belowWritesAPatternAnd":
+    "ci-dessous écrit un motif et rien d’autre : rien ne s’exécute et rien n’est envoyé tant qu’une action ne le demande pas.",
+  "triggers.save": "Enregistrer",
+  "triggers.changesHereAreNotSaved":
+    "Les changements ici ne sont pas enregistrés, et ne comparent rien tant qu’ils ne le sont pas.",
+  "triggers.isSwitchedOn": "{name} est activé",
+  "triggers.close": "Fermer",
+  "triggers.edit": "Modifier",
+  "triggers.remove": "Retirer",
+  "triggers.tervinCouldNotPutThis": "Tervin n’a pas pu soumettre ce motif au moteur : {reason}",
+  "triggers.editing": "Modification de « {name} »",
+  "triggers.name": "Nom",
+  "triggers.patternMatchedOneLineAt":
+    "Motif. Comparé une ligne à la fois, séquences d’échappement déjà retirées, de sorte que",
+  "triggers.and": "et",
+  "triggers.areTheEndsOfThe": "sont les extrémités de la ligne.",
+  "triggers.sampleOutputPasteWhatA":
+    "Exemple de sortie. Collez ce qu’un volet a affiché : ce texte est analysé par le moteur qu’exécute un volet, sans volet, fichier ni processus derrière.",
+  "triggers.whatAMatchDoesChosen":
+    "Ce que fait une correspondance, choisi ici. Un déclencheur qui ne demande rien de tout cela correspond en silence.",
+  "triggers.saySoInTheNotice": "Le dire dans le rail des avis",
+  "triggers.oneLineNamingThisTrigger":
+    "Une ligne nommant ce déclencheur et la ligne à laquelle il a correspondu, comptée plutôt que répétée tant qu’il continue de correspondre.",
+  "triggers.noteTheMatchOnThe": "Noter la correspondance sur le Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Écrit la ligne correspondante sur le Block dans lequel la commande s’est exécutée. Il faut un Block : un volet sans intégration au shell, ou ouvert directement sur une autre machine, est comparé et n’a rien sur quoi écrire une note.",
+  "triggers.noOpenPaneIsForming":
+    "Aucun volet ouvert ne forme de Blocks pour l’instant, une note n’a donc nulle part où se poser.",
+  "triggers.runACommand": "Exécuter une commande",
+  "triggers.waitsForTheMatchedCommand":
+    "Attend que la commande correspondante se termine, puis la soumet à Tervin Rules comme un acteur sans surveillance : tapée à l’invite seulement si une règle ou une personne l’autorise. Un déclencheur qui exécute déjà quelque chose ne le redémarre pas, et une correspondance dans un volet sans limites de commandes est refusée par son nom.",
+  "triggers.startAThreadAboutThe": "Démarrer un Thread sur la correspondance",
+  "triggers.waitsForTheMatchedCommand2":
+    "Attend que la commande correspondante se termine, puis démarre un Thread avec votre prompt et la sortie de cette commande jointe.",
+  "triggers.attachTheOutputOfThe": "Joindre la sortie de la commande qui a correspondu",
+  "triggers.theOnlyThingOnThis":
+    "La seule chose sur cette page qui envoie quoi que ce soit hors de cette machine, et le seul consentement qui existe pour cela. Sans lui, aucun Thread n’est démarré du tout.",
+  "triggers.thisTriggerAlsoAsksTo": "Ce déclencheur demande aussi à {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Collez une sortie ci-dessus pour voir à quelles lignes ce motif correspond.",
+  "triggers.thePatternCompiledAndMatched":
+    "Le motif a été compilé et n’a correspondu à aucune ligne de cet exemple, ce qui est une réponse différente d’un motif qui n’a pas pu être compilé.",
+  "triggers.matchingLines": "{n, plural, one {# ligne correspondante} other {# lignes correspondantes}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Les numéros sont ceux qu’un Block numérote, en comptant depuis la première ligne de sortie.",
+  "triggers.lineCutToWhatThe": "ligne coupée à ce que lit l’analyseur",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} autres correspondances ont été trouvées et non listées. Un motif qui atteint ce nombre dans un exemple collé l’atteint aussi sur une sortie réelle.",
+  "triggers.onlyTheHeadOfThis":
+    "Seul le début de cet exemple a été analysé. Le reste est plus long que ce que Tervin teste en une fois, rien n’est donc affirmé à son sujet.",
+  "triggers.thisProjectHasNoCommitted": "Ce projet n’a aucun déclencheur commité. Ils forment un",
+  "triggers.inTheRepositoryWhichTervin": "dans le dépôt, que Tervin lit et n’écrit jamais.",
+  "triggers.openTheProjectDirectory": "Ouvrir le répertoire du projet",
+  "triggers.showsWhereItGoes": "montre où il va.",
+  "triggers.offInTheFile": "désactivé dans le fichier",
+  "triggers.runs": "Exécute : {command}",
+  "triggers.startsAThread": "Démarre un Thread : {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(sortie de la commande correspondante jointe)",
+  "triggers.noOutputAttachedSoNothing": "(aucune sortie jointe, rien ne démarre donc)",
+  "triggers.asksToRunACommand":
+    "« {name} » demande à exécuter une commande et sa ligne de commande est vide. Une ligne de commande vide appuie sur Return à l’invite du volet qui a correspondu, quel qu’il soit.",
+  "triggers.asksToStartAThread":
+    "« {name} » demande à démarrer un Thread et son prompt est vide. Le prompt est la totalité de ce qui serait envoyé.",
+  "triggers.theNoteOnTheBlock": "la note sur le Block",
+  "triggers.theOutputItAttachesTo": "la sortie qu’il joint à un Thread",
+  "triggers.thePromptItWouldType": "l’invite à laquelle il taperait sa commande",
+  "triggers.noOpenPaneIsForming2":
+    "Aucun volet ouvert ne forme de Blocks, {what} {n, plural, one {n’a} other {n’ont}} donc rien à quoi s’ancrer. Une correspondance est quand même signalée.",
+  "universalSearch.anyTime": "À tout moment",
+  "universalSearch.pastDay": "Dernier jour",
+  "universalSearch.pastWeek": "Dernière semaine",
+  "universalSearch.pastMonth": "Dernier mois",
+  "universalSearch.and": "{controls} et {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Le filtre} other {Les filtres}} {named} {n, plural, one {n’a pas pu être construit} other {n’ont pas pu être construits}} : {reasons} {n, plural, one {Il manque} other {Ils manquent}} ici parce qu’une lecture a échoué, pas parce qu’il n’y a rien à choisir.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Aucun Block ne correspond à « {query} ». Les Blocks demandent l’intégration au shell : exécutez une commande dans un terminal et son texte, sa sortie et son code de sortie se cherchent ici.",
+  "universalSearch.prompts": "Prompts",
+  "universalSearch.noPromptOrReplyMatches":
+    "Aucun prompt ni réponse ne correspond à « {query} ». Le raisonnement d’un agent est volontairement laissé hors de l’index, une phrase qui n’apparaissait que là n’est donc pas trouvable.",
+  "universalSearch.files": "Fichiers",
+  "universalSearch.noFileMatchesTheIndex":
+    "Aucun fichier ne correspond à « {query} ». L’index parcourt le projet ouvert et respecte .gitignore, un fichier hors de la racine du projet, ou ignoré par git, n’est donc pas cherché.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Aucun commit ne correspond à « {query} ». Les sujets, les noms d’auteur et le début d’un sha sont cherchés, sur l’historique récent de ce dépôt.",
+  "universalSearch.sessions": "Sessions",
+  "universalSearch.noSessionMatches": "Aucune session ne correspond à « {query} ».",
+  "universalSearch.branch": "Branche",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Hôte",
+  "universalSearch.tag": "Étiquette",
+  "universalSearch.thereIsNoFocusedPane": "Aucun volet n’a le focus où mettre « {command} ».",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Cette version ne sait pas ce que la source « {source} » cherche, elle ne peut donc pas dire ce qui correspondrait ici. L’hôte est plus récent que cette interface.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tapez pour chercher dans ce que contiennent les volets ouverts, les commandes que vous avez exécutées, les prompts et réponses de chaque Thread, les noms et le texte des fichiers de ce projet, et les commits de ce dépôt.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Les Blocks, prompts, noms de fichiers et commits n’ont pas été cherchés.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter tape une commande à l’invite du volet qui a le focus. Aucun Return n’est envoyé avec ; les raccourcis de votre shell s’appliquent. Un prompt ouvre son Thread ; une ligne de scrollback ouvre le volet où elle se trouve, et une ligne d’un fichier y ouvre le fichier.",
+  "universalSearch.searching": "Recherche…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Seulement ce qu’ont exécuté les Threads de {agent}. Une commande que vous avez tapée dans un volet ordinaire n’a pas de Thread, elle n’est donc pas ici même si elle correspond.",
+  "universalSearch.thereIsNoTableBehind":
+    "Il n’y a aucune table derrière ceux-ci, ce n’est donc pas la même réponse que « rien n’a correspondu ».",
+  "universalSearch.thisSourceReportedMatches":
+    "{n, plural, one {Cette source a signalé # correspondance} other {Cette source a signalé # correspondances}}",
+  "universalSearch.andThisBuildCouldNot": "et cette version n’a pas pu dessiner",
+  "universalSearch.notSearched": "non cherché",
+  "universalSearch.matches": "{n, plural, one {# correspondance} other {# correspondances}}",
+  "universalSearch.soFar": "{counted} jusqu’ici",
+  "universalSearch.theMostAskedFor": "{counted} · le plus demandé",
+  "universalSearch.aPaneThatHasClosed": "un volet qui a été fermé",
+  "universalSearch.and2": "{set} et {last}",
+  "universalSearch.open": "ouvert",
+  "webPage.webPage": "page web : {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "D’abord un terminal. Les agents tournent à côté de votre shell, et Tervin garde une trace de ce que chacun a fait.",
+  "welcome.whereAgentsAreStarted": "Où l’on démarre les agents",
+  "welcome.from": "Depuis",
+  "welcome.agents": "Agents",
+  "welcome.n3OrACardOn": "(⌘3) ou d’une carte sur",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Un agent démarré là tourne sous Tervin Rules, dans son propre worktree git sauf si vous choisissez le répertoire du projet.",
+  "welcome.anAgentYouTypeInto": "Un agent que vous tapez vous-même dans un volet, comme",
+  "welcome.isRecordedAsAThread":
+    ", est enregistré comme un Thread mais n’est pas sous gate : Tervin voit ce qu’il fait et ne peut pas l’arrêter.",
+  "welcome.whatObservedMeans": "Ce que veut dire « observé »",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin a vu l’action et n’a pas pu l’arrêter. Là où un runtime attend la réponse de Tervin, l’interface dit approuvé ou refusé ; là où il ne l’attend pas, elle dit observé, jamais approuvé.",
+  "welcome.offUntilYouTurnThem": "Désactivé jusqu’à ce que vous l’activiez",
+  "welcome.externalControl": "Contrôle externe :",
+  "welcome.andApplescriptSettingsBridge": "et AppleScript (Réglages › Pont)",
+  "welcome.andProjectFilesOverMcp":
+    ", et les fichiers du projet via MCP, chacun par son propre interrupteur (Réglages › Pont)",
+  "welcome.touchIdInFrontOf": "Touch ID devant les approbations High et Critical",
+  "welcome.bannersRaisedByAProgram":
+    "Les bannières levées par un programme dans un volet (Réglages › Notifications)",
+  "welcome.tokenUseCostMachineLoad":
+    "Utilisation de tokens, coût, charge de la machine, versions des outils, et pour chaque volet l’environnement Python, la version de Node et le contexte Kubernetes (Réglages › Affichages)",
+  "welcome.nothingLeavesThisMachineThat": "Rien ne quitte cette machine que vous n’ayez joint.",
+  "workflows.isNotInAnExtension":
+    "{path} n’est plus dans une extension en usage. Cette liste vient d’être lue.",
+  "workflows.isNotInThisProjects":
+    "{path} n’est plus dans le .tervin/ de ce projet. Cette liste vient d’être lue.",
+  "workflows.wroteBytesTo": "{bytes} octets écrits dans {path}.",
+  "workflows.thereIsNoPaneTo": "Il n’y a aucun volet où exécuter un workflow.",
+  "workflows.workflows": "Workflows",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ dans {projectRoot}",
+  "workflows.close": "Fermer",
+  "workflows.readingThisProjectsWorkflows": "Lecture des workflows de ce projet…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Ce projet n’a aucun workflow. Un workflow est un fichier YAML que vous commitez dans",
 };
 
 export const READ: LanguageFile["READ"] = {};
