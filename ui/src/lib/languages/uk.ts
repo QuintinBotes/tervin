@@ -8097,6 +8097,430 @@ export const LINES: LanguageFile["LINES"] = {
     "Надіслано агенту {n, plural, one {# пункт} few {# пункти} many {# пунктів} other {# пункту}} о {at}.",
   "pullRequest.openingThePullRequest": "Відкриваємо pull request",
   "pullRequest.merging": "Злиття",
+  "pullRequest.recordingTheVerdict": "Записуємо вердикт",
+  "pullRequest.readingThePullRequest": "Читаємо pull request",
+  "pullRequest.originWasAtWhenThis":
+    "origin/{branch} був на {pushedHead}, коли цей клон востаннє його бачив, а гілка тут на {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Цей клон не бачив {branch} на origin.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Запуште її в «Зробити коміт і push», у копії репозиторію цього Task, або командою git push -u origin {branch}.",
+  "pullRequest.thePullRequestCouldNot": "Не вдалося прочитати pull request",
+  "pullRequest.theBranchIsOnOrigin":
+    "Гілка на origin, а чи є в неї відкритий pull request, прочитати не вдалося",
+  "pullRequest.theTasksBranchCouldNot": "Не вдалося прочитати гілку Task",
+  "pullRequest.theBranchThePullRequest": "Не вдалося прочитати гілку, в яку зливається pull request",
+  "pullRequest.pullRequestIsOpenApprove":
+    "Pull request #{number} відкритий. «Схвалити» записує вердикт на коміті {short} і не чіпає гілку; «Злити» нижче, щойно той коміт схвалено.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "Незакомічені зміни у worktree не входять у той коміт. «Відхилити» й «Повернути» залишають pull request відкритим на GitHub.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "GitHub злив pull request #{number}. «Схвалити» позначає Task як «Готово» й нічого тут не зливає; worktree і гілку збережено.",
+  "pullRequest.theBranchHereIsAt": "Гілка тут на {localHead}, а це не {head}, коміт, який злив GitHub.",
+  "pullRequest.refreshPullRequest": "Оновити pull request",
+  "pullRequest.readThroughGhAt": "Прочитано через gh о {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Коли він востаннє відповів, pull request #{number} був {state}: {url}",
+  "pullRequest.draft": ", чернетка",
+  "pullRequest.intoAt": "{state}{draft}, у {base}, на {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "GitHub не повідомляє про перевірки.",
+  "pullRequest.send": "Надіслати {check}",
+  "pullRequest.readingTheLog2": "Читаємо журнал.",
+  "pullRequest.itsNameAndLinkAre": "{missing} Його назву й посилання надіслано.",
+  "pullRequest.moreReviewThreadsWereNot": "Ще обговорень рев'ю не прочитано: {threadsUnread}.",
+  "pullRequest.githubReportsNoReviewThreads": "GitHub не повідомляє про обговорення рев'ю.",
+  "pullRequest.noAuthor": "Без автора",
+  "pullRequest.on": "{said} на {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "Ще коментарів не прочитано: {commentsUnread}.",
+  "pullRequest.sendTheThreadOn": "Надіслати обговорення на {t}",
+  "pullRequest.sendTickedToTheAgent": "Надіслати позначене агенту",
+  "pullRequest.composingTheDraft": "Складаємо чернетку",
+  "pullRequest.runsThisWithTheTitle": "Виконує це, з назвою й текстом вгорі:",
+  "pullRequest.draftThePullRequestTo": "Складіть чернетку pull request, щоб прочитати її перед створенням.",
+  "pullRequest.mergeIsNotOffered": "Злиття не пропонується. {reason}",
+  "reach.anUnnamedCommit": "коміт без назви",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# залежний не змінено й не перевірено тестами} few {# залежні не змінено й не перевірено тестами} many {# залежних не змінено й не перевірено тестами} other {# залежного не змінено й не перевірено тестами}} з {total}, які {m, plural, one {має # змінений символ} few {мають # змінені символи} many {мають # змінених символів} other {має # зміненого символу}}, за Proofmesh на знімку {snapshot} ({commit}).",
+  "reach.askingProofmesh": "Запитуємо Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Перевірити, чого торкається ця зміна (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh не зміг відповісти: {problem}",
+  "reach.commits": "Коміти {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Незакомічена робота тут не охоплена: Proofmesh читає коміти, тож її перевіряють, щойно агент зробить коміт.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), що змінився; сам не змінений і не перевірений тестами. Підстава: {basis}.",
+  "reach.moreNotListed": "Ще не перелічено: {n}.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh не знайшов тесту, який дістає цю зміну.",
+  "reach.testsThatReachThisChange": "Тести, що дістають цю зміну, за Proofmesh: {tests}.",
+  "reach.theListMayMissTests": "У списку можуть бути пропущені тести: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Немає аркуша, і нічого не надіслано: {reason}",
+  "reviewVoice.itDidNotRun": "Не виконано: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "Tervin не має відповіді про це рев'ю, і воно могло виконатися: {reason}",
+  "reviewVoice.stopDidNotReachThe": "«Зупинити» не дійшло до рев'ю.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} У сховищі review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice не дав звіту про запуск {runId}. {out}",
+  "reviewVoice.readingTheCommits": "Читаємо коміти…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Рев'ю комітів у Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Рев'ю {head} проти {base} у review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "з конфігурацією в {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Надсилає diff комітів від {mergeBase} до {head} ({length}) до Claude через Claude Code за адресою {claude}{sheet}. Це оплачується з того облікового запису, в який там увійшли, і Tervin його не перевіряв.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Його агенти можуть читати будь-який файл того коміту та все, що review-voice кладе в теку рев'ю: змінені файли, якими вони були до нього, останні десять комітів кожного, хто писав коміти, його звіти про зміну та його конфігурацію на базовому коміті, з іменами рецензентів і командами. Те, що вони читають, теж іде до Claude.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Уривки з минулих рев'ю з {store} можуть піти разом з ним: ваші та будь-які інших людей чи з інших репозиторіїв, які review-voice туди синхронізував. Рев'ю записується там, під {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Незакомічені зміни не рев'юються. Нічого не публікується в GitHub, і власні команди репозиторію не виконуються. Його агенти виконуються в межах review-voice, а не Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice пропустив документ із домовленостями: {line}",
+  "reviewVoice.reviewingAgainst": "Рев'юємо {head} проти {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} на {short} проти {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice не залишив diff для порівняння з аркушем.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diff, який узяв review-voice, не той, що показував аркуш.",
+  "reviewVoice.heldBack": "Стримано, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Запуск {runId} у сховищі review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Немає звіту для показу. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "Зупинено через {stoppedAfterSecs} с, тож це не все рев'ю.",
+  "reviewVoice.onASignal": "за сигналом",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice завершився з кодом {exit}, тож це не завершене рев'ю. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice не підняв жодного зауваження",
+  "reviewVoice.raised": "піднято: {n}",
+  "reviewVoice.heldBack2": ", стримано: {n}",
+  "rewrite.yourProjectDirectory": "Тека вашого проєкту",
+  "rewrite.readingTheStashes": "Читаємо stash.",
+  "rewrite.thereIsNoStashIn": "У цьому репозиторії немає stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stash належать усьому репозиторію, хоч би в якій робочій копії їх зробили.",
+  "rewrite.apply": "Застосувати",
+  "rewrite.appliedToAndKept": "Застосовано до {where} і збережено.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Застосовано до {where} і знято зі списку. git stash store {sha} повертає його.",
+  "rewrite.drop": "Drop",
+  "rewrite.thisTakesOffTheList": "Це знімає “{subject}” зі списку, не застосовуючи.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Відкинуто. Доки git не прибереться, git stash store {sha} повертає його.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Виберіть, чию копію репозиторію перенакласти на теку вашого проєкту.",
+  "rewrite.readingTheCommits": "Читаємо коміти.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# коміт} few {# коміти} many {# комітів} other {# коміту}} гілки {branch}, спершу найстаріші, на {target}, де тека вашого проєкту.",
+  "rewrite.thisCopyOfTheRepo":
+    "Ця копія репозиторію або тека вашого проєкту змістилася, відколи ці коміти прочитано. «Оновити» прочитає їх знову.",
+  "rewrite.runTheRebase": "Виконати rebase",
+  "rewrite.andLeavesOut": "і не включає {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin спершу зберігає кожне нове повідомлення в git; команда називає його за ідентифікатором.",
+  "rewrite.thisRewritesRunItWhen":
+    "Це переписує {branch}{dropped}. Виконуйте, коли жоден агент не працює в цій копії репозиторію. git branch <name> {headSha} повертає те, що це замінило.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase зупинився на півдорозі. Вирішіть це в «Конфліктах». {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase зупинився на півдорозі.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Виконано rebase. git branch <name> {before} повертає те, що це замінило.",
+  "rewrite.chooseWhoseCopyOfThe2": "Виберіть, чию копію репозиторію показати з її контрольними точками.",
+  "rewrite.readingTheCheckpoints": "Читаємо контрольні точки.",
+  "rewrite.noCheckpointYetOneIs":
+    "Ще немає контрольної точки. Її роблять перед кожним промптом агенту та після кожної команди, що тут завершується.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Зроблено перед надсиланням кожного промпту агенту та після кожної команди, що тут завершилася, спершу найновіші. Файли, які git ігнорує, і репозиторії, клоновані всередині цього, в них не входять, і відновлення їх не чіпає. Зупиніть агента перед відновленням.",
+  "rewrite.restore": "Відновити",
+  "rewrite.thisPutsTheFilesIn":
+    "Це повертає файли в цій копії репозиторію в той стан, який був тут. Коміти лишаються як є. Tervin спершу робить контрольну точку файлів, якими вони є зараз, тож нічого не втрачено.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Відновлено. Контрольна точка {before} тримає файли, якими вони були, і її відновлення повертає їх.",
+  "verdict.currentRole": "{roleName} (поточна Role)",
+  "verdict.noRole": "Без Role",
+  "verdict.runtimeNotRecorded": "runtime не записано",
+  "verdict.runtimeLastRecorded": "{runtimeName} (runtime, записаний востаннє)",
+  "verdict.testsReportedInTheOutput":
+    ", тести, повідомлені у виводі {testsCommand}: пройдено {passed}, невдалих {failed}",
+  "verdict.noTestRunObserved": ", запуску тестів не спостережено",
+  "verdict.on": "{role} на {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Не вдалося прочитати її зміну",
+  "verdict.changedSinceTheBase": "{files} змінено відносно бази",
+  "verdict.outsideThisProjectsDirectoryWhich": "{outside} поза текою цього проєкту, які схвалення теж зливає",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} не закомічено, чого схвалення не зливає",
+  "verdict.testsReportedInTheOutput2":
+    "Тести, повідомлені у виводі {testsCommand}: пройдено {passed}, невдалих {failed}",
+  "verdict.noTestRunObserved2": "Запуску тестів не спостережено",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Не вдалося оновити вердикти, що очікують: {reason}",
+  "verdict.approve": "Схвалити",
+  "verdict.approveAndMerge": "Схвалити й злити",
+  "verdict.pickedOnTheVerdictIs": "{title}: вибрано на {key}. Вердикт стосується її роботи.",
+  "verdict.recordingTheVerdict": "Записуємо вердикт",
+  "verdict.waitingForGithub": "Чекаємо на GitHub",
+  "verdict.readingPendingVerdicts": "Читаємо вердикти, що очікують",
+  "verdict.chooseTheTaskThisVerdict": "Виберіть Task, якого стосується цей вердикт",
+  "verdict.pickALaneFirst": "Спершу виберіть доріжку",
+  "verdict.thePickedLanesBranchCould": "Не вдалося прочитати гілку вибраної доріжки",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Узгодьте незавершений запуск перед «Схвалити й злити»",
+  "verdict.writeANoteBeforeSend": "Напишіть примітку перед «Повернути» чи «Відхилити»",
+  "verdict.writeTheReasonForApproving": "Напишіть у примітці, чому схвалюєте всупереч Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: схвалено на {head}. Нічого не злито.",
+  "verdict.approvedGithubHadAlreadyMerged": "Схвалено. GitHub уже злив це; worktree і гілку збережено.",
+  "verdict.approvedAndSquashMergedThe": "Схвалено й злито через squash; worktree і гілку видалено.",
+  "verdict.approvedNoWorktreeToDelete": "Схвалено. Нема worktree для видалення, і злиття не виконувалося.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Відхилено й скасовано; будь-який worktree зберігається до архівування.",
+  "verdict.sentBackToInProgress": "Повернуто в «У роботі» з приміткою як наступним промптом.",
+  "verdict.sentBackToReadyFor":
+    "Повернуто в «Готово для агента» з прикріпленою приміткою. Немає Thread, якому надіслати промпт у цьому вікні.",
+  "verdict.itsCardSaysWhatBecame": "Її картка каже, що сталося з іншими доріжками.",
+  "verdict.pickTheLaneThisVerdict":
+    "Виберіть доріжку, якої стосується цей вердикт. Її робота стає роботою Task, і вибір роблять один раз.",
+  "verdict.rejectNeedsNoPickIt":
+    "«Відхилити» не потребує вибору: воно зупиняє кожну доріжку й зберігає їхні worktree, доки Task не заархівовано.",
+  "verdict.anyVerdictStopsTheOther":
+    "Будь-який вердикт зупиняє інші доріжки. «Схвалити» потім вилучає їхні worktree там, де нічого не лишилося незакоміченим, і зберігає їхні гілки. Файли, які git ігнорує, зникають разом з worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Узгодьте незавершений запуск перед «Схвалити й злити»; бракує запису його гілки чи worktree.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. «Відхилити» зберігає його до архівування; «Схвалити й злити» видаляє його та його гілку після того, як злиття відбудеться.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Нема worktree для видалення. «Схвалити» записує вердикт без виконання злиття.",
+  "verdict.or": "{approveLabel} або",
+  "verdict.aRunningThreadWasObserved":
+    "Під час останнього оновлення в цьому вікні спостерігався Thread, що виконується. «Повернути» перевіряє знову перед надсиланням цієї примітки; {github}«Відхилити» просить його зупинитися.",
+  "verdict.noThreadToPromptWas":
+    "Під час останнього оновлення в цьому вікні не спостерігалося Thread, якому надіслати промпт. «Повернути» перевіряє знову й прикріплює примітку в «Готово для агента», якщо жоден не виконується.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Те, чи живий Thread, стосується лише цього вікна; Thread під демоном, якого це вікно ніколи не запускало, тут не спостерігається.",
+  "verdict.squashIntoAsReviewLast": "Squash у {landsOn}, як Review востаннє прочитав його",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash у гілку проєкту, яку тут назвуть, щойно прочитано зміну Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Налаштувань squash, merge чи rebase для кожного проєкту ще не зроблено.",
+  "verdict.theCommitMessageUsesThe":
+    "Повідомлення коміту використовує ключ Task, назву й наявні відомості про авторство; редагування тут ще не зроблено.",
+  "verdict.theLanesConvergedEveryOne": "Доріжки збіглися: кожна, що виконувалася, закомітила той самий вміст",
+  "verdict.taskAwaitingVerdict": "Task, що чекає вердикту",
+  "verdict.chooseATask": "Виберіть Task",
+  "verdict.tasksInReview": "Task на рев'ю",
+  "verdict.noGateWasRecordedFor": "Для цього Task не записано гейта",
+  "verdict.sendBack": "Повернути",
+  "verdict.reject": "Відхилити",
+  "runs.theRunsCouldNotBe": "Не вдалося прочитати запуски",
+  "runs.readRunsAgain": "Прочитати запуски знову",
+  "runs.noRunsMatchThisPage": "Жоден запуск не відповідає цій сторінці",
+  "runs.showNewestRuns": "Показати найновіші запуски",
+  "runs.newTabInTheCommand": "Нова вкладка в палітрі команд",
+  "runs.opensAShellItsFinished": "відкриває оболонку; її завершені команди з'являються тут.",
+  "runs.theTraceCouldNotBe": "Не вдалося прочитати трасу",
+  "runs.readTraceAgain": "Прочитати трасу знову",
+  "runCheckpoints.passed": "пройдено: {passed}",
+  "runCheckpoints.failed": "невдалих: {failed}",
+  "runCheckpoints.theSameFilesAsThe": "Ті самі файли, що й у взятому коміті",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Без змін від попередньої контрольної точки",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} від попередньої контрольної точки",
+  "runCheckpoints.checkpointsOnRun": "Контрольні точки на run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Читаємо контрольні точки.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Ще немає контрольних точок. Її роблять після кожної команди, що завершується в копії репозиторію цього Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "У Tervin немає контрольної точки команд цього Thread. Їх роблять лише для агента з власною копією репозиторію, і вони зникають, коли цю копію вилучають.",
+  "runs.you": "Ви",
+  "runs.sidecarTervinStarted": "{name} (супутня програма, яку запустив Tervin)",
+  "runs.extensionsProgram": "{id} (програма розширення)",
+  "runs.notKnown": "невідомо",
+  "runs.anActorThisBuildCannot": "учасник, якого ця збірка не може прочитати",
+  "runs.notObserved": "не спостережено",
+  "runs.rowsCheckedEverySealAgreed": "Перевірено рядків: {checked}; кожна печатка збігається.",
+  "runs.firstBrokenSealRowRun":
+    "Перша порушена печатка: рядок {atSeq}, Run {runId}; перевірено рядків: {checked}. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Не вдалося прочитати рядок {atSeq}, Run {runId}; перевірено рядків: {checked}. {detail}",
+  "runs.theEndDoesNotMatch": "Кінець не збігається: {detail}; перевірено рядків: {checked}.",
+  "runs.sealCannotDecideAtRow":
+    "Печатка не може вирішити на рядку {atSeq}, Run {runId}; перевірено рядків: {checked}. {detail}",
+  "runs.theTraceCouldNotBe2": "Не вдалося скопіювати трасу: {reason}",
+  "runs.theChainCouldNotBe": "Не вдалося перевірити ланцюг: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Runs записують, що сталося; події Thread показують, що спостерігалося.",
+  "runs.thisPageReachedItsLimit": "; ця сторінка досягла своєї межі, тож їх може лишатися більше",
+  "runs.rowsReadNewestFirst": "Прочитано рядків: {n}, спершу найновіші{runs}.",
+  "runs.traceCopiedAsMarkdown": "Трасу скопійовано як Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Буфер обміну відмовив у трасі.",
+  "runs.copiedAsAnUnsignedIn":
+    "Скопійовано як непідписаний in-toto statement. Це не підпис: кожен, хто може переписати весь файл, може разом з ним переписати ланцюг.",
+  "runs.theClipboardRefusedTheStatement": "Буфер обміну відмовив у statement.",
+  "settings.typeACommandLineTo": "Наберіть командний рядок, щоб спершу спробувати.",
+  "about.theAgentNativeTerminalWorkspace": "Агентський термінальний робочий простір.",
+  "about.version": "Версія {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "База простору, Block, події та журнал аудиту зберігаються локально.",
+  "about.noTelemetryNoCloudSync":
+    "Жодної телеметрії. Жодної хмарної синхронізації. Жодного облікового запису.",
+  "about.tervinItselfReachesTheNetwork":
+    "Сам Tervin виходить у мережу лише там, де це перелічено в SECURITY.md, кожен раз із тим, що він несе. Агент, якого ви запускаєте, — окрема програма і з'єднується з власним постачальником. Для кожного увімкненого вами HTTP MCP-сервера Tervin дає сумісному агенту ACP URL і заголовки, включно з будь-яким bearer-токеном. Агент під'єднується до сервера.",
+  "agents.tervinDidNotFindThe": "Tervin не знайшов {displayName}. Примітка нижче каже, як це встановити.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin знайшов {displayName} готовим до запуску. Виявлення не виконує жодного ходу, тож це не доказ, що він працює.",
+  "agents.tervinFoundAndItIs": "Tervin знайшов {displayName}, і він не готовий. Примітка нижче каже чому.",
+  "agents.duplicateId": "ідентифікатор-дублікат: {shadowedProfileNote}",
+  "agents.sharedAccount": "спільний обліковий запис",
+  "agents.aVariableShownAs": "Змінна, показана як",
+  "agents.isReadFromTheEnvironment":
+    "читається із середовища, в якому запущено Tervin; Tervin не зберігає її значення. Якщо її там не задано, Thread не запускається й каже, якої бракує.",
+  "agents.profilesLiveIn": "Профілі живуть у",
+  "agents.theTervinConfigDirectory": "теці конфігурації Tervin",
+  "agents.andAnEditThatDoes":
+    ", а про редагування, яке не вдається розібрати, повідомляють, залишаючи завантажені профілі у вжитку.",
+  "agents.mcpServersForAcpAgents": "Сервери MCP для агентів ACP живуть у",
+  "agents.readByEachSessionAs": ", їх читає кожен сеанс під час запуску.",
+  "agents.addProfile": "Додати профіль",
+  "agents.lookingForInstalledAgents": "Шукаємо встановлених агентів…",
+  "agents.tervinGates": "Tervin ставить гейт",
+  "agents.observed2": "Спостережено",
+  "agents.theListsBelowAreThings":
+    "Списки нижче — те, що сталося, а runtime без жодного з них відсутній, а не показаний нулем.",
+  "agents.supportedWhereARuntimeSupports":
+    "Підтримується, де це підтримує runtime, і ніде не обов'язково: власні гейт дозволів, план і події інструментів Tervin не передаються через MCP.",
+  "agents.channelRelay": "Ретранслятор каналу {level}: {channelRelay}",
+  "agents.servers": "серверів: {n}",
+  "agents.n1ToolInTheSession": "1 інструмент у сеансі",
+  "agents.toolsInTheSession": "інструментів у сеансі: {tools}",
+  "agents.mcpServersForAcpAgents2": "Сервери MCP для агентів ACP налаштовуються в",
+  "agents.whichEachSessionReadsAs":
+    ", які кожен сеанс читає під час запуску; сервер з'являється вгорі, щойно сеанс про нього повідомив.",
+  "agents.notSupported": "не підтримується",
+  "agents.askingTheHostWhetherThe": "Питаємо хост, чи увімкнено сервер MCP…",
+  "agents.add": "Додати",
+  "agents.asAnMcpServerIn":
+    "як сервер MCP у конфігурації вашого агента. Нічого не слухає, доки агент його не запустить: ні сокета, ні порту, лише stdin і stdout цього процесу.",
+  "agents.askingTheHostWhetherProject": "Питаємо хост, чи віддаються нотатки проєкту…",
+  "agents.askingTheHostWhetherPassages": "Питаємо хост, чи віддаються уривки файлів проєкту…",
+  "agents.askingTheHostWhetherExternal": "Питаємо хост, чи увімкнено зовнішнє керування…",
+  "agents.noSocketIsBoundSo":
+    "Жоден сокет не прив'язано, тож tervin ctl нема до чого під'єднатися. Два дієслова AppleScript все ще відповідають програмам, яких допускає вибір нижче. Вимкніть це, щоб закрити їх, або вимкніть і увімкніть, щоб спробувати сокет знову.",
+  "agents.messages": "повідомлень: {n}",
+  "agents.mostRecent": "Найновіше, {row}",
+  "agents.hideMessage": "Сховати повідомлення",
+  "agents.showMessage": "Показати повідомлення",
+  "agents.noMessageBodyWasKept": "Тіло повідомлення не збережено",
+  "agents.partsOfThisMessageWere":
+    "Частини цього повідомлення вилучено перед збереженням. Далі не все, що надіслав runtime.",
+  "agents.reading": "Читаємо…",
+  "agents.nothingIsStoredUnderThis":
+    "Під покажчиком цієї події нічого не збережено. Або адаптер не зберіг з нею тіла, або зберігання вже вилучило його.",
+  "agents.checking": "Перевіряємо…",
+  "agents.add2": "Додати",
+  "agents.theEndpointIsBeingChecked": "Перевіряємо точку доступу.",
+  "agents.aNameAndAnAddress": "Потрібні назва й адреса.",
+  "agents.theNameAndAddressAre": "Назву й адресу записують в agents.toml, причому",
+  "agents.addedIfYouLeaveIt":
+    "додають, якщо ви його пропустите, щоб точка доступу пережила перезапуск. Третє поле — назва змінної середовища, не ключ: її значення читається із середовища, в якому запущено Tervin, і ніколи не пишеться на диск. Якщо її не задано, рядок «Local» у «Постачальниках моделей» так і каже й називає її.",
+  "agents.added": "Додано {displayName}{discovery}.",
+  "agents.adding": "Додаємо…",
+  "agents.theAgentIsBeingAdded": "Додаємо агента.",
+  "agents.aNameAndACommand": "Потрібні назва й команда.",
+  "appearance.block": "Блок",
+  "appearance.underline": "Підкреслення",
+  "appearance.bar": "Риска",
+  "appearance.full16ColourTerminalPalettes":
+    "У комплекті {n} повних 16-колірних палітр термінала, плюс будь-які, що ви напишете. Тема вгорі їх не змінює.",
+  "appearance.weakest1": "найслабший {ratio}:1",
+  "appearance.newPalette": "Нова палітра",
+  "appearance.edit": "Редагувати {name}",
+  "appearance.toChangeAPaletteYou": "Щоб змінити палітру, яку ви написали, спершу застосуйте її.",
+  "appearance.startsFromTheAppliedPalette":
+    "Починається з застосованої палітри; файл палітри імпортують усередині редактора.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Якщо чотири значки після стрілок показуються квадратиками, вибраний шрифт не є Nerd Font.",
+  "appearance.sizePx": "Розмір · {fontSize}px",
+  "appearance.lineHeight": "Висота рядка · {lineHeight}",
+  "appearance.dimInactivePanes": "Притемнення неактивних панелей · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Панелі без клавіатури бліднуть до тла термінала, зупиняючись на {round}%, щоб позначка дзвінка на межі лишалася видимою.",
+  "appearance.scrollbackLines": "Буфер прокручування · рядків: {scrollback}",
+  "appearance.rowsEachPaneKeepsIn":
+    "Рядки, які кожна панель тримає в пам'яті все своє життя. «Знайти» та «Шукати всюди» читають їх усі.",
+  "appearance.measuredByGraphemeCluster": "Міряється за графемними кластерами",
+  "appearance.measuredOneCharacterAtA": "Міряється по одному символу",
+  "appearance.drawsAFlagASkin": "Малює прапор, тон шкіри чи родину ZWJ одним двоклітинковим символом.",
+  "appearance.commandColours": "Кольори команди",
+  "appearance.colourTheCommandAsYou": "Фарбувати команду під час набирання",
+  "appearance.inZshAndBashUnless":
+    "У zsh і bash, якщо ваша оболонка вже не фарбує рядок. У zsh програма, якої не існує, отримує крапкове підкреслення; де Tervin не може визначити, нічого не малюється. В оболонку нічого не надсилається.",
+  "appearance.onForInterfaceText": "Увімкнено для тексту інтерфейсу",
+  "appearance.off": "Вимкнено",
+  "appearance.onInTheTerminalGrid": "Увімкнено в сітці термінала",
+  "appearance.offInTheTerminalGrid": "Вимкнено в сітці термінала",
+  "appearance.joinsAndTheLikeIn": "Об'єднує => != тощо в панелях, де шрифт малює їх одним гліфом.",
+  "appearance.reopeningTheLastSession": "Повторно відкриває останній сеанс",
+  "appearance.startingWithOneEmptyPane": "Починає з однієї порожньої панелі",
+  "appearance.inMemoryOnlyNeverOn":
+    "Лише в пам'яті, ніколи на диску, щонайбільше записів: {pASTEHISTORYCAP}, і очищається, щойно ви це вимкнете. Не історія системного буфера обміну: Tervin не може її читати.",
+  "appearance.keepingTheLast": "Зберігаються останні {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Нічого не зберігається",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Рух слідує налаштуванню «Системні налаштування» → «Спеціальні можливості» → «Дисплей» → «Зменшити рух». Власна анімація програми в терміналі не зачіпається: Tervin не редагує її вивід.",
+  "appearance.tabs": "Вкладки",
+  "appearance.newTerminal": "Новий термінал",
+  "appearance.newTab": "Нова вкладка",
+  "appearance.newPane": "Нова панель",
+  "appearance.newWindow": "Нове вікно",
+  "appearance.fileExplorer": "Оглядач файлів",
+  "appearance.left": "зліва",
+  "appearance.right": "справа",
+  "appearance.clickingAFileOpensIt": "Клацання на файлі відкриває його в панелі.",
+  "appearance.copyPath": "Копіювати шлях",
+  "appearance.besideTheNameTypesThe":
+    "поруч із назвою набирає шлях у лапках оболонки в запрошенні панелі у фокусі без Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Запис про запасний варіант очищено, але рендерер досі закріплено на {renderer}. Виберіть «Автоматично» нижче, щоб Tervin спробував WebGL знову.",
+  "appearance.tryTheFastRendererAgain": "Спробувати швидкий рендерер знову",
+  "appearance.use": "Використати",
+  "appearance.untilTheyHaveBeenOut": "доки їх не було видно хвилину",
+  "appearance.rendererPinnedToPanesOpened":
+    "Рендерер закріплено на {renderer}. Панелі, відкриті відтепер, використовують його; уже відкриті зберігають рендерер, який під'єднали{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin не зміг прочитати правила дошки цього проєкту, тож жодного не перелічено. {unread}",
+  "boardrules.noBoardRulesInThis": "У цьому проєкті немає правил дошки",
+  "boardrules.addRule": "Додати правило",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Виберіть два стани нижче; «Додати правило» зберігає цю пару увімкненою.",
+  "boardrules.board": "дошка",
+  "boardrules.whenATaskMovesInto": "Коли Task переходить у",
+  "boardrules.moveItTo": "перемістити в",
+  "boardrules.moveItTo2": "Перемістити в",
+  "checks.checkName": "Перевірка {n}, назва",
+  "checks.checkCommand": "Перевірка {n}, команда",
+  "checks.runCheckEarlier": "Виконувати перевірку {n} раніше",
+  "checks.runEarlier": "Виконувати раніше",
+  "checks.removeCheck": "Вилучити перевірку {n}",
+  "checks.remove": "Вилучити",
+  "checks.addCheck": "Додати перевірку",
+  "checks.saveChecks": "Зберегти перевірки",
+  "fromotherterminals.on": "{name} на {keys}",
+  "hostdisconnect.wait": "Чекати",
+  "hostdisconnect.pauseTheRun": "Призупинити запуск",
+  "hostdisconnect.whileNoOneIsAttached": "Коли ніхто не під'єднаний до запуску на {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Зупиняє агента сигналом SIGSTOP, коли від'єднується останній клієнт, і продовжує його після під'єднання; запит у дорозі може загубитися. Закрита кришка враховується лише тоді, коли хост помічає: можливо, за години.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin там нічого не задає: де CLI агента запитує, його запит чекає в його панелі, доки ви не під'єднаєтеся знову. Власні налаштування на хості, яких Tervin не читає, можуть дозволити йому діяти без запиту.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Постійну політику лише з відмовами на хості не зроблено: потрібен переглянутий проєкт. Це був би другий обчислювач правил на машині, якою Tervin не керує.",
+  "integrations.gaveNoAnswer": "не дав відповіді",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Контейнер",
+  "isolation.savingTheImagesIdIs": "Зберігаємо: ідентифікатор образу читається з docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Перевіряємо: короткі контейнери запускаються й вилучаються протягом 75 секунд.",
+  "isolation.noTerminalPaneIsOpen": "Немає відкритої панелі термінала, щоб набрати в ній рядок збирання.",
+  "isolation.theFocusedPaneIsOn": "Панель у фокусі на іншій машині, а файлу цього проєкту там немає.",
+  "isolation.thisProjectsPathHoldsA":
+    "Шлях цього проєкту містить лапку чи зворотну скісну риску, які оболонки беруть у лапки по-різному, тож рядок не набирають.",
+  "isolation.theFocusedPaneHasNo": "У панелі у фокусі немає оболонки, в яку набирати.",
+  "isolation.readingDockerNoContainerIs": "Читаємо docker. Жодного контейнера не запускають.",
+  "isolation.defaultTier": "Типовий рівень",
+  "isolation.containerImage": "Образ контейнера",
+  "isolation.imageTag": "Тег образу",
+  "isolation.mounts": "Монтування",
 };
 
 export const READ: LanguageFile["READ"] = {};
