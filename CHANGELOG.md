@@ -14,7 +14,7 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### Pause an agent nobody uses
 
-- Settings, Shell, Pause idle agents: an agent you started in a pane is paused when its turn has ended and nobody has used
+- Settings, Advanced, Shell integration, Pause idle agents: an agent you started in a pane is paused when its turn has ended and nobody has used
   the pane for 10 minutes, or the time you choose. The pane says so, and it goes on when you go there or type. Off by
   default. Never while it works, waits for an answer or runs a command, and it goes on if Tervin quits or crashes.
 

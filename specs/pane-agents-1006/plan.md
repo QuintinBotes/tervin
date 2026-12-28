@@ -24,21 +24,22 @@
 All of these, or nothing happens:
 
 1. The setting is on, and for that long the pane has had no output, no input and no focus.
-2. The agent itself said its turn ended (`OSC 777;notify;warp://cli-agent`, `stop`) and has said nothing
-   since. A session that only started, or said a word Tervin does not know, is a state Tervin does not know.
+2. The agent itself said its turn ended (`OSC 777;notify;warp://cli-agent`, `stop`), has said nothing
+   since, and nobody gave it a line since. A session that only started, or said a word Tervin does not know, is a state Tervin does not know.
 3. The pane's program has not said `working` or `blocked` (OSC 7501), and no password is being read.
 4. The terminal's foreground group is the one seen when the agent spoke: same leader, same start time.
-   A program in it has the agent's name, which `ssh`, `tmux` and `docker` in front of a far agent do not.
+   The leader has the agent's name, which `ssh`, `tmux` and `docker` in front of a far agent do not.
 5. Its leader was started by the pane's own shell, or is the pane's own program. A shell inside the shell
    is left alone: the outer one would see the inner one stop.
-6. Every process under it is in that group and started within 30 s of the leader, and together they used
-   under 1% of a core between two looks 15 s apart.
+6. Every process under it is in that group, and started within 30 s of the leader and before the agent was
+   first asked anything, which Tervin must have seen; and together they used under 1% of a core between
+   two looks 15 s apart.
 
 ## How it goes on
 
 Group first, then shell. On focus, on any write, when the window takes the pane, before a close, when the
-daemon is lost, at quit, and when the setting is switched off. `PtySession::write` and `kill` do the same
-wherever the terminal lives, so `tervin attach` and the daemon's own shutdown are covered.
+daemon is lost, at quit, and when the setting is switched off. For `tervin attach`, which writes to the
+daemon and not through the window, a paused pane's terminal is asked once a second for unread bytes.
 
 A crash: before anything is stopped, `/bin/sh` is started holding a pipe from Tervin, in a group of its
 own. When Tervin is gone the pipe ends, and it sends the two SIGCONTs.
@@ -46,4 +47,14 @@ own. When Tervin is gone the pipe ends, and it sends the two SIGCONTs.
 ## Codex
 
 `codex resume <SESSION_ID>` takes an exact id (`codex resume --help`, 0.180.0). Which session a pane's
-Codex has is not known: see the issue comment and the report. Not built.
+Codex has is not known, so nothing is offered. What was seen, by name only:
+
+- Codex keeps a session in `sessions/<y>/<m>/<d>/rollout-<time>-<uuid>.jsonl`, and the process that has it
+  open holds `thread-writer-locks/<uuid>.lock`. Seen on the desktop app's server, which held two at once.
+- `codex exec --ephemeral` holds neither. No Codex ran in a pane to look at, and starting one was ruled out.
+- 0.180.0 can run on a shared background server (`--no-daemon`: "Run without the shared background server,
+  even if it is already running"). Then the server holds the lock, not the program in the pane.
+- It has not been seen to say its session id on the terminal, as Claude Code does.
+
+What decides it: a person starts `codex` in a pane, sends one message, and runs `lsof -p <its pid>`. One
+lock held by that process is one exact session. None means the shared server has it.

@@ -2460,8 +2460,11 @@ impl AppState {
         if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
             return Ok(result?);
         }
-        // It has to be running to read it, and at once: this is a keystroke (#1006).
+        // It has to be running to read it (#1006).
         self.agent_pause.go_on(pane_id);
+        if runs {
+            self.agent_pause.given_a_line(pane_id);
+        }
         Ok(self.terminals.write(pane_id, data)?)
     }
 

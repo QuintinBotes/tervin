@@ -1451,7 +1451,10 @@ pub fn pane_looked_at(
     window: tauri::Window,
     pane_id: Option<String>,
 ) {
-    let pane = pane_id.map(PaneId::from_external);
+    // A pane that moved is the other window's to speak for.
+    let ours =
+        |id: &PaneId| (state.panes.read().get(id)).is_some_and(|p| p.window == window.label());
+    let pane = pane_id.map(PaneId::from_external).filter(ours);
     state.agent_pause.looked_at(window.label(), pane);
 }
 
@@ -1673,10 +1676,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let order = state.thread_watch.order();
                 let word = state.agent_pause.said(&pane_id, &activity);
                 std::thread::spawn(move || {
-                    if activity.event == terminal_core::AgentEvent::Stop {
-                        if let Some(child) = state.terminals.pane_child(&pane_id) {
-                            state.agent_pause.spoke(&pane_id, word, child);
-                        }
+                    if let Some(child) = state.terminals.pane_child(&pane_id) {
+                        let started = activity.event == terminal_core::AgentEvent::SessionStart;
+                        state.agent_pause.spoke(&pane_id, word, started, child);
                     }
                     let observation = state.pane_agents.observe(&activity, &pane_id, &state.store);
 
@@ -12413,8 +12415,7 @@ pub async fn kept_terminal_end(state: State<'_, Arc<AppState>>, pane_id: String)
         let pane = PaneId::from_external(pane_id);
         // It is told to end by a hangup, which a paused one would not hear.
         app.agent_pause.go_on(&pane);
-        crate::kept::end(&socket, &pane)
-            .map_err(|e| CommandError::new("kept_terminal_end", e))
+        crate::kept::end(&socket, &pane).map_err(|e| CommandError::new("kept_terminal_end", e))
     })
     .await
 }

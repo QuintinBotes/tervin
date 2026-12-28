@@ -367,7 +367,7 @@ already write. Nothing to configure, and no plugin to install.
 spawn, so it cannot send a prompt, answer a permission request, or cancel a turn, and
 the Thread shows an explanation instead of a composer rather than a text box that
 silently does nothing. Type in the pane itself. The one thing it can do is stop and continue the
-process: Settings › Shell, Pause idle agents, off by default.
+process, with "Pause idle agents" in Settings › Shell integration, off by default.
 
 Two consequences worth knowing:
 

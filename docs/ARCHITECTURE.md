@@ -1150,17 +1150,20 @@ holds the refusal at the handshake.
 
 **An idle agent in a pane can be paused** (#1006), off by default (`pauseAgentsAfter`, minutes, 0 is never).
 `tervin-app/src/agent_pause.rs` decides and `terminal-core/src/job.rs` signals. It pauses only what
-was seen to be idle: the agent said its turn ended and nothing since; no output, input or focus for that long;
-the job in front is the one that spoke, by id and start time, and has the agent's own name, which the `ssh` or `tmux` in
-front of a far agent has not; and nothing under it is in a group of its own, started late, or uses the processor.
+was seen to be idle: the agent said its turn ended, nothing since, and nobody gave it a line; no output, input or focus for that long;
+the job in front is the one that spoke, by id and start time, and its leader has the agent's own name, which the `ssh` or `tmux` in
+front of a far agent has not; and everything else in the job is a server, started within 30 seconds of an agent Tervin saw start and
+before it was first asked anything. All of it together used under 1% of a core between two looks. A server that is waiting on the
+network cannot be told from an idle one.
 - **The shell is stopped first and goes on last.** A stopped foreground job alone makes zsh, bash and fish take
   the prompt back. Tested on all three
   (`an_idle_agent_is_paused_and_its_shell_notices_neither_that_nor_the_going_on`). A shell inside the pane's
   shell is therefore left alone: the outer one would see it stop.
 - **It never needs Tervin to go on.** A `/bin/sh` holding a pipe from Tervin is started before anything is stopped, and
   lets it go on when the pipe ends (`an_agent_paused_by_a_tervin_that_was_killed_goes_on`).
-- **`PtySession::write` and `kill` let it go on too**, in whichever process holds the terminal, so `tervin attach`
-  reaches a paused agent and one that is ended can clean up.
+- **What another process types or ends is seen at the terminal.** `tervin attach` writes to the daemon and not through the window,
+  so once a second the window asks a paused pane's terminal whether bytes wait there unread, and whether its job is still stopped
+  (`what_is_typed_from_elsewhere_reaches_a_paused_agent_and_the_pane_says_it_goes_on`). The daemon has no part in it, so an older one will do.
 
 **A pane's answer names its child.** `PaneStatus.child` is the pane's process id with the start time
 `terminal-core/src/process.rs` read from the kernel (`proc_pidinfo`, `PROC_PIDTBSDINFO`) once, at the

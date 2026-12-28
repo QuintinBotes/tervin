@@ -7576,7 +7576,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `error` outlive the program that said them, and leaves how long to the
       // terminal; here the process that ended is the pane's own, so nothing is left in it
       // for a result to be found beside.
-      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -7611,7 +7611,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // not written here.
       // The program's reported status goes for the same reason, and silently: a pane
       // that dropped "working" must not be read as one whose program finished.
-      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
+      const { progress: _unobservable, programStatus: _unseen, agentPaused: _p, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -7652,7 +7652,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The restored key is consumed either way. It was a question — "is this one
       // still running?" — and by the time a session id arrives or is cleared, that
       // question has been answered by the supervisor rather than by this store.
-      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const { backendId: _was, attachId: _tried, agentPaused: _p, ...rest } = pane;
       const next: Pane = backendId ? { ...rest, backendId } : rest;
       return { panes: { ...s.panes, [paneId]: next } };
     }),

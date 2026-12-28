@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use terminal_core::job;
 use terminal_core::process::{self, ChildProcess};
 use terminal_core::{
-    AgentActivity, ProgramStatusChange, PtyConfig, PtyEvent, PtySession, ShellSignal,
+    AgentActivity, AgentEvent, ProgramStatusChange, PtyConfig, PtyEvent, PtySession, ShellSignal,
 };
 use tervin_app::agent_pause::AgentPause;
 use tervin_core::PaneId;
@@ -28,6 +28,7 @@ const BETWEEN: Duration = Duration::from_millis(700);
 const STAND_IN: &str = "TERVIN_PAUSE_STAND_IN";
 const PAUSER: &str = "TERVIN_PAUSE_FROM_A_PROCESS_THAT_DIES";
 const STOP: &str = "\x1b]777;notify;warp://cli-agent;{\"v\":1,\"agent\":\"claude\",\"event\":\"stop\",\"session_id\":\"s1\"}\x07";
+const STARTED: &str = "\x1b]777;notify;warp://cli-agent;{\"v\":1,\"agent\":\"claude\",\"event\":\"session_start\",\"session_id\":\"s1\"}\x07";
 const ASKED: &str = "\x1b]777;notify;warp://cli-agent;{\"v\":1,\"agent\":\"claude\",\"event\":\"prompt_submit\",\"session_id\":\"s1\",\"query\":\"x\"}\x07";
 
 /// Not a test: what the copy named `claude` runs. Each key does one thing.
@@ -59,17 +60,38 @@ fn stand_in_agent() {
         out.write_all(text.as_bytes()).unwrap();
         out.flush().unwrap();
     };
+    say(STARTED);
     say("READY\r\n");
     let mut kept = Vec::new();
     let mut key = [0u8; 1];
-    // SAFETY: reads one byte into a buffer of one. `Stdin` would hold on to the ones after it.
-    while unsafe { libc::read(0, key.as_mut_ptr().cast(), 1) } == 1 {
-        match key[0] {
+    // Waits and then reads, as an agent's event loop does.
+    let mut typed = || {
+        let mut ready = libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one `pollfd`, and then one byte into a buffer of one. A signal ends the poll early.
+        unsafe {
+            while libc::poll(&mut ready, 1, -1) < 1 {}
+            libc::read(0, key.as_mut_ptr().cast(), 1) == 1
+        }
+        .then_some(key[0])
+    };
+    while let Some(key) = typed() {
+        match key {
             b'.' => say(STOP),
             b'p' => say(ASKED),
-            b'?' => say("\x1b]7501;blocked\x07"),
+            b'?' => say("\x1b]7501;state=blocked\x07"),
             // As Claude Code runs a command: in a group of its own.
-            b'c' => kept.push(Command::new("/bin/sleep").arg("300").process_group(0).spawn()),
+            b'c' => kept.push(
+                Command::new("/bin/sleep")
+                    .arg("300")
+                    .process_group(0)
+                    .spawn(),
+            ),
+            // As it runs its own servers: in the group it is in itself.
+            b'm' => kept.push(Command::new("/bin/sleep").arg("301").spawn()),
             // At work, and silent.
             b'b' => drop(std::thread::spawn(|| loop {
                 std::hint::black_box(0);
@@ -93,7 +115,7 @@ fn a_process_that_pauses_and_dies() {
     let pause = AgentPause::default();
     let pane = PaneId::from_external("pane_1");
     let word = pause.said(&pane, &activity(STOP));
-    pause.spoke(&pane, word, child);
+    pause.spoke(&pane, word, false, child);
     std::thread::sleep(IDLE);
     for _ in 0..2 {
         std::thread::sleep(BETWEEN);
@@ -149,6 +171,11 @@ struct Pane {
 impl Pane {
     /// A pane on `shell` with the stand-in started in it, wired as `commands.rs` wires one.
     fn with_agent(shell: &Path, args: &[String]) -> Self {
+        Self::with_agent_after(shell, args, "")
+    }
+
+    /// The same, with the line `first` given to the shell before it.
+    fn with_agent_after(shell: &Path, args: &[String], first: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let agent = folder.path().join("claude");
         std::fs::copy(std::env::current_exe().unwrap(), &agent).unwrap();
@@ -161,7 +188,8 @@ impl Pane {
             move |_, paused| told.lock().unwrap().push(paused)
         });
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut config = PtyConfig::command(id.clone(), shell.to_str().unwrap(), args.to_vec(), None);
+        let mut config =
+            PtyConfig::command(id.clone(), shell.to_str().unwrap(), args.to_vec(), None);
         config.env = vec![
             ("HOME".into(), folder.path().display().to_string()),
             ("PS1".into(), "$ ".into()),
@@ -181,7 +209,8 @@ impl Pane {
                 pause.printed(&chunk.pane_id);
                 for signal in signals() {
                     if let ShellSignal::AgentActivity { activity } = signal {
-                        let _ = tx.send(pause.said(&chunk.pane_id, activity));
+                        let started = activity.event == AgentEvent::SessionStart;
+                        let _ = tx.send((pause.said(&chunk.pane_id, activity), started));
                     }
                 }
             })
@@ -190,7 +219,11 @@ impl Pane {
         let child = session.child_process().unwrap();
         std::thread::spawn({
             let (pause, id) = (Arc::clone(&pause), id.clone());
-            move || rx.iter().for_each(|word| pause.spoke(&id, word, child))
+            move || {
+                for (word, started) in rx {
+                    pause.spoke(&id, word, started, child);
+                }
+            }
         });
         let pane = Self {
             session,
@@ -204,6 +237,8 @@ impl Pane {
         pane.session.write(b"\x1b[?62;22c").unwrap();
         std::thread::sleep(Duration::from_millis(1500));
         pane.session.write(b"\x15").unwrap();
+        pane.type_line(first);
+        std::thread::sleep(Duration::from_millis(300));
         pane.type_line(&format!(
             "{} --exact stand_in_agent --nocapture",
             agent.display()
@@ -281,7 +316,10 @@ fn an_idle_agent_is_paused_and_its_shell_notices_neither_that_nor_the_going_on()
     }
     for (shell, args) in shells() {
         let pane = Pane::with_agent(&shell, &args);
-        pane.session.write(b".").unwrap();
+        // With a server of its own, which is there before it is asked anything.
+        pane.session.write(b"m").unwrap();
+        std::thread::sleep(Duration::from_millis(2100));
+        pane.session.write(b"p.").unwrap();
         pane.sees("stop");
         let before = pane.output.lock().unwrap().len();
         pane.leave_alone();
@@ -308,6 +346,7 @@ fn an_agent_at_work_or_waiting_or_unknown_or_looked_at_is_never_paused() {
         ("", "it never said a turn ended"),
         (".p", "it was given a prompt"),
         ("c.", "it runs a command"),
+        ("pm.", "it runs something it started after it was asked"),
         ("b.", "it is at work without a word"),
         (".?", "it says it waits for an answer"),
     ] {
@@ -331,7 +370,10 @@ fn an_agent_at_work_or_waiting_or_unknown_or_looked_at_is_never_paused() {
         std::thread::sleep(BETWEEN);
         pane.pause.look(IDLE, &|_| true);
     }
-    assert!(!pane.paused(), "paused although something waits for a person there");
+    assert!(
+        !pane.paused(),
+        "paused although something waits for a person there"
+    );
     // The same pane, with nothing left against it.
     pane.leave_alone();
     assert!(pane.paused());
@@ -349,9 +391,45 @@ fn a_program_that_only_passes_on_what_a_far_agent_says_is_not_paused() {
         other.agent = "codex".into();
         pane.pause.said(&pane.id, &other)
     };
-    pane.pause.spoke(&pane.id, word, child);
+    pane.pause.spoke(&pane.id, word, false, child);
     pane.leave_alone();
     assert!(!pane.paused());
+    pane.end_it();
+}
+
+#[test]
+fn an_agent_given_a_line_is_not_paused_on_what_it_said_before_it() {
+    let pane = zsh();
+    pane.session.write(b".z").unwrap();
+    pane.sees("got:z");
+    // Its word that it was asked something can be lost: one too long is not read at all.
+    pane.pause.given_a_line(&pane.id);
+    pane.leave_alone();
+    assert!(!pane.paused());
+    pane.session.write(b".y").unwrap();
+    pane.sees("got:y");
+    pane.leave_alone();
+    assert!(pane.paused());
+    pane.end_it();
+}
+
+#[test]
+fn an_agent_that_shares_its_shells_group_is_left_alone() {
+    let (shell, args) = shells()
+        .into_iter()
+        .find(|(shell, _)| shell.ends_with("bash"))
+        .expect("macOS ships bash");
+    let pane = Pane::with_agent_after(&shell, &args, "set +m; sleep 302 &");
+    pane.session.write(b".z").unwrap();
+    pane.sees("got:z");
+    assert_eq!(
+        pane.agent(),
+        pane.child(),
+        "the shell is not in front as this test needs"
+    );
+    pane.leave_alone();
+    assert!(!pane.paused());
+    pane.session.write(b"q").unwrap();
     pane.end_it();
 }
 
@@ -363,12 +441,10 @@ fn what_is_typed_from_elsewhere_reaches_a_paused_agent_and_the_pane_says_it_goes
     pane.leave_alone();
     assert!(pane.paused());
     // `tervin attach` writes to the terminal itself and never asks the window.
-    pane.answers('y');
-    let until = Instant::now() + PATIENCE;
-    while pane.paused() {
-        assert!(Instant::now() < until, "still said to be paused");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    pane.session.write(b"y").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!pane.pause.check(), "what was typed was not seen");
+    pane.sees("got:y");
     assert_eq!(*pane.told.lock().unwrap(), [true, false]);
     pane.end_it();
 }
@@ -383,6 +459,7 @@ fn a_paused_agent_whose_terminal_is_ended_can_still_clean_up() {
     assert!(pane.paused());
     // Not through the window: this is what the daemon does by itself.
     pane.session.kill().unwrap();
+    pane.pause.check();
     gone(&child);
     gone(&agent);
     assert!(pane.folder.path().join("cleaned-up").exists());
@@ -434,7 +511,7 @@ fn an_agent_that_was_killed_while_paused_gives_its_shell_back() {
     let until = Instant::now() + PATIENCE;
     while job::stopped(&child) {
         assert!(Instant::now() < until, "the shell stayed stopped");
-        pane.pause.look(IDLE, &|_| false);
+        pane.pause.check();
         std::thread::sleep(Duration::from_millis(50));
     }
     pane.type_line("echo back-$((40+2))");
@@ -449,9 +526,13 @@ fn it_is_off_until_a_time_is_chosen() {
     assert_eq!(wanted(), None);
     store.kv_set("appearance", r#"{"theme":"dark"}"#).unwrap();
     assert_eq!(wanted(), None);
-    store.kv_set("appearance", r#"{"pauseAgentsAfter":0}"#).unwrap();
+    store
+        .kv_set("appearance", r#"{"pauseAgentsAfter":0}"#)
+        .unwrap();
     assert_eq!(wanted(), None);
-    store.kv_set("appearance", r#"{"pauseAgentsAfter":30}"#).unwrap();
+    store
+        .kv_set("appearance", r#"{"pauseAgentsAfter":30}"#)
+        .unwrap();
     assert_eq!(wanted(), Some(Duration::from_secs(1800)));
     // Withdrawn is a change this reads, not only a report.
     let pause = AgentPause::default();

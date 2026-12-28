@@ -33,8 +33,12 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(15);
 /// used up to 0.15% over 20 seconds on 2026-12-28, and a working one that waited for a command 2%.
 const IDLE_SHARE: f64 = 0.01;
 
-/// A helper started this soon after the agent is one of its servers. Later, it is something the
-/// agent was asked to do. The slowest of those sessions' servers came 4 seconds after it.
+/// How often one that is paused is looked at. A key typed with `tervin attach` waits this long.
+const CHECK_EVERY: Duration = Duration::from_secs(1);
+
+/// A helper started this soon after the agent, and before it was asked anything, is one of its
+/// servers. Any other is something it was asked to do. The slowest of those sessions' servers came
+/// 4 seconds after it.
 const STARTED_WITH_IT: u64 = 30;
 
 /// What the shell that outlives a crash does: wait for Tervin's end of the pipe to close, then let
@@ -62,8 +66,15 @@ struct Seen {
     agent: Option<String>,
     /// How many times it has spoken, so a slow look at who spoke cannot answer for a later word.
     words: u64,
-    /// The last thing it said is that its turn ended.
+    /// The last thing it said is that its turn ended, and nobody has given it a line since.
     finished: bool,
+    /// When it was first asked something, in seconds since 1970, for an agent Tervin saw start.
+    /// Without it no helper can be told from work.
+    first_asked: Option<u64>,
+    /// The agent whose start was seen.
+    saw_start_of: Option<ChildProcess>,
+    /// When it last spoke.
+    spoke_at: Duration,
     /// The pane's program says it is working, or waits for an answer (OSC 7501).
     claims_busy: bool,
     /// The pane's own process, and who led the job in front when the agent last spoke.
@@ -88,6 +99,9 @@ impl Default for Seen {
             agent: None,
             words: 0,
             finished: false,
+            first_asked: None,
+            saw_start_of: None,
+            spoke_at: Duration::ZERO,
             claims_busy: false,
             who: None,
             used: Instant::now(),
@@ -109,19 +123,31 @@ impl Seen {
     }
 }
 
+/// End a guard that is not needed any more, away from whoever is waiting for a key to arrive.
+fn dismiss(mut guard: Child) {
+    let _ = guard.kill();
+    std::thread::spawn(move || guard.wait());
+}
+
+fn since_1970() -> Duration {
+    (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)).unwrap_or_default()
+}
+
 impl Inner {
     fn go_on(&mut self, pane: &PaneId) {
         let Some(seen) = self.seen.get_mut(pane) else {
             return;
         };
         seen.used();
-        let Some(mut paused) = seen.paused.take() else {
+        let Some(paused) = seen.paused.take() else {
             return;
         };
-        job::go_on(&paused.child, Some(&paused.leader));
-        // Ended before it can say the same again.
-        let _ = paused.guard.kill();
-        let _ = paused.guard.wait();
+        if !job::go_on(&paused.child, &paused.leader) {
+            // Kept, with its guard, so that `check` tries again and a crash still frees it.
+            seen.paused = Some(paused);
+            return;
+        }
+        dismiss(paused.guard);
         self.say(pane, false);
     }
 
@@ -146,18 +172,46 @@ impl AgentPause {
         seen.agent = Some(activity.agent.clone());
         seen.words += 1;
         seen.finished = activity.event == AgentEvent::Stop;
+        seen.spoke_at = since_1970();
+        if activity.event == AgentEvent::PromptSubmit && seen.first_asked.is_none() {
+            seen.first_asked = Some(seen.spoke_at.as_secs());
+        }
         seen.who = None;
         seen.used();
         seen.words
     }
 
     /// Who was in front of `pane` when the agent said its word number `word`, given the pane's own
-    /// process.
-    pub fn spoke(&self, pane: &PaneId, word: u64, child: ChildProcess) {
+    /// process. `started` where the word was that it started.
+    pub fn spoke(&self, pane: &PaneId, word: u64, started: bool, child: ChildProcess) {
         let leader = job::leader(&child);
         let mut inner = self.inner.lock();
-        if let Some(seen) = inner.seen.get_mut(pane).filter(|seen| seen.words == word) {
-            seen.who = leader.map(|leader| (child, leader));
+        let Some(seen) = inner.seen.get_mut(pane).filter(|seen| seen.words == word) else {
+            return;
+        };
+        // One that came in front after the word was said did not say it.
+        let leader = leader.filter(|leader| {
+            let at = Duration::new(leader.started_sec, leader.started_usec as u32 * 1000);
+            at <= seen.spoke_at
+        });
+        seen.who = leader.map(|leader| (child, leader));
+        // Soon after it started, or Tervin came later and does not know what it was asked.
+        let new = leader.filter(|leader| {
+            started
+                && seen.saw_start_of != Some(*leader)
+                && seen.spoke_at.as_secs() <= leader.started_sec + STARTED_WITH_IT
+        });
+        if new.is_some() {
+            seen.saw_start_of = new;
+            seen.first_asked = None;
+        }
+    }
+
+    /// The person gave the program in `pane` a line. Whatever it said before, it has something to
+    /// answer now, and only its next word says otherwise.
+    pub fn given_a_line(&self, pane: &PaneId) {
+        if let Some(seen) = self.inner.lock().seen.get_mut(pane) {
+            seen.finished = false;
         }
     }
 
@@ -225,64 +279,105 @@ impl AgentPause {
         (inner.seen.get(pane)).is_some_and(|seen| seen.paused.is_some())
     }
 
+    /// Look at each paused agent, and let go on what should: one that was typed at from outside this
+    /// window, one that ended or runs already, whose shell must not stay stopped, and one whose
+    /// guard is gone. Says whether any stays paused.
+    pub fn check(&self) -> bool {
+        let mut inner = self.inner.lock();
+        for pane in inner.paused() {
+            let stays = (inner.seen.get_mut(&pane))
+                .and_then(|seen| seen.paused.as_mut())
+                .is_some_and(|paused| {
+                    job::stopped(&paused.leader)
+                        && job::unread(&paused.child) == Some(0)
+                        && matches!(paused.guard.try_wait(), Ok(None))
+                });
+            if !stays {
+                inner.go_on(&pane);
+            }
+        }
+        !inner.paused().is_empty()
+    }
+
     /// Look at every pane once, and pause each agent nobody has used for `idle`. `held` is asked
-    /// whether something else says a pane waits for a person.
+    /// whether something else is against pausing what is in a pane.
     pub fn look(&self, idle: Duration, held: &dyn Fn(&PaneId) -> bool) {
         let candidates: Vec<_> = {
-            let mut inner = self.inner.lock();
-            // One that ended, or was let go on, while paused: its shell must not stay stopped.
-            for pane in inner.paused() {
-                let still = (inner.seen.get(&pane))
-                    .and_then(|seen| seen.paused.as_ref())
-                    .is_some_and(|paused| job::stopped(&paused.leader));
-                if !still {
-                    inner.go_on(&pane);
-                }
-            }
+            let inner = self.inner.lock();
             let looked_at: Vec<_> = inner.looked_at.values().cloned().collect();
             (inner.seen.iter())
                 .filter(|(pane, seen)| {
                     seen.paused.is_none() && seen.idle_for(idle) && !looked_at.contains(pane)
                 })
                 .filter_map(|(pane, seen)| {
-                    Some((pane.clone(), seen.used, seen.agent.clone()?, seen.who?))
+                    let (child, leader) = seen.who?;
+                    let first_asked = seen
+                        .first_asked
+                        .filter(|_| seen.saw_start_of == Some(leader));
+                    let agent = seen.agent.clone()?;
+                    Some((pane.clone(), seen.used, agent, first_asked, (child, leader)))
                 })
                 .collect()
         };
-        for (pane, used, agent, (child, leader)) in candidates {
+        for (pane, used, agent, first_asked, (child, leader)) in candidates {
             if held(&pane) {
                 continue;
             }
             // Read with nothing locked: it asks the kernel about every process of the job.
-            let quiet = job::front(&child).filter(|job| at_rest(job, &leader, &agent));
-            let mut inner = self.inner.lock();
-            if inner.looked_at.values().any(|at| *at == pane) {
-                continue;
-            }
-            // Used while it was read: the next look starts again.
-            let Some(seen) = (inner.seen.get_mut(&pane)).filter(|seen| seen.used == used) else {
-                continue;
-            };
-            let Some(job) = quiet else {
-                seen.sample = None;
-                continue;
-            };
-            let cpu = job.processes.iter().map(|one| one.cpu).sum();
-            let before = seen.sample.replace((Instant::now(), cpu));
-            if !before.is_some_and(|before| did_nothing(before, cpu)) {
-                continue;
-            }
-            match pause(child, leader) {
-                Ok(paused) => {
-                    seen.paused = Some(paused);
-                    inner.say(&pane, true);
-                }
+            let quiet = job::front(&child).filter(|job| at_rest(job, &leader, &agent, first_asked));
+            // Started before anything is locked: every pane's keys and output wait on that lock.
+            let guard = match guard(&child, &leader) {
+                Ok(guard) => guard,
                 Err(e) => {
-                    seen.sample = None;
-                    tracing::debug!("the agent in {pane} was not paused: {e}");
+                    tracing::warn!("no agent is paused, because nothing could free it: {e}");
+                    return;
                 }
+            };
+            if let Err(guard) = self.pause(&pane, used, quiet, guard) {
+                dismiss(guard);
             }
         }
+    }
+
+    /// Pause what was read of `pane`, if nothing has changed since and it did nothing between two
+    /// looks. The guard comes back where it was not needed.
+    fn pause(
+        &self,
+        pane: &PaneId,
+        used: Instant,
+        quiet: Option<Job>,
+        guard: Child,
+    ) -> Result<(), Child> {
+        let mut inner = self.inner.lock();
+        if inner.looked_at.values().any(|at| at == pane) {
+            return Err(guard);
+        }
+        // Used while it was read: the next look starts again.
+        let seen = (inner.seen.get_mut(pane)).filter(|seen| seen.used == used && seen.finished);
+        let Some(seen) = seen else {
+            return Err(guard);
+        };
+        let (Some(job), Some((child, leader))) = (quiet, seen.who) else {
+            seen.sample = None;
+            return Err(guard);
+        };
+        let cpu = job.processes.iter().map(|one| one.cpu).sum();
+        let before = seen.sample.replace((Instant::now(), cpu));
+        if !before.is_some_and(|before| did_nothing(before, cpu)) {
+            return Err(guard);
+        }
+        let stopped = job::stop(&child, &leader);
+        seen.paused = Some(Paused {
+            child,
+            leader,
+            guard,
+        });
+        inner.say(pane, true);
+        if let Err(e) = stopped {
+            tracing::debug!("the agent in {pane} was not paused: {e}");
+            inner.go_on(pane);
+        }
+        Ok(())
     }
 }
 
@@ -299,13 +394,22 @@ impl Inner {
 /// asked to.
 ///
 /// Its name is asked for besides what it said, because `ssh` and `tmux` pass on what a far agent
-/// says and are themselves the program in front. Claude Code runs each command in a group of its
-/// own, and its servers in its own, started with it.
-fn at_rest(job: &Job, leader: &ChildProcess, agent: &str) -> bool {
+/// says and are themselves the program in front, and because a shell without job control shares
+/// its group with what it runs. Claude Code runs each command in a group of its own, and its
+/// servers in its own, started with it.
+///
+/// shortcut: a server that waits on the network looks as idle as one that waits for the agent,
+/// until an agent says what its servers do.
+fn at_rest(job: &Job, leader: &ChildProcess, agent: &str, first_asked: Option<u64>) -> bool {
     job.leader == *leader
-        && job.processes.iter().any(|one| one.in_group && one.name == agent)
         && job.processes.iter().all(|one| {
-            one.in_group && one.process.started_sec <= leader.started_sec + STARTED_WITH_IT
+            let started = one.process.started_sec;
+            if one.process == *leader {
+                return one.name == agent;
+            }
+            one.in_group
+                && started <= leader.started_sec + STARTED_WITH_IT
+                && first_asked.is_some_and(|asked| started < asked)
         })
 }
 
@@ -316,9 +420,10 @@ fn did_nothing((then, before): (Instant, Duration), now: Duration) -> bool {
     spent.is_some_and(|spent| spent.as_secs_f64() <= over.as_secs_f64() * IDLE_SHARE)
 }
 
-fn pause(child: ChildProcess, leader: ChildProcess) -> io::Result<Paused> {
+/// The shell that lets `leader` and `child` go on when Tervin is gone.
+fn guard(child: &ChildProcess, leader: &ChildProcess) -> io::Result<Child> {
     use std::os::unix::process::CommandExt as _;
-    let mut guard = Command::new("/bin/sh")
+    Command::new("/bin/sh")
         .args(["-c", LET_GO, "tervin-agent-pause"])
         .args([leader.pid.to_string(), child.pid.to_string()])
         .env_clear()
@@ -328,17 +433,7 @@ fn pause(child: ChildProcess, leader: ChildProcess) -> io::Result<Paused> {
         .stderr(Stdio::null())
         // What ends Tervin's own group must not end this with it.
         .process_group(0)
-        .spawn()?;
-    if let Err(e) = job::stop(&child, &leader) {
-        let _ = guard.kill();
-        let _ = guard.wait();
-        return Err(e);
-    }
-    Ok(Paused {
-        child,
-        leader,
-        guard,
-    })
+        .spawn()
 }
 
 /// After how long an unused agent is paused: the appearance record's `pauseAgentsAfter`, in minutes.
@@ -350,18 +445,86 @@ pub fn wanted(store: &block_engine::Store) -> Option<Duration> {
     Some(Duration::from_secs(minutes.saturating_mul(60)))
 }
 
-/// Look every [`LOOK_EVERY`] for as long as Tervin runs.
+/// Look every [`LOOK_EVERY`], and at a paused agent more often, for as long as Tervin runs.
 pub fn start(state: Arc<AppState>) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name("tervin-agent-pause".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(LOOK_EVERY);
+    let run = move || {
+        let mut looked = Instant::now();
+        loop {
+            let any_paused = state.agent_pause.check();
+            std::thread::sleep(if any_paused { CHECK_EVERY } else { LOOK_EVERY });
+            if looked.elapsed() < LOOK_EVERY {
+                continue;
+            }
+            looked = Instant::now();
             match wanted(&state.store) {
-                Some(idle) => {
-                    (state.agent_pause).look(idle, &|pane| state.is_secure_input(pane));
-                }
+                Some(idle) => state.agent_pause.look(idle, &|pane| against(&state, pane)),
                 None => state.agent_pause.go_on_all(),
             }
-        })
+        }
+    };
+    std::thread::Builder::new()
+        .name("tervin-agent-pause".to_string())
+        .spawn(run)
         .map(drop)
+}
+
+/// What the rest of Tervin knows of `pane` that is against pausing what is in it.
+fn against(state: &AppState, pane: &PaneId) -> bool {
+    let unseen = (state.panes.read().get(pane)).is_none_or(|pane| {
+        // The quick terminal draws no head and no tab to say it on.
+        pane.exited || pane.supervisor_lost.is_some() || pane.window == crate::window::QUICK_WINDOW
+    });
+    unseen || state.is_secure_input(pane)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terminal_core::job::Member;
+
+    #[test]
+    fn an_agents_servers_do_not_keep_it_from_pausing_and_what_it_was_asked_to_run_does() {
+        let at = |pid, started_sec| ChildProcess {
+            pid,
+            started_sec,
+            started_usec: 0,
+        };
+        let member = |pid, started_sec, name: &str, in_group| Member {
+            process: at(pid, started_sec),
+            name: name.to_string(),
+            in_group,
+            cpu: Duration::ZERO,
+        };
+        let leader = at(10, 1_000);
+        let with = |extra: Option<Member>| {
+            let mut processes = vec![member(10, 1_000, "claude", true)];
+            processes.push(member(11, 1_004, "node", true));
+            processes.extend(extra);
+            at_rest(&Job { leader, processes }, &leader, "claude", Some(1_040))
+        };
+        assert!(with(None));
+        assert!(!with(Some(member(12, 1_004, "zsh", false))));
+        assert!(!with(Some(member(12, 1_031, "make", true))));
+        // The same servers, for an agent already asked something by then, or whose start was missed.
+        let served = Job {
+            leader,
+            processes: vec![
+                member(10, 1_000, "claude", true),
+                member(11, 1_004, "node", true),
+            ],
+        };
+        assert!(!at_rest(&served, &leader, "claude", Some(1_002)));
+        assert!(!at_rest(&served, &leader, "claude", None));
+        // A shell without job control, in one group with its agent and what else it runs.
+        let shared = Job {
+            leader,
+            processes: vec![
+                member(10, 1_000, "bash", true),
+                member(11, 1_004, "claude", true),
+            ],
+        };
+        assert!(!at_rest(&shared, &leader, "claude", Some(1_040)));
+        // Another program at that id.
+        assert!(!at_rest(&served, &at(10, 999), "claude", Some(1_040)));
+    }
 }

@@ -31,9 +31,10 @@ pub struct Member {
 #[cfg(target_os = "macos")]
 const MOST: usize = 256;
 
-/// How long a process may take to stop. The kernel does it as soon as the process next runs.
+/// How long a process may take to stop. The kernel does it at once, or as soon as the process next
+/// runs, and other panes can be waiting for this: one that takes longer is tried at the next look.
 #[cfg(target_os = "macos")]
-const STOP_PATIENCE: Duration = Duration::from_millis(200);
+const STOP_PATIENCE: Duration = Duration::from_millis(20);
 
 #[cfg(target_os = "macos")]
 mod kernel {
@@ -137,41 +138,66 @@ mod kernel {
         if leader(child) != Some(*job) {
             return Err(gone());
         }
-        let done = (|| {
-            if child != job {
-                stop_one(child, child.pid as libc::pid_t)?;
-                // Asked again now that the shell can start nothing else in front.
-                if leader(child) != Some(*job) {
-                    return Err(gone());
-                }
+        if child != job {
+            stop_one(child, child.pid as libc::pid_t)?;
+            // Asked again now that the shell can start nothing else in front.
+            if leader(child) != Some(*job) {
+                return Err(gone());
             }
-            stop_one(job, -group)?;
-            // Something typed at the pane from elsewhere, just now.
-            if child != job && !stopped(child) {
-                return Err(io::Error::other("the shell went on"));
-            }
-            Ok(())
-        })();
-        if done.is_err() {
-            go_on(child, Some(job));
         }
-        done
+        stop_one(job, -group)?;
+        match unread(child) {
+            Some(0) => Ok(()),
+            _ => Err(io::Error::other("something was typed at it just now")),
+        }
     }
 
-    pub fn go_on(child: &ChildProcess, job: Option<&ChildProcess>) -> bool {
-        let shell = same(child).filter(|info| info.pbi_status == libc::SSTOP);
-        let front = match (job, &shell) {
-            (Some(job), _) => same(job).map(|_| job.pid),
-            (None, Some(info)) => Some(info.e_tpgid),
-            (None, None) => None,
-        };
-        if let Some(front) = front.filter(|front| *front > 1) {
-            let _ = signal(-(front as libc::pid_t), libc::SIGCONT);
+    pub fn unread(child: &ChildProcess) -> Option<usize> {
+        use std::os::fd::AsRawFd as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        extern "C" {
+            fn devname_r(
+                dev: libc::dev_t,
+                kind: libc::mode_t,
+                buf: *mut libc::c_char,
+                len: libc::c_int,
+            ) -> *mut libc::c_char;
         }
-        if shell.is_some() && front != Some(child.pid) {
+        let device = same(child)?.e_tdev as libc::dev_t;
+        let mut name = [0 as libc::c_char; 64];
+        // SAFETY: it writes a name and its NUL into the buffer, no longer than the length given.
+        let found = unsafe { devname_r(device, libc::S_IFCHR, name.as_mut_ptr(), 64) };
+        let name = (!found.is_null()).then(|| text(&name)).flatten()?;
+        let terminal = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open(format!("/dev/{name}"))
+            .ok()?;
+        let mut waiting: libc::c_int = 0;
+        // SAFETY: `FIONREAD` writes one int. It takes nothing out of the queue.
+        let asked = unsafe { libc::ioctl(terminal.as_raw_fd(), libc::FIONREAD, &mut waiting) };
+        (asked == 0).then(|| usize::try_from(waiting).ok())?
+    }
+
+    /// Whether `process` is known to run, or to be gone. An answer the kernel did not give is
+    /// neither.
+    fn runs_or_is_gone(process: &ChildProcess) -> bool {
+        match bsd_info(process.pid) {
+            Some(info) => lineage(&info).process != *process || info.pbi_status != libc::SSTOP,
+            // SAFETY: signal 0 sends nothing and asks whether the id is held.
+            None => signal(process.pid as libc::pid_t, 0)
+                .is_err_and(|e| e.raw_os_error() == Some(libc::ESRCH)),
+        }
+    }
+
+    pub fn go_on(child: &ChildProcess, job: &ChildProcess) -> bool {
+        if same(job).is_some() {
+            let _ = signal(-(job.pid as libc::pid_t), libc::SIGCONT);
+        }
+        if child != job && same(child).is_some() {
             let _ = signal(child.pid as libc::pid_t, libc::SIGCONT);
         }
-        shell.is_some()
+        runs_or_is_gone(job) && runs_or_is_gone(child)
     }
 }
 
@@ -191,8 +217,11 @@ mod kernel {
     pub fn stop(_child: &ChildProcess, _job: &ChildProcess) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    pub fn go_on(_child: &ChildProcess, _job: Option<&ChildProcess>) -> bool {
-        false
+    pub fn unread(_child: &ChildProcess) -> Option<usize> {
+        None
+    }
+    pub fn go_on(_child: &ChildProcess, _job: &ChildProcess) -> bool {
+        true
     }
 }
 
@@ -211,15 +240,22 @@ pub fn front(child: &ChildProcess) -> Option<Job> {
     kernel::front(child)
 }
 
-/// Stop `job`, which must still be in front, and before it the pane's shell. All or nothing.
+/// Stop `job`, which must still be in front with nothing typed at it, and before it the pane's
+/// shell. After an error either can be stopped: the caller lets them [`go_on`].
 pub fn stop(child: &ChildProcess, job: &ChildProcess) -> io::Result<()> {
     kernel::stop(child, job)
 }
 
-/// Undo [`stop`]: the job goes on, then the shell. Without `job`, whatever is in front of a stopped
-/// `child`. Says whether `child` was stopped.
+/// How many bytes wait at `child`'s terminal for its program to read, taking none.
 ///
-/// A pane's own process is never stopped in use: nothing above it could start it again.
-pub fn go_on(child: &ChildProcess, job: Option<&ChildProcess>) -> bool {
+/// A program stopped inside a blocking `read` takes the first key all the same, so there this
+/// shows from the second. One that waits with `poll` or `kqueue`, as an agent does, takes none.
+pub fn unread(child: &ChildProcess) -> Option<usize> {
+    kernel::unread(child)
+}
+
+/// Undo [`stop`]: `job` goes on, then the pane's shell. True once both are seen to run, or to be
+/// gone; anything else is to be tried again.
+pub fn go_on(child: &ChildProcess, job: &ChildProcess) -> bool {
     kernel::go_on(child, job)
 }

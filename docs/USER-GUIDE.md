@@ -66,7 +66,7 @@ Dock icon hidden, the menu bar item brings the window back, and so does opening 
 `settings.toml` the icon is `dock_icon = "hide"` or `"show"`; starting at login is macOS's own record
 and is not in the file.
 
-**Pause idle agents.** Settings › Shell, off by default. An agent you started in a pane is paused when its turn has
+**Pause idle agents.** Settings › Advanced › Shell integration, off by default. An agent you started in a pane is paused when its turn has
 ended and nobody has used the pane for the time you choose. The pane says so, and the agent goes on when you go to the
 pane or type in it. Paused, it does nothing at all, its own timers included. Only an agent that tells Tervin when its turn
 ends is paused, as Claude Code does. In `settings.toml` it is `pauseAgentsAfter` under `[appearance]`, in minutes; `0` is never.

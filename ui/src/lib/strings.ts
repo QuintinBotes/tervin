@@ -3853,7 +3853,7 @@ export const STRINGS = {
     "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
   "settings.pauseAgents": "Pause idle agents",
   "settings.pauseAgents.hint":
-    "An agent you started in a pane is paused when its turn has ended and nobody has used the pane for this long. It goes on when you go to the pane or type in it. While paused it does nothing at all, its own timers included. Only an agent that tells Tervin when its turn ends is paused, as Claude Code does; one that works, waits for an answer or runs a command is not.",
+    "For an agent in a pane that says when its turn ends, as Claude Code does. One that works or waits for you is left alone. Paused, it does nothing, its own timers included, until you go there or type.",
   "settings.pauseAgents.never": "Never",
   "settings.pauseAgents.after": "{n} min",
   "settings.keepTerminals": "Terminals that keep running",

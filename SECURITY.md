@@ -400,6 +400,12 @@ typed is sent. A process is signalled only where the lock and the socket name th
 (`a_supervisor_is_not_signalled_by_a_number_left_in_the_lock_file`). A daemon nothing has attached to for seven days exits
 and writes down what it ended; an idle one, no client and no live pane, exits after five minutes.
 
+**Pausing an idle agent stops and continues processes, and only a pane's own.** It is off by default. The pane's own process
+and the job in front of its terminal get `SIGSTOP`, and `SIGCONT` later; each is matched by its id and its start time first, and nothing else is signalled
+(`docs/ARCHITECTURE.md`). A program in the pane can say it is an idle agent when it is not; it is then paused itself, no more. While an
+agent is paused a `/bin/sh` waits for Tervin to go, and holds two process ids and nothing else. After a crash it sends `SIGCONT` by
+those ids alone and cannot check the start times.
+
 **A pane says its session is live only where a supervisor handed that pane back.** Restoring a workspace is not
 evidence that anything is running. The restore line is decided per pane on that pane's own
 evidence, so a mixed restore is never one claim about all of them, and a lost supervisor raises

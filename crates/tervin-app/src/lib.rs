@@ -1356,12 +1356,14 @@ pub fn run() -> anyhow::Result<()> {
                 }));
 
             let pause_handle = handle.clone();
-            supervisor_state.agent_pause.announce_to(move |pane, paused| {
-                let _ = pause_handle.emit(
-                    agent_pause::PAUSED_EVENT,
-                    serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
-                );
-            });
+            supervisor_state
+                .agent_pause
+                .announce_to(move |pane, paused| {
+                    let _ = pause_handle.emit(
+                        agent_pause::PAUSED_EVENT,
+                        serde_json::json!({ "paneId": pane.as_str(), "paused": paused }),
+                    );
+                });
             if let Err(e) = agent_pause::start(Arc::clone(&supervisor_state)) {
                 tracing::warn!("idle agents will not be paused: {e}");
             }
