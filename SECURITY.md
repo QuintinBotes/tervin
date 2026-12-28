@@ -1125,7 +1125,8 @@ in that one shell's environment, and the shell deletes the file as it reads it, 
 `show-environment`, `list-panes` nor tmux's message log holds the secret, and no other window's shell is
 given it (`a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_secret`). A shell
 tmux already had is typed into only by the press that sends the line it shows, and not while something
-else is attached (`a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed`). No trigger is
+else is attached or the cursor has moved since, which tmux checks as it types
+(`a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed`). No trigger is
 handed what any tmux pane prints, and no `ctl`, ledger row or checkpoint hears of its commands. Whoever
 can reach your tmux socket can still type in any pane and read any screen, as before Tervin.
 

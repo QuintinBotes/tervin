@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use block_engine::{Block, BlockEvent, BlockStatus, PaneIntegration};
 use session_manager::tmux_control::Attach;
+use shell_integration::Shell;
 use tervin_app::far_shell;
 use tervin_app::state::AppState;
 use tervin_app::tmux_cc::cards::{self, Hooks};
@@ -64,6 +65,12 @@ impl Server {
         )
         .unwrap();
         Some(Self { binary, dir, home })
+    }
+
+    fn configures(&self, line: &str) {
+        let conf = self.dir.path().join("conf");
+        let before = std::fs::read_to_string(&conf).unwrap();
+        std::fs::write(conf, format!("{before}{line}\n")).unwrap();
     }
 
     fn run(&self, args: &[&str]) -> std::process::Output {
@@ -253,6 +260,14 @@ impl Pane {
         });
     }
 
+    fn started(&self, command: &str) {
+        until(command, || {
+            let got = self.got.lock().unwrap();
+            let mut started = got.started.iter();
+            started.any(|b| b.command == command).then_some(())
+        });
+    }
+
     fn ran(&self, command: &str) -> Block {
         until(command, || {
             let got = self.got.lock().unwrap();
@@ -283,6 +298,20 @@ fn a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_sec
         let Some(server) = Server::new(shell) else {
             return;
         };
+        // Both kinds of startup file hand all they set to every program, and list what one is given.
+        let children = server.home.path().join("children");
+        for file in [".zshrc", ".bash_profile"] {
+            let file = server.home.path().join(file);
+            let prompt = std::fs::read_to_string(&file).unwrap();
+            let seen = children.display();
+            std::fs::write(&file, format!("set -a\n/usr/bin/env >> '{seen}'\n{prompt}")).unwrap();
+        }
+        let kind = if shell.ends_with("zsh") {
+            Shell::Zsh
+        } else {
+            Shell::Bash
+        };
+        shell_integration::install(kind, &tervin_core::paths::shell_dir()).unwrap();
         server.session();
         let options = [
             server.tmux(&["show-options", "-g"]),
@@ -340,7 +369,9 @@ fn a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_sec
             assert!(note.contains("full-screen program"), "{note}");
         }
 
-        // The secret, read out of its shell one half at a time.
+        pane.runs(&format!("/usr/bin/env >> '{}'", children.display()));
+        // The secret, read out of its shell one half at a time. Last, since with both printed the
+        // shell is believed no more.
         let half = |name: &str| {
             text(&pane.runs(&format!("echo ${name}")))
                 .trim()
@@ -348,6 +379,11 @@ fn a_window_opened_here_records_what_an_ordinary_pane_does_and_tmux_keeps_no_sec
         };
         let secret = [half("__tervin_k0"), half("__tervin_k1")];
         assert!(secret.iter().all(|half| half.len() == 10), "{secret:?}");
+        let given = std::fs::read_to_string(&children).unwrap();
+        assert!(given.contains("HOME="), "{given}");
+        for name in ["TERVIN_MARK_KEY=", "__tervin_k0=", &secret[0], &secret[1]] {
+            assert!(!given.contains(name), "{shell}: a program was given {name}");
+        }
         // Another window's shell, a split's own secret, and all tmux lists.
         server.tmux(&["new-window", "-d", "-t", "w", "-n", "theirs"]);
         let theirs = server.tmux(&["list-panes", "-t", "w:theirs", "-F", "#{pane_id}"]);
@@ -435,13 +471,7 @@ fn a_session_attached_again_goes_on_and_records_nothing_twice_and_says_what_it_m
         let pane = first.open(&made);
         pane.runs("echo before");
         pane.write("sleep 2\r");
-        until("it runs", || {
-            let got = pane.got.lock().unwrap();
-            got.started
-                .iter()
-                .any(|b| b.command == "sleep 2")
-                .then_some(())
-        });
+        pane.started("sleep 2");
         first.detach();
         {
             let closed = first.let_go.lock().unwrap();
@@ -462,6 +492,9 @@ fn a_session_attached_again_goes_on_and_records_nothing_twice_and_says_what_it_m
         });
 
         let again = Window::attach(&state, server.spec(), None);
+        // A prompt drawn before the pane is open counts on, and does not hide what was missed.
+        server.types(&made, "");
+        std::thread::sleep(Duration::from_millis(500));
         let pane = again.open(&made);
         assert!(matches!(
             pane.known,
@@ -478,14 +511,14 @@ fn a_session_attached_again_goes_on_and_records_nothing_twice_and_says_what_it_m
             note.contains("none of that was recorded"),
             "{shell}: {note}"
         );
-        assert_eq!(pane.runs("echo more").note, None);
+        assert_eq!(pane.runs("echo more").note, None, "{shell} more");
 
         // Nothing went by this time, so nothing is said to have.
         pane.at_prompt();
         again.detach();
         let third = Window::attach(&state, server.spec(), None);
         let pane = third.open(&made);
-        assert_eq!(pane.runs("echo last").note, None);
+        assert_eq!(pane.runs("echo last").note, None, "{shell}");
 
         // A tmux that is gone is gone, and no exit.
         pane.write("sleep 30\r");
@@ -534,12 +567,14 @@ fn a_command_whose_output_runs_through_resizes_keeps_all_of_it() {
 }
 
 #[test]
-fn a_session_started_here_has_the_hook_in_its_first_window() {
+fn a_session_started_here_has_the_hook_in_its_first_window_and_ends_nothing_beside_it() {
     let _one = one_at_a_time();
     for shell in SHELLS {
         let Some(server) = Server::new(shell) else {
             return;
         };
+        // What the person has tmux open for every new session, in the window it ends up on.
+        server.configures("set-hook -g after-new-session 'new-window -n notes /bin/cat'");
         let state = AppState::new().unwrap();
         let dir = server.home.path().canonicalize().unwrap().join("it's #{x}");
         std::fs::create_dir(&dir).unwrap();
@@ -548,15 +583,98 @@ fn a_session_started_here_has_the_hook_in_its_first_window() {
             ..server.spec()
         };
         let window = Window::attach(&state, spec, Some(&Hooks::of(&state)));
-        assert_eq!(window.attached.windows.len(), 1);
-        assert_eq!(window.attached.panes.len(), 1);
-        let pane = window.open(&window.attached.panes[0].tmux_id);
+        let pane = window.open("%0");
         let block = pane.runs("echo first");
         assert_eq!(
             (block.exit_code, block.cwd),
             (Some(0), dir.display().to_string())
         );
+        let open = server.tmux(&[
+            "list-panes",
+            "-s",
+            "-t",
+            "w",
+            "-F",
+            "#{pane_current_command}",
+        ]);
+        assert!(open.lines().any(|command| command == "cat"), "{open}");
     }
+}
+
+#[test]
+fn a_default_command_of_the_persons_is_what_a_session_started_here_runs() {
+    let _one = one_at_a_time();
+    let Some(server) = Server::new("/bin/zsh") else {
+        return;
+    };
+    server.configures("set -g default-command \"echo 'it is mine'; exec /bin/cat\"");
+    let state = AppState::new().unwrap();
+    let spec = Attach {
+        create_in: Some("/tmp".to_string()),
+        ..server.spec()
+    };
+    let window = Window::attach(&state, spec, Some(&Hooks::of(&state)));
+    let pane = window.open("%0");
+    until("their command runs", || {
+        let got = pane.got.lock().unwrap();
+        got.text.contains("it is mine").then_some(())
+    });
+}
+
+#[test]
+fn a_pane_whose_shell_was_replaced_is_another_pane() {
+    let _one = one_at_a_time();
+    let Some(server) = Server::new("/bin/zsh") else {
+        return;
+    };
+    server.session();
+    let state = AppState::new().unwrap();
+    let window = Window::attach(&state, server.spec(), None);
+    let made = window.press("%0", Act::NewWindow);
+    let pane = window.open(&made);
+    pane.runs("true");
+    pane.write("sleep 30\r");
+    pane.started("sleep 30");
+    server.tmux(&["respawn-pane", "-k", "-t", &made, "/bin/zsh"]);
+    let closed = until("the Block is closed", || {
+        window.let_go.lock().unwrap().finished.first().cloned()
+    });
+    assert_eq!((closed.exit_code, closed.duration_ms), (None, None));
+    until("the pane is another", || {
+        (window.pane(&made) != pane.id).then_some(())
+    });
+    let now = window.open(&made);
+    assert!(matches!(
+        now.known,
+        Some(PaneIntegration::Unreported { .. })
+    ));
+}
+
+#[test]
+fn a_pane_opened_again_while_a_command_runs_goes_on_being_recorded() {
+    let _one = one_at_a_time();
+    let Some(server) = Server::new("/bin/zsh") else {
+        return;
+    };
+    server.session();
+    let state = AppState::new().unwrap();
+    let window = Window::attach(&state, server.spec(), None);
+    let made = window.press("%0", Act::NewWindow);
+    let pane = window.open(&made);
+    pane.runs("true");
+    pane.write("sleep 2\r");
+    pane.started("sleep 2");
+    let again = window.open(&made);
+    assert!(matches!(
+        again.known,
+        Some(PaneIntegration::Reporting { .. })
+    ));
+    let closed = again.ran("sleep 2");
+    assert_eq!((closed.exit_code, closed.duration_ms), (None, None));
+    again.runs("echo on");
+    let got = again.got.lock().unwrap();
+    let ran: Vec<&str> = got.finished.iter().map(|b| b.command.as_str()).collect();
+    assert_eq!(ran, ["sleep 2", "echo on"]);
 }
 
 #[test]
@@ -608,6 +726,22 @@ fn a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed() {
     let other = Window::attach(&state, server.spec(), None);
     refused("attached to this tmux session");
     other.detach_only();
+    server.tmux(&["new-session", "-d", "-s", "elsewhere", "/bin/cat"]);
+    server.tmux(&["link-window", "-s", "w:0", "-t", "elsewhere:7"]);
+    refused("another session has this window");
+    server.tmux(&["unlink-window", "-t", "elsewhere:7"]);
+
+    // What somebody typed between the look and the line is not run with it.
+    let front = state.tmux_cc.front(pane.id.as_str()).unwrap();
+    let Ok(front) = front else {
+        panic!("nothing else is in the way");
+    };
+    server.tmux(&["send-keys", "-t", "%0", "-l", "echo not-mine"]);
+    let typed = state.tmux_cc.write_if(pane.id.as_str(), &front, b"\r");
+    assert!(!typed.unwrap().unwrap().recv_timeout(WAIT).unwrap());
+    std::thread::sleep(Duration::from_millis(300));
+    let ran = screen().lines().any(|line| line == "not-mine");
+    assert!(!ran, "{}", screen());
     // tmux drew the pane again at another size, so it is asked once more.
     pane.write("\u{3}");
     let offer = offered(&pane);
@@ -617,6 +751,20 @@ fn a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed() {
     assert_eq!(block.host, "shell zsh");
     assert!(block.note.unwrap().contains("Tervin cannot check"));
     assert_eq!(text(&pane.runs("echo again")).trim(), "again");
+    // Attached again and set up again, it is one shell with one hook.
+    window.detach();
+    let window = Window::attach(&state, server.spec(), None);
+    let pane = window.open("%0");
+    pane.write("\u{3}");
+    let offer = offered(&pane);
+    let token = far_shell::send(&state, &pane.id, &offer.line, WAIT).unwrap();
+    far_shell::wait(&state, &pane.id, &token).unwrap();
+    pane.runs("echo once");
+    pane.runs("echo twice");
+    let ran: Vec<String> = (pane.got.lock().unwrap().finished.iter())
+        .map(|block| block.command.clone())
+        .collect();
+    assert_eq!(ran, ["echo once", "echo twice"]);
     // For that shell only.
     let beside =
         window.open(&server.tmux(&["split-window", "-d", "-P", "-F", "#{pane_id}", "-t", "%0"]));

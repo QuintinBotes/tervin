@@ -62,8 +62,10 @@ pub(super) struct Signer {
     batch: ChunkAssembler,
     /// A pane here records with it, so a second one showing the same tmux pane does not.
     taken: bool,
-    /// The shell ran a command while its pane was not open here.
-    ran_unseen: bool,
+    /// The shell process it was given to, as tmux names it.
+    pid: String,
+    /// The shell ran a command or drew a prompt that nobody here read.
+    missed: bool,
     /// Its secret was printed, so it signs nothing any more.
     printed: bool,
 }
@@ -75,14 +77,18 @@ pub(super) struct Signer {
 // shortcut: one that ends while nothing is attached stays, some 32 KB, until Tervin quits. Ask the
 // server which are left when somebody opens thousands.
 #[derive(Default)]
-pub(super) struct Signers(Mutex<HashMap<(String, String), Arc<Mutex<Signer>>>>);
+pub(super) struct Signers(Mutex<HashMap<Place, Arc<Mutex<Signer>>>>);
+
+/// A tmux server, and its name for a pane.
+type Place = (String, String);
 
 impl Signers {
-    pub(super) fn keep(&self, server: &str, pane: &str, batch: ChunkAssembler) {
+    pub(super) fn keep(&self, server: &str, pane: &str, pid: &str, batch: ChunkAssembler) {
         let signer = Signer {
             batch,
             taken: false,
-            ran_unseen: false,
+            pid: pid.to_string(),
+            missed: false,
             printed: false,
         };
         let key = (server.to_string(), pane.to_string());
@@ -111,21 +117,29 @@ impl Signers {
         signer.batch.push(bytes);
         let chunk = signer.batch.take(PaneId::new(), false, false);
         for signal in &chunk.signals {
-            signer.ran_unseen |= matches!(signal.signal, ShellSignal::CommandExecuted);
+            signer.missed |= matches!(signal.signal, ShellSignal::CommandExecuted);
             signer.printed |= matches!(signal.signal, ShellSignal::SecretPrinted);
         }
+        let skipped = signer.batch.take_skipped();
+        signer.missed |= skipped;
     }
 
-    pub(super) fn take(&self, server: &str, pane: &str) -> Option<Held> {
+    /// For the shell `pid` in `pane`, and not for one that has come in its place.
+    pub(super) fn take(&self, server: &str, pane: &str, pid: &str) -> Option<Held> {
         let signer = self.get(server, pane)?;
+        if lock(&signer).pid != pid {
+            self.forget(server, pane);
+            return None;
+        }
         {
             let mut signer = lock(&signer);
             if signer.taken || signer.printed {
                 return None;
             }
             signer.taken = true;
-            // What was passed over so far is `ran_unseen`'s to say, or was said.
-            signer.batch.take_skipped();
+            // The rest of a mark that began before the pane was painted would open a Block that
+            // nothing on the screen belongs to.
+            signer.batch.resume();
         }
         Some(Held(signer))
     }
@@ -160,74 +174,69 @@ pub struct Found {
 /// Turns how a pane stood into where its bytes go from there, on the connection's reader.
 pub type Live = Box<dyn FnOnce(Found) -> ByteSink + Send>;
 
-/// A new shell in tmux: the words that start it, and what will read its marks.
+/// A new shell in tmux: what starts it, each a word already quoted, and what will read its marks.
 pub(super) struct Launch {
-    /// `-e` flags and the shell's own words, each after a space.
-    pub words: String,
+    env: Vec<String>,
+    program: String,
+    /// The shell's own words. Empty for one tmux starts as it starts any other.
+    argv: Vec<String>,
     pub batch: ChunkAssembler,
+}
+
+impl Launch {
+    /// What goes after `new-window` or `split-window`.
+    pub(super) fn words(&self) -> String {
+        let env = self.env.iter().map(|word| format!(" -e {word}"));
+        env.chain(self.argv.iter().map(|word| format!(" {word}")))
+            .collect()
+    }
 }
 
 /// How the shell tmux would start for `target` is started with the hook, or `None` where it is one
 /// Tervin does not do this for: the person set `default-command`, turned the hook off, or uses a
 /// shell other than zsh and bash.
 ///
+/// A hook in the person's own startup files is not relied on, as an ordinary pane does: whatever
+/// those files start before it would be handed the path of the secret. That one finds this one
+/// loaded and does nothing.
+///
 // shortcut: fish, nushell and PowerShell load their hooks in other ways, none tried under tmux.
 pub(super) fn launch(control: &ControlMode, hooks: &Hooks, target: &str) -> Option<Launch> {
-    let ask = |command: &str| {
-        let reply = control.command(command).ok()?;
-        Some(reply.text().trim_end_matches('\n').to_string())
-    };
-    let program = ask(&format!(
-        "display-message -p -t {target} '#{{?default-command,1,0}}#{{default-shell}}'"
-    ))?;
+    let program = ask(
+        control,
+        &format!("display-message -p -t {target} '#{{?default-command,1,0}}#{{default-shell}}'"),
+    )?;
     let program = program.strip_prefix('0')?;
     let shell = match Path::new(program).file_name()?.to_str()? {
         "zsh" => Shell::Zsh,
         "bash" => Shell::Bash,
         _ => return None,
     };
+    let injection =
+        shell_integration::prepare_injection(shell, program, &hooks.shell_dir, hooks.mode);
+    if !injection.is_active() {
+        return None;
+    }
 
     let (mut env, mut argv) = (Vec::new(), Vec::new());
-    if shell_integration::status(shell, &hooks.shell_dir).installed {
-        // Their own configuration loads the hook, which only wants the secret.
-        if let Err(e) = shell_integration::refresh_installed(shell, &hooks.shell_dir) {
-            tracing::warn!("could not bring the installed shell hook up to date: {e}");
-        }
+    if shell == Shell::Zsh {
+        env.extend(injection.env.into_iter().filter(|(k, _)| k == "ZDOTDIR"));
+        // What a shell of tmux's would have read, which need not be what Tervin's would.
+        let theirs = |name: &str| {
+            [format!("-t {target}"), "-g".to_string()]
+                .iter()
+                .find_map(|scope| ask(control, &format!("show-environment {scope} {name}")))
+                .and_then(|line| Some(line.strip_prefix(name)?.strip_prefix('=')?.to_string()))
+                .filter(|dir| !dir.is_empty())
+        };
+        env.push((
+            "TERVIN_USER_ZDOTDIR".to_string(),
+            theirs("ZDOTDIR").or_else(|| theirs("HOME"))?,
+        ));
     } else {
-        let injection =
-            shell_integration::prepare_injection(shell, program, &hooks.shell_dir, hooks.mode);
-        if !injection.is_active() {
-            return None;
-        }
-        match shell {
-            Shell::Zsh => {
-                env.extend(injection.env.into_iter().filter(|(k, _)| k == "ZDOTDIR"));
-                // What a shell of tmux's would have read, which need not be what Tervin's would.
-                let theirs = ["-t", "-g"].iter().find_map(|scope| {
-                    let scope = if *scope == "-t" {
-                        format!("-t {target}")
-                    } else {
-                        scope.to_string()
-                    };
-                    ask(&format!("show-environment {scope} ZDOTDIR"))
-                });
-                let theirs = theirs
-                    .as_deref()
-                    .and_then(|line| line.strip_prefix("ZDOTDIR="))
-                    .filter(|dir| !dir.is_empty())
-                    .map(PathBuf::from)
-                    .or_else(dirs::home_dir)?;
-                env.push((
-                    "TERVIN_USER_ZDOTDIR".to_string(),
-                    theirs.display().to_string(),
-                ));
-            }
-            // tmux starts a login shell.
-            _ => {
-                argv.push(program.to_string());
-                argv.extend(injection.apply_args(&["-l".to_string()]));
-            }
-        }
+        // tmux starts a login shell.
+        argv.push(program.to_string());
+        argv.extend(injection.apply_args(&["-l".to_string()]));
     }
 
     let (batch, key) = match ChunkAssembler::signing(&hooks.key_dir) {
@@ -238,30 +247,78 @@ pub(super) fn launch(control: &ControlMode, hooks: &Hooks, target: &str) -> Opti
         }
     };
     env.push((MARK_KEY_VAR.to_string(), key.display().to_string()));
-    let mut words = String::new();
-    for (name, value) in env {
-        words.push_str(" -e ");
-        words.push_str(&word(&format!("{name}={value}"))?);
+    let env = env
+        .iter()
+        .map(|(name, value)| word(&format!("{name}={value}")));
+    Some(Launch {
+        env: env.collect::<Option<_>>()?,
+        program: word(program)?,
+        argv: argv.iter().map(|arg| word(arg)).collect::<Option<_>>()?,
+        batch,
+    })
+}
+
+fn ask(control: &ControlMode, command: &str) -> Option<String> {
+    let reply = control.command(command).ok()?;
+    Some(reply.text().trim_end_matches('\n').to_string())
+}
+
+/// The first shell of a session started here. `new-session` has no environment for one shell alone,
+/// so its first pane starts as a script that waits for a private file to say which shell to become.
+/// Nothing is ended to make room for it, and where the file never comes it is the person's shell.
+pub(super) struct First(PathBuf);
+
+impl First {
+    pub(super) fn new(dir: &Path) -> Self {
+        Self(dir.join(format!("first-{}", uuid::Uuid::new_v4().simple())))
     }
-    for arg in &argv {
-        words.push(' ');
-        words.push_str(&word(arg)?);
+
+    pub(super) fn command(&self) -> Vec<String> {
+        const WAITS: &str = "i=0; while [ ! -e \"$1\" ] && [ $i -lt 100 ]; do sleep 0.1; \
+             i=$((i+1)); done; if [ -e \"$1\" ]; then shell=$(cat \"$1\"); rm -f \"$1\"; \
+             eval \"$shell\"; fi; exec \"$SHELL\" -l";
+        let file = self.0.display().to_string();
+        ["/bin/sh", "-c", WAITS, "tervin", &file]
+            .map(String::from)
+            .into()
     }
-    Some(Launch { words, batch })
+
+    /// Whether a pane that tmux says was started with `command` is the one.
+    pub(super) fn is_in(&self, command: &str) -> bool {
+        let name = self.0.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| command.contains(name))
+    }
+
+    /// The line of `sh` that becomes the shell tmux would have started, with the hook if there is a
+    /// `launch`.
+    pub(super) fn shell(control: &ControlMode, pane: &str, launch: Option<&Launch>) -> String {
+        if let Some(launch) = launch {
+            let argv = match &launch.argv[..] {
+                [] => format!("{} -l", launch.program),
+                argv => argv.join(" "),
+            };
+            return format!("exec /usr/bin/env {} {argv}", launch.env.join(" "));
+        }
+        ask(
+            control,
+            &format!("display-message -p -t {pane} '#{{default-command}}'"),
+        )
+        .filter(|command| !command.is_empty())
+        .and_then(|command| word(&command))
+        .map_or(String::new(), |command| {
+            format!("exec \"$SHELL\" -c {command}")
+        })
+    }
+
+    pub(super) fn tell(&self, shell: &str) -> std::io::Result<()> {
+        tervin_core::paths::write_private(&self.0, shell)
+    }
 }
 
 /// One word for tmux's command parser, read as no format. `None` for one it cannot carry.
 fn word(text: &str) -> Option<String> {
     let plain = !text.chars().any(char::is_control);
     plain.then(|| format!("'{}'", text.replace('\'', "'\\''")))
-}
-
-/// What a session started here runs until its first window is replaced by one with the hook. If
-/// that never comes, it becomes the person's shell.
-pub(super) fn placeholder() -> Vec<String> {
-    ["/bin/sh", "-c", "sleep 10; exec \"$SHELL\" -l"]
-        .map(String::from)
-        .into()
 }
 
 /// One open pane's Blocks.
@@ -301,7 +358,7 @@ impl Recording {
                 let mut signer = lock(&held.0);
                 heard = signer.batch.heard();
                 signer.batch.watch(&found.painted);
-                if std::mem::take(&mut signer.ran_unseen) {
+                if std::mem::take(&mut signer.missed) {
                     builder.note_next(MISSED);
                 }
                 builder.set_expand(crate::commands::aliases_in_a_line());
@@ -420,29 +477,75 @@ pub enum NotAlone {
     Unknown,
 }
 
+/// How a pane stands, as far as it decides who reads a line typed into it. In order: the clients of
+/// its session, whether another session has its window, what tmux would do with keys, and the cursor,
+/// which moves when anybody types.
+const STANDS: &str = "#{session_attached}.#{session_grouped}.#{window_linked}.\
+    #{pane_synchronized}.#{pane_in_mode}.#{cursor_x}.#{cursor_y}";
+
+/// A pane that nothing but this window is attached to, and what is in front in it.
+pub struct Front {
+    pub command: String,
+    stands: String,
+}
+
 /// [`super::TmuxCc::front`].
-///
-// shortcut: a window linked into a second session is not asked about that one's clients. List the
-// clients by window, as `follow.rs` does, when somebody shares one that way.
-pub(super) fn front(control: &ControlMode, pane: &str) -> Result<String, NotAlone> {
-    let ask = format!(
-        "display-message -p -t {pane} '#{{session_attached}},#{{pane_synchronized}},\
-         #{{pane_in_mode}},#{{pane_current_command}}'"
-    );
+pub(super) fn front(control: &ControlMode, pane: &str) -> Result<Front, NotAlone> {
+    let ask = format!("display-message -p -t {pane} '{STANDS} #{{pane_current_command}}'");
     let reply = control.command(&ask).map_err(|_| NotAlone::Unknown)?;
     let text = reply.text();
-    let mut fields = text.trim_end_matches('\n').splitn(4, ',');
-    let mut next = || fields.next().ok_or(NotAlone::Unknown);
-    if next()? != "1" {
-        return Err(NotAlone::Shared);
+    let (stands, command) =
+        (text.trim_end_matches('\n').split_once(' ')).ok_or(NotAlone::Unknown)?;
+    let mut fields = stands.split('.');
+    let mut is = |wanted: &str, or: NotAlone| match fields.next() {
+        Some(field) if field == wanted => Ok(()),
+        None | Some("") => Err(NotAlone::Unknown),
+        Some(_) => Err(or),
+    };
+    is("1", NotAlone::Shared)?;
+    is("0", NotAlone::Shared)?;
+    is("0", NotAlone::Shared)?;
+    is("0", NotAlone::Synchronized)?;
+    is("0", NotAlone::InMode)?;
+    Ok(Front {
+        command: command.to_string(),
+        stands: stands.to_string(),
+    })
+}
+
+/// [`super::TmuxCc::write_if`].
+pub(super) fn type_if(
+    control: &ControlMode,
+    pane: &str,
+    front: &Front,
+    data: &[u8],
+) -> Result<mpsc::Receiver<bool>, ControlError> {
+    // A shell Tervin gave the hook says itself what runs in it, and another's name is not known to
+    // be a word tmux reads as one.
+    let as_it_stood = match is_offered(&front.command) {
+        true => format!(
+            "#{{==:{STANDS}.#{{pane_current_command}},{}.{}}}",
+            front.stands, front.command
+        ),
+        false => format!("#{{==:{STANDS},{}}}", front.stands),
+    };
+    let mut keys = format!("send-keys -H -t {pane}");
+    for byte in data {
+        keys.push_str(&format!(" {byte:02x}"));
     }
-    if !matches!(next()?, "" | "0") {
-        return Err(NotAlone::Synchronized);
-    }
-    if !matches!(next()?, "" | "0") {
-        return Err(NotAlone::InMode);
-    }
-    Ok(next()?.to_string())
+    let (tell, told) = mpsc::sync_channel(1);
+    control.command_if_with(
+        pane,
+        &as_it_stood,
+        &keys,
+        "display-message -p no",
+        move |reply| {
+            if let Ok(reply) = reply {
+                let _ = tell.send(reply.body.is_empty());
+            }
+        },
+    )?;
+    Ok(told)
 }
 
 /// Whether the line of #994 was tried in this shell.
@@ -466,6 +569,15 @@ pub fn open(
             });
         })
     };
+    // Opened again, as a pane drawn elsewhere is: one recording at a time, or the shell's marks
+    // would go on being read for the first.
+    let before = state.tmux_panes.write().remove(id);
+    if let Some(before) = before {
+        out(Heard {
+            events: before.lose_sight(),
+            ..Heard::default()
+        });
+    }
     let (tell, told) = mpsc::sync_channel(1);
     let live: Live = {
         let (state, id) = (Arc::clone(state), id.clone());

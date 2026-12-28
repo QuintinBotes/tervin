@@ -1150,7 +1150,7 @@ fn the_sessions_of_a_host_are_listed_and_one_is_attached_and_followed() {
     let recorded: Arc<Mutex<bool>> = Arc::default();
     let live = {
         let recorded = Arc::clone(&recorded);
-        Box::new(move |_| -> Arc<dyn Fn(&[u8]) + Send + Sync> {
+        Box::new(move |_| -> tervin_app::tmux_cc::ByteSink {
             *recorded.lock().unwrap() = true;
             Arc::new(|_| {})
         })

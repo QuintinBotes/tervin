@@ -17,7 +17,7 @@
 
 use crate::commands::{CommandError, Result};
 use crate::state::AppState;
-use crate::tmux_cc::cards::{is_offered, NotAlone};
+use crate::tmux_cc::cards::{is_offered, Front, NotAlone};
 use block_engine::far::{FarAnswer, FarRefusal};
 use block_engine::BlockBuilder;
 use serde::Serialize;
@@ -102,18 +102,19 @@ fn reachable<T>(
 }
 
 /// Refuse a line for a pane of the person's tmux (#991) that might not go to its shell alone. tmux
-/// is asked, since what other clients do in it is not seen here. Any other pane is let through.
-fn alone_in_tmux(state: &AppState, id: &PaneId) -> Result<()> {
+/// is asked, since what other clients do in it is not seen here. Any other pane is let through, with
+/// nothing to say.
+fn alone_in_tmux(state: &AppState, id: &PaneId) -> Result<Option<Front>> {
     let Some(ours) = (state.tmux_panes.read().get(id)).map(|pane| pane.is_ours()) else {
-        return Ok(());
+        return Ok(None);
     };
     let why = match state.tmux_cc.front(id.as_str()) {
         // A shell Tervin gave the hook says itself what runs in it.
-        Some(Ok(front)) if ours || is_offered(&front) => return Ok(()),
+        Some(Ok(front)) if ours || is_offered(&front.command) => return Ok(Some(front)),
         Some(Ok(_)) => return Err(refused(FarRefusal::NotOffered)),
         Some(Err(NotAlone::Shared)) => {
-            "Something else is attached to this tmux session, and Tervin cannot see what is typed \
-             there. Detach it, then try again."
+            "Something else is attached to this tmux session, or another session has this window, \
+             and Tervin cannot see what is typed there. Detach it, then try again."
         }
         Some(Err(NotAlone::Synchronized)) => {
             "tmux types the same into every pane of this window (synchronize-panes)."
@@ -148,8 +149,8 @@ pub fn offer(state: &AppState, id: &PaneId) -> Result<FarOffer> {
 /// Send `line` and one Return, if it is the line that was shown and the prompt is still waiting.
 /// Gives back the token its answer carries, which counts for `within` this.
 pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Result<String> {
-    alone_in_tmux(state, id)?;
-    state.origins.write_in_order(id.as_str(), None, || {
+    let front = alone_in_tmux(state, id)?;
+    let (token, typed) = state.origins.write_in_order(id.as_str(), None, || {
         // A key pressed or a line filled in meanwhile, by whoever, either came first and is seen
         // as half-typed text below, or goes after the Return.
         let order = state.pane_order();
@@ -170,11 +171,27 @@ pub fn send(state: &AppState, id: &PaneId, line: &str, within: Duration) -> Resu
         })?;
         // Not under the lock above: the pane's output waits for it, and a shell that cannot
         // print its echo stops reading.
-        state
-            .pane_write_now(&order, id, format!("{line}\r").as_bytes())
-            .map_err(|e| CommandError::new("pty_write", e))?;
-        Ok(token)
-    })
+        let keys = format!("{line}\r");
+        let typed = match &front {
+            Some(front) => state
+                .tmux_write_if(&order, id, front, keys.as_bytes())
+                .map(Some),
+            None => (state.pane_write_now(&order, id, keys.as_bytes())).map(|()| None),
+        };
+        Ok::<_, CommandError>((token, typed.map_err(|e| CommandError::new("pty_write", e))?))
+    })?;
+    // Not while the order is held, which every pane's typing waits for.
+    let why = match typed.map(|typed| typed.recv_timeout(within)) {
+        None | Some(Ok(true)) => return Ok(token),
+        Some(Ok(false)) => "The pane changed just before the line was typed. Nothing was sent.",
+        Some(Err(_)) => "tmux did not say whether the line was typed.",
+    };
+    // No answer to it is waited for, so another line can be asked for.
+    let _ = reachable(state, id, |builder| {
+        builder.expect_far(&token, Duration::ZERO);
+        Ok(())
+    });
+    Err(CommandError::new("far_shell_busy", why))
 }
 
 /// Wait for the shell to print a mark with `token`, or for the time [`send`] gave it to be over.

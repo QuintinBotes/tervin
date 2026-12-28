@@ -383,6 +383,8 @@ pub struct PaneRef {
     pub height: u16,
     pub left: u16,
     pub top: u16,
+    /// The process tmux started in it, which is another one once the pane was respawned.
+    pub pid: String,
     /// The pane's working directory as tmux reports it — an observation of the
     /// server's, not a guess of ours, and current only as of the listing.
     pub path: String,
@@ -425,13 +427,13 @@ pub fn arranged(reply: &Reply) -> Result<Vec<Arranged>, ControlError> {
 /// last for the reason the window name is: it is the one field that can hold
 /// commas, and `splitn` leaves the final field whole.
 pub const PANES_COMMAND: &str = "list-panes -s -F \
-    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'";
+    '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_pid},#{pane_current_path}'";
 
 pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
     Ok(listed(reply)?
         .lines()
         .filter_map(|line| {
-            let mut fields = line.splitn(8, ',');
+            let mut fields = line.splitn(9, ',');
             Some(PaneRef {
                 id: tmux_id('%', fields.next()?)?,
                 window: tmux_id('@', fields.next()?)?,
@@ -440,6 +442,7 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
                 height: fields.next()?.parse().ok()?,
                 left: fields.next()?.parse().ok()?,
                 top: fields.next()?.parse().ok()?,
+                pid: fields.next()?.to_string(),
                 path: fields.next().unwrap_or("").to_string(),
             })
         })
@@ -448,7 +451,8 @@ pub fn panes(reply: &Reply) -> Result<Vec<PaneRef>, ControlError> {
 
 /// Asks tmux to say when the session's windows change order: a swap or a renumbering says nothing
 /// of its own. tmux 3.2 and later, at most once a second.
-pub const ORDER_SUBSCRIPTION: &str = "refresh-client -B 'tervin::#{W:#{window_id} }'";
+pub const ORDER_SUBSCRIPTION: &str =
+    "refresh-client -B 'tervin::#{W:#{window_id}#{P:.#{pane_pid}} }'";
 
 /// A client of the server, and the windows of the session it is attached to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -819,20 +823,42 @@ impl ControlMode {
         other: &str,
     ) -> Result<Reply, ControlError> {
         let (send, recv) = mpsc::sync_channel(1);
+        let on_reply = move |reply| {
+            let _ = send.send(reply);
+        };
+        let id = self.dispatch_if(target, condition, then, other, on_reply)?;
+        self.answer(id, &recv)
+    }
+
+    /// [`Self::command_if`], queued and not waited for.
+    pub fn command_if_with(
+        &self,
+        target: &str,
+        condition: &str,
+        then: &str,
+        other: &str,
+        on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+    ) -> Result<(), ControlError> {
+        self.dispatch_if(target, condition, then, other, on_reply)
+            .map(drop)
+    }
+
+    fn dispatch_if(
+        &self,
+        target: &str,
+        condition: &str,
+        then: &str,
+        other: &str,
+        on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+    ) -> Result<u64, ControlError> {
         let line = format!("if-shell -F -t {target} '{condition}' '{then}' '{other}'");
-        let id = self.dispatch_all(
+        self.dispatch_all(
             vec![
                 (line, Box::new(|_| {})),
-                (
-                    String::new(),
-                    Box::new(move |reply| {
-                        let _ = send.send(reply);
-                    }),
-                ),
+                (String::new(), Box::new(on_reply)),
             ],
             false,
-        )?;
-        self.answer(id, &recv)
+        )
     }
 
     fn answer(

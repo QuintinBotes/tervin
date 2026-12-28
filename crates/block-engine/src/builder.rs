@@ -636,7 +636,7 @@ impl BlockBuilder {
     }
 
     /// Nothing more of this pane will be seen, though it may run on. An open Block closes with no
-    /// status and with `note`.
+    /// status and no duration, and with `note`.
     pub fn lose_sight(&mut self, note: &str) -> Vec<BlockEvent> {
         let open = self.current.as_mut().into_iter();
         for flight in open.chain(self.outer.as_mut().map(|(flight, _)| flight)) {
@@ -647,7 +647,13 @@ impl BlockBuilder {
             });
         }
         // The command's own end was not seen, even where it was `exit`.
-        self.on_session_end(None)
+        let mut events = self.on_session_end(None);
+        for event in &mut events {
+            if let BlockEvent::Finished(block) | BlockEvent::FarFinished(block) = event {
+                block.duration_ms = None;
+            }
+        }
+        events
     }
 
     /// `data` is about to be written to the pane, by whoever.

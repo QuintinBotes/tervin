@@ -26,7 +26,7 @@ mod follow;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{mpsc, Arc, Mutex, PoisonError, RwLock};
 
 use serde::Serialize;
 use session_manager::tmux_control::{
@@ -96,6 +96,7 @@ pub enum CcEvent {
 struct PaneBinding {
     tervin: PaneId,
     window: String,
+    pid: String,
     /// `None` until `open_pane` binds one. Output before that is dropped, and
     /// deliberately: the bind itself starts with a `capture-pane` whose reply — in
     /// stream order — carries everything the screen showed at that moment, so the
@@ -306,8 +307,9 @@ impl TmuxCc {
     ) -> Result<AttachedSession, ControlError> {
         // Only a client that is attached can give a shell its secret and hear its first prompt.
         let hooks = hooks.filter(|_| spec.create_in.is_some());
-        if hooks.is_some() {
-            spec.create_with = cards::placeholder();
+        let first = hooks.map(|hooks| cards::First::new(&hooks.key_dir));
+        if let Some(first) = &first {
+            spec.create_with = first.command();
         }
         let connection_id = format!("cc_{}", uuid::Uuid::new_v4().simple());
         let panes: Arc<Mutex<HashMap<String, PaneBinding>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -481,8 +483,8 @@ impl TmuxCc {
         // Before a size is stated, so that it never shrinks a terminal that is attached already.
         if let Some(follow) = &follow {
             follow.meet(&control, (cols.max(1), rows.max(1)))?;
-            if let Some(hooks) = hooks {
-                follow.replace_first(&control, hooks)?;
+            if let (Some(hooks), Some(first)) = (hooks, first) {
+                follow.start_first(&control, hooks, &first)?;
             }
         }
 
@@ -547,6 +549,7 @@ impl TmuxCc {
                     PaneBinding {
                         tervin,
                         window: p.window.clone(),
+                        pid: p.pid.clone(),
                         sink: None,
                     },
                 );
@@ -782,16 +785,33 @@ impl TmuxCc {
         }
     }
 
-    /// tmux's name for the program in front of `pane`, where a line typed into it reaches that and
-    /// nothing else. `None` for a pane that is not one of ours. Blocking.
-    pub fn front(&self, pane: &str) -> Option<Result<String, cards::NotAlone>> {
+    /// What is in front of `pane`, where a line typed into it reaches that and nothing else.
+    /// `None` for a pane that is not one of ours. Blocking.
+    pub fn front(&self, pane: &str) -> Option<Result<cards::Front, cards::NotAlone>> {
+        let (conn, tmux_pane) = self.reach(pane)?;
+        Some(cards::front(&conn.control, &tmux_pane))
+    }
+
+    /// Type `data` into `pane` if it still stands as `front` says, which tmux decides as it types.
+    /// What comes back says whether it did. Queued, and not waited for.
+    pub fn write_if(
+        &self,
+        pane: &str,
+        front: &cards::Front,
+        data: &[u8],
+    ) -> Option<Result<mpsc::Receiver<bool>, ControlError>> {
+        let (conn, tmux_pane) = self.reach(pane)?;
+        Some(cards::type_if(&conn.control, &tmux_pane, front, data))
+    }
+
+    fn reach(&self, pane: &str) -> Option<(Arc<Connection>, String)> {
         let (connection, tmux_pane) = {
             let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
             let r = routes.get(pane)?;
             (r.connection.clone(), r.tmux_pane.clone())
         };
         let conn = lock(&self.connections).get(&connection).map(Arc::clone)?;
-        Some(cards::front(&conn.control, &tmux_pane))
+        Some((conn, tmux_pane))
     }
 
     /// When this connection's stream last carried anything, by this machine's clock. `None` where

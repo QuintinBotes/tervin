@@ -206,7 +206,10 @@ impl Follow {
         let name = control.command("display-message -p '#{pid}.#{start_time} #{client_name}'")?;
         let name = name.text();
         let (server, client) = name.trim().split_once(' ').unwrap_or_default();
-        let _ = self.server.set(server.to_string());
+        // Another machine's could be the same, and nothing is kept of a shell there.
+        if !self.host {
+            let _ = self.server.set(server.to_string());
+        }
         let _ = self.client.set(client.to_string());
         let clients = clients(&control.command(CLIENTS_COMMAND)?)?;
         self.share(control, &clients);
@@ -230,42 +233,57 @@ impl Follow {
         command: &str,
         hooks: Option<&Hooks>,
         near: &str,
-    ) -> Result<Reply, ControlError> {
+    ) -> Result<String, ControlError> {
+        let pane = |reply: &Reply| {
+            let text = reply.text();
+            let (pane, pid) = text.trim().split_once(' ').unwrap_or_default();
+            (pane.to_string(), pid.to_string())
+        };
         if let Some(launch) = hooks.and_then(|hooks| cards::launch(control, hooks, near)) {
             let (signers, server) = (Arc::clone(&self.signers), self.server().to_string());
+            let command = format!("{command}{}", launch.words());
             let batch = launch.batch;
-            let made = control.command_first(&format!("{command}{}", launch.words), move |reply| {
-                signers.keep(&server, reply.text().trim(), batch);
+            let made = control.command_first(&command, move |reply| {
+                let (pane, pid) = pane(reply);
+                signers.keep(&server, &pane, &pid, batch);
             });
             // tmux before 3.0 has no `-e`. Refused, it made nothing, and is asked without.
             if !matches!(made, Err(ControlError::Refused(_))) {
-                return made;
+                return made.map(|reply| pane(&reply).0);
             }
         }
-        control.command(command)
+        control.command(command).map(|reply| pane(&reply).0)
     }
 
-    /// Put a shell with the hook where the first window of a session started here has a
-    /// placeholder ([`cards::placeholder`]).
-    pub(super) fn replace_first(
+    /// Tell the first pane of a session started here which shell to become ([`cards::First`]).
+    pub(super) fn start_first(
         &self,
         control: &ControlMode,
         hooks: &Hooks,
+        first: &cards::First,
     ) -> Result<(), ControlError> {
-        let first = control.command(
-            "display-message -p '#{pane_id} #{session_id}:#{window_index} #{pane_current_path}'",
-        )?;
-        let first = first.text();
-        let mut first = first.trim_end_matches('\n').splitn(3, ' ');
-        let (Some(pane), Some(window), Some(path)) = (first.next(), first.next(), first.next())
-        else {
+        // Known by the name only it was started with: a hook of the person's can have opened
+        // others, and one of those can be the active one.
+        let listed =
+            control.command("list-panes -s -F '#{pane_id} #{pane_pid} #{pane_start_command}'")?;
+        let text = listed.text();
+        let Some(line) = text.lines().find(|line| first.is_in(line)) else {
             return Ok(());
         };
-        let command = format!(
-            "new-window -k -t '{window}' -P -F '#{{pane_id}}' -c {}",
-            tmux_quote(path)
-        );
-        self.start(control, &command, Some(hooks), pane)?;
+        let mut words = line.splitn(3, ' ');
+        let (Some(pane), Some(pid)) = (words.next(), words.next()) else {
+            return Ok(());
+        };
+        let launch = cards::launch(control, hooks, pane);
+        let shell = cards::First::shell(control, pane, launch.as_ref());
+        if let Some(launch) = launch {
+            // Before it is told, or its first mark could come first.
+            self.signers.keep(self.server(), pane, pid, launch.batch);
+        }
+        if let Err(e) = first.tell(&shell) {
+            tracing::warn!("the first shell of a tmux session starts without cards: {e}");
+            self.signers.forget(self.server(), pane);
+        }
         Ok(())
     }
 
@@ -424,15 +442,20 @@ impl Follow {
 
         let mut out_panes = Vec::with_capacity(shown.len());
         let mut names: HashMap<String, String> = HashMap::new();
+        let mut respawned = false;
         {
             let mut map = lock(&self.panes);
             let mut routes = self.routes.write().unwrap_or_else(PoisonError::into_inner);
             map.retain(|id, binding| {
-                let stays = shown.contains_key(id.as_str());
+                let now = listed.iter().find(|p| &p.id == id);
+                // One that was respawned holds another shell, and is drawn as another pane.
+                let same = now.is_some_and(|p| p.pid == binding.pid);
+                let stays = same && shown.contains_key(id.as_str());
                 if !stays {
+                    respawned |= now.is_some() && !same;
                     routes.remove(binding.tervin.as_str());
                     // One only hidden here runs on.
-                    if !listed.iter().any(|p| &p.id == id) {
+                    if !same {
                         self.signers.forget(self.server(), id);
                     }
                 }
@@ -451,6 +474,7 @@ impl Follow {
                     PaneBinding {
                         tervin,
                         window: String::new(),
+                        pid: pane.pid.clone(),
                         sink: None,
                     }
                 });
@@ -461,7 +485,7 @@ impl Follow {
         }
 
         let (theirs, shared) = (state.theirs, state.shared);
-        let mut changed = false;
+        let mut changed = respawned;
         let mut next = HashMap::new();
         let mut out_windows = Vec::with_capacity(windows.len());
         for window in &windows {
@@ -704,7 +728,7 @@ impl Follow {
         let conn = self.conn().ok_or_else(gone)?;
         let window = self.window_of(tmux_pane).ok_or_else(gone)?;
         // The pane's own directory, as a new pane here opens in the focused one's.
-        let made = "-P -F '#{pane_id}' -c '#{pane_current_path}'";
+        let made = "-P -F '#{pane_id} #{pane_pid}' -c '#{pane_current_path}'";
         let known = |window: &String| {
             if lock(&self.state).windows.contains_key(window) {
                 return Ok(());
@@ -738,7 +762,7 @@ impl Follow {
                     .text()
                     .into_owned();
                 format!(
-                    "new-window -a -t '{}:{window}' -P -F '#{{pane_id}}' -c {}",
+                    "new-window -a -t '{}:{window}' -P -F '#{{pane_id}} #{{pane_pid}}' -c {}",
                     session()?,
                     tmux_quote(&path)
                 )
@@ -819,7 +843,6 @@ impl Follow {
         if matches!(act, Act::NewWindow | Act::SplitRight | Act::SplitDown) {
             let hooks = hooks.filter(|_| !self.host);
             let made = self.start(&conn.control, &command, hooks, tmux_pane)?;
-            let made = made.text().trim().to_string();
             return Ok((!made.is_empty()).then_some(made));
         }
 
@@ -908,7 +931,7 @@ impl Follow {
                                 reading: standing.modes[MODES.len() - 1],
                                 alternate: standing.alternate,
                                 painted: body,
-                                signer: signers.take(&server, &pane),
+                                signer: signers.take(&server, &pane, &standing.pid),
                             }),
                             None => sink,
                         });
@@ -971,7 +994,7 @@ fn tmux_quote(word: &str) -> String {
 const STANDING: &str = "#{history_size},#{pane_height},#{cursor_x},#{cursor_y},#{alternate_on},\
     #{cursor_flag},#{keypad_cursor_flag},#{mouse_standard_flag},#{mouse_button_flag},\
     #{mouse_all_flag},#{mouse_sgr_flag},#{bracket_paste_flag},#{pane_current_command},\
-    #{pane_current_path}";
+    #{pane_pid},#{pane_current_path}";
 
 /// The modes after `alternate_on`, as the numbers a terminal takes them by.
 const MODES: [u16; 7] = [25, 1, 1000, 1002, 1003, 1006, 2004];
@@ -985,13 +1008,14 @@ struct Standing {
     alternate: bool,
     modes: [bool; 7],
     command: String,
+    pid: String,
     cwd: String,
 }
 
 impl Standing {
     fn read(text: &str) -> Option<Self> {
         // The directory last, since it may have a comma in it.
-        let fields: Vec<&str> = text.trim_end_matches('\n').splitn(14, ',').collect();
+        let fields: Vec<&str> = text.trim_end_matches('\n').splitn(15, ',').collect();
         let word = |i: usize| fields.get(i).unwrap_or(&"").to_string();
         let number = |i: usize| fields.get(i)?.parse::<usize>().ok();
         let on = |i: usize| fields.get(i) == Some(&"1");
@@ -1002,7 +1026,8 @@ impl Standing {
             alternate: on(4),
             modes: std::array::from_fn(|i| on(5 + i)),
             command: word(12),
-            cwd: word(13),
+            pid: word(13),
+            cwd: word(14),
         })
     }
 

@@ -3237,9 +3237,12 @@ tmux already had is offered the line of `far_shell.rs` and nothing else. The rec
 `panes` and not in it**: what writes into a pane, runs a step or a trigger, or answers `ctl` looks in `panes`, and a tmux
 pane that another client can type into must go on not being found there. What a pane is painted with is never read for marks.
 What reads a shell's marks outlives the connection, in memory, so attaching again records on, an old mark cannot count twice,
-and a gap in the count puts a note on the next Block. A Block open when its pane goes closes with no status. `new-session`
-cannot be given the secret without giving it to every later shell, so a session started here opens on a placeholder that
-`new-window -k` replaces.
+and a gap in the count puts a note on the next Block. A Block open when its pane goes closes with no status and no duration.
+A respawned pane keeps tmux's name for it and holds another shell, so a pane is its name and its process. `new-session` cannot
+be given the secret without giving it to every later shell, so the first pane of a session started here waits, as a small
+script, for a private file that says which shell to become; nothing is ended to make room for it. The line for a shell tmux
+already had goes through `ControlMode::command_if_with`: tmux types it only if the pane, its cursor and who is attached are as
+they were when the line was let through.
 
 `tervin-app/src/tmux_cc.rs` exists so that boundary could stay where it is. `session-manager` speaks
 the protocol and knows nothing about panes or tabs; `tmux_cc` owns the live connections and the maps

@@ -2465,7 +2465,21 @@ impl AppState {
         if self.moves.keep_typed(pane_id, data) {
             return Ok(());
         }
-        // Before the write, so that the prompt or command it brings is seen after it.
+        let runs = self.note_written(pane_id, data);
+        if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
+            return Ok(result?);
+        }
+        // It has to be running to read it (#1006).
+        self.agent_pause.go_on(pane_id);
+        if runs {
+            self.agent_pause.given_a_line(pane_id);
+        }
+        Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// Tell the pane's builder what is about to be written to it, and give back whether it runs a
+    /// line. Before the write, so that the prompt or command it brings is seen after it.
+    fn note_written(&self, pane_id: &PaneId, data: &[u8]) -> bool {
         let runs =
             data.iter().any(|byte| matches!(byte, b'\r' | b'\n')) || crate::ctl::runs_a_line(data);
         if let Some(pane) = self.panes.write().get_mut(pane_id) {
@@ -2480,15 +2494,26 @@ impl AppState {
             }
             pane.builder.written(data);
         }
-        if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
-            return Ok(result?);
+        runs
+    }
+
+    /// [`Self::pane_write_now`], for a pane of the person's tmux, if it still stands as `front`
+    /// says. tmux checks that and types in one step, and what comes back says which it was.
+    pub fn tmux_write_if(
+        &self,
+        _order: &MutexGuard<'_, ()>,
+        pane_id: &PaneId,
+        front: &crate::tmux_cc::cards::Front,
+        data: &[u8],
+    ) -> anyhow::Result<std::sync::mpsc::Receiver<bool>> {
+        if self.moves.is_held(pane_id) {
+            anyhow::bail!("This pane is moving to another window. Nothing was sent; try again.");
         }
-        // It has to be running to read it (#1006).
-        self.agent_pause.go_on(pane_id);
-        if runs {
-            self.agent_pause.given_a_line(pane_id);
+        self.note_written(pane_id, data);
+        match self.tmux_cc.write_if(pane_id.as_str(), front, data) {
+            Some(result) => Ok(result?),
+            None => anyhow::bail!("This pane is not in a tmux session here any more."),
         }
-        Ok(self.terminals.write(pane_id, data)?)
     }
 
     /// See [`AppState::pane_write`] for why the control-mode host is asked first.

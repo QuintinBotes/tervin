@@ -160,7 +160,9 @@ impl Marks {
         if count <= self.last && !redrawn {
             return unsigned;
         }
-        self.skipped |= count > self.last + 1;
+        // One number alone can go unused with nothing missed: a prompt end that was signed, and
+        // signed again before it was drawn. A command or a prompt that went by takes three or more.
+        self.skipped |= count > self.last + 2;
         self.last = self.last.max(count);
         // bash redraws its prompt after an answer. Nothing else has run by then, so the prompt end is
         // still the shell's.
@@ -323,12 +325,12 @@ mod tests {
     fn marks_that_never_came_through_are_known_to_be_missed_and_are_said_once() {
         let mut marks = marks();
         assert!(!marks.heard());
-        for count in 1..=2 {
+        for count in [1, 3] {
             assert!(marks.read(&signed("133;A", count)).signed);
         }
         assert!(marks.heard());
         assert!(!marks.take_skipped(), "nothing was missed");
-        assert!(marks.read(&signed("133;A", 5)).signed);
+        assert!(marks.read(&signed("133;A", 7)).signed);
         // One that was read before is refused, and says nothing of what was missed.
         assert!(!marks.read(&signed("133;A", 4)).signed);
         assert!(marks.take_skipped());

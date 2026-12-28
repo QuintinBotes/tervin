@@ -2657,10 +2657,11 @@ use crate::remote::shell::{self, Kept, Sheet};
 /// on the per-pane channel.
 fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
-        // First, so a card is closed before its pane is told that tmux is gone.
+        let _ = app.emit("tmuxcc://event", &event);
+        // After it, so the window has let go of the pane's running command and does not announce it
+        // as finished.
         let state = app.state::<Arc<AppState>>();
         handle_block_events(&state, &app, cards::let_go(&state));
-        let _ = app.emit("tmuxcc://event", &event);
     })
 }
 

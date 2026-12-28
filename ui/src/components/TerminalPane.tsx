@@ -3827,8 +3827,12 @@ function askForTab(paneId: string): Promise<() => boolean> | null {
   });
 }
 
-/** The line for a menu ⌘E opens. It stands in for a Tab still waiting for its own. */
+/**
+ * The line for a menu ⌘E opens. It stands in for a Tab still waiting for its own. Not in a tmux
+ * pane, for the reason Tab is not answered there.
+ */
 export function lineToComplete(paneId: string): string | null {
+  if (useWorkspace.getState().panes[paneId]?.tmuxCc) return null;
   handlesByPane.get(paneId)?.tab.drop();
   return currentLine(paneId);
 }
@@ -5586,6 +5590,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         void api.ptyResize(paneId, cols, rows);
       };
       if (useWorkspace.getState().panes[paneId]?.tmuxCc?.tmuxId) tellRoom();
+      // What the pane was made with, so that a mark can withdraw it.
+      handles.noBlocksReason = useWorkspace.getState().panes[paneId]?.noBlocksReason ?? null;
       void api
         .tmuxCcOpenPane(paneId, (bytes, signedMarks) => {
           if (handles.disposed) return;
@@ -5596,8 +5602,6 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           // The connection can end while this was asked, and an earlier answer does not undo that.
           if (handles.disposed || useWorkspace.getState().panes[paneId]?.supervisorLost) return;
           handles.backendPaneId = paneId;
-          // What the pane was made with, so that a mark can withdraw it.
-          handles.noBlocksReason = useWorkspace.getState().panes[paneId]?.noBlocksReason ?? null;
           if (known) {
             heardOfShell(known);
             integrationChanged(known);
@@ -5848,8 +5852,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const onHost = <T,>(event: string, act: (payload: T) => void) =>
       api.on<T>(event, (payload) => whenHere(paneId, () => act(payload)));
 
+    // A tmux pane has its id before it is opened, and its shell can run a command before the answer
+    // to that is here (#991).
+    const hostId = () =>
+      handles.backendPaneId ?? (useWorkspace.getState().panes[paneId]?.tmuxCc ? paneId : null);
+
     const startedUnlisten = onHost<api.BlockSummary>("block://started", (block) => {
-      if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      if (handles.disposed || block.pane_id !== hostId()) return;
       // A Block formed here, which is the strongest evidence there is that something in
       // this pane marks command boundaries — stronger than any reason there was to
       // expect none, including the one `pty_spawn` left on a pane opened to run `ssh`.
@@ -6074,7 +6083,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
      * what the payload carries.
      */
     const finishedUnlisten = onHost<api.BlockSummary>("block://finished", (block) => {
-      if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      if (handles.disposed || block.pane_id !== hostId()) return;
       if (finishRead.delete(block.id)) return;
       // The window's own list hears the event at once, and this pane can hear it later, after the
       // start it was kept back with: a pane that stayed after a move that failed (#980).
@@ -6282,7 +6291,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         // A shell can report before the spawn that names it has answered. Kept by the id it
         // came with, because every pane's reports arrive here.
         earlyCwds?.set(payload.paneId, payload.cwd);
-        if (payload.paneId === handles.backendPaneId) setPaneCwd(paneId, payload.cwd);
+        if (payload.paneId === hostId()) setPaneCwd(paneId, payload.cwd);
       },
     );
 
@@ -6379,7 +6388,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         const taking = handles.takingBack;
         // Kept for a session on its way back: the event can overtake the attach's answer.
         if (taking?.sessionId === payload.paneId) taking.integration.push(payload);
-        else if (!handles.disposed && payload.paneId === handles.backendPaneId) integrationChanged(payload);
+        else if (!handles.disposed && payload.paneId === hostId()) integrationChanged(payload);
       },
     );
 
