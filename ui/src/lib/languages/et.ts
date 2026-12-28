@@ -855,6 +855,341 @@ export const LINES: LanguageFile["LINES"] = {
     "macOS hoiab selle programmi teie failidest ja võrgust eemal. Tervin kontrollis seda selles Macis, kui see käivitus. Programm saab lugeda oma kausta ning macOS-i, Xcode'i ja Homebrew kaustu ning kirjutada omaenda kausta.",
   "extensions.program.confined.network":
     "See saab kasutada võrku, sealhulgas selle Maci servereid. macOS hoiab seda teie failidest eemal.",
+  "extensions.program.confined.unchecked":
+    "Käivitab programmi, mida macOS peab hoidma teie failidest ja võrgust eemal. Tervin kontrollib seda selles Macis enne programmi käivitamist ja ei käivita seda, kui kontroll ebaõnnestub.",
+  "extensions.program.confined.network.unchecked":
+    "Käivitab programmi, mis saab kasutada võrku, sealhulgas selle Maci servereid, ja mida macOS peab hoidma teie failidest eemal. Tervin kontrollib seda selles Macis enne programmi käivitamist ja ei käivita seda, kui kontroll ebaõnnestub.",
+  "extensions.program.network.asked": "Ta küsib võimalust kasutada võrku, sealhulgas selle Maci servereid.",
+  "extensions.program.starts":
+    "Paigaldamine seda ei käivita. Käivitate selle siin seadetes ja Tervin Rules otsustab selle käsu iga kord. Laienduse eemaldamine peatab selle, kuid Tervin ei tea, mida see mujale kirjutas.",
+  "extensions.program.asks": "Mida see võib Tervinilt küsida:",
+  "extensions.program.asksNothing": "Ta ei küsi Tervinilt midagi.",
+  "extensions.program.switches":
+    "Mida see võib Tervinilt küsida. Väljalülitatule keeldutakse alates tema järgmisest väljakutsest. Lüliti ei muuda seda, mida programm ise teeb.",
+  "extensions.program.switch": "{ask}, laiendusele {id}",
+  "extensions.program.reason": "Autori põhjendus:",
+  "extensions.program.start.label": "Käivita laienduse {id} programm",
+  "extensions.program.stop.label": "Peata laienduse {id} programm",
+  "extensions.program.log.label": "Laienduse {id} logi",
+  "extensions.program.loading": "Loen, mis seisus selle programm on.",
+  "extensions.program.unread": "Tervin ei saanud lugeda, mis seisus selle programm on: {why}",
+  "extensions.executable": "Saab programmina käivitada",
+  "extensions.summary":
+    "{palettes, plural, one {# palett} other {# paletti}}, {workflows, plural, one {# töövoog} other {# töövoogu}}, {commands, plural, one {# salvestatud käsk} other {# salvestatud käsku}}.",
+  "extensions.notUsed": "Pole kasutusel.",
+  "extensions.again": "Loe selle failid",
+  "extensions.again.label": "Loe laienduse {id} failid uuesti",
+  "extensions.remove": "Eemalda",
+  "extensions.remove.label": "Eemalda {id}",
+  "extensions.installed": "Paigaldati {id}.",
+  "extensions.removed":
+    "Eemaldati {id}. Tervin kustutas oma koopia, vanema versiooni, kui ta seda hoidis, ja selle jaoks tehtud privaatkausta ning ei midagi muud.",
+  "extensions.bytes": "{n, plural, one {# bait} other {# baiti}}",
+  "extensions.adds.manifest": "Nimetab laienduse.",
+  "extensions.adds.program": "Programm, mida see käivitab.",
+  "extensions.adds.palette": "Terminali palett:",
+  "extensions.adds.workflow": "{n, plural, one {Töövoog # käsuga:} other {Töövoog # käsuga:}}",
+  "extensions.adds.commands": "{n, plural, one {# salvestatud käsk.} other {# salvestatud käsku.}}",
+  "extensions.adds.nothing": "Ei lisa midagi. Kopeeritakse koos ülejäänuga.",
+  "extensions.sheet.title": "Kas paigaldada {id} {version}?",
+  "extensions.sheet.adds": "Mida see lisab",
+  "extensions.sheet.program": "Selle programm",
+  "extensions.sheet.noProgram": "Selle manifest ei nimeta ühtegi programmi.",
+  "extensions.sheet.files": "Selle failid",
+  "extensions.sheet.off":
+    "Te lülitasite laienduse {id} välja. See jääb väljalülitatuks, kuni selle sisse lülitate.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {See on # fail} other {Need on kõik # faili}} kaustas. Tervin kopeerib need ja keegi pole neid teie eest üle vaadanud. Kui mõni koopia hiljem muutub, lõpetab Tervin laienduse kasutamise ja küsib teilt uuesti.",
+  "extensions.sheet.from": "Aadressilt {address}, commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {See on # fail} other {Need on kõik # faili}} selles commit'is. Tervin kopeerib need ja keegi pole neid teie eest üle vaadanud. Kui mõni koopia hiljem muutub, lõpetab Tervin laienduse kasutamise ja küsib teilt uuesti.",
+  "extensions.sheet.replaces":
+    "Teil on juba {id} ja see koopia pole kasutusel, seega Tervin neid faile sellega ei võrdle. Selle paigaldamine asendab selle.",
+  "extensions.sheet.digest":
+    "SHA-256 kõigi nimede, kõigi baitide ja selle üle, milliseid faile saab käivitada: {digest}",
+  "extensions.sheet.install": "Paigalda",
+  "extensions.sheet.cancel": "Tühista",
+  "extensions.sheet.listed":
+    "Loetletud kataloogis aadressil {address}. Failid vastavad kataloogi räsidele. Keegi pole koodi teie eest üle vaadanud.",
+  "extensions.revoked":
+    "Kataloog aadressil {by} tühistas need failid, nagu Tervin seda {when} luges. Selle antud põhjus:",
+  "extensions.revoked.on": "Lülitasite selle uuesti sisse.",
+  "extensions.turnOn": "Lülita uuesti sisse",
+  "extensions.turnOn.label": "Lülita {id} uuesti sisse",
+  "extensions.turnedOn":
+    "{id} lülitati uuesti sisse. Uus põhjus kataloogist lülitab selle jälle välja. Selle programmi, kui tal see on, ei käivitatud.",
+  "catalogues.title": "Kataloogid",
+  "catalogues.about":
+    "Kataloog on allkirjastatud laienduste loend, mida keegi hoiab avalikus Git'i repositooriumis. Tervin ei tule ühegagi kaasa. Ta võtab aadressiga ühendust ainult siis, kui vajutate siin nuppu, seega jõuab see, mida kataloog tühistab, teieni ainult siis, kui selle uuesti loete.",
+  "catalogues.loading": "Loen, millised kataloogid lisasite.",
+  "catalogues.none": "Ühtegi kataloogi pole loetletud.",
+  "catalogues.unread": "Tervin ei saanud lugeda, millised kataloogid lisasite.",
+  "catalogues.address": "Kataloogi aadress",
+  "catalogues.look": "Loe kataloog, et see lisada",
+  "catalogues.read": "Loe uuesti",
+  "catalogues.read.label": "Loe {address} uuesti",
+  "catalogues.read.when":
+    "Viimati loetud {when}. Selle loend on number {number}, {n, plural, one {# laiendusega} other {# laiendusega}}.",
+  "catalogues.stopped": "Lugemine kuupäeval {when} peatati ja varem loetu jääb alles.",
+  "catalogues.key": "Allkirjastatud võtmega {key}",
+  "catalogues.search": "Otsi nimedest ja kirjeldustest",
+  "catalogues.listed":
+    "Loetletud ei tähenda üle vaadatud: kataloog ütleb, kus on laienduse failid, ja keegi pole koodi teie eest üle vaadanud. Loend ei ütle, mis käitab programmi; seda ütleb leht, mida näete enne paigaldamist.",
+  "catalogues.found": "{n, plural, one {# laiendus.} other {# laiendust.}}",
+  "catalogues.found.first": "Joonistatakse esimesed {n}.",
+  "catalogues.more": "Joonista veel {n}",
+  "catalogues.entry.from": "Repositooriumist {repository}, loetletud aadressil {address}",
+  "catalogues.install": "Paigalda",
+  "catalogues.install.label": "Paigalda {id} {version} aadressilt {address}",
+  "catalogues.sheet.title": "Kas lisada see kataloog?",
+  "catalogues.sheet.key": "Loend on allkirjastatud võtmega, millel on see sõrmejälg:",
+  "catalogues.sheet.means":
+    "Võrrelge seda sellega, mille selle hooldaja mujal avaldab. Tervin ei tea, kelle võti see on. Edaspidi peatab ta lugemise, mis leiab teise võtme.",
+  "catalogues.sheet.lists":
+    "Loend on number {number}, {n, plural, one {# laiendusega} other {# laiendusega}}.",
+  "catalogues.sheet.add": "Lisa",
+  "extensions.from": "laiendusest {id}",
+  "extensions.planChanged":
+    "Laienduse {id} failid muutusid pärast nende ridade loetlemist. Midagi ei käivitatud. Need on selle read nüüd.",
+  "extensions.notice": "Laiendus {id} pole kasutusel. {why} Selle leiate: Seaded, Täpsemad, Laiendused.",
+  "sidecars.unread": "Tervin ei saanud lugeda selle projekti kaasprogramme: {why}",
+  "sidecars.none": "{project} ei deklareeri ühtegi kaasprogrammi.",
+  "sidecars.held": "Tervin Rules küsis programmi {name} käivitamise kohta. Vastake heakskiidulehel.",
+  "sidecars.cwd": "Töötab kaustas {cwd}",
+  "sidecars.file": "{path}, fail selles repositooriumis, SHA-256 {sha}…",
+  "sidecars.start": "Käivita",
+  "sidecars.stop": "Peata",
+  "sidecars.log": "Logi",
+  "sidecars.log.whose": "Programmi {name} enda sõnad, nagu ta need väljastas:",
+  "sidecars.log.none": "Tervin pole seda käivitanud.",
+  "contributions.title": "Kaasprogrammidelt",
+  "contributions.none": "Ükski kaasprogramm pole midagi lisanud.",
+  "contributions.from": "Kaasprogrammilt {name}",
+  "contributions.badge": "Kaasprogrammilt {name}, sihtmärgi {target} kohta",
+  "contributions.extension.title": "Mida see näitab",
+  "contributions.extension.from": "Laiendusest {name}",
+  "contributions.extension.badge": "Laiendusest {name}, sihtmärgi {target} kohta",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, hoiatusena: {text}",
+  "contributions.more": "veel {n}: Seaded, Kaasprogrammid",
+  "contributions.answer": "Vasta programmi {name} küsimusele: {title}",
+  "form.asks": "{name} küsib",
+  "form.no_password": "Ärge tippige siia parooli. See läheb programmile {name}.",
+  "form.send": "Saada programmile {name}",
+  "form.decline": "Keeldu",
+  "form.choose": "Valimata",
+  "form.required": "{label} vajab vastust enne, kui selle saab saata.",
+  "form.requiredMark": "(vajab vastust)",
+  "form.whole": "{label} võtab täisarvu.",
+  "form.number": "{label} võtab arvu.",
+  "workspace.entry.panes": " · {n, plural, one {# paan} other {# paani}}",
+  "workspace.tag.notRunning": "ei tööta",
+  "workspace.tag.notRunning.why": "See trigger ei tööta, seega ei leia see midagi.",
+  "workspace.tag.offInFile": "failis välja lülitatud",
+  "workspace.tag.offInFile.why": "Commit'itud fail lülitas selle triggeri välja. See ei leia midagi.",
+  "workspace.tag.outputAttached": "väljund lisatud",
+  "workspace.tag.outputAttached.why":
+    "See trigger palub saata selle prompt'iga kaasa selle käsu väljundi, milles ta vaste leidis.",
+  "workspace.tag.noOutputAttached": "väljundit pole lisatud",
+  "workspace.tag.noOutputAttached.why":
+    "Ta ei palunud vaste saanud käsu väljundit lisada ja see toiming ei tee ilma selleta midagi.",
+  "workspace.tag.enabled": "lubatud",
+  "workspace.tag.enabled.why": "Kaetud allpool salvestatud vastusega.",
+  "workspace.tag.notEnabled": "pole lubatud",
+  "workspace.tag.notEnabled.why":
+    "Tervin leidis selle ja talle pole öeldud, et seda tohib kasutada. Trigger leiab vasteid edasi; seda toimingut ei tehta.",
+  "workspace.tag.found": "leitud · pole lubatud",
+  "workspace.tag.found.why": "Tervin leidis selle faili ja talle pole öeldud, et seda tohib kasutada.",
+  "workspace.tag.matchingNow": "leiab praegu",
+  "workspace.tag.matchingNow.why":
+    "Kompileeritud projekti avamisel ja leiab selle projekti väljundit. Allolev vastus otsustab toimingute kaupa.",
+  "workspace.tag.unreadable": "ei õnnestunud lugeda",
+  "workspace.tag.unreadable.why": "Tervin ei saanud seda faili lugeda, seega pole siin midagi lubada.",
+  "workspace.action.runs": "Käivitab",
+  "workspace.action.startsThread": "Alustab Thread'i",
+  "workspace.action.highlight": "Märgistab rea",
+  "workspace.action.notify": "Teatab",
+  "workspace.action.capture": "Märgib selle Block'ile",
+  "workspace.active.highlight":
+    "Ei tehta: miski selles järgus ei märgista rida paanil. Vaste jätab märgiks märkuse oma Block'il.",
+  "workspace.active.notify":
+    "Juba aktiivne: üks rida teie teateribal, selle triggeri nimega sellest failist. See ei käivita midagi ega saada midagi.",
+  "workspace.active.capture": "Juba aktiivne: see ei käivita midagi ega saada midagi.",
+  "workspace.reach.notebook.prose": "Ainult proosa: selles notebook'is pole käsulahtreid.",
+  "workspace.reach.notebook.cells": "Käsulahtrid, käivitatakse ühekaupa paneelist Notebook'id.",
+  "workspace.reach.savedCommands":
+    "Loetletud siin ja üle võtmata: „Salvestatud käsud“ pakub neid, mille salvestasite selles masinas. Lubamine neid sinna ei lisa.",
+  "workspace.reach.layout":
+    "Avatakse ainult siit, nupuga „Vaata üle“: see loetleb iga paani kataloogi ja käsu ning jätab enne avamist ära kõik, mida fail nimetab käivitamiseks, ja midagi ei avata, enne kui seal „Ava“ vajutate. Selle lugemiseks peab see kataloog olema lubatud. „Ühendused → Käivitusseadistused“ pakub ainult selles masinas salvestatuid.",
+  "workspace.layout.review": "Vaata üle",
+  "workspace.reach.sidecars":
+    "Programmid, mida see projekt palub Tervinil töös hoida. Lubamine ei käivita neist ühtegi: igaüks käivitub ainult siis, kui vajutate „Käivita“ kohas Seaded, Täpsemad, Kaasprogrammid, kui väline juhtimine on sees, ja selle käsurida läheb ikkagi Tervin Rules'ile. Mida kaasprogramm üle võrgu saadab, on tema oma asi ja Tervin seda ei jälgi.",
+  "workspace.reach.routing":
+    "Reeglid, mis pakuvad, millisele agendile Task läheb. Lubamine laseb sisselülitatud reeglitel valida agendi enne teie oma, teie enda profiilide seast; reegel nimetab ainult runtime'i ega käivita midagi.",
+  "workspace.reach.policy":
+    "Selle kataloogi lubamine seda ei kata. „Seaded, Heakskiidud“ ütleb, millised neist reeglitest kehtivad, ja seal kiidetakse heaks lubav reegel.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# neist lubab ja kehtib} other {# neist lubavad ja kehtivad}} ainult seni, kuni olete seal heaks kiitnud selle faili täpsed baidid.",
+  "workspace.routing.keywords": "kui Task ütleb",
+  "workspace.routing.categories": "või kategooria puhul",
+  "workspace.routing.off.why": "Commit'itud fail lülitas selle reegli välja. See ei vali midagi.",
+  "workspace.routing.always": "ise mitte kunagi: pole märksõna ega kategooriat",
+  "workspace.decision.rules":
+    "{lines} ja {n, plural, one {# marsruutimisreegel} other {# marsruutimisreeglit}}",
+  "workspace.reach.triggers":
+    "Need leiavad praegu selle projekti väljundit. Lubamine katab ainult kaks toimingut, mis paanist väljuvad: käsu käivitamine ja Thread'i alustamine, millele on lisatud vaste saanud käsu väljund. Käsk, mille trigger käivitab, läheb ikkagi Tervin Rules'ile, nagu teie tipitud.",
+  "workspace.stale":
+    "Need failid on muutunud pärast seda, kui need {when} lubasite, seega ei kata see vastus enam ülalolevat. Siit ei käivitata ega alustata midagi, enne kui see on uuesti loetud.",
+  "workspace.stale.matching":
+    " Selle {n, plural, one {# trigger leiab} other {# triggerit leiavad}} endiselt selle projekti väljundit, mis ei käivita midagi.",
+  "workspace.unattended.lead": "Mida lubamine käivitab ilma teieta: ",
+  "workspace.unattended.runs": "{n, plural, one {# käsu} other {# käsku}}, mille siinne trigger käivitab",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread'i} other {# Thread'i}}, mille siinne trigger alustab",
+  "workspace.unattended.and": ", ja ",
+  "workspace.unattended.rules":
+    ". Trigger rakendub, kui muster leiab selle projekti väljundi ja kedagi pole kohal. Käsk, mille see käivitab, antakse Tervin Rules'ile nagu iga teine: need peatavad selle, mida reegel nimetab ja mida liigitaja peab riskantseks, ning lubavad ülejäänu küsimata.",
+  "workspace.unattended.output":
+    " Thread, mis palub lisaks vaste saanud käsu väljundi lisada, saadab selle väljundi sellele agendile, kes seda käitab; see on ainus asi selles kataloogis, mis sellest masinast lahkub.",
+  "workspace.decision.lines": "{n, plural, one {see # käsurida} other {need # käsurida}}",
+  "workspace.decision.above": "ülalolev",
+  "workspace.decision.notPolicy": "{lines}, mitte policy.yaml",
+  "workspace.decision.given":
+    "Lubatud {when}, täpselt järgmisele: {lines}. Iga muudatus mõnes neist küsib uuesti.",
+  "workspace.decision.pending":
+    "Lubamine salvestab, et olete lugenud: {lines}. Töövoog, notebook'i lahter ja käivitusseadistus käivitatakse ikkagi käsitsi ja iga samm läheb Tervin Rules'ile; muudatus mõnes neist failidest küsib uuesti, mitte ei päri seda vastust.",
+  "workspace.decision.withdraw": "Võta tagasi",
+  "workspace.decision.enable": "Luba selle projekti jaoks",
+  "keymap.scope.global": "Kõikjal",
+  "keymap.scope.global.hint":
+    "Kehtib, kus iganes klaviatuur on, ka paani sees. Siinne klahvikombinatsioon ei jõua kunagi terminali.",
+  "keymap.scope.terminal": "Terminali paanil",
+  "keymap.scope.terminal.hint":
+    "Sobitatakse enne globaalseid seoseid, kui paanil on fookus, seega siinne seos varjutab samakujulise globaalse, mitte ei põrku sellega.",
+  "keymap.scope.overlay": "Kui kattekiht on avatud",
+  "keymap.scope.overlay.hint":
+    "Palett, otsing, Seaded ja muu. Need hoiavad juba klaviatuuri, seega on Escape siin seos ja üksik täht ikka mitte.",
+  "keymap.scope.composer": "Agendi sõnumiväljal",
+  "keymap.scope.composer.hint": "Prompt'i väli vaates „Agendid“.",
+  "keymap.scope.approval": "Heakskiitu näitaval paanil",
+  "keymap.scope.approval.hint":
+    "Paan, mille agent ootab taotlust, mille Tervin saab veel peatada. Terminali klahvid töötavad ka siin. Seotud on ainult keeldumine: lubamine nõuab vajutust kaardil.",
+  "keymap.none.searchNext":
+    "Miski seda ei saada. Vastete läbimine on olemas ainult otsingu kattekihis, klahvidega Enter ja ⇧Enter.",
+  "keymap.none.searchPrev": "Miski seda ei saada. ⇧Enter liigub otsingu kattekihis tagasi.",
+  "keymap.none.agentMode":
+    "Miski seda ei saada ja agendirežiimi, mida vahetada, pole: Thread töötab agendiprofiili all, mille avab ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. ⌘⏎ ja ⌃⏎ saadavad mõlemad.",
+  "keymap.component.agentInterrupt":
+    "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. Escape katkestab vooru ainult native-režiimis prompt'i muutmisel ja ainult seal, kus runtime ütleb, et vooru saab katkestada; vim- ja emacs-režiimis teeb seda ⌘.",
+  "keymap.component.composerRoute":
+    "Seda käsitleb Thread'i sõnumiväli ise; siin ümbersidumine seda ei liiguta. ⌘I ja ⌃I vahetavad mõlemad marsruuti ning sõnumivälja lüliti Agent | Terminal on sama lüliti klõpsuna.",
+  "keymap.sendText.empty": "Pole midagi saata. Kirjutage tekst koos paojadadega.",
+  "keymap.sendText.controlChar":
+    "Tekst sisaldab sõnasõnalist juhtmärki, mida seose silt näidata ei saa. Kirjutage see hoopis kui \\r, \n, \\t või \\xHH.",
+  "keymap.tabGoto.hint": "Vahelehe asukoht ribal, loendades 1-st.",
+  "keymap.tabGoto.refusal": "Argument on vahelehe asukoht: täisarv, loendades 1-st.",
+  "keymap.hotkey.modifierOnly":
+    "See on muuteklahv üksinda, mis on klahvikombinatsiooni algus, mitte kombinatsioon.",
+  "keymap.hotkey.noModifier":
+    "Muuteklahvita globaalset kiirklahvi hoiab operatsioonisüsteem iga rakenduse jaoks, seega lakkaks klahv jõudmast sinna, kuhu tipite. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin ei oska seda klahvi operatsioonisüsteemile nimetada. Kasutage tähte, numbrit, funktsiooniklahvi, nooleklahvi või kirjavahemärgi klahvi.",
+  "keymap.advice.apple": "Lisage Command, Control või Option.",
+  "keymap.advice.other": "Lisage Control või Alt.",
+  "keymap.terminal.tab": "Tab lõpetab sõna zsh-is ja fish-is.",
+  "keymap.terminal.escape": "Escape on klahvivajutus, millest sõltuvad vim ja readline.",
+  "keymap.terminal.enter": "Enter käivitab käsu.",
+  "keymap.terminal.backspace": "Backspace muudab käsurida.",
+  "disclosure.note.guided": "Käsu all üks lihtsas keeles lause ja mitte teist.",
+  "disclosure.note.standard": "Vaikimisi. Selgitused seal, kus vaatel on neid anda.",
+  "disclosure.note.expert":
+    "Ei selgitavat teksti ega kinnitust, mis pole ohutusega seotud. Ohutuskinnitused jäävad: ükski tase Tervinis neid ei eemalda.",
+  "disclosure.readsToday":
+    "Praegu loeb taset üks vaade: juhendatud režiimis kannab Block käsu all ühte lauset, kui Tervini liigitajal see on, ja mitte ühtegi, kui pole. Muu veel ei muutu. Asjatundja tase ei eemalda teksti ja ükski tase ei eemalda ohutuskinnitust.",
+  "ledger.unread":
+    "Ledger'i ei õnnestunud lugeda: see aken ei saanud küsida, mis ei ütle midagi selle kohta, mis töötas. {detail}",
+  "ledger.reading": "Loen Ledger'i…",
+  "ledger.actor.you": "Teie, selle masina viibal.",
+  "ledger.actor.agent": "Agendi voor. Runtime nimetas ennast {id}.",
+  "ledger.actor.trigger": "Teie seadistatud trigger nimega {name}.",
+  "ledger.actor.external":
+    "Midagi Tervini-välist, mis nimetas end {tool}. Sokkel ei saa tõestada, kes sellega ühendus.",
+  "ledger.actor.sidecar":
+    "Kaasprogramm {name} selle projekti .tervin/-ist, mille Tervin käivitas: taotlus kandis nonce'i, mille Tervin talle andis. Teie nimel töötav protsess, mis luges kaasprogrammi keskkonda, hoiaks sama nonce'i.",
+  "ledger.actor.extension":
+    "Laienduse {id} programm, mille palusite käivitada. Selle otsustas Tervin Rules ja Tervin ei peata seda, mida programm ise teeb.",
+  "ledger.actor.unresolved":
+    "Tervin ei suutnud kindlaks teha, kes selle käivitas. See töötas Thread'i jaoks avatud paanil ja ükski Tervini nähtud lähetus ei vastanud sellele.",
+  "ledger.actor.unreadable": "Tegija, keda see järk ei suuda lugeda. Kes selle käivitas, pole siin teada.",
+  "ledger.gate.unreadable":
+    "Gate, mida see järk ei suuda lugeda. Miski siin ei ütle, kas see oleks saanud seda peatada.",
+  "ledger.gate.held": "Tervin hoidis seda enne käivitumist ja ootas vastust.",
+  "ledger.gate.observed":
+    "Tervin nägi seda ega saanud seda peatada. See on salvestatud, mitte heaks kiidetud.",
+  "ledger.gate.ungated":
+    "Ükski reegel ei küsinud selle kohta, seega ei hoidnud seda miski. See ei ole sama mis lubamine.",
+  "ledger.column.stoppable": "Kas Tervin hoidis seda enne käivitumist või ainult vaatas, kuidas see möödus.",
+  "ledger.when.unrecorded": "Tervin ei salvestanud, millal see algas.",
+  "ledger.filter.notYou": "Agendid, triggerid ja kõik Tervini-väline.",
+  "ledger.filter.couldntStop": "Tervin nägi neid möödumas ega oleks saanud neid ära hoida.",
+  "ledger.filter.stopped": "Keeldutud enne käivitumist või peatatud poole pealt.",
+  "ledger.controls.label": "Kitsenda Ledger'i",
+  "ledger.search.label": "Kitsenda Ledger'i teksti järgi",
+  "ledger.search.placeholder": "kitsendage käsu, käivitaja või kataloogi järgi",
+  "ledger.count": "näidatud {shown} / {loaded} · uusimad ees",
+  "ledger.count.paged":
+    "näidatud {shown} / {loaded} · uusimad ees · uusimad {limit}, nii kaugele see loend ulatub",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Avage Tervini kirje agendi seansist, mille alla see run on arhiveeritud: selle prompt'id, mida see muutis ja mille suhtes keelduti.",
+  "ledger.thread.gone":
+    "Seda Thread'i selles tööruumis enam pole. Säilitusreegel kärbib agentide ajalugu ja Ledger'i rida elab kauem kui see, mida ta nimetab.",
+  "ledger.back": "Tagasi Ledger'isse",
+  "ledger.seal.check": "Kontrolli pitserit",
+  "ledger.seal.checking": "Kontrollin…",
+  "ledger.seal.checkRunning": "läbikäik töötab",
+  "ledger.seal.export": "Ekspordi Ledger",
+  "ledger.seal.exportRefused":
+    "Ükski tee ei ekspordi Ledger'it tervikuna; ühe jälje saab jaotises „Run'id“ kopeerida Markdownina või allkirjastamata in-toto avaldusena.",
+  "ledger.seal.state.checking": "pitseri kontroll",
+  "ledger.seal.detail.checking": "käin kõiki ridu läbi",
+  "ledger.seal.why.checking": "Midagi pole verifitseeritud, enne kui läbikäik lõpeb.",
+  "ledger.seal.state.unchecked": "pitserit pole kontrollitud",
+  "ledger.seal.detail.unchecked": "miski pole seda läbi käinud",
+  "ledger.seal.why.unchecked":
+    "Selles aknas pole miski seda faili verifitseerinud. Kontrollimata pitser pole terve pitser.",
+  "ledger.seal.state.intact": "pitser kontrollitud",
+  "ledger.seal.detail.empty": "Ledger on tühi",
+  "ledger.seal.detail.walked": "{n, plural, one {# rida läbi käidud} other {# rida läbi käidud}}",
+  "ledger.seal.why.intact": "Iga rea pitser klapib eelneva reaga.",
+  "ledger.seal.state.broken": "pitser katki",
+  "ledger.seal.detail.broken": "rida {seq} ei klapi",
+  "ledger.seal.why.broken": "Üks rida ei vasta oma pitserile.",
+  "ledger.seal.state.unsealable": "pitserit ei saa otsustada",
+  "ledger.seal.detail.unsealable": "rida {seq} ei saa pitseerida",
+  "ledger.seal.why.unsealable":
+    "Üks rida sisaldab baiti, millega pitser välju eraldab, seega ei saa miski öelda, kas seda on muudetud.",
+  "ledger.seal.state.unreadable": "pitser loetamatu",
+  "ledger.seal.detail.unreadable": "rida {seq} ei saa lugeda",
+  "ledger.seal.why.unreadable":
+    "Ühes reas on gate, tulemus või tegija, mida see järk ei suuda lugeda, seega ei saa selle pitserit siin kontrollida.",
+  "ledger.unreadable": "loetamatu",
+  "ledger.seal.state.endMismatch": "lõpp ei klapi",
+  "ledger.seal.detail.endMismatch": "viimane rida pole salvestatud lõpp",
+  "ledger.seal.why.endMismatch":
+    "Iga olemasolev rida klapib eelnevaga ja Ledger'i kirje viimase rea kohta puudub või nimetab teist lõppu.",
+  "ledger.endMismatch.empty": "Lõpp ei klapi: {detail}.",
+  "ledger.endMismatch":
+    "Lõpp ei klapi: {detail}. {n, plural, one {# olemasolev rida on verifitseeritav.} other {# olemasolevat rida on verifitseeritavad.}}",
+  "ledger.intact.empty": "Ridu pole. Tühi Ledger on terve.",
+  "ledger.intact.walked":
+    "{n, plural, one {Käidi läbi # run. Selle pitser klapib.} other {Käidi läbi kõik # run'i. Iga pitser klapib eelneva reaga.}}",
+  "ledger.row.seal": "Rida {seq}, pitser {hash}",
+  "ledger.intact.head":
+    "Viimane läbi käidud rida on {seq}, pitser {hash}. Read, mis on lõpust lõigatud koos Ledger'i kirjega selle lõpu kohta, poleks siit eristatavad.",
 };
 
 export const READ: LanguageFile["READ"] = {};
