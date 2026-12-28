@@ -239,7 +239,7 @@ pub fn still_at(checkout: &Checkout, at: &Path) -> Result<()> {
     Err(another_project())
 }
 
-fn another_project() -> CommandError {
+pub(crate) fn another_project() -> CommandError {
     CommandError::new(
         "another_project",
         "Another project was opened since this was shown, so nothing was done. Refresh and read it again.",

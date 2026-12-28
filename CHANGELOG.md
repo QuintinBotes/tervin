@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Stage all stages only what is listed
+
+- A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted
+  file no longer brings the folder that took its name, and unstaging a rename unstages both names.
+- If another window has opened another project since the list was drawn, the press is refused and says so (#1041).
+
 ### Read files, Git and text on a host
 
 - With a shell that stays on a host in focus, press "Read files on" that host in the Files column. Tervin shows every script it

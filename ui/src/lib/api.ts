@@ -3199,9 +3199,10 @@ export const gitLog = (limit: number) => invoke<Commit[]>("git_log", { limit });
 export const gitDiff = (mode: DiffMode, path?: string, root?: string) =>
   invoke<FileDiff[]>("git_diff", { mode, path: path ?? null, root: root ?? null });
 
-export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths });
+/** `drawn` is the `root` of the status the paths came from, and the host refuses any other. */
+export const gitStage = (drawn: string, paths: string[]) => invoke<void>("git_stage", { drawn, paths });
 
-export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
+export const gitUnstage = (drawn: string, paths: string[]) => invoke<void>("git_unstage", { drawn, paths });
 
 /**
  * Stage or revert selected hunks, in the same tree the diff was read from. Each is named by

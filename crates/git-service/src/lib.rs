@@ -737,8 +737,16 @@ impl GitService {
     fn run_stored(&self, cwd: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
         let mut contained = contained(cwd, args, &[cwd], GIT_LIMIT)?;
         contained.command.envs(AS_STORED);
-        contained.command.env("GIT_LITERAL_PATHSPECS", "1");
+        literal_paths(&mut contained.command);
         self.answer(cwd, args, contained, input, GIT_LIMIT)
+    }
+
+    /// [`Self::run`] where each path is the one file of that name: `*.txt` is a name a file can have.
+    fn run_literal(&self, root: &Path, args: &[&str]) -> Result<()> {
+        let mut contained = contained(root, args, &[root], GIT_LIMIT)?;
+        literal_paths(&mut contained.command);
+        self.answer(root, args, contained, None, GIT_LIMIT)?;
+        Ok(())
     }
 
     /// A contained command that reads and writes `index` in place of the checkout's own.
@@ -2019,6 +2027,15 @@ impl GitService {
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
         let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        // A tracked file that is gone, and a folder has its name: `status` lists what is in that
+        // folder under other names, and `add` would take all of it.
+        let (replaced, paths): (Vec<&String>, Vec<&String>) = paths.iter().partition(|path| {
+            let at = root.join(path);
+            !path.ends_with('/')
+                && at.symlink_metadata().is_ok_and(|at| at.is_dir())
+                && !at.join(".git").exists()
+                && at.canonicalize().is_ok_and(|at| at != top)
+        });
         let (links, files): (Vec<&str>, Vec<&str>) = paths
             .iter()
             // `status` names an embedded repository `sub/`, which `update-index` ignores.
@@ -2031,9 +2048,13 @@ impl GitService {
         for (verb, paths) in [
             (&["add", "--"][..], files),
             (&["update-index", "--add", "--"], links),
+            (
+                &["update-index", "--remove", "--"],
+                replaced.into_iter().map(String::as_str).collect(),
+            ),
         ] {
             if !paths.is_empty() {
-                self.run(root, &[verb, &paths].concat())?;
+                self.run_literal(root, &[verb, &paths].concat())?;
             }
         }
         Ok(())
@@ -2042,8 +2063,7 @@ impl GitService {
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
         let mut args = vec!["restore", "--staged", "--"];
         args.extend(paths.iter().map(|s| s.as_str()));
-        self.run(root, &args)?;
-        Ok(())
+        self.run_literal(root, &args)
     }
 
     /// Apply a patch, used for hunk-level staging and reverting.
@@ -2387,6 +2407,15 @@ fn none_if_empty(s: &str) -> Option<String> {
     }
 }
 
+/// Each path names one file. Git refuses this beside the other three, which a person's shell can set.
+fn literal_paths(command: &mut Command) {
+    command
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS");
+}
+
 /// What a git directory holds during an operation, git's own command for it, and the words for it.
 pub const OPERATIONS: [(&str, &str, &str); 6] = [
     ("rebase-merge", "rebase", "Rebase in progress"),
@@ -2680,6 +2709,69 @@ mod tests {
         let mut paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
         paths.sort_unstable();
         assert_eq!(paths, [" new", "C1 x", "R100 notes"]);
+    }
+
+    #[test]
+    fn a_file_named_like_a_pattern_is_staged_and_unstaged_alone() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("*.txt", "one\n", "first");
+        repo.write("*.txt", "two\n");
+        repo.write("private.txt", "not to be staged\n");
+        let named = ["*.txt".to_string()];
+        let staged = || -> Vec<String> {
+            let status = svc().status(repo.path()).unwrap();
+            let staged = status.files.into_iter();
+            let staged = staged.filter(|f| f.stage == StageState::Staged);
+            staged.map(|f| f.path).collect()
+        };
+
+        svc().stage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["*.txt"]);
+
+        svc()
+            .stage(repo.path(), &["private.txt".to_string()])
+            .unwrap();
+        svc().unstage(repo.path(), &named).unwrap();
+        assert_eq!(staged(), ["private.txt"]);
+    }
+
+    #[test]
+    fn a_deleted_file_is_staged_without_the_folder_that_took_its_name() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("config", "one\n", "first");
+        std::fs::remove_file(repo.path().join("config")).unwrap();
+        repo.write("config/private.txt", "not to be staged\n");
+        svc().stage(repo.path(), &["config".to_string()]).unwrap();
+        let files = svc().status(repo.path()).unwrap().files;
+        let staged: Vec<_> = files
+            .iter()
+            .filter(|f| f.stage == StageState::Staged)
+            .map(|f| (f.path.as_str(), f.index_change))
+            .collect();
+        assert_eq!(staged, [("config", Some(ChangeKind::Deleted))]);
+    }
+
+    #[test]
+    fn a_name_is_one_file_whatever_pathspec_settings_the_shell_had() {
+        let mut command = Command::new("git");
+        command
+            .env("GIT_GLOB_PATHSPECS", "1")
+            .env("GIT_ICASE_PATHSPECS", "1");
+        literal_paths(&mut command);
+        let set: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .collect();
+        assert_eq!(
+            set,
+            [("GIT_LITERAL_PATHSPECS".as_ref(), Some("1".as_ref()))]
+        );
     }
 
     #[test]

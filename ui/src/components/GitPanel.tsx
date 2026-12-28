@@ -48,7 +48,7 @@ export function GitPanel() {
                 size="xs"
                 onClick={() =>
                   void api
-                    .gitStage(files.map((f) => f.path))
+                    .gitStage(git.root, files.map((f) => f.path))
                     // Read again either way: a stage that failed part way staged some.
                     .catch((e) => s.pushNotice(describeError(e)))
                     .finally(() => s.refreshGit())
@@ -63,7 +63,11 @@ export function GitPanel() {
                 size="xs"
                 onClick={() =>
                   void api
-                    .gitUnstage(files.map((f) => f.path))
+                    // A rename is staged as two names, and one row.
+                    .gitUnstage(
+                      git.root,
+                      files.flatMap((f) => (f.index_change === "renamed" && f.original_path ? [f.original_path, f.path] : [f.path])),
+                    )
                     .then(() => s.refreshGit())
                     .catch((e) => s.pushNotice(describeError(e)))
                 }
