@@ -4,7 +4,8 @@
  * `README.md`, `AGENTS.md`, a design document, a notebook — read inside Tervin instead
  * of in a pager that loses the table or an editor that opens a second window. And, since
  * the panel widened, any other readable file in the project: `FileView` draws those as
- * their own text and everything below this line is about the markdown half.
+ * their own text and everything below this line is about the markdown half. A picture or a
+ * PDF is `PictureFile`'s.
  *
  * The module is still called `MarkdownView` because `App.tsx` mounts it, `SpecsSurface`
  * and `Notebook` reach it, and renaming a component across four files is a second
@@ -86,7 +87,7 @@
  * that quietly stopped being a link would be exactly the silent-disabled-control this
  * project treats as a defect.
  *
- * ## Images are named, not fetched
+ * ## A document's images are named, not fetched
  *
  * A document from a clone must not cause a request to somebody's server because
  * somebody opened it; a tracking pixel in a README would otherwise report every read.
@@ -114,7 +115,9 @@ import { useLanguageServer } from "./LanguageServer";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
-import { DRAFTS, noteReal } from "./drafts";
+import { BASES, DRAFTS, noteReal } from "./drafts";
+import { CODE_BLOCK, CodeBlock, InFilePanel } from "./CodeBlock";
+import { isSvgPath, Picture, pictureKind, PictureFile } from "./PictureFile";
 
 /**
  * The measure, in characters.
@@ -222,8 +225,23 @@ function rebaseline(requested: string, version: string) {
     .catch(() => {});
 }
 
+/**
+ * Saves that are out, by path. A file opened again meanwhile is read once its save has ended: a read
+ * before that is about to be out of date, and the next edit would be measured against it.
+ */
+const SAVES = new Map<string, Promise<void>>();
+
 /** Which of a markdown file's two renderings is on screen. */
 type Mode = "edit" | "preview";
+
+/**
+ * How long nothing is typed before the file is saved by itself, where Settings says so.
+ * Longer than a pause between words, and short enough that a build started after it has the edit.
+ */
+const AUTOSAVE_PAUSE = 1000;
+
+/** A file with a source and a rendering of it: a document, or an SVG. */
+const isDrawn = (path: string) => isMarkdownPath(path) || isSvgPath(path);
 
 export function MarkdownView() {
   const s = useWorkspace();
@@ -256,6 +274,8 @@ export function MarkdownView() {
   const [saving, setSaving] = useState(false);
   /** The path a save is out for, for `edit`, which has to know it between two renders. */
   const savingPath = useRef<string | null>(null);
+  /** The save that waits for a formatter. Dropped with the edit it is about. */
+  const waiting = useRef<object | null>(null);
   /** Whether *Discard the edit* has been armed. Never armed across a file change. */
   const [discarding, setDiscarding] = useState(false);
   /**
@@ -285,7 +305,7 @@ export function MarkdownView() {
    * reader can change tabs while it is in flight. A comparison drawn from another file's
    * bytes would be the most confidently wrong thing on this screen.
    */
-  const [theirs, setTheirs] = useState<{ requested: string; text: string } | null>(null);
+  const [theirs, setTheirs] = useState<{ requested: string; text: string; about: api.OpenFileChanged } | null>(null);
   /** Whether the two versions are on screen side by side. */
   const [comparing, setComparing] = useState(false);
   /** Whether *Take theirs* has been armed. It is the branch that drops the edit. */
@@ -299,6 +319,8 @@ export function MarkdownView() {
    * every one of which is them acting on the file they can now see.
    */
   const [reloaded, setReloaded] = useState<string | null>(null);
+  /** What the last save by itself did not do, for the file it was. An empty text is a whole save. */
+  const [autosaved, setAutosaved] = useState<{ path: string; unformatted: string } | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const close = () => s.setMarkdownFile(null);
@@ -319,7 +341,7 @@ export function MarkdownView() {
     // landing in Preview over unsaved work would hide the thing the panel just went out
     // of its way to keep, and the reader would have to find it. A file with no source
     // and rendering to choose between has one mode and this is that mode's name.
-    setMode(kept !== null || !isMarkdownPath(path) ? "edit" : "preview");
+    setMode(kept !== null || !isDrawn(path) ? "edit" : "preview");
 
     // An armed *Take theirs* and a fetched copy of somebody else's version are both
     // about the file that was on screen a moment ago, and neither means anything about
@@ -331,11 +353,16 @@ export function MarkdownView() {
     // that nothing checked.
     setReloaded(null);
     setTheirs(null);
+    setAutosaved(null);
+    // Not text, so there is nothing to edit and nothing to watch: `PictureFile` reads it. An edit
+    // that was kept is text, whatever the file was renamed to.
+    if (kept === null && pictureKind(path) !== null) return;
 
-    api
-      .fsReadText(path)
+    const out = SAVES.get(path);
+    (out ? out.then(() => api.fsReadText(path)) : api.fsReadText(path))
       .then((answer) => {
         if (!current) return;
+        if (out) setDraft(DRAFTS.get(path) ?? null);
         // Before the state, because the watch effect reads this map and a baseline that
         // arrived after the render it belongs to would leave the file unwatched until
         // something else re-rendered the panel.
@@ -494,6 +521,14 @@ export function MarkdownView() {
 
   /** What the host says happened to the file that is on screen, if anything did. */
   const change = path === null ? undefined : changes[path];
+  // A change that was undone takes its comparison and its question with it.
+  const settled = change === undefined;
+  useEffect(() => {
+    if (!settled) return;
+    setComparing(false);
+    setTaking(false);
+    setTheirs(null);
+  }, [settled]);
   /** Whether the buffer holds work the reader has not written. */
   const edited = draft !== null;
 
@@ -531,11 +566,11 @@ export function MarkdownView() {
     if (DRAFTS.has(path)) {
       // Already fetched for this file. The band's numbers come from this copy, so
       // re-fetching on every render would re-diff on every render as well.
-      if (theirs !== null && theirs.requested === path) return;
+      if (theirs?.about === change) return;
       api
         .fsReadText(path)
         .then((answer) => {
-          if (current) setTheirs({ requested: path, text: answer.text });
+          if (current) setTheirs({ requested: path, text: answer.text, about: change });
         })
         .catch(() => {
           // Deliberately silent, and it is the one place in this file that is. The band
@@ -625,6 +660,7 @@ export function MarkdownView() {
       setDraft(null);
       return;
     }
+    if (!DRAFTS.has(path)) BASES.set(path, file.text);
     DRAFTS.set(path, next);
     setDraft(next);
   }
@@ -670,8 +706,8 @@ export function MarkdownView() {
    * Write the buffer back, and say what was written and where.
    *
    * A save is consequential twice over — it replaces somebody's file, and the thing it
-   * replaces it with came out of a box in a panel — so it is a press rather than
-   * anything automatic, and it reports rather than succeeding quietly. The notice names
+   * replaces it with came out of a box in a panel — so it is a press unless Settings says
+   * otherwise, and it reports rather than succeeding quietly. The notice names
    * the resolved path the host wrote to, which is not always the path that was clicked:
    * a symlinked document is written through to its destination and that is the file that
    * changed.
@@ -680,14 +716,44 @@ export function MarkdownView() {
    * refusal — the file changed underneath, it stopped being writable, it is no longer a
    * file — leaves the text exactly where it was and puts the host's sentence on the
    * rail. Losing an edit to a failed write is the one outcome this panel may not have.
+   *
+   * `pressed` is false for a save after a pause, which says what it did beside the file
+   * rather than in a notice every few seconds. What let it start has to be true still when the
+   * formatter has answered; a press stands, whatever is on screen by then.
    */
-  function save() {
+  async function save(pressed: boolean) {
     if (path === null || file === null || draft === null || savingPath.current !== null) return;
-    const text = draft;
     // The panel can be on another file by the time this answers.
     const shown = () => useWorkspace.getState().markdownFile === path;
     savingPath.current = path;
     setSaving(true);
+    let over = () => {};
+    SAVES.set(path, new Promise((done) => (over = done)));
+    const ended = () => {
+      savingPath.current = null;
+      SAVES.delete(path);
+      over();
+      setSaving(false);
+    };
+    let text = draft;
+    let unformatted = "";
+    if (s.appearance.formatOnSave) {
+      const mine = (waiting.current = {});
+      const why = await language.format(draft);
+      const now = DRAFTS.get(path);
+      // Discarded, or moved to another name, while it was being formatted. A new edit made since is
+      // not the one that was to be saved.
+      if (waiting.current !== mine || now === undefined || (!pressed && mayAutosave.current !== path)) {
+        ended();
+        return;
+      }
+      waiting.current = null;
+      if (why === null) text = now;
+      else unformatted = t("viewer.save.unformatted", { why });
+    }
+    // The editor holds every line end as one character. A file whose line ends are all CRLF keeps them.
+    const typed = text;
+    if (/\r\n/.test(file.text) && !/(^|[^\r])\n/.test(file.text)) text = text.replace(/\r?\n/g, "\r\n");
     api
       .fsWriteText(path, file.text, text)
       .then((written) => {
@@ -698,7 +764,7 @@ export function MarkdownView() {
         //
         // Only what was saved: `:w` leaves the hands on the keys, and a character typed while
         // the write was on its way is an edit to what it wrote.
-        if (DRAFTS.get(path) === text) DRAFTS.delete(path);
+        if (DRAFTS.get(path) === typed) DRAFTS.delete(path);
         if (shown()) {
           setDraft(DRAFTS.get(path) ?? null);
           setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
@@ -708,23 +774,25 @@ export function MarkdownView() {
         // Tervin's own save is not the next thing the watcher reports — and this is the
         // panel's copy of the same fact, which the next Save sends as `expected`.
         BASELINES.set(path, text);
+        if (DRAFTS.has(path)) BASES.set(path, text);
+        else BASES.delete(path);
         setReloaded(null);
+        setAutosaved(pressed ? null : { path, unformatted });
         if (shown()) language.saved(text);
-        s.pushNotice(
-          `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
-        );
+        if (pressed) {
+          s.pushNotice(`Saved ${written.bytes.toLocaleString()} bytes to ${written.path}. ${unformatted}`.trimEnd());
+        }
       })
       .catch((e) => {
         s.pushNotice(describeError(e));
-        // The file did not change, so a buffer that came back to it is no edit after all.
-        if (DRAFTS.get(path) !== file.text) return;
+        // Not tried again by itself: whatever refused it is the person's to read first.
+        BASES.delete(path);
+        // Where the file did not change, a buffer that came back to it is no edit after all.
+        if ((e as { code?: unknown }).code === "changed_on_disk" || DRAFTS.get(path) !== file.text) return;
         DRAFTS.delete(path);
         if (shown()) setDraft(null);
       })
-      .finally(() => {
-        savingPath.current = null;
-        setSaving(false);
-      });
+      .finally(ended);
   }
 
   const language = useLanguageServer({
@@ -738,10 +806,47 @@ export function MarkdownView() {
       if (to !== path) setHistory((prev) => [...prev, path]);
       s.setMarkdownFile(to, line);
     },
-    draw: (blocks) => <MarkdownBlocks blocks={blocks} onFollow={follow} />,
+    // Not from a file, whichever file it is about.
+    draw: (blocks) => (
+      <InFilePanel value={null}>
+        <MarkdownBlocks blocks={blocks} onFollow={follow} />
+      </InFilePanel>
+    ),
   });
 
+  /** An edit that began on another version of the file than the disk holds, or whose save was refused. */
+  const held = edited && path !== null && file !== null && BASES.get(path) !== file.text;
+  const saveNow = useRef(save);
+  saveNow.current = save;
+  // Counted again from every keystroke. Never over a question: a file that changed on disk, or a
+  // Discard that is armed, waits for the person.
+  const allowed =
+    s.appearance.fileAutosave &&
+    edited &&
+    file !== null &&
+    file.not_writable === null &&
+    !held &&
+    !discarding &&
+    change === undefined;
+  /** The file that may be saved by itself, for a save that waited. None once the panel is gone. */
+  const mayAutosave = useRef<string | null>(null);
+  mayAutosave.current = allowed ? path : null;
+  useEffect(
+    () => () => {
+      mayAutosave.current = null;
+    },
+    [],
+  );
+  const autosaves = allowed && !saving;
+  useEffect(() => {
+    if (!autosaves) return;
+    const wait = setTimeout(() => void saveNow.current(false), AUTOSAVE_PAUSE);
+    return () => clearTimeout(wait);
+  }, [autosaves, draft, path]);
+
   if (path === null) return null;
+  const kind = edited ? null : pictureKind(path);
+  const svg = isSvgPath(path);
   // Which of the two renderings this file gets, decided once and read four times below.
   // The parse is the markdown arm's alone: running it over a lock file to throw the
   // result away would be work done to answer a question already answered by the name.
@@ -750,12 +855,12 @@ export function MarkdownView() {
   const editable = file !== null && file.not_writable === null;
   // A document that cannot be edited and was opened at a line is drawn as its own lines: a
   // rendering has none to go to.
-  const rendered = isMarkdownPath(path) && !(at && file !== null && !editable);
+  const rendered = isDrawn(path) && !(at && file !== null && !editable);
   // What is on screen and what a save would write — the same string, which is what makes
   // Preview a preview of the edit rather than of the file it came from. A reader
   // checking a table they have just rewritten is checking their own version of it.
   const text = draft ?? file?.text ?? "";
-  const blocks = file && rendered ? parseMarkdown(text) : [];
+  const blocks = file && rendered && !svg ? parseMarkdown(text) : [];
   // Nothing to draw, which is now a claim about the *rendering* rather than about the
   // file. In Edit there is always a box, and an empty box holding an empty file is
   // legible; it is Preview over a document that parsed to no blocks, and a file with no
@@ -768,7 +873,7 @@ export function MarkdownView() {
   const grammar = modeFor(path);
   const labels = openFileLabels(s.openFiles);
   const nothingToShow =
-    file !== null && showing === "reading" && (rendered ? blocks.length === 0 : text === "");
+    file !== null && showing === "reading" && (rendered && !svg ? blocks.length === 0 : text === "");
   // Open files that moved and are not the one on screen. Sorted by the order they are
   // open in rather than by when they changed, so the sentence reads in the same order as
   // the tabs it is about.
@@ -797,7 +902,7 @@ export function MarkdownView() {
           {/* Which of the two the reader is looking at, said rather than left to be
               inferred from whether the type has serifs. "Document" is a rendering and
               the file behind it is not on screen; "File" is the file. */}
-          <span className="text-xs font-medium text-muted-foreground">{t(rendered ? "viewer.document" : "viewer.file")}</span>
+          <span className="text-xs font-medium text-muted-foreground">{t(kind !== null || svg ? "viewer.picture" : rendered ? "viewer.document" : "viewer.file")}</span>
           <span className={cn(CLIP, "flex-1 text-xs text-muted-foreground")} title={file?.path ?? path}>
             {basename(path)}
             {file && t("viewer.bytes", { n: file.bytes.toLocaleString() })}
@@ -969,6 +1074,19 @@ export function MarkdownView() {
           </div>
         )}
 
+        {/* A save by itself that did not happen, or did not do all of it. Wrapped, because a
+            sentence with its end cut off is the part that says what to do. */}
+        {(() => {
+          const why = !edited
+            ? autosaved?.path === path && autosaved.unformatted
+            : s.appearance.fileAutosave && (held || change !== undefined) && t("viewer.autosave.held");
+          return why ? (
+            <div className="flex-none border-b px-4 py-2 text-xs text-foreground" role="status" data-testid="file-autosave">
+              {why}
+            </div>
+          ) : null;
+        })()}
+
         {/* A file the host could not watch, said before the reader spends ten minutes
             typing rather than after. `watching: false` is not an error and is not a
             reason to close anything: the check at Save compares the whole file and still
@@ -1080,7 +1198,9 @@ export function MarkdownView() {
                   variant="destructive"
                   data-testid="file-discard-confirm"
                   onClick={() => {
+                    waiting.current = null;
                     DRAFTS.delete(path);
+                    BASES.delete(path);
                     setDraft(null);
                     setDiscarding(false);
                   }}
@@ -1115,6 +1235,7 @@ export function MarkdownView() {
                       // filesystem or a locked file.
                       file.not_writable
                     : t(edited ? "viewer.state.edited" : "viewer.state.saved")}
+                  {!edited && autosaved?.path === path && ` ${t("viewer.autosave.done")}`}
                   {/* A reload the panel did by itself, said once and then gone. "Quietly"
                       means without a question, not without a word: somebody who looks
                       away and back has to be able to tell a file that changed from a file
@@ -1151,7 +1272,7 @@ export function MarkdownView() {
                         ? t("viewer.save.why", { path: file.path })
                         : t("viewer.save.nothing")
                     }
-                    onClick={save}
+                    onClick={() => void save(true)}
                   >
                     {saving ? t("viewer.saving") : t("viewer.save")}
                   </Button>
@@ -1207,6 +1328,8 @@ export function MarkdownView() {
                 </Button>
               </div>
             </div>
+          ) : kind !== null ? (
+            <PictureFile key={path} path={path} kind={kind} onRefused={setRefusal} />
           ) : file === null ? (
             <div className="text-xs text-muted-foreground">{t("viewer.reading")}</div>
           ) : nothingToShow ? (
@@ -1251,15 +1374,19 @@ export function MarkdownView() {
                 at={at}
                 onChange={edit}
                 vim={s.appearance.editorVim}
-                onSave={save}
+                onSave={() => void save(true)}
                 onVimMissing={() => s.pushNotice(t("viewer.vim.missing"))}
                 extension={language.extension}
                 onView={language.onView}
               />
             </div>
+          ) : svg && rendered ? (
+            <Picture of={text} type="image/svg+xml" alt={basename(path)} />
           ) : rendered ? (
             <div className="flex min-w-0 flex-col gap-4" style={{ maxWidth: MEASURE }}>
-              <MarkdownBlocks blocks={blocks} onFollow={follow} />
+              <InFilePanel value={close}>
+                <MarkdownBlocks blocks={blocks} onFollow={follow} />
+              </InFilePanel>
             </div>
           ) : (
             // No measure. `MEASURE` is a bound on prose, where a line running the width
@@ -1291,8 +1418,13 @@ export function MarkdownView() {
               a column of numbered lines are the two things on this screen that need no
               caption. What each arm keeps is what the screen cannot show: when a write
               happens, and that nothing here is coloured. */}
-          {showing === "editor" ? (
-            <>{t("viewer.footer.editor")}</>
+          {kind !== null || (svg && showing === "reading" && rendered) ? (
+            <>{t(kind === "pdf" ? "viewer.footer.pdf" : svg ? "viewer.footer.svg" : "viewer.footer.picture")}</>
+          ) : showing === "editor" ? (
+            <>
+              {t(s.appearance.fileAutosave ? "viewer.footer.editor.autosave" : "viewer.footer.editor.press")}{" "}
+              {t("viewer.footer.editor")}
+            </>
           ) : rendered ? (
             <>
               {t("viewer.footer.rendered", {
@@ -1459,21 +1591,7 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
       );
 
     case "code":
-      return (
-        <div className="flex min-w-0 flex-col">
-          <pre className={CODE_BLOCK} data-testid="markdown-code">
-            {block.text}
-          </pre>
-          {!block.closed && (
-            // The file, not the viewer: a fence that never closed means everything
-            // after it was read as code, and the reader should know which it is.
-            <span className="text-xs text-foreground">
-              This fence is not closed in the file, so everything after it is shown as
-              code.
-            </span>
-          )}
-        </div>
-      );
+      return <CodeBlock block={block} />;
 
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
@@ -1559,11 +1677,6 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
  * for minutes at a time — spec 06.4 sets the floor for a document panel at 14.
  */
 const PROSE = "m-0 text-sm leading-[1.6] text-pretty text-foreground";
-
-// A command line is wrapped rather than clipped: a reader who cannot see the end of a
-// command cannot check it, and this panel exists for checking things.
-const CODE_BLOCK =
-  "m-0 overflow-x-auto rounded-md border bg-background p-2 font-mono text-sm leading-normal break-words whitespace-pre-wrap";
 
 const CELL = "border px-2 py-1 align-top";
 

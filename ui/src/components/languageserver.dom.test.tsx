@@ -34,6 +34,7 @@ const BLANK: api.LanguageRow = {
   said: null,
   refused: null,
   hover: true,
+  formatting: true,
   definition: true,
 };
 const problem = (line: number, from: number, to: number, message = "no such name"): api.LanguageProblem => ({

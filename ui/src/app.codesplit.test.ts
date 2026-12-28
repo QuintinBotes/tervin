@@ -27,7 +27,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = new URL("./", import.meta.url).pathname;
@@ -277,6 +277,37 @@ describe("the surfaces load when opened", () => {
           `in App.tsx is not the only route to it: something else in the graph imports ` +
           `the module statically, so it is in the first chunk as well as its own.`,
       ).toBe(false);
+    }
+  });
+
+  it("mermaid_is_fetched_only_where_a_diagram_is_drawn_and_is_in_no_first_load_chunk", () => {
+    const naming = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /(from|import|import\(|require\()\s*["']mermaid/.test(readFileSync(join(SRC, file), "utf8")));
+    expect(naming).toEqual(["lib/diagram.ts"]);
+    const diagram = readFileSync(join(SRC, naming[0]!), "utf8");
+    expect(dynamicImport("mermaid").test(diagram)).toBe(true);
+    expect(staticImport("mermaid").test(diagram)).toBe(false);
+
+    if (!existsSync(MANIFEST)) return;
+    const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as Record<
+      string,
+      { file: string; isDynamicEntry?: boolean; isEntry?: boolean; imports?: string[] }
+    >;
+    // Everything a window loads before anybody opens anything: each entry and its static imports.
+    const first = new Set<string>();
+    const load = (key: string) => {
+      if (first.has(key)) return;
+      first.add(key);
+      manifest[key]!.imports?.forEach(load);
+    };
+    Object.keys(manifest).filter((key) => manifest[key]!.isEntry).forEach(load);
+    const library = Object.keys(manifest).filter((key) => key.includes("mermaid"));
+    expect(library.length, "the build has no chunk for mermaid").toBeGreaterThan(0);
+    for (const key of first) {
+      // A sentence of its own that survives minification, beside the chunk's name.
+      const text = readFileSync(join(DIST, manifest[key]!.file), "utf8");
+      expect(library.includes(key) || text.includes("sequenceDiagram"), key).toBe(false);
     }
   });
 });

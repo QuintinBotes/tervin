@@ -115,6 +115,8 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   optionAsMeta: "settings.changes.name.optionAsMeta",
   composerMode: "settings.label.promptEditing",
   editorVim: "settings.label.editorVim",
+  fileAutosave: "settings.label.fileAutosave",
+  formatOnSave: "settings.label.formatOnSave",
   tabBarPosition: "settings.changes.name.tabBarPosition",
   tabStripHidden: "settings.label.tabStripHidden",
   tabCloseSide: "settings.label.tabCloseSide",

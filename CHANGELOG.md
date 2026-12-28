@@ -55,6 +55,17 @@ marked superseded. Each entry below says what a person who used one of them does
   saved layout opens in the space you are in, with its panes floating and docked as they were.
 - Tools using `tervin ctl` cannot make a space, move a pane to one or change the one you are looking at.
 
+### Pictures, PDFs and diagrams in the file panel, code to the prompt, and saving by itself
+
+- The file panel shows a PNG, JPEG, GIF, WebP or SVG as a picture, and a PDF one page at a time. A PDF page is a picture
+  too: its text cannot be selected or searched, and its links and form fields are not there.
+- A Mermaid block in a Markdown file is drawn as a diagram. One that cannot be read shows its text and what is wrong.
+- Put at the prompt, under a code block, types it at the focused pane's prompt with no Return. A block of more than one line
+  is refused, because a shell would run every line of it but the last.
+- Settings, Appearance, Save files by themselves: a second after you stop typing. Not where the file changed on disk.
+- Settings, Appearance, Format on save: by the language server you turned on for the project. A file it could not format is
+  saved as it is, and the panel says so. Both are off until you turn them on.
+
 ### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
 
 - Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an

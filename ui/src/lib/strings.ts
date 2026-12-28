@@ -2592,7 +2592,7 @@ export const STRINGS = {
   "explorer.copyPath.refused":
     "The clipboard refused the write, so nothing was copied. The path is in this row's tooltip.",
   "explorer.footer.click":
-    "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
+    "A click opens the file in a panel: markdown rendered, a picture or a PDF shown, anything else as its own text, editable where Tervin can write it.",
   /* The two labelled controls that used to sit in every row are a menu now. The footer
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
@@ -2603,6 +2603,7 @@ export const STRINGS = {
 
   "viewer.document": "Document",
   "viewer.file": "File",
+  "viewer.picture": "Picture",
   "viewer.bytes": " · {n} bytes",
   "viewer.back": "Back",
   "viewer.closeAll": "{n, plural, one {Close} other {Close all #}}",
@@ -2649,6 +2650,26 @@ export const STRINGS = {
   "viewer.saving": "Saving…",
   "viewer.save.why": "Write this back to {path}, replacing what is there",
   "viewer.save.nothing": "Nothing has been changed yet",
+  "viewer.save.unformatted": "It was not formatted: {why}",
+  "viewer.autosave.done": "Saved by itself.",
+  "viewer.autosave.held":
+    "It is not saved by itself, because the file is not what this edit began from or the last save was refused. Press Save to try it.",
+  "viewer.picture.damaged": "The picture is damaged or is of a kind this window cannot draw.",
+  "viewer.pdf.page": "Page {page} of {pages}",
+  "viewer.pdf.previous": "Previous page",
+  "viewer.pdf.next": "Next page",
+  "viewer.code.prompt": "Put at the prompt",
+  "viewer.code.prompt.why":
+    "Types this at the focused pane's prompt and closes this panel. No Return is sent with it; your shell's key bindings apply.",
+  "viewer.code.noPane": "There is no pane to type this in.",
+  "viewer.code.password":
+    "The focused pane is reading input it does not echo, such as a password, so nothing was typed there.",
+  "viewer.code.noPrompt":
+    "Tervin sees no prompt in the focused pane: a program may be reading there, or its shell does not say where its prompt is. Nothing was typed.",
+  "viewer.code.lines":
+    "This block is more than one line, and a shell runs every line a line break ends, so nothing was typed. Select the line you want and copy it.",
+  "viewer.diagram.alt": "A diagram drawn from the Mermaid text in this file, which Edit shows",
+  "viewer.diagram.broken": "Not drawn, so its text is shown. {why}",
   "viewer.editable.label": "{name}, editable",
   "viewer.refused.copyPath": "Copy path",
   "viewer.refused.copyPath.why": "Copies {path} so you can open it elsewhere",
@@ -2663,7 +2684,15 @@ export const STRINGS = {
     "Parsed as {name}, chosen by this file's name. The colour is that parse and nothing else was checked.",
 
   "viewer.footer.editor":
-    "Nothing is written until you press Save. An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and Tervin does not check whether the file compiles. What a language server you turned on says is in the bar above.",
+    "An unsaved edit is kept while you look at other files and while this panel is closed, and comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name in no entry is not coloured, and Tervin does not check whether the file compiles. What a language server you turned on says is in the bar above.",
+  "viewer.footer.editor.press": "Nothing is written until you press Save.",
+  "viewer.footer.editor.autosave":
+    "An edit is written a second after you stop typing, while this file is on screen. It is not where the file changed on disk.",
+  "viewer.footer.picture": "Read when it was opened. A change to the file is shown when you open it again.",
+  "viewer.footer.svg":
+    "The picture this text draws. No script in it runs, and nothing it names is fetched.",
+  "viewer.footer.pdf":
+    "Each page is drawn as a picture. Links, notes and form fields are not drawn, nothing in the file runs, and its text cannot be selected here.",
   "viewer.footer.rendered.edit": "your unsaved edit",
   "viewer.footer.rendered.file": "the file's own text",
   "viewer.footer.rendered":
@@ -2705,6 +2734,13 @@ export const STRINGS = {
   "lsp.define.why": "Opens where the name at the cursor is defined ({key} in the editor)",
   "lsp.define.none": "The language server found no definition for this place.",
   "lsp.define.closed": "Not opened: {why}",
+  "lsp.format.none": "Tervin has no language server for this kind of file.",
+  "lsp.format.notRunning": "{server} is not running for this project.",
+  "lsp.format.cannot": "{server} says it does not format.",
+  "lsp.format.notYet": "Tervin has not looked for this file's language server yet.",
+  "lsp.format.outside": "{server} asked to change lines this file does not have.",
+  "lsp.format.large": "Formatted, it would be larger than this panel saves.",
+  "lsp.format.slow": "{server} did not answer in time.",
   "lsp.look": "Look again",
   "lsp.turnOn": "Turn on…",
   "lsp.turnOff": "Turn off",
@@ -3628,6 +3664,8 @@ export const STRINGS = {
   "settings.label.quickTerminalHotkey": "Quick terminal",
   "settings.label.howMuchTervinExplains": "How much Tervin explains",
   "settings.label.editorVim": "Vim keys in the file editor",
+  "settings.label.fileAutosave": "Save files by themselves",
+  "settings.label.formatOnSave": "Format on save",
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
@@ -4246,6 +4284,10 @@ export const STRINGS = {
   "settings.guessTyping": "Show what you type at once on a slow link",
   "settings.guessTyping.hint":
     "In a pane whose shell is on another machine. Letters are underlined until it has shown them. Drawn only once it was seen to show what you type, so not at a password question, and not on a fast link.",
+  "settings.fileAutosave.hint":
+    "In the file panel, a second after you stop typing and only while the file is on screen. A file that changed on disk, or that cannot be written, is never saved by itself.",
+  "settings.formatOnSave.hint":
+    "In the file panel, by the language server you turned on for the project, before each save. It has six seconds. Without an answer the file is saved as it is, and the panel says so.",
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":
@@ -5601,6 +5643,12 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "viewer.discard.ask",
   "viewer.save.why",
   "viewer.footer.editor",
+  "viewer.footer.editor.press",
+  "viewer.footer.editor.autosave",
+  "viewer.footer.svg",
+  "viewer.footer.pdf",
+  "viewer.autosave.held",
+  "viewer.code.lines",
   "viewer.footer.rendered",
   "viewer.footer.plain",
   "viewer.footer.noEditor",
