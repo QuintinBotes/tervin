@@ -474,6 +474,13 @@ export function AppearanceSection() {
           testId="guess-typing"
         />
         <SwitchRow
+          on={a.commandField}
+          onChange={(commandField) => s.setAppearance({ commandField })}
+          label={t("settings.commandField")}
+          hint={t("settings.commandField.hint")}
+          testId="command-field-switch"
+        />
+        <SwitchRow
           on={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label={t("settings.label.visualBell")}

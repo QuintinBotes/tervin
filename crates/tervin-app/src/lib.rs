@@ -1567,6 +1567,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            ctl::command_line::command_line,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
             far_shell::far_shell_complete,

@@ -1436,6 +1436,11 @@ export interface Appearance {
    */
   guessTyping: boolean;
   /**
+   * Write commands in a text field at the pane's foot instead of on the shell's own line (#1032);
+   * see `terminal/commandfield`. Off: the shell's keys and widgets do not work in it.
+   */
+  commandField: boolean;
+  /**
    * Keep a list of what was copied or pasted through Tervin, for the ⇧⌘H picker.
    *
    * On by default, and the disclosure rather than the switch is what makes that
@@ -1842,6 +1847,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   scrollback: 10_000,
   scrollOnInput: true,
   guessTyping: true,
+  commandField: false,
   pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,
@@ -2444,6 +2450,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
 export function keyContextFor(target: Element | null, state: WorkspaceState): KeyContext {
   if (overlayOpen(state)) return "overlay";
   if (keyedApproval(target, state)) return "approval";
+  // A command's box is no composer: Escape there interrupts no agent (#1032).
+  if (target?.hasAttribute("data-command-field")) return "global";
   const field = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
   const grid = target?.classList.contains("xterm-helper-textarea") ?? false;
   if (target?.closest(".terminal-surface")) return field && !grid ? "composer" : "terminal";

@@ -129,6 +129,7 @@ import {
   ignoreSuggested,
   lineToComplete,
   takeSuggestedWord,
+  toggleCommandField,
   toggleHints,
   togglePaneMouse,
   selectAllInPane,
@@ -4878,6 +4879,9 @@ export function dispatchAction(
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
       return "done";
     }
+    // The program's while no field is drawn, which is always with the setting off.
+    case "terminal.commandField":
+      return pane && toggleCommandField(pane) ? "done" : "unhandled";
     case "suggestion.word":
       return pane && takeSuggestedWord(pane) ? "done" : "unhandled";
     case "suggestion.ignore":

@@ -386,6 +386,14 @@ pub static PARITY: &[Row] = &[
         ),
     },
     Row {
+        person: "Write a command in the text field, or on the shell's line",
+        actions: &["terminal.commandField"],
+        agent: Agent::Refused(
+            "The field is the person's own line: nothing an agent has can read or fill it. \
+             send-text and run-command are the way to a pane.",
+        ),
+    },
+    Row {
         person: "Change the font size",
         actions: &["terminal.zoomIn", "terminal.zoomOut", "terminal.zoomReset"],
         agent: Agent::Refused("The font size is the person's display setting."),

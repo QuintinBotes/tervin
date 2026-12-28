@@ -1855,6 +1855,26 @@ export const dictationOpen = (session: string) => invoke<void>("dictation_open",
 export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
 /** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
 export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
+
+export type CommandLineNever = "tmux" | "other_shell" | "key_taken";
+export type CommandLineRefused =
+  | "control"
+  | "lines"
+  | "line_breaks"
+  | "too_long"
+  | "not_now"
+  | "not_emptied"
+  | "changed";
+export type CommandLineAnswer =
+  | { said: "ready" | "not_now" | "ran" | "unknown" }
+  | { said: "never"; why: CommandLineNever }
+  | { said: "refused"; why: CommandLineRefused };
+/**
+ * Whether the pane's shell could take a line now, with `text` null; with text, have it run exactly
+ * that, once. `unknown` is "it may have run", and nothing sends it again.
+ */
+export const commandLine = (paneId: string, text: string | null) =>
+  invoke<CommandLineAnswer>("command_line", { paneId, text });
 export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
 
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";

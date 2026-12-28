@@ -4562,6 +4562,37 @@ export const STRINGS = {
   "settings.guessTyping": "Show what you type at once on a slow link",
   "settings.guessTyping.hint":
     "In a pane whose shell is on another machine. Letters are underlined until it has shown them. Drawn only once it was seen to show what you type, so not at a password question, and not on a fast link.",
+  "settings.commandField": "Edit commands in a text field",
+  "settings.commandField.hint":
+    "At a prompt of zsh or bash on this Mac, a text field takes the place of the shell's line. Your shell's own keys, vi mode and suggestions do not work in it. Return runs exactly what you wrote. What you have not sent is not saved.",
+  "commandField.label": "Command for",
+  "commandField.placeholder": "Write a command. Return runs it, Shift-Return adds a line.",
+  "commandField.here": "Text field for a command",
+  "commandField.gone": "The text field is away",
+  "commandField.shell": "Edit in the shell",
+  "commandField.sending": "Waiting for your shell",
+  "commandField.history": "Sent as written: {what} does not repeat an earlier command here.",
+  "commandField.unknown": "Tervin cannot tell whether this ran. Look above before you send it again.",
+  "commandField.refused.held": "That text holds a control character ({held}), which a shell reads as a key. Nothing was put in.",
+  "commandField.refused.control": "This holds a control character, which a shell reads as a key. Nothing ran.",
+  "commandField.refused.lines":
+    "bash runs each line as a command of its own, so more than one line is not sent there. Nothing ran.",
+  "commandField.refused.lineBreaks": "This terminal would not pass the line breaks on as you wrote them. Nothing ran.",
+  "commandField.refused.tooLong": "zsh can crash on a command this long. Shorten it or put it in a script. Nothing ran.",
+  "commandField.refused.notNow": "Your shell is not at an empty prompt any more. Nothing ran.",
+  "commandField.refused.notEmptied":
+    "Your shell did not answer that its line is empty. A search or another mode of its line may be open. Nothing ran.",
+  "commandField.refused.changed":
+    "Your shell did not take exactly this line: something of yours changed it, or it did not arrive whole. Nothing ran.",
+  "commandField.refused.shellLines":
+    "Your shell's line takes one line without tabs, because a line break there is a Return. Nothing was moved.",
+  "commandField.refused.shell": "Your shell is not at a prompt that can take this. Nothing was moved.",
+  "commandField.never.tmux": "No text field in this pane: Tervin cannot tell which machine a tmux pane is on.",
+  "commandField.never.elsewhere": "No text field in this pane: it is for a shell on this Mac.",
+  "commandField.never.otherShell":
+    "No text field in this pane: it needs zsh or bash on this Mac, with Tervin's shell integration.",
+  "commandField.never.keyTaken":
+    "No text field in this pane: another key binding is in the place of the one Tervin hands a line over with, or line editing is off.",
   "settings.fileAutosave.hint":
     "In the file panel, a second after you stop typing and only while the file is on screen. A file that changed on disk, or that cannot be written, is never saved by itself.",
   "settings.formatOnSave.hint":
