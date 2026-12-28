@@ -27,6 +27,8 @@ enum Behaviour {
     /// Stream these chunks as SSE, split exactly as given so chunk boundaries can be
     /// made to fall inside an event.
     Stream(Vec<String>),
+    /// The same with bytes of any kind, and the connection kept open after the last of them.
+    KeptOpen(Vec<Vec<u8>>),
     /// Answer with an HTTP error and this body.
     Error(u16, String),
     /// Send headers, then stall, so an interrupt has something to interrupt.
@@ -144,7 +146,14 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
                             // Hold the connection open with nothing on it.
                             tokio::time::sleep(Duration::from_secs(60)).await;
                         }
-                        Behaviour::Stream(chunks) => {
+                        streamed => {
+                            let (chunks, open) = match streamed {
+                                Behaviour::KeptOpen(chunks) => (chunks, true),
+                                Behaviour::Stream(chunks) => {
+                                    (chunks.into_iter().map(String::into_bytes).collect(), false)
+                                }
+                                _ => unreachable!("answered above"),
+                            };
                             let _ = socket
                                 .write_all(
                                     b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
@@ -155,12 +164,17 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
                             for chunk in chunks {
                                 // Chunked transfer encoding, written by hand so the
                                 // split points are exactly the ones given.
-                                let framed = format!("{:x}\r\n{}\r\n", chunk.len(), chunk);
-                                if socket.write_all(framed.as_bytes()).await.is_err() {
+                                let mut framed = format!("{:x}\r\n", chunk.len()).into_bytes();
+                                framed.extend_from_slice(&chunk);
+                                framed.extend_from_slice(b"\r\n");
+                                if socket.write_all(&framed).await.is_err() {
                                     return;
                                 }
                                 let _ = socket.flush().await;
                                 tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                            if open {
+                                tokio::time::sleep(Duration::from_secs(60)).await;
                             }
                             let _ = socket.write_all(b"0\r\n\r\n").await;
                         }
@@ -237,6 +251,61 @@ fn text_of(events: &[TervinEvent]) -> String {
 }
 
 // ---------------------------------------------------------------------- tests
+
+#[tokio::test]
+async fn a_letter_split_between_chunks_is_whole_and_done_ends_the_turn_on_an_open_connection() {
+    let frame = "data: {\"choices\":[{\"delta\":{\"content\":\"café 日本\"}}]}\n\n";
+    // One byte at a time, so that every letter of more than one is split.
+    let mut chunks: Vec<Vec<u8>> = frame.bytes().map(|byte| vec![byte]).collect();
+    chunks.push(b"data: [DONE]\n\n".to_vec());
+    let endpoint = endpoint(&["m"], Behaviour::KeptOpen(chunks)).await;
+    let mut launched = launch(&endpoint, "hello").await;
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn waited for the connection to close");
+    assert_eq!(text_of(&events), "café 日本");
+}
+
+#[tokio::test]
+async fn a_turn_that_fails_never_says_the_key_in_the_configured_address() {
+    for behaviour in [None, Some(())] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("no port");
+        let port = listener.local_addr().unwrap().port();
+        match behaviour {
+            // Nothing answers.
+            None => drop(listener),
+            // An answer that breaks off, which `reqwest` tells with the whole address.
+            Some(()) => {
+                tokio::spawn(async move {
+                    while let Ok((mut socket, _)) = listener.accept().await {
+                        let _ = socket.read(&mut [0u8; 4096]).await;
+                        let _ = socket
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nda",
+                            )
+                            .await;
+                    }
+                });
+            }
+        }
+        let address = format!("http://127.0.0.1:{port}/k3y/v1");
+        let runtime = LocalModelRuntime::custom("test-local", "Test model", address);
+        let mut config = LaunchConfig::new(ThreadId::new(), "/tmp").with_prompt("hello");
+        config.model = Some("m".into());
+        let mut launched = runtime.launch(config).await.expect("launch failed");
+        let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+            .await
+            .expect("the turn never settled");
+        let said = format!("{events:?}");
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e.payload, EventPayload::ThreadFailed { .. })),
+            "{said}"
+        );
+        assert!(!said.contains("k3y"), "{said}");
+    }
+}
 
 #[tokio::test]
 async fn local_launch_choices_reuse_observed_models_and_name_the_scrubbed_endpoint() {
