@@ -3587,6 +3587,274 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.variables.edit.named": "Rediger {name}",
   "settings.variables.delete": "Slett",
   "settings.variables.delete.named": "Slett {name} og hemmelighetene i det",
+  "settings.section.terminals": "En lagret måte å åpne en terminal på: et shell, en SSH-vert eller tmux.",
+  "settings.section.ledger":
+    "Hva beskjæringen ved oppstart når, hva en seglsjekk kan si deg, og hvor ett spor kan kopieres.",
+  "settings.section.agents":
+    "Funnet på denne maskinen ved oppstart og ikke satt opp for hånd, og alt som snakker ACP kan legges til uten en utgivelse.",
+  "launch.skills.named": "navngitt i prompten; verten laster den, Tervin sender ingen av filene",
+  "thread.skills.toggle": "Skills",
+  "thread.skills.reading": "Leser skill-mappene…",
+  "thread.skills.unread": "Skill-mappene kunne ikke leses: {reason}",
+  "thread.skills.unconfirmed":
+    "Tervin har ikke bekreftet hvor denne verten laster skills fra, så det påstår ingen.",
+  "thread.skills.outside":
+    "Prosjektets skill-mapper ble lest i {project}, ikke i mappen til denne Thread-en, så bare dine egne matches her.",
+  "thread.skills.none": "Ingen skill funnet der denne verten er dokumentert å se.",
+  "thread.skills.found": "funnet på disk i {dirs}",
+  "thread.skills.reported": "rapportert av verten, og funnet på disk i {dirs}",
+  "thread.skills.reportedMany":
+    "rapportert av verten med navn; {n} mapper har det navnet, og hvilken sa den ikke",
+  "thread.skills.reportedOnly": "rapportert av verten, ikke funnet på disk",
+  "thread.skills.elsewhere": "ikke i en mappe denne verten leser",
+  "settings.nav.agentSkills": "Skills",
+  "settings.section.agentSkills":
+    "Skill-mapper funnet der hver vert er dokumentert å se, lest og aldri kjørt.",
+  "settings.agentSkills.hint":
+    "Hver rad navngir mappen den ble funnet i og vertene dokumentert å lese den mappen. Funnet der er ikke det samme som lastet: spør verten hvilken den brukte.",
+  "settings.agentSkills.reading": "Leser skill-mappene…",
+  "settings.agentSkills.asWritten": "Mappen og frontmatter, slik de er skrevet",
+  "settings.agentSkills.unread": "Skill-mappene kunne ikke leses: {reason}",
+  "settings.agentSkills.user": "Dine, i ~/{dir}",
+  "settings.agentSkills.project": "Prosjektets, i {dir}",
+  "settings.agentSkills.readBy": "dokumentert å leses av {hosts}",
+  "settings.agentSkills.readByNone": "ingen vert Tervin har bekreftet leser denne mappen",
+  "settings.agentSkills.projectNotOffered":
+    "Tilbys ikke på en Role: samtykke til et prosjekts skills er ikke bygget. En vert kan laste den fra prosjektet uansett hva som bestemmes her.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# skript. Tervin kjører det ikke.} other {# skript. Tervin kjører ingen av dem.}}",
+  "settings.agentSkills.other": "En annen skill med navnet {name} er i {folder}.",
+  "settings.agentSkills.problems": "Ikke listet som skills",
+  "settings.agentSkills.partial":
+    "Denne listen er delvis: en mappe nedenfor inneholder mer enn Tervin leser, eller kunne ikke leses.",
+  "settings.agentSkills.searched": "Sett i",
+  "settings.agentSkills.state.absent": "finnes ikke",
+  "settings.agentSkills.state.read": "lest",
+  "settings.agentSkills.state.partial": "delvis lest, forbi Tervins grense",
+  "settings.agentSkills.state.unreadable": "kunne ikke leses: {detail}",
+  "settings.agentSkills.state.inside_project": "inne i dette prosjektet, så lest én gang, som prosjektets",
+  "settings.section.bridge":
+    "Hva som går mellom Tervin og en runtime, og hva hver adapter sier den ikke kan bære.",
+  "settings.section.hosts": "SSH-tilkoblingene Tervin har fått høre om, redigert her og byttet fra ⌘K.",
+  "settings.section.triggers":
+    "Hva som starter uten å bli skrevet; hver av dem går fortsatt gjennom Tervin Rules.",
+  "settings.section.rules": "Hvordan risiko klassifiseres, hva policyen svarer, og registreringen av begge.",
+  "settings.section.macos": "Hva Tervin gjør innebygd på denne maskinen, og hva det ikke gjør.",
+  "settings.section.roles":
+    "Hva en Task kan startes som, definert per prosjekt, og hva det ville kostet å slette en.",
+  "settings.section.boardRules":
+    "Når en Task går til én status, flytt den til en annen; en regel starter eller avslutter aldri en Task.",
+  "settings.section.routines": "På et tidspunkt på dagene du velger, start Tasks som er klare for en agent.",
+  "settings.section.checks":
+    "Kommandoene dette prosjektet kjører på branchen til en Task når agenten er ferdig.",
+  "settings.section.reviewers":
+    "Programmer Review kan gi et endringssett til, slik reviewers-filen din navngir dem, som Tervin bare leser.",
+  "settings.section.reviewVoice":
+    "Kodegjennomgåerens eget lager: hva det har registrert, og reglene det foreslår ut fra tilbakemeldingene dine.",
+  "settings.changes": "Endringshistorikk",
+  "settings.changes.line":
+    "De siste endringene i de vanlige innstillingene dine, og en måte å sette en tilbake på.",
+  "settings.changes.covers":
+    "De siste {n} endringene i utseende, oppsett, avlesninger, hvor mye Tervin forklarer og hurtigtaster, lagret på denne maskinen.",
+  "settings.changes.leftOut":
+    "Ikke registrert, og ikke satt tilbake herfra: regler og godkjenninger, utklippstavleskriving, innlimingshistorikk, gjenåpning av siste økt, triggere, varsler, agenter og tillatelsene deres, ekstern styring, koblinger, tokens, terminalprofiler, dine egne bindinger og paletter, de to snarveiene som godkjenner en forespørsel eller endrer modusen til en agent, og om filutforskeren er åpen. Endre dem der de settes.",
+  "settings.changes.none": "Ingen endringer registrert ennå.",
+  "settings.changes.unread":
+    "Endringshistorikken kunne ikke leses, så endringer registreres ikke i dette vinduet.",
+  "settings.changes.list": "Nylige endringer",
+  "settings.changes.fromTo": "{before} til {after}",
+  "settings.changes.putBack": "Sett tilbake",
+  "settings.changes.putBackNamed": "Sett tilbake {name} til {value}",
+  "settings.changes.movedOn": "Endret igjen siden. Den er nå {value}.",
+  "settings.changes.done": "{name} er tilbake til {value}.",
+  "settings.changes.refused.movedOn": "{name} har endret seg igjen siden, til {value}. Ingenting ble endret.",
+  "settings.changes.refused.palette": "Paletten {value} er ikke installert lenger. Ingenting ble endret.",
+  "settings.changes.refused.chord":
+    "{value} kjører nå {rivals}. Endre den snarveien først, under Tastatur. Ingenting ble endret.",
+  "settings.changes.chord": "Snarvei: {name}",
+  "settings.changes.chord.none": "ingen snarvei",
+  "settings.changes.chord.default": "standarden ({value})",
+  "settings.changes.empty": "tom",
+  "settings.changes.unset": "ikke satt i Tervin",
+  "settings.changes.name.gridLigatures": "Ligaturer i terminalrutenettet",
+  "settings.changes.name.inlineSuggestions": "Innebygde forslag",
+  "settings.changes.name.commandColours": "Kommandofarger",
+  "settings.changes.name.hideSecrets": "Nøkler og passord på skjermen",
+  "settings.changes.name.shellSuggestions": "Forslag fra fullføringene til shellet",
+  "settings.changes.name.completions": "Når fullføringer vises",
+  "settings.changes.name.suggestionAcceptKey": "Tasten som godtar et forslag",
+  "settings.changes.name.graphemes": "Emojier målt etter grafemklynge",
+  "settings.changes.name.blocksEnabled": "Blocks",
+  "settings.changes.name.wordSeparators": "Tegn som avslutter et ord",
+  "settings.changes.name.optionAsMeta": "Option som Meta",
+  "settings.changes.name.tabBarPosition": "Faneplassering",
+  "settings.changes.name.explorerSide": "Siden for filutforskeren",
+  "settings.changes.name.explorerShowHidden": "Skjulte filer i utforskeren",
+  "settings.changes.name.explorerShowIgnored": "Ignorerte filer i utforskeren",
+  "settings.changes.name.newButtonAction": "Hva Ny terminal og +-knappen åpner",
+  "settings.section.about":
+    "Hva denne utgaven er, hvor den oppbevarer dataene dine, og hvor den når ut på nettverket.",
+  "settings.group.show": "Vis {name}",
+  "settings.group.hide": "Skjul {name}",
+  "settings.group.showLabel": "Vis",
+  "settings.advanced.more": "Flere avanserte innstillinger",
+  "settings.fold.terminal": "Terminalskrift og mer",
+  "settings.fold.terminal.line":
+    "Palett, skrift og størrelse, markør, scrollback, ligaturer, renderer, økt, innlimingshistorikk, tilgjengelighet, oppsett og redigering av prompter.",
+  "settings.fold.approvals": "Flere godkjenningsinnstillinger",
+  "settings.fold.approvals.line":
+    "Hvor mye Tervin forklarer, utklippstavleskriving fra programmer, policyregler og revisjonsloggen.",
+  "settings.group.hideLabel": "Skjul",
+  "settings.retention.hint":
+    "Beskjærer agentutskrifter, lagrede utdata og revisjonsloggen ved oppstart; null slår det av. Ledger er unntatt: databasen nekter å slette en forseglet kjøring.",
+  "settings.retention.never": "Beskjærer aldri",
+  "settings.retention.days": "{n, plural, one {# dag} other {# dager}}",
+  "settings.retention.unread": "Tervin kunne ikke lese den. Ingenting slettes av et vindu det ikke kan lese.",
+  "settings.retention.open": "Åpne Historikk",
+  "settings.retention.route":
+    "Lukker Innstillinger og åpner Historikk, der vinduet settes ved siden av utskriftene det beskjærer.",
+  "settings.seal.hint":
+    "Navngir den første raden som ikke stemmer med den før, eller en siste rad som ikke er den registrerte enden. Endringer kan oppdages, men det er ikke signert: det som kan skrive denne databasen, kan også forsegle hver rad i den på nytt.",
+  "settings.seal.unread": "Gjennomgangen ble ikke ferdig: {reason}. Ingenting ved seglet er endret.",
+  "settings.export.hint":
+    "Ingen vei eksporterer Ledger samlet; ett spor kan kopieres i Run, som Markdown eller en usignert in-toto-erklæring. Seglet gjør endringer mulige å oppdage, og bevis er det ene ordet det ikke må beskrives med.",
+  "settings.export.control": "Eksporter",
+  "settings.aboutKeyboard.hint":
+    "Tastekombinasjonene som gjelder; Tastatur-delen har hver handling og er der de endres.",
+  "settings.signature.refused": "Usignert av valg. Sjekksummen gjør jobben en signatur ville gjort.",
+  "settings.signature.why":
+    "En Developer ID koster $99 i året, så hver utgivelse publiserer en sjekksum, og installasjonsveiene avviser en nedlasting som ikke stemmer. SECURITY.md sier hva det forsvarer mot og ikke.",
+  "settings.phone": "Telefon",
+  "settings.phone.line": "Avvis en ventende agent fra din egen telefon, som aldri kan tillate en.",
+  "settings.phone.switch": "La telefonen min avvise forespørsler",
+  "settings.phone.hint":
+    "En side på telefonen lister agentene som venter, og kan avvise dem. Den sier hvilken slags handling og hvor risikabel, og aldri kommandoen, tittelen eller prosjektet. Å tillate blir på denne Mac-en.",
+  "settings.phone.needs":
+    "Det virker mens Tervin er åpen og denne Mac-en er våken, over din egen Tailscale. Med Tailscales https på er navnet til denne Mac-en offentlig i sertifikatloggene.",
+  "settings.phone.open": "Åpen bare på denne Mac-en, på port {port}.",
+  "settings.phone.run":
+    "Kjør dette selv, én gang. Tervin kjører det ikke. Det tar plassen til alt Tailscale serverer på den adressen nå:",
+  "settings.phone.end": "For å avslutte det, kjør {line}. Å slå av denne bryteren gjør det ikke.",
+  "settings.phone.address": "Åpne så dette på telefonen:",
+  "settings.phone.never":
+    "Ingen telefon har logget inn ennå, så Tervin kan ikke si om din kan nå denne Mac-en.",
+  "settings.phone.seen": "Den logget sist inn {time}, så den kunne nå denne Mac-en da.",
+  "settings.phone.pair": "Koble til en telefon",
+  "settings.phone.code": "Skriv denne koden på telefonen innen to minutter. Den virker én gang.",
+  "settings.phone.yours": "Er dette din?",
+  "settings.phone.asking": "En telefon som kaller seg {name} kunne koden og laget en tilgangsnøkkel.",
+  "settings.phone.login":
+    "Tailscales header sier {login}. Et annet program på denne Mac-en kan skrive det også, så det er ikke noe bevis.",
+  "settings.phone.yes": "Ja, koble den til",
+  "settings.phone.no": "Nei",
+  "settings.phone.paired": "{name}, koblet til {time}. Den må kobles til på nytt etter 30 dager.",
+  "settings.phone.forget": "Glem denne telefonen",
+  "settings.phone.lost":
+    "Har du mistet den, fjern den også fra Tailscale-kontoen din. Det kan ikke Tervin gjøre. Til du trykker Glem, virker tilgangsnøkkelen også på de andre enhetene dine som deler den.",
+  "settings.newer": "Se etter en nyere versjon",
+  "settings.newer.hint":
+    "Spør api.github.com om den siste utgivelsen av Tervin, én gang om dagen mens Tervin er åpen, og ved Sjekk nå. Ingenting om deg, denne Mac-en eller denne versjonen sendes; GitHub ser nettverksadressen din.",
+  "settings.newer.check": "Sjekk nå",
+  "settings.newer.checking": "Sjekker…",
+  "settings.newer.notChecked": "Ikke sjekket ennå.",
+  "settings.newer.newer": "Tervin {latest} er utgitt. Denne utgaven sier {build}.",
+  "settings.newer.same":
+    "Ingen nyere utgivelse. Den siste er {latest}, som er det denne utgaven sier den er.",
+  "settings.newer.ahead":
+    "Ingen nyere utgivelse. Denne utgaven sier {build}, som er foran den siste utgivelsen, {latest}.",
+  "settings.newer.failed": "Kunne ikke sjekke. {reason}",
+  "settings.newer.asked": "Spurt {time}.",
+  "settings.newer.numbers":
+    "Bare versjonsnumrene sammenlignes. En utgave bygget fra kildekode kan inneholde annen kode enn nummeret sier.",
+  "settings.newer.steps": "Tervin installerer den ikke. For å bygge den, i utsjekkingen din av Tervin:",
+  "settings.newer.releases":
+    "Avslutt deretter Tervin og åpne den nye utgaven. Utgivelsene ligger på https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threads fortsetter ikke når Tervin avsluttes: agentene det startet på denne Mac-en mister forbindelsen til det, og en som ignorerer det, kan fortsette å kjøre. Portvideresendingene, gatene, sidecarene, gjennomgangene og partnerkjøringene det startet, stoppes, og shellene i panelene fortsetter, med mindre å holde terminaler i gang er av. En ny utgave kan kanskje ikke bruke prosessen som holder dem. Den navngir dem da og spør før den avslutter noen.",
+  "settings.localFirst.hint":
+    "Tervin sender bare prompten din og vedleggene du velger, som innholdet i en runde.",
+  "settings.auditLog.hint":
+    "Registrerer hva som ble bedt om, hva som ble avgjort, av hvem, og hva som kjørte. Oppføringer eldre enn historikkinnstillingen slettes.",
+  "settings.policyRules.hint":
+    "Tervin eier godkjenningene, uansett hvilken agent som handler. En godkjenning er knyttet til nøyaktig handlingen: å godkjenne `rm -rf build` godkjenner aldri `rm -rf /`.",
+  "settings.label.boardRules": "Board-regler",
+  "settings.boardRules.hint":
+    "Høyst 10 flyttinger per regel etter én endring. En regel som utløser det, slår seg selv av og sier det her.",
+  "settings.label.routines": "Rutiner",
+  "settings.routines.hint":
+    "Mens Tervin er åpen, starter en rutine som er på, dette prosjektets Tasks som er klare for en agent, høyst 10 per gang, uten at noen trykker. Hver kan bruke betalte tokens. Det som trenger godkjenningen din, venter på deg.",
+  "routines.unread": "Tervin kunne ikke lese rutinene til dette prosjektet, så ingen er listet. {problem}",
+  "routines.unreadable": "{name} utløses aldri: tidsplanen kunne ikke leses. {why}",
+  "routines.line": "{name}: {at} på {days}, start Tasks som er klare for en agent med {agent}.",
+  "routines.name": "Navn",
+  "routines.at": "Tidspunkt, 24 timer",
+  "routines.days": "Dager",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Endre",
+  "routines.change.off": "En endring lagres slått av. Slå den på igjen fra raden.",
+  "routines.change.named": "Endre {name}",
+  "roles.level.ask": "spør før endringer",
+  "roles.level.plan": "bare plan",
+  "settings.label.checks": "Sjekker",
+  "settings.checks.hint":
+    "Kjøres i denne rekkefølgen i worktreet til en Task hver gang agenten er ferdig, frem til den første som ikke består. Rules leser hver kommando først, og en som trenger godkjenning, venter på deg.",
+  "settings.checks.noproject": "Det åpne prosjektet er ikke lest ennå, så sjekkene kan ikke leses.",
+  "settings.roleForm.instructions":
+    "Settes inn i oppstartsprompten du samtykker til; den forseglede prompten i Ledger er registreringen av det som kjørte.",
+  "settings.roleForm.skillsNoneLeft": "Ingen andre av dine skills ble funnet å legge til.",
+  "settings.roleForm.skillsProject": "Prosjektets skills tilbys ikke: samtykke til innholdet er ikke bygget.",
+  "settings.roleForm.skillsLaunch":
+    "En oppstart navngir hver i prompten der verten er dokumentert å lese den, og sier hvorfor ikke der den ikke er det.",
+  "settings.roles.hint":
+    "Hva en Task startes som: et navn, en flis, en aksentfarge og teksten til den. Definert per prosjekt, og en oppstart registrerer den du velger.",
+  "settings.roleForm.hint":
+    "Formen på flisen er en av designets fem, og fargen er aksentfargen til Role-en. Den tegnes ved siden av navnet, så den er aldri det eneste som sier hvilken Role dette er.",
+  "settings.roles.held":
+    "Holdt av {live, plural, one {# Task på boardet} other {# Tasks på boardet}} og {archived, plural, one {# arkivert Task} other {# arkiverte Tasks}}, telt da denne listen ble lest.",
+  "settings.roles.unassign":
+    "Å slette den fjerner tildelingen fra {live, plural, one {# Task på boardet} other {# Tasks på boardet}} og {archived, plural, one {# arkivert Task} other {# arkiverte Tasks}}. Hver beholder branchen, statusen og historikken.",
+  "settings.roles.unassigned":
+    "{name} er borte. Tildelingen ble fjernet fra {live, plural, one {# Task på boardet} other {# Tasks på boardet}} og {archived, plural, one {# arkivert Task} other {# arkiverte Tasks}}.",
+  "settings.roles.recount":
+    "Listen hadde sagt {live} på boardet og {archived} arkiverte; dette er det slettingen telte.",
+  "settings.roles.unbound":
+    "Definert før Roles var per prosjekt, så den tilbys i hvert prosjekt, og Tasks i alle kan ha den. Å lagre den her binder den til dette.",
+  "settings.clipboard.hint":
+    "Et program i et panel kan be om utklippstavlen med OSC 52, og over SSH er programmet på en annen maskin. Spør navngir verten og den første linjen i meldingsfeltet. Det er med vilje ingen Tillat her: det ville dekke hvert panel og hver vert på én gang. En alltid-tillatelse gjelder én navngitt maskin, nedenfor. Verten er det shellet rapporterte gjennom OSC 7, så en ssh-økt uten shell-integrasjon huskes som denne maskinen og ikke som seg selv.",
+  "settings.label.clipboardReadsFromPrograms": "Utklippstavlelesing fra programmer",
+  "settings.clipboardReads.hint":
+    "Tervin spør hver gang, med størrelsen og ikke teksten. Etter et nei kan et panel ikke spørre på et minutt. En vert kan spørre når du lar den; navnet er det fjerne shellets eget, og en ssh et skript startet, oppdages ikke.",
+  "settings.clipboardReads.asks": "får spørre",
+  "settings.acpAgent.hint":
+    "Enhver agent som snakker Agent Client Protocol får en ekte tillatelsesgate her, fordi den spør Tervin før den handler. Oppgi kommandoen som starter den i ACP-modus.",
+  "settings.registry.read": "Les ACP-registeret fra cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Leser ACP-registeret…",
+  "settings.registry.head":
+    "Lest {time} fra {url}. Publisert av ACP-prosjektet. Å lese denne listen kjører eller verifiserer ikke oppføringene.",
+  "settings.registry.empty": "Registeret lister ingen agenter.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Én oppføring kunne ikke leses, eller var for stor, og er ikke listet.} other {# oppføringer kunne ikke leses, eller var for store, og er ikke listet.}}",
+  "settings.registry.version": "Publisert versjon",
+  "settings.registry.choose": "Velg {kind}",
+  "settings.registry.chooseFor": "Velg {kind} for {name}",
+  "settings.registry.noDistribution": "Registeret navngir ingen måte å starte den på.",
+  "settings.registry.unknownKind": "Tervin kan ikke lese denne distribusjonen:",
+  "settings.registry.command": "Publisert kommando:",
+  "settings.registry.npx":
+    "Når den startes, får denne kommandoen npm til å hente {package} og kjøre den med dine rettigheter. `-y` hopper over npms egen bekreftelse, fordi agentens inndata er protokollen. npm kan kjøre en kopi som allerede er på denne maskinen i stedet for å hente en.",
+  "settings.registry.uvx":
+    "Når den startes, får denne kommandoen uv til å hente {package} og kjøre den med dine rettigheter. uv kan kjøre en kopi som allerede er på denne maskinen i stedet for å hente en.",
+  "settings.registry.needsEnv":
+    "Denne oppføringen trenger miljøvariabler Legg til-skjemaet ikke kan bære; sett den opp i agents.toml.",
+  "settings.registry.notTypable":
+    "Kommandoen til denne oppføringen kan ikke skrives i kommandolinjefeltet uten å endre den; sett den opp i agents.toml.",
+  "settings.registry.notPinned":
+    "Denne oppføringen navngir ikke én versjon av én pakke, så Tervin kan ikke si hva kommandoen ville kjørt; sett den opp i agents.toml.",
+  "settings.registry.archive": "Publisert arkiv:",
+  "settings.registry.noArchive": "Registeret publiserer ikke noe arkiv for denne plattformen, {platform}.",
+  "settings.registry.digest": "Registerets publiserte SHA-256:",
+  "settings.registry.noDigest": "Registeret publiserte ingen SHA-256 for den.",
 };
 
 export const READ: LanguageFile["READ"] = {};
