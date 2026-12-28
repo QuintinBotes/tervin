@@ -5886,6 +5886,350 @@ export const LINES: LanguageFile["LINES"] = {
     "Przeszukiwanie zagnieżdżone osiągnęło limit; głębiej w drzewie mogą być inne. Większość agentów czyta AGENTS.md w korzeniu projektu.",
   "projectInstructions.anAgentsMdYouCommit":
     "AGENTS.md, który commitujesz w korzeniu projektu, czyta większość agentów, w tym Claude Code i Codex; Tervin wymienia, co tam jest, i nic z tego nie zapisuje.",
+  "projectInstructions.personalNotCommitted": "· osobisty, niecommitowany",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Przeszukiwanie zagnieżdżone osiągnęło limit, więc może być tego więcej.",
+  "projectInstructions.mcpServers": "Serwery MCP",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Skonfigurowane w plikach innych narzędzi. Tylko nazwy: Tervin nie czyta tu polecenia ani środowiska serwera.",
+  "projectInstructions.couldNotBeParsed": "nie dało się sparsować: {error}",
+  "projectInstructions.noServersConfigured": "nie skonfigurowano serwerów",
+  "projectInstructions.couldBeAdopted": "Można przejąć",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin dostarcza serwery MCP agentom ACP, które nie mają własnej konfiguracji. Skopiowanie któregoś dodaje agentowi narzędzia, więc nic nie jest przejmowane automatycznie: wybierz to w Ustawienia, Agents, Serwery MCP dla agentów ACP.",
+  "projectInstructions.from": "z {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin ma już tę nazwę",
+  "projectInstructions.ignoredIsPresent": "ignorowany, jest {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "czytany po zaufaniu przestrzeni",
+  "projectInstructions.inForce": "obowiązuje",
+  "projectInstructions.afterTrust": "po zaufaniu",
+  "projectInstructions.thisRuntimeDoesNotRead": "Ten runtime nie czyta tego pliku.",
+  "projectInstructions.notRead": "nieczytany",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Ten runtime nie czyta plików z instrukcjami, więc Tervin może przekazać tekst. Nie dzieje się to automatycznie: zmienia to, co powiedziano agentowi.",
+  "projectInstructions.tervinCanPassIn": "Tervin może przekazać",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin nie ma zweryfikowanego wpisu dla tego runtime'u. Może on czytać ten plik albo go ignorować, a zgadywanie byłoby gorsze niż powiedzenie tego.",
+  "projectInstructions.unknown": "nieznane",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code ma na sztywno wyszukiwanie CLAUDE.md / AGENTS.md (zweryfikowane w 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex czyta AGENTS.md jako swój plik z instrukcjami",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse czyta AGENTS.md albo CLAUDE.md tam, gdzie obok nie ma AGENTS.md, i dopiero po zaufaniu przestrzeni w Muse (zaobserwowane w 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI czyta GEMINI.md jako swój plik kontekstu",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor czyta .cursorrules i .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Copilot czyta .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code sam wczytuje AGENTS.md tylko tam, gdzie projekt nie ma CLAUDE.md ani CLAUDE.local.md (od 2.1.277; zweryfikowane w 2.1.352). CLAUDE.md importujący @AGENTS.md albo ustawienie instructionFiles w Claude nadal go wczytuje, a Tervin nie czyta żadnego z nich",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse czyta jeden plik na folder, a AGENTS.md idzie przed CLAUDE.md (zaobserwowane w 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "twój katalog domowy, więc każdy projekt",
+  "projectInstructions.projectRoot": "korzeń projektu",
+  "promptHistory.keptTheLastDaysOf":
+    "Zachowano historię agentów z ostatnich {days} dni i usunięto starsze zdarzenia: {n}. Starsze wpisy audytu są usuwane w tle. Blocków nie ruszono.",
+  "promptHistory.agentHistoryAndTheAudit": "Historia agentów i dziennik audytu będą trzymane bezterminowo.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Historia agentów jest trzymana przez {days} dni i nic nie było na tyle stare, by to usunąć. Starsze wpisy audytu są usuwane w tle.",
+  "promptHistory.prompts": "Prompty",
+  "promptHistory.searching": "Szukanie…",
+  "promptHistory.noMatches": "Brak trafień",
+  "promptHistory.nothingRecordedYet": "Jeszcze nic nie zapisano",
+  "promptHistory.results": "{n, plural, one {# wynik} few {# wyniki} many {# wyników} other {# wyniku}}",
+  "promptHistory.searchWhatYouAskedAnd": "Przeszukaj to, o co pytano, i to, co odpowiedzieli agenci",
+  "promptHistory.searchPrompts": "Przeszukaj prompty",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nic nie pasuje do „{query}”. Wyszukiwanie obejmuje twoje prompty i to, co odpowiedzieli agenci.",
+  "promptHistory.noAgentPromptsRecordedYet": "Nie zapisano jeszcze żadnych promptów do agentów.",
+  "promptHistory.newThreadOnTheAgents": "Nowy Thread na powierzchni Agents",
+  "promptHistory.startsAThreadItsPrompts":
+    "rozpoczyna Thread; jego prompty i odpowiedzi są tu trzymane i można je przeszukiwać.",
+  "promptHistory.projectThisWasAskedIn": "Projekt, w którym o to pytano",
+  "promptHistory.copy": "Kopiuj",
+  "promptHistory.loadThisPromptIntoThe": "Wczytaj ten prompt do pola wiadomości w Agents. Nie jest wysyłany.",
+  "promptHistory.reuse": "Użyj ponownie",
+  "promptHistory.openThread": "Otwórz Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin nie mógł odczytać, jak długo trzymana jest historia agentów, więc poniżej nie zaznaczono okresu. Ustawienie, którego nie może odczytać, niczego nie usuwa. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Trzymaj historię agentów przez",
+  "promptHistory.neverDeleteAgentHistoryOr": "Nigdy nie usuwaj historii agentów ani wpisów audytu",
+  "promptHistory.deleteAgentEventsAndAudit": "Usuń zdarzenia agentów i wpisy audytu starsze niż {days} dni",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "To obejmuje historię agentów, zapisane wyjście paneli i dziennik audytu. Polecenia i wyjście zapisane w ich blokach zostają.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: odczyt aktualności jego snapshotu.",
+  "proofmeshFresh.stopKeepingItFresh": "Przestań go odświeżać",
+  "proofmeshFresh.keepItFresh": "Trzymaj go w aktualności",
+  "proofmeshFresh.runs": "Uruchamia: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh powiedział: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nie ma panelu, do którego wysłać polecenie.",
+  "savedCommands.fillIn": "Wypełnij {name}",
+  "savedCommands.saveACommand": "Zapisz polecenie",
+  "savedCommands.savedCommands": "Zapisane polecenia",
+  "savedCommands.searchSavedCommands": "Przeszukaj zapisane polecenia",
+  "savedCommands.searchSavedCommands2": "Przeszukaj zapisane polecenia",
+  "savedCommands.nothingSavedMatches": "Nic zapisanego nie pasuje do „{query}”.",
+  "savedCommands.nothingSavedYet": "Jeszcze nic nie zapisano.",
+  "savedCommands.belowWritesOneWithThe":
+    "poniżej zapisuje takie, z nazwanymi częściami, które się zmieniają:",
+  "savedCommands.toFill": "do wypełnienia: {n}",
+  "savedCommands.forgetThisCommand": "Zapomnij to polecenie",
+  "savedCommands.forget": "Zapomnij",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter wypełnia znak zachęty poleceniem jako wpisanym tekstem. Nie jest z nim wysyłany Return; obowiązują skróty klawiszowe twojego shella.",
+  "savedCommands.close": "Zamknij",
+  "savedCommands.thisIsWhatWillBe": "To zostanie wpisane",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} niewypełnione. Parametr z wartością domyślną wysyłany jest jako ta wartość; bez niej wysyłany jest jako jego symbol zastępczy, tak jak napisano.",
+  "savedCommands.itIsTypedIntoThe":
+    "Jest wpisywane w panelu bez Return; obowiązują skróty klawiszowe twojego shella.",
+  "savedCommands.back": "Wstecz",
+  "savedCommands.typeIntoThePane": "Wpisz w panelu",
+  "savedCommands.name": "Nazwa",
+  "savedCommands.commandNameThePartsThat": "Polecenie. Nazwij części, które się zmieniają:",
+  "savedCommands.or": "albo",
+  "savedCommands.whatItDoesOptional": "Co robi (opcjonalnie)",
+  "savedCommands.noPartsToFillIn": "Nie ma części do wypełnienia; trafia prosto do panelu.",
+  "savedCommands.youWillBeAskedFor": "Pojawi się prośba o: {unique}",
+  "savedCommands.save": "Zapisz",
+  "savedPrompts.noPromptIsKeptYet": "Nie jest jeszcze przechowywany żaden prompt.",
+  "savedPrompts.keepAPrompt": "Zachowaj prompt",
+  "savedPrompts.belowWritesOneWithThe": "poniżej zapisuje taki, z nazwanymi częściami, które się zmieniają:",
+  "searchOverlay.n1LongCommand": "1 długie polecenie",
+  "searchOverlay.longCommands": "długie polecenia: {inPart}",
+  "searchOverlay.searchedInPart": ", {result} przeszukane częściowo",
+  "searchOverlay.noMatch": "brak trafień{inPart}",
+  "searchOverlay.inCommands": "w poleceniach: {commands}",
+  "searchOverlay.andOnScreen": "{commands} i na ekranie",
+  "searchOverlay.regularExpression": "Wyrażenie regularne",
+  "searchOverlay.findInScrollback": "Szukaj w przewiniętych wierszach",
+  "searchOverlay.findInTerminal": "Szukaj w terminalu",
+  "searchOverlay.noPane": "brak panelu",
+  "searchOverlay.matchCase": "Uwzględniaj wielkość liter",
+  "searchOverlay.wholeWord": "Całe słowo",
+  "searchOverlay.previousMatch": "Poprzednie trafienie",
+  "searchOverlay.previous": "Poprzednie (⇧⏎)",
+  "searchOverlay.nextMatch": "Następne trafienie",
+  "searchOverlay.next": "Następne (⏎)",
+  "searchOverlay.closeFindInTerminal": "Zamknij szukanie w terminalu",
+  "searchOverlay.closeEsc": "Zamknij (Esc)",
+  "terminalPane.onTheAlternateScreen": "na ekranie alternatywnym",
+  "terminalPane.aPaneWasReattachedIts": "Panel podłączono ponownie{boundary}; jego sesja nadal działa.",
+  "terminalPane.notEverythingCameBack": "Nie wszystko wróciło: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Blocki wracają przy następnym znaku zachęty shella; polecenie już trwające nie jest rejestrowane.",
+  "terminalPane.aCommandStartedInThis":
+    "W tym panelu zaczęło się polecenie bez znaku końca znaku zachęty przed nim. Blocki są nadal rejestrowane; pole nie może ich narysować, a wpisywanego wiersza nie da się odczytać.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Narysowano tu znak zachęty, a potem przyszło wyjście bez znacznika końca znaku zachęty ani polecenia między nimi. Nic w tym panelu nie jest rejestrowane jako Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shell przy tym znaku zachęty oznacza swoje polecenia, ale znaczniki nie noszą podpisu tego panelu, więc Tervin ich nie rejestruje. Otwórz nowy panel na tej maszynie, aby mieć Blocki.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Ten shell wypisał sekret, którym podpisuje swoje znaczniki, więc Tervin nic więcej tu nie rejestruje. Otwórz nowy panel, aby mieć Blocki.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` rozwija {target} do {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "W tym panelu nie tworzą się Blocki: działa `{command}` i z jego środka nie przyszły żadne znaczniki znaku zachęty.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Ten panel nie ma jeszcze terminala, więc nie ma czego podpowiadać.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Tryb podpowiedzi jest niedostępny, gdy działa program pełnoekranowy: etykiet nie da się tam narysować.",
+  "terminalPane.noLinkPathOrHash": "W tym panelu nie ma na ekranie linku, ścieżki ani hasha.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Ten panel nie ma jeszcze terminala, więc nie ma przewiniętych wierszy, po których się poruszać.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Przewijanie w trybie vi jest niedostępne, gdy działa program pełnoekranowy: ekran alternatywny nie zachowuje przewiniętych wierszy.",
+  "terminalPane.theseRowsWereNotCaptured": "tych wierszy nie przechwycono",
+  "terminalPane.thisShell": "ten shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Polecenia w tym panelu nie będą przechwytywane jako Blocki: Tervin nie ma haka shella dla {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Utracono połączenie z nadzorcą paneli: {reason} Każdy panel, który trzymał, to mówi i proponuje poszukać swojej sesji ponownie; niczego nie zgłoszono jako zakończone, bo nie zaobserwowano żadnego zakończenia.",
+  "terminalPane.interactiveSession": "sesja interaktywna",
+  "terminalPane.localPty": "lokalny pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC przez ssh",
+  "terminalPane.on": "na {host}: {cwd}",
+  "terminalPane.alternateScreen": "ekran alternatywny",
+  "terminalPane.aProgramIsPaintingThe":
+    "Program maluje całą siatkę; nic nie jest rejestrowane, póki ją trzyma.",
+  "terminalPane.sessionEnded": "sesja zakończona",
+  "terminalPane.theProcessExitedNothingIs":
+    "Proces się zakończył; nic nie jest rejestrowane, dopóki nie zacznie się nowa sesja.",
+  "terminalPane.noSessionYet": "brak sesji",
+  "terminalPane.tervinAskedForASession": "Tervin poprosił tu o sesję i nie dostał odpowiedzi.",
+  "terminalPane.notRecordingCommands": "polecenia nie są rejestrowane",
+  "terminalPane.somePromptMarks": "niektóre znaczniki znaku zachęty",
+  "terminalPane.shellIntegrationOn": "integracja z shellem włączona",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Hak Tervina jest tu wczytany, więc każde polecenie, które zgłasza, staje się runem.",
+  "terminalPane.running": "działa: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Ten panel sięga poza tę maszynę. Tervin nie uruchamiał transportu, więc nie może go nazwać.",
+  "terminalPane.isRunningInThisPane":
+    "W tym panelu działa {runtimeId}. To otwiera zapis Tervina z tego, „{title}”.",
+  "terminalPane.noBranch": "brak brancha",
+  "terminalPane.readingInputItDoesNot":
+    "Czytane jest wejście bez echa: ekran niezapisany, nadawanie wstrzymane, wklejenie niezachowane",
+  "terminalPane.searchScrollback": "Przeszukaj przewinięte wiersze",
+  "terminalPane.noMatchFor": "Brak trafień dla „{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl ruch · w b słowa · gg G końce · / szukaj · n następne · v V zaznacz · y kopiuj · Esc wyjdź",
+  "terminalPane.finishedCommands": "· zakończone polecenia: {finished}",
+  "terminalPane.recordingIsPausedThisProgram": "Rejestrowanie wstrzymane: ten program zajmuje siatkę",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Nic nie jest przechwytywane, póki to trwa, a lista runów wraca, gdy zniknie.",
+  "terminalPane.jumpToBottom": "Skocz na dół, {distance}",
+  "terminalPane.jumpToBottom2": "Skocz na dół",
+  "terminalPane.connecting": "Łączenie",
+  "terminalPane.disconnected": "Rozłączono",
+  "terminalPane.reconnect": "Połącz ponownie",
+  "terminalPane.controlModeEnded": "Tryb sterowania się zakończył",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nic powyżej się nie aktualizuje. {ended}",
+  "terminalPane.connections": "Połączenia",
+  "terminalPane.startingANewSession": "Rozpoczynanie nowej sesji",
+  "terminalPane.supervisorUnreachable": "Nadzorca nieosiągalny",
+  "terminalPane.whateverWasRunningHereIs":
+    "To, co tu działało, nie jest wznawiane i może nadal działać tam, gdzie to okno tego nie widzi.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nic powyżej się nie aktualizuje. Sesja może nadal działać tam, gdzie to okno jej nie widzi, więc niczego nie zgłoszono jako zakończone. Podłącz ponownie prosi o nią nadzorcę",
+  "terminalPane.startsAFreshShell": "uruchamia świeży shell",
+  "terminalPane.runs": "uruchamia {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Nowa sesja {hostCommand}, zostawiając to, co działało, tam, gdzie jest.",
+  "terminalPane.reattach": "Podłącz ponownie",
+  "terminalPane.newSession": "Nowa sesja",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin nie ma już polecenia, które dotarło do hosta, więc nie może się ponownie połączyć. Otwórz hosta ponownie z Połączeń.",
+  "terminalPane.ended": "{command} zakończyło się.",
+  "terminalPane.exitedWithStatus": "{command} zakończyło się kodem {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Połącz ponownie uruchamia je jeszcze raz: {nEWSESSION}",
+  "terminalPane.runningAgain": "Ponowne uruchamianie {command}: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "nowy shell na hoście, pod powyższym wyjściem. Połączenie z poprzednim się skończyło i nic powyżej nie jest przywracane.",
+  "terminalPane.copy": "Kopiuj",
+  "terminalPane.nothingSelected": "nic nie zaznaczono",
+  "terminalPane.paste": "Wklej",
+  "terminalPane.selectAll": "Zaznacz wszystko",
+  "terminalPane.select": "Zaznacz {kind}",
+  "terminalPane.openWithDefaultApplication": "Otwórz w domyślnej aplikacji",
+  "terminalPane.sendSelectionToAgent": "Wyślij zaznaczenie do agenta",
+  "terminalPane.searchInThisPane": "Szukaj w tym panelu",
+  "terminalPane.renamePane": "Zmień nazwę panelu",
+  "terminalPane.clearTerminal": "Wyczyść terminal",
+  "terminalPane.movePaneToTab": "Przenieś panel do karty: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Potwierdź wklejenie",
+  "terminalPane.pasteLines": "Wkleić wierszy: {lines}?",
+  "terminalPane.enablingBracketedPasteInYour": "Włączenie bracketed paste w shellu usuwa to pytanie.",
+  "terminalPane.cancel": "Anuluj",
+  "terminalPane.confirmOpeningAPathOutside": "Potwierdź otwarcie ścieżki spoza projektu",
+  "terminalPane.openAPathOutsideThe": "Otworzyć ścieżkę spoza projektu?",
+  "terminalPane.opensInTheEditorYou": "Otwiera się w edytorze wybranym w Ustawieniach.",
+  "terminalPane.opensWithYourDefaultApplication": "Otwiera się w domyślnej aplikacji dla tego pliku.",
+  "terminalPane.open": "Otwórz",
+  "themeEditor.defaultTextInTheWell": "Domyślny tekst w polu",
+  "themeEditor.cursor": "Kursor",
+  "themeEditor.copy": "Kopia {name}",
+  "themeEditor.thisIsNotAPalette": "To jeszcze nie jest paleta.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Zapisana paleta ma już id {id}, a zapisanie tej by ją zastąpiło. Daj tej własne id albo otwórz tamtą i ją edytuj.",
+  "themeEditor.writtenTo": "Zapisano do {path}",
+  "themeEditor.theColoursOf": "kolory {name}",
+  "themeEditor.into": "w {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Wczytano {editing} z {picked}{editing2}. Nic nie jest zapisane, dopóki tego nie zapiszesz.",
+  "themeEditor.editing": "Edycja {name}",
+  "themeEditor.newPaletteFrom": "Nowa paleta z {name}",
+  "themeEditor.cancel": "Anuluj",
+  "themeEditor.saveChanges": "Zapisz zmiany",
+  "themeEditor.saveAndApply": "Zapisz i zastosuj",
+  "themeEditor.name": "Nazwa",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Narysowana dla",
+  "themeEditor.aDarkBackground": "Ciemne tło",
+  "themeEditor.aLightBackground": "Jasne tło",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Mówi, względem czego dobrano te barwy. Paleta narysowana dla jasnej strony słabo się czyta na ciemnym terminalu.",
+  "themeEditor.note": "Notatka",
+  "themeEditor.oneLineOnWhatThis": "Jeden wiersz o tym, do czego jest ta paleta. Pokazywany w wyborze.",
+  "themeEditor.exportToAFile": "Eksportuj do pliku",
+  "themeEditor.importFromAFile": "Importuj z pliku…",
+  "themeEditor.deleteConfirm": "Usuń {name} · potwierdź",
+  "themeEditor.keepIt": "Zachowaj",
+  "themeEditor.deletePalette": "Usuń paletę",
+  "themeEditor.previewTerminal": "Podgląd · terminal {name}",
+  "themeEditor.oneColourIsNotA": "Jeden kolor nie jest jeszcze wartością hex, więc to ostatnia cała paleta.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrastu nie da się zmierzyć, dopóki każdy kolor nie jest wartością hex.",
+  "themeEditor.whatTheWellIsRead": "przez co czytane jest pole; WCAG AA to {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "własne wyjście programu, nieczytelne poniżej {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "Ostrzeżenie, nie blokada: paleta zapisuje się tak czy inaczej.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi black to dokładnie pole, więc program wypełniający nim blok nic nie maluje",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · zmierzone na terminalu {name2}, tym, który obowiązuje",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "pozycje palety na terminalu {name}: {n} · najsłabsza {name2} przy {ratio} · poniżej WCAG AA: {n2}, co dla jasnych i przygaszonych pozycji jest zwykłe",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi black · {ratio} · wypełnienie, a nie kolor tekstu, więc jest mierzony i niewliczany wyżej",
+  "themeEditor.swatch": "próbka {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Żaden Thread nie jest otwarty. Opisz zadanie w polu wiadomości poniżej i wyślij je przyciskiem",
+  "threadPanel.theSendButton": "przycisk Wyślij",
+  "threadPanel.nothingHasHappenedOnThis": "W tym Threadzie nic się jeszcze nie wydarzyło.",
+  "threadPanel.typesThisAtTheFocused":
+    "Wpisuje to przy znaku zachęty panelu z fokusem. Nie jest z tym wysyłany Return; obowiązują skróty klawiszowe twojego shella.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Wznowienie",
+  "threadPanel.tools": "Narzędzia",
+  "threadPanel.edits": "Edycje",
+  "threadPanel.gate": "Bramka",
+  "threadPanel.cost": "Koszt",
+  "threadRecord.inProgress": "w toku",
+  "threadRecord.toDo": "do zrobienia",
+  "tmuxSessions.detach": "Odłącz",
+  "tmuxSessions.cancel": "Anuluj",
+  "tmuxSessions.attachAsTabs": "Podłącz jako karty",
+  "triggers.newTrigger": "Nowy trigger",
+  "triggers.yourTriggersCouldNotBe": "Nie udało się odczytać twoich triggerów: {unavailable}",
+  "triggers.readingYourTriggers": "Odczyt twoich triggerów…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin przechowuje do {maxStored} triggerów, a ta lista ma ich już {n}. Niczego nie dodano.",
+  "triggers.theLastSaveIsStill":
+    "Ostatni zapis wciąż się zapisuje. Naciśnij Zapisz ponownie, gdy się skończy.",
+  "triggers.nothingWasSaved": "Nic nie zapisano. {blank}",
+  "triggers.nothingWasSaved2": "Nic nie zapisano. {reason}",
+  "triggers.nothingWasSaved3": "Nic nie zapisano. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Zapisano. {n, plural, one {# trigger dopasowuje} few {# triggery dopasowują} many {# triggerów dopasowuje} other {# triggera dopasowuje}} teraz wyjście.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Lista pokazuje teraz ich triggery z twoimi zmianami na wierzchu; sprawdź je i naciśnij Zapisz.",
+  "triggers.matchingOutputNowOfStored":
+    "teraz dopasowuje wyjście: {inForce}, z {n} przechowywanych tutaj i {n2} w tym projekcie. Jednocześnie kompiluje się do {maxEnabled} włączonych triggerów; przechowywanych jest do {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Włączonych z nich jest {enabled}, a jednocześnie kompiluje się {maxEnabled}. Zapisanie tej listy zostawia resztę nazwaną i niczego niedopasowującą.",
+  "triggers.youHaveNoTriggers": "Nie masz triggerów.",
+  "triggers.addATrigger": "Dodaj trigger",
+  "triggers.belowWritesAPatternAnd":
+    "poniżej zapisuje wzorzec i nic więcej: nic się nie uruchamia i nic nie jest wysyłane, dopóki działanie o to nie poprosi.",
+  "triggers.save": "Zapisz",
+  "triggers.changesHereAreNotSaved":
+    "Zmiany tutaj nie są zapisane i niczego nie dopasowują, dopóki nie będą.",
+  "triggers.isSwitchedOn": "{name} jest włączony",
+  "triggers.close": "Zamknij",
+  "triggers.edit": "Edytuj",
+  "triggers.remove": "Usuń",
+  "triggers.tervinCouldNotPutThis": "Tervin nie mógł podać tego wzorca silnikowi: {reason}",
+  "triggers.editing": "Edycja „{name}”",
+  "triggers.name": "Nazwa",
+  "triggers.patternMatchedOneLineAt":
+    "Wzorzec. Dopasowywany wiersz po wierszu, po usunięciu sekwencji sterujących, więc",
+  "triggers.and": "i",
+  "triggers.areTheEndsOfThe": "to końce wiersza.",
+  "triggers.sampleOutputPasteWhatA":
+    "Przykładowe wyjście. Wklej to, co wypisał panel: ten tekst skanuje silnik, który działa w panelu, bez panelu, pliku i procesu za nim.",
+  "triggers.whatAMatchDoesChosen":
+    "Co robi trafienie, wybierane tutaj. Trigger, który o nic nie prosi, dopasowuje po cichu.",
+  "triggers.saySoInTheNotice": "Powiedz o tym na szynie powiadomień",
+  "triggers.oneLineNamingThisTrigger":
+    "Jeden wiersz nazywający ten trigger i dopasowany wiersz, liczony, a nie powtarzany, dopóki dopasowuje.",
 };
 
 export const READ: LanguageFile["READ"] = {};
