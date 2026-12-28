@@ -466,6 +466,56 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "Id del task SCF",
   "scf.start.press": "Invia e avvia in SCF",
   "scf.start.close": "Chiudi",
+  "move.row": "Sposta su un'altra macchina…",
+  "move.off.agent":
+    "Si può spostare solo un agente Claude Code, perché Tervin non conosce la conversazione di nessun altro agente",
+  "move.off.working": "Il suo agente sta lavorando. Spostalo quando è fermo",
+  "move.off.waiting": "Il suo agente attende la tua risposta. Rispondi prima di spostarlo",
+  "move.title": "Sposta l'agente di {key} su un'altra macchina",
+  "move.what":
+    "Viene fermato qui e continua lì, con la sua conversazione e il suo lavoro non committato. Va tutto, o non va nulla.",
+  "move.noHosts": "Le tue impostazioni ssh non nominano alcuna macchina.",
+  "move.machine": "Macchina",
+  "move.machine.pick": "Scegli una macchina",
+  "move.machines": "Host nella tua configurazione ssh",
+  "move.repo": "La cartella del progetto su {host}",
+  "move.asks": "Controlla chiede a {host} cosa ha. Gli viene detta questa cartella e nient'altro.",
+  "move.asking": "Chiedo a {host} cosa ha…",
+  "move.check": "Controlla",
+  "move.notStopped":
+    "Lì Tervin non può fermare i suoi comandi né chiederti in merito. Le domande proprie dell'agente aspetteranno nel suo riquadro.",
+  "move.host": "La macchina e la sua chiave",
+  "move.goes": "Cosa va, e dove",
+  "move.goes.commits": "{n, plural, one {# commit} other {# commit}} che {host} non ha.",
+  "move.changed": "{n, plural, one {Un file modificato, inviato} other {# file modificati, inviati}}",
+  "move.new": "{n, plural, one {Un file nuovo, inviato} other {# file nuovi, inviati}}",
+  "move.removed":
+    "{n, plural, one {Un file rimosso, rimosso anche lì} other {# file rimossi, rimossi anche lì}}",
+  "move.talk": "La conversazione",
+  "move.talk.size": "{size} in tutto, con {n, plural, one {# file} other {# file}} accanto.",
+  "move.talk.secret": "Contiene tutto ciò che l'agente ha letto o stampato qui, anche qualsiasi segreto.",
+  "move.ignored": "{n, plural, one {Un file ignorato, non inviato} other {# file ignorati, non inviati}}",
+  "move.stays": "Cos'altro resta qui",
+  "move.checks": "Trovato su {host}",
+  "move.misses": "Cosa non avrà lì",
+  "move.command": "Il comando lì",
+  "move.message": "Il primo messaggio che riceve lì",
+  "move.left":
+    "Lasciato su {host} da uno spostamento non concluso. Sposta lo elimina prima, dove nulla al suo interno è stato modificato da allora",
+  "move.byHand":
+    "La copia qui resta, è contrassegnata “Moved”, e Tervin non la riavvia. Eseguire claude --resume a mano non è impedito: allora girerebbe in entrambi i posti.",
+  "move.press": "Sposta su {host}",
+  "move.cancel": "Annulla",
+  "move.close": "Chiudi",
+  "move.step.looking": "Controllo ancora una volta entrambi i lati…",
+  "move.step.stopping": "Arresto qui…",
+  "move.step.packing": "Preparazione del pacchetto…",
+  "move.step.sending": "Invio…",
+  "move.step.checking": "Controllo lì…",
+  "move.step.starting": "Avvio lì…",
+  "move.giveUp": "Continua qui comunque",
+  "move.giveUp.why":
+    "Riconnetti chiede alla macchina e risolve la questione. Continuare qui non chiede a nessuno. Se lì è in esecuzione, sarà allora in esecuzione due volte.",
   "scf.card": "Run SCF {id} su {server}, chiesto alle {at}. È di SCF, non lo stato di questo Task.",
   "scf.card.unseen": "A SCF è stato inviato un avvio alle {at}, e la sua risposta non è stata vista.",
   "scf.steer": "Questo run è di SCF. Guidalo in SCF.",
@@ -711,6 +761,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Ho capito",
   "menu.keyboard.title": "Apre il riferimento della tastiera: ogni associazione, com'è ora.",
   "menu.log": "Log di debug",
+  "menu.log.title":
+    "Apre Diagnostica: le righe che questa finestra ha conservato in memoria. Gli eventi stessi sono su disco.",
   "menu.docs": "Documentazione",
   "menu.releases": "Note di rilascio",
   "menu.issues": "Segnala un problema",
@@ -5224,7 +5276,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.gates.reading": "Lettura del Ledger…",
   "usage.board": "Sulla Board di questo progetto",
   "usage.board.about":
-    "Gli ultimi 30 giorni locali, oggi compreso finora. Una riga che non registra un progetto è contata a parte, quando che sia stata scritta, perché non si può collocare in uno.",
+    "Gli ultimi 30 giorni locali, oggi compreso finora. Una riga che non registra un progetto è contata a parte, in qualunque momento sia stata scritta, perché non si può collocare in uno.",
   "usage.board.reading": "Lettura della Board…",
   "usage.board.unread": "Non è stato possibile leggere la Board: {problem}",
   "usage.verdicts": "Esiti dei verdetti",
@@ -5237,7 +5289,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.verdicts.unreadable":
     "{n, plural, one {# verdetto su questa Board non si è potuto leggere e non è} other {# verdetti su questa Board non si sono potuti leggere e non sono}} in alcun esito.",
   "usage.verdicts.unscoped":
-    "{n, plural, one {# verdetto su un Task che non registra un progetto non è contato, quando che sia stato dato: non si può} other {# verdetti su Task che non registrano un progetto non sono contati, quando che siano stati dati: non si possono}} collocare in un progetto.",
+    "{n, plural, one {# verdetto su un Task che non registra un progetto non è contato, in qualunque momento sia stato dato: non si può} other {# verdetti su Task che non registrano un progetto non sono contati, in qualunque momento siano stati dati: non si possono}} collocare in un progetto.",
   "usage.waits": "Quanto hanno aspettato i gate",
   "usage.waits.about":
     "I gate di revisione della Board, ciascuno nella finestra per quando è stato richiesto. La richiesta di permesso di un agente non è uno di questi.",
@@ -5252,7 +5304,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.waits.unreadable":
     "{n, plural, one {# gate su questa Board} other {# gate su questa Board}} non si sono potuti leggere.",
   "usage.waits.unscoped":
-    "{n, plural, one {# gate non registra un progetto e non è contato, quando che sia stato richiesto: non si può} other {# gate non registrano un progetto e non sono contati, quando che siano stati richiesti: non si possono}} collocare in un progetto.",
+    "{n, plural, one {# gate non registra un progetto e non è contato, in qualunque momento sia stato richiesto: non si può} other {# gate non registrano un progetto e non sono contati, in qualunque momento siano stati richiesti: non si possono}} collocare in un progetto.",
   "verdicts.title": "Verdetti",
   "verdicts.reading": "Lettura dei verdetti della Board…",
   "verdicts.none":
