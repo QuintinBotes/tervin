@@ -5,10 +5,11 @@
  * variable is set, and otherwise a word that opens Integrations. Email has no column: not
  * built (owner, 2026-12-10). A program's text never leaves this Mac, so its row has no cell.
  */
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { OnOff, SettingsNote } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
+import { readRow, rowMoved, writeRow } from "../../lib/settingsrows";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { NOTE } from "./bodyparts";
@@ -33,27 +34,58 @@ const EVENTS = [
   { id: "program", event: null, label: t("notifications.program") },
 ] as const;
 
-// Both channels save the entire record. Separate snapshots would undo a change in the other column.
+/** What one control changed. Of an inner object, only the fields that moved. */
+type Changed = { [K in keyof api.NotificationPrefs]?: Partial<api.NotificationPrefs[K]> };
+
+// Both channels are one stored row, so its copy here is one too.
 function usePreferences(read: boolean) {
   const [notifications, setNotifications] = useState<api.NotificationSettings | null>(null);
   const [slack, setSlack] = useState<api.IntegrationRow | null | undefined>();
   const [error, setError] = useState<string | null>(null);
+  const reread = useCallback(
+    async () => {
+      try {
+        setNotifications(await readRow(api.NOTIFICATIONS_KEY, api.notificationSettings));
+        setError(null);
+      } catch (e) {
+        // No switch rather than one drawn as it was sent: nobody knows what is stored.
+        setNotifications(null);
+        setError(describeError(e));
+      }
+    },
+    [],
+  );
   useEffect(() => {
-    if (read) void api.notificationSettings().then(setNotifications, (e) => setError(describeError(e)));
-  }, [read]);
+    if (!read) return;
+    void reread();
+    const moved = () => {
+      rowMoved(api.NOTIFICATIONS_KEY);
+      void reread();
+    };
+    const heard = [
+      api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, ({ key }) => key === api.NOTIFICATIONS_KEY && moved()),
+      api.on<api.ConfigReloaded>("config://reloaded", ({ file, applied }) => file === "settings" && applied && moved()),
+    ];
+    return () => heard.forEach((listening) => void listening.then((stop) => stop(), () => {}));
+  }, [read, reread]);
 
-  // The change is applied to what the host holds now: another window may have saved since
-  // this one read, and a stale copy would undo it (a Slack cell switched off, say).
-  async function save(change: (prefs: api.NotificationPrefs) => api.NotificationPrefs) {
-    if (!notifications) return;
-    setNotifications({ ...notifications, prefs: change(notifications.prefs) });
+  // Only what changed is sent (#1024): this copy can be older than what another window stored.
+  async function save(set: Changed) {
+    setNotifications((now) => {
+      if (!now) return now;
+      const inner = Object.entries(set).map(([field, value]) => {
+        const was = now.prefs[field as keyof api.NotificationPrefs];
+        return [field, typeof value === "object" ? { ...(was as object), ...value } : value];
+      });
+      return { ...now, prefs: { ...now.prefs, ...Object.fromEntries(inner) } };
+    });
     try {
-      const now = await api.notificationSettings();
-      setNotifications(await api.notificationSettingsSave(change(now.prefs)));
+      await writeRow(api.NOTIFICATIONS_KEY, () => api.notificationSettingsSave({ fields: { set } }));
     } catch (e) {
-      setNotifications(notifications);
       useWorkspace.getState().pushNotice(describeError(e));
     }
+    // What is drawn is what was stored, and never what was sent.
+    await reread();
   }
 
   return { notifications, save, error, slack, setSlack };
@@ -111,7 +143,7 @@ export function NotificationMatrix({ onOpenIntegrations }: { onOpenIntegrations:
 
   const cells = notifications?.prefs.slack ?? OFF;
   function setCell(id: keyof api.SlackCells, on: boolean) {
-    void save((prefs) => ({ ...prefs, slack: { ...(prefs.slack ?? OFF), [id]: on } }));
+    void save({ slack: { [id]: on } });
   }
 
   return (

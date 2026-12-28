@@ -12267,37 +12267,55 @@ pub async fn notification_settings(
     })
 }
 
-/// Record which notifications the user wants.
+/// Record what the person changed about notifications, and tell the other windows.
 ///
-/// Takes all of them together rather than one switch at a time, because they are stored as
-/// one row: a per-switch command would read, modify and write, and two of them racing
-/// would lose one of the answers.
+/// A change and never the whole record (#1024): a window with an old copy would switch back on
+/// what another one had switched off, the command text sent to Slack among it.
 #[tauri::command]
 pub async fn notification_settings_save(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
-    prefs: crate::macos::notify::NotificationPrefs,
-) -> Result<NotificationSettings> {
-    let held = Arc::clone(&state);
-    // Into `settings.toml` as well, as `settings_set` does and under the same lock: the file
-    // is applied at every launch, and would put back a length changed only here.
+    change: crate::settings_file::RowChange,
+) -> Result<()> {
+    let store = state.store.clone();
     blocking(move || {
-        let _guard = crate::settings_file::lock();
-        let key = crate::state::NOTIFICATIONS_KEY;
-        let before = held.store.kv_get(key).ok().flatten();
-        let hours = held.notification_prefs().quiet_hours;
-        held.set_notification_prefs(prefs)
-            .map_err(CommandError::from)?;
-        if hours != prefs.quiet_hours {
-            crate::notices::quiet_hours_changed(&prefs.quiet_hours);
-        }
-        if let Some(after) = held.store.kv_get(key).map_err(CommandError::from)? {
-            let path = crate::settings_file::path();
-            crate::settings_file::write_back(&held.store, &path, key, before.as_deref(), &after);
+        if merge_notifications(&store, &crate::settings_file::path(), change)? {
+            {
+                // As stored now and under the lock, so of two windows' hours the last ones hold.
+                let _guard = crate::settings_file::lock();
+                let now = crate::state::notification_prefs_in(&store);
+                crate::notices::quiet_hours_changed(&now.quiet_hours);
+            }
+            setting_changed(&window, crate::state::NOTIFICATIONS_KEY, false);
         }
         Ok(())
     })
-    .await?;
-    notification_settings(state).await
+    .await
+}
+
+/// What [`notification_settings_save`] does with the row and with `settings.toml`: true when the
+/// row moved. A change that does not leave a record of these settings stores nothing.
+pub fn merge_notifications(
+    store: &block_engine::Store,
+    path: &Path,
+    change: crate::settings_file::RowChange,
+) -> Result<bool> {
+    use crate::macos::notify::NotificationPrefs;
+    let bad = |e: serde_json::Error| {
+        CommandError::new(
+            "bad_notification_settings",
+            format!("the notification settings could not be saved: {e}"),
+        )
+    };
+    crate::settings_file::change_row(store, path, crate::state::NOTIFICATIONS_KEY, |stored| {
+        let held: NotificationPrefs = stored
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let before = serde_json::to_string(&held).map_err(bad)?;
+        let after: NotificationPrefs =
+            serde_json::from_str(&change.onto(Some(&before))).map_err(bad)?;
+        Ok((Some(before), serde_json::to_string(&after).map_err(bad)?))
+    })
 }
 
 #[tauri::command]
@@ -14591,15 +14609,11 @@ pub fn merge_setting(
     key: &str,
     change: crate::settings_file::RowChange,
 ) -> Result<bool> {
-    let _guard = crate::settings_file::lock();
-    let before = store.kv_get(key).map_err(CommandError::from)?;
-    let after = change.onto(before.as_deref());
-    if before.as_deref() == Some(after.as_str()) {
-        return Ok(false);
-    }
-    write_setting(store, key, &after)?;
-    crate::settings_file::write_back(store, path, key, before.as_deref(), &after);
-    Ok(true)
+    refuse_owned(key)?;
+    crate::settings_file::change_row(store, path, key, |stored| {
+        let before = change.filled(stored);
+        Ok((before, change.onto(stored)))
+    })
 }
 
 /// Every window but the one that did it, which knows, reads the row again.
@@ -14699,6 +14713,12 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
 /// before anything is written, and stores any other.
 pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Result<()> {
+    refuse_owned(key)?;
+    store.kv_set(key, value).map_err(CommandError::from)
+}
+
+/// Refuse a key another command writes.
+fn refuse_owned(key: &str) -> Result<()> {
     let owner = OWNED_KEYS
         .iter()
         .find(|(owned, _)| *owned == key)
@@ -14713,7 +14733,7 @@ pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Res
             format!("{key} is written by {owner}, not by settings_set. Nothing was changed."),
         ));
     }
-    store.kv_set(key, value).map_err(CommandError::from)
+    Ok(())
 }
 
 /// External control as it stands: whether the switch is on, and whether a socket is
@@ -22846,6 +22866,92 @@ mod tests {
             !text.contains("pasteHistory"),
             "the file never holds it: {text}"
         );
+    }
+
+    /// A store, and the `settings.toml` beside it.
+    fn a_store_and_a_file(text: &str) -> (block_engine::Store, tempfile::TempDir, PathBuf) {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let file = dir.path().join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        (store, dir, file)
+    }
+
+    #[test]
+    fn command_text_for_slack_switched_off_never_comes_back_through_another_windows_notice() {
+        // #1024. Both windows read the settings while command text was on.
+        let (store, _dir, file) = a_store_and_a_file("");
+        let save = |set: serde_json::Value| {
+            let part = change(serde_json::json!({"fields": {"set": set}}));
+            merge_notifications(&store, &file, part)
+        };
+        save(serde_json::json!({"slack": {"approval": true, "includeCommand": true}})).unwrap();
+        assert!(
+            crate::state::notification_prefs_in(&store)
+                .slack
+                .include_command
+        );
+
+        assert!(save(serde_json::json!({"slack": {"includeCommand": false}})).unwrap());
+        assert!(save(serde_json::json!({"slack": {"runFailed": true}})).unwrap());
+        assert!(
+            save(serde_json::json!({"dockBounce": true, "sounds": {"approval": true}})).unwrap()
+        );
+        let now = crate::state::notification_prefs_in(&store);
+        assert!(!now.slack.include_command, "{now:?}");
+        assert!(now.slack.approval && now.slack.run_failed, "{now:?}");
+        assert!(now.dock_bounce && now.sounds.approval, "{now:?}");
+        assert!(
+            !save(serde_json::json!({"dockBounce": true})).unwrap(),
+            "nothing moved"
+        );
+
+        // And what is no record of these settings changes nothing.
+        let row = store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap();
+        for bad in [
+            serde_json::json!({"fields": {"set": {"slack": {"includeCommand": "yes"}}}}),
+            serde_json::json!({"list": {"by": null, "put": [1]}}),
+        ] {
+            merge_notifications(&store, &file, change(bad)).expect_err("a bad change was stored");
+        }
+        assert_eq!(store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap(), row);
+    }
+
+    #[test]
+    fn what_was_saved_in_settings_toml_is_not_undone_by_a_window_before_it_is_applied() {
+        // On a new profile too, whose rows have none of these yet.
+        for row in [
+            None,
+            Some(r#"{"theme":"dark","readouts":{"cost":false,"load":false}}"#),
+        ] {
+            let (store, _dir, file) = a_store_and_a_file(
+                "[appearance]\ntheme = \"light\"\nreadouts = { cost = true }\n\
+                 [notifications]\nlongCommandSecs = 45\nsounds = { password = true }\n",
+            );
+            if let Some(row) = row {
+                store.kv_set("appearance", row).unwrap();
+            }
+            let part = change(serde_json::json!({"fields": {
+                "set": {"readouts": {"load": true}},
+                "absent": {"theme": "dark", "readouts": {"cost": false, "load": false}}
+            }}));
+            merge_setting(&store, &file, "appearance", part).unwrap();
+            let part =
+                change(serde_json::json!({"fields": {"set": {"sounds": {"program": true}}}}));
+            merge_notifications(&store, &file, part).unwrap();
+
+            assert_eq!(crate::settings_file::reload(&store, &file), Ok(true));
+            let look: serde_json::Value =
+                serde_json::from_str(&store.kv_get("appearance").unwrap().unwrap()).unwrap();
+            assert_eq!(look["theme"], "light");
+            assert_eq!(
+                look["readouts"],
+                serde_json::json!({"cost": true, "load": true})
+            );
+            let notices = crate::state::notification_prefs_in(&store);
+            assert_eq!(notices.long_command_secs, 45);
+            assert!(notices.sounds.password && notices.sounds.program);
+        }
     }
 
     #[test]

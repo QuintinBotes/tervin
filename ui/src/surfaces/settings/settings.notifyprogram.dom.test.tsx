@@ -80,19 +80,18 @@ describe("the switch for a program's notifications", () => {
     expect(toggle(view).getAttribute("aria-checked")).toBe("false");
   });
 
-  it("writes_the_program_field_with_the_others_left_as_they_were", async () => {
+  it("writes_the_program_field_and_no_other", async () => {
     const save = vi
       .spyOn(api, "notificationSettingsSave")
-      .mockImplementation(async (prefs) => ({ ...fresh("granted"), prefs }));
+      .mockResolvedValue();
     const view = await open(fresh("granted"));
+    const stored = fresh("granted");
+    vi.mocked(api.notificationSettings).mockResolvedValue({ ...stored, prefs: { ...stored.prefs, program: true } });
 
     fireEvent.click(toggle(view));
 
     await waitFor(() =>
-      expect(save).toHaveBeenCalledWith({
-        ...PREFS,
-        program: true,
-      }),
+      expect(save).toHaveBeenCalledWith({ fields: { set: { program: true } } }),
     );
     await waitFor(() => expect(toggle(view).getAttribute("aria-checked")).toBe("true"));
   });

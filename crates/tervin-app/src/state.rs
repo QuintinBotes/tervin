@@ -2741,18 +2741,6 @@ impl AppState {
         notification_prefs_in(&self.store)
     }
 
-    /// Record which notifications the user wants, replacing whatever was there.
-    pub fn set_notification_prefs(
-        &self,
-        prefs: crate::macos::notify::NotificationPrefs,
-    ) -> Result<(), String> {
-        let json = serde_json::to_string(&prefs)
-            .map_err(|e| format!("the notification settings could not be written: {e}"))?;
-        self.store
-            .kv_set(NOTIFICATIONS_KEY, &json)
-            .map_err(|e| format!("the notification settings could not be saved: {e}"))
-    }
-
     /// What the user's own shell offers for `line`, with the degradation said once.
     ///
     /// The body of [`crate::commands::shell_complete`], less the Tauri wrapper and the

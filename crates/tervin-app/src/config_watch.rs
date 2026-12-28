@@ -427,10 +427,7 @@ fn reload_mcp(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded>
 /// The window reads those rows once; `applied` is what tells it to read them again.
 fn reload_settings(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
     let path = tervin_core::paths::abbreviate(&watched.path);
-    let applied = std::fs::read_to_string(&watched.path)
-        .map_err(|e| vec![e.to_string()])
-        .and_then(|text| crate::settings_file::apply(&state.store, &text));
-    match applied {
+    match crate::settings_file::reload(&state.store, &watched.path) {
         Ok(changed) => {
             let recovered = std::mem::replace(&mut watched.failing, false);
             if !changed && !recovered {

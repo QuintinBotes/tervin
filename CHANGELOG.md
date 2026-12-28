@@ -16,7 +16,9 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - A setting, a key or a palette you change in one window is in force in the others straight away, the quick terminal included.
   Before, an older window could turn a setting back on that you had switched off, paste history and covered secrets among them.
+- The same holds for notifications: an old window no longer switches command text for Slack back on.
 - Switching paste history off empties the list in every window.
+- A readout or a sound you saved in `settings.toml` is kept when you change another one in Settings before the file is applied.
 - A window with an old list no longer allows clipboard writes again from a host you had taken out in another one.
 - Change history has one row for one change, however many windows are open.
 

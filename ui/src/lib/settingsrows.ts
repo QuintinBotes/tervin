@@ -47,13 +47,16 @@ export function rowMoved(key?: string): void {
   else rowOf(key).moved++;
 }
 
-/** The row as it is stored, once no write of this window's is under way. */
-export async function readRow(key: string): Promise<string | null> {
+/** The row as it is stored, once no write of this window's is under way. `get` where a command reads it. */
+export async function readRow<T = string | null>(
+  key: string,
+  get = () => api.settingsGet(key) as Promise<T>,
+): Promise<T> {
   const row = rowOf(key);
   for (;;) {
     while (row.last) await row.last;
     const before = row.moved + allMoved;
-    const raw = await api.settingsGet(key);
+    const raw = await get();
     if (before === row.moved + allMoved) return raw;
   }
 }

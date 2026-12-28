@@ -2774,7 +2774,7 @@ window already reads, at launch before the window does and on every save after, 
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
 survive. The row and the file are changed under one lock the reload also takes, so neither
-overwrites the other; a missing file is written whole from the store, and one that does not parse is left alone.
+overwrites the other, and the file is read under it too, so a key just reset does not come back; a missing file is written whole from the store, and one that does not parse is left alone.
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
@@ -2786,7 +2786,10 @@ file does not reset its setting; the row keeps what it last held.
 the appearance record, the keys, the palettes, the settings history and the hosts a clipboard write is allowed
 from, and a copy can be old. So `settings_merge` takes a `settings_file::RowChange`, fields to set and drop or
 list entries to put and drop, and changes the stored row under the lock above; nothing sends one of these rows
-whole. A named set, and where the quick terminal opens, go the same way. The host then says the row's key to every other window on `settings://changed`, and
+whole. A named set, and where the quick terminal opens, go the same way. So do the notification settings
+(#1024), through `notification_settings_save`, which owns that row and stores only a record of them. Into the file go
+the fields that moved, of a table only its switches that moved, and never a default the host filled in, because a
+line saved there can wait a second to be applied. The host then says the row's key to every other window on `settings://changed`, and
 `ui/src/lib/settingsrows.ts` reads it again once no write of its own is under way. That reread does what the
 control does beside the setting. That paste history went off is said in the event itself, because a reread
 after it went on again would not empty that window's list.
