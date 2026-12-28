@@ -1445,6 +1445,256 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.start": "Start agent",
   "agents.group.waiting": "Venter på deg",
   "agents.group.running": "Kjører",
+  "agents.group.finished": "Ferdig",
+  "agents.flagged": "Flagget fordi {reason}",
+  "agents.openTerminal": "Åpne i terminalen",
+  "agents.openPane": "Åpne panelet",
+  "agents.answerTerminal": "Svar i terminalen",
+  "agents.open": "Åpne",
+  "agents.stop": "Stopp",
+  "agents.running.for": "kjørt i {span}",
+  "agents.pinned.label": "Agenter, festet ved siden av terminalen",
+  "agents.pinned.title": "Agenter",
+  "agents.pinned.word": "Festet",
+  "agents.pinned.close": "Lukk det festede panelet Agenter",
+  "agents.pinned.narrow":
+    "Panelet Agenter er festet og tegnes ikke: ved siden av det ville terminalen hatt færre enn 80 kolonner. Gjør vinduet bredere for å se det.",
+  "agents.pinned.none": "Ingen agent-Threads ennå.",
+  "agents.stop.why": "Stopp runden som pågår. Økten forblir åpen.",
+  "agents.reviewChanges": "Gå gjennom endringer",
+  "agents.reviewChanges.why": "Tervin ga denne agenten et eget worktree; Review leser det.",
+  "agents.terminal": "Åpne terminal",
+  "agents.terminal.why":
+    "Et eget shell i worktreet til denne agenten. Det du kjører der, er ditt og regnes ikke på agenten.",
+  "agents.outside": "Ikke startet av Tervin",
+  "agents.outside.note":
+    "Tervin kan se kommandoene til denne agenten, men kan ikke sette dem på pause eller stoppe dem.",
+  "agents.observedAt": "observert {time}",
+  "agents.question.absent":
+    "Tervin har ikke noe åpent spørsmål fra denne agenten, så det kan ikke tegne svarene her. Hvis den spør, er spørsmålet i terminalen dens.",
+  "agents.question.mayEnd": "Før du begynner på et spørsmål, kan {agent} avslutte det ubesvart.",
+  "agents.question.pickSeveral": "Flere kan velges og så sendes samlet.",
+  "agents.question.send": "Send svar",
+  "agents.question.sent": "Valgt: {answer}. {agent} har ikke bekreftet det ennå.",
+  "agents.question.together": "Spørsmål stilt samlet besvares samlet, når hvert har et svar.",
+  "agents.question.timedOut": "tidsavbrutt, ubesvart",
+  "agents.approval.elsewhere":
+    "Tervin holder ikke denne forespørselen, så den kan ikke besvares her. Agenten spør i terminalen sin.",
+  "agents.review.elsewhere": "Agenten ba om en gjennomgang. Terminalen dens sier av hva.",
+  "agents.rebuild": "Bygg indeksen på nytt",
+  "agents.rebuild.why":
+    "Gå gjennom prosjektet på nytt. Raden den legger til nedenfor, sier hva gjennomgangen fant, eller hvorfor den stoppet.",
+  "thread.profile.shadowed":
+    "To profiler er lagret under id-en \"{id}\", og alt som slår opp en profil, tar den første, så denne raden kan ikke velges eller startes. Gi en av dem en annen id.",
+  "thread.profile.shadowedIn":
+    "To profiler er lagret under id-en \"{id}\", og alt som slår opp en profil, tar den første, så denne raden kan ikke velges eller startes. Gi en av dem en annen id i {path}.",
+  "thread.fill.multiline":
+    "Teksten er flere linjer, og et panel kjører hver linje et linjeskift avslutter, så ingenting ble fylt inn og ingenting ble kjørt. Send den til en agent i stedet: ⌘I bytter ruten.",
+  "thread.fill.noPane": "Ingen panel har fokus, så det er ingen steder å fylle inn.",
+  "thread.fill.noShell":
+    "Panelet med fokus har ikke noe shell dette vinduet kan nå, så ingenting ble fylt inn.",
+  "thread.turnLimit.unstated":
+    "Denne runtimen rapporterer at en runde allerede pågår. Den sa ikke hvorfor en til avvises.",
+  "thread.turnLimit.held":
+    "{reason} Tervin holder den neste prompten din og sender den når denne runden er ferdig.",
+  "thread.held.overCap":
+    "Tervin kunne ikke beholde {count, plural, one {# hendelse} other {# hendelser}} som kom for «{title}» før dette vinduet hadde registrert Thread-en. Tidslinjen her mangler dem.",
+  "thread.held.evicted":
+    "Hendelser kom for flere enn {max} Threads dette vinduet ikke hadde registrert ennå, og den eldste ble forkastet for å få plass. Tidslinjen til den Thread-en her mangler dem.",
+  "thread.return.why": "Går tilbake til flaten, Thread-en og panelet du kom fra.",
+  "thread.interrupt": "Avbryt",
+  "thread.interrupt.why": "Stopp runden som pågår. Økten forblir åpen og kan få en ny prompt.",
+  "thread.interrupt.failed": "Runden ble ikke avbrutt, så den pågår fortsatt: {reason}",
+  "thread.route.line": "Rute: {rule} · {runtime} · profil {profile}",
+  "thread.route.good": "Bra",
+  "thread.route.wrongAgent": "Feil agent",
+  "thread.route.failed": "Mislyktes",
+  "thread.route.rateFailed": "Vurderingen ble ikke lagret: {reason}",
+  "thread.none": "Ingen Thread kjører",
+  "thread.timeline.label": "Tidslinje for Thread",
+  "thread.earlier.count.one": "1 tidligere hendelse vises ikke.",
+  "thread.earlier.count": "{n} tidligere hendelser vises ikke.",
+  "thread.earlier.show": "Vis tidligere hendelser",
+  "thread.earlier.asking": "Leser tidligere hendelser",
+  "thread.earlier.none": "Det finnes ingen tidligere hendelser.",
+  "thread.earlier.unreadable.one": "1 lagret hendelse kunne ikke leses.",
+  "thread.earlier.unreadable": "{n} lagrede hendelser kunne ikke leses.",
+  "thread.perms.tervin": "Tervin Rules styrer denne Thread-en",
+  "thread.perms.provider": "Leverandørens egne godkjenninger",
+  "thread.protocol.acp": "Snakker ACP v{version}, slik agenten svarte da denne økten startet.",
+  "thread.route.label": "Send til",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminal",
+  "thread.route.agent.why": "Send teksten til agenten som en prompt. ⌘I bytter ruten.",
+  "thread.route.terminal.why":
+    "Skriver teksten ved prompten i panelet med fokus. Ingen Return sendes med; tastebindingene i shellet ditt gjelder. ⌘I bytter ruten.",
+  "thread.profile.label": "Agentprofil",
+  "thread.profile.why": "Hvilken agent og konto som skal brukes",
+  "thread.profile.shadowedTag": " · andre profil under denne id-en",
+  "thread.profile.sensitive": "Denne profilen bruker en jobbkonto eller delt konto",
+  "thread.profile.badge": "{badge}-konto",
+  "thread.profile.badge.shared": "delt",
+  "thread.profile.none": "Ingen agentprofil konfigurert",
+  "thread.share": "Del prosjektmappen",
+  "thread.share.why":
+    "En Thread får som standard et eget git-worktree, som holder agenter unna hverandres filer. Deling peker den til mappen du arbeider i, der det ucommittede arbeidet ligger.",
+  "thread.appliesToNext": " Gjelder neste Thread, ikke den som kjører.",
+  "thread.vim.why": "Escape for normalmodus, i for å sette inn",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "SETT INN",
+  "thread.reasoning.show": "Vis resonnement",
+  "thread.reasoning.hide": "Skjul resonnement",
+  "thread.reasoning.why": "Resonnement holdes sammenslått som standard",
+  "thread.reasoning.measured":
+    "Ingen resonnementstekst i denne Thread-en ennå. Et antall for det har kommet, og vises over meldingsfeltet mens en runde pågår.",
+  "thread.reasoning.absent":
+    "Ingen resonnement i denne Thread-en: verken teksten eller et antall har kommet.",
+  "thread.reasoning.meter": "Resonnement · ",
+  "thread.reasoning.tokens": "~{n} tokens",
+  "thread.composer.terminal":
+    "Skriv én linje. ⌘⏎ skriver den ved panelets prompt uten Return; tastebindingene i shellet ditt gjelder.",
+  "thread.composer.reply": "Svar agenten… @ legger ved en fil eller henvender seg til en aktiv Thread",
+  "thread.composer.steer": "Styr den pågående runden. ⌘⏎ sender dette inn i den.",
+  "thread.composer.joins": "Agenten arbeider. ⌘⏎ sender dette inn i den samme samtalen uten å stoppe runden.",
+  "thread.composer.start":
+    "Beskriv en oppgave. @ legger ved en fil eller henvender seg til en aktiv Thread, ⌘⏎ sender.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Skriv til {handle}",
+  "thread.composer.restStart": "Beskriv en oppgave for en ny agent",
+  "thread.composer.restTerminal": "Skriv en linje til prompten i dette panelet",
+  "thread.composer.sends": "for å sende",
+  "thread.composer.interrupts": "for å avbryte",
+  "thread.attachments.clear": "Tøm",
+  "thread.attachments.lead":
+    "{n, plural, one {# vedlegg følger med denne prompten} other {# vedlegg følger med denne prompten}}",
+  "thread.attachments.remove": "Fjern",
+  "thread.held":
+    "{n, plural, one {Holdes av Tervin. Sendes når denne runden er ferdig.} other {Holdes av Tervin. Sendes i rekkefølge, én per runde, fra denne runden er ferdig. # venter.}}",
+  "thread.held.attachments": "{n, plural, one {# vedlegg} other {# vedlegg}}",
+  "thread.held.cancel": "Avbryt",
+  "thread.held.cancel.why": "Forkast denne prompten. Ingenting ble sendt, så ingenting avbrytes.",
+  "thread.held.stopped":
+    "Holdes av Tervin. Den første ble ikke sendt, og ingenting her går ut før du sender den på nytt eller avbryter den.",
+  "thread.held.unsent": "Sendingen mislyktes: {reason}",
+  "thread.held.ended": "Økten sluttet før den kunne sendes.",
+  "thread.held.again": "Send på nytt",
+  "thread.held.drop.why": "Fjern denne prompten og det som er lagt ved den.",
+  "thread.send.type": "Skriv inn i panelet",
+  "thread.send.working": "Arbeider…",
+  "thread.send.hold": "Hold",
+  "thread.send.send": "Send",
+  "thread.send.start": "Start Thread",
+  "thread.send.stop": "Stopp",
+  "threads.column.label": "Threads",
+  "threads.feedLost":
+    "Dette vinduet hører ikke oppdateringer om Threads, så det det viser kan være utdatert.",
+  "threads.feedLost.reload": "Last inn på nytt",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Målt mellom de to siste bruksstatusene runtimen sendte. Ikke et gjennomsnitt for hele kjøringen.",
+  "threads.deadline.open": "venter på svaret ditt",
+  "threads.deadline.open.why": "Agenten venter så lenge du bruker.",
+  "threads.deadline.hook": "holdt i ca. {n} sekunder",
+  "threads.deadline.hook.why":
+    "En Claude Code-hook: holdt i ca. {n} sekunder, så avslås verktøykallet. Forespørselen blir stående her, og svaret ditt registreres fortsatt.",
+  "threads.deadline.passed": "ikke besvart i tide",
+  "threads.kebab.pause": "Pause",
+  "threads.kebab.kill": "Avslutt",
+  "threads.kebab.cleanup": "Rydd opp i worktree",
+  "threads.kebab.bundle": "Kopier kontekstpakke",
+  "threads.kebab.window": "Åpne i nytt vindu",
+  "threads.kebab.split": "Åpne i en deling",
+  "threads.kebab.resume": "Gjenoppta",
+  "threads.kept.back":
+    "{n, plural, one {# agent} other {# agenter}} fortsatte mens Tervin var lukket. Det {n, plural, one {den} other {de}} spurte om i mellomtiden, ble ikke besvart, og spørres om nå.",
+  "threads.kept.unread":
+    "Tervin kunne ikke se etter agenter som ble holdt i gang mens det var lukket, så en kan fortsatt kjøre: {reason}",
+  "threads.resume.offer":
+    "Gjenoppta, i menyen, starter den igjen med runtimens egen gjenopptaking, der den kjørte, under profilen, modusen, Role-en og tokengrensen i registreringen. Tervin sender den ingen prompt, og runden den var i, fortsettes ikke av Tervin.",
+  "threads.resume.unrecorded":
+    "Tervin har ingen registrering av hvordan denne Thread-en ble startet, så det kan ikke gjenoppta den: den ble startet før Tervin beholdt en, sett i et panel, kjørt i en container eller stoppet.",
+  "threads.resume.noSession":
+    "{runtime} rapporterte ingen økt-id for denne Thread-en, så det er ingenting å gjenoppta.",
+  "threads.resume.done":
+    "Tervin startet «{title}» igjen med den lagrede økt-id-en og sendte den ingen prompt. Om runtimen tok økten tilbake, viser seg når den svarer.",
+  "threads.kebab.fork": "Forgren til et nytt worktree",
+  "threads.fork.ask":
+    "Forgrene den? En ny Thread får en kopi av samtalen og et eget worktree, kuttet ved siste commit her. Ucommittede endringer tas ikke med. Ingen prompt sendes, og Tervin endrer ingenting i denne Thread-en.",
+  "threads.fork.confirm": "Forgren",
+  "threads.fork.done":
+    "Startet en forgrening av «{title}» i sitt eget worktree. Ucommittede endringer ble ikke tatt med, og ingen prompt ble sendt.",
+  "threads.fork.from": "Forgrenet fra «{title}»",
+  "threads.fork.fromForgotten": "Forgrenet fra en Thread dette vinduet ikke lister",
+  "threads.fork.off": "Forgrening er av: {why}",
+  "threads.fork.busy": "en runde pågår. Forgren denne Thread-en når den er ferdig.",
+  "threads.fork.task":
+    "denne Thread-en arbeider på en Task, og én agent holder en Task om gangen. Kopier kontekstpakke, og lim den inn i en ny Thread.",
+  "threads.fork.unrecorded":
+    "Tervin har ingen registrering av en samtale det kan kopiere for denne Thread-en. Kopier kontekstpakke, og lim den inn i en ny Thread.",
+  "threads.fork.unseen":
+    "Tervin har ikke sett denne runtimen kopiere en samtale. Kopier kontekstpakke, og lim den inn i en ny Thread.",
+  "threads.kebab.compact": "Forkort samtalen",
+  "threads.compact.ask":
+    "Be agenten forkorte den? Den erstatter den tidligere delen av det den husker, med et sammendrag den skriver. Detaljer kan gå tapt, det kan ikke angres her, og det bruker tokens. Denne tidslinjen forblir hel.",
+  "threads.compact.confirm": "Forkort",
+  "threads.compact.off": "Forkorting er av: {why}",
+  "threads.compact.busy": "en runde pågår. Forkort samtalen når den er ferdig.",
+  "threads.compact.none": "Tervin har ingen økt for denne Thread-en å spørre.",
+  "threads.compact.unseen": "Tervin kjenner ingen måte denne runtimen kan gjøre det på.",
+  "threads.kebab.reason.record":
+    "Tervin har ingen økt for denne Thread-en, så det er ingenting å sette på pause eller avslutte. Tervin har heller ingen kommando som åpner et vindu nummer to på en Thread.",
+  "threads.kebab.reason.window":
+    "Tervin har ingen kommando som åpner et vindu nummer to på en Thread, så Åpne i nytt vindu gjør ingenting ennå.",
+  "threads.pause.none": "Ingen runde pågikk da Pause ble trykket, så ingenting ble satt på pause.",
+  "threads.kebab.reason.idle":
+    "Ingen runde pågår, så det er ingenting å sette på pause. Tervin har heller ingen kommando som åpner et vindu nummer to på en Thread.",
+  "threads.kebab.reason.both":
+    "Denne runtimen har ikke rapportert at en runde kan avbrytes, og Tervin har ingen kommando som åpner et vindu nummer to på en Thread.",
+  "threads.bundle.copied":
+    "Orienteringen er på utklippstavlen. Ingenting ble sendt: lim den inn der du vil ha den lest.",
+  "threads.bundle.refused":
+    "Orienteringen ble bygget og utklippstavlen avviste den, så ingenting ble kopiert.",
+  "thread.model.label": "Modell",
+  "thread.model.why": "Hvilken modell en Thread starter med.{scope}",
+  "thread.effort.label": "Innsats",
+  "thread.effort.why": "Hvor mye resonnement som skal brukes.{scope}",
+  "thread.effort.perModel":
+    "Denne runtimen publiserer resonnementsnivåer per modell. Velg en modell for å se hvilke den godtar.",
+  "thread.startMode.label": "Startmodus",
+  "thread.startMode.why": "Hvilken modus en Thread starter i.{scope}",
+  "thread.startMode.default": "Startmodus: standard",
+  "thread.nextThread": "neste Thread",
+  "thread.nextThread.why": "Disse gjelder når neste Thread starter",
+  "thread.cwd.pinned.why": "Festet. Neste Thread starter her.",
+  "thread.cwd.following.why": "Følger panelet med fokus. Klikk for å skrive en annen mappe.",
+  "thread.cwd.pinnedPrefix": "festet · ",
+  "thread.cwd.unpin": "løsne",
+  "thread.cwd.unpin.why": "Gå tilbake til å følge panelet med fokus",
+  "thread.cwd.label": "Mappe for neste Thread",
+  "thread.destination.running": "Denne prompten går til Thread-en som arbeider i {cwd}.",
+  "thread.destination.runningUnknown":
+    "Denne prompten går til den kjørende Thread-en, som ikke har rapportert hvilken mappe den arbeider i.",
+  "thread.destination.projectRoot":
+    "Neste Thread pekes mot prosjektroten. Tervin har ikke lest hvilken mappe det er ennå.",
+  "thread.destination.shared": "Neste Thread pekes mot {cwd} og redigerer selve den mappen.",
+  "thread.destination.own":
+    "Neste Thread pekes mot {cwd}. Om den redigerer den mappen eller sin egen kopi, sies når den starter.",
+  "thread.destination.addressed":
+    "{handle} henvender seg til Thread-en «{name}». Denne prompten går dit og ikke til den valgte Thread-en, og Tervin bytter til den.",
+  "thread.mention.lead": "Henvend deg til en aktiv Thread",
+  "thread.mention.label": "Aktive Threads",
+  "thread.subagent.noun": "underagent",
+  "thread.subagent.tools": "{n, plural, one {# verktøy} other {# verktøy}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
+  "thread.subagent.tokensK": "{n}k tokens",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Modus",
+  "thread.mode.unnamed": "Modus",
+  "thread.mode.busy": "Venter på at agenten godtar den nye modusen.",
+  "thread.mode.noProcess":
+    "Det finnes ingen kjørende prosess å sette en modus på. Velgeren ved siden av denne setter modusen neste Thread starter i.",
+  "thread.mode.why": "Hvordan denne agenten håndterer tillatelser",
+  "thread.mode.inert": "ingen kjørende prosess å sette den på",
 };
 
 export const READ: LanguageFile["READ"] = {};
