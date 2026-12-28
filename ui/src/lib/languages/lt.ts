@@ -1610,6 +1610,372 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.held.ended": "Seansas baigėsi prieš spėjant išsiųsti.",
   "thread.held.again": "Siųsti dar kartą",
   "thread.held.drop.why": "Pašalinti šią užklausą ir tai, kas prie jos prisegta.",
+  "thread.send.type": "Įvesti skydelyje",
+  "thread.send.working": "Dirbama…",
+  "thread.send.hold": "Sulaikyti",
+  "thread.send.send": "Siųsti",
+  "thread.send.start": "Pradėti Thread giją",
+  "thread.send.stop": "Sustabdyti",
+  "threads.column.label": "Thread gijos",
+  "threads.feedLost": "Šis langas negauna Thread atnaujinimų, todėl tai, ką jis rodo, gali būti pasenę.",
+  "threads.feedLost.reload": "Įkelti iš naujo",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Išmatuota tarp dviejų paskutinių šio runtime atsiųstų naudojimo momentinių nuotraukų. Tai ne viso vykdymo vidurkis.",
+  "threads.deadline.open": "laukia jūsų atsakymo",
+  "threads.deadline.open.why": "Agentas laukia tiek, kiek jums reikia.",
+  "threads.deadline.hook": "sulaikoma apie {n} sekundžių",
+  "threads.deadline.hook.why":
+    "Claude Code hook: sulaikoma apie {n} sekundžių, tada įrankio iškvietimas uždraudžiamas. Prašymas lieka čia, o jūsų atsakymas vis tiek įrašomas.",
+  "threads.deadline.passed": "laiku neatsakyta",
+  "threads.kebab.pause": "Pristabdyti",
+  "threads.kebab.kill": "Nutraukti priverstinai",
+  "threads.kebab.cleanup": "Išvalyti worktree",
+  "threads.kebab.bundle": "Kopijuoti konteksto paketą",
+  "threads.kebab.window": "Atidaryti naujame lange",
+  "threads.kebab.split": "Atidaryti padalijime",
+  "threads.kebab.resume": "Tęsti",
+  "threads.kept.back":
+    "{n, plural, one {# agentas tęsė} few {# agentai tęsė} many {# agento tęsė} other {# agentų tęsė}} darbą, kol Tervin buvo uždarytas. Į tai, ko {n, plural, one {jis} few {jie} many {jis} other {jie}} tuo metu klausė, neatsakyta, ir klausiama dabar.",
+  "threads.kept.unread":
+    "Tervin negalėjo patikrinti, ar yra agentų, paliktų veikti, kol jis buvo uždarytas, todėl vienas gali tebeveikti: {reason}",
+  "threads.resume.offer":
+    "Jo meniu „Tęsti“ paleidžia jį iš naujo paties runtime tęsimo priemone ten, kur jis veikė, su įraše nurodytu profiliu, režimu, Role vaidmeniu ir token riba. Tervin nesiunčia jam jokios užklausos, o ėjimo, kuriame jis buvo, Tervin netęsia.",
+  "threads.resume.unrecorded":
+    "Tervin neturi įrašo, kaip ši Thread gija buvo paleista, todėl negali jos tęsti: ji pradėta prieš tai, kai Tervin tokį įrašą saugojo, matyta skydelyje, vykdyta konteineryje arba sustabdyta.",
+  "threads.resume.noSession": "{runtime} šiai Thread gijai seanso id nepranešė, todėl nėra ko tęsti.",
+  "threads.resume.done":
+    "Tervin paleido „{title}“ iš naujo su išsaugotu seanso id ir jokios užklausos jai nesiuntė. Ar runtime perėmė seansą, paaiškės, kai jis atsakys.",
+  "threads.kebab.fork": "Atšakoti į naują worktree",
+  "threads.fork.ask":
+    "Atšakoti? Nauja Thread gija gauna pokalbio kopiją ir savo worktree, atkirstą ties paskutiniu čia esančiu commit. Neįrašyti pakeitimai neperkeliami. Jokia užklausa nesiunčiama, o šioje Thread gijoje Tervin nieko nekeičia.",
+  "threads.fork.confirm": "Atšakoti",
+  "threads.fork.done":
+    "Pradėta „{title}“ atšaka atskirame worktree. Neįrašyti pakeitimai neperkelti, ir jokia užklausa nesiųsta.",
+  "threads.fork.from": "Atšakota iš „{title}“",
+  "threads.fork.fromForgotten": "Atšakota iš Thread gijos, kurios šis langas nerodo",
+  "threads.fork.off": "Atšakoti negalima: {why}",
+  "threads.fork.busy": "vyksta ėjimas. Atšakokite šią Thread giją jam pasibaigus.",
+  "threads.fork.task":
+    "ši Thread gija dirba su Task užduotimi, o Task vienu metu turi vienas agentas. Nukopijuokite konteksto paketą ir įklijuokite į naują Thread giją.",
+  "threads.fork.unrecorded":
+    "Tervin neturi šios Thread gijos pokalbio įrašo, kurį galėtų nukopijuoti. Nukopijuokite konteksto paketą ir įklijuokite į naują Thread giją.",
+  "threads.fork.unseen":
+    "Tervin nematė, kad šis runtime kopijuotų pokalbį. Nukopijuokite konteksto paketą ir įklijuokite į naują Thread giją.",
+  "threads.kebab.compact": "Sutrumpinti pokalbį",
+  "threads.compact.ask":
+    "Paprašyti agento jį sutrumpinti? Ankstesnę to, ką prisimena, dalį jis pakeičia savo parašyta santrauka. Gali būti prarasta detalių, čia to anuliuoti negalima, ir tai sunaudoja token. Ši laiko juosta lieka visa.",
+  "threads.compact.confirm": "Sutrumpinti",
+  "threads.compact.off": "Sutrumpinti negalima: {why}",
+  "threads.compact.busy": "vyksta ėjimas. Sutrumpinkite pokalbį jam pasibaigus.",
+  "threads.compact.none": "Tervin neturi šios Thread gijos seanso, kurį galėtų paprašyti.",
+  "threads.compact.unseen": "Tervin nežino, kaip šis runtime tai galėtų padaryti.",
+  "threads.kebab.reason.record":
+    "Tervin neturi šios Thread gijos seanso, todėl nėra ko pristabdyti ar užbaigti. Tervin taip pat neturi komandos, atveriančios antrą Thread gijos langą.",
+  "threads.kebab.reason.window":
+    "Tervin neturi komandos, atveriančios antrą Thread gijos langą, todėl „Atidaryti naujame lange“ kol kas nieko nedaro.",
+  "threads.pause.none": "Kai paspaudėte „Pristabdyti“, ėjimo jau nebevyko, todėl niekas nepristabdyta.",
+  "threads.kebab.reason.idle":
+    "Ėjimas nevyksta, todėl nėra ko pristabdyti. Tervin taip pat neturi komandos, atveriančios antrą Thread gijos langą.",
+  "threads.kebab.reason.both":
+    "Šis runtime nepranešė, kad ėjimą galima nutraukti, o Tervin neturi komandos, atveriančios antrą Thread gijos langą.",
+  "threads.bundle.copied":
+    "Instruktažas yra iškarpinėje. Niekas neišsiųsta: įklijuokite jį ten, kur norite, kad būtų perskaitytas.",
+  "threads.bundle.refused": "Instruktažas sudarytas, bet iškarpinė jį atmetė, todėl niekas nenukopijuota.",
+  "thread.model.label": "Modelis",
+  "thread.model.why": "Su kuriuo modeliu pradeda Thread gija.{scope}",
+  "thread.effort.label": "Pastangos",
+  "thread.effort.why": "Kiek samprotavimo skirti.{scope}",
+  "thread.effort.perModel":
+    "Šis runtime skelbia samprotavimo lygius kiekvienam modeliui atskirai. Pasirinkite modelį, kad matytumėte, kuriuos jis priima.",
+  "thread.startMode.label": "Pradžios režimas",
+  "thread.startMode.why": "Kuriuo režimu pradeda Thread gija.{scope}",
+  "thread.startMode.default": "Pradžios režimas: numatytasis",
+  "thread.nextThread": "kita Thread gija",
+  "thread.nextThread.why": "Jie taikomi pradedant kitą Thread giją",
+  "thread.cwd.pinned.why": "Prisegta. Kita Thread gija pradeda čia.",
+  "thread.cwd.following.why": "Seka pasirinktą skydelį. Spustelėkite, kad įvestumėte kitą katalogą.",
+  "thread.cwd.pinnedPrefix": "prisegta · ",
+  "thread.cwd.unpin": "atsegti",
+  "thread.cwd.unpin.why": "Vėl sekti pasirinktą skydelį",
+  "thread.cwd.label": "Kitos Thread gijos katalogas",
+  "thread.destination.running": "Ši užklausa siunčiama Thread gijai, dirbančiai aplanke {cwd}.",
+  "thread.destination.runningUnknown":
+    "Ši užklausa siunčiama veikiančiai Thread gijai, kuri nepranešė, kuriame kataloge dirba.",
+  "thread.destination.projectRoot":
+    "Kita Thread gija nukreipta į projekto šaknį. Kuris tai katalogas, Tervin dar neperskaitė.",
+  "thread.destination.shared": "Kita Thread gija nukreipta į {cwd} ir redaguoja būtent tą katalogą.",
+  "thread.destination.own":
+    "Kita Thread gija nukreipta į {cwd}. Ar ji redaguoja tą katalogą, ar savo kopiją, pasakoma jai pradedant.",
+  "thread.destination.addressed":
+    "{handle} kreipiasi į Thread giją „{name}“. Ši užklausa siunčiama ten, o ne į pažymėtą Thread giją, ir Tervin persijungia į ją.",
+  "thread.mention.lead": "Kreiptis į veikiančią Thread giją",
+  "thread.mention.label": "Veikiančios Thread gijos",
+  "thread.subagent.noun": "pagalbinis agentas",
+  "thread.subagent.tools": "{n, plural, one {# įrankis} few {# įrankiai} many {# įrankio} other {# įrankių}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} few {# token} many {# token} other {# token}}",
+  "thread.subagent.tokensK": "{n}k token",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Režimas",
+  "thread.mode.unnamed": "Režimas",
+  "thread.mode.busy": "Laukiama, kol agentas priims naują režimą.",
+  "thread.mode.noProcess":
+    "Nėra veikiančio proceso, kuriam nustatyti režimą. Šalia esantis parinkiklis nustato režimą, kuriuo pradeda kita Thread gija.",
+  "thread.mode.why": "Kaip šis agentas tvarko leidimus",
+  "thread.mode.inert": "nėra veikiančio proceso, kuriam jį nustatyti",
+  "thread.mode.refused": "{modes} nesiūlomi",
+  "thread.mode.refused.why":
+    "Tervin nesiūlo režimo, išjungiančio visas leidimų patikras iš karto, nes produktas, sakantis, kad jūsų veiksmus galima peržiūrėti, negali kartu duoti vieno paspaudimo, kuris peržiūrą sustabdo.",
+  "thread.end": "Baigti Thread giją",
+  "thread.end.why": "Išjungti šį seansą ir nuspręsti, kas nutiks jo worktree",
+  "thread.end.confirm": "Baigti? Neįrašytas darbas jo worktree išsaugomas.",
+  "thread.end.ending": "Baigiama…",
+  "thread.end.cancel": "Atšaukti",
+  "thread.worktree.none": "Thread gija baigta. Ji neturėjo savo worktree, todėl niekas nepašalinta.",
+  "thread.worktree.removed":
+    "Thread gija baigta. Jos worktree buvo švarus, todėl {path} ir šaka {branch} dingo.",
+  "thread.worktree.branchKept":
+    "Thread gija baigta. {path} pašalintas; šaka {branch} išsaugota, nes git jos neištrintų ({reason}).",
+  "thread.worktree.kept":
+    "Thread gija baigta. Jos worktree {path} išsaugotas visas šakoje {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread gija baigta. Jos worktree {path} išsaugotas visas šakoje {branch}, jame {n, plural, one {# neįrašytas failas} few {# neįrašyti failai} many {# neįrašyto failo} other {# neįrašytų failų}}: {reason}",
+  "thread.refusedBy.rules": "sustabdė Tervin Rules",
+  "thread.refusedBy.role": "atmesta pagal vaidmenį, kuriuo dirbo",
+  "thread.refusedBy.runtime": "atmetė su tuo dirbęs runtime",
+  "thread.refusedBy.unattributed": "sustabdė gate, kurio instruktažas neįvardijo",
+  "thread.briefing.chip": "instruktažas",
+  "thread.briefing.chip.why":
+    "Žemiau esantis tekstas yra instruktažas, sudarytas iš kitos Thread gijos įrašo. Kol kas niekuo nepasidalyta.",
+  "thread.briefing.source": "Iš „{title}“ · {origin}",
+  "thread.briefing.source.why": "Paimta iš Thread gijos „{title}“, kuri veikė su {origin}.",
+  "thread.briefing.hop": ", kuri tai gavo iš {who}",
+  "thread.briefing.edited": "redaguota",
+  "thread.briefing.edited.why":
+    "Instruktažas pakeistas po to, kai buvo paruoštas. Viskas, ką sako ši juosta, yra apie įrašą, iš kurio jis sudarytas, o šis nepasikeitė.",
+  "thread.briefing.summary":
+    "Jis {summary}, nukopijuota iš paties tos Thread gijos įrašo, o ne apibendrinta. Kol kas niekuo nepasidalyta.",
+  "thread.briefing.tests": "Testų vykdymai: {observed} pastebėjo Tervin, {reported} – kaip pranešė agentas.",
+  "thread.briefing.testsForeign":
+    "Testų vykdymai: {observed} pastebėjo Tervin, {reported} – kaip pranešė agentas, {foreign} vykdė kitas įrankis ir jie perneši jo pakete.",
+  "thread.briefing.refusals":
+    "{n, plural, one {# veiksmas sustabdytas, ir jis keliauja su instruktažu:} few {# veiksmai sustabdyti, ir jie keliauja su instruktažu:} many {# veiksmo sustabdyta, ir jis keliauja su instruktažu:} other {# veiksmų sustabdyta, ir jie keliauja su instruktažu:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {# veiksmas atmestas, ir jis keliauja su instruktažu:} few {# veiksmai atmesti, ir jie keliauja su instruktažu:} many {# veiksmo atmesta, ir jis keliauja su instruktažu:} other {# veiksmų atmesta, ir jie keliauja su instruktažu:}}",
+  "thread.briefing.refusalTo": ", {who} prieš šią Thread giją",
+  "thread.briefing.undrawn": "dar {n}, išvardyta žemiau esančiame instruktaže.",
+  "thread.briefing.notPredictive":
+    "Niekas iš to nereiškia, kad kitas agentas taip pat bus sustabdytas; instruktažas prašo jo nekartoti jų be jūsų paklausimo.",
+  "thread.briefing.omissions": "Neįtraukta: {list}.",
+  "thread.briefing.carried":
+    " Iš {who}, prieš šią Thread giją, jame atėjo {n, plural, one {# atsisakymas} few {# atsisakymai} many {# atsisakymo} other {# atsisakymų}}.",
+  "thread.briefing.carriedAgents": "{n} agentų, turėjusių tai anksčiau",
+  "thread.handoff": "Perduoti",
+  "thread.handoff.preparing": "Ruošiama…",
+  "thread.handoff.why":
+    "Atverti šios Thread gijos įrašą kaip paketą kitam agentui: perskaityti, redaguoti ir siųsti. Niekas nesiunčiama, kol nepaspaudžiate „Siųsti“ arba „Paleisti“.",
+  "thread.hook.failed": "nepavyko (išėjimo kodas {code})",
+  "thread.hook.failedWith": "nepavyko (išėjimo kodas {code}): {message}",
+  "thread.hook.times": "{n} k.",
+  "thread.hook.ran":
+    "{n, plural, one {# hook vykdymas baigtas} few {# hook vykdymai baigti} many {# hook vykdymo baigta} other {# hook vykdymų baigta}}",
+  "thread.hook.events": "Tervin hook",
+  "thread.hook.event.fired": "suveikė",
+  "thread.hook.event.registered": "užregistruotas, dar neklaustas",
+  "thread.hook.blocked": "{n} užblokavo veiksmą",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {dar # šio runtime pranešta problema.} few {dar # šio runtime praneštos problemos.} many {dar # šio runtime praneštos problemos.} other {dar # šio runtime praneštų problemų.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# kita eilutė iš šio runtime} few {# kitos eilutės iš šio runtime} many {# kitos eilutės iš šio runtime} other {# kitų eilučių iš šio runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Tai nutiko {n} kartus iš eilės. Rodomas laikas yra pirmojo.",
+  "thread.event.receipt.unedited": "paketas, kurį Tervin sudarė ir perdavė neredaguotą",
+  "handoff.title": "Perduoti",
+  "handoff.text": "Paketas, tiksliai toks, koks bus išsiųstas",
+  "handoff.target": "Kam siųsti",
+  "handoff.target.launch": "Nauja Thread gija su {name}",
+  "handoff.target.thread": "{title}, jau veikia",
+  "handoff.ask": "Ko prašyti kito",
+  "handoff.askBlank": "Parašykite vieną nurodymą kitam agentui.",
+  "handoff.leftOut":
+    "Praleista: po vieną eilutę kiekvienam, po bet kurio žingsnio, kurį Tervin rado dar vykstantį",
+  "handoff.preparing": "Paketas ruošiamas iš naujo su jūsų pakeitimais.",
+  "handoff.rebuildFailed": "Pakete nėra jūsų pakeitimų, todėl jo siųsti negalima.",
+  "handoff.prepareAgain": "Paruošti iš naujo",
+  "handoff.lockedByEdit": "Tekstas redaguotas, todėl prašymą ir tai, kas praleista, keiskite pačiame tekste.",
+  "handoff.launch": "Paleisti",
+  "handoff.send": "Siųsti",
+  "handoff.cancel": "Atšaukti",
+  "handoff.close": "Uždaryti",
+  "handoff.sendingTo": "Siunčiama į {where}",
+  "handoff.destinationGone": "Jūsų pasirinkta Thread gija nebepriima užklausų. Vėl pasirinkite, kur siųsti.",
+  "handoff.prepareSuperseded":
+    "Paketas iš {title} paruoštas po to, kai buvo atvertas kitas perdavimo langas, todėl ant jo neparodytas. Vėl paspauskite „Perduoti“ prie {title}, kad jį atvertumėte.",
+  "handoff.sendingNote":
+    "Siunčiama. Uždarius šį langą siuntimas nesustabdomas; atsakymas atsiras kaip pranešimas.",
+  "handoff.sending": "Siuntimas dar nebaigtas.",
+  "handoff.empty":
+    "Laukelis tuščias, todėl nėra ko siųsti. Uždarykite šį langą, kad paketas liktų neišsiųstas.",
+  "handoff.usedUp":
+    "Šis paketas išnaudotas. Uždarykite šį langą ir vėl paspauskite „Perduoti“, kad paruoštumėte naują.",
+  "handoff.noDestination":
+    "Nesukonfigūruotas joks agento profilis ir jokia veikianti Thread gija negali priimti užklausos.",
+  "handoff.estimate": "apie {n} token iš 2000",
+  "handoff.estimate.cut": "apie {n} token iš 2000; iškirpta: {cuts}",
+  "handoff.over":
+    "viršija lubas maždaug {n} token; atsisakymai, testai, perneštoji istorija, tai, kas praleista, ir prašymas kitam niekada nekarpomi",
+  "handoff.newThread": "naują Thread giją",
+  "handoff.thatThread": "tą Thread giją",
+  "handoff.sent.unedited":
+    "Paketas perduotas į {where}, neredaguotas. Ar jis jį perskaitė, turi pranešti agentas.",
+  "handoff.sent.edited":
+    "Paketas perduotas į {where}, redaguotas prieš siunčiant. Ar jis jį perskaitė, turi pranešti agentas.",
+  "handoff.sent.queued":
+    "Paketas įtrauktas į eilę {where}. Tervin negali patvirtinti, kad jis pasiekė tikslą.",
+  "thread.event.receipt.edited": "paketas, kurį Tervin sudarė, redaguotas prieš siunčiant",
+  "thread.event.risk.why": "Kodėl tai pažymėta",
+  "thread.event.observed": "Tervin pastebėjo šį veiksmą, bet negalėjo jo užkirsti.",
+  "thread.attachment.selection": "pažymėtas tekstas · simbolių: {n}",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind} paveikslėlis",
+  "staged.selection": "Pažymėta terminalo išvestis",
+  "staged.secrets":
+    "{n, plural, one {# šio teksto reikšmė atrodo} few {# šio teksto reikšmės atrodo} many {# šio teksto reikšmės atrodo} other {# šio teksto reikšmių atrodo}} kaip raktas, token ar slaptažodis. Siunčiama tokia, kokia yra. Tervin randa tik tas formas, kurias žino.",
+  "staged.path":
+    "Siunčiamas tik failo kelias, o agentas jį atveria pats, jei gali. Thread gijai, turinčiai savo projekto kopiją, siunčiamas failo ten kelias.",
+  "staged.picture": "Paveikslėlis siunčiamas visas, su viskuo, ką jame galima perskaityti.",
+  "picture.alt": "Paveikslėlis, {size}",
+  "picture.kind": "Tervin prisega PNG arba JPEG, o šis paveikslėlis nėra nei vienas.",
+  "picture.large": "Paveikslėlis didesnis nei {most} MB.",
+  "picture.refused": "Šiam agentui paveikslėlis nesiunčiamas: {reason}",
+  "picture.unknown": "Tervin nežino, ar šis agentas priima paveikslėlius, todėl jam jų nesiunčia.",
+  "picture.pathInstead": "Vietoj jo įrašytas kelias.",
+  "picture.terminal":
+    "Maršrutas „Terminalas“ įveda tekstą komandų raginime. Norėdami prisegti paveikslėlį, pasirinkite „Agentas“.",
+  "picture.noPane": "Šiame skydelyje neveikia joks shell, todėl niekas neįvesta.",
+  "picture.unseen":
+    "Paveikslėlis yra failas šiame Mac. Jei šiame skydelyje esanti programa veikia kitame kompiuteryje, to kelio ji atverti negali.",
+  "picture.title": "Kopijuoti šį paveikslėlį į {alias}?",
+  "picture.to": "Serveris",
+  "picture.hostKeys": "Serverio raktas",
+  "picture.file": "Naujas failas",
+  "picture.size": "Dydis",
+  "picture.runs": "Ten vykdoma",
+  "picture.host.known":
+    "Šis skydelis į savo serverį nuėjo su ssh ir vardu {alias}, o aukščiau nurodytas serveris yra tai, ką iš to vardo dabar padaro jūsų ssh konfigūracija. Jei nuo tada konfigūracija pasikeitė, tai kitas kompiuteris. Tervin taip pat nemato, ar programa veikia toliau, trečiame kompiuteryje ar konteineryje.",
+  "picture.then":
+    "Tada kelias įvedamas šiame skydelyje. Return kartu nesiunčiamas; galioja jūsų shell klavišų priskyrimai.",
+  "picture.left": "Šis skydelis nebėra tame serveryje, todėl niekas neįvesta.",
+  "picture.damaged": "Paveikslėlis sugadintas ir jo nupiešti negalima, todėl jis nesiunčiamas.",
+  "picture.moved":
+    "Kol paveikslėlis buvo skaitomas, perėjote į kitą Thread giją, todėl jis neprisegtas. Prisekite jį dar kartą.",
+  "picture.copy": "Kopijuoti į {alias}",
+  "picture.copying": "Kopijuojama į {alias}. Tam skiriamos dvi minutės.",
+  "picture.copied": "Paveikslėlis yra {alias}, kelias {path}.",
+  "thread.slash.lead":
+    "{agent} praneštos komandos. Pasirinkus vieną užpildomas laukelis; niekas nesiunčiama.",
+  "thread.slash.label": "Paties agento komandos",
+  "thread.slash.more": "Dar {n}. Rašykite toliau, kad susiaurintumėte.",
+  "thread.slash.unfit": "{n} neišvardyta: pavadinime paslėptas simbolis arba tarpas.",
+  "thread.at.lead": "Prisegti. Prieš siųsdami matote tekstą ir jo dydį.",
+  "thread.at.label": "Komandos, pokalbiai, commit įrašai ir workflow",
+  "thread.at.commands": "komandos",
+  "thread.at.conversations": "pokalbiai",
+  "thread.at.commits": "commit įrašai",
+  "thread.at.workflows": "workflow",
+  "thread.at.older": "Komandos, kurių pradžios šis langas nematė, yra Istorijoje.",
+  "thread.at.reading": "Skaitoma",
+  "thread.at.unread": "Nepavyko perskaityti {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Rodyti tikslų tekstą, kuris bus išsiųstas",
+  "thread.tasks.line": "Agento užduočių sąrašas, praneštas {at}: {count}.",
+  "thread.tasks.ended": "Agentas dabar nedirba, todėl šio sąrašo nebeatnaujina.",
+  "thread.tasks.prompted": "Neatnaujinta nuo jūsų paskutinės užklausos.",
+  "thread.tasks.unstated": "būsena nenurodyta",
+  "thread.export.copy": "Kopijuoti kaip Markdown",
+  "thread.export.save": "Įrašyti kaip Markdown",
+  "thread.export.why":
+    "Tai, ką Tervin įrašė apie šį pokalbį. Praleidžiamas samprotavimas, komandų ir įrankių grąžintas turinys bei prisegtas tekstas; tai pasakyta pirmose eilutėse.",
+  "thread.export.copied": "Nukopijuota baitų: {n}. Pirmos eilutės nurodo, kas praleista.",
+  "thread.export.saved": "Į {path} įrašyta baitų: {n}. Pirmos eilutės nurodo, kas praleista.",
+  "thread.export.refused": "Iškarpinė atmetė tekstą, todėl niekas nenukopijuota.",
+  "thread.export.failed": "Pokalbio eksportuoti nepavyko: {reason}",
+  "thread.observed.chip": "skydelyje",
+  "thread.observed.chip.why": "Šio seanso Tervin nepradėjo",
+  "thread.observed.line":
+    "{agent} veikia terminalo skydelyje. Tervin įrašo, kas vyksta, bet negali siųsti užklausos ar atsakyti į leidimo prašymą seansui, kurio nepradėjo. Rašykite pačiame skydelyje.",
+  "thread.observed.show": "Rodyti skydelį",
+  "thread.observed.show.why":
+    "Sufokusuoja tą skydelį ir parodo terminalą. Ten esanti juosta siūlo grįžti į šią Thread giją.",
+  "debug.title": "Tiesioginis įvykių srautas",
+  "debug.jump": "Eiti į apačią",
+  "debug.jump.label": "Eiti į apačią, {behind}",
+  "debug.match": "Sutapimas",
+  "debug.match.label": "Ieškomas tekstas",
+  "debug.counts": "{n, plural, one {# eilutė} few {# eilutės} many {# eilutės} other {# eilučių}}",
+  "debug.counts.hidden": " · filtras paslėpė {n}",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Tik agento įvykių srautas, įskaitant įvykius, kuriuos Tervin įrašė ir negalėjo perskaityti",
+  "debug.source.adapter": "adapteris",
+  "debug.source.adapter.hint": "Tik tai, ką adapteris pranešė apie save",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Tik skydelių paleidimas ir sustojimas",
+  "debug.filter.all": "Visi",
+  "debug.filter.all.why":
+    "Kiekviena eilutė, kokio svarbumo ir iš kur ji bebūtų. Kartu išvalo ir paieškos lauką.",
+  "debug.filter.severity.why":
+    "Tik {severity} eilutės. Svarbumas lyginamas tiksliai, o ne kaip apatinė riba, todėl kiti trys paslepiami.",
+  "debug.filter.source.why": "{hint}. Siūlomi tik šaltiniai, pateikę bent vieną eilutę.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin išsaugojo šio įvykio turinį, o ne spėliojo; niekas šioje srityje tokio neatveria.",
+  "debug.dock.groupedBySeverity": "sugrupuota pagal svarbumą",
+  "debug.dock.ports": "prievadai {ports}",
+  "debug.dock.ports.more": "prievadai {ports} · dar {rest}",
+  "debug.dock.ports.why":
+    "Šių komandų išspausdinti prievadai, perskaityti iš jų išvesties. Tervin neklausė sistemos, kas juose dabar klauso.",
+  "debug.dock.scope":
+    "perskaityta iš {n, plural, one {# komandos} few {# komandų} many {# komandos} other {# komandų}}",
+  "debug.dock.scope.capped":
+    "perskaityta iš {n} iš {reporting} {n, plural, one {komandos} few {komandų} many {komandos} other {komandų}}, pranešusių apie prievadus",
+  "debug.dock.group.show": "Rodyti: {what}",
+  "debug.dock.group.hide": "Slėpti: {what}",
+  "debug.diagnostic.open": "Atidaryti {path} Review peržiūroje. Review rodo failo diff, o ne {line} eilutę.",
+  "debug.diagnostic.noRoute": "{where}. Tervin nematė šio kelio diske, todėl nėra kur eiti.",
+  "debug.diagnostic.from": "{message}, iš {command}",
+  "debug.diagnostic.route.opens": "Analizatorius matė šį failą diske komandai baigiantis.",
+  "debug.diagnostic.route.dead": "Neišsisprendžiantis kelias nėra tas pats faktas kaip išsisprendžiantis.",
+  "debug.diagnostic.route.none": "Analizatorius šiam failo nepranešė, todėl nėra kelio, kurį išspręsti.",
+  "palette.label": "Komandų paletė",
+  "palette.placeholder": "Įveskite komandą arba ieškokite",
+  "palette.results": "Rezultatai",
+  "palette.limit": "Tik",
+  "palette.limit.short": "Failų tekste ieškoma nuo trijų simbolių.",
+  "palette.limit.empty":
+    "Jokia {kind} eilutė neatitinka „{words}“. Kol lauko pradžioje yra pavadinimas su dvitaškiu, ieškoma tik šios rūšies.",
+  "windowMove.tab.new": "Perkelti kortelę į naują langą",
+  "windowMove.tabs.new": "Perkelti korteles ({n}) į naują langą",
+  "windowMove.tab.to": "Perkelti kortelę į {window}",
+  "windowMove.tabs.to": "Perkelti korteles ({n}) į {window}",
+  "windowMove.pane.new": "Perkelti skydelį į naują langą",
+  "windowMove.pane.to": "Perkelti skydelį į {window}",
+  "windowMove.window": "{n} langas",
+  "windowMove.window.in": "{n} langas ({folders})",
+  "windowMove.fileEditedThere":
+    "Tame lange yra savas neįrašytas {path} tekstas. Pirmiausia vieną iš dviejų įrašykite arba atmeskite.",
+  "windowMove.typedSince":
+    "Tekstas, įvestas {path}, kol jis buvo perkeliamas, paliktas šiame lange. Atverkite failą čia, kad jį pamatytumėte.",
+  "windowMove.sending":
+    "Žinutė šiai Thread gijai siunčiama arba sulaikyta, ir ją siunčia šis langas. Perkelkite skydelį, kai ji bus išsiųsta.",
+  "windowMove.typedThere":
+    "Tame lange yra sava neišsiųsta žinutė šiai Thread gijai. Pirmiausia vieną iš dviejų išsiųskite arba išvalykite.",
+  "windowMove.attached":
+    "Prie kitos šio pokalbio žinutės kažkas prisegta, ir tai negali keliauti kartu. Pirmiausia tai išsiųskite arba nuimkite.",
+  "windowMove.unsentKept":
+    "Šis langas lieka atviras: jame laikoma neišsiųsta žinutė. Atverkite jos Thread giją čia, kad ją pamatytumėte.",
+  "windowMove.nothing": "Čia nėra terminalo, kurį perkelti.",
 };
 
 export const READ: LanguageFile["READ"] = {};
