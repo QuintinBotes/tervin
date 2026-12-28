@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import * as api from "@/lib/api";
 import { describeError, useWorkspace } from "@/lib/store";
+import { t } from "@/lib/strings";
 
 /** How long after one read ends the next starts, while it is on screen: `proofmesh status`
  * reads the tree, and one slower than this must not be overtaken by the next. */
@@ -52,20 +53,20 @@ export function ProofmeshFresh() {
 
   return (
     <div data-testid="proofmesh-fresh" className="flex flex-col gap-1 text-xs">
-      <p className="m-0" data-state={value?.state ?? "reading"}>{value?.line ?? "Proofmesh: reading how current its snapshot is."}</p>
+      <p className="m-0" data-state={value?.state ?? "reading"}>{value?.line ?? t("proofmeshFresh.proofmeshReadingHowCurrentIts")}</p>
       {value && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
           <Button variant="outline" size="sm" disabled={busy || (!value.watch.running && !value.watch.command)} onClick={press}>
-            {value.watch.running ? "Stop keeping it fresh" : "Keep it fresh"}
+            {value.watch.running ? t("proofmeshFresh.stopKeepingItFresh") : t("proofmeshFresh.keepItFresh")}
           </Button>
           <span className="min-w-0">{value.watch.note}</span>
         </div>
       )}
       {value?.watch.command && (
-        <p className="m-0 font-mono text-muted-foreground [overflow-wrap:anywhere]">Runs: {value.watch.command}</p>
+        <p className="m-0 font-mono text-muted-foreground [overflow-wrap:anywhere]">{t("proofmeshFresh.runs", { command: value.watch.command })}</p>
       )}
       {value?.watch.last && (
-        <p className="m-0 text-muted-foreground [overflow-wrap:anywhere]">Proofmesh said: {value.watch.last}</p>
+        <p className="m-0 text-muted-foreground [overflow-wrap:anywhere]">{t("proofmeshFresh.proofmeshSaid", { last: value.watch.last })}</p>
       )}
       {value && <p className="m-0 text-muted-foreground">{value.watch.budget}</p>}
       {problem && <p className="m-0 text-destructive" role="alert">{problem}</p>}

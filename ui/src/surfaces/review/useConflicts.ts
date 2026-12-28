@@ -3,13 +3,14 @@ import * as api from "../../lib/api";
 import { placeOf } from "../../lib/overlap";
 import { useHostRead } from "./useHostRead";
 import { usePresses, type Press } from "./usePresses";
+import { t } from "../../lib/strings";
 
 // Enough of them to know what is at stake; the rest are counted.
 const NAMED = 12;
 
 function named(paths: string[]): string {
   const shown = paths.slice(0, NAMED).join(", ");
-  return paths.length > NAMED ? `${shown} and ${paths.length - NAMED} more` : shown;
+  return paths.length > NAMED ? t("conflicts.andMore", { list: shown, n: paths.length - NAMED }) : shown;
 }
 
 /**
@@ -47,24 +48,24 @@ export function useConflicts(onWritten: () => void) {
       const settled = await api.gitResolveConflict(checkout.root, file.path, file.snapshot, resolution);
       // What was typed outlives a refusal, and a press on anything else.
       if (typed) setEditing(null);
-      return settled ? `${file.path} is marked resolved.` : `Written. ${file.path} still has something to settle.`;
+      return settled ? t("conflicts.isMarkedResolved", { path: file.path }) : t("conflicts.writtenStillHasSomethingTo", { path: file.path });
     };
     const side = (kind: "ours" | "theirs") => {
       const exists = kind === "ours" ? file.ours_exists : file.theirs_exists;
       return asks(`${key}\u0000${kind}`,
-        exists ? `Take all of ${kind}` : `Delete it, as ${kind} did`,
-        `This ${exists ? `takes all of ${file.path} from ${kind}` : `deletes ${file.path}`}. The other side's changes to it, and anything resolved in it so far, are lost.`,
+        exists ? t("conflicts.takeAllOf", { kind }) : t("conflicts.deleteItAsDid", { kind }),
+        t("conflicts.thisTheOtherSidesChanges", { exists: exists ? t("conflicts.takesAllOfFrom", { path: file.path, kind }) : t("conflicts.deletes", { path: file.path }) }),
         settle({ kind }));
     };
     const whole: Press[] = file.whole ? [side("ours"), side("theirs")] : [];
     if (file.problem === null && file.settled) {
-      whole.push(asks(`${key}\u0000stands`, "Mark resolved as it is",
-        `This takes ${file.path} as it is on disk now.`, settle({ kind: "as_it_stands" })));
+      whole.push(asks(`${key}\u0000stands`, t("conflicts.markResolvedAsItIs"),
+        t("conflicts.thisTakesAsItIs", { path: file.path }), settle({ kind: "as_it_stands" })));
     }
     return {
       key,
       path: file.path,
-      problem: file.problem ?? (file.binary ? "This file is not text, so it is settled whole." : null),
+      problem: file.problem ?? (file.binary ? t("conflicts.thisFileIsNotText") : null),
       whole,
       blocks: file.blocks.map((block) => {
         const at = `${key}\u0000${block.index}`;
@@ -75,20 +76,20 @@ export function useConflicts(onWritten: () => void) {
           setEditing({ root: checkout.root, path: file.path, index: block.index, snapshot: file.snapshot, text });
         return {
           key: at,
-          title: `Block ${block.index + 1} of ${file.blocks.length}`,
+          title: t("conflicts.blockOf", { block: block.index + 1, n: file.blocks.length }),
           sides: [
-            { name: "Ours", text: block.ours },
-            ...(block.base === null ? [] : [{ name: "Both started from", text: block.base }]),
-            { name: "Theirs", text: block.theirs },
+            { name: t("conflicts.ours"), text: block.ours },
+            ...(block.base === null ? [] : [{ name: t("conflicts.bothStartedFrom"), text: block.base }]),
+            { name: t("conflicts.theirs"), text: block.theirs },
           ],
           actions: file.problem !== null ? [] : [
-            { label: "Take ours", onPress: take({ kind: "ours" }) },
-            { label: "Take theirs", onPress: take({ kind: "theirs" }) },
-            { label: "Take both", onPress: take({ kind: "both" }) },
-            { label: "Edit", onPress: () => type(block.ours + block.theirs) },
+            { label: t("conflicts.takeOurs"), onPress: take({ kind: "ours" }) },
+            { label: t("conflicts.takeTheirs"), onPress: take({ kind: "theirs" }) },
+            { label: t("conflicts.takeBoth"), onPress: take({ kind: "both" }) },
+            { label: t("conflicts.edit"), onPress: () => type(block.ours + block.theirs) },
           ],
           edit: draft === null || draft.index !== block.index || draft.snapshot !== file.snapshot ? null : {
-            label: `What ${file.path} holds in place of block ${block.index + 1}`,
+            label: t("conflicts.whatHoldsInPlaceOf", { path: file.path, block: block.index + 1 }),
             text: draft.text,
             onText: type,
             onSave: take({ kind: "edited", text: asLines(draft.text, block.ours + block.theirs) }, true),
@@ -108,24 +109,24 @@ export function useConflicts(onWritten: () => void) {
     const lost = [...files.map((f) => f.path), ...changed];
     return {
       key,
-      title: `${operation?.label ?? "Conflict"} in ${placeOf(checkout)}`,
+      title: t("conflicts.in", { label: operation?.label ?? t("conflicts.conflict"), checkout: placeOf(checkout) }),
       lines: [
-        ...(!operation ? ["No merge or rebase is in progress here, so there is nothing to continue: once each file is resolved, commit as usual."]
-          : token === null ? ["Tervin does not finish this one: continue or abort it with git in a pane."] : []),
-        ...(files.length === 0 ? ["Nothing is left to resolve."]
-          : word === "rebase" ? ["In a rebase, ours is what the commits are replayed onto and theirs is the commit being replayed."]
-          : ["Ours is what was here, and theirs is what came in."]),
+        ...(!operation ? [t("conflicts.noMergeOrRebaseIs")]
+          : token === null ? [t("conflicts.tervinDoesNotFinishThis")] : []),
+        ...(files.length === 0 ? [t("conflicts.nothingIsLeftToResolve")]
+          : word === "rebase" ? [t("conflicts.inARebaseOursIs")]
+          : [t("conflicts.oursIsWhatWasHere")]),
       ],
       files: files.map((file) => fileRow(checkout, file)),
       presses: token === null ? [] : [
-        asks(`${key}\u0000${token}\u0000continue`, `Continue the ${word}`,
-          `Git goes on with the ${word} and commits what is resolved here, with the message it prepared.`
-            + (runs.length > 0 ? ` It then runs: ${runs.join("; ")}` : ""),
-          async () => { await api.gitOperationContinue(checkout.root, token); return `The ${word} went on.`; }),
-        asks(`${key}\u0000${token}\u0000abort`, `Abort the ${word}`,
-          `This puts ${placeOf(checkout)} back to before the ${word}. Every resolution is lost`
-            + (lost.length > 0 ? `, and so is anything uncommitted in ${named(lost)}.` : "."),
-          async () => { await api.gitOperationAbort(checkout.root, token); return `The ${word} was aborted.`; }),
+        asks(`${key}\u0000${token}\u0000continue`, t("conflicts.continueThe", { word }),
+          t("conflicts.gitGoesOnWithThe", { word })
+            + (runs.length > 0 ? ` ${t("conflicts.itThenRuns", { runs: runs.join("; ") })}` : ""),
+          async () => { await api.gitOperationContinue(checkout.root, token); return t("conflicts.theWentOn", { word }); }),
+        asks(`${key}\u0000${token}\u0000abort`, t("conflicts.abortThe", { word }),
+          t("conflicts.thisPutsBackToBefore", { checkout: placeOf(checkout), word })
+            + (lost.length > 0 ? t("conflicts.andSoIsAnythingUncommitted", { lost: named(lost) }) : "."),
+          async () => { await api.gitOperationAbort(checkout.root, token); return t("conflicts.theWasAborted", { word }); }),
       ],
     };
   }
@@ -137,7 +138,7 @@ export function useConflicts(onWritten: () => void) {
   return {
     // Its block moved or went: the words are the person's, so they stay until put away.
     kept: !editing || !found || drawn ? null : {
-      label: `What you typed for ${editing.path}, which has changed since. Copy it to use it.`,
+      label: t("conflicts.whatYouTypedForWhich", { path: editing.path }),
       text: editing.text,
       onText: (text: string) => setEditing({ ...editing, text }),
       onClose: () => setEditing(null),
@@ -145,12 +146,12 @@ export function useConflicts(onWritten: () => void) {
     again: report.again,
     busy,
     done,
-    problem: problem ?? (report.problem ? `Conflicts could not be read: ${report.problem}` : null),
-    sentence: !found ? (report.problem ? null : "Reading conflicts.")
+    problem: problem ?? (report.problem ? t("conflicts.conflictsCouldNotBeRead", { problem: report.problem }) : null),
+    sentence: !found ? (report.problem ? null : t("conflicts.readingConflicts"))
       : found.checkouts.length > 0 ? null
-      : found.unread.length > 0 ? "No conflict in any checkout git could read."
-      : "No conflict in any checkout, and no merge or rebase in progress.",
-    unread: (found?.unread ?? []).map(({ checkout, why }) => `Not read: ${placeOf(checkout)}. ${why}`),
+      : found.unread.length > 0 ? t("conflicts.noConflictInAnyCheckout")
+      : t("conflicts.noConflictInAnyCheckout2"),
+    unread: (found?.unread ?? []).map(({ checkout, why }) => t("conflicts.notRead", { checkout: placeOf(checkout), why })),
     rows: (found?.checkouts ?? []).map(row),
   };
 }

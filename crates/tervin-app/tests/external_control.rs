@@ -24,6 +24,8 @@
 /// One agent and another (#1034), over the same socket.
 #[path = "external_control/agents.rs"]
 mod agents;
+#[path = "external_control/command_field.rs"]
+mod command_field;
 #[path = "support/contract.rs"]
 mod contract;
 #[path = "support/marks.rs"]

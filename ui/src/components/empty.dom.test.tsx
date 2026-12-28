@@ -96,7 +96,8 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { readAsWritten } from "../lib/aswritten.testkit";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { ACTION_STATUS, keymapFor } from "../lib/keymap";
@@ -168,7 +169,7 @@ function shippedFiles(match: RegExp): string[] {
 }
 
 function read(rel: string): string {
-  return readFileSync(resolve(uiSrc(), rel), "utf8");
+  return readAsWritten(resolve(uiSrc(), rel));
 }
 
 /**
@@ -686,7 +687,7 @@ const SITES: Site[] = [
   {
     file: "components/CommandPalette.tsx",
     // Limited to one kind (#985); `palette.limit.dom.test.tsx` reads the sentence.
-    says: "palette.limit.empty",
+    says: "Only that kind is searched while its name and a colon begin the field.",
     kind: "no-match",
   },
 
@@ -1518,6 +1519,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "and the sentences above them already say what docker answered.",
   },
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
+  "surfaces/settings/language.tsx": { sites: false, because: "One row: the languages there are, and English is always one." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
   "surfaces/settings/providers.tsx": {
@@ -1588,6 +1590,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "With no change recorded it says so in one sentence of its own, or that the list could not be read.",
   },
+  "surfaces/settings/phone.tsx": { sites: false, because: "A switch and at most one phone; with none it offers to pair one." },
   "surfaces/settings/newerversion.tsx": { sites: false, because: "A switch and one answer; it draws no list." },
   "surfaces/settings/checks.tsx": { sites: false, because: "A form. With no checks it is its one sentence and Add check." },
   "surfaces/settings/variables.tsx": {

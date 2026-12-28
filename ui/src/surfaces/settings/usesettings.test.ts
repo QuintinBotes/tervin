@@ -131,6 +131,7 @@ describe("the section model", () => {
         "keys",
         "ledger",
         "macos",
+        "phone",
         "providers",
         "reviewVoice",
         "reviewers",

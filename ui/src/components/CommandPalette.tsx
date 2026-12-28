@@ -138,14 +138,14 @@ import { useOtherWindows, windowName } from "./otherwindows";
  * their best match, so the first row, the one Return takes, is always the best match in
  * the palette and never merely the first row of the first group.
  */
-export const PALETTE_GROUPS = [
-  ["waiting", "Waiting on you"],
-  ["goto", "Go to"],
-  ["terminal", "Terminal"],
-  ["show", "Show"],
+export const PALETTE_GROUPS = () => [
+  ["waiting", t("commandPalette.waitingOnYou")],
+  ["goto", t("commandPalette.goTo")],
+  ["terminal", t("commandPalette.terminal")],
+  ["show", t("commandPalette.show")],
 ] as const;
 
-export type PaletteGroup = (typeof PALETTE_GROUPS)[number][0];
+export type PaletteGroup = ReturnType<typeof PALETTE_GROUPS>[number][0];
 
 /**
  * Every kind of row there is, and which group each is drawn in where the row does not say.
@@ -186,6 +186,11 @@ const GROUP_BY_CATEGORY = {
 export type PaletteKind = keyof typeof GROUP_BY_CATEGORY;
 const KINDS = Object.keys(GROUP_BY_CATEGORY) as PaletteKind[];
 
+const isKind = (kind: string): kind is PaletteKind => Object.hasOwn(GROUP_BY_CATEGORY, kind);
+
+/** A kind as it is drawn. The kind is an id, and stays what the code compares. The completion menu ranks kinds of its own. */
+const kindWord = (kind: string): string => (isKind(kind) ? t(`palette.kind.${kind}`) : kind);
+
 function groupOf(entry: Entry): PaletteGroup {
   return entry.group ?? GROUP_BY_CATEGORY[entry.category];
 }
@@ -198,7 +203,7 @@ function groupOf(entry: Entry): PaletteGroup {
 export function limitOf(query: string): { kind: PaletteKind | null; words: string } {
   const colon = query.indexOf(":");
   const name = query.slice(0, Math.max(colon, 0)).trim().toLowerCase();
-  const kind = KINDS.find((each) => each.toLowerCase() === name) ?? null;
+  const kind = KINDS.find((each) => each.toLowerCase() === name || kindWord(each).toLowerCase() === name) ?? null;
   // `file://` begins an address, not a search for a file.
   return kind && !query.startsWith("//", colon + 1) ? { kind, words: query.slice(colon + 1).trimStart() } : { kind: null, words: query };
 }
@@ -638,10 +643,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // there, with the whole request on screen. A palette row two characters of fuzzy
     // match from Return may never be an Allow.
     for (const item of waitingItems(s)) {
-      const needs = item.kind === "approval" ? `approve ${item.needs}` : item.needs;
+      const needs = item.kind === "approval" ? t("commandPalette.approve", { needs: item.needs }) : item.needs;
       out.push({
         id: `waiting.${item.id}`,
-        label: item.agent === null ? `Answer: ${needs}` : `Answer ${item.agent}: ${needs}`,
+        label: item.agent === null ? t("commandPalette.answer", { needs }) : t("commandPalette.answer2", { agent: item.agent, needs }),
         category: "Waiting",
         waiting: item.kind === "approval" ? "waitingApproval" : "waitingAnswer",
         run: () => s.showWaiting(item),
@@ -650,24 +655,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
 
     out.push({
       id: "show.sleepy-mode",
-      label: "Sleepy Mode",
+      label: t("commandPalette.sleepyMode"),
       category: "Show",
       typedOnly: true,
       run: () => {
-        void api.startSleepyMode().catch(() => s.pushNotice("Could not start Sleepy Mode."));
+        void api.startSleepyMode().catch(() => s.pushNotice(t("commandPalette.couldNotStartSleepyMode")));
       },
     });
 
     out.push({
       id: "preview.open",
-      label: "Open preview",
+      label: t("commandPalette.openPreview"),
       category: "Show",
       typedOnly: true,
       run: () => {},
       ask: {
         prompt:
-          "Enter a port, a host and port, or a full localhost address. " +
-          "Return opens the page on this machine in its own window, which keeps nothing when it closes.",
+          t("commandPalette.enterAPortAHost"),
         placeholder: "3000",
         answered: (address) => {
           // The palette is the one opener; no agent path reaches `preview_open` (034 FR-006).
@@ -680,14 +684,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
 
     out.push({
       id: "internet.open",
-      label: "Open internet page",
+      label: t("commandPalette.openInternetPage"),
       category: "Show",
       typedOnly: true,
       run: () => {},
       ask: {
         prompt:
-          "Enter a site's https address. Return opens it in a window of your own: Tervin lets " +
-          "no agent open, read or drive it. It keeps nothing when it closes.",
+          t("commandPalette.enterASitesHttpsAddress"),
         placeholder: "example.com",
         answered: (address) => {
           void api.internetOpen(address).catch((error: unknown) => {
@@ -716,28 +719,26 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // The same two, in a pane of this window (#1029).
     out.push({
       id: "preview.split",
-      label: "Open preview in a split",
+      label: t("commandPalette.openPreviewInASplit"),
       category: "Show",
       typedOnly: true,
       run: () => {},
       ask: {
         prompt:
-          "Enter a port, a host and port, or a full localhost address. " +
-          "Return opens the page on this machine in a pane beside the one in focus. It keeps no cookies.",
+          t("commandPalette.enterAPortAHost2"),
         placeholder: "3000",
         answered: (address) => openPageInSplit(address, false),
       },
     });
     out.push({
       id: "internet.split",
-      label: "Open internet page in a split",
+      label: t("commandPalette.openInternetPageInA"),
       category: "Show",
       typedOnly: true,
       run: () => {},
       ask: {
         prompt:
-          "Enter a site's https address. Return opens it in a pane beside the one in focus: Tervin lets " +
-          "no agent open, read or drive it. Neither cookies nor the address are kept.",
+          t("commandPalette.enterASitesHttpsAddress2"),
         placeholder: "example.com",
         answered: (address) => openPageInSplit(address, true),
       },
@@ -747,7 +748,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // own switch in Settings, Readouts; these rows answer once and leave the switch alone.
     out.push({
       id: "show.tokens",
-      label: "Token use for this pane",
+      label: t("commandPalette.tokenUseForThisPane"),
       category: "Show",
       run: () => {
         const paneId = focusedPane();
@@ -755,8 +756,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         const tokens = railCost(thread ?? null)?.tokens ?? null;
         s.pushNotice(
           thread && tokens !== null
-            ? `${thread.title} has reported ${formatTokens(tokens)} tokens.`
-            : "No agent in the focused pane has reported token use.",
+            ? t("commandPalette.hasReportedTokens", { title: thread.title, tokens: formatTokens(tokens) })
+            : t("commandPalette.noAgentInTheFocused"),
         );
       },
     });
@@ -764,7 +765,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "show.cost",
       // Not "Cost today", which the design draws: no runtime dates what it reports, so
       // the sum is of this window's Threads and the label says that.
-      label: "Cost reported in this window",
+      label: t("commandPalette.costReportedInThisWindow"),
       category: "Show",
       run: () => {
         const priced = Object.values(s.threads)
@@ -772,41 +773,41 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           .filter((usd): usd is number => usd !== null);
         s.pushNotice(
           priced.length === 0
-            ? "No agent in this window has reported a cost. Most runtimes report tokens and no price."
-            : `${formatUsd(priced.reduce((a, b) => a + b, 0))} reported by ${plural(priced.length, "agent")} in this window.`,
+            ? t("commandPalette.noAgentInThisWindow")
+            : t("commandPalette.reportedByAgentsInThis", { cost: formatUsd(priced.reduce((a, b) => a + b, 0)), n: priced.length }),
         );
       },
     });
     out.push({
       id: "show.load",
-      label: "Machine load",
+      label: t("commandPalette.machineLoad"),
       category: "Show",
       run: () => {
         const says = (name: string, reading: api.LoadReading) =>
           reading.state === "observed" ? `${name} ${Math.round(reading.percent)}%` : `${name}: ${reading.reason}`;
         void api.systemLoad().then(
-          (load) => s.pushNotice(`${says("CPU", load.cpu)}. ${says("Memory", load.memory)}.`),
-          (error: unknown) => s.pushNotice(`Tervin could not ask this machine for its load: ${describeError(error)}`),
+          (load) => s.pushNotice(`${says("CPU", load.cpu)}. ${says(t("commandPalette.memory"), load.memory)}.`),
+          (error: unknown) => s.pushNotice(t("commandPalette.tervinCouldNotAskThis", { reason: describeError(error) })),
         );
       },
     });
     out.push({
       id: "show.versions",
-      label: "Tool versions",
+      label: t("commandPalette.toolVersions"),
       category: "Show",
       run: () => {
         const says = (name: string, v: api.ToolVersion) =>
           v.state === "version" ? `${name} ${v.text}` : `${name}: ${v.reason}`;
         void api.toolchain().then(
           (tools) => s.pushNotice(`${says("Node", tools.node)}. ${says("pnpm", tools.pnpm)}.`),
-          (error: unknown) => s.pushNotice(`Tervin could not ask this machine which versions are installed: ${describeError(error)}`),
+          (error: unknown) => s.pushNotice(t("commandPalette.tervinCouldNotAskThis2", { reason: describeError(error) })),
         );
       },
     });
 
     out.push({
       id: "show.runsIn",
-      label: "What this pane runs in",
+      label: t("commandPalette.whatThisPaneRunsIn"),
       category: "Show",
       run: () => {
         const paneId = focusedPane();
@@ -814,7 +815,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         void (backendId ? api.paneRunsIn(backendId, true) : Promise.resolve(null)).then(
           // The notice names no pane, so it is dropped where the focus moved on meanwhile.
           (seen) => focusedPane() === paneId && s.pushNotice(runsInNotice(seen)),
-          (error: unknown) => s.pushNotice(`Tervin could not ask what this pane runs in: ${describeError(error)}`),
+          (error: unknown) => s.pushNotice(t("commandPalette.tervinCouldNotAskWhat", { reason: describeError(error) })),
         );
       },
     });
@@ -823,7 +824,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Terminal group, and the design draws the `+` there.
     out.push({
       id: "tab.new",
-      label: "New tab",
+      label: t("commandPalette.newTab"),
       category: "Workspace",
       icon: Plus,
       hint: chord("tab.new"),
@@ -831,7 +832,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "pane.new",
-      label: "New pane",
+      label: t("commandPalette.newPane"),
       category: "Workspace",
       icon: Plus,
       hint: chord("pane.new"),
@@ -861,7 +862,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // start a Thread was to notice the Send button had renamed itself.
     out.push({
       id: "thread.new",
-      label: "New Thread",
+      label: t("commandPalette.newThread"),
       category: "Agents",
       hint: chord("thread.new"),
       run: () => {
@@ -874,7 +875,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const thread of Object.values(s.threads)) {
       out.push({
         id: `thread.open.${thread.id}`,
-        label: `Open Thread, ${thread.title}`,
+        label: t("commandPalette.openThread", { title: thread.title }),
         category: "Agents",
         hint: thread.role?.name,
         run: () => {
@@ -898,11 +899,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const profile of s.terminalProfiles?.profiles ?? []) {
       out.push({
         id: `terminal.profile.${profile.id}`,
-        label: `New pane · ${profile.name}`,
+        label: t("commandPalette.newPane2", { name: profile.name }),
         category: "Terminal profiles",
         hint:
           s.terminalProfiles?.default_profile === profile.id
-            ? "default for new panes"
+            ? t("commandPalette.defaultForNewPanes")
             : undefined,
         run: () => void s.launchTerminalProfile(profile.id),
       });
@@ -928,7 +929,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({
       id: "commands.history",
       group: "show",
-      label: "Command history",
+      label: t("commandPalette.commandHistory"),
       category: "Workspace",
       hint: chord("commands.history"),
       run: () => s.setCommandHistory(true),
@@ -936,7 +937,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({
       id: "commands.saved",
       group: "show",
-      label: "Saved commands",
+      label: t("commandPalette.savedCommands"),
       category: "Workspace",
       hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
@@ -971,7 +972,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       group: "show",
       // No clause after the name explaining what the directory holds: the panel this
       // opens draws that in full, and a row is a name and a route.
-      label: "Project directory: .tervin/",
+      label: t("commandPalette.projectDirectoryTervin"),
       category: "Workspace",
       // No hint until the directory has actually been read. A row that said "found ·
       // not enabled" before anything was looked at would be reporting a state from
@@ -979,10 +980,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: !s.workspaceDir
         ? undefined
         : !s.workspaceDir.present
-          ? "this project has none"
+          ? t("commandPalette.thisProjectHasNone")
           : s.workspaceDir.consent.state === "given"
-            ? "enabled"
-            : "found · not enabled",
+            ? t("commandPalette.enabled")
+            : t("commandPalette.foundNotEnabled"),
       run: () => s.setWorkspaceDirOpen(true),
     });
     // The route to running a committed workflow, and the only one: a workflow is never
@@ -999,9 +1000,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: !s.workspaceDir
         ? undefined
         : workflowCount(s.workspaceDir) === 0
-          ? "this project has none"
-          : `${workflowCount(s.workspaceDir)} in .tervin/` +
-            (s.workspaceDir.consent.state === "given" ? "" : " · not enabled"),
+          ? t("commandPalette.thisProjectHasNone")
+          : t("commandPalette.inTervin", { workspaceDir: workflowCount(s.workspaceDir) }) +
+            (s.workspaceDir.consent.state === "given" ? "" : ` ${t("commandPalette.notEnabled")}`),
       run: () => s.setWorkflowsOpen(true),
     });
     // Notebooks, beside the workflows they share a directory with. A notebook is prose
@@ -1015,9 +1016,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: !s.workspaceDir
         ? undefined
         : notebookCount(s.workspaceDir) === 0
-          ? "this project has none"
-          : `${notebookCount(s.workspaceDir)} in .tervin/` +
-            (s.workspaceDir.consent.state === "given" ? "" : " · reading only"),
+          ? t("commandPalette.thisProjectHasNone")
+          : t("commandPalette.inTervin", { workspaceDir: notebookCount(s.workspaceDir) }) +
+            (s.workspaceDir.consent.state === "given" ? "" : ` ${t("commandPalette.readingOnly")}`),
       run: () => s.setNotebooksOpen(true),
     });
     // Labelled for what the list actually holds. "Paste history" alone would read as the
@@ -1033,7 +1034,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({
       id: "directory.jump",
       group: "show",
-      label: "Jump to a directory",
+      label: t("commandPalette.jumpToADirectory"),
       category: "Workspace",
       hint: chord("directory.jump"),
       run: () => s.setDirectoryJump(true),
@@ -1046,7 +1047,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // would have been invisible: nothing in the interface says the root is a guess.
     out.push({
       id: "project.open",
-      label: "Open a different project",
+      label: t("commandPalette.openADifferentProject"),
       category: "Workspace",
       // How long a choice made here lasts, which is the one thing about this row a user
       // cannot find out anywhere else. Since spec 36 the root follows the focused pane's
@@ -1058,7 +1059,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       // takes the end of the path with it. Nothing is lost from the interface — the
       // identity button that opens this palette shows the same root on its face and the
       // absolute path in its tooltip.
-      hint: "until the focused pane moves it",
+      hint: t("commandPalette.untilTheFocusedPaneMoves"),
       run: () => void chooseProject(s),
     });
     // Also the last two entries of the top bar's overflow menu, which was removed
@@ -1067,7 +1068,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // from the Review surface otherwise opens a search over a terminal nobody can see.
     out.push({
       id: "search.terminal",
-      label: "Find in terminal",
+      label: t("commandPalette.findInTerminal"),
       category: "Workspace",
       hint: chord("search.open"),
       // The keymap's own, which knows a pane that shows a file.
@@ -1085,7 +1086,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // whether the keyboard rows below still owe this action a row of its own.
     out.push({
       id: "split.h",
-      label: "Split right",
+      label: t("commandPalette.splitRight"),
       category: "Workspace",
       icon: Columns2,
       hint: chord("pane.split.right"),
@@ -1093,20 +1094,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "split.v",
-      label: "Split down",
+      label: t("commandPalette.splitDown"),
       category: "Workspace",
       hint: chord("pane.split.down"),
       run: () => s.splitFocusedPane("column", freshPane()),
     });
     for (const [id, label, forward] of [
-      ["pane.undo", "Undo layout change", false],
-      ["pane.redo", "Redo layout change", true],
+      ["pane.undo", t("commandPalette.undoLayoutChange"), false],
+      ["pane.redo", t("commandPalette.redoLayoutChange"), true],
     ] as const) {
       out.push({ id, label, category: "Workspace", hint: chord(id), run: () => stepPaneLayout(forward) });
     }
     out.push({
       id: "pane.zoom",
-      label: "Zoom pane",
+      label: t("commandPalette.zoomPane"),
       category: "Workspace",
       hint: chord("pane.zoom"),
       run: () => s.toggleZoom(),
@@ -1167,7 +1168,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({
       id: "inspector.toggle",
       group: "show",
-      label: s.inspectorOpen ? "Hide the context inspector" : "Show the context inspector",
+      label: s.inspectorOpen ? t("commandPalette.hideTheContextInspector") : t("commandPalette.showTheContextInspector"),
       category: "Workspace",
       run: () => s.toggleInspector(),
     });
@@ -1177,7 +1178,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const preset of ARRANGE_PRESETS) {
       out.push({
         id: `arrange.${preset.id}`,
-        label: `Arrange panes: ${preset.label}`,
+        label: t("commandPalette.arrangePanes", { label: preset.label }),
         category: "Panes",
         run: () => {
           s.setSurface("terminal");
@@ -1193,7 +1194,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         if (paneId === null || tab.id === s.activeTabId || !tab.root) continue;
         out.push({
           id: `pane.totab.${tab.id}`,
-          label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+          label: t("commandPalette.movePaneToTab", { tabDisplayTitle: tabDisplayTitle(tab, s.panes) }),
           category: "Panes",
           run: () => s.movePaneToTab(paneId, tab.id),
         });
@@ -1201,14 +1202,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     out.push({
       id: "pane.swap",
-      label: "Swap pane with next",
+      label: t("commandPalette.swapPaneWithNext"),
       category: "Workspace",
       hint: chord("pane.swap"),
       run: () => s.swapFocusedPane(),
     });
     out.push({
       id: "pane.detach",
-      label: "Detach pane to new tab",
+      label: t("commandPalette.detachPaneToNewTab"),
       category: "Workspace",
       hint: chord("pane.detach"),
       run: () => {
@@ -1250,9 +1251,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const surface of SURFACES) {
       out.push({
         id: `surface.${surface.id}`,
-        label: `Go to ${surface.label}`,
+        label: t("commandPalette.goTo2", { label: surface.label }),
         // The design's words in the menu: the place's name, and History says what it holds.
-        menuLabel: surface.id === "history" ? "History: commands, runs, and decisions" : surface.label,
+        menuLabel: surface.id === "history" ? t("commandPalette.historyCommandsRunsAndDecisions") : surface.label,
         category: "Surface",
         icon: SIDEBAR_PLACES.has(surface.id) ? NAV_ICONS[surface.id] : Ellipsis,
         // Settings' one default chord is ⌘, and it is `settings.open`'s; drawn here too,
@@ -1263,54 +1264,54 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     // The four surfaces spec 048 folded into Board and History, each under the name it
     // had, opening the view it became. A search for "ledger" or "runs" still finds it.
-    out.push({ id: "view.requests", label: "Requests Tervin made", category: "Surface", hint: "in Diagnostics", typedOnly: true, run: () => s.showRequests() });
-    out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", typedOnly: true, run: () => s.showBoard("specs") });
-    out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", typedOnly: true, run: () => s.showHistory("runs") });
-    out.push({ id: "view.review.graph", label: "Commit graph", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("graph") });
-    out.push({ id: "view.review.commit", label: "Commit and push", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("commit") });
-    out.push({ id: "view.review.compare", label: "Compare with a branch or commit", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("compare") });
-    out.push({ id: "view.review.pull", label: "Open a pull request from a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("pull") });
+    out.push({ id: "view.requests", label: t("commandPalette.requestsTervinMade"), category: "Surface", hint: t("commandPalette.inDiagnostics"), typedOnly: true, run: () => s.showRequests() });
+    out.push({ id: "view.specs", label: t("commandPalette.specs"), category: "Surface", hint: t("commandPalette.onTheBoard"), typedOnly: true, run: () => s.showBoard("specs") });
+    out.push({ id: "view.runs", label: t("commandPalette.runs"), category: "Surface", hint: t("commandPalette.inHistory"), typedOnly: true, run: () => s.showHistory("runs") });
+    out.push({ id: "view.review.graph", label: t("commandPalette.commitGraph"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("graph") });
+    out.push({ id: "view.review.commit", label: t("commandPalette.commitAndPush"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("commit") });
+    out.push({ id: "view.review.compare", label: t("commandPalette.compareWithABranchOr"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("compare") });
+    out.push({ id: "view.review.pull", label: t("commandPalette.openAPullRequestFrom"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("pull") });
     out.push({
       id: "view.review.blame",
-      label: "Blame a file",
+      label: t("commandPalette.blameAFile"),
       category: "Surface",
-      hint: "in Review",
+      hint: t("commandPalette.inReview"),
       typedOnly: true,
       run: () => s.showReview("blame", { root: null, path: s.reviewFile }),
     });
-    out.push({ id: "view.review.stashes", label: "Stashes", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("stashes") });
-    out.push({ id: "view.review.rebase", label: "Rebase a branch", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("rebase") });
-    out.push({ id: "view.review.checkpoints", label: "Checkpoints", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("checkpoints") });
-    out.push({ id: "view.review.launchpad", label: "Launchpad", category: "Surface", hint: "in Review", typedOnly: true, run: () => s.showReview("launchpad") });
+    out.push({ id: "view.review.stashes", label: t("commandPalette.stashes"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("stashes") });
+    out.push({ id: "view.review.rebase", label: t("commandPalette.rebaseABranch"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("rebase") });
+    out.push({ id: "view.review.checkpoints", label: t("commandPalette.checkpoints"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("checkpoints") });
+    out.push({ id: "view.review.launchpad", label: t("commandPalette.launchpad"), category: "Surface", hint: t("commandPalette.inReview"), typedOnly: true, run: () => s.showReview("launchpad") });
     out.push({
       id: "view.decisions",
-      label: "Decisions, the Ledger",
+      label: t("commandPalette.decisionsTheLedger"),
       category: "Surface",
       typedOnly: true,
-      hint: "in History",
+      hint: t("commandPalette.inHistory"),
       run: () => s.showHistory("decisions"),
     });
     // The features the design does not draw and the top bar and rail used to reach. Each
     // is a row here so that removing a control was never removing a capability.
     out.push({
       id: "view.prompts",
-      label: "Prompt history",
+      label: t("commandPalette.promptHistory"),
       category: "Show",
-      hint: "in History",
+      hint: t("commandPalette.inHistory"),
       run: () => s.showHistory("prompts"),
     });
     out.push({
       id: "ledger.seal",
-      label: "Check the Ledger's seal",
+      label: t("commandPalette.checkTheLedgersSeal"),
       category: "Show",
       // Opens the view the Check button is on: the check reads every row and says what
       // it found there, and a notice is too small to hold that.
-      hint: "in History, Decisions",
+      hint: t("commandPalette.inHistoryDecisions"),
       run: () => s.showHistory("decisions"),
     });
     out.push({
       id: "terminal.threads",
-      label: s.threadsColumnOpen ? "Hide the Threads column" : "Show the Threads column",
+      label: s.threadsColumnOpen ? t("commandPalette.hideTheThreadsColumn") : t("commandPalette.showTheThreadsColumn"),
       category: "Show",
       run: () => {
         s.setSurface("terminal");
@@ -1319,7 +1320,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "terminal.agents",
-      label: s.agentsPanelPinned ? "Hide the pinned Agents panel" : "Show the pinned Agents panel",
+      label: s.agentsPanelPinned ? t("commandPalette.hideThePinnedAgentsPanel") : t("commandPalette.showThePinnedAgentsPanel"),
       category: "Show",
       hint: chord("inspector.toggle"),
       run: () => {
@@ -1330,10 +1331,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     out.push({
       id: "review.repository",
       label: s.repositoryColumnOpen
-        ? "Hide the repository beside Review"
-        : "Show the repository beside Review",
+        ? t("commandPalette.hideTheRepositoryBesideReview")
+        : t("commandPalette.showTheRepositoryBesideReview"),
       category: "Show",
-      hint: "branch, upstream and any rebase or merge",
+      hint: t("commandPalette.branchUpstreamAndAnyRebase"),
       run: () => {
         s.setSurface("review");
         s.setRepositoryColumn(!s.repositoryColumnOpen);
@@ -1341,7 +1342,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "terminal.dock",
-      label: s.graphDockOpen ? "Hide the agent graph dock" : "Show the agent graph dock",
+      label: s.graphDockOpen ? t("commandPalette.hideTheAgentGraphDock") : t("commandPalette.showTheAgentGraphDock"),
       category: "Show",
       run: () => {
         s.setSurface("terminal");
@@ -1350,32 +1351,32 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     out.push({
       id: "graph.code",
-      label: "Show the code map",
+      label: t("commandPalette.showTheCodeMap"),
       category: "Show",
       // Opening it lists the root and nothing else; a source is read when its row is pressed.
-      hint: "the Graph surface's Code view",
+      hint: t("commandPalette.theGraphSurfacesCodeView"),
       run: () => s.showGraph("code"),
     });
     out.push({
       id: "sidebar.width",
-      label: s.railExpanded ? "Collapse the sidebar to icons" : "Expand the sidebar",
+      label: s.railExpanded ? t("commandPalette.collapseTheSidebarToIcons") : t("commandPalette.expandTheSidebar"),
       category: "Show",
       // Below 1000px of window the sidebar is the rail whatever this says.
-      hint: "in a window 1000px or wider",
+      hint: t("commandPalette.inAWindow1000pxOr"),
       run: () => s.setRailExpanded(!s.railExpanded),
     });
     out.push({
       id: "keyhints.toggle",
-      label: s.appearance.keyHints ? "Hide the keyboard hints" : "Show the keyboard hints",
+      label: s.appearance.keyHints ? t("commandPalette.hideTheKeyboardHints") : t("commandPalette.showTheKeyboardHints"),
       category: "Show",
       run: () => s.setAppearance({ keyHints: !s.appearance.keyHints }),
     });
     // Three that live in Settings and have no route of their own to a section, so the row
     // says where it lands.
     for (const [id, label] of [
-      ["settings.quick", "Quick terminal: its chord, in Settings"],
-      ["settings.triggers", "Triggers, in Settings"],
-      ["settings.palettes", "Terminal palettes and their editor, in Settings"],
+      ["settings.quick", t("commandPalette.quickTerminalItsChordIn")],
+      ["settings.triggers", t("commandPalette.triggersInSettings")],
+      ["settings.palettes", t("commandPalette.terminalPalettesAndTheirEditor")],
     ] as const) {
       out.push({ id, label, category: "Show", run: () => s.setSurface("settings") });
     }
@@ -1433,7 +1434,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     if (activeTab) {
       out.push({
         id: "tab.rename",
-        label: "Rename tab",
+        label: t("commandPalette.renameTab"),
         category: "Tab",
         // What it is called now, so the row says which tab it lands on without a second
         // sentence — the strip may be off screen behind another surface.
@@ -1448,11 +1449,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // that does nothing. A control with no undo is one people stop using, so the
           // undo has to be written down; it just has to be written down truthfully.
           prompt:
-            "This tab takes the name and keeps it, whatever the program in it calls " +
-            "itself. Return renames it; Escape closes without renaming. To give the " +
-            "name back to the pane, rename the tab in the strip and leave the field " +
-            "empty.",
-          placeholder: "New name for this tab",
+            t("commandPalette.thisTabTakesTheName"),
+          placeholder: t("commandPalette.newNameForThisTab"),
           answered: (name) => {
             s.setSurface("terminal");
             s.renameTab(activeTab.id, name);
@@ -1582,10 +1580,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       if (paneId !== null) {
         out.push({
           id: "pane.rename",
-          label: "Rename pane",
+          label: t("commandPalette.renamePane"),
           category: "Tab",
           // What it is called now, which is the ordinal until somebody has named it.
-          hint: s.panes[paneId]?.name ?? "in the well's header",
+          hint: s.panes[paneId]?.name ?? t("commandPalette.inTheWellsHeader"),
           run: () => {
             // The header is on the terminal surface, so a rename opened from Review
             // would put a field somewhere nobody can see.
@@ -1642,7 +1640,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       if (asksFirst(config)) continue;
       out.push({
         id: `arrangement.replace.${config.id}`,
-        label: `Replace this tab with ${config.name}`,
+        label: t("commandPalette.replaceThisTabWith", { name: config.name }),
         category: "Arrangement",
         hint,
         typedOnly: true,
@@ -1657,13 +1655,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     if (activeTab?.root) {
       out.push({
         id: "arrangement.savetab",
-        label: "Save this tab as a layout",
+        label: t("commandPalette.saveThisTabAsA"),
         category: "Arrangement",
         hint: tabDisplayTitle(activeTab, s.panes),
         run: () => {},
         ask: {
-          prompt: "The tabs and panes of this tab, saved under a name. Return saves; Escape closes without saving.",
-          placeholder: "Name for this layout",
+          prompt: t("commandPalette.theTabsAndPanesOf"),
+          placeholder: t("commandPalette.nameForThisLayout"),
           answered: (name) => void s.saveLayout(name, {}, activeTab.id),
         },
       });
@@ -1696,20 +1694,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // empty state below, rather than a Help category with nothing behind it.
     out.push({
       id: "keybindings.reference",
-      label: "Keyboard reference",
+      label: t("commandPalette.keyboardReference"),
       category: "Help",
       hint: chord("keybindings.reference"),
       run: () => s.setReference(true),
     });
     out.push({
       id: "help.welcome",
-      label: "Welcome to Tervin",
+      label: t("commandPalette.welcomeToTervin"),
       category: "Help",
       run: () => s.setWelcome(true),
     });
     out.push({
       id: "settings",
-      label: "Open settings",
+      label: t("commandPalette.openSettings"),
       category: "Workspace",
       group: "goto",
       // One of the four ids the keymap spells differently; `BINDING_BY_ENTRY` is where
@@ -1733,7 +1731,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // after changing branches.
     out.push({
       id: "index.rebuild",
-      label: "Rebuild the file index",
+      label: t("commandPalette.rebuildTheFileIndex"),
       category: "Workspace",
       run: () => {
         void api.pathIndexRebuild().catch((error: unknown) => {
@@ -1749,7 +1747,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     for (const profile of s.agents?.profiles ?? []) {
       out.push({
         id: `agent.${profile.id}`,
-        label: `Agent: ${profile.name}`,
+        label: t("commandPalette.agent", { name: profile.name }),
         category: "Agents",
         hint: profile.badge ?? profile.runtime_id,
         run: () => s.setActiveProfile(profile.id),
@@ -1789,7 +1787,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // command however many lines it spans. "3 steps" against a Warp file would be
           // describing it in words its author never used.
           hint:
-            plural(entry.commands.length, "command line") + (enabled ? "" : " · not enabled"),
+            plural(entry.commands.length, "command line") + (enabled ? "" : ` ${t("commandPalette.notEnabled")}`),
           run: () => s.setWorkflowsOpen(true, entry.path),
         });
       } else if (entry.member === "notebook") {
@@ -1801,8 +1799,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // notebook opens either way, and it is running a cell of one that is gated.
           hint:
             (entry.commands.length === 0
-              ? "no runnable cells"
-              : plural(entry.commands.length, "cell")) + (enabled ? "" : " · reading only"),
+              ? t("commandPalette.noRunnableCells")
+              : plural(entry.commands.length, "cell")) + (enabled ? "" : ` ${t("commandPalette.readingOnly")}`),
           run: () => s.setNotebooksOpen(true, entry.path),
         });
       }
@@ -1996,8 +1994,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // was what made six of these rows close the palette in silence.
           s.pushNotice(
             pane === null
-              ? `“${binding.label}” acts on the focused pane, and there is none.`
-              : `Nothing in this window answers “${binding.label}”.`,
+              ? t("commandPalette.actsOnTheFocusedPane", { label: binding.label })
+              : t("commandPalette.nothingInThisWindowAnswers", { label: binding.label }),
           );
         },
       });
@@ -2061,7 +2059,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `split.${file.path}`,
         label: t("palette.openInSplit", { path: file.path }),
         category: "File",
-        hint: "split",
+        hint: t("palette.hint.split"),
         run: () => {
           openFileInSplit(file.path.startsWith("/") ? file.path : `${root}/${file.path}`);
           return true;
@@ -2099,7 +2097,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Into the four groups. Each keeps the order its rows already had, which is the
     // ranking; the groups themselves are in the design's order while nothing is typed and
     // in order of their best match once something is, so row zero is the best match.
-    const groups = PALETTE_GROUPS.map(([id, heading]) => ({
+    const groups = PALETTE_GROUPS().map(([id, heading]) => ({
       id,
       heading,
       rows: matched.filter((entry) => groupOf(entry) === id),
@@ -2249,7 +2247,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           }
         }}
         placeholder={ask?.placeholder ?? t("palette.placeholder")}
-        aria-label={ask === null ? "Command or search" : ask.placeholder}
+        aria-label={ask === null ? t("commandPalette.commandOrSearch") : ask.placeholder}
         // Focus never leaves this input, so without these the arrow keys move a
         // highlight a screen reader is never told about.
         aria-controls="palette-results"
@@ -2273,12 +2271,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                 pressed={each === kind}
                 className="h-6 px-2 text-xs font-normal"
                 onPressedChange={(on) => {
-                  setQuery(on ? `${each.toLowerCase()}: ${words}` : words);
+                  setQuery(on ? `${kindWord(each).toLowerCase()}: ${words}` : words);
                   inputRef.current?.focus();
                 }}
               >
                 {each === kind && <Check aria-hidden className="size-3" />}
-                {each}
+                {kindWord(each)}
               </Toggle></li>
             ))}
         </ul>
@@ -2291,7 +2289,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           // appears to have been ignored.
           <CommandEmpty data-testid="palette-ask">
             {ask.prompt}
-            {query.trim().length === 0 ? " Nothing is sent while the box is empty." : ""}
+            {query.trim().length === 0 ? ` ${t("commandPalette.nothingIsSentWhileThe")}` : ""}
           </CommandEmpty>
         ) : results.length === 0 && kind !== null ? (
           <CommandEmpty data-testid="palette-empty">
@@ -2307,21 +2305,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
              * nothing is the dead end this is here to remove.
              */}
             {focusedPaneId === null
-              ? `Nothing matches “${query}”, and there is no focused pane to put it in.`
-              : `Nothing matches “${query}”. Return types it at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.`}{" "}
+              ? t("commandPalette.nothingMatchesAndThereIs", { query })
+              : t("commandPalette.nothingMatchesReturnTypesIt", { query })}{" "}
             {/*
               What was searched, as a list. Every source is named: an empty state that
               leaves one out is one a reader will conclude the palette cannot search.
               The commit bound stays, because a number there is what keeps "commits"
               from reading as all of them.
-            */}
-            The palette covers what is waiting on you, actions and the chords they are
-            bound to, surfaces, layouts, arrangements, tabs, background tasks, agent
-            profiles, this project's workflows, notebooks and every file, command history,
-            aliases, branches, the last {RECENT_COMMITS} commits, SSH hosts and saved
-            connections. There are no help articles: the keyboard reference is the only
-            document Tervin ships.
-          </CommandEmpty>
+            */}{t("commandPalette.thePaletteCoversWhatIs", { rECENTCOMMITS: RECENT_COMMITS })}</CommandEmpty>
         ) : (
           // The list the input's `aria-controls` names. A row is pointed at by
           // `aria-activedescendant`, which is why each one has an id of its own, and the
@@ -2351,12 +2342,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           kept for a screen reader. */}
                       {typed ? (
                         <span style={{ width: CATEGORY_COLUMN, flex: "none", fontSize: 12 }}>
-                          {entry.category}
+                          {kindWord(entry.category)}
                         </span>
                       ) : (
                         <>
                           <RowIcon entry={entry} />
-                          <span className="sr-only">{entry.category}</span>
+                          <span className="sr-only">{kindWord(entry.category)}</span>
                         </>
                       )}
                       {/*
@@ -2517,7 +2508,7 @@ export function rank<T extends Pick<Entry, "label" | "hint" | "reason" | "keys">
     // reader who saw a sentence on a row has only its words to come back with. The
     // parenthesis matters — `toLowerCase` on a concatenation and not on its last piece.
     const haystack = (
-      `${entry.label} ${entry.category} ${entry.hint ?? ""} ` +
+      `${entry.label} ${kindWord(entry.category)} ${entry.hint ?? ""} ` +
       `${entry.reason ?? ""} ${entry.keys ?? ""}`
     ).toLowerCase();
     const label = entry.label.toLowerCase();
@@ -2527,7 +2518,7 @@ export function rank<T extends Pick<Entry, "label" | "hint" | "reason" | "keys">
     else if (label.includes(q)) score = 700;
     else if (haystack.includes(q)) score = 400;
     else if (isSubsequence(q, label)) score = 200;
-    else if (isSubsequence(q, `${label} ${entry.category.toLowerCase()}`)) score = 100;
+    else if (isSubsequence(q, `${label} ${kindWord(entry.category).toLowerCase()}`)) score = 100;
 
     if (score > 0) {
       // Shorter labels win ties: they are usually the more general action.
@@ -2598,7 +2589,7 @@ function notebookCount(dir: api.WorkspaceDirectory): number {
 function branchHint(branch: api.Branch): string | undefined {
   const subject = branch.last_commit_subject ?? undefined;
   if (!branch.is_head) return subject;
-  return subject === undefined ? "current" : `current · ${subject}`;
+  return subject === undefined ? t("palette.hint.current") : `${t("palette.hint.current")} · ${subject}`;
 }
 
 /**
@@ -2619,7 +2610,7 @@ function branchHint(branch: api.Branch): string | undefined {
 export function commitHint(commit: api.Commit): string {
   return commit.external
     ? `${commit.short_sha} · ${commit.author_name}`
-    : `${commit.short_sha} · names Tervin in its message`;
+    : t("commandPalette.namesTervinInItsMessage", { shortSha: commit.short_sha });
 }
 
 /**

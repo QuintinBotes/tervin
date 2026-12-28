@@ -16,8 +16,8 @@ import { dayLabel, formatClock } from "../lib/time";
 
 const STATE_WORD: Record<Exclude<TaskState, null>, string> = {
   completed: "done",
-  in_progress: "in progress",
-  pending: "to do",
+  get in_progress() { return t("threadRecord.inProgress"); },
+  get pending() { return t("threadRecord.toDo"); },
 };
 
 export function ThreadRecord({ thread }: { thread: ThreadView }) {

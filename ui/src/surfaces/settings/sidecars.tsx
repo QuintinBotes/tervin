@@ -82,17 +82,17 @@ export function SidecarsSection() {
           ))}
           <div className="flex gap-2">
             {row.running ? (
-              <SettingsButton variant="ghost" size="inline" label={`Stop ${row.name}`} onClick={() => void stop(row)}>
+              <SettingsButton variant="ghost" size="inline" label={t("sidecars.stop2", { name: row.name })} onClick={() => void stop(row)}>
                 {t("sidecars.stop")}
               </SettingsButton>
             ) : (
               row.unmet.length === 0 && (
-                <SettingsButton variant="primary" size="inline" label={`Start ${row.name}`} onClick={() => void start(row)}>
+                <SettingsButton variant="primary" size="inline" label={t("sidecars.start2", { name: row.name })} onClick={() => void start(row)}>
                   {t("sidecars.start")}
                 </SettingsButton>
               )
             )}
-            <SettingsButton variant="ghost" size="inline" label={`Log of ${row.name}`} onClick={() => void log(row)}>
+            <SettingsButton variant="ghost" size="inline" label={t("sidecars.logOf", { name: row.name })} onClick={() => void log(row)}>
               {t("sidecars.log")}
             </SettingsButton>
           </div>

@@ -265,6 +265,32 @@ impl World {
         Self::taken_back(&self.state).await
     }
 
+    /// `holds::stop`, with a session it reads given to this window.
+    async fn stopped_in(state: &Arc<AppState>, id: &ThreadId) -> Result<(), CommandError> {
+        let register = |back: Back| {
+            Self::register_in(
+                state.clone(),
+                &back.thread.id,
+                back.placement,
+                back.launched,
+            );
+            std::future::ready(Ok(()))
+        };
+        holds::stop(state, id, register).await
+    }
+
+    /// Stop as `thread_stop` does, up to the worktree.
+    async fn stops(&self, id: &ThreadId) -> Result<(), CommandError> {
+        Self::stopped_in(&self.state, id).await?;
+        let session = (self.state.threads.read().get(id)).map(|t| t.session.clone());
+        if let Some(session) = session {
+            session.shutdown_and_wait().await.unwrap();
+            self.state.threads.write().remove(id);
+        }
+        holds::stopped(&self.state, id);
+        Ok(())
+    }
+
     async fn taken_back(state: &Arc<AppState>) -> Vec<Told> {
         let host = state.clone();
         let register = move |back: Back| {
@@ -879,7 +905,7 @@ async fn an_agent_that_outlived_its_holder_blocks_resume_and_is_named() {
     assert_eq!(refusal.code, "thread_held");
     assert!(refusal.message.contains(&pid), "{}", refusal.message);
     // Stop does not end what Tervin no longer holds.
-    assert!(holds::stop(&world.state, &id).await.is_err());
+    assert!(World::stopped_in(&world.state, &id).await.is_err());
     assert_eq!(held.agent.now(), Now::Running);
     sleeper.kill().unwrap();
     sleeper.wait().unwrap();
@@ -1164,11 +1190,37 @@ async fn a_record_another_build_wrote_keeps_what_this_one_does_not_know_and_can_
     let told = world.reopen().await;
     assert_eq!(told[0].standing, Standing::Kept, "{told:?}");
     assert!(told[0].said.contains("of_a_newer_build"), "{told:?}");
+    // What the press below loses is said before it.
+    assert!(told[0].said.contains("that is lost"), "{told:?}");
     let agent = record(&id).agent;
     assert_eq!(agent.now(), Now::Running);
-    holds::stop(&world.state, &id).await.unwrap();
+    World::stopped_in(&world.state, &id).await.unwrap();
     assert_eq!(agent.now(), Now::Gone);
     assert!(!record_path(&id).exists());
+}
+
+/// By a holder of this build, and by one of the `tervin` that `TERVIN_HELD_BY` names, if it does: one
+/// from before `End` refuses it, and its agent is taken back running and stopped then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_of_an_agent_not_taken_back_puts_what_it_printed_on_the_timeline() {
+    let mut world = world!();
+    if let Some(other) = std::env::var_os("TERVIN_HELD_BY") {
+        let other = PathBuf::from(other).canonicalize().unwrap();
+        world.state.held.through(other);
+        world.state.held.as_build("the build that started it");
+    }
+    let id = world.launched().await;
+    assert_eq!(world.quit().await, 1);
+    world.say(&[message("the answer is 42")]).await;
+    let held = record(&id);
+    world.state = World::tervin();
+    world.stops(&id).await.unwrap();
+    assert_eq!(held.agent.now(), Now::Gone);
+    world.stored(&id, "the answer is 42").await;
+    gone(&held.holder).await;
+    assert!(!record_path(&id).exists());
+    assert!(world.state.threads.read().is_empty());
+    assert!(!world.state.held.has(&id));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1189,7 +1241,7 @@ async fn an_agent_kept_for_a_tervin_elsewhere_is_left_alone_and_says_where() {
         "{told:?}"
     );
     assert!(!told[0].can_stop);
-    let refusal = holds::stop(&world.state, &id).await.unwrap_err();
+    let refusal = World::stopped_in(&world.state, &id).await.unwrap_err();
     assert!(refusal.message.contains("/Applications/Tervin.app"));
     assert_eq!(was.agent.now(), Now::Running);
     was.write().unwrap();
@@ -1234,7 +1286,7 @@ async fn a_second_tervin_does_not_resume_forget_or_stop_a_held_thread() {
     refused(resume_thread_agent(&second, &id).await.map(|_| ()));
     refused(holds::refuse_forget(&second, Some(&id)).map(drop));
     refused(holds::refuse_forget(&second, None).map(drop));
-    let refusal = holds::stop(&second, &id).await.unwrap_err();
+    let refusal = World::stopped_in(&second, &id).await.unwrap_err();
     assert_eq!(refusal.code, "thread_stop", "{}", refusal.message);
     assert_eq!(agent.now(), Now::Running);
     // The one that has it is not disturbed.
@@ -1477,11 +1529,11 @@ async fn a_stop_does_not_reach_another_held_agent_through_its_socket() {
     mixed.socket = other.socket.clone();
     mixed.write().unwrap();
     world.state = World::tervin();
-    assert!(holds::stop(&world.state, &first).await.is_err());
+    assert!(World::stopped_in(&world.state, &first).await.is_err());
     assert_eq!(other.agent.now(), Now::Running);
     assert!(record_path(&first).exists());
     own.write().unwrap();
-    holds::stop(&world.state, &first).await.unwrap();
+    World::stopped_in(&world.state, &first).await.unwrap();
     assert_eq!(own.agent.now(), Now::Gone);
     assert_eq!(other.agent.now(), Now::Running);
 }

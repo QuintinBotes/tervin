@@ -88,7 +88,7 @@ export const SCROLLBACK_MAX = 100_000;
 export const SCROLLBACK_STEP = 1_000;
 
 /** The cursor shapes, id to the word the menu shows. */
-const CURSOR_STYLES = { block: "Block", underline: "Underline", bar: "Bar" } as const;
+const CURSOR_STYLES = { get block() { return t("appearance.block"); }, get underline() { return t("appearance.underline"); }, get bar() { return t("appearance.bar"); } } as const;
 
 /** A native range, because a slider's drag and arrow-key steps are the platform's. */
 const RANGE = "w-full max-w-xs accent-primary";
@@ -132,7 +132,7 @@ export function AppearanceSection() {
     <div className="tv flex min-w-0 flex-col">
       <Group
         label={t("settings.label.terminalPalette")}
-        hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The theme above does not change them.`}
+        hint={t("appearance.full16ColourTerminalPalettes", { n: PALETTES.length })}
       >
         <FromGhostty field="themeId" />
         <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-2">
@@ -203,9 +203,7 @@ export function AppearanceSection() {
                   <span
                     className="text-xs text-muted-foreground tabular-nums"
                     data-testid={`palette-weakest-${p.id}`}
-                  >
-                    weakest {weakest.ratio.toFixed(1)}:1
-                  </span>
+                  >{t("appearance.weakest1", { ratio: weakest.ratio.toFixed(1) })}</span>
                 </div>
               </button>
             );
@@ -217,9 +215,7 @@ export function AppearanceSection() {
             size="inline"
             testId="theme-new"
             onClick={() => setEditor({ base: applied, editing: false })}
-          >
-            New palette
-          </SettingsButton>
+          >{t("appearance.newPalette")}</SettingsButton>
           {/* Edits the palette in use, and only that one. The editor previews on a panel
               rather than on the workspace, so editing a palette you cannot see beside it
               would be judging colours against the wrong background. Apply a palette to
@@ -230,9 +226,7 @@ export function AppearanceSection() {
               size="inline"
               testId="theme-edit"
               onClick={() => setEditor({ base: applied, editing: true })}
-            >
-              Edit {applied.name}
-            </SettingsButton>
+            >{t("appearance.edit", { name: applied.name })}</SettingsButton>
           )}
           {/* One copy of the shared sentence and one condition for the clause that is
               not always true. The two branches this replaces opened with the same
@@ -240,11 +234,9 @@ export function AppearanceSection() {
             // inside a branch `appliedIsCustom` had already made redundant, so the
               third output was the shared sentence with a trailing space. */}
           <span className="text-xs text-muted-foreground">
-            {`Starts from the applied palette; import a palette file from inside the editor.${
-              !appliedIsCustom && s.customPalettes.length > 0
-                ? " To change a palette you wrote, apply it first."
-                : ""
-            }`}
+            {t("appearance.startsFromTheAppliedPalette", { appliedIsCustom: !appliedIsCustom && s.customPalettes.length > 0
+                ? ` ${t("appearance.toChangeAPaletteYou")}`
+                : "" })}
           </span>
         </div>
       </Group>
@@ -317,14 +309,11 @@ export function AppearanceSection() {
               emoji" is a sentence Tervin has no reason to say. */}
           {"0Oo1lI |=> != >= <= --> ~/proj       日本語"}
         </div>
-        <div className="text-xs text-muted-foreground">
-          If the four glyphs after the arrows show as boxes, the selected font is
-          not a Nerd Font.
-        </div>
+        <div className="text-xs text-muted-foreground">{t("appearance.ifTheFourGlyphsAfter")}</div>
       </Group>
 
       <div className="flex min-w-0 flex-wrap items-start gap-x-6">
-        <Group label={`Size · ${a.fontSize}px`}>
+        <Group label={t("appearance.sizePx", { fontSize: a.fontSize })}>
           <input
             type="range"
             className={RANGE}
@@ -336,7 +325,7 @@ export function AppearanceSection() {
           />
           <FromGhostty field="fontSize" />
         </Group>
-        <Group label={`Line height · ${a.lineHeight.toFixed(2)}`}>
+        <Group label={t("appearance.lineHeight", { lineHeight: a.lineHeight.toFixed(2) })}>
           <input
             type="range"
             className={RANGE}
@@ -377,17 +366,15 @@ export function AppearanceSection() {
       <Group
         // "Off" rather than "0%": a slider at one end reads as a setting that is doing
         // nothing to a small degree, and this one is doing nothing at all.
-        label={`Dim inactive panes · ${
-          a.inactivePaneDim > 0 ? `${Math.round(a.inactivePaneDim * 100)}%` : "off"
-        }`}
+        label={t("appearance.dimInactivePanes", { inactivePaneDim: a.inactivePaneDim > 0 ? `${Math.round(a.inactivePaneDim * 100)}%` : "off" })}
         // Off by default because it earns its place at four panes, and the ceiling is
         // where it is because the fade covers the bell's mark on the pane border too,
         // a bell that rang where you were not looking is the one worth seeing. Both are
         // arguments for the numbers rather than facts a reader of the row has to hold,
         // so the ceiling keeps only its consequence on screen and the default keeps none.
-        hint={`Panes without the keyboard fade toward the terminal background, stopping at ${Math.round(
+        hint={t("appearance.panesWithoutTheKeyboardFade", { round: Math.round(
           MAX_INACTIVE_PANE_DIM * 100,
-        )}% so a bell's mark on the border stays visible.`}
+        ) })}
       >
         <input
           type="range"
@@ -474,6 +461,13 @@ export function AppearanceSection() {
           testId="guess-typing"
         />
         <SwitchRow
+          on={a.commandField}
+          onChange={(commandField) => s.setAppearance({ commandField })}
+          label={t("settings.commandField")}
+          hint={t("settings.commandField.hint")}
+          testId="command-field-switch"
+        />
+        <SwitchRow
           on={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label={t("settings.label.visualBell")}
@@ -507,8 +501,8 @@ export function AppearanceSection() {
           xterm trims a live buffer the moment the option drops. The bounds carry their
           reasoning at their declarations above. */}
       <Group
-        label={`Scrollback · ${a.scrollback.toLocaleString()} lines`}
-        hint="Rows each pane keeps in memory for its lifetime. Find and Search everywhere read all of them."
+        label={t("appearance.scrollbackLines", { scrollback: a.scrollback.toLocaleString() })}
+        hint={t("appearance.rowsEachPaneKeepsIn")}
       >
         <input
           type="range"
@@ -528,19 +522,19 @@ export function AppearanceSection() {
         <SwitchRow
           on={a.graphemes}
           onChange={(graphemes) => s.setAppearance({ graphemes })}
-          label={a.graphemes ? "Measured by grapheme cluster" : "Measured one character at a time"}
-          hint="Draws a flag, a skin tone or a ZWJ family as one two-cell character."
+          label={a.graphemes ? t("appearance.measuredByGraphemeCluster") : t("appearance.measuredOneCharacterAtA")}
+          hint={t("appearance.drawsAFlagASkin")}
           testId="graphemes"
         />
       </Group>
 
       {/* #971. */}
-      <Group label="Command colours">
+      <Group label={t("appearance.commandColours")}>
         <SwitchRow
           on={a.commandColours}
           onChange={(commandColours) => s.setAppearance({ commandColours })}
-          label="Colour the command as you type it"
-          hint="In zsh and bash, unless your shell already colours the line. In zsh a program that does not exist gets a dotted underline; where Tervin cannot tell, nothing is drawn. Nothing is sent to the shell."
+          label={t("appearance.colourTheCommandAsYou")}
+          hint={t("appearance.inZshAndBashUnless")}
           testId="command-colours"
         />
       </Group>
@@ -557,14 +551,14 @@ export function AppearanceSection() {
         <SwitchRow
           on={a.ligatures}
           onChange={(ligatures) => s.setAppearance({ ligatures })}
-          label={a.ligatures ? "On for interface text" : "Off"}
+          label={a.ligatures ? t("appearance.onForInterfaceText") : t("appearance.off")}
           hint={t("settings.ligatures.toggle")}
         />
         <SwitchRow
           on={a.gridLigatures}
           onChange={(gridLigatures) => s.setAppearance({ gridLigatures })}
-          label={a.gridLigatures ? "On in the terminal grid" : "Off in the terminal grid"}
-          hint="Joins => != and the like in panes, where the font draws them as one glyph."
+          label={a.gridLigatures ? t("appearance.onInTheTerminalGrid") : t("appearance.offInTheTerminalGrid")}
+          hint={t("appearance.joinsAndTheLikeIn")}
           testId="grid-ligatures"
         />
         <div
@@ -605,7 +599,7 @@ export function AppearanceSection() {
             // out afterwards.
             if (!restoreSession) void s.forgetSession();
           }}
-          label={a.restoreSession ? "Reopening the last session" : "Starting with one empty pane"}
+          label={a.restoreSession ? t("appearance.reopeningTheLastSession") : t("appearance.startingWithOneEmptyPane")}
         />
       </Group>
 
@@ -619,7 +613,7 @@ export function AppearanceSection() {
         // clipboard and that routinely includes a password or a token. That is the
         // argument for emptying it on the spot rather than at the next launch, and the
         // sentence that survives is the behaviour it argued for.
-        hint={`In memory only, never on disk, capped at ${PASTE_HISTORY_CAP} entries and emptied the moment you switch this off. Not the system clipboard's history: Tervin cannot read that.`}
+        hint={t("appearance.inMemoryOnlyNeverOn", { pASTEHISTORYCAP: PASTE_HISTORY_CAP })}
       >
         <SwitchRow
           on={a.pasteHistory}
@@ -634,7 +628,7 @@ export function AppearanceSection() {
               );
             }
           }}
-          label={a.pasteHistory ? `Keeping the last ${PASTE_HISTORY_CAP}` : "Keeping nothing"}
+          label={a.pasteHistory ? t("appearance.keepingTheLast", { pASTEHISTORYCAP: PASTE_HISTORY_CAP }) : t("appearance.keepingNothing")}
         />
       </Group>
 
@@ -660,11 +654,7 @@ export function AppearanceSection() {
           // the grid and nothing else in Tervin depends on it.
           hint={t("settings.screenReader.hint")}
         />
-        <div className="max-w-[68ch] text-xs text-muted-foreground" data-testid="reduced-motion-note">
-          Motion follows System Settings → Accessibility → Display → Reduce motion. A
-          program's own animation in the terminal is unaffected: Tervin does not edit its
-          output.
-        </div>
+        <div className="max-w-[68ch] text-xs text-muted-foreground" data-testid="reduced-motion-note">{t("appearance.motionFollowsSystemSettingsAccessibility")}</div>
       </Group>
 
       <Group
@@ -675,11 +665,11 @@ export function AppearanceSection() {
         hint={t("settings.layout.hint")}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>Tabs</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.tabs")}</span>
           <ChoiceRow
             options={(["top", "bottom", "left", "right"] as const).map((pos) => ({
               id: pos,
-              label: pos,
+              label: t(`settings.tabBar.${pos}`),
             }))}
             value={a.tabBarPosition}
             onChange={(tabBarPosition) => s.setAppearance({ tabBarPosition })}
@@ -688,7 +678,7 @@ export function AppearanceSection() {
         <TabStripRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
             {t("settings.label.sideTabs")}
           </span>
           {(
@@ -718,7 +708,7 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>
             {t("settings.label.tabCycle")}
           </span>
           <ChoiceRow
@@ -733,15 +723,15 @@ export function AppearanceSection() {
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>New terminal</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.newTerminal")}</span>
           {/* The two sentences that were per-option tooltips are the one under the row
               now, for the option in force: a `title` is unreadable by touch, by keyboard,
               and by anyone who does not hover. */}
           <ChoiceRow
             options={[
-              { id: "tab" as const, label: "New tab" },
-              { id: "pane" as const, label: "New pane" },
-              { id: "window" as const, label: "New window" },
+              { id: "tab" as const, label: t("appearance.newTab") },
+              { id: "pane" as const, label: t("appearance.newPane") },
+              { id: "window" as const, label: t("appearance.newWindow") },
             ]}
             value={a.newButtonAction}
             onChange={(newButtonAction) => s.setAppearance({ newButtonAction })}
@@ -752,7 +742,7 @@ export function AppearanceSection() {
         <NewTabRows />
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>File explorer</span>
+          <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.fileExplorer")}</span>
           <SwitchRow
             on={a.explorerVisible}
             onChange={(explorerVisible) => s.setAppearance({ explorerVisible })}
@@ -761,8 +751,8 @@ export function AppearanceSection() {
           {a.explorerVisible && (
             <ChoiceRow
               options={[
-                { id: "left" as const, label: "left" },
-                { id: "right" as const, label: "right" },
+                { id: "left" as const, label: t("appearance.left") },
+                { id: "right" as const, label: t("appearance.right") },
               ]}
               value={a.explorerSide}
               onChange={(explorerSide) => s.setAppearance({ explorerSide })}
@@ -777,10 +767,7 @@ export function AppearanceSection() {
               used to type the path, and the promise of no Return had to move with the
               behaviour instead of being left standing over a press that stopped keeping
               it. One wording per guarantee is the rule; this is the same guarantee as
-              `FileExplorer.tsx`'s footer, said about the same control. */}
-          Clicking a file opens it in a panel. <strong>Copy path</strong> beside the name
-          types the shell-quoted path at the focused pane&rsquo;s prompt with no Return.
-        </div>
+              `FileExplorer.tsx`'s footer, said about the same control. */}{t("appearance.clickingAFileOpensIt")}{" "}<strong>{t("appearance.copyPath")}</strong>{" "}{t("appearance.besideTheNameTypesThe")}</div>
       </Group>
 
       <Group
@@ -905,21 +892,17 @@ function RendererField() {
                 // control that lies about its own effect.
                 s.pushNotice(
                   pinned
-                    ? `The fallback record has been cleared, but the renderer is still pinned to ${RENDERER_NAMES[pinned]}. Choose Automatic below to let Tervin try WebGL again.`
+                    ? t("appearance.theFallbackRecordHasBeen", { renderer: RENDERER_NAMES[pinned] })
                     : t("settings.notice.fallbackCleared"),
                 );
               }}
-            >
-              Try the fast renderer again
-            </SettingsButton>
+            >{t("appearance.tryTheFastRendererAgain")}</SettingsButton>
           </div>
         </div>
       )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
-          Use
-        </span>
+        <span className="text-xs text-muted-foreground" style={{ minWidth: ROW_LABEL_COLUMN }}>{t("appearance.use")}</span>
         {/* `auto` rather than `null` as the id: a segment is addressed by a string, and
             "no pin" is a choice a reader makes exactly like the other two. It is turned
             back into `null` in one place, on the way out, so nothing downstream has to
@@ -952,7 +935,7 @@ function RendererField() {
             setFellBack(rendererFellBack());
             s.pushNotice(
               mode
-                ? `Renderer pinned to ${RENDERER_NAMES[mode]}. Panes opened from now on use it; the ones already open keep the renderer they attached${mode === "dom" ? " until they have been out of sight for a minute" : ""}.`
+                ? t("appearance.rendererPinnedToPanesOpened", { renderer: RENDERER_NAMES[mode], mode: mode === "dom" ? ` ${t("appearance.untilTheyHaveBeenOut")}` : "" })
                 : t("settings.notice.rendererAutomatic"),
             );
           }}

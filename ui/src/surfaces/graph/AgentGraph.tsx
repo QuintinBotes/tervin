@@ -27,6 +27,7 @@ import { LivePill } from "@/design/tervin/LivePill";
 import { ROLE_ICONS } from "@/design/tervin/roles";
 import type { GraphNodeFlag } from "@/design/tervin/graph-layout";
 import type { useFleet } from "./useFleet";
+import { t } from "@/lib/strings";
 
 /**
  * Each flag's glyph (spec 010 T036, T067): a shape beside the sentence, since the theme has no
@@ -70,7 +71,7 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
         </span>
         {/* Drawn only while something is in flight and the playhead is on the present: a
             word with its dot, because the dot alone would be a colour saying a state. */}
-        {fleet.live && fleet.activity && <LivePill label="Live" active />}
+        {fleet.live && fleet.activity && <LivePill label={t("agentGraph.live")} active />}
         <Button
           variant="ghost"
           size="icon-xs"

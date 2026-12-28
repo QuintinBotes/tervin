@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { t } from "@/lib/strings";
 
 export function PreviewGrantSheet({ address, opened, threads, error, onStart, onClose }: {
   address: string;
@@ -49,21 +50,15 @@ export function PreviewGrantSheet({ address, opened, threads, error, onStart, on
         className="max-h-[85vh] overflow-y-auto sm:max-w-md"
       >
         <DialogHeader>
-          <DialogTitle>Let an agent drive this preview</DialogTitle>
+          <DialogTitle>{t("previewGrantSheet.letAnAgentDriveThis")}</DialogTitle>
           <DialogDescription>
             <span className="mb-2 block font-mono text-foreground [overflow-wrap:anywhere]">
               {opened}
-            </span>
-            Start opens a new window on this page for the Thread you choose. It keeps nothing and
-            is signed in nowhere. The agent can click, type and go to other pages at{" "}
-            <span className="font-mono text-foreground">{address}</span>. The page can send what
-            the agent types to that address. Stop here or in that window’s own bar ends the
-            session and closes it.
-          </DialogDescription>
+            </span>{t("previewGrantSheet.startOpensANewWindow")}{" "}<span className="font-mono text-foreground">{address}</span>{t("previewGrantSheet.thePageCanSendWhat")}</DialogDescription>
         </DialogHeader>
         {threads.length > 0 ? (
           <fieldset disabled={starting} className="flex min-w-0 flex-col gap-2">
-            <legend className="mb-2 text-xs font-medium text-muted-foreground">Choose a running Thread</legend>
+            <legend className="mb-2 text-xs font-medium text-muted-foreground">{t("previewGrantSheet.chooseARunningThread")}</legend>
             {threads.map(({ id, name }) => (
               <label key={id} className="flex items-center gap-2 [overflow-wrap:anywhere]">
                 <input
@@ -78,13 +73,13 @@ export function PreviewGrantSheet({ address, opened, threads, error, onStart, on
             ))}
           </fieldset>
         ) : (
-          <p className="m-0 text-muted-foreground">No Thread is running.</p>
+          <p className="m-0 text-muted-foreground">{t("previewGrantSheet.noThreadIsRunning")}</p>
         )}
         {error && <p role="alert" className="m-0 text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="ghost" disabled={starting} onClick={onClose}>Refuse</Button>
+          <Button variant="ghost" disabled={starting} onClick={onClose}>{t("previewGrantSheet.refuse")}</Button>
           <Button disabled={!selected || starting} onClick={() => void start()}>
-            {starting ? "Starting…" : "Start"}
+            {starting ? t("previewGrantSheet.starting") : t("previewGrantSheet.start")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -7,6 +7,7 @@
  */
 
 import type { ThreadView } from "./store";
+import { t } from "./strings";
 
 /**
  * What a lane's Thread has been observed costing, as the card and Review say it.
@@ -22,7 +23,7 @@ import type { ThreadView } from "./store";
  * and "stopped" would be a claim nobody observed.
  */
 export function laneCost(thread: ThreadView | undefined): string {
-  if (!thread) return "not observed running in this window";
+  if (!thread) return t("arena.notObservedRunningInThis");
   for (let i = thread.events.length - 1; i >= 0; i--) {
     const event = thread.events[i];
     if (event?.payload.type !== "cost.updated") continue;
@@ -43,8 +44,8 @@ export function laneCost(thread: ThreadView | undefined): string {
     }
     // Exact rather than `formatTokens`'s 3.9k: a lane row has the width, and two lanes a few
     // hundred tokens apart would otherwise read as equal.
-    if (tokens !== null) return `tokens only, ${tokens.toLocaleString("en-US")} tok`;
+    if (tokens !== null) return t("arena.tokensOnlyTok", { tokens: tokens.toLocaleString("en-US") });
     break;
   }
-  return "not reported";
+  return t("arena.notReported");
 }

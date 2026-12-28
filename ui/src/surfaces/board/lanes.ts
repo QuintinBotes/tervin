@@ -13,6 +13,7 @@ import type { ThreadView } from "../../lib/store";
 import { threadStatus } from "../../lib/threadstate";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
+import { t } from "../../lib/strings";
 
 export interface LaneView {
   letter: string;
@@ -52,12 +53,12 @@ export function laneViews(
     const ended = lane.outcome === "failed" || lane.outcome === "stopped" ? lane.outcome : null;
     return {
       letter: lane.letter,
-      title: `Lane ${lane.letter.toUpperCase()}`,
+      title: t("lanes.lane", { lane: lane.letter.toUpperCase() }),
       agent: [lane.profile_name, lane.model, lane.effort].filter(Boolean).join(" · "),
       glyph: ended ?? (thread ? boardGlyph(thread, pending) : null),
       cost: thread || lane.outcome === "running" ? laneCost(thread) : null,
-      port: lane.port === null ? null : `Port ${lane.port}`,
-      note: lane.note ?? (lane.outcome === "claimed" ? "Tervin has no record that its agent started." : null),
+      port: lane.port === null ? null : t("lanes.port", { port: lane.port }),
+      note: lane.note ?? (lane.outcome === "claimed" ? t("lanes.tervinHasNoRecordThat") : null),
       picked: arena.picked === lane.letter,
       threadId: thread ? thread.id : null,
     };
@@ -74,10 +75,10 @@ export function laneViews(
 export function arenaLine(arena: api.Arena, lanes: LaneView[]): { text: string; waiting: boolean } | null {
   if (arena.closed_at !== null) return null;
   const picked = lanes.find((lane) => lane.picked);
-  if (picked) return { text: `${picked.title} picked by you`, waiting: false };
+  if (picked) return { text: t("lanes.pickedByYou", { title: picked.title }), waiting: false };
   const working = lanes.filter((lane) =>
     lane.glyph === "running" || lane.glyph === "observed" || lane.glyph === "waitingApproval").length;
-  if (working > 0) return { text: `${working} of ${lanes.length} lanes still working`, waiting: false };
-  if (lanes.some((lane) => lane.glyph === null && lane.threadId === null)) return { text: `${lanes.length} lanes, not all observed in this window`, waiting: false };
-  return { text: "No lane is still working. Pick one in Review", waiting: true };
+  if (working > 0) return { text: t("lanes.ofLanesStillWorking", { working, n: lanes.length }), waiting: false };
+  if (lanes.some((lane) => lane.glyph === null && lane.threadId === null)) return { text: t("lanes.lanesNotAllObservedIn", { n: lanes.length }), waiting: false };
+  return { text: t("lanes.noLaneIsStillWorking"), waiting: true };
 }

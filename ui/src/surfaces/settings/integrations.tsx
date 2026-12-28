@@ -26,7 +26,7 @@ const TONES = { mut: "text-muted-foreground", ok: "text-success", bad: "text-des
 function pillFor(test: api.IntegrationTest | null): { label: string; tone: keyof typeof TONES } {
   if (!test) return { label: t("integrations.notTested"), tone: "mut" };
   if (test.ok) return { label: t("integrations.connected"), tone: "ok" };
-  if (test.words.includes("gave no answer")) return { label: t("integrations.noAnswer"), tone: "mut" };
+  if (test.words.includes(t("integrations.gaveNoAnswer"))) return { label: t("integrations.noAnswer"), tone: "mut" };
   return { label: t("integrations.failed"), tone: "bad" };
 }
 

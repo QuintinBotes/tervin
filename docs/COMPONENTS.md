@@ -74,7 +74,8 @@ A later `shadcn add` overwrites a vendored file. Each edit below has to be made 
   no trigger of its own.
 - **`dialog.tsx`**'s overlay lost `supports-backdrop-filter:backdrop-blur-xs`, because there is
   no glass, and reads `bg-scrim` where shadcn writes `bg-black/10`, because no colour is written
-  outside `theme.css`.
+  outside `theme.css`. `DialogContent` ends with `EnglishOriginals`, so a dialog in another language
+  can show the English of its safety sentences ([how](../ui/src/lib/languages/README.md)). In English it draws nothing.
 - **`scroll-area.tsx`** lost an unused `React` import that `noUnusedLocals` refuses.
 - **Every file imports `cn` from `@/lib/utils`.** The registry's Base UI components import it from
   an npm package named `cn`. The plan keeps `clsx` and `tailwind-merge` behind
@@ -110,6 +111,10 @@ block in the attention colour: a pause glyph, the count as a sentence, and one r
 saying what it needs. In the 64px rail it is a square with the pause glyph and the count, named by
 the same sentence. A row goes to the agent and does not answer for it. It owns the live region
 that announces a new wait. `design/tervin/waitingblock.dom.test.tsx` holds the three shapes.
+
+**`EnglishOriginals.tsx`: one quiet line under a sheet in another language.** It says that a
+sentence there about approvals, rules, secrets or what leaves this Mac is a machine translation no
+speaker has read, and its button shows the English. Three states: absent, folded, open.
 
 **`ApprovalCard.tsx`: the approval, in the pane where the command would run.** It takes no focus
 and is not an overlay: the pane refuses typing while it is drawn (`paneHoldsApproval` in
@@ -201,6 +206,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `RowMenu.tsx` | a row's overflow menu on the stock dropdown, with a disabled row's reason at its foot; `RowMenuContent` is the sheet alone, for the menu a column of cards shares | `board.dom.test.tsx`, `agents.table.dom.test.tsx` |
 | `Toast.tsx` | one toast: a glyph for its tone, the sentence, at most one action, and a Dismiss where no clock takes it away | `shell/shell.dom.test.tsx` |
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
+| `CommandField.tsx` | the text field a command is written in at a pane's foot (#1032): empty, written, waiting for the shell, a sentence under it, or that sentence alone while the field is away | `components/terminal-commandfield.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |
 
 Three stylesheets sit beside them. `terminal.css` draws the tab strip, which stays Tervin's own

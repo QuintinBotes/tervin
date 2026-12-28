@@ -22,6 +22,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { readAsWritten } from "./aswritten.testkit";
 import { join } from "node:path";
 import { boundChords, chordsPrinted } from "./doc-chords";
 
@@ -39,7 +40,7 @@ const README = readFileSync(join(REPO, "README.md"), "utf8");
  * re-wrapping a paragraph does not fail a check about what it says.
  */
 const FLAT = README.replace(/\n>?[ \t]*/g, " ");
-const APP = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
+const APP = readAsWritten(join(REPO, "ui", "src", "App.tsx"));
 const TRIGGER = readFileSync(join(REPO, "crates", "block-engine", "src", "trigger.rs"), "utf8");
 
 /** One `## ` section's text, from its heading to the next heading at that level. */

@@ -68,13 +68,13 @@ import { openAnswered } from "./templatestart";
 
 /** What each kind of file is called in a listing. */
 const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
-  workflow: t("workspace.member.workflow"),
-  notebook: t("workspace.member.notebook"),
-  saved_commands: t("workspace.member.savedCommands"),
-  layout: t("workspace.member.layout"),
-  triggers: t("workspace.member.triggers"),
-  sidecars: t("workspace.member.sidecars"),
-  routing: t("workspace.member.routing"),
+  get workflow() { return t("workspace.member.workflow"); },
+  get notebook() { return t("workspace.member.notebook"); },
+  get saved_commands() { return t("workspace.member.savedCommands"); },
+  get layout() { return t("workspace.member.layout"); },
+  get triggers() { return t("workspace.member.triggers"); },
+  get sidecars() { return t("workspace.member.sidecars"); },
+  get routing() { return t("workspace.member.routing"); },
 };
 
 export function WorkspaceDirectory() {
@@ -132,24 +132,15 @@ export function WorkspaceDirectory() {
               }}
             />
           ) : !dir ? (
-            <div data-slot="empty" className={NOTE}>Reading this project's .tervin/ directory…</div>
+            <div data-slot="empty" className={NOTE}>{t("workspaceDirectory.readingThisProjectsTervinDirectory")}</div>
           ) : !dir.present ? (
-            <div data-slot="empty" className={NOTE}>
-              This project has no .tervin/ directory. One is a normal directory committed
-              to the repository, holding workflows, notebooks, saved commands and launch
-              configurations that everyone working on the repository gets.
-            </div>
+            <div data-slot="empty" className={NOTE}>{t("workspaceDirectory.thisProjectHasNoTervin")}</div>
           ) : dir.entries.length === 0 && dir.problems.length === 0 && !dir.policy ? (
             // The one empty state in this panel with something to point at. `.tervin/`
             // exists and holds nothing, so the sentence names what goes in it and where
             // each kind is written from — which is the difference between a directory
             // nobody has filled and one Tervin cannot read.
-            <div data-slot="empty" className={NOTE} data-testid="workspace-dir-empty">
-              This project has a .tervin/ directory and nothing in it yet. Workflows and
-              triggers are files you commit to it; notebooks are written by{" "}
-              <strong>New notebook</strong> on the Notebooks panel. Tervin reads this
-              directory and never writes it.
-            </div>
+            <div data-slot="empty" className={NOTE} data-testid="workspace-dir-empty">{t("workspaceDirectory.thisProjectHasATervin")}{" "}<strong>{t("workspaceDirectory.newNotebook")}</strong>{" "}{t("workspaceDirectory.onTheNotebooksPanelTervin")}</div>
           ) : (
             <>
               {dir.entries.map((entry) => (
@@ -414,9 +405,9 @@ function ActionRow({
 /** What each of the three ungated actions is called in a row. */
 const REPORTS = {
   // What the file asked for, which is not the same as what happens — see `ActionRow`.
-  highlight: t("workspace.action.highlight"),
-  notify: t("workspace.action.notify"),
-  capture: t("workspace.action.capture"),
+  get highlight() { return t("workspace.action.highlight"); },
+  get notify() { return t("workspace.action.notify"); },
+  get capture() { return t("workspace.action.capture"); },
 } as const;
 
 /**
@@ -430,9 +421,9 @@ const REPORTS = {
  * silence, which is what makes this row a disclosure rather than a decoration.
  */
 const ALREADY_ACTIVE = {
-  highlight: t("workspace.active.highlight"),
-  notify: t("workspace.active.notify"),
-  capture: t("workspace.active.capture"),
+  get highlight() { return t("workspace.active.highlight"); },
+  get notify() { return t("workspace.active.notify"); },
+  get capture() { return t("workspace.active.capture"); },
 } as const;
 
 /**
@@ -684,7 +675,7 @@ function formatWhen(at: string): string {
 
 /** A root as a sentence quotes it, or what to say when the window has none. */
 function rootPart(root: string | null): ReviewText[number] {
-  return root === null ? "no project" : { untrusted: root, ltr: true };
+  return root === null ? t("workspaceDirectory.noProject") : { untrusted: root, ltr: true };
 }
 
 /**
@@ -699,11 +690,11 @@ function CodePointList({ text, kind }: { text: string; kind: "command" | "direct
     <div className={SENTENCE}>
       <span data-testid="layout-review-nonascii">
         {kind === "command"
-          ? "Holds characters outside printable ASCII; drawn order can differ from typed order."
-          : "Holds characters outside printable ASCII; drawn order can differ from the order the path is used in."}
+          ? t("workspaceDirectory.holdsCharactersOutsidePrintableAscii")
+          : t("workspaceDirectory.holdsCharactersOutsidePrintableAscii2")}
       </span>
       <details data-testid="layout-review-codepoints">
-        <summary>Its code points, in order</summary>
+        <summary>{t("workspaceDirectory.itsCodePointsInOrder")}</summary>
         <ol className="flex flex-wrap gap-x-2 font-mono">
           {list.map((code, i) => (
             <li key={i}>{code}</li>
@@ -736,9 +727,7 @@ function ReviewPane({
             <Runs text={pane.name ?? pane.title} />
           </bdi>
         </span>
-        <span className={SUB}>
-          pane{" "}
-          <bdi>
+        <span className={SUB}>{t("workspaceDirectory.pane")}{" "}<bdi>
             <Runs text={pane.id} />
           </bdi>
         </span>
@@ -750,15 +739,15 @@ function ReviewPane({
       )}
       {pane.cwd !== "" && (
         <div className={LINE}>
-          <span className={SUBNAME}>Written as</span>
+          <span className={SUBNAME}>{t("workspaceDirectory.writtenAs")}</span>
           <Literal text={pane.cwd} testId="layout-review-cwd" />
         </div>
       )}
       {pane.cwd !== "" && <CodePointList text={pane.cwd} kind="directory" />}
       <div className={LINE}>
-        <span className={SUBNAME}>Opens in</span>
+        <span className={SUBNAME}>{t("workspaceDirectory.opensIn")}</span>
         {pane.opensAt === null ? (
-          <span className={SENTENCE}>Waiting for the host to say where this directory leads.</span>
+          <span className={SENTENCE}>{t("workspaceDirectory.waitingForTheHostTo")}</span>
         ) : (
           <Literal text={pane.opensAt} testId="layout-review-opens" />
         )}
@@ -774,13 +763,13 @@ function ReviewPane({
       {pane.cwd !== "" && pane.opensAt !== null && (
         <div className={SENTENCE} data-testid="layout-review-checked">
           {pane.fallback === null
-            ? `Resolved inside ${root ?? "the repository"} at the last check before the shell starts, which is this window asking the host again when Open is pressed. A directory moved, replaced or removed after that check is not checked again.`
-            : `Not resolved at that check, so this pane is started at ${root ? `the root of ${root}` : "the repository root"} instead, a path likewise not checked again after Open's check.`}
+            ? t("workspaceDirectory.resolvedInsideAtTheLast", { root: root ?? t("workspaceDirectory.theRepository") })
+            : t("workspaceDirectory.notResolvedAtThatCheck", { root: root ? t("workspaceDirectory.theRootOf", { root }) : t("workspaceDirectory.theRepositoryRoot") })}
         </div>
       )}
       {pane.command !== null && (
         <div className={LINE}>
-          <span className={SUBNAME}>{!typed ? "Not typed" : runs && !escapes(pane.command) ? "Runs" : "Typed, not run"}</span>
+          <span className={SUBNAME}>{!typed ? t("workspaceDirectory.notTyped") : runs && !escapes(pane.command) ? t("workspaceDirectory.runs") : t("workspaceDirectory.typedNotRun")}</span>
           <Literal text={pane.command} testId="layout-review-command" />
         </div>
       )}
@@ -792,16 +781,13 @@ function ReviewPane({
       {typed && escapes(pane.command!) && (
         <div className={SENTENCE} data-testid="layout-review-typed-as-written">
           {runs
-            ? "A command with a code point drawn as U+XXXX is not run. It is offered in its terminal, with the character itself."
-            : "Each code point drawn as U+XXXX here is typed as the character itself."}
+            ? t("workspaceDirectory.aCommandWithACode")
+            : t("workspaceDirectory.eachCodePointDrawnAs")}
         </div>
       )}
       {pane.command !== null && <CodePointList text={pane.command} kind="command" />}
       {pane.dropped.length > 0 && (
-        <div className={SENTENCE} data-testid="layout-review-dropped">
-          Dropped from the file: {pane.dropped.join(", ")}. A committed layout may not choose what
-          runs or what it runs with, so this pane opens as a login shell.
-        </div>
+        <div className={SENTENCE} data-testid="layout-review-dropped">{t("workspaceDirectory.droppedFromTheFileA", { dropped: pane.dropped.join(", ") })}</div>
       )}
     </div>
   );
@@ -834,9 +820,9 @@ interface Answered {
 
 /** The reviewed layout with `filled` in it, its directories where `dirs` says they lead. */
 function answeredReview(drawn: Drawn, filled: api.TemplateFilled, dirs: api.DirectoryAnswers): Omit<Answered, "values"> {
-  const root = filled.worktree ? "the new worktree" : filled.folder ? "the folder you chose" : "the repository";
+  const root = filled.worktree ? t("workspaceDirectory.theNewWorktree") : filled.folder ? t("workspaceDirectory.theFolderYouChose") : t("workspaceDirectory.theRepository");
   const text = withCommands(drawn.read.text, filled.commands);
-  return { filled, root, review: fromCommitted(text, dirs.root, dirs.answers, `the root of ${root}`) };
+  return { filled, root, review: fromCommitted(text, dirs.root, dirs.answers, t("workspaceDirectory.theRootOf", { root })) };
 }
 
 /** Where the directories asked about would lead in a worktree that is not there yet. */
@@ -871,9 +857,9 @@ function windowRoot(): string | null {
 /** A route's refusal, its sentence drawn whole as the host's. */
 function routeFailure(route: "read" | "dirs", error: unknown): ReviewText {
   return [
-    route === "read" ? "Reading the layout was refused: " : "Asking where its directories lead was refused: ",
+    route === "read" ? `${t("workspaceDirectory.readingTheLayoutWasRefused")} ` : `${t("workspaceDirectory.askingWhereItsDirectoriesLead")} `,
     { untrusted: describeError(error), ltr: true },
-    " Nothing was opened.",
+    ` ${t("workspaceDirectory.nothingWasOpened")}`,
   ];
 }
 
@@ -911,13 +897,13 @@ function sameAnswer(a: api.DirectoryAnswer, b: api.DirectoryAnswer): boolean {
 function whatChanged(drawn: Drawn, read: api.CommittedLayout, dirs: api.DirectoryAnswers): string[] {
   const root = drawn.read.root;
   const changed: string[] = [];
-  if (read.text !== drawn.read.text || read.digest !== drawn.read.digest) changed.push("the layout file changed");
-  if (read.root !== root || dirs.root !== root || drawn.dirs.root !== root) changed.push("the repository root changed");
+  if (read.text !== drawn.read.text || read.digest !== drawn.read.digest) changed.push(t("workspaceDirectory.theLayoutFileChanged"));
+  if (read.root !== root || dirs.root !== root || drawn.dirs.root !== root) changed.push(t("workspaceDirectory.theRepositoryRootChanged"));
   if (
     dirs.answers.length !== drawn.dirs.answers.length ||
     dirs.answers.some((answer, i) => !sameAnswer(answer, drawn.dirs.answers[i]!))
   ) {
-    changed.push("where a directory leads changed");
+    changed.push(t("workspaceDirectory.whereADirectoryLeadsChanged"));
   }
   return changed;
 }
@@ -987,7 +973,7 @@ function LayoutReview({
       const now = await fillFor(drawn, shown.values);
       if (!live.current) return;
       if (moved || JSON.stringify(now) !== JSON.stringify(shown.filled)) {
-        setSaid(["Nothing was opened: since this review was drawn, the project or what the answers lead to changed. It is asked again below."]);
+        setSaid([t("workspaceDirectory.nothingWasOpenedSinceThis")]);
         await load();
         return;
       }
@@ -1011,7 +997,7 @@ function LayoutReview({
       if (elsewhere !== null) say(t("template.worktree.elsewhere", { path: elsewhere }));
       onOpened();
     } catch (error) {
-      if (live.current) setSaid(["Nothing was opened: ", { untrusted: describeError(error), ltr: true }]);
+      if (live.current) setSaid([`${t("workspaceDirectory.nothingWasOpened2")} `, { untrusted: describeError(error), ltr: true }]);
     } finally {
       stop();
       if (live.current) setChecking(false);
@@ -1032,11 +1018,11 @@ function LayoutReview({
     const before = windowRoot();
     if (before !== drawn.w) {
       setSaid([
-        "The project changed from ",
+        `${t("workspaceDirectory.theProjectChangedFrom")} `,
         rootPart(drawn.w),
-        " to ",
+        ` ${t("workspaceDirectory.changedTo")} `,
         rootPart(before),
-        " since this review was drawn, so nothing was opened. The review below is read again for the project the window is in.",
+        ` ${t("workspaceDirectory.sinceThisReviewWasDrawn")}`,
       ]);
       await load();
       return;
@@ -1073,11 +1059,11 @@ function LayoutReview({
     const cancelled = moved as { to: string | null } | null;
     if (cancelled) {
       setSaid([
-        "The project changed from ",
+        `${t("workspaceDirectory.theProjectChangedFrom")} `,
         rootPart(drawn.w),
-        " to ",
+        ` ${t("workspaceDirectory.changedTo")} `,
         rootPart(cancelled.to),
-        " while Open was checking, so nothing was opened. The review below is read again for the project the window is in.",
+        ` ${t("workspaceDirectory.whileOpenWasCheckingSo")}`,
       ]);
       await load();
       return;
@@ -1089,7 +1075,7 @@ function LayoutReview({
     const changed = whatChanged(drawn, read!, dirs!);
     if (changed.length > 0) {
       setSaid([
-        `Nothing was opened: since this review was drawn, ${changed.join(", and ")}. The review below is read again from what is there now.`,
+        t("workspaceDirectory.nothingWasOpenedSinceThis2", { changed: changed.join(", and ") }),
       ]);
       await load();
       return;
@@ -1118,19 +1104,19 @@ function LayoutReview({
   return (
     <div
       role="region"
-      aria-label="Review of a committed layout"
+      aria-label={t("workspaceDirectory.reviewOfACommittedLayout")}
       data-testid="layout-review"
       data-state={reading.state}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <div className={`${ROW} flex-none`}>
         <div className={LINE}>
-          <span className={SUBNAME}>Layout</span>
+          <span className={SUBNAME}>{t("workspaceDirectory.layout")}</span>
           <Literal text={path} />
         </div>
         {drawn && (
           <div className={LINE}>
-            <span className={SUBNAME}>Repository root</span>
+            <span className={SUBNAME}>{t("workspaceDirectory.repositoryRoot")}</span>
             <Literal text={drawn.read.root} />
           </div>
         )}
@@ -1146,7 +1132,7 @@ function LayoutReview({
       {/* Only the panes scroll: Open and Back sit below in a footer that does not. */}
       <div data-testid="layout-review-scroll" className="min-h-0 flex-1 overflow-auto">
       {reading.state === "reading" && (
-        <div className={NOTE}>Reading the layout and asking the host where its directories lead…</div>
+        <div className={NOTE}>{t("workspaceDirectory.readingTheLayoutAndAsking")}</div>
       )}
       {reading.state === "failed" && (
         <div className={ROW}>
@@ -1199,28 +1185,26 @@ function LayoutReview({
       <div data-testid="layout-review-footer" className="flex min-w-0 flex-none items-center gap-3 border-t px-6 py-3">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           {canOpen && answered
-            ? `Open asks the host again, and opens these only if nothing above has changed. ${startsSentence(count)}`
+            ? t("workspaceDirectory.openAsksTheHostAgain", { count: startsSentence(count) })
             : asking
             ? t("template.asksFirst")
             : canOpen
-            ? "Open asks the host again, and opens these panes only if nothing above has changed. Commands are typed and wait for Return."
+            ? t("workspaceDirectory.openAsksTheHostAgain2")
             : checking
-              ? "Asking the host again…"
+              ? t("workspaceDirectory.askingTheHostAgain")
               : review && review.config === null && review.refused.length === 0
-                ? "The host did not say where every directory leads, so nothing can open."
+                ? t("workspaceDirectory.theHostDidNotSay")
                 : drawn && !rootsAgree
-                  ? "The two answers named different repository roots, so nothing can open."
+                  ? t("workspaceDirectory.theTwoAnswersNamedDifferent")
                   : review
-                    ? "Nothing in this layout can open."
+                    ? t("workspaceDirectory.nothingInThisLayoutCan")
                     : null}
         </span>
-        <Button variant="outline" onClick={answered ? () => setAnswered(null) : onBack}>
-          Back
-        </Button>
+        <Button variant="outline" onClick={answered ? () => setAnswered(null) : onBack}>{t("workspaceDirectory.back")}</Button>
         {asking && !checking && rootsAgree && (
           <Button onClick={() => void answer(drawn)}>{t("template.review")}</Button>
         )}
-        {canOpen && <Button onClick={() => void open(drawn!)}>{answered ? openLabel(count) : "Open"}</Button>}
+        {canOpen && <Button onClick={() => void open(drawn!)}>{answered ? openLabel(count) : t("workspaceDirectory.open")}</Button>}
       </div>
     </div>
   );

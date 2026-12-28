@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { t } from "../../lib/strings";
+import { t, t as say } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { clock } from "./useComments";
 
@@ -50,19 +50,17 @@ const nothing = (key: string | null): Held => ({
 export const short = (sha: string) => sha.slice(0, 8);
 
 const mergedLine = (key: string, number: number) =>
-  `${key}: GitHub merged pull request #${number}. The worktree and branch are kept.`;
+  t("pullRequest.githubMergedPullRequestThe", { key, number });
 
 /** Where a draft would go, in a sentence. */
 function destinationLine(destination: api.PrDestination): string {
   switch (destination.kind) {
-    case "github": return `Sends to github.com ${destination.repo}.`;
-    case "local": return `origin is a path on this machine, ${destination.path}, not a host.`;
-    case "other": return `origin is ${destination.url}, which is not github.com.`;
-    case "none": return "This repository has no origin remote.";
+    case "github": return t("pullRequest.sendsToGithubCom", { repo: destination.repo });
+    case "local": return t("pullRequest.originIsAPathOn", { path: destination.path });
+    case "other": return t("pullRequest.originIsWhichIsNot", { url: destination.url });
+    case "none": return t("pullRequest.thisRepositoryHasNoOrigin");
   }
 }
-
-const STATE: Record<api.PullRequestState, string> = { open: "open", closed: "closed", merged: "merged" };
 
 const failed = (check: api.PullRequestCheck) => !["pass", "skipping", "pending"].includes(check.bucket);
 const checkKey = (check: api.PullRequestCheck) => `check ${check.workflow} ${check.name} ${check.link}`;
@@ -73,7 +71,7 @@ function elapsed(check: api.PullRequestCheck, readAt: string): string {
   if (!check.started_at) return "";
   const ms = Date.parse(check.completed_at ?? readAt) - Date.parse(check.started_at);
   if (Number.isNaN(ms)) return "";
-  return check.completed_at ? `, took ${formatElapsed(ms)}` : `, started ${formatElapsed(ms)} before this read`;
+  return check.completed_at ? t("pullRequest.took", { ms: formatElapsed(ms) }) : t("pullRequest.startedBeforeThisRead", { ms: formatElapsed(ms) });
 }
 
 const threadAddress = (thread: api.PullRequestThread) =>
@@ -81,7 +79,7 @@ const threadAddress = (thread: api.PullRequestThread) =>
 const threadState = (thread: api.PullRequestThread) =>
   `${thread.resolved ? "resolved" : "unresolved"}${thread.outdated ? ", outdated" : ""}`;
 const said = (thread: api.PullRequestThread) =>
-  thread.comments.map((comment) => ({ author: comment.author ?? "a deleted account", body: comment.body }));
+  thread.comments.map((comment) => ({ author: comment.author ?? t("pullRequest.aDeletedAccount"), body: comment.body }));
 
 export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitOverride }: {
   task: api.Task | null;
@@ -187,7 +185,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
     const { repo, branch, create: { base } } = view;
     void write("create", async () => {
       const made = await api.prCreate(taskId, { title: draft.title, body: draft.body, repo, branch, base });
-      return { said: made.url ? `Opened ${made.url}.` : null, problem: made.problem, draft: null };
+      return { said: made.url ? t("pullRequest.opened", { url: made.url }) : null, problem: made.problem, draft: null };
     });
   };
 
@@ -201,7 +199,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
         if (sameProject()) onMerged(taskId, mergedLine(task.key, pr.number));
       }
       return {
-        said: done.merged || done.problem ? null : "GitHub took the merge and does not report it merged yet. Refresh reads it again.",
+        said: done.merged || done.problem ? null : t("pullRequest.githubTookTheMergeAnd"),
         problem: done.problem,
       };
     });
@@ -225,15 +223,15 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
     );
   }
 
-  const target = !task?.thread_id ? "No Thread is recorded for this Task, so there is nothing to send to."
-    : !thread ? "This Task's Thread is not running in this window."
-    : thread.paneId ? "Tervin observes this Thread in a pane and cannot send to it."
+  const target = !task?.thread_id ? t("pullRequest.noThreadIsRecordedFor")
+    : !thread ? t("pullRequest.thisTasksThreadIsNot")
+    : thread.paneId ? t("pullRequest.tervinObservesThisThreadIn")
     : null;
   const sendOff = target
-    ?? (working === "send" ? "Sending"
-      : working || busy ? "Another action is running"
-      : ticks === 0 ? "Tick a failed check or a review thread to send it"
-      : tickedChecks.some((check) => held.logs[checkKey(check)] === null) ? "Reading the log"
+    ?? (working === "send" ? t("pullRequest.sending")
+      : working || busy ? t("pullRequest.anotherActionIsRunning")
+      : ticks === 0 ? t("pullRequest.tickAFailedCheckOr")
+      : tickedChecks.some((check) => held.logs[checkKey(check)] === null) ? t("pullRequest.readingTheLog")
       : null);
 
   const send = () => {
@@ -252,29 +250,29 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       const notices = await api.threadSend(threadId, content,
         tickedThreads.filter((t) => t.hunk).map((t) => ({ kind: "diff", path: t.path, patch: t.hunk })));
       for (const notice of notices) pushNotice(notice);
-      return { ticked: {}, said: `Sent ${ticks} ${ticks === 1 ? "item" : "items"} to the agent at ${clock(new Date())}.` };
+      return { ticked: {}, said: t("pullRequest.sentItemsToTheAgent", { n: ticks, at: clock(new Date()) }) };
     });
   };
 
-  const writeOff = working ? off(working === "create" ? "Opening the pull request" : working === "merge" ? "Merging" : "Sending")
-    : busy ? off("Recording the verdict") : held.reading ? off("Reading the pull request") : ON;
+  const writeOff = working ? off(working === "create" ? t("pullRequest.openingThePullRequest") : working === "merge" ? t("pullRequest.merging") : t("pullRequest.sending"))
+    : busy ? off(t("pullRequest.recordingTheVerdict")) : held.reading ? off(t("pullRequest.readingThePullRequest")) : ON;
 
   const unpushed = view?.repo && view.branch && view.local_head && view.pushed_head !== view.local_head
-    ? `${view.pushed_head
-      ? `origin/${view.branch} was at ${short(view.pushed_head)} when this clone last saw it, and the branch here is at ${short(view.local_head)}.`
-      : `This clone has not seen ${view.branch} on origin.`} Push it under Commit and push, in this Task's copy of the repo, or with git push -u origin ${view.branch}.`
+    ? t("pullRequest.pushItUnderCommitAnd", { view: view.pushed_head
+      ? t("pullRequest.originWasAtWhenThis", { branch: view.branch, pushedHead: short(view.pushed_head), localHead: short(view.local_head) })
+      : t("pullRequest.thisCloneHasNotSeen", { branch: view.branch }), branch: view.branch })
     : null;
 
   return {
     /** Whether a create or a merge is out, which every verdict waits for. */
     writing: working === "create" || working === "merge",
     /** Why Approve has to wait: which Approve this is turns on whether one is open. */
-    waiting: task?.branch && view === null && held.reading ? "Reading the pull request"
-      : task?.branch && held.unread ? "The pull request could not be read"
+    waiting: task?.branch && view === null && held.reading ? t("pullRequest.readingThePullRequest")
+      : task?.branch && held.unread ? t("pullRequest.thePullRequestCouldNot")
       // A branch nobody pushed has no pull request, so a Task with one is approved as ever.
-      : view?.problem && view.pushed_head && !view.recorded ? "The branch is on origin, and whether it has an open pull request could not be read"
-      : open && !view?.local_head ? "The Task's branch could not be read"
-      : open && !pr ? "The branch the pull request merges into could not be read" : null,
+      : view?.problem && view.pushed_head && !view.recorded ? t("pullRequest.theBranchIsOnOrigin")
+      : open && !view?.local_head ? t("pullRequest.theTasksBranchCouldNot")
+      : open && !pr ? t("pullRequest.theBranchThePullRequest") : null,
     onGithub,
     number: view?.recorded?.number ?? null,
     /** The branch GitHub would merge an open pull request into, which its change is drawn from. */
@@ -282,60 +280,60 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
     /** The commit an Approve records, sent only where a pull request is open. */
     head: open ? view?.local_head ?? undefined : undefined,
     fact: open ? [
-      `Pull request #${view!.recorded!.number} is open. Approve records the verdict on commit ${short(view!.local_head ?? "")} and leaves the branch alone; Merge is below, once that commit is approved.`,
-      "Uncommitted changes in the worktree are not part of that commit. Reject and Send back leave the pull request open on GitHub.",
+      t("pullRequest.pullRequestIsOpenApprove", { number: view!.recorded!.number, short: short(view!.local_head ?? "") }),
+      t("pullRequest.uncommittedChangesInTheWorktree"),
     ] : onGithub === "merged" ? [
-      `GitHub merged pull request #${view!.recorded!.number}. Approve marks the Task Done and merges nothing here; the worktree and branch are kept.`,
+      t("pullRequest.githubMergedPullRequestApprove", { number: view!.recorded!.number }),
       ...(pr && view!.local_head && view!.local_head !== pr.head
-        ? [`The branch here is at ${short(view!.local_head)}, which is not ${short(pr.head)}, the commit GitHub merged.`] : []),
+        ? [t("pullRequest.theBranchHereIsAt", { localHead: short(view!.local_head), head: short(pr.head) })] : []),
     ] : null,
     read,
     panel: {
-      refresh: { label: "Refresh pull request", onClick: () => { void read(); }, disabled: held.reading ? off("Reading the pull request") : ON },
-      readLine: view && !view.absent && !view.problem ? `Read through gh at ${clock(new Date(view.read_at))}.` : null,
+      refresh: { label: t("pullRequest.refreshPullRequest"), onClick: () => { void read(); }, disabled: held.reading ? off(t("pullRequest.readingThePullRequest")) : ON },
+      readLine: view && !view.absent && !view.problem ? t("pullRequest.readThroughGhAt", { at: clock(new Date(view.read_at)) }) : null,
       absent: view?.absent ?? null,
       problem: held.unread ?? view?.problem ?? null,
       lastKnown: view?.problem && view.recorded
-        ? `When it last answered, pull request #${view.recorded.number} was ${STATE[view.recorded.state]}: ${view.recorded.url}` : null,
+        ? t("pullRequest.whenItLastAnsweredPull", { number: view.recorded.number, state: t(`pullRequest.state.${view.recorded.state}`), url: view.recorded.url }) : null,
       title: pr ? `#${pr.number} ${pr.title}` : null,
-      meta: pr ? `${STATE[pr.state]}${pr.draft ? ", draft" : ""}, into ${pr.base}, at ${short(pr.head)}. ${pr.url}` : null,
+      meta: pr ? t("pullRequest.intoAt", { state: t(`pullRequest.state.${pr.state}`), draft: pr.draft ? t("pullRequest.draft") : "", base: pr.base, head: short(pr.head), url: pr.url }) : null,
       unpushed: pr?.state === "merged" && !view?.create ? null : unpushed,
-      checksLine: pr?.state !== "open" ? null : pr.checks_problem ?? (pr.checks.length === 0 ? "GitHub reports no checks." : null),
+      checksLine: pr?.state !== "open" ? null : pr.checks_problem ?? (pr.checks.length === 0 ? t("pullRequest.githubReportsNoChecks") : null),
       checks: pr?.checks.map((check) => {
         const id = checkKey(check);
         const log = held.logs[id];
         const ticked = !!held.ticked[id];
         return {
           id, name: checkName(check), state: `${check.state}${elapsed(check, view!.read_at)}`, link: check.link, failed: failed(check),
-          tick: failed(check) ? { label: `Send ${checkName(check)}`, checked: ticked, onChange: (on: boolean) => tickCheck(check, on) } : null,
+          tick: failed(check) ? { label: t("pullRequest.send", { check: checkName(check) }), checked: ticked, onChange: (on: boolean) => tickCheck(check, on) } : null,
           log: ticked && log && "text" in log ? log.text : null,
-          note: !ticked || log === undefined ? null : log === null ? "Reading the log." : "missing" in log ? `${log.missing} Its name and link are sent.` : null,
+          note: !ticked || log === undefined ? null : log === null ? t("pullRequest.readingTheLog2") : "missing" in log ? t("pullRequest.itsNameAndLinkAre", { missing: log.missing }) : null,
         };
       }) ?? [],
       threadsLine: pr?.state !== "open" ? null : pr.threads_problem
-        ?? (pr.threads_unread > 0 ? `${pr.threads_unread} more review threads were not read.` : pr.threads.length === 0 ? "GitHub reports no review threads." : null),
+        ?? (pr.threads_unread > 0 ? t("pullRequest.moreReviewThreadsWereNot", { threadsUnread: pr.threads_unread }) : pr.threads.length === 0 ? t("pullRequest.githubReportsNoReviewThreads") : null),
       threads: pr?.threads.map((t) => ({
-        id: t.id, title: `${said(t)[0]?.author ?? "No author"} on ${threadAddress(t)}, ${threadState(t)}`, hunk: t.hunk, comments: said(t),
-        unread: t.comments_unread > 0 ? `${t.comments_unread} more comments were not read.` : null,
-        tick: t.resolved ? null : { label: `Send the thread on ${threadAddress(t)}`, checked: !!held.ticked[t.id],
+        id: t.id, title: say("pullRequest.on", { said: said(t)[0]?.author ?? say("pullRequest.noAuthor"), t: threadAddress(t), t2: threadState(t) }), hunk: t.hunk, comments: said(t),
+        unread: t.comments_unread > 0 ? say("pullRequest.moreCommentsWereNotRead", { commentsUnread: t.comments_unread }) : null,
+        tick: t.resolved ? null : { label: say("pullRequest.sendTheThreadOn", { t: threadAddress(t) }), checked: !!held.ticked[t.id],
           onChange: (on: boolean) => patch((h) => ({ ticked: { ...h.ticked, [t.id]: on }, said: null })) },
       })) ?? [],
       send: pr?.state === "open" && (failures.length > 0 || pr.threads.some((t) => !t.resolved))
-        ? { label: "Send ticked to the agent", onClick: send, disabled: sendOff ? off(sendOff) : ON } : null,
+        ? { label: t("pullRequest.sendTickedToTheAgent"), onClick: send, disabled: sendOff ? off(sendOff) : ON } : null,
       draft: {
         onClick: () => { void compose(); },
-        disabled: held.drafting ? off("Composing the draft") : ON,
+        disabled: held.drafting ? off(t("pullRequest.composingTheDraft")) : ON,
         shown: held.draft && { title: held.draft.title, body: held.draft.body, destination: destinationLine(held.draft.destination) },
       },
       create: !view?.create ? null : held.draft
-        ? { line: "Runs this, with the title and text above:", command: view.create.command, onClick: create, disabled: writeOff }
+        ? { line: t("pullRequest.runsThisWithTheTitle"), command: view.create.command, onClick: create, disabled: writeOff }
         : null,
-      createLine: view?.create && !held.draft ? "Draft the pull request to read it before creating it." : null,
+      createLine: view?.create && !held.draft ? t("pullRequest.draftThePullRequestTo") : null,
       merge: pr?.merge.kind === "offered" ? {
         command: pr.merge.command, onClick: merge,
         disabled: orbitOverride === null && !working ? off(t("orbit.override.required")) : writeOff,
       } : null,
-      mergeLine: pr?.merge.kind === "absent" ? `Merge is not offered. ${pr.merge.reason}` : null,
+      mergeLine: pr?.merge.kind === "absent" ? t("pullRequest.mergeIsNotOffered", { reason: pr.merge.reason }) : null,
       said: held.said,
       failure: held.problem,
       launchpad: t("launchpad.where"),

@@ -51,6 +51,9 @@ function pill(label: ProviderPillLabel): ProviderPill {
   return { label, state: PROVIDER_PILLS[label] };
 }
 
+/** The words a pill is drawn with. The label itself is what the code compares. */
+export const pillWord = (label: ProviderPillLabel): string => t(`providers.pill.${label}`);
+
 /** The CLI was looked for on both PATHs and is on neither: an observation, not a guess. */
 function cliObservedAbsent(row: api.ProviderRow): boolean {
   return row.cli?.located?.kind === "not_installed";

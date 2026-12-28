@@ -126,7 +126,7 @@ describe("settings, one page", () => {
     // 015's Integrations).
     const filed: Record<string, string[]> = {
       appearance: ["terminals", "otherTerminals", "settingsSets"],
-      approvals: ["triggers"],
+      approvals: ["triggers", "phone"],
       notifications: [],
       readouts: [],
       agentTools: ["agents", "agentSkills", "providers", "isolation", "bridge"],

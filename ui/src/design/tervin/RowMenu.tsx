@@ -18,6 +18,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { t } from "@/lib/strings";
 
 export interface RowMenuItem {
   label: string;
@@ -57,7 +58,7 @@ export function RowMenu({ items, dismissRequest, disabledReason, trigger, trigge
           <Button
             variant="ghost"
             size={trigger ? "sm" : "icon-sm"}
-            aria-label={triggerLabel ?? "More actions"}
+            aria-label={triggerLabel ?? t("rowMenu.moreActions")}
             data-slot="row-menu-trigger"
           />
         }

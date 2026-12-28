@@ -42,7 +42,7 @@ export function WebPage() {
     // The site alone in the label, which another program may read from the timeline: the rest of
     // an address can be private. Never the title, which is the page's own claim of what it is.
     const site = new URL(shown.address).host;
-    handOver({ kind: "text", label: `web page: ${site}`, name: plainText(shown.address), text: shown.text });
+    handOver({ kind: "text", label: t("webPage.webPage", { site }), name: plainText(shown.address), text: shown.text });
     setWebPage(false);
   };
 

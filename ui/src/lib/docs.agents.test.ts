@@ -24,6 +24,7 @@
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { readAsWritten } from "./aswritten.testkit";
 import { join } from "node:path";
 // The section names are catalogue keys, so a name read out of the table is resolved
 // through `t` before it is compared with what the document writes. `prose.test.ts` and
@@ -34,7 +35,7 @@ import { t, type StringKey } from "./strings";
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const AGENTS = readFileSync(join(REPO, "docs/AGENTS.md"), "utf8");
 
-const source = (path: string): string => readFileSync(join(REPO, path), "utf8");
+const source = (path: string): string => (/\.tsx?$/.test(path) ? readAsWritten(join(REPO, path)) : readFileSync(join(REPO, path), "utf8"));
 
 /** The document split at its `##` headings, keyed by heading text. */
 function sections(text: string): Map<string, string> {

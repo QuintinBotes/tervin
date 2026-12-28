@@ -3,6 +3,7 @@ import { SearchIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { t } from "@/lib/strings";
 
 // Not shadcn's Command, and the difference is deliberate. The registry's `command.tsx` is
 // a wrapper over `cmdk`, and `cmdk` depends on four `@radix-ui` packages; the brief names
@@ -70,7 +71,7 @@ function CommandInput({
         )}
         {...props}
       />
-      <Kbd>esc</Kbd>
+      <Kbd>{t("command.esc")}</Kbd>
     </div>
   )
 }

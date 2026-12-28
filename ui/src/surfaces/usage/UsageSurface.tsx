@@ -163,17 +163,17 @@ export function UsageSurface() {
   const { ledger } = usage;
   return (
     <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground" data-testid="usage-surface">
-      <PageHeader title="Usage" note={usage.agents.some((row) => row.estimated) ? t("usage.note") : undefined} />
+      <PageHeader title={t("usage.usage")} note={usage.agents.some((row) => row.estimated) ? t("usage.note") : undefined} />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4">
         <Section title={t("usage.agents")} testId="usage-agents">
           <p className={SENTENCE}>{t("usage.agents.about")}</p>
           {usage.agents.length === 0 ? (
             <div data-testid="usage-agents-empty">
               <Empty
-                absent="No agent in this window has reported tokens or a cost"
-                route={{ kind: "chord", action: "thread.new", otherwise: "New Thread in the command palette", does: "starts a Thread." }}
+                absent={t("usage.noAgentInThisWindow")}
+                route={{ kind: "chord", action: "thread.new", otherwise: t("usage.newThreadInTheCommand"), does: t("usage.startsAThread") }}
               >
-                <p className={SENTENCE}>A runtime reports usage when a turn ends, and some never do.</p>
+                <p className={SENTENCE}>{t("usage.aRuntimeReportsUsageWhen")}</p>
               </Empty>
             </div>
           ) : (
@@ -262,7 +262,7 @@ export function UsageSurface() {
           {ledger.state === "reading" && <p className={SENTENCE} role="status">{t("usage.gates.reading")}</p>}
           {ledger.state === "unread" && (
             <div data-testid="usage-gates-unreadable">
-              <Empty absent="The ledger could not be read" route={{ kind: "control", label: "Read the ledger again", onPress: usage.readAgain }}>
+              <Empty absent={t("usage.theLedgerCouldNotBe")} route={{ kind: "control", label: t("usage.readTheLedgerAgain"), onPress: usage.readAgain }}>
                 <p className={SENTENCE}>{ledger.problem}</p>
               </Empty>
             </div>
@@ -270,8 +270,8 @@ export function UsageSurface() {
           {ledger.state === "empty" && (
             <div data-testid="usage-gates-empty">
               <Empty
-                absent="No runs are recorded in this machine's ledger"
-                route={{ kind: "chord", action: "pane.new", otherwise: "New pane in the command palette", does: "opens a shell; its finished commands are runs." }}
+                absent={t("usage.noRunsAreRecordedIn")}
+                route={{ kind: "chord", action: "pane.new", otherwise: t("usage.newPaneInTheCommand"), does: t("usage.opensAShellItsFinished") }}
               />
             </div>
           )}

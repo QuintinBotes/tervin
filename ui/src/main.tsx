@@ -39,6 +39,7 @@ import {
 } from "./lib/filedrop";
 import { onFileDrag, uiLog } from "./lib/api";
 import { sayNotSent } from "./lib/notsent";
+import { speakFirst } from "./lib/language";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");
@@ -302,24 +303,27 @@ const watchdog = window.setTimeout(() => {
 
 uiLog("debug", "ui: bundle evaluated, mounting");
 
-ReactDOM.createRoot(root).render(
-  // StrictMode double-invokes effects in development. The terminal effect is
-  // written to tolerate that — it disposes its xterm instance and closes its PTY
-  // on cleanup — so keeping it on catches lifecycle bugs early.
-  <React.StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </React.StrictMode>,
-);
+// The remembered language first, or a Dutch window would draw one frame of English. English waits for nothing.
+void speakFirst().finally(() => {
+  ReactDOM.createRoot(root).render(
+    // StrictMode double-invokes effects in development. The terminal effect is
+    // written to tolerate that — it disposes its xterm instance and closes its PTY
+    // on cleanup — so keeping it on catches lifecycle bugs early.
+    <React.StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </React.StrictMode>,
+  );
 
-// Two frames after mount the renderer has actually drawn, so this run's choice is
-// safe to keep. Until this clears, the next launch falls back — see lib/renderer.
-requestAnimationFrame(() => {
-  window.clearTimeout(watchdog);
+  // Two frames after mount the renderer has actually drawn, so this run's choice is
+  // safe to keep. Until this clears, the next launch falls back — see lib/renderer.
   requestAnimationFrame(() => {
-    clearRendererAttempt();
-    hasPainted = true;
-    uiLog("debug", "ui: first frame painted");
+    window.clearTimeout(watchdog);
+    requestAnimationFrame(() => {
+      clearRendererAttempt();
+      hasPainted = true;
+      uiLog("debug", "ui: first frame painted");
+    });
   });
 });

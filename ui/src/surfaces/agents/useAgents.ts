@@ -129,7 +129,7 @@ function reachRank(request: api.ApprovalRequest): number {
  * replaced, so an id nobody recognises still arrives legibly rather than as a blank.
  */
 function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[]): string {
-  if (actor === "user") return "You";
+  if (actor === "user") return t("agents.you");
   // The two prose actors are rendered by the host inside a fixed frame precisely so this
   // side cannot re-attribute them. They contain a space; a runtime id never does.
   if (actor.includes(" ")) return actor;
@@ -737,7 +737,7 @@ export function useAgents() {
           // The suffix is decided here and never at the call site, for the reason on the
           // field: it is the honesty rule's own marker, and a component that composes it is
           // a component that can leave it off.
-          label: status.enforceable ? status.label : `${status.label} · observed`,
+          label: status.enforceable ? status.label : t("agents.observed", { label: status.label }),
         },
         observedOnly: DRAWN_GROUP[group] === "running" && !outside && !status.enforceable,
         gate: {
@@ -906,7 +906,7 @@ export function useAgents() {
               const { projectSwitches } = useWorkspace.getState();
               if (!resolved || !stoppable || projectSwitches !== s.projectSwitches) return;
               if (resolved.result === "approved") {
-                pushVerbToast("approved", "Approved.", request.thread_id);
+                pushVerbToast("approved", t("agents.approved"), request.thread_id);
               }
             });
           },
@@ -924,7 +924,7 @@ export function useAgents() {
               reason: "Denied by the user.",
             }).then((answer) => {
               if (!answer || useWorkspace.getState().projectSwitches !== s.projectSwitches) return;
-              if (answer.result === "denied" && answer.recorded === true) pushVerbToast("refused", REFUSED_TEXT);
+              if (answer.result === "denied" && answer.recorded === true) pushVerbToast("refused", REFUSED_TEXT());
             }),
           children: stoppable ? t("approval.dontRun") : t("approval.recordRefusal"),
         },
@@ -944,8 +944,8 @@ export function useAgents() {
   const emptyRoute: EmptyRoute = {
     kind: "chord",
     action: "thread.new",
-    otherwise: "Start agent above",
-    does: "starts one.",
+    otherwise: t("agents.startAgentAbove"),
+    does: t("agents.startsOne"),
   };
   // A sentence and not a control: nothing anybody presses puts a request here, so the
   // way out names where the answers already given are kept. That is History since spec
@@ -953,8 +953,8 @@ export function useAgents() {
   const inboxRoute: EmptyRoute = {
     kind: "chord",
     action: "surface.history",
-    otherwise: "History, under More in the sidebar,",
-    does: "holds them under Decisions.",
+    otherwise: t("agents.historyUnderMoreInThe"),
+    does: t("agents.holdsThemUnderDecisions"),
   };
 
   const newThread: ButtonProps = {
@@ -997,7 +997,7 @@ export function useAgents() {
     });
 
   return {
-    title: "Agents",
+    title: t("agents.agents"),
     /** How many agents there are and how many wait on you, or why that cannot be said. */
     summary: agentsHeading(threads, s.threadsLoaded),
     roleFilter: roleFilter

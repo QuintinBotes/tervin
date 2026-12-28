@@ -76,7 +76,7 @@ export function TabMenu({
   const [page, setPage] = useState<"tab" | "folder">("tab");
   const several = count > 1;
   const tabRows: Row[] = [
-    ...(several ? [] : [{ label: "Rename tab", run: onRename }]),
+    ...(several ? [] : [{ label: t("tabMenu.renameTab"), run: onRename }]),
     {
       label: several
         ? t(pinned ? "tabMenu.unpinSeveral" : "tabMenu.pinSeveral", { n: count })
@@ -89,13 +89,13 @@ export function TabMenu({
         : t(muted ? "tabMenu.unmute" : "tabMenu.mute"),
       run: onMute,
     },
-    ...TAB_COLOURS.map((c) => ({ label: `Colour: ${c}`, run: () => onColour(c), checked: c === colour })),
+    ...TAB_COLOURS.map((c) => ({ label: t("tabMenu.colour", { c }), run: () => onColour(c), checked: c === colour })),
     // "No colour" only on a tab that has one (#572).
-    ...(colour ? [{ label: "No colour", run: () => onColour(null) }] : []),
+    ...(colour ? [{ label: t("tabMenu.noColour"), run: () => onColour(null) }] : []),
     ...(folder ? [{ label: t("tabMenu.folder", { folder: folder.name }), run: () => setPage("folder") }] : []),
-    { label: several ? t("tabMenu.groupSeveral", { n: count }) : "Group…", run: () => onGroup(null) },
-    ...groups.filter((g) => g !== group).map((g) => ({ label: `Group: ${g}`, run: () => onGroup(g) })),
-    ...(group ? [{ label: "Leave group", run: () => onGroup("") }] : []),
+    { label: several ? t("tabMenu.groupSeveral", { n: count }) : t("tabMenu.group"), run: () => onGroup(null) },
+    ...groups.filter((g) => g !== group).map((g) => ({ label: t("tabMenu.group2", { g }), run: () => onGroup(g) })),
+    ...(group ? [{ label: t("tabMenu.leaveGroup"), run: () => onGroup("") }] : []),
     {
       label: several ? t("windowMove.tabs.new", { n: count }) : t("windowMove.tab.new"),
       run: () => onWindow(null),
@@ -107,7 +107,7 @@ export function TabMenu({
       run: () => onWindow(other.label),
     })),
     ...(onCloseOthers ? [{ label: t("tabMenu.closeOthers"), run: onCloseOthers }] : []),
-    { label: several ? t("tabMenu.closeSeveral", { n: count }) : "Close tab", run: onClose },
+    { label: several ? t("tabMenu.closeSeveral", { n: count }) : t("tabMenu.closeTab"), run: onClose },
   ];
   const folderRows: Row[] = folder
     ? [

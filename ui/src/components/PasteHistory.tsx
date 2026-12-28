@@ -74,7 +74,7 @@ export function PasteHistory() {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
     if (!paneId) {
-      s.pushNotice("There is no pane to paste into.");
+      s.pushNotice(t("pasteHistory.thereIsNoPaneTo"));
       return;
     }
     // One trailing newline goes, and only that one. An entry recorded from a paste that
@@ -99,7 +99,7 @@ export function PasteHistory() {
     // delivery and is said as one, with the picker and the surface left where they were.
     const pasted = pasteIntoPane(paneId, entry);
     if (pasted === "no-pane") {
-      s.pushNotice("There is no pane to paste into.");
+      s.pushNotice(t("pasteHistory.thereIsNoPaneTo"));
       return;
     }
     if (pasted === "noShell") {
@@ -113,7 +113,7 @@ export function PasteHistory() {
   }
 
   return (
-    <CommandDialog label="Paste history" onClose={close} className="w-[760px]">
+    <CommandDialog label={t("pasteHistory.pasteHistory")} onClose={close} className="w-[760px]">
       <CommandInput
         ref={inputRef}
         data-testid="paste-history-input"
@@ -137,8 +137,8 @@ export function PasteHistory() {
             if (hit !== undefined) accept(hit);
           }
         }}
-        placeholder="Search what you copied or pasted here"
-        aria-label="Search paste history"
+        placeholder={t("pasteHistory.searchWhatYouCopiedOr")}
+        aria-label={t("pasteHistory.searchPasteHistory")}
         spellCheck={false}
       />
 
@@ -146,25 +146,15 @@ export function PasteHistory() {
         {hits.length === 0 ? (
           <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground" data-testid="paste-history-empty">
             {!keeping ? (
-              <>
-                Paste history is switched off in Settings, so nothing is being kept.{" "}
-                <Shortcut action="settings.open" otherwise="Settings, under More in the sidebar," />{" "}
-                opens the setting that switches it back on.
-              </>
+              <>{t("pasteHistory.pasteHistoryIsSwitchedOff")}{" "}<Shortcut action="settings.open" otherwise={t("pasteHistory.settingsUnderMoreInThe")} />{" "}{t("pasteHistory.opensTheSettingThatSwitches")}</>
             ) : query ? (
-              `Nothing you copied or pasted here matches “${query}”.`
+              t("pasteHistory.nothingYouCopiedOrPasted", { query })
             ) : (
-              <>
-                What you copy or paste inside Tervin appears here. Anything copied in
-                another application does not: Tervin cannot read the system clipboard,
-                and does not watch it.{" "}
-                <Shortcut action="overlay.close" otherwise="Close below" /> returns to
-                the pane.
-              </>
+              <>{t("pasteHistory.whatYouCopyOrPaste")}{" "}<Shortcut action="overlay.close" otherwise={t("pasteHistory.closeBelow")} />{" "}{t("pasteHistory.returnsToThePane")}</>
             )}
           </div>
         ) : (
-          <div role="listbox" aria-label="Paste history entries">
+          <div role="listbox" aria-label={t("pasteHistory.pasteHistoryEntries")}>
             {hits.map((text, i) => {
               const { preview: first, detail } = summarise(text);
               const preview = masked(first);
@@ -195,11 +185,7 @@ export function PasteHistory() {
       </CommandList>
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter pastes it at the pane&rsquo;s prompt as ⌘V would. No Return is sent
-          with it. Held in memory only, at most{" "}
-          {PASTE_HISTORY_CAP} entries, and gone when Tervin quits.
-        </span>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("pasteHistory.enterPastesItAtThe", { pASTEHISTORYCAP: PASTE_HISTORY_CAP })}</span>
         {/* The control for the reason the cap is 25: you have just pasted a password
             into `ssh` and would rather it were not sitting in a list. Quitting does
             this too, and waiting for that is not an answer.
@@ -212,18 +198,14 @@ export function PasteHistory() {
             variant="outline"
             size="sm"
             data-testid="paste-history-clear"
-            title="Forget every entry, now rather than at quit"
+            title={t("pasteHistory.forgetEveryEntryNowRather")}
             onClick={() => {
               clear();
               setRows([]);
             }}
-          >
-            Clear
-          </Button>
+          >{t("pasteHistory.clear")}</Button>
         )}
-        <Button variant="outline" size="sm" data-testid="paste-history-close" onClick={close}>
-          Close
-        </Button>
+        <Button variant="outline" size="sm" data-testid="paste-history-close" onClick={close}>{t("pasteHistory.close")}</Button>
       </div>
     </CommandDialog>
   );

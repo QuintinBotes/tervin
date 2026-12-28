@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 
-const short = (sha: string | null) => sha?.slice(0, 8) ?? "an unnamed commit";
+const short = (sha: string | null) => sha?.slice(0, 8) ?? t("reach.anUnnamedCommit");
 
 /**
  * "Check what this change reaches": one press asks Proofmesh about the checkout on screen
@@ -39,33 +40,31 @@ export function useReach(root: string | null) {
   }
 
   const banner = !reach ? null
-    : `${reach.neither_count === 1 ? "1 dependent is" : `${reach.neither_count} dependents are`} neither changed nor tested, `
-      + `of ${reach.dependents} that ${reach.changed_symbols === 1 ? "the 1 changed symbol has" : `the ${reach.changed_symbols} changed symbols have`}, `
-      + `per Proofmesh at snapshot ${reach.snapshot ?? "unnamed"} (${short(reach.commit)}).`;
+    : t("reach.dependentsAreNeitherChangedNor", { n: reach.neither_count, total: reach.dependents, m: reach.changed_symbols, snapshot: reach.snapshot ?? "unnamed", commit: short(reach.commit) });
   return {
     offered: root !== null,
-    label: asking === here ? "Asking Proofmesh…" : "Check what this change reaches (Proofmesh)",
+    label: asking === here ? t("reach.askingProofmesh") : t("reach.checkWhatThisChangeReaches"),
     busy: asking === here,
     onPress: press,
     clear,
-    problem: current?.problem ? `Proofmesh could not answer: ${current.problem}` : null,
+    problem: current?.problem ? t("reach.proofmeshCouldNotAnswer", { problem: current.problem }) : null,
     banner,
-    range: reach ? `Commits ${short(reach.base)}..${short(reach.head)}.` : null,
+    range: reach ? t("reach.commits", { base: short(reach.base), head: short(reach.head) }) : null,
     uncommitted: reach?.uncommitted
-      ? "Uncommitted work here is not covered: Proofmesh reads commits, so it is checked once the agent commits."
+      ? t("reach.uncommittedWorkHereIsNot")
       : null,
     rows: (reach?.neither ?? []).map((row) => ({
       key: `${row.path}:${row.line}:${row.on_path}:${row.on_line}:${row.name}`,
       where: `${row.path}:${row.line}`,
-      text: `${row.name} ${row.relation} ${row.on_name} (${row.on_path}:${row.on_line}), which changed; neither changed nor tested. Basis: ${row.basis}.`,
+      text: t("reach.whichChangedNeitherChangedNor", { name: row.name, relation: row.relation, onName: row.on_name, onPath: row.on_path, onLine: row.on_line, basis: row.basis }),
     })),
     more: reach && reach.neither_count > reach.neither.length
-      ? `${reach.neither_count - reach.neither.length} more not listed.` : null,
+      ? t("reach.moreNotListed", { n: reach.neither_count - reach.neither.length }) : null,
     tests: !reach ? null
-      : reach.tests.length === 0 ? "Proofmesh found no test that reaches this change."
-      : `Tests that reach this change, per Proofmesh: ${reach.tests.join(", ")}.`,
+      : reach.tests.length === 0 ? t("reach.proofmeshFoundNoTestThat")
+      : t("reach.testsThatReachThisChange", { tests: reach.tests.join(", ") }),
     testsIncomplete: reach && reach.tests_incomplete.length > 0
-      ? `The list may miss tests: ${reach.tests_incomplete.join("; ")}` : null,
+      ? t("reach.theListMayMissTests", { testsIncomplete: reach.tests_incomplete.join("; ") }) : null,
     limitations: reach?.limitations ?? [],
   };
 }

@@ -29,6 +29,7 @@
  */
 
 import type * as api from "./api";
+import { t } from "./strings";
 
 /** The colour vocabulary a state maps into; `base.css` defines a class per member. */
 export type Tone = "teal" | "green" | "amber" | "red" | "muted";
@@ -78,7 +79,7 @@ export interface ThreadLike {
  * draws — and the reader who does not is exactly the one who needs it.
  */
 const OBSERVED_WITHOUT_EXPLANATION =
-  "Tervin can see what this Thread does but cannot stop it, so this is a record rather than a gate.";
+  () => t("threadstate.tervinCanSeeWhatThis");
 
 /**
  * The one derivation. Every surface calls this; no surface keeps what it returns.
@@ -99,8 +100,8 @@ export function threadStatus(
     note: enforceable
       ? null
       : thread.runtimeId === "scf"
-        ? "SCF's gates decide this run. Answer one in SCF, or from Board, SCF, Approvals; steer it in SCF."
-        : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION),
+        ? t("threadstate.scfsGatesDecideThisRun")
+        : (thread.permissions?.explanation ?? OBSERVED_WITHOUT_EXPLANATION()),
   };
 }
 
@@ -142,10 +143,10 @@ function enforceableFor(
  * kind of thing.
  */
 const TIERS: Record<api.Capabilities["tier"], { rung: string; name: string }> = {
-  structured: { rung: "Tier 1", name: "Structured" },
-  enhanced_cli: { rung: "Tier 2", name: "Enhanced CLI" },
-  generic_terminal: { rung: "Tier 3", name: "Generic terminal" },
-  conversational: { rung: "Answers", name: "cannot act" },
+  structured: { rung: "Tier 1", get name() { return t("threadstate.structured"); } },
+  enhanced_cli: { rung: "Tier 2", get name() { return t("threadstate.enhancedCli"); } },
+  generic_terminal: { rung: "Tier 3", get name() { return t("threadstate.genericTerminal"); } },
+  conversational: { get rung() { return t("threadstate.answers"); }, get name() { return t("threadstate.cannotAct"); } },
 };
 
 /** The rung alone, for a line that has no room for the name. */

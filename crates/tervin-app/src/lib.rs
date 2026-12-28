@@ -101,6 +101,9 @@ pub mod pane_move;
 pub mod partner;
 pub mod past_notices;
 pub mod peer;
+pub mod phone;
+pub mod phone_door;
+pub mod phone_passkey;
 pub mod ports;
 pub mod preview;
 pub mod preview_control;
@@ -552,7 +555,8 @@ fn handle_menu_bar_item(
                     // The command the Deck's own Stop button calls, not a copy of it: it
                     // shuts the session down, drops the Thread's grants, and decides what
                     // happens to the worktree it was working in.
-                    let stopped = commands::thread_stop(app.state(), thread_id.clone()).await;
+                    let stopped =
+                        commands::thread_stop(app.state(), app.clone(), thread_id.clone()).await;
                     // Settled either way, so the window asks again what is still held (#358).
                     let _ = app.emit(
                         macos::menu_bar::THREAD_STOPPED_EVENT,
@@ -1545,6 +1549,7 @@ pub fn run() -> anyhow::Result<()> {
             // After the project is known and the window is there: a fire's Threads are drawn in it.
             routines::watch(Arc::clone(&ctl_state), handle.clone());
             newer_version::watch(Arc::clone(&ctl_state.store));
+            phone::start(&ctl_state, handle.clone());
 
             config_watch::spawn(
                 watch_state,
@@ -1573,6 +1578,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            ctl::command_line::command_line,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
             far_shell::far_shell_complete,
@@ -1768,6 +1774,11 @@ pub fn run() -> anyhow::Result<()> {
             newer_version::newer_version_read,
             newer_version::newer_version_switch,
             newer_version::newer_version_check,
+            phone::phone_status,
+            phone::phone_switch,
+            phone::phone_pair,
+            phone::phone_pair_answer,
+            phone::phone_forget,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,

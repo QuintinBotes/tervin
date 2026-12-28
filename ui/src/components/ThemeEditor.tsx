@@ -75,8 +75,8 @@ const FIELD_LABEL = "text-xs font-medium text-muted-foreground";
 const NOTE = "text-xs text-muted-foreground";
 
 const PALETTE_ROLES: Record<string, string> = {
-  foreground: "Default text in the well",
-  cursor: "Cursor",
+  get foreground() { return t("themeEditor.defaultTextInTheWell"); },
+  get cursor() { return t("themeEditor.cursor"); },
 };
 
 export interface PaletteEditorProps {
@@ -95,7 +95,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
   const [draft, setDraft] = useState<PaletteDraft>(() =>
     editing
       ? draftFrom(base)
-      : draftFrom(base, suggestId(base, s.customPalettes), `${base.name} copy`),
+      : draftFrom(base, suggestId(base, s.customPalettes), t("themeEditor.copy", { name: base.name })),
   );
   /** The one message line: what was refused, what was carried forward, or where a file went. */
   const [message, setMessage] = useState<string | null>(null);
@@ -119,7 +119,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
   const save = () => {
     if (!palette) {
-      setMessage("problem" in built ? built.problem : "This is not a palette yet.");
+      setMessage("problem" in built ? built.problem : t("themeEditor.thisIsNotAPalette"));
       return;
     }
     // A new palette may not take a saved palette's id. The store replaces by id, so this
@@ -127,8 +127,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
     // makes that easy, because it brings an id derived from somebody else's file name.
     if (!editing && s.customPalettes.some((p) => p.id === palette.id)) {
       setMessage(
-        `A saved palette already has the id ${palette.id}, and saving this one would ` +
-          `replace it. Give this one its own id, or open that palette and edit it.`,
+        t("themeEditor.aSavedPaletteAlreadyHas", { id: palette.id }),
       );
       return;
     }
@@ -153,14 +152,14 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
   const exportToFile = () => {
     if (!palette) {
-      setMessage("problem" in built ? built.problem : "This is not a palette yet.");
+      setMessage("problem" in built ? built.problem : t("themeEditor.thisIsNotAPalette"));
       return;
     }
     void api
       .themeExport(paletteFileText(palette))
       // The path the host resolved, not one composed here: the config directory differs
       // by platform, and a path in a sentence is a path that is wrong somewhere.
-      .then((path) => setMessage(`Written to ${path}`))
+      .then((path) => setMessage(t("themeEditor.writtenTo", { path })))
       .catch((e) => setMessage(describeError(e)));
   };
 
@@ -200,9 +199,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           // terminal's file with colours a palette has no place for, and then it is the
           // more important half of the sentence: something in that file is not in the
           // form, and the person who wrote it is the one who will look for it.
-          `${read.carried ? `${read.carried} ` : ""}Loaded ` +
-            `${editing ? `the colours of ${read.palette.name}` : read.palette.name} from ` +
-            `${picked}${editing ? ` into ${base.name}` : ""}. Nothing is saved until you save it.`,
+          t("themeEditor.loadedFromNothingIsSaved", { read: read.carried ? `${read.carried} ` : "", editing: editing ? t("themeEditor.theColoursOf", { name: read.palette.name }) : read.palette.name, picked, editing2: editing ? ` ${t("themeEditor.into", { name: base.name })}` : "" }),
         );
       } catch (e) {
         setMessage(describeError(e));
@@ -215,7 +212,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-col">
           <div className="text-[15px] font-semibold">
-            {editing ? `Editing ${base.name}` : `New palette from ${base.name}`}
+            {editing ? t("themeEditor.editing", { name: base.name }) : t("themeEditor.newPaletteFrom", { name: base.name })}
           </div>
           {/* "Every colour is a hex value" is what the eighteen fields below show, and
               "so a prompt framework follows this palette" is one instance of the clause
@@ -226,11 +223,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         </div>
         <div className="min-h-0 min-w-0 flex-1" />
         <div className="flex min-w-0 items-center gap-2">
-          <Button variant="outline" data-testid="theme-cancel" onClick={onClose}>
-            Cancel
-          </Button>
+          <Button variant="outline" data-testid="theme-cancel" onClick={onClose}>{t("themeEditor.cancel")}</Button>
           <Button data-testid="theme-save" onClick={save}>
-            {editing ? "Save changes" : "Save and apply"}
+            {editing ? t("themeEditor.saveChanges") : t("themeEditor.saveAndApply")}
           </Button>
         </div>
       </div>
@@ -248,7 +243,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
       <div className="flex min-w-0 flex-wrap items-start gap-4">
         <label className="flex min-w-0 flex-col gap-1">
-          <span className={FIELD_LABEL}>Name</span>
+          <span className={FIELD_LABEL}>{t("themeEditor.name")}</span>
           <Input
             value={draft.name}
             data-testid="theme-name"
@@ -264,7 +259,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           />
         </label>
         <label className="flex min-w-0 flex-col gap-1">
-          <span className={FIELD_LABEL}>Id</span>
+          <span className={FIELD_LABEL}>{t("themeEditor.id")}</span>
           <Input
             value={draft.id}
             data-testid="theme-id"
@@ -280,34 +275,31 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           </span>
         </label>
         <label className="flex min-w-0 flex-col gap-1">
-          <span className={FIELD_LABEL}>Drawn for</span>
+          <span className={FIELD_LABEL}>{t("themeEditor.drawnFor")}</span>
           <select
             className={SELECT_CLASS}
             value={draft.drawnFor}
             data-testid="theme-appearance"
             onChange={(e) => set({ drawnFor: e.target.value as "dark" | "light" })}
           >
-            <option value="dark">A dark background</option>
-            <option value="light">A light background</option>
+            <option value="dark">{t("themeEditor.aDarkBackground")}</option>
+            <option value="light">{t("themeEditor.aLightBackground")}</option>
           </select>
           {/* The measurements below are what say by how much, which is the report's own
               job rather than something this field has to promise. */}
-          <span className={NOTE}>
-            Says what these hues were chosen against. A palette drawn for a light page reads
-            low on the dark terminal.
-          </span>
+          <span className={NOTE}>{t("themeEditor.saysWhatTheseHuesWere")}</span>
         </label>
       </div>
 
       <label className="flex min-w-0 flex-col gap-1">
-        <span className={FIELD_LABEL}>Note</span>
+        <span className={FIELD_LABEL}>{t("themeEditor.note")}</span>
         <Input
           value={draft.note}
           data-testid="theme-note"
           onChange={(e) => set({ note: e.target.value })}
           className="w-full"
         />
-        <span className={NOTE}>One line on what this palette is for. Shown in the picker.</span>
+        <span className={NOTE}>{t("themeEditor.oneLineOnWhatThis")}</span>
       </label>
 
       <Preview draft={draft} palette={palette} surface={surface} />
@@ -344,12 +336,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button variant="outline" data-testid="theme-export" onClick={exportToFile}>
-          Export to a file
-        </Button>
-        <Button variant="outline" data-testid="theme-import" onClick={importFromFile}>
-          Import from a file…
-        </Button>
+        <Button variant="outline" data-testid="theme-export" onClick={exportToFile}>{t("themeEditor.exportToAFile")}</Button>
+        <Button variant="outline" data-testid="theme-import" onClick={importFromFile}>{t("themeEditor.importFromAFile")}</Button>
         <div className="min-h-0 min-w-0 flex-1" />
         {editing &&
           (confirmingDelete ? (
@@ -362,9 +350,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
                   s.deleteCustomPalette(base.id);
                   onClose();
                 }}
-              >
-                Delete {base.name} · confirm
-              </Button>
+              >{t("themeEditor.deleteConfirm", { name: base.name })}</Button>
               {/* The way back. Nothing else clears `confirmingDelete`, so without this
                   the control stays armed for the life of the editor and the only escape
                   is Cancel, which throws away every unsaved edit to the draft. An armed
@@ -380,18 +366,14 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
                 variant="outline"
                 data-testid="theme-delete-cancel"
                 onClick={() => setConfirmingDelete(false)}
-              >
-                Keep it
-              </Button>
+              >{t("themeEditor.keepIt")}</Button>
             </>
           ) : (
             <Button
               variant="outline"
               data-testid="theme-delete"
               onClick={() => setConfirmingDelete(true)}
-            >
-              Delete palette
-            </Button>
+            >{t("themeEditor.deletePalette")}</Button>
           ))}
       </div>
     </div>
@@ -431,7 +413,7 @@ function Preview({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className={FIELD_LABEL}>Preview · {surface.name} terminal</div>
+      <div className={FIELD_LABEL}>{t("themeEditor.previewTerminal", { name: surface.name })}</div>
       <div data-testid="theme-preview" className="overflow-hidden rounded-md border border-terminal-border">
         <div className="p-3" style={{ background: surface.background }}>
           <div className="overflow-hidden font-mono text-sm whitespace-nowrap" style={{ color: draft.text.foreground }}>
@@ -460,9 +442,7 @@ function Preview({
         </div>
       </div>
       {palette === null && (
-        <div className={NOTE} data-testid="theme-preview-stale">
-          One colour is not a hex value yet, so this is the last whole palette.
-        </div>
+        <div className={NOTE} data-testid="theme-preview-stale">{t("themeEditor.oneColourIsNotA")}</div>
       )}
     </div>
   );
@@ -507,9 +487,7 @@ function ContrastReport({
 }) {
   if (palette === null) {
     return (
-      <div className={NOTE} data-testid="theme-contrast-unmeasurable">
-        Contrast cannot be measured until every colour is a hex value.
-      </div>
+      <div className={NOTE} data-testid="theme-contrast-unmeasurable">{t("themeEditor.contrastCannotBeMeasuredUntil")}</div>
     );
   }
 
@@ -527,7 +505,7 @@ function ContrastReport({
       ? [
           {
             pair: text,
-            because: `what the well is read through, where WCAG AA is ${WCAG.aa}:1`,
+            because: t("themeEditor.whatTheWellIsRead", { aa: WCAG.aa }),
           },
         ]
       : []),
@@ -535,14 +513,14 @@ function ContrastReport({
       .filter((p) => p.ratio < WCAG.aaLarge)
       .map((pair) => ({
         pair,
-        because: `a program's own output, unreadable under ${WCAG.aaLarge}:1`,
+        because: t("themeEditor.aProgramsOwnOutputUnreadable", { aaLarge: WCAG.aaLarge }),
       })),
   ];
   const blackIsTheWell = palette.ansi.black.toLowerCase() === surface.background.toLowerCase();
 
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="theme-contrast">
-      <div className={FIELD_LABEL}>Contrast</div>
+      <div className={FIELD_LABEL}>{t("themeEditor.contrast")}</div>
 
       {(flagged.length > 0 || blackIsTheWell) && (
         <div
@@ -552,9 +530,7 @@ function ContrastReport({
           className="flex min-w-0 flex-col gap-1 rounded-md border p-3"
         >
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            <TriangleAlert className="size-4 flex-none" aria-hidden="true" />
-            A warning, not a block: the palette saves either way.
-          </div>
+            <TriangleAlert className="size-4 flex-none" aria-hidden="true" />{t("themeEditor.aWarningNotABlock")}</div>
           <ul className="m-0 flex min-w-0 list-disc flex-col pl-6 text-xs">
             {flagged.map(({ pair, because }) => (
               <li key={pair.name}>
@@ -562,10 +538,7 @@ function ContrastReport({
               </li>
             ))}
             {blackIsTheWell && (
-              <li>
-                ansi black is exactly the well, so a program filling a block with it
-                paints nothing
-              </li>
+              <li>{t("themeEditor.ansiBlackIsExactlyThe")}</li>
             )}
           </ul>
         </div>
@@ -578,19 +551,9 @@ function ContrastReport({
         className="m-0 flex min-w-0 list-disc flex-col pl-6 text-xs"
         data-testid="theme-contrast-measured"
       >
-        <li>
-          {text.name} · {formatRatio(text.ratio)} · {wcagLevel(text.ratio)} · measured on
-          the {surface.name} terminal, the one in force
-        </li>
-        <li>
-          {slots.length} palette slots on the {surface.name} terminal · weakest{" "}
-          {weakestSlot.name.replace(/ on .*/, "")} at {formatRatio(weakestSlot.ratio)} ·{" "}
-          {underAa.length} below WCAG AA, which is ordinary for the bright and dim slots
-        </li>
-        <li>
-          ansi black · {formatRatio(background.ratio)} · a fill rather than a text colour,
-          so it is measured and not counted above
-        </li>
+        <li>{t("themeEditor.measuredOnTheTerminalThe", { name: text.name, ratio: formatRatio(text.ratio), ratio2: wcagLevel(text.ratio), name2: surface.name })}</li>
+        <li>{t("themeEditor.paletteSlotsOnTheTerminal", { n: slots.length, name: surface.name, name2: weakestSlot.name.replace(/ on .*/, ""), ratio: formatRatio(weakestSlot.ratio), n2: underAa.length })}</li>
+        <li>{t("themeEditor.ansiBlackAFillRather", { ratio: formatRatio(background.ratio) })}</li>
       </ul>
     </div>
   );
@@ -630,7 +593,7 @@ function ColourGroup({
                   control's own format and its fallback, not design colours. */}
               <input
                 type="color"
-                aria-label={`${key} swatch`}
+                aria-label={t("themeEditor.swatch", { key })}
                 value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : PICKER_FALLBACK}
                 onChange={(e) => onChange(key, e.target.value)}
                 // Square at the default control height; the native control is the one place

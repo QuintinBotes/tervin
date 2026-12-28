@@ -6,6 +6,7 @@ import { formatClock } from "../../lib/time";
 import { phaseWords } from "../agents/usePhases";
 import { useHostRead } from "./useHostRead";
 import { usePresses } from "./usePresses";
+import { t } from "../../lib/strings";
 
 /** circuit-breaker's eight gates, in its order: one it holds no result for is a row too. */
 const GATES = ["reproduction", "equivalence", "unit", "integration", "ui", "performance", "memory", "review"];
@@ -43,15 +44,15 @@ export function useBreakerSession(shown: string, loadedAt: number) {
     const copy = thread?.placement?.kind === "isolated" ? thread.placement.worktree : null;
     const ours = copy && (project === copy.repo || project.startsWith(`${copy.repo}/`));
     return ours && copy.path !== root
-      ? [{ label: `Show the session of ${thread!.title}`, onPress: () => setChosen({ over, root: copy.path }) }] : [];
+      ? [{ label: t("breaker.showTheSessionOf", { title: thread!.title }), onPress: () => setChosen({ over, root: copy.path }) }] : [];
   });
   return {
     ...read, here, project, root, elsewhere,
     place: root === shown ? null : {
-      text: `The session in ${root}, which has nothing uncommitted to review.`,
-      back: { label: "Back to the checkout on screen", onPress: () => setChosen(null) },
+      text: t("breaker.theSessionInWhichHas", { root }),
+      back: { label: t("breaker.backToTheCheckoutOn"), onPress: () => setChosen(null) },
     },
-    note: root !== shown ? null : open && `circuit-breaker, ${open.status.state}: ${open.words}.`,
+    note: root !== shown ? null : open && t("breaker.circuitBreaker", { state: open.status.state, words: open.words }),
   };
 }
 
@@ -70,58 +71,58 @@ export function useBreaker(read: ReturnType<typeof useBreakerSession>) {
   const status = open?.status;
   const measured = status?.verification?.diffHash;
   const tag = (seen: string | undefined, by?: string) =>
-    seen ? `observed in Block ${seen}`
-      : by === "person" ? "recorded by circuit-breaker as a person's" : "reported by the agent";
+    seen ? t("breaker.observedInBlock", { seen })
+      : by === "person" ? t("breaker.recordedByCircuitBreakerAs") : t("breaker.reportedByTheAgent");
   return {
     busy: presses.busy,
     done: presses.done,
     problem: presses.problem
-      ?? (read.problem ? `circuit-breaker's session could not be read: ${read.problem}` : null)
+      ?? (read.problem ? t("breaker.circuitBreakersSessionCouldNot", { problem: read.problem }) : null)
       ?? (reading?.kind === "unread"
-        ? `A circuit-breaker session is open here and could not be read: ${reading.reason}` : null),
+        ? t("breaker.aCircuitBreakerSessionIs", { reason: reading.reason }) : null),
     place: read.place,
     elsewhere: read.elsewhere,
-    absent: reading?.kind === "none" ? "No circuit-breaker session in this worktree." : null,
+    absent: reading?.kind === "none" ? t("breaker.noCircuitBreakerSessionIn") : null,
     header: !status ? null
       : `${phaseWords(status.state, status.since)}${open?.version ? ` ${open.version}` : ""}. `
-        + (measured ? `Verification at ${measured}, tree at ${status.treeNow ?? "a state git could not name"}.` : "No verification is recorded.")
-        + ` Read at ${formatClock(open!.at)}.`,
+        + (measured ? t("breaker.verificationAtTreeAt", { measured, treeNow: status.treeNow ?? t("breaker.aStateGitCouldNot") }) : t("breaker.noVerificationIsRecorded"))
+        + ` ${t("breaker.readAt", { at: formatClock(open!.at) })}`,
     stale: measured && status?.treeNow && measured !== status.treeNow
-      ? `Stale: verification at ${measured}, tree at ${status.treeNow}.` : null,
-    stop: open && `cb check-stop: ${open.words}.`,
+      ? t("breaker.staleVerificationAtTreeAt", { measured, treeNow: status.treeNow }) : null,
+    stop: open && t("breaker.cbCheckStop", { words: open.words }),
     hypotheses: (status?.hypotheses ?? []).map((h) => ({
       key: h.id,
       text: [
         `${h.id}: ${h.claim}`,
-        `blames ${h.blames ?? "nothing named"}`,
-        h.cites ? `cites ${h.cites}` : h.undocumented ? `undocumented: ${h.undocumented}` : "cites nothing",
+        t("breaker.blames", { blames: h.blames ?? t("breaker.nothingNamed") }),
+        h.cites ? t("breaker.cites", { cites: h.cites }) : h.undocumented ? `undocumented: ${h.undocumented}` : t("breaker.citesNothing"),
         h.status,
-        h.verdict && `verdict ${h.verdict.verdict}`,
+        h.verdict && t("breaker.verdict", { verdict: h.verdict.verdict }),
         !!h.acknowledged && "acknowledged",
       ].filter(Boolean).join("; "),
       // The claim is the agent's; `cb` alone writes the acknowledgement and names nobody in it.
-      tag: h.acknowledged ? "claim reported by the agent; acknowledgement recorded by circuit-breaker" : tag(undefined),
+      tag: h.acknowledged ? t("breaker.claimReportedByTheAgent") : tag(undefined),
       // What `cb` takes one for: a claim that blames something else and cites nothing.
       acknowledge: h.blames !== "self" && !h.cites && !h.acknowledged
-        ? { label: `Acknowledge ${h.id}`, onPress: () => void presses.act(() => tell("acknowledge", h.id)), confirm: null } : null,
+        ? { label: t("breaker.acknowledge", { id: h.id }), onPress: () => void presses.act(() => tell("acknowledge", h.id)), confirm: null } : null,
     })),
     experiments: (status?.experiments ?? []).map((e) => ({
       key: e.id,
-      text: `${e.id}${e.hypothesis ? ` for ${e.hypothesis}` : ""}: ${e.command}; exit ${e.exit}; ${e.classification ?? "not classified"}`,
+      text: t("breaker.exit", { id: e.id, hypothesis: e.hypothesis ? ` ${t("breaker.for", { hypothesis: e.hypothesis })}` : "", command: e.command, exit: e.exit, classification: e.classification ?? t("breaker.notClassified") }),
       tag: tag(open!.experiments_seen[e.id]),
     })),
     gates: !status ? [] : GATES.map((id) => {
       const gate = status.verification?.gates?.[id];
       return {
         key: id,
-        text: `${id}: ${gate ? `${gate.result}; ${gate.evidence ?? "no evidence given"}` : "not recorded"}`,
+        text: `${id}: ${gate ? `${gate.result}; ${gate.evidence ?? t("breaker.noEvidenceGiven")}` : t("breaker.notRecorded")}`,
         tag: gate ? tag(open!.gates_seen[id], gate.by) : null,
       };
     }),
     actions: !open ? [] : [
-      { label: "Interrupt", onPress: () => void presses.act(() => tell("interrupt")), confirm: null },
-      presses.asks("end", "End",
-        "End closes this session, and circuit-breaker stops holding agents here to a phase.", () => tell("end")),
+      { label: t("breaker.interrupt"), onPress: () => void presses.act(() => tell("interrupt")), confirm: null },
+      presses.asks("end", t("breaker.end"),
+        t("breaker.endClosesThisSessionAnd"), () => tell("end")),
     ],
   };
 }

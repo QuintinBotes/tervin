@@ -31,6 +31,8 @@
  *   refused.
  */
 
+import { t } from "./strings";
+
 /**
  * Where a Task is.
  *
@@ -130,19 +132,19 @@ export interface Column {
 export const COLUMNS: readonly Column[] = [
   {
     id: "backlog",
-    title: "Backlog",
+    get title() { return t("board.backlog"); },
     statuses: ["backlog", "ready", "ready_for_agent"],
     dropStatus: "ready_for_agent",
   },
   {
     id: "in_progress",
-    title: "In progress",
+    get title() { return t("board.inProgress"); },
     statuses: ["in_progress", "blocked"],
     dropStatus: "in_progress",
   },
   {
     id: "review",
-    title: "Review and approval",
+    get title() { return t("board.reviewAndApproval"); },
     statuses: ["in_review"],
     dropStatus: "in_review",
   },
@@ -171,9 +173,9 @@ export interface DrawnColumn {
 }
 
 const DRAWN_TITLE: Record<ColumnId, string> = {
-  backlog: "To do",
-  in_progress: "In progress",
-  review: "In review",
+  get backlog() { return t("board.toDo"); },
+  get in_progress() { return t("board.inProgress"); },
+  get review() { return t("board.inReview"); },
 };
 
 /**
@@ -191,7 +193,7 @@ export const DRAWN_COLUMNS: readonly DrawnColumn[] = [
     statuses: column.statuses,
     drop: column,
   })),
-  { id: "done", title: "Done", statuses: ["done", "cancelled"], drop: null },
+  { id: "done", get title() { return t("board.done"); }, statuses: ["done", "cancelled"], drop: null },
 ];
 
 /** The drawn column holding `status`, or null for a status this build does not know. */
@@ -216,22 +218,22 @@ export const REFUSED_DROPS: readonly RefusedDrop[] = [
   {
     status: "backlog",
     column: "review",
-    reason: "work nobody has started has nothing to review",
+    get reason() { return t("board.workNobodyHasStartedHas"); },
   },
   {
     status: "ready",
     column: "review",
-    reason: "a held card has not been worked on, so there is no result to judge",
+    get reason() { return t("board.aHeldCardHasNot"); },
   },
   {
     status: "ready_for_agent",
     column: "review",
-    reason: "queued for an agent is not the same as done by one",
+    get reason() { return t("board.queuedForAnAgentIs"); },
   },
   {
     status: "blocked",
     column: "review",
-    reason: "a blocked card is unblocked before it is reviewed, not reviewed while stuck",
+    get reason() { return t("board.aBlockedCardIsUnblocked"); },
   },
 ];
 
@@ -267,7 +269,7 @@ export function dropTargets(src: TaskStatus): {
       known ?? {
         status: src,
         column: column.id,
-        reason: "this move is not in the transition table, and no reason is recorded for it",
+        reason: t("board.thisMoveIsNotIn"),
       },
     );
   }

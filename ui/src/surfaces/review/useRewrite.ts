@@ -4,6 +4,7 @@ import { useWorkspace } from "../../lib/store";
 import { useCheckouts } from "./useGitHistory";
 import { useHostRead } from "./useHostRead";
 import { usePresses } from "./usePresses";
+import { t } from "../../lib/strings";
 
 /** Stashes: what each holds, and putting one back (spec 013 US4). */
 export function useStashes() {
@@ -14,7 +15,7 @@ export function useStashes() {
   const checkouts = useCheckouts();
   const { busy, done, problem, act, asks } = usePresses(list.again);
   const root = into || null;
-  const where = checkouts.find((row) => row.id === into)?.label ?? "Your project directory";
+  const where = checkouts.find((row) => row.id === into)?.label ?? t("rewrite.yourProjectDirectory");
   return {
     again: list.again,
     busy,
@@ -23,9 +24,9 @@ export function useStashes() {
     checkouts,
     into,
     onInto: setInto,
-    sentence: !list.value ? (list.problem ? null : "Reading the stashes.")
-      : list.value.length === 0 ? "There is no stash in this repository."
-      : "Stashes belong to the whole repository, whichever checkout they were made in.",
+    sentence: !list.value ? (list.problem ? null : t("rewrite.readingTheStashes"))
+      : list.value.length === 0 ? t("rewrite.thereIsNoStashIn")
+      : t("rewrite.stashesBelongToTheWhole"),
     rows: (list.value ?? []).map((stash) => ({
       sha: stash.sha,
       subject: stash.subject,
@@ -36,35 +37,35 @@ export function useStashes() {
       fileProblem: stash.sha === open ? shown.problem : null,
       actions: [
         {
-          label: "Apply",
+          label: t("rewrite.apply"),
           onPress: () => { void act(async () => {
             await api.gitStashApply(root, stash.sha);
-            return `Applied to ${where}, and kept.`;
+            return t("rewrite.appliedToAndKept", { where });
           }); },
         },
         {
-          label: "Pop",
+          label: t("rewrite.pop"),
           onPress: () => { void act(async () => {
             await api.gitStashPop(root, stash.sha);
-            return `Applied to ${where}, and taken off the list. git stash store ${stash.sha} puts it back.`;
+            return t("rewrite.appliedToAndTakenOff", { where, sha: stash.sha });
           }); },
         },
       ],
-      drop: asks(stash.sha, "Drop",
-        `This takes “${stash.subject}” off the list without applying it.`,
+      drop: asks(stash.sha, t("rewrite.drop"),
+        t("rewrite.thisTakesOffTheList", { subject: stash.subject }),
         async () => {
           await api.gitStashDrop(stash.sha, true);
-          return `Dropped. Until git cleans up, git stash store ${stash.sha} puts it back.`;
+          return t("rewrite.droppedUntilGitCleansUp", { sha: stash.sha });
         }),
     })),
   };
 }
 
 const VERBS = [
-  { verb: "pick", label: "Pick" },
-  { verb: "squash", label: "Squash" },
-  { verb: "reword", label: "Reword" },
-  { verb: "drop", label: "Drop" },
+  { verb: "pick", get label() { return t("rewrite.pick"); } },
+  { verb: "squash", get label() { return t("rewrite.squash"); } },
+  { verb: "reword", get label() { return t("rewrite.reword"); } },
+  { verb: "drop", get label() { return t("rewrite.drop2"); } },
 ] as const;
 
 /** Rebase: one agent's branch onto the project, a choice per commit (spec 013 US4). */
@@ -107,9 +108,9 @@ export function useRebase() {
     checkouts,
     root: root ?? "",
     onRoot: (id: string) => showReview("rebase", { root: id, path: null }),
-    sentence: !root ? "Choose whose copy of the repo to rebase onto your project directory."
-      : !plan ? (base.problem ? null : "Reading the commits.")
-      : `${plan.rows.length} ${plan.rows.length === 1 ? "commit" : "commits"} of ${branch}, oldest first, onto ${plan.target_sha.slice(0, 8)}, where your project directory is.`,
+    sentence: !root ? t("rewrite.chooseWhoseCopyOfThe")
+      : !plan ? (base.problem ? null : t("rewrite.readingTheCommits"))
+      : t("rewrite.commitsOfOldestFirstOnto", { n: plan.rows.length, branch, target: plan.target_sha.slice(0, 8) }),
     rows: (plan?.rows ?? []).map((row, i) => ({
       sha: row.sha,
       short: row.sha.slice(0, 8),
@@ -130,19 +131,19 @@ export function useRebase() {
         },
       },
     })),
-    cannot: moved ? "This copy of the repo, or your project directory, has moved since these commits were read. Refresh to read them again." : now?.problem ?? null,
+    cannot: moved ? t("rewrite.thisCopyOfTheRepo") : now?.problem ?? null,
     command,
-    run: !plan || !root || command === null ? null : asks(`run\u0000${command}`, "Run the rebase",
-      `This rewrites ${branch}${dropped.length > 0 ? ` and leaves out ${dropped.join(", ")}` : ""}. Run it when no agent is working in this copy of the repo. git branch <name> ${plan.head_sha.slice(0, 12)} brings back what it replaced.${steps.some((step) => step.verb === "reword") ? " Tervin stores each new message in git first; the command names it by its id." : ""}`,
+    run: !plan || !root || command === null ? null : asks(`run\u0000${command}`, t("rewrite.runTheRebase"),
+      t("rewrite.thisRewritesRunItWhen", { branch, dropped: dropped.length > 0 ? ` ${t("rewrite.andLeavesOut", { dropped: dropped.join(", ") })}` : "", headSha: plan.head_sha.slice(0, 12), steps: steps.some((step) => step.verb === "reword") ? ` ${t("rewrite.tervinStoresEachNewMessage")}` : "" }),
       async () => {
         const ran = await api.gitRebaseRun(root, steps, command);
         if (ran.stopped !== null) {
           // What is left to settle is a section of Review, drawn with the changes.
-          pushNotice(`The rebase stopped partway. Settle it under Conflicts. ${ran.stopped}`);
+          pushNotice(t("rewrite.theRebaseStoppedPartwaySettle", { stopped: ran.stopped }));
           showReview("changes");
-          return "The rebase stopped partway.";
+          return t("rewrite.theRebaseStoppedPartway");
         }
-        return `Rebased. git branch <name> ${ran.before} brings back what it replaced.`;
+        return t("rewrite.rebasedGitBranchNameBrings", { before: ran.before });
       }),
   };
 }
@@ -161,20 +162,20 @@ export function useCheckpoints() {
     checkouts: useCheckouts().filter((row) => row.id !== ""),
     root: root ?? "",
     onRoot: (id: string) => showReview("checkpoints", { root: id, path: null }),
-    sentence: !root ? "Choose whose copy of the repo to see the checkpoints of."
-      : !list.value ? (list.problem ? null : "Reading the checkpoints.")
-      : list.value.length === 0 ? "No checkpoint yet. One is taken before each prompt goes to the agent, and after each command that finishes here."
-      : "Taken before each prompt went to the agent and after each command that finished here, newest first. Files git ignores, and repositories cloned inside this one, are not in them, and a restore leaves them alone. Stop the agent before restoring.",
+    sentence: !root ? t("rewrite.chooseWhoseCopyOfThe2")
+      : !list.value ? (list.problem ? null : t("rewrite.readingTheCheckpoints"))
+      : list.value.length === 0 ? t("rewrite.noCheckpointYetOneIs")
+      : t("rewrite.takenBeforeEachPromptWent"),
     rows: (list.value ?? []).map((checkpoint) => ({
       sha: checkpoint.sha,
       short: checkpoint.sha.slice(0, 8),
       label: checkpoint.label,
       date: new Date(checkpoint.date).toLocaleString(),
-      restore: !root ? null : asks(checkpoint.sha, "Restore",
-        "This puts the files in this copy of the repo back as they were here. Commits stay as they are. Tervin first takes a checkpoint of the files as they are now, so nothing is lost.",
+      restore: !root ? null : asks(checkpoint.sha, t("rewrite.restore"),
+        t("rewrite.thisPutsTheFilesIn"),
         async () => {
           const before = await api.checkpointRestore(root, checkpoint.sha);
-          return `Restored. Checkpoint ${before.slice(0, 8)} holds the files as they were, and restoring it puts them back.`;
+          return t("rewrite.restoredCheckpointHoldsTheFiles", { before: before.slice(0, 8) });
         }),
     })),
   };

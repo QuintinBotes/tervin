@@ -45,6 +45,8 @@
  * control the ladder only ever goes one way.
  */
 
+import { t } from "./strings";
+
 export type RendererMode = "webgl" | "dom";
 
 const ATTEMPT_KEY = "tervin.renderer.attempt";
@@ -190,7 +192,7 @@ export function chooseRenderer(): { mode: RendererMode; reason: string | null } 
   if (isMode(forced)) {
     return {
       mode: forced,
-      reason: `Renderer pinned to ${forced} in settings.`,
+      reason: t("renderer.rendererPinnedToInSettings", { forced }),
     };
   }
 
@@ -215,8 +217,7 @@ export function chooseRenderer(): { mode: RendererMode; reason: string | null } 
     return {
       mode: next,
       reason:
-        `The previous run stopped responding while using the ${attempted} renderer, ` +
-        `so Tervin has switched to ${next}. Settings → Appearance can pin a renderer.`,
+        t("renderer.thePreviousRunStoppedResponding", { attempted, next }),
     };
   }
 

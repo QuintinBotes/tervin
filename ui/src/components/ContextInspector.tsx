@@ -359,7 +359,7 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             <span className="tabular-nums">{formatDuration(block.duration_ms)}</span>
           )}
           {block.exit_code !== null ? (
-            <span className="tabular-nums">exit {block.exit_code}</span>
+            <span className="tabular-nums">{t("contextInspector.exit", { exitCode: block.exit_code })}</span>
           ) : (
             block.thread_id !== null &&
             block.status !== "running" && (
@@ -396,8 +396,8 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
               <Badge variant="outline" className={cn("tabular-nums", block.tests.failed > 0 ? "text-destructive" : "text-success")}>
                 <ToneGlyph tone={block.tests.failed > 0 ? "red" : "green"} aria-hidden />
                 {block.tests.failed > 0
-                  ? `${block.tests.failed} failing`
-                  : `${block.tests.passed} passed`}
+                  ? t("contextInspector.failing", { failed: block.tests.failed })
+                  : t("contextInspector.passed", { passed: block.tests.passed })}
               </Badge>
             )}
             {/* `countOf` and not an interpolated plural: the errors chip read "1 errors"
@@ -585,10 +585,7 @@ function ThreadCard({
           )}
         </>
       ) : (
-        <div className="text-xs text-pretty text-muted-foreground">
-          The inspector follows the Thread in focus. Start one on the Agents surface, or
-          select one there, and it appears here.
-        </div>
+        <div className="text-xs text-pretty text-muted-foreground">{t("contextInspector.theInspectorFollowsTheThread")}</div>
       )}
     </section>
   );
@@ -735,13 +732,9 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
           // the three is empty.
           <div data-slot="empty-row" className="max-w-[62ch] py-1 text-xs text-pretty text-muted-foreground" data-testid="inspector-activity-empty">
             {thread ? (
-              "Nothing has happened on this Thread yet. Every file it reads, command it runs and permission it asks for is drawn here as it happens."
+              t("contextInspector.nothingHasHappenedOnThis")
             ) : (
-              <>
-                No Thread in focus, so there is no activity to show.{" "}
-                <Shortcut action="surface.agents" otherwise="The surface switcher above" />{" "}
-                opens Agents, where a Thread starts.
-              </>
+              <>{t("contextInspector.noThreadInFocusSo")}{" "}<Shortcut action="surface.agents" otherwise={t("contextInspector.theSurfaceSwitcherAbove")} />{" "}{t("contextInspector.opensAgentsWhereAThread")}</>
             )}
           </div>
         ) : (

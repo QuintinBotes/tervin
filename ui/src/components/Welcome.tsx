@@ -52,47 +52,28 @@ export function Welcome() {
       >
         <DialogHeader>
           <DialogTitle>{t("welcome.title")}</DialogTitle>
-          <DialogDescription>
-            A terminal first. Agents run beside your shell, and Tervin keeps a record of what each
-            of them did.
-          </DialogDescription>
+          <DialogDescription>{t("welcome.aTerminalFirstAgentsRun")}</DialogDescription>
         </DialogHeader>
         <section className="flex flex-col gap-1 text-sm">
-          <h3 className="font-medium">Where agents are started</h3>
-          <p>
-            From <strong>Agents</strong> (⌘3) or a card on <strong>Board</strong> (⌘2). An agent
-            started there runs under Tervin Rules, in its own git worktree unless you choose the
-            project directory.
-          </p>
-          <p>
-            An agent you type into a pane yourself, such as <code>claude</code>, is recorded as a
-            Thread but is not gated: Tervin sees what it does and cannot stop it.
-          </p>
+          <h3 className="font-medium">{t("welcome.whereAgentsAreStarted")}</h3>
+          <p>{t("welcome.from")}{" "}<strong>{t("welcome.agents")}</strong>{" "}{t("welcome.n3OrACardOn")}{" "}<strong>{t("welcome.board")}</strong>{" "}{t("welcome.n2AnAgentStartedThere")}</p>
+          <p>{t("welcome.anAgentYouTypeInto")}{" "}<code>claude</code>{t("welcome.isRecordedAsAThread")}</p>
         </section>
         <section className="flex flex-col gap-1 text-sm">
-          <h3 className="font-medium">What “observed” means</h3>
-          <p>
-            Tervin saw the action and could not stop it. Where a runtime waits for Tervin's answer
-            the interface says approved or denied; where it does not, it says observed, never
-            approved.
-          </p>
+          <h3 className="font-medium">{t("welcome.whatObservedMeans")}</h3>
+          <p>{t("welcome.tervinSawTheActionAnd")}</p>
         </section>
         <section className="flex flex-col gap-1 text-sm">
-          <h3 className="font-medium">Off until you turn them on</h3>
+          <h3 className="font-medium">{t("welcome.offUntilYouTurnThem")}</h3>
           <ul className="list-disc pl-5">
-            <li>External control: <code>tervin ctl</code> and AppleScript (Settings › Bridge)</li>
+            <li>{t("welcome.externalControl")}{" "}<code>tervin ctl</code>{" "}{t("welcome.andApplescriptSettingsBridge")}</li>
             <li>
-              <code>tervin mcp</code>, and project files over MCP, each by its own switch (Settings ›
-              Bridge)
-            </li>
-            <li>Touch ID in front of High and Critical approvals</li>
-            <li>Banners raised by a program in a pane (Settings › Notifications)</li>
-            <li>
-              Token use, cost, machine load, tool versions, and each pane's Python environment, Node
-              version and Kubernetes context (Settings › Readouts)
-            </li>
+              <code>tervin mcp</code>{t("welcome.andProjectFilesOverMcp")}</li>
+            <li>{t("welcome.touchIdInFrontOf")}</li>
+            <li>{t("welcome.bannersRaisedByAProgram")}</li>
+            <li>{t("welcome.tokenUseCostMachineLoad")}</li>
           </ul>
-          <p>Nothing leaves this machine that you did not attach.</p>
+          <p>{t("welcome.nothingLeavesThisMachineThat")}</p>
         </section>
         <DialogFooter>
           <Button data-testid="welcome-close" onClick={closeWelcome}>

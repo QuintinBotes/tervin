@@ -21,6 +21,28 @@ marked superseded. Each entry below says what a person who used one of them does
 - It needs macOS 26. Some sites will still ask you to sign in each time. Google sign-in, passkeys, pop-ups and downloads do not work in it, and it closes when Tervin
   does. Open internet page still keeps nothing.
 
+### The interface in other languages
+
+- Settings › Appearance › Language: the language of this Mac, English, Afrikaans, Chinese (simplified), Dutch, French, German or
+  Spanish. It changes at once, and your terminals and what you
+  were typing stay. A Mac set to one of them gets it from the first launch (#1039).
+- A machine translated them. Where a sheet has a sentence about approvals, rules, secrets or what leaves this Mac that no
+  speaker has read yet, it says so and can show the English.
+- Errors and notices from Tervin's own engine, the reasons Tervin Rules gives, macOS notifications and the menu bar are still English.
+
+### Refuse a waiting agent from your phone
+
+- Settings, Approvals, Phone opens a page your own phone can reach over your own Tailscale. It lists the agents that wait and can refuse
+  them, with your passkey each time: a face, a fingerprint or the phone's passcode. It can never allow one, and never shows the command, the title or the project (#929).
+- It is off until you turn it on. Tervin shows the `tailscale serve` line and you run it. One phone at a time, paired again after 30
+  days. It works while Tervin is open and the Mac is awake. No real phone has been tried with it yet, and it cannot stop an agent yet.
+
+### Write a command in a text field
+
+- Settings, Appearance, Edit commands in a text field draws a field at the foot of a pane that waits for a command. The mouse,
+  selection and undo work in it, ⇧Return adds a line in zsh, and Return runs exactly what you wrote. Off by default (#1032).
+- It is for zsh and bash on this Mac. Your shell's own keys do not work in it; ⌘L puts the line at your shell's own prompt.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
@@ -34,6 +56,17 @@ marked superseded. Each entry below says what a person who used one of them does
   who wrote it. Only you send it, and your own draft stays as it is.
 - In Agents you can make one running Thread the assistant. It sees which agents run and what each waits on, and can propose a
   message, a split or a stop. You answer every proposal. There is no assistant until you choose one.
+
+### Moments that could lose work
+
+- Stop, on a Codex agent that went on while Tervin was closed and that Tervin could not take back, now puts what the agent
+  printed meanwhile on its timeline. Where this Tervin cannot read that, the question says so before you press (#1049).
+- A terminal you open while Tervin still starts stays open, in front of the tabs that come back, and no longer keeps them
+  from coming back (#1050).
+- A last session that Tervin cannot read at the start is kept. It used to be written over by the new window. Tervin tries again
+  first, then opens a new terminal and says so (#1050).
+- A window opened for a tab that could not be moved there no longer closes over a file, a conversation or a page you opened in
+  it, or over unsaved text (#1050).
 
 ### A held prompt that was not sent is kept
 

@@ -332,6 +332,7 @@ names a verb, the issue that is building one, or the reason it is refused.
 | Undo or redo a split, a move, a resize or a close | refused: The history is of what the person did to their panes, and stepping it moves what they are reading. An agent asks to close a pane it made with close-pane. |
 | Reopen a closed tab or pane | refused: Reopening brings back what the person closed, in their window. open-tab gives an agent a new shell of its own. |
 | Label the links, paths and hashes on screen | refused: Hints read what is on the screen, which is served only when the person attaches the pane. list-blocks and read-block give each command's facts. |
+| Write a command in the text field, or on the shell's line | refused: The field is the person's own line: nothing an agent has can read or fill it. send-text and run-command are the way to a pane. |
 | Change the font size | refused: The font size is the person's display setting. |
 | Copy the selection with its lines joined | refused: The selection and the clipboard are the person's. read-screen gives the text of a pane the person attached. |
 | Show a covered value on screen | refused: The cover is over what the person's screen draws. read-screen gives the text of a pane the person attached as the program printed it. |

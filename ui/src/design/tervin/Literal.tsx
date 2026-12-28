@@ -7,6 +7,7 @@
 
 import { Fragment } from "react";
 import { visibleRuns, type ReviewText } from "@/lib/layouts";
+import { t } from "@/lib/strings";
 
 /**
  * Every space a command or a directory holds, drawn: a leading, a trailing and a run of them
@@ -18,7 +19,7 @@ const KEEP_SPACES = { whiteSpace: "break-spaces" } as const;
 /** One code point drawn as its name in a bordered mark: a shape, never only a colour. */
 function Escape({ code }: { code: string }) {
   return (
-    <span role="img" aria-label={`code point ${code}`} className="mx-px rounded-sm border px-0.5 font-mono text-xs">
+    <span role="img" aria-label={t("literal.codePoint", { code })} className="mx-px rounded-sm border px-0.5 font-mono text-xs">
       {code}
     </span>
   );

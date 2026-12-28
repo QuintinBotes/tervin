@@ -8,6 +8,7 @@
  */
 
 import type { ReactNode, Ref } from "react";
+import { EnglishOriginals } from "./EnglishOriginals";
 
 export function PageHeader({
   title,
@@ -24,6 +25,7 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
+    <>
     <header
       data-tauri-drag-region
       className="flex h-14 flex-none items-center gap-3 border-b px-5"
@@ -40,5 +42,7 @@ export function PageHeader({
       <span className="flex-1" data-tauri-drag-region />
       {children}
     </header>
+    <EnglishOriginals />
+    </>
   );
 }

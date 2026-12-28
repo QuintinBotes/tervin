@@ -51,6 +51,7 @@ import {
   type SnapshotSource,
 } from "./session";
 import { templateFields, type TemplateFields } from "./templates";
+import { t } from "./strings";
 
 /**
  * The prefix every launch configuration's workspace id carries.
@@ -269,10 +270,7 @@ export function unavailableProfiles(
 
   return [...byProfile].map(
     ([profileId, titles]) =>
-      `The terminal profile ${profileId} is no longer in terminals.toml, so ` +
-      `${listSentence(titles)} in “${config.name}” open without its theme and font. What ` +
-      `they run is unaffected: the command, directory and environment were saved with ` +
-      `the configuration.`,
+      t("layouts.theTerminalProfileIsNo", { profileId, titles: listSentence(titles), name: config.name }),
   );
 }
 
@@ -302,7 +300,7 @@ export function toTabs(
 function listSentence(names: string[]): string {
   const quoted = names.map((name) => `“${name}”`);
   if (quoted.length <= 1) return quoted[0] ?? "";
-  return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+  return t("layouts.and", { quoted: quoted.slice(0, -1).join(", "), quoted2: quoted[quoted.length - 1] ?? "" });
 }
 
 // ---------------------------------------------------------------- committed layouts (US10)
@@ -429,14 +427,14 @@ const ESCAPED =
  * the review only: the first is also refused at delivery by `writeToPane` (#190); the other
  * three are not terminal controls, and change what is drawn or what is typed.
  */
-const COMMITTED_REFUSED: [RegExp, string][] = [
-  [/\p{Cc}/u, "a control character, which a line editor reads as a key"],
+const COMMITTED_REFUSED = (): [RegExp, string][] => [
+  [/\p{Cc}/u, t("layouts.aControlCharacterWhichA")],
   [
     /\p{Bidi_Control}/u,
-    "a bidirectional formatting character, which changes the order the command is drawn in",
+    t("layouts.aBidirectionalFormattingCharacterWhich"),
   ],
-  [/[\u2028\u2029]/u, "a line or paragraph separator, which a view can draw as a line end"],
-  [/\p{Cs}/u, "a lone surrogate, half of a character, which would be typed as U+FFFD"],
+  [/[\u2028\u2029]/u, t("layouts.aLineOrParagraphSeparator")],
+  [/\p{Cs}/u, t("layouts.aLoneSurrogateHalfOf")],
 ];
 
 /** `U+XXXX`, at least four hex digits. */
@@ -498,12 +496,12 @@ function climbsOut(dir: string): boolean {
 function commandRefusal(command: string): ReviewText | null {
   const named = new Map<string, string>();
   for (const ch of command) {
-    const refused = COMMITTED_REFUSED.find(([class_]) => class_.test(ch));
+    const refused = COMMITTED_REFUSED().find(([class_]) => class_.test(ch));
     const code = hex(ch.codePointAt(0)!);
     if (refused && !named.has(code)) named.set(code, `${code}, ${refused[1]}`);
   }
   if (named.size === 0) return null;
-  return [`Not typed: it holds ${[...named.values()].join("; and ")}. The pane opens with nothing typed.`];
+  return [t("layouts.notTypedItHoldsThe", { named: [...named.values()].join("; and ") })];
 }
 
 /** A label the file wrote, quoted in a sentence. */
@@ -513,7 +511,7 @@ function label(text: string): ReviewText {
 
 /** "Tab 2, “two”," as a sentence starts one. */
 function tabAt(index: number, title: string): ReviewText {
-  return [`Tab ${index + 1}, `, ...label(title), ","];
+  return [`${t("layouts.tab", { index: index + 1 })} `, ...label(title), ","];
 }
 
 /**
@@ -534,7 +532,7 @@ export function fromCommitted(
   root: string,
   answers: DirectoryAnswer[] = [],
   /** What `root` is, for the sentences: a template can open in a folder somebody chose. */
-  place = "the repository root",
+  place = t("layouts.theRepositoryRoot"),
 ): CommittedReview {
   const whole = (why: ReviewText): CommittedReview => ({
     refused: [why],
@@ -549,37 +547,36 @@ export function fromCommitted(
   try {
     raw = JSON.parse(text);
   } catch {
-    return whole(["This layout is not valid JSON, so nothing in it opens."]);
+    return whole([t("layouts.thisLayoutIsNotValid")]);
   }
   if (!isRecord(raw) || typeof raw.version !== "number" || raw.version > SESSION_VERSION) {
-    return whole(["This layout does not name a layout version this build reads, so nothing in it opens."]);
+    return whole([t("layouts.thisLayoutDoesNotName")]);
   }
   const asked = templateFields(raw);
-  if ("problem" in asked) return whole([`This layout's ${asked.problem}, so nothing in it opens.`]);
-  if (!Array.isArray(raw.panes)) return whole(["This layout has no list of panes, so nothing in it opens."]);
+  if ("problem" in asked) return whole([t("layouts.thisLayoutsSoNothingIn", { problem: asked.problem })]);
+  if (!Array.isArray(raw.panes)) return whole([t("layouts.thisLayoutHasNoList")]);
   if (raw.panes.length > MAX_COMMITTED_PANES) {
     return whole([
-      `This layout defines more than ${MAX_COMMITTED_PANES} panes (${raw.panes.length}), so nothing in it ` +
-        `opens: the review lists every pane, and a list that long is not one anybody reads.`,
+      t("layouts.thisLayoutDefinesMoreThan", { mAXCOMMITTEDPANES: MAX_COMMITTED_PANES, n: raw.panes.length }),
     ]);
   }
   const defined = new Map<string, Record<string, unknown>>();
   for (const [index, entry] of raw.panes.entries()) {
     if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id) {
-      return whole([`Pane ${index + 1} of this layout has no id, so nothing in it opens.`]);
+      return whole([t("layouts.paneOfThisLayoutHas", { index: index + 1 })]);
     }
     // `planRestore` keys panes by id and the last definition wins, so a review drawn from the
     // list would show a command that is not the one typed (review round 3, (e)).
     if (defined.has(entry.id)) {
       return whole([
-        "This layout defines the pane ",
+        `${t("layouts.thisLayoutDefinesThePane")} `,
         ...label(entry.id),
-        " more than once, so nothing in it opens: the review could not say which definition would.",
+        ` ${t("layouts.moreThanOnceSoNothing")}`,
       ]);
     }
     defined.set(entry.id, entry);
   }
-  if (!Array.isArray(raw.tabs)) return whole(["This layout has no list of tabs, so nothing in it opens."]);
+  if (!Array.isArray(raw.tabs)) return whole([t("layouts.thisLayoutHasNoList2")]);
   const tabs: { raw: Record<string, unknown>; tree: string; shape: unknown }[] = [];
   for (const [index, entry] of raw.tabs.entries()) {
     let shape: unknown;
@@ -587,7 +584,7 @@ export function fromCommitted(
       if (!isRecord(entry) || typeof entry.tree !== "string") throw new Error("no tree");
       shape = JSON.parse(entry.tree);
     } catch {
-      return whole([`Tab ${index + 1} of this layout has no tree that parses, so nothing in it opens.`]);
+      return whole([t("layouts.tabOfThisLayoutHas", { index: index + 1 })]);
     }
     tabs.push({ raw: entry as Record<string, unknown>, tree: entry.tree as string, shape });
   }
@@ -603,11 +600,11 @@ export function fromCommitted(
     while (stack.length > 0) {
       const [node, depth] = stack.pop()!;
       if (++nodes > MAX_COMMITTED_NODES) {
-        return whole([`This layout's trees hold more than ${MAX_COMMITTED_NODES} nodes, so nothing in it opens.`]);
+        return whole([t("layouts.thisLayoutsTreesHoldMore", { mAXCOMMITTEDNODES: MAX_COMMITTED_NODES })]);
       }
       if (depth > MAX_COMMITTED_DEPTH) {
         return whole([
-          `Tab ${index + 1}'s tree is nested more than ${MAX_COMMITTED_DEPTH} levels deep, so nothing in this layout opens.`,
+          t("layouts.tabSTreeIsNested", { index: index + 1, mAXCOMMITTEDDEPTH: MAX_COMMITTED_DEPTH }),
         ]);
       }
       if (!isRecord(node)) continue;
@@ -645,7 +642,7 @@ export function fromCommitted(
     const holds = ids.some((id) => owner.get(id) === index);
     let empty = !holds;
     const notOpened = () => {
-      const said = empty ? " This tab holds no other pane, so it is not opened." : "";
+      const said = empty ? ` ${t("layouts.thisTabHoldsNoOther")}` : "";
       empty = false;
       return said;
     };
@@ -653,15 +650,15 @@ export function fromCommitted(
     if (lost.length > 0) {
       notes.push([
         ...tabAt(index, title),
-        " names ",
+        ` ${t("layouts.names")} `,
         ...lost.flatMap((id, i) => [
-          ...(i > 0 ? ["; and "] : []),
+          ...(i > 0 ? [`${t("layouts.andAnother")} `] : []),
           ...label(id),
-          ", which ",
+          `${t("layouts.which")} `,
           ...tabAt(owner.get(id)!, titleOf(tabs[owner.get(id)!]!.raw)).slice(0, -1),
-          " holds",
+          ` ${t("layouts.holds")}`,
         ]),
-        `. A pane opens in one tab only, so it opens there.${notOpened()}`,
+        t("layouts.aPaneOpensInOne", { notOpened: notOpened() }),
       ]);
     }
     const missing = [...new Set(ids.filter((id) => !defined.has(id)))];
@@ -670,35 +667,35 @@ export function fromCommitted(
         ...tabAt(index, title),
         " names ",
         ...missing.flatMap((id, i) => [...(i > 0 ? [", "] : []), ...label(id)]),
-        `, which this layout does not define, so that part of its tree is left out.${notOpened()}`,
+        t("layouts.whichThisLayoutDoesNot", { notOpened: notOpened() }),
       ]);
     }
-    if (ids.length === 0) notes.push([...tabAt(index, title), " holds no pane, so it is not opened."]);
+    if (ids.length === 0) notes.push([...tabAt(index, title), ` ${t("layouts.holdsNoPaneSoIt")}`]);
     if (holds) {
       if (windows.indexOf(windowOf(tab.raw.window)) > 0) {
         const number = windows.indexOf(windowOf(tab.raw.window)) + 1;
-        notes.push([...tabAt(index, title), ` opens in another window, number ${number} of this layout.`]);
+        notes.push([...tabAt(index, title), ` ${t("layouts.opensInAnotherWindowNumber", { number })}`]);
       }
       if (behind.has(index)) {
         notes.push([
           ...tabAt(index, title),
-          " puts panes behind one another in one split, so not every pane listed here is seen when it opens.",
+          ` ${t("layouts.putsPanesBehindOneAnother")}`,
         ]);
       }
       for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
         notes.push([
           ...tabAt(index, title),
-          " has a split whose written shares are not one positive number for each part it holds, so that split is laid out in equal shares.",
+          ` ${t("layouts.hasASplitWhoseWritten")}`,
         ]);
       }
       if (visibleRuns(title).some((run) => typeof run !== "string")) {
-        notes.push([...tabAt(index, title), " has a title holding a code point drawn as an escape here, so it opens titled Shell."]);
+        notes.push([...tabAt(index, title), ` ${t("layouts.hasATitleHoldingA")}`]);
       }
     }
   }
   for (const id of defined.keys()) {
     if (!leaves.some((ids) => ids.includes(id))) {
-      notes.push(["The pane ", ...label(id), " is defined and no tab names it, so it does not open."]);
+      notes.push([`${t("layouts.thePane")} `, ...label(id), ` ${t("layouts.isDefinedAndNoTab")}`]);
     }
   }
 
@@ -710,18 +707,18 @@ export function fromCommitted(
     const command = typeof pane.command === "string" && pane.command ? pane.command : null;
     const commandRefused = command === null ? null : commandRefusal(command);
     const typedThere = command !== null && commandRefused === null;
-    const tail = typedThere ? ", and its command is typed there." : ".";
+    const tail = typedThere ? t("layouts.andItsCommandIsTyped") : ".";
     const cwd = typeof pane.cwd === "string" ? pane.cwd : "";
     const atRoot = (why: ReviewText): ReviewText => [...why, { untrusted: root, ltr: true }, tail];
 
     let opensAt: string | null = root;
     let fallback: ReviewText | null = null;
     if (cwd.startsWith("/")) {
-      fallback = atRoot([{ untrusted: cwd, ltr: true }, ` is absolute, so this pane opens at ${place}, `]);
+      fallback = atRoot([{ untrusted: cwd, ltr: true }, ` ${t("layouts.isAbsolute", { place })} `]);
     } else if (climbsOut(cwd)) {
       fallback = atRoot([
         { untrusted: cwd, ltr: true },
-        ` climbs out of the repository, so this pane opens at ${place}, `,
+        ` ${t("layouts.climbsOutOfTheRepository", { place })} `,
       ]);
     } else if (cwd) {
       const answer = answers.find((a) => a.written === cwd);
@@ -731,7 +728,7 @@ export function fromCommitted(
       } else if ("resolved" in answer) {
         opensAt = answer.resolved;
       } else {
-        fallback = atRoot([{ untrusted: answer.sentence, ltr: true }, ` This pane opens at ${place}, `]);
+        fallback = atRoot([{ untrusted: answer.sentence, ltr: true }, ` ${t("layouts.thisPaneOpensAt", { place })} `]);
       }
     }
 
@@ -740,8 +737,7 @@ export function fromCommitted(
     const renamed: ReviewText | null =
       escaped(title) || escaped(name)
         ? [
-            "Its name or title holds a code point drawn as an escape here, so it opens named Shell, " +
-              "rather than carry that into its header and the tab strip.",
+            t("layouts.itsNameOrTitleHolds"),
           ]
         : null;
 
@@ -760,7 +756,7 @@ export function fromCommitted(
   });
 
   const refused: ReviewText[] =
-    panes.length === 0 ? [["No tab in this layout holds a pane that can open, so nothing opens."]] : [];
+    panes.length === 0 ? [[t("layouts.noTabInThisLayout")]] : [];
   const config: LaunchConfiguration | null =
     refused.length > 0 || unresolved.length > 0
       ? null

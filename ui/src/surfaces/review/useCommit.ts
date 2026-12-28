@@ -5,6 +5,7 @@ import { useCheckouts } from "./useGitHistory";
 import { useHostRead } from "./useHostRead";
 import { short } from "./usePullRequest";
 import { usePresses } from "./usePresses";
+import { t } from "../../lib/strings";
 
 /**
  * Commit and push, two presses on one checkout (#988). Each sends back exactly what was drawn,
@@ -51,56 +52,56 @@ export function useCommit() {
     answer: { on: pressed, done, problem, output },
     commit: {
       problem: staged.problem,
-      sentence: !view ? (staged.problem ? null : "Reading what is staged.")
-        : files.length === 0 ? "Nothing is staged. Accept a file or a hunk under Changes, or use git add in a pane: a file git does not track yet can only be added there."
-        : `This is what the commit takes${branch ? `, on ${branch}` : ", on no branch"}${author ? `, as ${author}` : ""}. Changes that are not staged stay as they are.`,
-      candidate: view && files.length > 0 ? { key: view.tree, files, problem: null, range: branch ?? "no branch", again } : null,
+      sentence: !view ? (staged.problem ? null : t("commit.readingWhatIsStaged"))
+        : files.length === 0 ? t("commit.nothingIsStagedAcceptA")
+        : t("commit.thisIsWhatTheCommit", { branch: branch ? t("commit.on", { branch }) : t("commit.onNoBranch"), author: author ? t("commit.as", { author }) : "" }),
+      candidate: view && files.length > 0 ? { key: view.tree, files, problem: null, range: branch ?? t("commit.noBranch"), again } : null,
       message,
       onMessage: setMessage,
-      label: busy && pressed === "commit" ? "Committing" : "Commit",
-      hooks: busy && pressed === "commit" ? "git is running, with your own hooks and signing. Tervin stops it after 10 minutes." : null,
+      label: busy && pressed === "commit" ? t("commit.committing") : t("commit.commit"),
+      hooks: busy && pressed === "commit" ? t("commit.gitIsRunningWithYour") : null,
       onPress: !view || files.length === 0 ? null : () => press("commit", async () => {
         const { at, branch, head, tree } = view;
         const made = await api.gitCommit(root, at, { branch, head, tree }, message);
         // The message stays: whether it was used is the thing nobody knows.
         if (made.commit === null) throw new Error([made.note, made.output].filter(Boolean).join("\n"));
         setMessage("");
-        return { said: `Committed ${short(made.commit)}. Nothing was pushed.${made.note ? ` ${made.note}` : ""}`, output: made.output };
+        return { said: t("commit.committedNothingWasPushed", { commit: short(made.commit), made: made.note ? ` ${made.note}` : "" }), output: made.output };
       }),
       ready: message.trim() !== "",
     },
     push: {
       problem: going.problem,
-      sentence: !offer ? (going.problem ? null : "Reading where this branch goes.")
+      sentence: !offer ? (going.problem ? null : t("commit.readingWhereThisBranchGoes"))
         : offer.apart
-          ? `${offer.remote} is fetched from another address than this goes to, so this clone cannot say what is there. ${offer.count} ${offer.count === 1 ? "commit" : "commits"} here ${offer.count === 1 ? "is" : "are"} not on the one it fetches.`
+          ? t("commit.isFetchedFromAnotherAddress", { remote: offer.remote, n: offer.count })
         : offer.known === null
-          ? `This clone has not seen ${offer.branch} on ${offer.remote}, so the push creates it unless it is there by now. ${count(offer.count)}`
-          : `This adds to ${to}, last seen at ${short(offer.known)}. ${count(offer.count)}`,
+          ? t("commit.thisCloneHasNotSeen", { branch: offer.branch, remote: offer.remote, count: count(offer.count) })
+          : t("commit.thisAddsToLastSeen", { to, known: short(offer.known), count: count(offer.count) }),
       facts: offer ? [
-        { name: "Remote", value: `${offer.remote} · ${offer.urls.join(", ")}` },
-        { name: "Branch", value: `${offer.branch} at ${short(offer.head)}` },
-        ...(offer.upstream === null ? [{ name: "Upstream", value: `none yet; the push sets it to ${to}` }]
-          : offer.upstream !== to ? [{ name: "Upstream", value: `${offer.upstream}, which this does not push to` }] : []),
+        { name: t("commit.remote"), value: `${offer.remote} · ${offer.urls.join(", ")}` },
+        { name: t("commit.branch"), value: t("commit.at", { branch: offer.branch, head: short(offer.head) }) },
+        ...(offer.upstream === null ? [{ name: t("commit.upstream"), value: t("commit.noneYetThePushSets", { to }) }]
+          : offer.upstream !== to ? [{ name: t("commit.upstream"), value: t("commit.whichThisDoesNotPush", { upstream: offer.upstream }) }] : []),
       ] : [],
       commits: offer?.commits ?? [],
-      more: offer && offer.count > offer.commits.length ? `${offer.count - offer.commits.length} older ones go too.` : null,
+      more: offer && offer.count > offer.commits.length ? t("commit.olderOnesGoToo", { n: offer.count - offer.commits.length }) : null,
       command: offer && offer.refused === null ? push!.command : null,
       cannot: offer?.refused ?? null,
-      label: busy && pressed === "push" ? "Pushing" : `Push to ${to}`,
-      hooks: busy && pressed === "push" ? "git is running, with your own hooks. Tervin stops it after 10 minutes." : null,
+      label: busy && pressed === "push" ? t("commit.pushing") : t("commit.pushTo", { to }),
+      hooks: busy && pressed === "push" ? t("commit.gitIsRunningWithYour2") : null,
       onPress: !offer || offer.refused !== null ? null : () => press("push", async () => {
         const pushed = await api.gitPush(root, push!.at, offer);
         // Neither other ending is a push that happened, so neither is said as one.
         if (pushed.landed !== true) throw new Error([pushed.note, pushed.output].filter(Boolean).join("\n"));
-        return { said: `Pushed ${offer.branch} at ${short(offer.head)} to ${to}.${pushed.note ? ` ${pushed.note}` : ""}`, output: pushed.output };
+        return { said: t("commit.pushedAtTo", { branch: offer.branch, head: short(offer.head), to, pushed: pushed.note ? ` ${pushed.note}` : "" }), output: pushed.output };
       }),
     },
   };
 }
 
 function count(n: number): string {
-  return `${n} ${n === 1 ? "commit goes" : "commits go"}.`;
+  return t("commit.goes", { n });
 }
 
 /** What a checkout committed since it forked from a branch, a tag or a commit (#988). */
@@ -130,10 +131,10 @@ export function useCompare() {
     // In full, because a tag of the same name would be read before the branch.
     onBranch: (name: string) => { setTyped(name); read(`refs/heads/${name}`); },
     problem: found.problem,
-    sentence: !asked ? "Choose a branch, or type a branch, a tag or a commit."
-      : !change ? (found.problem ? null : `Reading what changed since ${against}.`)
-      : change.files.length === 0 ? `No file committed here differs from where it left ${against}.`
-      : `What was committed here since it left ${against}, at ${short(change.base)}. Uncommitted work is not in it.`,
+    sentence: !asked ? t("commit.chooseABranchOrType")
+      : !change ? (found.problem ? null : t("commit.readingWhatChangedSince", { against: against ?? "" }))
+      : change.files.length === 0 ? t("commit.noFileCommittedHereDiffers", { against: against ?? "" })
+      : t("commit.whatWasCommittedHereSince", { against: against ?? "", base: short(change.base) }),
     candidate: change && change.files.length > 0
       ? { key: `${change.base}..${change.head}`, files: change.files, problem: null, range: `${short(change.base)}..${short(change.head)}`, again: found.again }
       : null,

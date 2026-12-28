@@ -17,6 +17,8 @@
  * once, centrally, so a provider cannot half-cover another provider's match.
  */
 
+import { t } from "./strings";
+
 /** What a recognised span is. */
 export type LinkKind =
   | "url"
@@ -70,7 +72,7 @@ const PROVIDERS: Provider[] = [
     // Trailing punctuation is excluded so "see https://x.com/a." does not
     // capture the sentence's full stop.
     pattern: /\bhttps?:\/\/[^\s"'<>`|]+[^\s"'<>`|.,;:!?)\]}]/g,
-    build: (m) => ({ text: m[0], hint: `Open ${m[0]}` }),
+    build: (m) => ({ text: m[0], hint: t("links.open", { what: m[0] }) }),
   },
 
   // ---------------------------------------------------------------- emails
@@ -78,7 +80,7 @@ const PROVIDERS: Provider[] = [
     kind: "email",
     specificity: 90,
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-    build: (m) => ({ text: m[0], hint: `Compose to ${m[0]}` }),
+    build: (m) => ({ text: m[0], hint: t("links.composeTo", { what: m[0] }) }),
   },
 
   // ----------------------------------------------------------- stack frames
@@ -91,7 +93,7 @@ const PROVIDERS: Provider[] = [
       text: m[0],
       path: m[1],
       line: Number(m[2]),
-      hint: `Open ${m[1]} at line ${m[2]}`,
+      hint: t("links.openAtLine", { what: m[1] ?? "", what2: m[2] ?? "" }),
     }),
   },
   {
@@ -104,7 +106,7 @@ const PROVIDERS: Provider[] = [
       path: m[1],
       line: Number(m[2]),
       column: Number(m[3]),
-      hint: `Open ${m[1]} at ${m[2]}:${m[3]}`,
+      hint: t("links.openAt", { what: m[1] ?? "", what2: m[2] ?? "", what3: m[3] ?? "" }),
     }),
   },
   {
@@ -117,7 +119,7 @@ const PROVIDERS: Provider[] = [
       path: m[1],
       line: Number(m[2]),
       column: Number(m[3]),
-      hint: `Open ${m[1]} at ${m[2]}:${m[3]}`,
+      hint: t("links.openAt", { what: m[1] ?? "", what2: m[2] ?? "", what3: m[3] ?? "" }),
     }),
   },
 
@@ -140,7 +142,7 @@ const PROVIDERS: Provider[] = [
         path,
         line: Number(m[2]),
         column: m[3] ? Number(m[3]) : undefined,
-        hint: `Open ${path} at line ${m[2]}`,
+        hint: t("links.openAtLine2", { path, what: m[2] ?? "" }),
       };
     },
   },
@@ -152,7 +154,7 @@ const PROVIDERS: Provider[] = [
       String.raw`(?:^|[\s'"(\[])((?:[~.]{0,2}\/[\w./\-+@]*[\w\-+])|(?:[\w\-+][\w.\-+]*\.(?:${CODE_EXTENSIONS})))(?=[\s'")\],:;]|$)`,
       "gi",
     ),
-    build: (m) => ({ text: m[1]!, path: m[1]!, hint: `Open ${m[1]}` }),
+    build: (m) => ({ text: m[1]!, path: m[1]!, hint: t("links.open", { what: m[1] ?? "" }) }),
   },
 
   // ------------------------------------------------------------------ ports
@@ -168,7 +170,7 @@ const PROVIDERS: Provider[] = [
       return {
         text: m[0],
         port,
-        hint: `Open http://localhost:${port}`,
+        hint: t("links.openHttpLocalhost", { port }),
       };
     },
   },
@@ -180,13 +182,13 @@ const PROVIDERS: Provider[] = [
     kind: "issue",
     specificity: 60,
     pattern: /\b([A-Z][A-Z0-9]{1,9}-\d{1,6})\b/g,
-    build: (m) => ({ text: m[1]!, hint: `Search for ${m[1]}` }),
+    build: (m) => ({ text: m[1]!, hint: t("links.searchFor", { what: m[1] ?? "" }) }),
   },
   {
     kind: "issue",
     specificity: 60,
     pattern: /(?:^|[\s(])(#\d{1,7})\b/g,
-    build: (m) => ({ text: m[1]!, hint: `Open issue ${m[1]}` }),
+    build: (m) => ({ text: m[1]!, hint: t("links.openIssue", { what: m[1] ?? "" }) }),
   },
 
   // ---------------------------------------------------------------- commits
@@ -201,7 +203,7 @@ const PROVIDERS: Provider[] = [
       const text = m[1]!;
       if (!/\d/.test(text)) return null;
       if (!/[a-f]/.test(text)) return null;
-      return { text, hint: `Show commit ${text.slice(0, 12)}` };
+      return { text, hint: t("links.showCommit", { text: text.slice(0, 12) }) };
     },
   },
 ];
@@ -275,10 +277,10 @@ export const KIND_NOUNS: Record<LinkKind, string> = {
   url: "URL",
   file: "path",
   port: "port",
-  commit: "commit hash",
-  email: "email address",
-  issue: "issue reference",
-  "stack-frame": "stack frame",
+  get commit() { return t("links.commitHash"); },
+  get email() { return t("links.emailAddress"); },
+  get issue() { return t("links.issueReference"); },
+  get "stack-frame"() { return t("links.stackFrame"); },
 };
 
 /** A span of one line, and what it turned out to be. */
@@ -365,14 +367,14 @@ export function pasteNeedsConfirmation(
     return {
       needed: true,
       lines,
-      reason: `This paste contains ${lines} lines. Without bracketed paste the shell runs each one as it arrives.`,
+      reason: t("links.thisPasteContainsLinesWithout", { lines }),
     };
   }
   if (text.length > 4096) {
     return {
       needed: true,
       lines,
-      reason: `This paste is ${text.length.toLocaleString()} characters.`,
+      reason: t("links.thisPasteIsCharacters", { length: text.length.toLocaleString() }),
     };
   }
   return { needed: false, lines };

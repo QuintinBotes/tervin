@@ -191,7 +191,7 @@ function toolCalls(
   );
   for (const callId of subagents) {
     if (requestedIds.has(callId)) {
-      edges.push({ from: `${thread.id}:tool:${callId}`, to: `${thread.id}:subagent:${callId}`, label: "started", kind: "spawn" });
+      edges.push({ from: `${thread.id}:tool:${callId}`, to: `${thread.id}:subagent:${callId}`, label: t("fleet.started"), kind: "spawn" });
     }
   }
 
@@ -207,7 +207,7 @@ function toolCalls(
     const caption = waits
       ? t("graph.tool.held")
       : !end
-      ? "still open"
+      ? t("fleet.stillOpen")
       : `${end.failed ? "failed" : "succeeded"}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
     const tag = summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool");
     // Open on a working Thread, on the present, longer than the bound and than every call that
@@ -241,7 +241,7 @@ function toolCalls(
     });
     // A call a subagent made hangs off that subagent, where one is on the graph.
     const from = parent !== undefined && subagents.has(parent) ? `${thread.id}:subagent:${parent}` : thread.id;
-    edges.push({ from, to: id, label: "ran", kind: "calls" });
+    edges.push({ from, to: id, label: t("fleet.ran"), kind: "calls" });
   }
   return { nodes, edges };
 }
@@ -312,8 +312,8 @@ function gates(
     });
     edges.push(
       open
-        ? { from: thread.id, to: id, label: "no verdict yet", kind: "blocked" }
-        : { from: thread.id, to: id, label: "deferred", kind: "gate" },
+        ? { from: thread.id, to: id, label: t("fleet.noVerdictYet"), kind: "blocked" }
+        : { from: thread.id, to: id, label: t("fleet.deferred"), kind: "gate" },
     );
   };
   const drawn = new Set<string>();
@@ -557,7 +557,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
       edges.push({
         from: source.id,
         to: thread.id,
-        label: "handoff",
+        label: t("fleet.handoff"),
         kind: "handoff",
         live: cut === null && inFlight(source.state) && inFlight(thread.state),
       });
@@ -567,7 +567,7 @@ export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut
   const used = new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : [])));
   const clusters: GraphClusterInput[] = [...used]
     .sort()
-    .map((id) => ({ id, label: view === "trace" ? taskById.get(id)!.key : `SPEC ${specById.get(id)!.slug}` }));
+    .map((id) => ({ id, label: view === "trace" ? taskById.get(id)!.key : t("fleet.spec", { specById: specById.get(id)!.slug }) }));
 
   return { nodes, edges, clusters };
 }

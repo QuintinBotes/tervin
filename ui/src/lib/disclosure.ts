@@ -50,9 +50,9 @@ export const DISCLOSURE_LEVELS: readonly DisclosureLevel[] = ["guided", "standar
 
 /** How a level is written where it is a name: the picker, and the rail's slot. */
 export const DISCLOSURE_NAMES: Record<DisclosureLevel, string> = {
-  guided: "Guided",
-  standard: "Standard",
-  expert: "Expert",
+  get guided() { return t("disclosure.guided"); },
+  get standard() { return t("disclosure.standard"); },
+  get expert() { return t("disclosure.expert"); },
 };
 
 /**
@@ -64,9 +64,9 @@ export const DISCLOSURE_NAMES: Record<DisclosureLevel, string> = {
  * what goes away.
  */
 export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
-  guided: t("disclosure.note.guided"),
-  standard: t("disclosure.note.standard"),
-  expert: t("disclosure.note.expert"),
+  get guided() { return t("disclosure.note.guided"); },
+  get standard() { return t("disclosure.note.standard"); },
+  get expert() { return t("disclosure.note.expert"); },
 };
 
 /**
@@ -90,7 +90,7 @@ export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
  * catalogue is for: the sentence has one home, and the reason it is that long sits beside
  * the constant that names it. It is flagged `UNSHORTENABLE` there for the reason above.
  */
-export const DISCLOSURE_READS_TODAY = t("disclosure.readsToday");
+export const DISCLOSURE_READS_TODAY = () => t("disclosure.readsToday");
 
 /** A stored value read back: the level in force, and why it is not the stored one. */
 export interface ParsedDisclosure {
@@ -137,7 +137,7 @@ export function parseDisclosure(raw: string | null): ParsedDisclosure {
       : `“${value.slice(0, QUOTED_VALUE_CHARS)}${value.length > QUOTED_VALUE_CHARS ? "…" : ""}”`;
   const bypass =
     value.toLowerCase().startsWith("bypass")
-      ? " Tervin has no level that removes a safety confirmation."
+      ? ` ${t("disclosure.tervinHasNoLevelThat")}`
       : "";
 
   return {
@@ -145,9 +145,7 @@ export function parseDisclosure(raw: string | null): ParsedDisclosure {
     // Says what will happen to the unreadable value, because the next choice in
     // Settings overwrites it and someone who wanted it back has until then.
     refused:
-      `Your disclosure level was stored as ${quoted}, which is not a level Tervin has, ` +
-      `so ${DISCLOSURE_NAMES[DEFAULT_DISCLOSURE]} is in force.${bypass} ` +
-      `Choosing one in Settings replaces it.`,
+      t("disclosure.yourDisclosureLevelWasStored", { quoted, disclosure: DISCLOSURE_NAMES[DEFAULT_DISCLOSURE], bypass }),
   };
 }
 

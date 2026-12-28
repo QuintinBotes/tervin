@@ -21,6 +21,7 @@
 
 import { isHexColor } from "./contrast";
 import { paletteGround } from "./ground";
+import { t } from "../lib/strings";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -552,15 +553,15 @@ export const DEFAULT_PALETTE_ID = "tervin-dark";
 
 /** One of the two backgrounds the terminal is drawn on. */
 export interface TerminalSurface {
-  name: "Dark" | "Light";
+  name: string;
   /** `--terminal` in `theme.css`, under `.dark` and `:root`; `theme.test.ts` holds them equal. */
   background: string;
 }
 
 /** The terminal's two backgrounds, for measuring a palette without a stylesheet. */
 export const TERMINAL_SURFACES: readonly TerminalSurface[] = [
-  { name: "Dark", background: "#05070c" },
-  { name: "Light", background: "#f8fafd" },
+  { get name() { return t("themes.dark"); }, background: "#05070c" },
+  { get name() { return t("themes.light"); }, background: "#f8fafd" },
 ];
 
 /** The surface the terminal is on: dark under the dark theme or "Always dark". */
@@ -687,7 +688,7 @@ export function bringForwardStoredTheme(
 ): { value: unknown; note: string } | null {
   if (!isRecord(value) || !isRecord(value.surface)) return null;
   const { surface, appearance, ...rest } = value;
-  const id = typeof value.id === "string" ? JSON.stringify(value.id) : "a stored theme";
+  const id = typeof value.id === "string" ? JSON.stringify(value.id) : t("themes.aStoredTheme");
   return {
     value: {
       ...rest,
@@ -713,35 +714,35 @@ export function bringForwardStoredTheme(
  * be measurable.
  */
 export function describePaletteProblem(value: unknown): string | null {
-  if (!isRecord(value)) return "not an object";
-  if (typeof value.id !== "string" || value.id.trim() === "") return "no id";
+  if (!isRecord(value)) return t("themes.notAnObject");
+  if (typeof value.id !== "string" || value.id.trim() === "") return t("themes.noId");
   const id = JSON.stringify(value.id);
   if (typeof value.name !== "string" || value.name.trim() === "") {
-    return `palette ${id} has no name`;
+    return t("themes.paletteHasNoName", { id });
   }
   // A note is required because the type requires it, and because every surface that
   // lists a palette prints one. An empty note would render as a blank second line.
   if (typeof value.note !== "string" || value.note.trim() === "") {
-    return `palette ${id} has no note`;
+    return t("themes.paletteHasNoNote", { id });
   }
   if (value.drawnFor !== "dark" && value.drawnFor !== "light") {
-    return `palette ${id} does not say whether it was drawn for a dark or a light background`;
+    return t("themes.paletteDoesNotSayWhether", { id });
   }
-  if (!isRecord(value.ansi)) return `palette ${id} has no ANSI colours`;
+  if (!isRecord(value.ansi)) return t("themes.paletteHasNoAnsiColours", { id });
 
   for (const key of PALETTE_REQUIRED) {
     const c = value[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `palette ${id}: ${key} is not a hex colour`;
+      return t("themes.paletteIsNotAHex", { id, key });
     }
   }
   if (value.background !== undefined && !(typeof value.background === "string" && isHexColor(value.background))) {
-    return `palette ${id}: background is not a hex colour`;
+    return t("themes.paletteBackgroundIsNotA", { id });
   }
   for (const key of ANSI_REQUIRED) {
     const c = value.ansi[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `palette ${id}: ansi.${key} is not a hex colour`;
+      return t("themes.paletteAnsiIsNotA", { id, key });
     }
   }
   return null;
@@ -774,7 +775,7 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
 
   for (const entry of list) {
     if (registered.length >= MAX_CUSTOM_PALETTES) {
-      rejected.push(`more than ${MAX_CUSTOM_PALETTES} custom palettes; the rest were not loaded`);
+      rejected.push(t("themes.moreThanCustomPalettesThe", { mAXCUSTOMPALETTES: MAX_CUSTOM_PALETTES }));
       break;
     }
     const forward = bringForwardStoredTheme(entry);
@@ -788,21 +789,21 @@ export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistr
     // A shipped id cannot be taken over. Otherwise a stored palette could shadow
     // `tervin-dark` and there would be no way back to the default from the picker.
     if (PALETTES.some((s) => s.id === p.id)) {
-      rejected.push(`palette ${JSON.stringify(p.id)} uses the id of a built-in palette`);
+      rejected.push(t("themes.paletteUsesTheIdOf", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     // Taken by what an extension adds, so neither can be drawn under the other's name. No palette
     // written or imported here can have such an id; only a hand-edited store can.
     if (p.id.startsWith(EXTENSION_HANDLE)) {
-      rejected.push(`palette ${JSON.stringify(p.id)} uses an id kept for extensions`);
+      rejected.push(t("themes.paletteUsesAnIdKept", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     if (p.id.startsWith("ghostty:")) {
-      rejected.push(`palette ${JSON.stringify(p.id)} uses an id kept for your Ghostty config`);
+      rejected.push(t("themes.paletteUsesAnIdKept2", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     if (registered.some((r) => r.id === p.id)) {
-      rejected.push(`palette ${JSON.stringify(p.id)} is listed twice`);
+      rejected.push(t("themes.paletteIsListedTwice", { jSON: JSON.stringify(p.id) }));
       continue;
     }
     if (forward) migrated.push(forward.note);

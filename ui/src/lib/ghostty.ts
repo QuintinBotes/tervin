@@ -39,6 +39,7 @@ import {
 import type { Appearance } from "./store";
 import { LOOK_BOUNDS } from "./terminallook";
 import { TMUX_KEYS } from "./tmuxkeys";
+import { t } from "./strings";
 
 /** The settings a Ghostty config can give a value to. */
 export const GHOSTTY_FIELDS = [
@@ -161,32 +162,31 @@ const BOOLEANS: Record<string, boolean> = {
 /** The colours besides the sixteen that a palette takes from Ghostty (#1025). */
 const TEXT_COLOURS = ["background", "foreground", "cursor-color"];
 
-const REPLACED = "A later line replaces it.";
-const CLEARED = "A later line clears it.";
+const REPLACED = () => t("ghostty.aLaterLineReplacesIt");
+const CLEARED = () => t("ghostty.aLaterLineClearsIt");
 
 /** Why an option Tervin knows the name of is not used, where there is more to say than that. */
 const UNUSED_OPTIONS: Record<string, string> = {
-  "scrollback-limit": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
-  "scrollback-limit-bytes": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
-  "mouse-reporting":
-    "Programs in a pane can use the mouse in Tervin, and Toggle mouse reporting keeps it from one pane at a time.",
-  "middle-click-action": "Settings, Appearance, Paste with a click has the middle button. Tervin pastes with one button.",
-  "unfocused-split-fill": "A dimmed pane fades toward the terminal's own background.",
-  "clipboard-read": "Tervin asks you each time a program wants to read the clipboard, and no file changes that.",
-  "clipboard-write": "Whether a program may write the clipboard is asked or refused in Tervin, and no file changes that.",
-  "clipboard-paste-protection": "Tervin's own question before a paste stays, whatever a file says.",
-  "clipboard-paste-bracketed-safe": "Tervin's own question before a paste stays, whatever a file says.",
-  "selection-word-chars": "Tervin has its own setting for it, which is not taken from Ghostty.",
-  "scroll-to-bottom": "Tervin has its own setting for it, which is not taken from Ghostty.",
-  "bell-features": "Tervin has its own settings for the bell, which are not taken from Ghostty.",
-  "window-padding-balance": "Tervin leaves what is over from whole columns and rows at the right and the bottom.",
-  "window-padding-color": "Tervin draws that space as the terminal's own background.",
+  get "scrollback-limit"() { return t("ghostty.itCountsBytesAndTervin"); },
+  get "scrollback-limit-bytes"() { return t("ghostty.itCountsBytesAndTervin"); },
+  get "mouse-reporting"() { return t("ghostty.programsInAPaneCan"); },
+  get "middle-click-action"() { return t("ghostty.settingsAppearancePasteWithA"); },
+  get "unfocused-split-fill"() { return t("ghostty.aDimmedPaneFadesToward"); },
+  get "clipboard-read"() { return t("ghostty.tervinAsksYouEachTime"); },
+  get "clipboard-write"() { return t("ghostty.whetherAProgramMayWrite"); },
+  get "clipboard-paste-protection"() { return t("ghostty.tervinsOwnQuestionBeforeA"); },
+  get "clipboard-paste-bracketed-safe"() { return t("ghostty.tervinsOwnQuestionBeforeA"); },
+  get "selection-word-chars"() { return t("ghostty.tervinHasItsOwnSetting"); },
+  get "scroll-to-bottom"() { return t("ghostty.tervinHasItsOwnSetting"); },
+  get "bell-features"() { return t("ghostty.tervinHasItsOwnSettings"); },
+  get "window-padding-balance"() { return t("ghostty.tervinLeavesWhatIsOver"); },
+  get "window-padding-color"() { return t("ghostty.tervinDrawsThatSpaceAs"); },
 };
 
 /** A number moved to the nearest one Tervin allows, and what is said when it moved. */
 function within(value: number, [least, most]: readonly [number, number]): [number, string] {
-  if (value < least) return [least, `Used as ${least.toLocaleString()}, the least Tervin allows.`];
-  if (value > most) return [most, `Used as ${most.toLocaleString()}, the most Tervin allows.`];
+  if (value < least) return [least, t("ghostty.usedAsTheLeastTervin", { least: least.toLocaleString() })];
+  if (value > most) return [most, t("ghostty.usedAsTheMostTervin", { most: most.toLocaleString() })];
   return [value, ""];
 }
 
@@ -205,75 +205,75 @@ function valueOf(
       // Not only truthy: a style called `constructor` finds something in any object.
       return typeof weight === "number"
         ? { value: weight, note: "" }
-        : { why: "Tervin takes only the name of a weight here, such as Light or SemiBold.", valid: true };
+        : { why: t("ghostty.tervinTakesOnlyTheName"), valid: true };
     }
     case "font-variation":
     case "font-variation-bold": {
       const [axis = "", amount = ""] = value.split("=").map((part) => part.trim());
-      if (axis !== "wght") return { why: "Of a font's axes Tervin sets the weight, wght, and no other." };
-      if (!/^\d+(\.\d*)?$/.test(amount)) return { why: "It is not a weight." };
+      if (axis !== "wght") return { why: t("ghostty.ofAFontsAxesTervin") };
+      if (!/^\d+(\.\d*)?$/.test(amount)) return { why: t("ghostty.itIsNotAWeight") };
       const [weight, note] = within(Math.round(Number(amount)), LOOK_BOUNDS.fontWeight);
-      return { value: weight, note: note || "Of a font with fixed weights Tervin draws the nearest one." };
+      return { value: weight, note: note || t("ghostty.ofAFontWithFixed") };
     }
     case "copy-on-select":
       if (value === "clipboard") return { value: true, note: "" };
-      if (value === "both") return { value: true, note: "Tervin copies to the clipboard. It has no second one for selections." };
+      if (value === "both") return { value: true, note: t("ghostty.tervinCopiesToTheClipboard") };
       if (value === "none" || value === "false") return { value: false, note: "" };
       // On macOS Ghostty keeps these in a pasteboard of its own, so the clipboard stays as it was.
       return value === "true" || value === "primary"
-        ? { value: false, note: "Ghostty copies to a second clipboard here, which Tervin does not have, so nothing is copied." }
-        : { why: "It is not one of Ghostty's values." };
+        ? { value: false, note: t("ghostty.ghosttyCopiesToASecond") }
+        : { why: t("ghostty.itIsNotOneOf") };
     case "right-click-action":
       if (value === "context-menu") return { value: "off", note: "" };
       if (value === "paste") {
-        return { value: "right", note: "It asks first as ⌘V does, and not while a program uses the mouse." };
+        return { value: "right", note: t("ghostty.itAsksFirstAsV") };
       }
       return ["copy", "copy-or-paste", "ignore"].includes(value)
-        ? { why: "A right-click opens the pane's menu in Tervin, or pastes.", valid: true }
-        : { why: "It is not one of Ghostty's values." };
+        ? { why: t("ghostty.aRightClickOpensThe"), valid: true }
+        : { why: t("ghostty.itIsNotOneOf") };
     case "macos-option-as-alt":
       if (value === "left" || value === "right") return { value, note: "" };
       return value === "true" || value === "false"
         ? { value: value === "true" ? "both" : "none", note: "" }
-        : { why: "It is not one of Ghostty's values." };
+        : { why: t("ghostty.itIsNotOneOf") };
     case "unfocused-split-opacity": {
-      if (!/^(\d+(\.\d*)?|\.\d+)$/.test(value)) return { why: "It is not an opacity." };
+      if (!/^(\d+(\.\d*)?|\.\d+)$/.test(value)) return { why: t("ghostty.itIsNotAnOpacity") };
       const asked = Math.round(100 * (1 - Math.min(1, Number(value))));
       const dim = Math.min(asked, MOST_DIM);
-      return { value: dim / 100, note: dim < asked ? `Dimmed by ${dim}%, the most Tervin allows.` : "" };
+      return { value: dim / 100, note: dim < asked ? t("ghostty.dimmedByTheMostTervin", { dim }) : "" };
     }
     case "font-size": {
-      if (!/^\d+(\.\d*)?$/.test(value)) return { why: "It is not a size." };
+      if (!/^\d+(\.\d*)?$/.test(value)) return { why: t("ghostty.itIsNotASize") };
       const [size, note] = within(Number(value), FONT_SIZE);
       return { value: size, note };
     }
     case "scrollback-limit-lines": {
       const digits = value.replace(/_/g, "");
-      if (value !== "unlimited" && !/^\d+$/.test(digits)) return { why: "It is not a number of lines." };
+      if (value !== "unlimited" && !/^\d+$/.test(digits)) return { why: t("ghostty.itIsNotANumber") };
       const [lines, note] = within(value === "unlimited" ? Infinity : Number(digits), SCROLLBACK);
       return { value: lines, note };
     }
     case "minimum-contrast": {
-      if (!/^\d+(\.\d*)?$/.test(value)) return { why: "It is not a contrast ratio." };
+      if (!/^\d+(\.\d*)?$/.test(value)) return { why: t("ghostty.itIsNotAContrast") };
       const [ratio, note] = within(Number(value), LOOK_BOUNDS.minimumContrast);
       return { value: ratio, note };
     }
     case "window-padding-x":
     case "window-padding-y": {
-      if (!/^\d+(\s*,\s*\d+)?$/.test(value)) return { why: "It is not a number of points, or two." };
+      if (!/^\d+(\s*,\s*\d+)?$/.test(value)) return { why: t("ghostty.itIsNotANumber2") };
       const [first, second = first] = value.split(",").map(Number) as [number, number?];
       const across = key === "window-padding-x";
       const [space, note] = within(first, LOOK_BOUNDS[across ? "terminalPaddingX" : "terminalPaddingY"]);
       if (first === second) return { value: space, note };
-      const sides = across ? "the left and the right" : "the top and the bottom";
-      return { value: space, note: `Used as ${space} for both: Tervin has one number for ${sides}.` };
+      const sides = across ? t("ghostty.theLeftAndTheRight") : t("ghostty.theTopAndTheBottom");
+      return { value: space, note: t("ghostty.usedAsForBothTervin", { space, sides }) };
     }
     case "cursor-style":
       return ["block", "bar", "underline"].includes(value)
         ? { value, note: "" }
-        : { why: "Tervin draws a block, a bar or an underline.", valid: true };
+        : { why: t("ghostty.tervinDrawsABlockA"), valid: true };
     default:
-      return typeof BOOLEANS[value] === "boolean" ? { value: BOOLEANS[value]!, note: "" } : { why: "It is not true or false." };
+      return typeof BOOLEANS[value] === "boolean" ? { value: BOOLEANS[value]!, note: "" } : { why: t("ghostty.itIsNotTrueOr") };
   }
 }
 
@@ -298,10 +298,10 @@ const FIELD_OF: Record<string, Exclude<GhosttyField, "themeId" | "fontFamily">> 
 
 function noteOf(config: api.GhosttyConfig, { file, line, key, value, action }: api.GhosttyLine): GhosttyNote {
   return {
-    at: `${config.files[file]?.path ?? "?"}, line ${line}`,
+    at: t("ghostty.line", { config: config.files[file]?.path ?? "?", line }),
     line:
       key === null
-        ? "This line"
+        ? t("ghostty.thisLine")
         : value === null
           ? key
           : `${key} = ${value}${action === null ? "" : `=${action}`}`,
@@ -336,53 +336,53 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
     const field = FIELD_OF[key ?? ""];
     const note = noteOf(config, row);
     if (row.problem !== null) {
-      refuse(note, `Not used: ${row.problem}.`);
+      refuse(note, t("ghostty.notUsed", { problem: row.problem }));
     } else if (key === null || key === "config-file") {
       continue;
     } else if (key === "keybind") {
       readKey(value ?? "", action, note, bindings, refuse);
     } else if (value === null || !(field || ["font-family", "palette", "theme", ...TEXT_COLOURS].includes(key))) {
-      refuse(note, UNUSED_OPTIONS[key] ?? "Tervin has no setting for it.");
+      refuse(note, UNUSED_OPTIONS[key] ?? t("ghostty.tervinHasNoSettingFor"));
     } else if (key === "palette" && value !== "") {
       const [index = "", colour = ""] = value.split("=");
       if (Number(index) > 15) {
-        refuse(note, "Tervin's palette holds the colours 0 to 15.");
+        refuse(note, t("ghostty.tervinsPaletteHoldsTheColours"));
         continue;
       }
-      drop(`palette ${index}`, REPLACED);
+      drop(`palette ${index}`, REPLACED());
       inForce.set(`palette ${index}`, [note]);
       colours[`palette ${index}`] = colour;
     } else if (value === "") {
       // An empty value is Ghostty's default again, so what was set before it is not in force.
       for (const slot of [...inForce.keys()]) {
-        if (slot === key || slot.startsWith(`${key} `)) drop(slot, CLEARED);
+        if (slot === key || slot.startsWith(`${key} `)) drop(slot, CLEARED());
       }
       if (key === "font-family") fonts.length = 0;
       else if (key === "palette") {
         for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
       } else delete colours[key];
     } else if (TEXT_COLOURS.includes(key)) {
-      drop(key, REPLACED);
+      drop(key, REPLACED());
       inForce.set(key, [note]);
       colours[key] = value;
     } else if (key === "font-family") {
       if (NOT_A_FONT.test(value)) {
-        refuse(note, "It holds a character a font's name cannot.");
+        refuse(note, t("ghostty.itHoldsACharacterA"));
         continue;
       }
       fonts.push(value);
       inForce.set(key, [...(inForce.get(key) ?? []), note]);
     } else if (key === "theme") {
-      drop(key, REPLACED);
+      drop(key, REPLACED());
       inForce.set(key, [note]);
     } else if (field) {
       const mine = valueOf(key, value);
       if ("why" in mine) {
         refuse(note, mine.why);
-        if (mine.valid) drop(key, REPLACED);
+        if (mine.valid) drop(key, REPLACED());
         continue;
       }
-      drop(key, REPLACED);
+      drop(key, REPLACED());
       inForce.set(key, [{ ...note, why: mine.note }]);
       taken[key] = mine.value;
     }
@@ -390,10 +390,10 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
 
   // Ghostty looks a style up in the font it is given, and has none to look in without one.
   if (fonts.length === 0) {
-    for (const key of ["font-style", "font-style-bold"]) drop(key, "Ghostty uses it only with a font-family, and none is set.");
+    for (const key of ["font-style", "font-style-bold"]) drop(key, t("ghostty.ghosttyUsesItOnlyWith"));
   }
   for (const key of ["font-variation", "font-variation-bold"]) {
-    if (inForce.has(key)) drop(key.replace("variation", "style"), `The ${key} line sets the weight.`);
+    if (inForce.has(key)) drop(key.replace("variation", "style"), t("ghostty.theLineSetsTheWeight", { key }));
   }
   for (const [key, field] of Object.entries(FIELD_OF)) {
     const notes = inForce.get(key);
@@ -421,7 +421,7 @@ function themeColours(
   for (const row of theme.lines) {
     const note = noteOf(config, row);
     const [index = "", colour = ""] = (row.value ?? "").split("=");
-    if (row.problem !== null) refuse(note, `Not used: ${row.problem}.`);
+    if (row.problem !== null) refuse(note, t("ghostty.notUsed", { problem: row.problem }));
     else if (row.key && TEXT_COLOURS.includes(row.key)) {
       if (row.value) colours[row.key] = row.value;
       else delete colours[row.key];
@@ -429,11 +429,11 @@ function themeColours(
       refuse(
         note,
         UNUSED_OPTIONS[row.key ?? ""] ??
-          "Tervin takes the background, the text, the cursor and the colours 0 to 15 from a theme.",
+          t("ghostty.tervinTakesTheBackgroundThe"),
       );
     } else if (row.value === "") {
       for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
-    } else if (Number(index) > 15) refuse(note, "Tervin's palette holds the colours 0 to 15.");
+    } else if (Number(index) > 15) refuse(note, t("ghostty.tervinsPaletteHoldsTheColours"));
     else colours[`palette ${index}`] = colour;
   }
   return colours;
@@ -512,11 +512,11 @@ const ACTIONS: Record<string, string> = {
 
 /** What one of those does otherwise than Ghostty. */
 const DIFFERS: Record<string, string> = {
-  "move_tab:-1": "Tervin stops at the first tab, where Ghostty goes round to the last.",
-  "move_tab:1": "Tervin stops at the last tab, where Ghostty goes round to the first.",
+  get "move_tab:-1"() { return t("ghostty.tervinStopsAtTheFirst"); },
+  get "move_tab:1"() { return t("ghostty.tervinStopsAtTheLast"); },
 };
 
-const NO_TABLES = "Tervin has no key tables, in which a key means something else until the table is left.";
+const NO_TABLES = () => t("ghostty.tervinHasNoKeyTables");
 
 /** Actions that put something into the terminal. Never taken over, whatever they would send. */
 const TYPES = new Set([
@@ -527,38 +527,38 @@ const TYPES = new Set([
 /** Why Ghostty itself refuses the action, so that the line changes nothing. The host leaves the `:`. */
 function invalid(action: string): string | null {
   const [name = "", parameter = ""] = action.split(":");
-  if (action.endsWith(":") && name in ACTIONS) return "That action takes no parameter.";
-  if (/^(in|de)crease_font_size$/.test(name) && !/^\d+(\.\d+)?$/.test(parameter)) return "It does not say by how much.";
+  if (action.endsWith(":") && name in ACTIONS) return t("ghostty.thatActionTakesNoParameter");
+  if (/^(in|de)crease_font_size$/.test(name) && !/^\d+(\.\d+)?$/.test(parameter)) return t("ghostty.itDoesNotSayBy");
   return null;
 }
 
 /** The Tervin action a Ghostty one is, or why there is none. */
 function actionFor(action: string): { action: string; arg?: string; note?: string } | { why: string } {
   const [name = "", parameter = ""] = action.split(":");
-  if (TYPES.has(name)) return { why: "It would send something to the terminal, and Tervin takes no such key from a file." };
+  if (TYPES.has(name)) return { why: t("ghostty.itWouldSendSomethingTo") };
   const same = ACTIONS[action];
   if (same) return { action: same, ...(DIFFERS[action] ? { note: DIFFERS[action] } : {}) };
   if (name === "goto_tab" && /^[1-9]\d{0,3}$/.test(parameter)) {
     return {
       action: "tab.goto",
       arg: parameter,
-      note: "With fewer tabs Tervin says so, where Ghostty goes to the last one.",
+      note: t("ghostty.withFewerTabsTervinSays"),
     };
   }
   if (name === "increase_font_size" || name === "decrease_font_size") {
     return {
       action: name === "increase_font_size" ? "terminal.zoomIn" : "terminal.zoomOut",
-      ...(Number(parameter) === 1 ? {} : { note: "Tervin's step is 1." }),
+      ...(Number(parameter) === 1 ? {} : { note: t("ghostty.tervinsStepIs1") }),
     };
   }
   const divider = /^resize_split:(left|right|up|down),\d+$/.exec(action);
-  if (divider) return { action: `pane.resize.${divider[1]}`, note: "Tervin's step is its own." };
-  if (/^(de)?activate_(all_)?key_table/.test(name)) return { why: NO_TABLES };
+  if (divider) return { action: `pane.resize.${divider[1]}`, note: t("ghostty.tervinsStepIsItsOwn") };
+  if (/^(de)?activate_(all_)?key_table/.test(name)) return { why: NO_TABLES() };
   if (name === "toggle_quick_terminal") {
-    return { why: "Tervin's quick terminal has a system-wide key of its own, in Settings, Keyboard." };
+    return { why: t("ghostty.tervinsQuickTerminalHasA") };
   }
-  if (name === "copy_to_clipboard") return { why: "Copy is macOS's own ⌘C in Tervin." };
-  return { why: "Tervin has no action for it." };
+  if (name === "copy_to_clipboard") return { why: t("ghostty.copyIsMacossOwnC") };
+  return { why: t("ghostty.tervinHasNoActionFor") };
 }
 
 /** Ghostty's names for the keys that are not one character, W3C's and the ones from before 1.2. */
@@ -609,7 +609,7 @@ function chordOf(trigger: string): string | null {
 }
 
 const NOT_PERFORMABLE =
-  "It asks for the key back when nothing happens, which Tervin does only for closing, moving and going to a tab or pane by number.";
+  () => t("ghostty.itAsksForTheKey");
 
 const whenOf = (action: string): KeyContext =>
   DEFAULT_BINDINGS.find((b) => b.id === action)?.when ?? "global";
@@ -635,10 +635,10 @@ function readKey(
     keys.delete(written);
   };
   if (action === null) {
-    for (const written of [...keys.keys()]) drop(written, CLEARED);
+    for (const written of [...keys.keys()]) drop(written, CLEARED());
     bindings.last = null;
     if (trigger === "clear") {
-      refuse(note, "It clears the lines above it, which is done. Tervin's own keys stay; Settings, Keyboard changes them.");
+      refuse(note, t("ghostty.itClearsTheLinesAbove"));
     }
     return;
   }
@@ -646,39 +646,39 @@ function readKey(
   if (wrong) return refuse(note, wrong);
   if (trigger === "chain") {
     const key = last === null ? undefined : keys.get(last);
-    if (!key) return refuse(note, "The key it adds an action to is not used.");
+    if (!key) return refuse(note, t("ghostty.theKeyItAddsAn"));
     const mine = actionFor(action);
     const why =
       "why" in mine
         ? mine.why
         : (key.also?.at(-1) ?? key).action === "window.new"
-          ? "Tervin cannot go on in a window it has just opened."
+          ? t("ghostty.tervinCannotGoOnIn")
           : key.performable && !PERFORMABLE_ACTIONS.has(mine.action)
-            ? NOT_PERFORMABLE
+            ? NOT_PERFORMABLE()
             : null;
     if ("why" in mine || why !== null) {
       // The key would do both in Ghostty. Doing the first alone is not what the config says.
-      drop(last!, "A chain line adds an action to it that Tervin cannot, and half of it is not what your config says.");
+      drop(last!, t("ghostty.aChainLineAddsAn"));
       bindings.last = null;
       return refuse(note, why!);
     }
     key.also = [...(key.also ?? []), { action: mine.action, ...(mine.arg ? { arg: mine.arg } : {}) }];
     // A key works no wider than the narrowest of its actions.
     if (whenOf(mine.action) === "terminal") key.when = "terminal";
-    key.notes.push({ ...note, why: mine.note ?? "It acts on the pane that has the keyboard by then." });
+    key.notes.push({ ...note, why: mine.note ?? t("ghostty.itActsOnThePane") });
     return;
   }
   bindings.last = null;
-  if (/^[^+>/]+\//.test(trigger)) return refuse(note, NO_TABLES);
+  if (/^[^+>/]+\//.test(trigger)) return refuse(note, NO_TABLES());
   let rest = trigger;
   let performable = false;
   let declined: string | null = null;
   for (;;) {
     const flag = /^(all|global|unconsumed|performable):/.exec(rest)?.[1];
     if (!flag) break;
-    if (flag === "global") declined = "A key held system-wide is set in Settings, Keyboard.";
-    else if (flag === "all") declined = "Tervin sends a key's action to one pane.";
-    else if (flag === "unconsumed") declined = "Tervin does not both act on a key and pass it on.";
+    if (flag === "global") declined = t("ghostty.aKeyHeldSystemWide");
+    else if (flag === "all") declined = t("ghostty.tervinSendsAKeysAction");
+    else if (flag === "unconsumed") declined = t("ghostty.tervinDoesNotBothAct");
     else performable = true;
     rest = rest.slice(flag.length + 1);
   }
@@ -694,24 +694,24 @@ function readKey(
     if (!earlier.every((chord, at) => at >= known.length || chord === known[at])) continue;
     const starts = earlier.length < chords.length;
     if (starts ? action === "unbind" || earlier.length > known.length : unknown >= 0) continue;
-    drop(written, REPLACED);
+    drop(written, REPLACED());
     replaced = true;
   }
   if (action === "unbind") {
-    if (!replaced) refuse(note, "Tervin's own keys stay; Settings, Keyboard changes them.");
+    if (!replaced) refuse(note, t("ghostty.tervinsOwnKeysStaySettings"));
     return;
   }
   if (declined) return refuse(note, declined);
   const written = chords.join(" ");
   const parsed = unknown < 0 ? parseSequence(written) : null;
-  if (!parsed) return refuse(note, "Tervin cannot name that key.");
-  if (chords.includes("escape", 1)) return refuse(note, "Escape lets go of a sequence in Tervin.");
-  if (action === "ignore") return refuse(note, "Tervin has no action that does nothing.");
+  if (!parsed) return refuse(note, t("ghostty.tervinCannotNameThatKey"));
+  if (chords.includes("escape", 1)) return refuse(note, t("ghostty.escapeLetsGoOfA"));
+  if (action === "ignore") return refuse(note, t("ghostty.tervinHasNoActionThat"));
 
   const mine = actionFor(action);
   if ("why" in mine) return refuse(note, mine.why);
   if (performable && !PERFORMABLE_ACTIONS.has(mine.action)) {
-    return refuse(note, NOT_PERFORMABLE);
+    return refuse(note, NOT_PERFORMABLE());
   }
   const when = whenOf(mine.action);
   const reserved = reservedByTerminal(parsed[0]!, when);
@@ -765,12 +765,12 @@ export function ghosttyLayer(
     const label = customBindingLabel(row);
     // A key for several actions is no other key for the one that was chosen.
     if (!key.also && key.action in overrides) {
-      refuse(`You chose the key for ${label} in Tervin.`);
+      refuse(t("ghostty.youChoseTheKeyFor", { label }));
       return;
     }
     const mine = chosen.find((c) => overlap(c.chords, chords));
     if (mine) {
-      refuse(`You gave ${formatChord(key.keys)} to ${mine.label} in Tervin.`);
+      refuse(t("ghostty.youGaveToInTervin", { keys: formatChord(key.keys), label: mine.label }));
       return;
     }
     const took: string[] = [];
@@ -799,13 +799,17 @@ export function keymapInForce(s: {
   keybindings: BindingOverrides;
   customKeybindings: CustomBinding[];
   ghostty: GhosttyState;
-  appearance: Pick<Appearance, "tmuxKeys">;
+  appearance: Pick<Appearance, "tmuxKeys" | "commandField">;
 }): Keymap {
   const keys = s.ghostty.read?.keys ?? [];
+  // With no text field its key is nobody's, for a binding or a sequence of the person's own (#1032).
+  const keybindings: BindingOverrides = s.appearance.commandField
+    ? s.keybindings
+    : { ...s.keybindings, "terminal.commandField": null };
   const { overrides, custom } =
     keys.length === 0
-      ? { overrides: s.keybindings, custom: s.customKeybindings }
-      : ghosttyLayer(keys, s.keybindings, s.customKeybindings);
+      ? { overrides: keybindings, custom: s.customKeybindings }
+      : ghosttyLayer(keys, keybindings, s.customKeybindings);
   return keymapFor(overrides, s.appearance.tmuxKeys ? [...custom, ...TMUX_KEYS] : custom);
 }
 
@@ -901,7 +905,7 @@ export async function refreshGhostty({ get, set, defaults }: GhosttyHost): Promi
     registerGhosttyPalettes(Object.values(read.themes));
     set(ownAppearance(get()), { ...get().ghostty, read });
   } catch (e) {
-    get().pushNotice(`Your Ghostty config could not be read: ${messageOf(e)}`);
+    get().pushNotice(t("ghostty.yourGhosttyConfigCouldNot", { e: messageOf(e) }));
   }
 }
 
@@ -955,8 +959,8 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
         await answer(first);
         get().pushNotice(
           first
-            ? "Tervin is using your Ghostty config. Settings, Appearance says what it took from it and turns it off."
-            : "Tervin can use your Ghostty config: its font, theme, cursor, scrollback and keys. Turn it on in Settings, Appearance.",
+            ? t("ghostty.tervinIsUsingYourGhostty")
+            : t("ghostty.tervinCanUseYourGhostty"),
         );
       }
     } else if (get().ghostty.kept === null && ownAppearance(get()).ghosttyConfig) {

@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import type { DiffLineKind, Hunk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Runs } from "./Literal";
+import { t } from "@/lib/strings";
 
 const ROW = "grid grid-cols-[44px_44px_22px_minmax(0,1fr)] pr-3 whitespace-pre";
 const NUMBER = "pr-2.5 text-right text-terminal-muted";
@@ -96,10 +97,10 @@ function LinesBox({ run, edit }: { run: NonNullable<LineEdit["open"]>; edit: Lin
         }}
         className="w-full min-w-[80ch] rounded-md border bg-background px-1.5 py-0.5 font-mono text-[13px] leading-[1.6] text-foreground" />
       <div className="flex items-center gap-1.5">
-        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onSave}>{run.first === run.last ? "Save line" : "Save lines"}</Button>
-        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onRemove}>{run.first === run.last ? "Remove line" : "Remove lines"}</Button>
-        <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Cancel</Button>
-        <span id={keys} className="font-sans text-xs text-terminal-muted">⌘Return saves, Escape gives back. Edit to here, on another line, opens the lines up to it.</span>
+        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onSave}>{run.first === run.last ? t("diffView.saveLine") : t("diffView.saveLines")}</Button>
+        <Button type="button" variant="outline" size="xs" disabled={edit.busy} onClick={edit.onRemove}>{run.first === run.last ? t("diffView.removeLine") : t("diffView.removeLines")}</Button>
+        <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>{t("diffView.cancel")}</Button>
+        <span id={keys} className="font-sans text-xs text-terminal-muted">{t("diffView.returnSavesEscapeGivesBack")}</span>
       </div>
     </div>
   );
@@ -120,7 +121,7 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
   const cell = (hunk: Hunk, side: DiffSide, n: number | null, own: boolean) =>
     onLine && own && n !== null ? (
       <span className={NUMBER}>
-        <button type="button" aria-label={`Comment on ${side} line ${n}`}
+        <button type="button" aria-label={t("diffView.commentOnLine", { side, n })}
           className="cursor-pointer hover:text-terminal-foreground hover:underline"
           onClick={() => onLine(hunk, side, n)}>
           {n}
@@ -133,10 +134,10 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
     <div data-testid="diff" className="overflow-x-auto bg-terminal text-terminal-foreground">
       <div className="w-max min-w-[max(100%,560px)] py-1 font-mono text-[13px] leading-[1.6]">
         {edit?.kept && (
-          <div role="group" aria-label="What you typed" className="flex max-w-[100ch] flex-col items-start gap-1.5 px-3 py-1.5">
-            <p role="status" className="m-0 font-sans text-xs">{edit.kept.name} changed since you opened this. Nothing was saved. This is what you typed:</p>
+          <div role="group" aria-label={t("diffView.whatYouTyped")} className="flex max-w-[100ch] flex-col items-start gap-1.5 px-3 py-1.5">
+            <p role="status" className="m-0 font-sans text-xs">{t("diffView.changedSinceYouOpenedThis", { name: edit.kept.name })}</p>
             <pre className="m-0 max-h-60 w-full overflow-auto rounded-md border px-1.5 py-0.5 select-text">{edit.kept.text}</pre>
-            <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>Discard it</Button>
+            <Button type="button" variant="outline" size="xs" onClick={edit.onCancel}>{t("diffView.discardIt")}</Button>
           </div>
         )}
         {hunks.map((hunk, h) => (
@@ -167,9 +168,9 @@ export function DiffView({ hunks, outsider, onLine, edit, hunkActions, hunkNotes
                       {outsider ? <Outsiders text={line.content} /> : line.content}
                       {edit && n !== null && (run || !(edit.open || edit.kept)) && (
                         <button type="button" disabled={edit.busy} onClick={() => edit.onOpen(n)}
-                          aria-label={run ? `Edit lines ${Math.min(n, run.first)} to ${Math.max(n, run.last)}` : `Edit line ${n}`}
+                          aria-label={run ? t("diffView.editLinesTo", { min: Math.min(n, run.first), max: Math.max(n, run.last) }) : t("diffView.editLine", { n })}
                           className="ml-3 cursor-pointer text-xs text-terminal-muted opacity-0 group-hover/line:opacity-100 hover:underline focus-visible:opacity-100">
-                          {run ? "Edit to here" : "Edit"}
+                          {run ? t("diffView.editToHere") : t("diffView.edit")}
                         </button>
                       )}
                     </span>

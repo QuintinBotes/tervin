@@ -113,6 +113,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("scrollback", Kind::Int(1_000, 100_000)),
     ("scrollOnInput", Kind::Bool),
     ("guessTyping", Kind::Bool),
+    ("commandField", Kind::Bool),
     ("wordSeparators", Kind::Str),
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
@@ -125,6 +126,11 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ),
     ("tabStripHidden", Kind::Bool),
     ("tabCloseSide", Kind::OneOf(&["left", "right"])),
+    // `ui/src/lib/language.ts` has a file for each past the first two.
+    (
+        "language",
+        Kind::OneOf(&["system", "en", "af", "de", "es", "fr", "nl", "zh-Hans"]),
+    ),
     ("tabCycle", Kind::OneOf(&["recent", "position"])),
     ("sideTabFolder", Kind::Bool),
     ("sideTabBranch", Kind::Bool),

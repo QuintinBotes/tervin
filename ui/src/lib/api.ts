@@ -22,6 +22,7 @@ import type { Screen } from "../terminal/screen";
 // that already imports `api` does not import the same union from two modules, and so
 // there is still only one list of the eight words.
 import type { TaskStatus } from "./board";
+import { t } from "./strings";
 
 export type { TaskStatus };
 
@@ -386,11 +387,11 @@ export type Reach =
 
 /** The phrase to put beside a path. The host's own words, so both surfaces agree. */
 export const REACH_LABEL: Record<Reach, string> = {
-  inside_worktree: "in this worktree",
-  inside_project: "in the project, outside this worktree",
-  inside_home: "in your home directory",
-  elsewhere: "outside the project",
-  system_root: "in a system directory",
+  get inside_worktree() { return t("api.inThisWorktree"); },
+  get inside_project() { return t("api.inTheProjectOutsideThis"); },
+  get inside_home() { return t("api.inYourHomeDirectory"); },
+  get elsewhere() { return t("api.outsideTheProject"); },
+  get system_root() { return t("api.inASystemDirectory"); },
 };
 
 /**
@@ -518,13 +519,13 @@ export interface CommandStage {
 export function wideningSentence(widening: Widening): string {
   switch (widening.kind) {
     case "unparsed":
-      return "Part of this line could not be read, because quotes do not balance, so any path in it is not in the list below.";
+      return t("api.partOfThisLineCould");
     case "glob":
-      return `\`${widening.text}\` is expanded by the shell, so what it names is decided after Tervin has looked.`;
+      return t("api.isExpandedByTheShell", { text: widening.text });
     case "substitution":
-      return `\`${widening.text}\` is a substitution, so what it names is decided by the shell and could be anywhere.`;
+      return t("api.isASubstitutionSoWhat", { text: widening.text });
     case "recursive":
-      return `\`${widening.program}\` was given a recursive flag, so it reaches everything beneath the paths below, not only the paths themselves.`;
+      return t("api.wasGivenARecursiveFlag", { program: widening.program });
   }
 }
 
@@ -1855,6 +1856,26 @@ export const dictationOpen = (session: string) => invoke<void>("dictation_open",
 export const dictationStop = (session: string, keep: boolean) => invoke<boolean>("dictation_stop", { session, keep });
 /** Types `text` at the pane's prompt with no Return, or is refused where it is not at one. */
 export const dictationType = (paneId: string, text: string) => invoke<void>("dictation_type", { paneId, text });
+
+export type CommandLineNever = "tmux" | "other_shell" | "key_taken";
+export type CommandLineRefused =
+  | "control"
+  | "lines"
+  | "line_breaks"
+  | "too_long"
+  | "not_now"
+  | "not_emptied"
+  | "changed";
+export type CommandLineAnswer =
+  | { said: "ready" | "not_now" | "ran" | "unknown" }
+  | { said: "never"; why: CommandLineNever }
+  | { said: "refused"; why: CommandLineRefused };
+/**
+ * Whether the pane's shell could take a line now, with `text` null; with text, have it run exactly
+ * that, once. `unknown` is "it may have run", and nothing sends it again.
+ */
+export const commandLine = (paneId: string, text: string | null) =>
+  invoke<CommandLineAnswer>("command_line", { paneId, text });
 export const dictationLanguages = () => invoke<DictationLanguage[]>("dictation_languages");
 
 export const NOTICE_SOUND_FALLBACK_EVENT = "notice://sound-fallback";
@@ -2577,26 +2598,26 @@ export function gateWasEnforceable(gate: LedgerGate): boolean {
  * what Tervin decided.
  */
 export const GATE_LABEL: Record<LedgerGate, string> = {
-  enforced_allow: "Allowed by a gate",
-  enforced_deny: "Refused by a gate",
-  enforced_unanswered: "Held, and nobody answered",
-  observed: "Observed, not gated",
-  ungated: "Nothing asked",
-  unreadable: "A gate this build cannot read",
+  get enforced_allow() { return t("api.allowedByAGate"); },
+  get enforced_deny() { return t("api.refusedByAGate"); },
+  get enforced_unanswered() { return t("api.heldAndNobodyAnswered"); },
+  get observed() { return t("api.observedNotGated"); },
+  get ungated() { return t("api.nothingAsked"); },
+  get unreadable() { return t("api.aGateThisBuildCannot"); },
 };
 
 export const OUTCOME_LABEL: Record<LedgerOutcome, string> = {
-  ok: "Succeeded",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  unobserved: "Ended, unobserved",
-  refused: "Never ran",
-  unreadable: "An ending this build cannot read",
+  get ok() { return t("api.succeeded"); },
+  get failed() { return t("api.failed"); },
+  get interrupted() { return t("api.interrupted"); },
+  get unobserved() { return t("api.endedUnobserved"); },
+  get refused() { return t("api.neverRan"); },
+  get unreadable() { return t("api.anEndingThisBuildCannot"); },
 };
 
 /** A row's ending in words. `ok` with no exit status is a runtime's report, not a success seen. */
 export function outcomeLabel(run: Pick<SealedRun, "outcome" | "exit_code">): string {
-  return run.outcome === "ok" && run.exit_code === null ? "Ended, no exit status" : OUTCOME_LABEL[run.outcome];
+  return run.outcome === "ok" && run.exit_code === null ? t("api.endedNoExitStatus") : OUTCOME_LABEL[run.outcome];
 }
 
 export const notificationSettings = () => invoke<NotificationSettings>("notification_settings");
@@ -4952,6 +4973,26 @@ export const newerVersionRead = () => invoke<NewerVersion>("newer_version_read")
 export const newerVersionSwitch = (on: boolean) => invoke<NewerVersion>("newer_version_switch", { on });
 /** One request to GitHub, and none while the switch is off. */
 export const newerVersionCheck = () => invoke<NewerVersion>("newer_version_check");
+
+/** The person's own phone, which may refuse a waiting request and never allow one (#929). */
+export interface PhoneStatus {
+  on: boolean;
+  /** The port open on this Mac now, or null where none is. */
+  port: number | null;
+  problem: string | null;
+  address: string | null;
+  /** The `tailscale serve` line for the person to run. Tervin never runs it. */
+  line: string | null;
+  code: string | null;
+  asking: { id: string; name: string; login: string | null } | null;
+  phone: { name: string; paired_at: string; seen_at: string | null; ended: string | null } | null;
+}
+
+export const phoneStatus = () => invoke<PhoneStatus>("phone_status");
+export const phoneSwitch = (on: boolean) => invoke<PhoneStatus>("phone_switch", { on });
+export const phonePair = () => invoke<PhoneStatus>("phone_pair");
+export const phonePairAnswer = (id: string, yes: boolean) => invoke<PhoneStatus>("phone_pair_answer", { id, yes });
+export const phoneForget = () => invoke<PhoneStatus>("phone_forget");
 
 /**
  * Register a model endpoint, and write its address to `agents.toml`.
