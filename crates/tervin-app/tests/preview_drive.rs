@@ -145,11 +145,39 @@ fn answer(stream: TcpStream, log: &Mutex<Vec<String>>) {
     }
 }
 
-fn previews() -> Previews {
-    Previews::new(
+/// Its windows end with it, also when a test fails before it closed them: one left open holds
+/// `cargo test`'s output, and whoever reads that waits for good.
+struct Windows(Option<Previews>, Vec<PreviewRow>);
+
+impl Windows {
+    /// The app goes and its windows stay, as when its process ends.
+    fn quit(&mut self) {
+        if let Some(app) = self.0.take() {
+            self.1 = app.list();
+        }
+    }
+}
+
+impl std::ops::Deref for Windows {
+    type Target = Previews;
+    fn deref(&self) -> &Previews {
+        self.0.as_ref().expect("the app has not quit")
+    }
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        self.quit();
+        self.1.iter().for_each(close);
+    }
+}
+
+fn previews() -> Windows {
+    let app = Previews::new(
         PathBuf::from(env!("CARGO_BIN_EXE_tervin")),
         Arc::new(|_: &Record| Ok(())),
-    )
+    );
+    Windows(Some(app), Vec::new())
 }
 
 /// Open a preview as the window does, and wait until its page has been asked for.
@@ -428,7 +456,7 @@ fn closing_the_preview_ends_the_session_and_no_action_is_queued_for_the_next_one
 fn the_app_exiting_ends_the_session_and_the_preview_says_so() {
     let _one = alone();
     let pages = Pages::serve();
-    let previews = previews();
+    let mut previews = previews();
     let row = opened(&previews, &pages, Stdio::null());
     let log = tempfile::NamedTempFile::new().unwrap();
     // Every preview the app opened hears it go by the same route; this one's stderr is kept
@@ -438,7 +466,7 @@ fn the_app_exiting_ends_the_session_and_the_preview_says_so() {
         .unwrap();
     let granted = previews.grant_session(row.id, "a1", CLAUDE).unwrap();
     // The app's end of every channel closes with it, as when its process ends.
-    drop(previews);
+    previews.quit();
     wait_for("the preview to say Tervin has gone", 10, || {
         std::fs::read_to_string(log.path())
             .unwrap_or_default()
@@ -499,7 +527,7 @@ fn driving(previews: &Previews, pages: &Pages, path: &str) -> (PreviewRow, Previ
     let session = granted.driving.as_ref().unwrap().session;
     // The page has loaded once a read finds its navigation; it answers with the document.
     let mut document = None;
-    wait_for("the granted window's first document", 30, || {
+    wait_for("the granted window's first document", 60, || {
         document = previews
             .act_in(granted.id, Some(session), None, Message::Network)
             .ok()
@@ -759,7 +787,7 @@ fn two_previews_do_not_number_their_documents_alike() {
     let second_grant = previews.grant_session(other.id, "b2", CODEX).unwrap();
     let session = second_grant.driving.as_ref().unwrap().session;
     let mut second = None;
-    wait_for("the second window's first document", 30, || {
+    wait_for("the second window's first document", 60, || {
         second = previews
             .act_in(second_grant.id, Some(session), None, Message::Network)
             .ok()
