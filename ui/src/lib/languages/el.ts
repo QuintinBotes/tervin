@@ -599,6 +599,378 @@ export const LINES: LanguageFile["LINES"] = {
   "history.view.label": "Τι δείχνει το Ιστορικό",
   "nav.places": "Θέσεις",
   "nav.search": "Αναζήτηση",
+  "nav.more": "Περισσότερα",
+  "nav.more.on": "Περισσότερα, στο {place}",
+  "nav.surface": "Επιφάνεια",
+  "waiting.label": "Σας περιμένει",
+  "waiting.none": "Τίποτα δεν σας περιμένει",
+  "waiting.agents": "{n, plural, one {# agent σας περιμένει} other {# agent σας περιμένουν}}",
+  "waiting.commands": "{n, plural, one {# εντολή σας περιμένει} other {# εντολές σας περιμένουν}}",
+  "waiting.command": "Μια εντολή που εκτελέσατε",
+  "waiting.kind.approval": "έγκριση",
+  "waiting.kind.question": "ερώτηση",
+  "waiting.kind.plan": "πλάνο",
+  "waiting.kind.review": "αξιολόγηση",
+  "waiting.kind.waiting": "σε αναμονή",
+  "problem.count": "{n, plural, one {# πρόβλημα} other {# προβλήματα}}",
+  "problem.daemonLost":
+    "Το Tervin δεν μπορεί να φτάσει τον daemon που κρατά αυτά τα πλαίσια: {reason}. Δεν μπορεί να πει αν οι εντολές τους εκτελούνται ακόμη.",
+  "problem.deliveryFailed": "Μια ειδοποίηση {channel} δεν έφτασε: {outcome}",
+  "problem.logErrors":
+    "{n, plural, one {# σφάλμα καταγράφηκε} other {# σφάλματα καταγράφηκαν}} από την τελευταία φορά που ανοίξατε τα Διαγνωστικά",
+  "problem.remoteEnded": "Η συνεδρία προς το {host} τερματίστηκε",
+  "app.notice.planReady":
+    "Ένα πλάνο είναι έτοιμο για την απόφασή σας. Εμφανίζεται στην κορυφή της πλαϊνής γραμμής και στα Spec στο Board.",
+  "app.waiting.title": "Ανοίγει την επιφάνεια Agents.",
+  "app.trigger.suppressed":
+    "Ένας trigger ταιριάζει με την έξοδο πιο γρήγορα από όσο αναφέρει το Tervin τις αντιστοιχίες. Ορισμένες αντιστοιχίες δεν εμφανίστηκαν.",
+  "app.rail.agents":
+    "Thread που εργάζονται, και Thread που σταμάτησαν και σας περιμένουν. Η επιφάνεια Agents τα εμφανίζει.",
+  "app.rail.tasks": "Εργασίες παρασκηνίου που ξεκίνησε το Tervin, μαζί με όσες έχουν τελειώσει.",
+  "app.rail.mode":
+    "Η λειτουργία στην οποία αναφέρει ότι βρίσκεται αυτή η συνεδρία. Δεν έδωσε περιγραφή για αυτήν.",
+  "app.rail.back": "Επιστρέφει στην επιφάνεια, το Thread και το πλαίσιο από όπου ήρθατε.",
+  "app.rail.decisions": "{n, plural, one {# απόφαση} other {# αποφάσεις}}",
+  "app.remote.ended": "Η συνεδρία σε αυτόν τον host τερματίστηκε. Η Επανασύνδεση στο πλαίσιο ξεκινά νέα.",
+  "app.remote.pending": "Το Tervin ζήτησε συνεδρία σε αυτόν τον host και δεν έχει λάβει απάντηση.",
+  "app.remote.other": "Αυτό το πλαίσιο εκτελείται σε άλλο μηχάνημα.",
+  "app.remote.noHost":
+    "Δεν αναφέρθηκε άλλος host για αυτό το πλαίσιο. Ένα ssh που ξεκίνησε ένα script ή ένα shell μέσα σε αυτό δεν φαίνεται, οπότε μετράει ως αυτό το μηχάνημα.",
+  "clipboardRead.ask":
+    "Ένα πρόγραμμα στο {at}, στο {where}, ζητά να διαβάσει το πρόχειρο: {bytes, plural, one {# byte} other {# byte}} κειμένου. Αν του δοθεί, το πρόγραμμα το έχει ολόκληρο.",
+  "clipboardRead.offer":
+    "Ένα πρόγραμμα στο {at} ζήτησε να διαβάσει το πρόχειρο και του έγινε άρνηση: βρίσκεται στο {where}, που δεν επιτρέπεται να ρωτά. Αν του επιτρέψετε να ρωτά, απαντάτε και πάλι κάθε φορά.",
+  "clipboardRead.refuse": "Άρνηση",
+  "clipboardRead.handOver": "Παράδοση",
+  "clipboardRead.keepRefusing": "Συνέχιση άρνησης",
+  "clipboardRead.mayAsk": "Να επιτρέπεται σε αυτόν τον host να ρωτά",
+  "clipboardRead.refused":
+    "Ένα πρόγραμμα στο {at} ζήτησε να διαβάσει το πρόχειρο. Δεν παραδόθηκε τίποτα: {why}",
+  "clipboardRead.why.not-in-front": "αυτό το παράθυρο δεν ήταν μπροστά.",
+  "clipboardRead.why.no-place-to-ask":
+    "το Tervin δεν μπορεί να ρωτήσει για πλαίσιο που κρατά το tmux ή για το γρήγορο terminal.",
+  "clipboardRead.why.unknown-host": "βρίσκεται σε μηχάνημα που το Tervin δεν μπορεί να κατονομάσει.",
+  "clipboardRead.why.no-command": "το shell του δεν λέει στο Tervin ποια εντολή ρώτησε.",
+  "clipboardRead.why.bad-request": "κατονόμασε πρόχειρο που δεν υπάρχει.",
+  "clipboardRead.why.no-text": "το πρόχειρο δεν περιέχει κείμενο.",
+  "clipboardRead.why.too-large": "το κείμενο είναι μεγαλύτερο από 256 KB.",
+  "clipboardRead.why.timed-out": "δεν απάντησε κανείς μέσα σε 30 δευτερόλεπτα.",
+  "clipboardRead.why.program-gone": "το πρόγραμμα τερματίστηκε.",
+  "clipboardRead.why.clipboard-changed": "το πρόχειρο άλλαξε μετά την ερώτηση.",
+  "app.notice.noPaneToClose": "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχει κάποιο για κλείσιμο.",
+  "app.notice.noTabToClose": "Καμία καρτέλα δεν είναι ανοιχτή, οπότε δεν υπάρχει κάποια για κλείσιμο.",
+  "app.notice.nothingToReopen":
+    "Δεν έκλεισε τίποτα το τελευταίο λεπτό, οπότε δεν υπάρχει τίποτα για νέο άνοιγμα.",
+  "app.notice.noPaneForText":
+    "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχει πού να σταλεί το κείμενο.",
+  "app.notice.noShellForText":
+    "Το εστιασμένο πλαίσιο δεν έχει shell που να φτάνει αυτό το παράθυρο, οπότε δεν στάλθηκε τίποτα.",
+  "app.notice.notOneLine":
+    "Η εντολή έχει περισσότερες από μία γραμμές, και ένα πλαίσιο εκτελεί κάθε γραμμή που τελειώνει με αλλαγή γραμμής, οπότε δεν πληκτρολογήθηκε και δεν εκτελέστηκε τίποτα.",
+  "app.notice.controlCharacter":
+    "Το κείμενο περιέχει χαρακτήρα ελέγχου, που ένα shell διαβάζει ως πάτημα πλήκτρου και ορισμένοι από αυτούς εκτελούν τη γραμμή, οπότε δεν πληκτρολογήθηκε και δεν εκτελέστηκε τίποτα.",
+  "app.notice.completionDoesNotExtend":
+    "Αυτή η συμπλήρωση δεν αρχίζει με τη λέξη στην προτροπή, οπότε για να πληκτρολογηθεί θα έπρεπε πρώτα να σβηστεί εκείνη η λέξη, και το τι σβήνει το Backspace το αποφασίζουν οι συντομεύσεις του shell σας, που το Tervin δεν μπορεί να δει. Δεν πληκτρολογήθηκε και δεν εκτελέστηκε τίποτα.",
+  "app.notice.dropNoShell":
+    "Το πλαίσιο στο οποίο αφέθηκαν τα αρχεία δεν έχει shell που να φτάνει αυτό το παράθυρο, οπότε δεν πληκτρολογήθηκε τίποτα.",
+  "app.notice.storedCommandNoShell":
+    "Το πλαίσιο στο οποίο επαναφέρθηκε αυτή η εντολή δεν έχει shell που να φτάνει αυτό το παράθυρο, οπότε δεν πληκτρολογήθηκε.",
+  "app.toast.storedCommand":
+    "Το «{title}» έχει μια εντολή σε αναμονή. Η Πληκτρολόγηση τη βάζει στην προτροπή του πλαισίου. Δεν στέλνεται Return μαζί της. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας. Η εντολή: {command}",
+  "app.toast.storedCommand.type": "Πληκτρολόγηση",
+  "app.toast.resumeAgent":
+    "Στο «{title}» παρατηρήθηκε συνεδρία του Claude Code πριν επανεκκινηθεί το Tervin. Η Πληκτρολόγηση βάζει στην προτροπή του πλαισίου την εντολή που τη συνεχίζει. Δεν στέλνεται Return μαζί της. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας. Η εκτέλεσή της μπορεί να ξοδέψει token. Η εντολή: {command}",
+  "app.toast.heldCommand":
+    "Το «{title}» άνοιξε με εντολή που μπορεί να ξεκινήσει agent, οπότε το Tervin δεν την ξεκίνησε μόνο του. Η Πληκτρολόγηση τη βάζει στην προτροπή του πλαισίου. Δεν στέλνεται Return μαζί της. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας. Η εκτέλεσή της μπορεί να ξοδέψει token. Η εντολή: {command}",
+  "app.notice.noThreadToInterrupt": "Δεν έχει επιλεγεί Thread, οπότε δεν υπάρχει γύρος για διακοπή.",
+  "app.notice.noPaneToClear":
+    "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχει terminal για καθαρισμό.",
+  "app.notice.directoryGone": "Το {gone} δεν υπάρχει, οπότε αυτό το shell ξεκίνησε στο {root}.",
+  "app.notice.noPaneWaiting": "Κανένα άλλο πλαίσιο δεν σας περιμένει.",
+  "app.notice.nothingToArrange": "Δεν υπάρχει κάτι για τακτοποίηση: αυτή η καρτέλα έχει ένα πλαίσιο.",
+  "app.notice.programNotification": "Ένα πρόγραμμα σε πλαίσιο: {text}",
+  "app.notice.programNotificationEmpty": "Ένα πρόγραμμα σε πλαίσιο έστειλε ειδοποίηση.",
+  "app.notice.ctlActed": "{actor} έκανε {verb} μέσω εξωτερικού ελέγχου.",
+  "app.notice.ctlSplitRefused":
+    "Δεν άνοιξε πλαίσιο: {actor} ζήτησε {verb} σε καρτέλα που διατάσσει το tmux. Εκείνη τη διαχωρίζει το tmux.",
+  "app.notice.ctlCloseRefused":
+    "Δεν έκλεισε τίποτα: {actor} ζήτησε {verb}, και κάτι άρχισε να εκτελείται ή η καρτέλα άλλαξε αφού κοίταξε το Tervin.",
+  "app.notice.noPaneToSelect": "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχει terminal για επιλογή.",
+  "app.notice.noPaneForBlocks":
+    "Κανένα πλαίσιο δεν έχει την εστίαση, οπότε δεν υπάρχουν όρια εντολών για μετακίνηση.",
+  "app.notice.noBlockBoundaries":
+    "Δεν έχουν καταγραφεί ακόμη όρια εντολών σε αυτό το πλαίσιο, οπότε δεν υπάρχει κάτι για μετακίνηση.",
+  "menu.label": "Μενού εφαρμογής",
+  "menu.title":
+    "Tervin: αυτή η έκδοση, και πού βρίσκονται οι ρυθμίσεις, το πληκτρολόγιο, το αρχείο καταγραφής και η τεκμηρίωσή του.",
+  "menu.heading": "Tervin",
+  "menu.version": "Έκδοση {version}",
+  "menu.newer": "Δημοσιεύτηκε το Tervin {latest}",
+  "menu.settings": "Ρυθμίσεις",
+  "menu.settings.title": "Ανοίγει τις Ρυθμίσεις πάνω από όποια επιφάνεια βρίσκεστε.",
+  "menu.keyboard": "Συντομεύσεις πληκτρολογίου",
+  "menu.welcome": "Καλώς ήρθατε στο Tervin",
+  "welcome.title": "Καλώς ήρθατε στο Tervin",
+  "welcome.close": "Εντάξει",
+  "menu.keyboard.title": "Ανοίγει την αναφορά πληκτρολογίου: κάθε συντόμευση, όπως είναι ορισμένη τώρα.",
+  "menu.log": "Αρχείο αποσφαλμάτωσης",
+  "menu.log.title":
+    "Ανοίγει τα Διαγνωστικά: τις γραμμές που κράτησε αυτό το παράθυρο στη μνήμη. Τα ίδια τα συμβάντα βρίσκονται στον δίσκο.",
+  "menu.docs": "Τεκμηρίωση",
+  "menu.releases": "Σημειώσεις εκδόσεων",
+  "menu.issues": "Αναφορά προβλήματος",
+  "menu.external.title": "Ανοίγει το {url} στον browser σας, ή στην εφαρμογή που διαλέξατε για αυτό.",
+  "menu.external.none":
+    "Αυτή η έκδοση δεν έχει τρόπο να ανοίγει συνδέσμους, οπότε ένας σύνδεσμος δεν μπορεί να δοθεί στον browser σας.",
+  "inspector.label": "Επιθεωρητής πλαισίου αναφοράς",
+  "inspector.noThread": "Κανένα Thread",
+  "inspector.tierUnknown": "Άγνωστη βαθμίδα",
+  "inspector.pin.unpinHeld":
+    "Ακολούθηση ξανά του εστιασμένου Thread. Η ερώτηση που μεταφέρθηκε εδώ κρατά ορατό αυτό το Thread μέχρι να απαντηθεί.",
+  "inspector.pin.unpin": "Ακολούθηση ξανά του εστιασμένου Thread",
+  "inspector.pin.pinHeld":
+    "Διατήρηση αυτού του Thread στον επιθεωρητή αφού απαντηθεί η ερώτηση που μεταφέρθηκε εδώ",
+  "inspector.pin.pin": "Διατήρηση αυτού του Thread στον επιθεωρητή όσο μετακινείται η εστίαση",
+  "inspector.pin.on": "Ξεκαρφίτσωμα",
+  "inspector.pin.off": "Καρφίτσωμα",
+  "inspector.close": "Κλείσιμο του επιθεωρητή",
+  "inspector.close.label": "Κλείσιμο",
+  "inspector.risk": "Κίνδυνος {level}",
+  "inspector.observed": "παρατηρήθηκε",
+  "inspector.observed.why":
+    "Το Tervin ταξινόμησε και κατέγραψε αυτήν την ενέργεια, και μπορεί να σταματήσει όλο το Thread, αλλά η επιλογή Απόρριψη εδώ δεν αποτρέπει αυτήν τη συγκεκριμένη ενέργεια.",
+  "inspector.deny": "Απόρριψη",
+  "inspector.approve": "Έγκριση μία φορά",
+  "inspector.acknowledge": "Επιβεβαίωση",
+  "inspector.deciding": "Καταγραφή της απόφασής σας…",
+  "inspector.allDecisions": "Όλες οι αποφάσεις",
+  "inspector.allDecisions.why": "Ολόκληρο το αίτημα: εντολή με δυνατότητα επεξεργασίας και τα ευρύτερα εύρη.",
+  "inspector.activity": "Δραστηριότητα",
+  "inspector.changedFiles": "Αρχεία με αλλαγές",
+  "inspector.noGitStatus": "Χωρίς κατάσταση git.",
+  "inspector.noChanges": "Χωρίς αλλαγές χωρίς commit.",
+  "inspector.openFile": "Άνοιγμα του {path} στο Review",
+  "inspector.openDirectory": "Όλα όσα δεν παρακολουθούνται κάτω από το {path}, στο Review",
+  "inspector.moreFiles": "{n} ακόμη στο Review",
+  "inspector.allFiles": "Όλα τα αρχεία με αλλαγές, με το diff τους",
+  "inspector.state.waitingForPermission":
+    "Αναμονή άδειας. Το Tervin δεν έχει αίτημα για αυτό το Thread, οπότε αυτός ο πίνακας δεν μπορεί να δείξει την ερώτηση.",
+  "inspector.state.awaitingInput":
+    "Ο agent έκανε μια ερώτηση. Απαντάται στο πεδίο μηνύματος της επιφάνειας Agents.",
+  "inspector.state.reviewRequired": "Ολοκληρώθηκε και περιμένει αξιολόγηση όσων άλλαξε.",
+  "inspector.state.completed": "Ολοκληρώθηκε. Τίποτα δεν σας περιμένει.",
+  "inspector.state.failed": "Απέτυχε. Το χρονολόγιο στην επιφάνεια Agents αναφέρει τον λόγο.",
+  "inspector.state.interrupted": "Διακόπηκε. Τίποτα δεν σας περιμένει.",
+  "inspector.state.disconnected":
+    "Το Tervin δεν είναι πια συνδεδεμένο με αυτήν τη συνεδρία. Τίποτα δεν σας περιμένει.",
+  "inspector.state.unknown": "Το Tervin δεν έχει νέα από αυτό το Thread.",
+  "inspector.state.idle": "Αδρανές. Τίποτα δεν σας περιμένει.",
+  "inspector.state.derived": "{label}. Τίποτα δεν σας περιμένει.",
+  "inspector.block.label": "Block",
+  "inspector.block.note": "Σημείωση",
+  "inspector.block.clear": "Καθαρισμός",
+  "inspector.block.clear.why":
+    "Διακοπή εμφάνισης αυτού του Block. Ο πίνακας επιστρέφει στο Thread με την εστίαση.",
+  "inspector.block.output": "Έξοδος",
+  "inspector.block.reading": "Η αποθηκευμένη προεπισκόπηση, όσο διαβάζεται ολόκληρη η έξοδος.",
+  "inspector.block.full": "Ολόκληρη η έξοδος, όπως αποθηκεύτηκε όταν τελείωσε η εντολή.",
+  "inspector.block.unreadable":
+    "Δεν ήταν δυνατό να διαβαστεί ολόκληρη η έξοδος: {reason}. Αυτό πιο πάνω είναι η αποθηκευμένη προεπισκόπηση.",
+  "inspector.block.empty": "Αυτή η εντολή δεν παρήγαγε έξοδο.",
+  "workspace.label": "Φάκελος έργου",
+  "workspace.header.at": ".tervin/ στο {root}",
+  "workspace.header.reading": "Ανάγνωση του .tervin/…",
+  "workspace.close": "Κλείσιμο",
+  "workspace.truncated":
+    "Η ανακάλυψη σταμάτησε στο όριό της, οπότε αυτό είναι ένα μέρος όσων υπάρχουν εκεί και όχι όλα.",
+  "workspace.member.workflow": "Workflow",
+  "workspace.member.notebook": "Notebook",
+  "workspace.member.savedCommands": "Αποθηκευμένες εντολές",
+  "workspace.member.layout": "Διαμόρφωση εκκίνησης",
+  "workspace.member.triggers": "Triggers",
+  "workspace.member.sidecars": "Sidecar",
+  "workspace.member.routing": "Κανόνες δρομολόγησης",
+  "workspace.member.policy": "Κανόνες για το Tervin Rules",
+  "workspace.policy.rules": "{n, plural, one {# κανόνας} other {# κανόνες}}",
+  "settings.section.sidecars":
+    "Προγράμματα που το .tervin/sidecars.toml αυτού του έργου ζητά από το Tervin να διατηρεί σε εκτέλεση.",
+  "settings.section.extensions":
+    "Παλέτες, workflow, αποθηκευμένες εντολές και προγράμματα που εγκαταστήσατε από φάκελο ή διεύθυνση Git.",
+  "extensions.about":
+    "Μια επέκταση είναι ένας φάκελος αρχείων που το Tervin αντιγράφει και φυλά για εσάς, όποιο έργο κι αν είναι ανοιχτό. Μπορεί επίσης να εκτελεί ένα πρόγραμμα, που ξεκινά μόνο όταν πατήσετε Εκκίνηση. Ένα workflow από επέκταση το ξεκινάτε εσείς, και κάθε βήμα περνά από το Tervin Rules.",
+  "extensions.heading.installed": "Εγκατεστημένες",
+  "extensions.heading.notUsed": "Το Tervin δεν τα χρησιμοποιεί",
+  "extensions.heading.add": "Προσθήκη επέκτασης",
+  "extensions.loading": "Ανάγνωση των εγκατεστημένων επεκτάσεων.",
+  "extensions.none": "Δεν υπάρχουν εγκατεστημένες επεκτάσεις.",
+  "extensions.unread":
+    "Το Tervin δεν μπόρεσε να διαβάσει ποιες επεκτάσεις είναι εγκατεστημένες, οπότε μια λίστα εδώ μπορεί να είναι παλιότερη.",
+  "extensions.unread.again": "Νέα ανάγνωση της λίστας",
+  "extensions.switch": "Χρήση του {id}",
+  "extensions.switchedOff": "Το {id} είναι ανενεργό. Τίποτα από αυτό δεν προσφέρεται ούτε ξεκινά.",
+  "extensions.stillNotUsed": "Το {id} δεν χρησιμοποιείται. {why}",
+  "extensions.busy": "Το Tervin κάνει ακόμη αυτό που πατήσατε πριν. Πατήστε ξανά όταν τελειώσει.",
+  "extensions.switchedOn": "Το {id} είναι ενεργό. Δεν ξεκίνησε τίποτα.",
+  "extensions.pick": "Εγκατάσταση από φάκελο",
+  "extensions.git.address": "Διεύθυνση Git",
+  "extensions.git.revision": "Commit, branch ή tag",
+  "extensions.git.pick": "Εγκατάσταση από διεύθυνση Git",
+  "extensions.git.about":
+    "Το Tervin επικοινωνεί με εκείνη τη διεύθυνση μόνο όταν πατήσετε το κουμπί. Δεν στέλνει στοιχεία σύνδεσης. Για διεύθυνση github.com ρωτά επίσης το api.github.com για τον αριθμό του repository, με τον ιδιοκτήτη και το όνομα, ώστε ένας μεταγενέστερος έλεγχος να μπορεί να καταλάβει αν το όνομα ανήκει πια σε άλλο repository. Δεν αναζητά νεότερο commit μέχρι να πατήσετε Έλεγχος για ενημέρωση.",
+  "extensions.git.reading": "Ανάγνωση του {address}",
+  "extensions.fromUnknown": "Το Tervin δεν έχει καταγραφή για την προέλευση αυτών των αρχείων.",
+  "extensions.fromSource": "Εγκαταστάθηκε από {source}, {when}.",
+  "extensions.update.check": "Έλεγχος για ενημέρωση",
+  "extensions.update.check.label": "Έλεγχος για ενημέρωση του {id}",
+  "extensions.update.revision": "Commit, branch ή tag του {id}",
+  "extensions.update.none": "{id}: κανένα αρχείο δεν διαφέρει. Τα αρχεία στο {source} είναι αυτά που έχετε.",
+  "extensions.update.title": "Ενημέρωση του {id} από {was} σε {now};",
+  "extensions.update.take": "Ενημέρωση",
+  "extensions.update.leave": "Να μείνει όπως είναι",
+  "extensions.update.until":
+    "Η έκδοση {version} μένει εγκατεστημένη μέχρι να πατήσετε Ενημέρωση. Το Tervin τη διατηρεί μετά, ώστε να μπορείτε να επιστρέψετε σε αυτήν.",
+  "extensions.update.untilSame":
+    "Η έκδοση {version} μένει εγκατεστημένη μέχρι να πατήσετε Ενημέρωση. Τα αρχεία είναι τα ίδια, οπότε αλλάζει μόνο από πού λέει το Tervin ότι προέρχονται και δεν διατηρεί κάτι για επιστροφή.",
+  "extensions.update.untilProgram":
+    "Το πρόγραμμά της μένει όπως είναι ως τότε. Η Ενημέρωση το σταματά πρώτα και δεν ξεκινά τίποτα.",
+  "extensions.update.anotherRepository":
+    "Αυτό είναι άλλο repository από εκείνο από το οποίο κάνατε την εγκατάσταση. Ο αριθμός του στο GitHub ήταν {was} και τώρα είναι {now}, οπότε αντιμετωπίστε το ως νέο εκδότη: διαβάστε τα πάντα μέσα του όπως θα κάνατε την πρώτη φορά.",
+  "extensions.update.elsewhere":
+    "Αυτά τα αρχεία δεν προέρχονται από εκεί που προέρχονται τα εγκατεστημένα. Εκείνα ήρθαν από {source}. Αντιμετωπίστε το ως νέο εκδότη: διαβάστε τα πάντα μέσα του όπως θα κάνατε την πρώτη φορά.",
+  "extensions.update.sameRepository": "Ο αριθμός του repository στο GitHub είναι ακόμη {now}.",
+  "extensions.update.notKnown": "Δεν είναι γνωστό αν ο εκδότης είναι ακόμη ο ίδιος.",
+  "extensions.update.wider": "Θα έφτανε σε περισσότερα από την έκδοση που έχετε:",
+  "extensions.update.asks": "Ζητά πλέον από το Tervin:",
+  "extensions.update.off": "Το απενεργοποιήσατε πριν, και μένει ανενεργό.",
+  "extensions.update.dropped": "Δεν ζητά πια:",
+  "extensions.update.program.new": "Η έκδοση {version} δεν είχε πρόγραμμα. Αυτή εκτελεί ένα πρόγραμμα:",
+  "extensions.update.program.gone": "Δεν εκτελεί πια πρόγραμμα. Αυτή ήταν η εντολή του:",
+  "extensions.update.program.was": "Η εντολή του άλλαξε. Ήταν:",
+  "extensions.update.program.now": "Θα γινόταν:",
+  "extensions.update.nothingNew": "Δεν ζητά τίποτα νέο από το Tervin, και η εντολή του είναι ίδια.",
+  "extensions.update.noFile": "Κανένα αρχείο δεν διαφέρει από την έκδοση {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# αρχείο διαφέρει} other {# αρχεία διαφέρουν}} από την έκδοση {version}.",
+  "extensions.update.everything": "Όλα όσα υπάρχουν στην έκδοση {version}",
+  "extensions.update.differs": "Τι διαφέρει από την έκδοση {version}",
+  "extensions.update.added": "Νέο αρχείο.",
+  "extensions.update.gone": "Αφαιρέθηκε.",
+  "extensions.update.madeExecutable": "Μπορεί τώρα να εκτελεστεί ως πρόγραμμα.",
+  "extensions.update.notExecutable": "Δεν μπορεί πια να εκτελεστεί ως πρόγραμμα.",
+  "extensions.update.sameBytes": "Τα περιεχόμενά του είναι ίδια.",
+  "extensions.update.notText": "Δεν είναι κείμενο, οπότε το Tervin δεν μπορεί να δείξει τι άλλαξε σε αυτό.",
+  "extensions.update.tooLong":
+    "Δεν εμφανίζεται: αυτή η διαφορά ξεπερνά όσα σχεδιάζει το Tervin σε μία σελίδα.",
+  "extensions.update.notCompared": "Δεν εμφανίζεται: το Tervin δεν μπόρεσε να συγκρίνει το κείμενό του.",
+  "extensions.update.failed": "Το Tervin δεν μπόρεσε να συγκρίνει το κείμενο των αρχείων. {why}",
+  "extensions.update.hash.was": "SHA-256 πριν: {hash}",
+  "extensions.update.hash.now": "SHA-256 τώρα: {hash}",
+  "extensions.previous":
+    "Το Tervin διατηρεί την έκδοση πριν από αυτήν, την {version}, από {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Επιστροφή στην {version}",
+  "extensions.previous.back.label": "Επιστροφή στην έκδοση {version} του {id}",
+  "extensions.previous.done": "Το {id} είναι ξανά στην {version}. Δεν ξεκίνησε τίποτα.",
+  "extensions.source.git": "{address} στο commit {commit}",
+  "extensions.source.folder": "τον φάκελο {folder}",
+  "extensions.source.unknown": "μέρος για το οποίο το Tervin δεν έχει καταγραφή",
+  "extensions.dataOnly": "Μόνο δεδομένα",
+  "extensions.runsProgram": "Εκτελεί πρόγραμμα",
+  "extensions.kindUnknown": "Δεν είναι γνωστό αν εκτελεί πρόγραμμα",
+  "extensions.program.warning":
+    "Εκτελεί πρόγραμμα ως εσείς. Το Tervin δεν σταματά ό,τι κάνει εκείνο το πρόγραμμα από μόνο του.",
+  "extensions.program.confined":
+    "Το macOS κρατά αυτό το πρόγραμμα μακριά από τα αρχεία σας και από το δίκτυο. Το Tervin το έλεγξε σε αυτόν τον Mac όταν ξεκίνησε. Το πρόγραμμα μπορεί να διαβάζει τον δικό του φάκελο και εκείνους του macOS, του Xcode και του Homebrew, και να γράφει σε δικό του φάκελο.",
+  "extensions.program.confined.network":
+    "Μπορεί να χρησιμοποιεί το δίκτυο, και servers σε αυτόν τον Mac. Το macOS το κρατά μακριά από τα αρχεία σας.",
+  "extensions.program.confined.unchecked":
+    "Εκτελεί πρόγραμμα που το macOS πρέπει να κρατά μακριά από τα αρχεία σας και από το δίκτυο. Το Tervin το ελέγχει σε αυτόν τον Mac πριν ξεκινήσει το πρόγραμμα, και δεν το ξεκινά αν ο έλεγχος αποτύχει.",
+  "extensions.program.confined.network.unchecked":
+    "Εκτελεί πρόγραμμα που μπορεί να χρησιμοποιεί το δίκτυο, και servers σε αυτόν τον Mac, και που το macOS πρέπει να κρατά μακριά από τα αρχεία σας. Το Tervin το ελέγχει σε αυτόν τον Mac πριν ξεκινήσει το πρόγραμμα, και δεν το ξεκινά αν ο έλεγχος αποτύχει.",
+  "extensions.program.network.asked": "Ζητά να χρησιμοποιεί το δίκτυο, και servers σε αυτόν τον Mac.",
+  "extensions.program.starts":
+    "Η εγκατάσταση δεν το ξεκινά. Το ξεκινάτε εδώ στις Ρυθμίσεις, και το Tervin Rules αποφασίζει γι’ αυτήν την εντολή κάθε φορά. Η αφαίρεση της επέκτασης το σταματά, αλλά το Tervin δεν γνωρίζει τι έγραψε αλλού.",
+  "extensions.program.asks": "Τι μπορεί να ζητά από το Tervin:",
+  "extensions.program.asksNothing": "Δεν ζητά τίποτα από το Tervin.",
+  "extensions.program.switches":
+    "Τι μπορεί να ζητά από το Tervin. Ό,τι απενεργοποιήσετε απορρίπτεται από την επόμενη κλήση του. Ένας διακόπτης δεν αλλάζει όσα κάνει το πρόγραμμα από μόνο του.",
+  "extensions.program.switch": "{ask}, για το {id}",
+  "extensions.program.reason": "Ο λόγος του δημιουργού:",
+  "extensions.program.start.label": "Εκκίνηση του προγράμματος του {id}",
+  "extensions.program.stop.label": "Διακοπή του προγράμματος του {id}",
+  "extensions.program.log.label": "Αρχείο καταγραφής του {id}",
+  "extensions.program.loading": "Ανάγνωση της κατάστασης του προγράμματός του.",
+  "extensions.program.unread":
+    "Το Tervin δεν μπόρεσε να διαβάσει σε ποια κατάσταση είναι το πρόγραμμά του: {why}",
+  "extensions.executable": "Μπορεί να εκτελεστεί ως πρόγραμμα",
+  "extensions.summary":
+    "{palettes, plural, one {# παλέτα} other {# παλέτες}}, {workflows, plural, one {# workflow} other {# workflow}}, {commands, plural, one {# αποθηκευμένη εντολή} other {# αποθηκευμένες εντολές}}.",
+  "extensions.notUsed": "Δεν χρησιμοποιείται.",
+  "extensions.again": "Ανάγνωση των αρχείων του",
+  "extensions.again.label": "Νέα ανάγνωση των αρχείων του {id}",
+  "extensions.remove": "Αφαίρεση",
+  "extensions.remove.label": "Αφαίρεση του {id}",
+  "extensions.installed": "Εγκαταστάθηκε το {id}.",
+  "extensions.removed":
+    "Αφαιρέθηκε το {id}. Το Tervin διέγραψε το αντίγραφό του, την παλιότερη έκδοση αν είχε κρατήσει, και όποιον ιδιωτικό φάκελο είχε φτιάξει για αυτό, και τίποτα άλλο.",
+  "extensions.bytes": "{n, plural, one {# byte} other {# byte}}",
+  "extensions.adds.manifest": "Δίνει το όνομα της επέκτασης.",
+  "extensions.adds.program": "Το πρόγραμμα που εκτελεί.",
+  "extensions.adds.palette": "Παλέτα terminal:",
+  "extensions.adds.workflow": "{n, plural, one {Workflow με # εντολή:} other {Workflow με # εντολές:}}",
+  "extensions.adds.commands": "{n, plural, one {# αποθηκευμένη εντολή.} other {# αποθηκευμένες εντολές.}}",
+  "extensions.adds.nothing": "Δεν προσθέτει τίποτα. Αντιγράφεται μαζί με τα υπόλοιπα.",
+  "extensions.sheet.title": "Εγκατάσταση του {id} {version};",
+  "extensions.sheet.adds": "Τι προσθέτει",
+  "extensions.sheet.program": "Το πρόγραμμά της",
+  "extensions.sheet.noProgram": "Το manifest της δεν κατονομάζει πρόγραμμα.",
+  "extensions.sheet.files": "Τα αρχεία της",
+  "extensions.sheet.off": "Απενεργοποιήσατε το {id}. Μένει ανενεργό μέχρι να το ενεργοποιήσετε.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Αυτό είναι το # αρχείο} other {Αυτά είναι και τα # αρχεία}} του φακέλου. Το Tervin τα αντιγράφει, και κανείς δεν τα έχει αξιολογήσει για εσάς. Αν ένα από τα αντίγραφα αλλάξει αργότερα, το Tervin σταματά να χρησιμοποιεί την επέκταση και σας ρωτά ξανά.",
+  "extensions.sheet.from": "Από {address} στο commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Αυτό είναι το # αρχείο} other {Αυτά είναι και τα # αρχεία}} σε εκείνο το commit. Το Tervin τα αντιγράφει, και κανείς δεν τα έχει αξιολογήσει για εσάς. Αν ένα από τα αντίγραφα αλλάξει αργότερα, το Tervin σταματά να χρησιμοποιεί την επέκταση και σας ρωτά ξανά.",
+  "extensions.sheet.replaces":
+    "Έχετε ήδη το {id}, και εκείνο το αντίγραφο δεν χρησιμοποιείται, οπότε το Tervin δεν συγκρίνει αυτά τα αρχεία με αυτό. Η εγκατάσταση το αντικαθιστά.",
+  "extensions.sheet.digest":
+    "SHA-256 σε κάθε όνομα, κάθε byte και ποια αρχεία μπορούν να εκτελεστούν: {digest}",
+  "extensions.sheet.install": "Εγκατάσταση",
+  "extensions.sheet.cancel": "Ακύρωση",
+  "extensions.sheet.listed":
+    "Αναγράφεται από τον κατάλογο στο {address}. Τα αρχεία ταιριάζουν με τα hash του καταλόγου. Κανείς δεν έχει αξιολογήσει τον κώδικα για εσάς.",
+  "extensions.revoked":
+    "Ο κατάλογος στο {by} ανακάλεσε αυτά τα αρχεία, όπως τον διάβασε το Tervin στις {when}. Ο λόγος που δίνει:",
+  "extensions.revoked.on": "Την ενεργοποιήσατε ξανά.",
+  "extensions.turnOn": "Ενεργοποίηση ξανά",
+  "extensions.turnOn.label": "Ενεργοποίηση ξανά του {id}",
+  "extensions.turnedOn":
+    "Ενεργοποιήθηκε ξανά το {id}. Ένας νέος λόγος από κατάλογο το απενεργοποιεί πάλι. Το πρόγραμμά του, αν έχει, δεν ξεκίνησε.",
+  "catalogues.title": "Κατάλογοι",
+  "catalogues.about":
+    "Ένας κατάλογος είναι μια υπογεγραμμένη λίστα επεκτάσεων που κάποιος διατηρεί σε δημόσιο repository Git. Το Tervin δεν έρχεται με κανέναν. Επικοινωνεί με μια διεύθυνση μόνο όταν πατήσετε κουμπί εδώ, οπότε ό,τι ανακαλεί ένας κατάλογος φτάνει σε εσάς μόνο όταν τον διαβάσετε ξανά.",
+  "catalogues.loading": "Ανάγνωση των καταλόγων που προσθέσατε.",
+  "catalogues.none": "Δεν υπάρχει κατάλογος στη λίστα.",
+  "catalogues.unread": "Το Tervin δεν μπόρεσε να διαβάσει ποιους καταλόγους προσθέσατε.",
+  "catalogues.address": "Διεύθυνση καταλόγου",
+  "catalogues.look": "Ανάγνωση καταλόγου για προσθήκη",
+  "catalogues.read": "Νέα ανάγνωση",
+  "catalogues.read.label": "Νέα ανάγνωση του {address}",
+  "catalogues.read.when":
+    "Τελευταία ανάγνωση στις {when}. Η λίστα του έχει αριθμό {number}, με {n, plural, one {# επέκταση} other {# επεκτάσεις}}.",
+  "catalogues.stopped": "Η ανάγνωση στις {when} διακόπηκε, και διατηρείται ό,τι είχε διαβαστεί πριν.",
+  "catalogues.key": "Υπογεγραμμένη με {key}",
+  "catalogues.search": "Αναζήτηση σε ονόματα και περιγραφές",
+  "catalogues.listed":
+    "Η καταχώριση δεν σημαίνει αξιολόγηση: ένας κατάλογος λέει πού βρίσκονται τα αρχεία μιας επέκτασης, και κανείς δεν έχει αξιολογήσει τον κώδικα για εσάς. Η λίστα δεν λέει τι εκτελεί πρόγραμμα. Αυτό το λέει η σελίδα που βλέπετε πριν από την εγκατάσταση.",
+  "catalogues.found": "{n, plural, one {# επέκταση.} other {# επεκτάσεις.}}",
+  "catalogues.found.first": "Σχεδιάζονται οι πρώτες {n}.",
+  "catalogues.more": "Σχεδίαση {n} ακόμη",
+  "catalogues.entry.from": "Από {repository}, καταχωρισμένη από {address}",
+  "catalogues.install": "Εγκατάσταση",
+  "catalogues.install.label": "Εγκατάσταση του {id} {version} από {address}",
+  "catalogues.sheet.title": "Προσθήκη αυτού του καταλόγου;",
+  "catalogues.sheet.key": "Η λίστα είναι υπογεγραμμένη με το κλειδί που έχει αυτό το αποτύπωμα:",
 };
 
 export const READ: LanguageFile["READ"] = {};
