@@ -2173,6 +2173,260 @@ export const LINES: LanguageFile["LINES"] = {
   "search.scrollback.findUnbound": "Finn i terminalen søker i panelet foran deg, i hele det.",
   "search.prompt.noThread": "Dette ble registrert uten en Thread, så det er ingen å åpne.",
   "keys.label": "Tastaturoversikt",
+  "keys.title": "Taster",
+  "keys.filter": "Filtrer på handling eller taster",
+  "keys.filter.label": "Filtrer hurtigtaster",
+  "keys.line": "Der ingenting svarer på et tastetrykk, sier raden hvorfor.",
+  "keys.notBound": "Ikke bundet",
+  "keys.unbound":
+    "Ubundet i Innstillinger, under Tastatur. Tilbakestill raden der for å få standarden tilbake.",
+  "keys.unreadable":
+    "Lagret med taster denne utgaven ikke kan lese. Innstillinger, under Tastatur, lister den.",
+  "keys.footer":
+    "Tastekombinasjonene som gjelder for deg, standardene inkludert. En kombinasjon Tervin ikke svarer på, når programmet i panelet urørt.",
+  "keys.settings": "Åpne Innstillinger",
+  "keys.close": "Lukk",
+  "explorer.label": "Filer",
+  "explorer.root.none": "Ingen mappe",
+  "explorer.dotfiles.show": "Punktfiler",
+  "explorer.dotfiles.hide": "Skjul punktfiler",
+  "explorer.dotfiles.show.why": "Vis punktfiler",
+  "explorer.dotfiles.hide.why": "Skjul punktfiler",
+  "explorer.ignored.show": "Ignorerte",
+  "explorer.ignored.hide": "Skjul ignorerte",
+  "explorer.ignored.show.why": "Vis oppføringer git ignorerer",
+  "explorer.ignored.hide.why": "Skjul oppføringer git ignorerer",
+  "explorer.ignored.mark": "ignorert",
+  "explorer.reveal": "Vis i Finder",
+  "explorer.reveal.why": "Vis {name} i Finder",
+  "explorer.reveal.outside": "{reason} Trykk igjen for å vise den likevel.",
+  "explorer.refresh": "Oppdater",
+  "explorer.refresh.why": "Les hver åpne mappe på nytt",
+  "explorer.refresh.notice":
+    "Leste hver åpne mappe på nytt. Ingen overvåking, så den leses også på nytt når den får fokus.",
+  "explorer.reading": "Leser…",
+  "explorer.symlink": "{path} (symbolsk lenke)",
+  "explorer.search.placeholder": "Søk i filer",
+  "explorer.search.label": "Søk i filer etter navn, og i åpne filer etter innhold",
+  "explorer.search.clear": "Tøm",
+  "explorer.search.clear.why": "Tøm søket og vis treet igjen",
+  "explorer.search.searching": "Søker…",
+  "explorer.search.paths": "Stier",
+  "explorer.search.content": "I åpne filer",
+  "explorer.search.paths.none":
+    "Ingen sti treffer, blant {count} {n, plural, one {fil} other {filer}} i indeksen.",
+  "explorer.search.paths.unindexed": "Ingen sti treffer. Filindeksen er ikke bygget for denne mappen.",
+  "explorer.search.truncated":
+    "Indeksen stoppet på {count} oppføringer og nådde ikke alle filer. Bygg den på nytt fra Tasks.",
+  "explorer.search.content.none":
+    "Ingen tekst treffer, i {n, plural, one {# åpen fil} other {# åpne filer}}.",
+  "explorer.search.content.empty":
+    "Ingen filer er åpne, så det er ingen tekst å søke i. Å åpne en fil legger den til her.",
+  "explorer.search.content.refused": "{name} ble ikke søkt. {reason}",
+  "explorer.search.content.line": "linje {line}",
+  "explorer.search.content.more":
+    "{n, plural, one {# treff til i denne filen} other {# treff til i denne filen}}",
+  "pane.copy.refused":
+    "Utklippstavlen avviste skrivingen, så ingenting ble kopiert. Utvalget er der fortsatt, og Command-C kopierer det.",
+  "pane.paste.elsewhere": "Ingenting ble limt inn: panelet var et annet sted da utklippstavlen var lest.",
+  "pane.paste.refused":
+    "Utklippstavlen kunne ikke leses, så ingenting ble limt inn. Command-V limer det inn.",
+  "pane.copy.joined": "Kopier med linjene slått sammen",
+  "pane.copy.joined.done":
+    "{n, plural, one {Kopiert, med # linjeskift tatt ut.} other {Kopiert, med # linjeskift tatt ut.}}",
+  "pane.copy.joined.none":
+    "Ingenting ble kopiert: ingen markert linje var brutt ved kanten av panelet. Command-C kopierer utvalget som det er.",
+  "cover.word": "[dekket]",
+  "cover.spoken": "dekket",
+  "cover.press": "Dekket verdi. Trykk for å vise den i 10 sekunder.",
+  "cover.none": "Det er ingen dekket verdi på skjermen i dette panelet.",
+  "cover.copy.title": "Kopiere en dekket verdi?",
+  "cover.copy.body":
+    "Det du kopierer eller lagrer, inneholder en verdi som er dekket på skjermen, eller en linje dine egne mønstre ikke har lest. Det skrives slik programmet skrev det ut, der andre programmer kan lese det.",
+  "cover.copy.yes": "Kopier den",
+  "cover.copy.no": "Ikke kopier",
+  "cover.pattern.invalid":
+    "Mønsteret {pattern} er ikke et regulært uttrykk Tervin kan lese, så ingenting dekkes av det.",
+  "cover.pattern.stopped":
+    "Mønsteret {pattern} brukte mer enn 2 sekunder og ble stoppet. Ingenting dekkes av det før du endrer det eller starter Tervin på nytt.",
+  "cover.pattern.unavailable":
+    "Mønsteret {pattern} kunne ikke kjøres, så ingenting dekkes av det før du endrer det eller starter Tervin på nytt.",
+  "cover.settings.switch": "Dekk nøkler, tokens og passord",
+  "cover.settings.switch.hint":
+    "I terminalen, fullskjermprogrammer, kommandokort, Historikk, søk og kopiert tekst. Et trykk viser en verdi i 10 sekunder, og å kopiere en spør først.",
+  "cover.settings.hint":
+    "Dette endrer bare det som tegnes. Programmet skrev faktisk ut verdien, den registreres fortsatt i Historikk, og agenter og skript leser den som før. En verdi finnes ut fra formen, så et mønster kan overse en. Godkjenninger, agent-Threads, Review og filredigeringen dekkes ikke.",
+  "cover.settings.patterns":
+    "Dine egne mønstre · ett regulært uttrykk per linje, lagret som ren tekst, så skriv formen til en verdi og ikke verdien",
+  "dictation.off":
+    "Diktering er av, så mikrofonen ble ikke åpnet. Slå den på i Innstillinger, Utseende, Diktering.",
+  "dictation.nowhere": "Dikter fra flaten Terminal, i meldingsfeltet eller ved prompten i et panel.",
+  "dictation.noPrompt":
+    "Dette panelet står ikke ved et prompt Tervin kan se, og et program leser ord som taster, så ingenting ble skrevet. Dikter i meldingsfeltet, les det, og trykk så Skriv inn.",
+  "dictation.password":
+    "Dette panelet leser noe det ikke viser, som et passord. Mikrofonen er av, og ingenting ble skrevet.",
+  "dictation.gone": "Det er ingenting der å diktere inn i, så ingenting ble skrevet.",
+  "dictation.paneGone":
+    "Panelet du dikterte inn i, er avsluttet. Mikrofonen er av, og ordene ble ikke beholdt.",
+  "dictation.limit": "Mikrofonen lukkes etter to minutter. Trykk igjen for å fortsette.",
+  "dictation.microphone": "Mikrofonen stoppet av seg selv, som når et headsett tas av.",
+  "dictation.failed": "macOS sluttet å lytte: {reason}",
+  "dictation.nothing": "Ingen ord ble hørt.",
+  "dictation.unheard":
+    "Dette vinduet kunne ikke høre svarene fra gjenkjenneren, så mikrofonen ble ikke åpnet.",
+  "dictation.stillOn":
+    "Tervin kunne ikke lukke mikrofonen: {reason}. Den lukkes av seg selv to minutter etter at den ble åpnet.",
+  "dictation.mark.asking": "Åpner mikrofonen",
+  "dictation.mark.on": "Mikrofon på",
+  "dictation.mark.closing": "Mikrofon av, siste ord",
+  "dictation.mark.composer": "til meldingsfeltet",
+  "dictation.mark.pane": "til prompten i dette panelet",
+  "dictation.mark.stop": "Stopp",
+  "dictation.mark.discard": "Forkast",
+  "dictation.mark.cancel": "Avbryt",
+  "dictation.button": "Dikter",
+  "dictation.button.stop": "Slutt å diktere",
+  "dictation.settings": "Diktering",
+  "dictation.settings.hint":
+    "macOS gjør talen din om til tekst på denne Mac-en. Et språk den bare kan gjenkjenne ved å sende lyden til Apple, avvises. Tervin beholder ingen lyd og laster ikke ned noe.",
+  "dictation.settings.programs":
+    "macOS spør deg to ganger første gang. Når den lar Tervin bruke mikrofonen, kan et program i et panel, også en agent, bruke den, og macOS spør ikke igjen.",
+  "dictation.settings.switch": "Tilby diktering",
+  "dictation.settings.switch.hint":
+    "Et trykk åpner mikrofonen, og et nytt trykk, Escape eller to minutter lukker den. Ordene venter i meldingsfeltet eller ved prompten og sendes ikke.",
+  "dictation.settings.language": "Dikteringsspråk",
+  "dictation.settings.language.why":
+    "Bare språkene macOS gjenkjenner på denne Mac-en. Legg til et i Systeminnstillinger, Tastatur, Diktering.",
+  "dictation.settings.own": "Språket på denne Mac-en",
+  "dictation.settings.absent": "{language} (ikke på denne Mac-en)",
+  "dictation.settings.elsewhere":
+    "{n, plural, one {Ett språk til er} other {# språk til er}} utelatt, fordi macOS ville sendt lyden til Apple.",
+  "pane.mouse.keep": "Hold musen unna programmene her",
+  "pane.mouse.give": "La programmene her bruke musen",
+  "pane.mouse.kept": "Programmene i dette panelet får ikke lenger musen: å dra markerer tekst.",
+  "pane.mouse.given": "Programmene i dette panelet får musen igjen når de ber om den.",
+  "pane.mouse.none": "Det er ingen terminal her der musen kan endres.",
+  "pane.duplicate.noCommand":
+    "Ingenting ble duplisert. Tervin har ikke lenger en kommando som når verten til dette panelet, og et shell her ville vært på denne maskinen.",
+  "pane.link.remoteFile":
+    "Den filen er på panelets vert. Tervin åpnet ingenting, siden samme sti på denne maskinen er en annen fil.",
+  "pane.attachScreen": "La en agent lese eller se denne skjermen én gang",
+  "pane.attachScreen.noTerminal": "Dette panelet har ingen aktiv terminal å lese.",
+  "pane.attachScreen.done":
+    "Innen fem minutter kan en agent få denne skjermen én gang med tervin ctl read-screen, eller følge panelet én gang etter tekst med wait-text, som bare får svaret ja eller nei.",
+  "pane.watchScreen.began":
+    "En agent ser etter tekst i et panel du la ved. Menyen har Ta denne skjermen tilbake.",
+  "pane.takeScreenBack": "Ta denne skjermen tilbake",
+  "pane.takeScreenBack.done": "Ingen agent kan lese eller se den skjermen nå.",
+  "pane.takeScreenBack.late":
+    "Det var ingenting å ta tilbake: en agent hadde brukt den allerede, eller fem minutter var gått.",
+  "explorer.copyPath": "Kopier sti",
+  "explorer.menu.label": "Handlinger for {name}",
+  "explorer.menu.open": "Åpne",
+  "explorer.menu.insert": "Sett inn stien i terminalen",
+  "explorer.menu.agent": "Legg ved en agentprompt",
+  "explorer.menu.file": "Ny fil",
+  "explorer.menu.folder": "Ny mappe",
+  "explorer.menu.rename": "Gi nytt navn",
+  "explorer.menu.trash": "Flytt til papirkurven",
+  "explorer.new": "Ny",
+  "explorer.new.why": "Lag en fil eller en mappe i {name}.",
+  "explorer.change.name": "Navn",
+  "explorer.change.cancel": "Avbryt",
+  "explorer.change.keep": "Behold den",
+  "explorer.change.file.title": "Ny fil i",
+  "explorer.change.file.go": "Lag filen",
+  "explorer.change.folder.title": "Ny mappe i",
+  "explorer.change.folder.go": "Lag mappen",
+  "explorer.change.rename.title": "Gi nytt navn",
+  "explorer.change.rename.go": "Gi nytt navn",
+  "explorer.change.trash.title": "Flytt til papirkurven:",
+  "explorer.change.trash.go": "Flytt til papirkurven",
+  "explorer.change.trash.folder": "og alt i den.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, one {Det er en ulagret endring her, og den forsvinner også. Den er ikke i noen fil, så Tervin kan ikke hente den tilbake.} other {Det er # ulagrede endringer her, og de forsvinner også. De er ikke i noen fil, så Tervin kan ikke hente dem tilbake.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, one {Det er en ulagret endring her. Den følger filen til det nye navnet og er fortsatt ikke lagret.} other {Det er # ulagrede endringer her. De følger filene til det nye navnet og er fortsatt ikke lagret.}}",
+  "explorer.change.busy": "Bedt om, og venter på svar.",
+  "explorer.change.needsName": "Skriv et nytt navn først.",
+  "explorer.change.reads": "Navnet inneholder et skjult tegn:",
+  "explorer.change.editLeft":
+    "Tervin har fortsatt en ulagret endring under {path}, der det nå ikke er noen fil. Lag en fil med det navnet og åpne den for å få endringen tilbake.",
+  "explorer.change.editThere":
+    "Ingenting fikk nytt navn. Tervin har fortsatt en ulagret endring under det navnet, og denne ville erstatte den.",
+  "explorer.menu.insert.nopane": "Ingen panel er åpent, så det er ingen steder å skrive stien.",
+  "explorer.copyPath.why": "Kopier stien til {name}.",
+  "explorer.copyPath.done": "Kopierte {path}.",
+  "explorer.copyPath.refused":
+    "Utklippstavlen avviste skrivingen, så ingenting ble kopiert. Stien står i verktøytipset til denne raden.",
+  "explorer.footer.click":
+    "Et klikk åpner filen i et panel: markdown gjengitt, et bilde eller en PDF vist, alt annet som sin egen tekst, redigerbar der Tervin kan skrive til den.",
+  "explorer.footer.menu":
+    "Høyreklikk en rad, eller trykk Shift-F10, for å åpne, kopiere, sette inn, vise, lage, gi nytt navn eller flytte til papirkurven. Sett inn skriver stien ved prompten uten Return.",
+  "viewer.document": "Dokument",
+  "viewer.file": "Fil",
+  "viewer.picture": "Bilde",
+  "viewer.bytes": " · {n} byte",
+  "viewer.back": "Tilbake",
+  "viewer.split": "Åpne i en deling",
+  "viewer.split.why": "Vis denne filen i et panel ved siden av det med fokus. En ulagret endring følger med.",
+  "viewer.save.otherView": "den er åpen to ganger her, og språktjeneren arbeider med den andre",
+  "threadPane.name": "Samtale",
+  "threadPane.reading": "Leser denne Thread-en…",
+  "threadPane.missing":
+    "Denne Thread-en er ikke her. Den ble glemt, den gikk ut av historikken, eller den ble registrert av en annen kopi av Tervin. Panelet beholdes: lukk det når du er ferdig med det.",
+  "threadPane.unread": "Denne Thread-en kunne ikke leses: {reason}",
+  "threadPane.again": "Les den på nytt",
+  "threadPane.deaf":
+    "Denne Thread-en tar ikke imot meldinger nå: agenten kjører ikke. Det du skriver, beholdes her, og ingenting sendes.",
+  "threadPane.astray":
+    "Dette er adressert til «{title}», og dette panelet sender bare til sin egen Thread. Send det fra boksen under terminalene, eller ta ut @navnet.",
+  "threadPane.notTerminal":
+    "Dette panelet viser en agentsamtale, ikke en terminal. Gi en terminal fokus først.",
+  "threadPane.noFind": "Finn virker i en terminal eller en fil, og dette panelet viser en samtale.",
+  "pagePane.name": "Nettside",
+  "pagePane.bar": "Denne siden",
+  "pagePane.back": "Tilbake",
+  "pagePane.forward": "Frem",
+  "pagePane.reload": "Last inn på nytt",
+  "pagePane.stop": "Stopp innlasting",
+  "pagePane.opening": "Åpner…",
+  "pagePane.local": "Nettside på denne Mac-en",
+  "pagePane.internet": "Side på internett",
+  "pagePane.keys": "Taster går til siden. ⌘L henter dem tilbake",
+  "pagePane.hidden":
+    "Siden er skjult mens noe ligger over den, eller mens en del av dette panelet er ute av syne. Trykk Return her for å skrive i den når den er tilbake.",
+  "pagePane.gone": "Siden er lukket. Ingenting fra den ble beholdt.",
+  "pagePane.again": "Åpne den igjen",
+  "pagePane.notKept":
+    "Tervin skriver ikke ned hvor du var på internett, så adressen til denne siden er ikke lenger her. Skriv den inn for å åpne siden igjen.",
+  "pagePane.address": "Adresse",
+  "pagePane.open": "Åpne",
+  "pagePane.notTerminal": "Dette panelet viser en nettside, ikke en terminal. Gi en terminal fokus først.",
+  "pagePane.noFind": "Finn virker i en terminal eller en fil, og dette panelet viser en nettside.",
+  "previews.split": "Åpne i en deling",
+  "previews.split.why":
+    "Åpne denne adressen igjen i et panel ved siden av det med fokus. Dette vinduet blir.",
+  "filePane.unsaved": "Ulagret",
+  "filePane.kept":
+    "Den ulagrede teksten i {path} beholdes i dette vinduet til Tervin avsluttes. Åpne filen igjen for å lagre den.",
+  "filePane.notTerminal": "Dette panelet viser en fil, ikke en terminal. Gi en terminal fokus først.",
+  "filePane.noFind": "Denne filen er ikke åpen i en redigering, så det er ingenting å søke i her.",
+  "viewer.closeAll": "{n, plural, one {Lukk} other {Lukk alle #}}",
+  "viewer.tabs.label": "Filer åpne i dette panelet",
+  "viewer.tabs.close": "Lukk {name}",
+  "viewer.changed.reloaded": "Denne filen ble endret på disk, og panelet lastet den inn på nytt.",
+  "viewer.changed.goneClean": "Denne filen er ikke lenger på disk. Dette er det den inneholdt.",
+  "viewer.changed.gone": "Denne filen er ikke lenger på disk. Endringen din er her fortsatt.",
+  "viewer.changed.conflict": "Denne filen ble endret på disk mens du redigerte den.",
+  "viewer.changed.counts":
+    "{added, plural, one {# linje} other {# linjer}} lagt til og {removed, plural, one {# fjernet} other {# fjernet}} på disk.",
+  "viewer.changed.reading": "Leser versjonen på disk…",
+  "viewer.changed.others":
+    "{n, plural, one {# annen åpen fil er endret på disk} other {# andre åpne filer er endret på disk}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin overvåker ikke denne filen, så det kan ikke si fra om den endres: {reason} En lagring sammenligner fortsatt hele filen og nekter fortsatt å skrive over andres endringer.",
+  "viewer.keepMine": "Behold min",
 };
 
 export const READ: LanguageFile["READ"] = {};
