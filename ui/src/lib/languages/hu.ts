@@ -5881,6 +5881,513 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.runsRecorded": "· {n, plural, one {# futás} other {# futás}} rögzítve",
   "notebook.remove": "Eltávolítás",
   "notebook.addProse": "Szöveg hozzáadása",
+  "notebook.addCommandCell": "Parancscella hozzáadása",
+  "notebook.theFileIsMarkdownProse":
+    "A fájl markdown: a szöveg markdownként íródik, és minden parancscella egy elkerített blokk, amelyet a Tervin futtathatónak jelöl. Bármely szerkesztőben és pull requestben olvasható marad.",
+  "paneTree.remote": "távoli",
+  "paneTree.processExitedClosesThisPane": "A folyamat kilépett. A(z) {closeChord} bezárja ezt a panelt.",
+  "paneTree.processExited": "A folyamat kilépett.",
+  "paneTree.resizePanes": "Panelek átméretezése",
+  "partnerSheet.reported": "{command}: {passed} eredményt jelentett",
+  "pasteHistory.thereIsNoPaneTo": "Nincs panel, amelybe be lehetne illeszteni.",
+  "pasteHistory.pasteHistory": "Beillesztési előzmények",
+  "pasteHistory.searchWhatYouCopiedOr": "Keresés abban, amit itt másoltál vagy beillesztettél",
+  "pasteHistory.searchPasteHistory": "Keresés a beillesztési előzményekben",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "A beillesztési előzmények ki vannak kapcsolva a Beállításokban, ezért semmi nem marad meg.",
+  "pasteHistory.settingsUnderMoreInThe": "A Beállítások, az oldalsáv Több menüjében,",
+  "pasteHistory.opensTheSettingThatSwitches": "azt a beállítást nyitja meg, amely visszakapcsolja.",
+  "pasteHistory.nothingYouCopiedOrPasted":
+    "Semmi, amit itt másoltál vagy beillesztettél, nem egyezik ezzel: „{query}”.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Itt jelenik meg, amit a Tervinen belül másolsz vagy beillesztesz. A más alkalmazásban másoltak nem: a Tervin nem tudja olvasni a rendszer vágólapját, és nem is figyeli.",
+  "pasteHistory.closeBelow": "Lenti bezárása",
+  "pasteHistory.returnsToThePane": "visszatér a panelre.",
+  "pasteHistory.pasteHistoryEntries": "Beillesztési előzmények bejegyzései",
+  "pasteHistory.enterPastesItAtThe":
+    "Az Enter úgy illeszti be a panel promptjába, ahogy a ⌘V tenné. Return nem megy vele. Csak a memóriában tárolódik, legfeljebb {pASTEHISTORYCAP} bejegyzés, és a Tervin kilépésekor eltűnik.",
+  "pasteHistory.forgetEveryEntryNowRather": "Minden bejegyzés elfelejtése most, nem csak kilépéskor",
+  "pasteHistory.clear": "Törlés",
+  "pasteHistory.close": "Bezárás",
+  "pathComplete.couldNotCompletePaths": "Nem sikerült kiegészíteni az útvonalakat: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Egy fájl sem egyezik ezzel: „{query}”. Az index a megnyitott projektet járja be, és figyelembe veszi a .gitignore fájlt.",
+  "pathComplete.typeToSearchTheProjects":
+    "Gépelj a projekt fájljaiban való kereséshez. Az index a megnyitott projektet járja be, és figyelembe veszi a .gitignore fájlt.",
+  "pathComplete.fileCompletions": "Fájlkiegészítések",
+  "projectInstructions.cursorRules": "Cursor-szabályok",
+  "projectInstructions.copilotInstructions": "Copilot-utasítások",
+  "projectInstructions.windsurfRules": "Windsurf-szabályok",
+  "projectInstructions.clineRules": "Cline-szabályok",
+  "projectInstructions.aLocalModel": "Egy helyi modell",
+  "projectInstructions.couldNotReadTheProject": "Nem sikerült beolvasni a projektet: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Utasításfájlok keresése…",
+  "projectInstructions.instructionsInForce": "Érvényben lévő utasítások",
+  "projectInstructions.readingAs": "Olvasó:",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime, amelyre az olvasottságot jelenteni kell",
+  "projectInstructions.noInstructionFilesHere": "Itt nincsenek utasításfájlok.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "A beágyazott keresés elérte a korlátot; a fában mélyebben lehetnek még mások. A legtöbb agent a projekt gyökerében lévő AGENTS.md fájlt olvassa.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "A projekt gyökerébe commitolt AGENTS.md fájlt a legtöbb agent olvassa, köztük a Claude Code és a Codex; a Tervin felsorolja, mi van ott, de egyiket sem írja.",
+  "projectInstructions.personalNotCommitted": "· személyes, nincs commitolva",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "A beágyazott keresés elérte a korlátot, ezért ennél több is lehet.",
+  "projectInstructions.mcpServers": "MCP-szerverek",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Más eszközök fájljaiban beállítva. Csak nevek: a Tervin itt nem olvassa a szerverek parancsát vagy környezetét.",
+  "projectInstructions.couldNotBeParsed": "nem sikerült értelmezni: {error}",
+  "projectInstructions.noServersConfigured": "nincs beállított szerver",
+  "projectInstructions.couldBeAdopted": "Átvehető",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "A Tervin MCP-szervereket ad az ACP-agenteknek, amelyeknek nincs saját konfigurációjuk. Egy szerver átmásolása eszközöket ad egy agenthez, ezért semmi nem kerül át automatikusan: válaszd ki a Beállítások, Agentek, MCP-szerverek ACP-agenteknek alatt.",
+  "projectInstructions.from": "innen: {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· ezzel a névvel a Tervinben már van egy",
+  "projectInstructions.ignoredIsPresent": "figyelmen kívül hagyva, mert van {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "a workspace megbízása után olvassa",
+  "projectInstructions.inForce": "érvényben",
+  "projectInstructions.afterTrust": "megbízás után",
+  "projectInstructions.thisRuntimeDoesNotRead": "Ez a runtime nem olvassa ezt a fájlt.",
+  "projectInstructions.notRead": "nem olvassa",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Ez a runtime nem olvas utasításfájlokat, ezért a Tervin átadhatja a szöveget. Nem automatikus: megváltoztatja, amit az agentnek mondtak.",
+  "projectInstructions.tervinCanPassIn": "A Tervin átadhatja",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "A Tervinnek nincs ellenőrzött bejegyzése erről a runtime-ról. Lehet, hogy olvassa ezt a fájlt, lehet, hogy figyelmen kívül hagyja, és találgatni rosszabb lenne, mint megmondani.",
+  "projectInstructions.unknown": "ismeretlen",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "A Claude Code beégetve keresi a CLAUDE.md / AGENTS.md fájlt (ellenőrizve a 2.1.352-ben)",
+  "projectInstructions.codexReadsAgentsMdAs": "A Codex az AGENTS.md fájlt olvassa utasításfájlként",
+  "projectInstructions.museReadsAgentsMdOr":
+    "A Muse az AGENTS.md fájlt olvassa, vagy a CLAUDE.md fájlt, ahol mellette nincs AGENTS.md, és csak azután, hogy megbíztál a workspace-ben a Muse-ban (megfigyelve az 1.5.5-ben)",
+  "projectInstructions.geminiCliReadsGeminiMd": "A Gemini CLI a GEMINI.md fájlt olvassa kontextusfájlként",
+  "projectInstructions.cursorReadsCursorrulesAndCursor":
+    "A Cursor a .cursorrules fájlt és a .cursor/rules/ mappát olvassa",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "A Copilot a .github/copilot-instructions.md fájlt olvassa",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "A Claude Code csak ott tölti be magától az AGENTS.md fájlt, ahol a projektben nincs CLAUDE.md vagy CLAUDE.local.md (2.1.277 óta; ellenőrizve a 2.1.352-ben). Egy CLAUDE.md, amely importálja az @AGENTS.md fájlt, vagy a Claude instructionFiles beállítása ettől még betöltheti, és a Tervin egyiket sem olvassa",
+  "projectInstructions.museReadsOneFilePer":
+    "A Muse mappánként egy fájlt olvas, és az AGENTS.md megelőzi a CLAUDE.md fájlt (megfigyelve az 1.5.5-ben)",
+  "projectInstructions.yourHomeDirectorySoEvery": "a saját mappád, tehát minden projekt",
+  "projectInstructions.projectRoot": "projekt gyökere",
+  "promptHistory.keptTheLastDaysOf":
+    "Az agent-előzmények utolsó {days} napja megmaradt, és {n} régebbi esemény törölve. Az ennél régebbi audit-bejegyzések a háttérben törlődnek. A Blockokhoz nem nyúlt.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Az agent-előzmények és az audit napló határozatlan ideig megmarad.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Az agent-előzmények {days} napig maradnak meg, és egyik sem volt elég régi a törléshez. Az ennél régebbi audit-bejegyzések a háttérben törlődnek.",
+  "promptHistory.prompts": "Promptok",
+  "promptHistory.searching": "Keresés…",
+  "promptHistory.noMatches": "Nincs találat",
+  "promptHistory.nothingRecordedYet": "Még semmi nincs rögzítve",
+  "promptHistory.results": "{n, plural, one {# találat} other {# találat}}",
+  "promptHistory.searchWhatYouAskedAnd": "Keresés abban, amit kérdeztél, és amit az agentek válaszoltak",
+  "promptHistory.searchPrompts": "Keresés a promptokban",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Semmi nem egyezik ezzel: „{query}”. A keresés a promptjaidra és az agentek válaszaira terjed ki.",
+  "promptHistory.noAgentPromptsRecordedYet": "Még nincs rögzített agent-prompt.",
+  "promptHistory.newThreadOnTheAgents": "Az Agentek felületen az új Thread",
+  "promptHistory.startsAThreadItsPrompts":
+    "indít egy Threadet; a promptjai és válaszai itt maradnak meg, és kereshetők.",
+  "promptHistory.projectThisWasAskedIn": "A projekt, amelyben ez a kérés elhangzott",
+  "promptHistory.copy": "Másolás",
+  "promptHistory.loadThisPromptIntoThe": "A prompt betöltése az Agentek üzenetmezőjébe. Nem küldődik el.",
+  "promptHistory.reuse": "Újrahasználat",
+  "promptHistory.openThread": "Thread megnyitása",
+  "promptHistory.tervinCouldNotReadHow":
+    "A Tervin nem tudta kiolvasni, meddig maradnak meg az agent-előzmények, ezért lent egyik időszak sincs megjelölve. Olyan beállítás alapján, amelyet nem tud kiolvasni, semmi nem törlődik. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Az agent-előzmények megőrzése",
+  "promptHistory.neverDeleteAgentHistoryOr":
+    "Soha ne törölje az agent-előzményeket vagy az audit-bejegyzéseket",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "A(z) {days} napnál régebbi agent-események és audit-bejegyzések törlése",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Ez az agent-előzményekre, a mentett panelkimenetre és az audit naplóra vonatkozik. A parancsok és a blockjaikban rögzített kimenet megmarad.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: a pillanatkép frissességének kiolvasása.",
+  "proofmeshFresh.stopKeepingItFresh": "Frissen tartás leállítása",
+  "proofmeshFresh.keepItFresh": "Frissen tartás",
+  "proofmeshFresh.runs": "Futtatja: {command}",
+  "proofmeshFresh.proofmeshSaid": "A Proofmesh ezt mondta: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nincs panel, amelybe parancsot lehetne küldeni.",
+  "savedCommands.fillIn": "{name} kitöltése",
+  "savedCommands.saveACommand": "Parancs mentése",
+  "savedCommands.savedCommands": "Mentett parancsok",
+  "savedCommands.searchSavedCommands": "Keresés a mentett parancsokban",
+  "savedCommands.searchSavedCommands2": "Keresés a mentett parancsokban",
+  "savedCommands.nothingSavedMatches": "Egy mentett sem egyezik ezzel: „{query}”.",
+  "savedCommands.nothingSavedYet": "Még semmi nincs mentve.",
+  "savedCommands.belowWritesOneWithThe": "alább ír egyet, a változó részeket elnevezve:",
+  "savedCommands.toFill": "{n} kitöltendő",
+  "savedCommands.forgetThisCommand": "Parancs elfelejtése",
+  "savedCommands.forget": "Elfelejtés",
+  "savedCommands.enterFillsThePromptWith":
+    "Az Enter begépelt szövegként tölti ki a promptot a paranccsal. Return nem megy vele; a shelled billentyűbeállításai érvényesek.",
+  "savedCommands.close": "Bezárás",
+  "savedCommands.thisIsWhatWillBe": "Ez fog begépelődni",
+  "savedCommands.notFilledInOneWith":
+    "Nincs kitöltve: {unfilled}. Amelyiknek van alapértéke, az azzal küldődik; amelyiknek nincs, az a helyőrzőjeként, ahogy le van írva.",
+  "savedCommands.itIsTypedIntoThe":
+    "Return nélkül gépelődik a panelbe; a shelled billentyűbeállításai érvényesek.",
+  "savedCommands.back": "Vissza",
+  "savedCommands.typeIntoThePane": "Begépelés a panelbe",
+  "savedCommands.name": "Név",
+  "savedCommands.commandNameThePartsThat": "Parancs. Nevezd el a változó részeket:",
+  "savedCommands.or": "vagy",
+  "savedCommands.whatItDoesOptional": "Mit csinál (nem kötelező)",
+  "savedCommands.noPartsToFillIn": "Nincs kitöltendő rész; egyenesen a panelbe kerül.",
+  "savedCommands.youWillBeAskedFor": "Ezeket fogja kérni: {unique}",
+  "savedCommands.save": "Mentés",
+  "savedPrompts.noPromptIsKeptYet": "Még nincs eltett prompt.",
+  "savedPrompts.keepAPrompt": "Prompt eltétele",
+  "savedPrompts.belowWritesOneWithThe": "alább ír egyet, a változó részeket elnevezve:",
+  "searchOverlay.n1LongCommand": "1 hosszú parancs",
+  "searchOverlay.longCommands": "{inPart} hosszú parancs",
+  "searchOverlay.searchedInPart": ", {result} részben átvizsgálva",
+  "searchOverlay.noMatch": "nincs találat{inPart}",
+  "searchOverlay.inCommands": "{commands} parancsban",
+  "searchOverlay.andOnScreen": "{commands} és a képernyőn",
+  "searchOverlay.regularExpression": "Reguláris kifejezés",
+  "searchOverlay.findInScrollback": "Keresés a visszagörgethető kimenetben",
+  "searchOverlay.findInTerminal": "Keresés a terminálban",
+  "searchOverlay.noPane": "nincs panel",
+  "searchOverlay.matchCase": "Kis- és nagybetű megkülönböztetése",
+  "searchOverlay.wholeWord": "Teljes szó",
+  "searchOverlay.previousMatch": "Előző találat",
+  "searchOverlay.previous": "Előző (⇧⏎)",
+  "searchOverlay.nextMatch": "Következő találat",
+  "searchOverlay.next": "Következő (⏎)",
+  "searchOverlay.closeFindInTerminal": "Keresés bezárása a terminálban",
+  "searchOverlay.closeEsc": "Bezárás (Esc)",
+  "terminalPane.onTheAlternateScreen": "a váltott képernyőn",
+  "terminalPane.aPaneWasReattachedIts": "Egy panel újra csatlakozott{boundary}; a munkamenete még fut.",
+  "terminalPane.notEverythingCameBack": "Nem minden jött vissza: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "A Blockok a shell következő promptjánál folytatódnak; a már folyamatban lévő parancs nincs rögzítve.",
+  "terminalPane.aCommandStartedInThis":
+    "Ebben a panelben egy parancs indult úgy, hogy előtte nem volt prompt-vége jel. A Blockok továbbra is rögzülnek; a mező nem tudja megrajzolni őket, és a begépelt sor nem olvasható ki.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Itt kirajzolódott egy prompt, és a kimenet úgy következett, hogy köztük sem prompt-vége, sem parancsjel nem volt. Ebben a panelben semmi nem rögzül Blockként.",
+  "terminalPane.theShellAtThisPrompt":
+    "Ennél a promptnál a shell jelöli a parancsait, de a jelek nem viselik ennek a panelnek az aláírását, ezért a Tervin nem rögzíti őket. Nyiss egy új panelt ezen a gépen a Blockokhoz.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Ez a shell kiírta a jeleit aláíró titkot, ezért a Tervin itt semmi mást nem rögzít. Nyiss egy új panelt a Blockokhoz.",
+  "terminalPane.sshConfigResolvesTo":
+    "A `~/.ssh/config` a(z) {target} célt erre oldja fel: {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Ebben a panelben nem alakulnak Blockok: fut a(z) `{command}`, és nem érkeztek prompt-jelek belülről.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Ebben a panelben még nincs terminál, így nincs mit jelölni.",
+  "terminalPane.hintModeIsNotAvailable":
+    "A jelölő mód nem érhető el, amíg teljes képernyős program fut: ott nem rajzolhatók ki a címkék.",
+  "terminalPane.noLinkPathOrHash": "Ebben a panelben nincs a képernyőn link, útvonal vagy hash.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Ebben a panelben még nincs terminál, így nincs visszagörgethető kimenet, amelyben mozogni lehetne.",
+  "terminalPane.viModeScrollbackIsNot":
+    "A vi módú visszagörgetés nem érhető el, amíg teljes képernyős program fut: a váltott képernyő nem tart meg visszagörgethető kimenetet.",
+  "terminalPane.theseRowsWereNotCaptured": "ezek a sorok nem lettek rögzítve",
+  "terminalPane.thisShell": "ehhez a shellhez",
+  "terminalPane.commandsInThisPaneWill":
+    "Az ebben a panelben futó parancsok nem rögzülnek Blockként: a Tervinnek nincs shell hookja {shell} számára.",
+  "terminalPane.lostTheConnectionToThe":
+    "Megszakadt a kapcsolat a panelfelügyelővel: {reason} Minden általa tartott panel jelzi ezt, és felajánlja, hogy megkeresi a munkamenetét; semmit nem jelentett kilépettnek, mert kilépést nem figyelt meg.",
+  "terminalPane.interactiveSession": "interaktív munkamenet",
+  "terminalPane.localPty": "helyi pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC SSH-n keresztül",
+  "terminalPane.on": "itt: {host}: {cwd}",
+  "terminalPane.alternateScreen": "váltott képernyő",
+  "terminalPane.aProgramIsPaintingThe": "Egy program festi az egész rácsot; amíg az övé, semmi nem rögzül.",
+  "terminalPane.sessionEnded": "a munkamenet véget ért",
+  "terminalPane.theProcessExitedNothingIs":
+    "A folyamat kilépett; semmi nem rögzül, amíg új munkamenet nem indul.",
+  "terminalPane.noSessionYet": "még nincs munkamenet",
+  "terminalPane.tervinAskedForASession": "A Tervin munkamenetet kért itt, és még nem kapott választ.",
+  "terminalPane.notRecordingCommands": "nem rögzít parancsokat",
+  "terminalPane.somePromptMarks": "néhány prompt-jel",
+  "terminalPane.shellIntegrationOn": "shellintegráció bekapcsolva",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "A Tervin hookja itt be van töltve, ezért minden általa jelentett parancsból futás lesz.",
+  "terminalPane.running": "fut: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Ez a panel túlnyúlik ezen a gépen. A kapcsolatot nem a Tervin indította, ezért nem tudja megnevezni.",
+  "terminalPane.isRunningInThisPane":
+    "A(z) {runtimeId} fut ebben a panelben. Ez megnyitja a Tervin feljegyzését róla: „{title}”.",
+  "terminalPane.noBranch": "nincs branch",
+  "terminalPane.readingInputItDoesNot":
+    "Olyan bevitelt olvas, amelyet nem ír vissza: a képernyő nincs mentve, a szórás visszatartva, a beillesztés nem marad meg",
+  "terminalPane.searchScrollback": "Keresés a visszagörgethető kimenetben",
+  "terminalPane.noMatchFor": "Nincs találat erre: „{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl mozgás · w b szavak · gg G végek · / keresés · n következő · v V kijelölés · y másolás · Esc kilépés",
+  "terminalPane.finishedCommands": "· {finished} befejezett parancs",
+  "terminalPane.recordingIsPausedThisProgram": "A rögzítés szünetel: ez a program uralja a rácsot",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Amíg ez fent van, semmit nem fog el, és a futáslista visszajön, amikor eltűnik.",
+  "terminalPane.jumpToBottom": "Ugrás az aljára, {distance}",
+  "terminalPane.jumpToBottom2": "Ugrás az aljára",
+  "terminalPane.connecting": "Csatlakozás",
+  "terminalPane.disconnected": "Lecsatlakozva",
+  "terminalPane.reconnect": "Újracsatlakozás",
+  "terminalPane.controlModeEnded": "A vezérlő mód véget ért",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Fent semmi nem frissül. {ended}",
+  "terminalPane.connections": "Kapcsolatok",
+  "terminalPane.startingANewSession": "Új munkamenet indítása",
+  "terminalPane.supervisorUnreachable": "A felügyelő nem érhető el",
+  "terminalPane.whateverWasRunningHereIs":
+    "Ami itt futott, nem folytatódik, és lehet, hogy még fut ott, ahol ez az ablak nem látja.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Fent semmi nem frissül. A munkamenet talán még fut ott, ahol ez az ablak nem látja, ezért semmit nem jelent kilépettnek. Az Újracsatolás felügyelőt kér hozzá",
+  "terminalPane.startsAFreshShell": "friss shellt indít",
+  "terminalPane.runs": "ezt futtatja: {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; az Új munkamenet {hostCommand}, és ott hagy mindent, ami futott, ahol van.",
+  "terminalPane.reattach": "Újracsatolás",
+  "terminalPane.newSession": "Új munkamenet",
+  "terminalPane.tervinNoLongerHasThe":
+    "A Tervinnek már nincs meg a gazdagéphez vezető parancs, ezért nem tud újracsatlakozni. Nyisd meg újra a gazdagépet a Kapcsolatokból.",
+  "terminalPane.ended": "{command} véget ért.",
+  "terminalPane.exitedWithStatus": "{command} ezzel az állapottal lépett ki: {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Az Újracsatlakozás újra lefuttatja: {nEWSESSION}",
+  "terminalPane.runningAgain": "{command} újrafuttatása: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "új shell a gazdagépen, a fenti kimenet alatt. A kapcsolat az előzővel véget ért, és a fentiekből semmi nem áll helyre.",
+  "terminalPane.copy": "Másolás",
+  "terminalPane.nothingSelected": "nincs kijelölés",
+  "terminalPane.paste": "Beillesztés",
+  "terminalPane.selectAll": "Összes kijelölése",
+  "terminalPane.select": "Kijelölés: {kind}",
+  "terminalPane.openWithDefaultApplication": "Megnyitás az alapértelmezett alkalmazással",
+  "terminalPane.sendSelectionToAgent": "Kijelölés küldése az agentnek",
+  "terminalPane.searchInThisPane": "Keresés ebben a panelben",
+  "terminalPane.renamePane": "Panel átnevezése",
+  "terminalPane.clearTerminal": "Terminál törlése",
+  "terminalPane.movePaneToTab": "Panel áthelyezése lapra: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Beillesztés megerősítése",
+  "terminalPane.pasteLines": "Beillesztesz {lines} sort?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Ha bekapcsolod a keretezett beillesztést (bracketed paste) a shelledben, ez a kérdés eltűnik.",
+  "terminalPane.cancel": "Mégse",
+  "terminalPane.confirmOpeningAPathOutside": "Projekten kívüli útvonal megnyitásának megerősítése",
+  "terminalPane.openAPathOutsideThe": "Megnyitsz egy projekten kívüli útvonalat?",
+  "terminalPane.opensInTheEditorYou": "A Beállításokban választott szerkesztőben nyílik meg.",
+  "terminalPane.opensWithYourDefaultApplication":
+    "A fájlhoz tartozó alapértelmezett alkalmazással nyílik meg.",
+  "terminalPane.open": "Megnyitás",
+  "themeEditor.defaultTextInTheWell": "A mező alapértelmezett szövege",
+  "themeEditor.cursor": "Kurzor",
+  "themeEditor.copy": "{name} másolata",
+  "themeEditor.thisIsNotAPalette": "Ez még nem paletta.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Egy mentett palettának már ez az azonosítója: {id}, és ennek a mentése felülírná. Adj ennek saját azonosítót, vagy nyisd meg azt a palettát, és szerkeszd.",
+  "themeEditor.writtenTo": "Kiírva ide: {path}",
+  "themeEditor.theColoursOf": "{name} színei",
+  "themeEditor.into": "ide: {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}{editing} betöltve innen: {picked}{editing2}. Semmi nem mentődik, amíg el nem mented.",
+  "themeEditor.editing": "{name} szerkesztése",
+  "themeEditor.newPaletteFrom": "Új paletta ebből: {name}",
+  "themeEditor.cancel": "Mégse",
+  "themeEditor.saveChanges": "Módosítások mentése",
+  "themeEditor.saveAndApply": "Mentés és alkalmazás",
+  "themeEditor.name": "Név",
+  "themeEditor.id": "Azonosító",
+  "themeEditor.drawnFor": "Ehhez rajzolva",
+  "themeEditor.aDarkBackground": "Sötét háttér",
+  "themeEditor.aLightBackground": "Világos háttér",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Megmondja, mihez választották ezeket az árnyalatokat. Világos lapra rajzolt paletta a sötét terminálon rosszul olvasható.",
+  "themeEditor.note": "Megjegyzés",
+  "themeEditor.oneLineOnWhatThis": "Egy sor arról, mire való ez a paletta. A választóban jelenik meg.",
+  "themeEditor.exportToAFile": "Exportálás fájlba",
+  "themeEditor.importFromAFile": "Importálás fájlból…",
+  "themeEditor.deleteConfirm": "{name} törlése · megerősítés",
+  "themeEditor.keepIt": "Maradjon",
+  "themeEditor.deletePalette": "Paletta törlése",
+  "themeEditor.previewTerminal": "Előnézet · {name} terminál",
+  "themeEditor.oneColourIsNotA": "Egy szín még nem hex érték, ezért ez az utolsó teljes paletta.",
+  "themeEditor.contrastCannotBeMeasuredUntil": "A kontraszt nem mérhető, amíg minden szín nem hex érték.",
+  "themeEditor.whatTheWellIsRead": "amin keresztül a mező olvasható, ahol a WCAG AA {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "egy program saját kimenete, {aaLarge}:1 alatt olvashatatlan",
+  "themeEditor.contrast": "Kontraszt",
+  "themeEditor.aWarningNotABlock": "Figyelmeztetés, nem tiltás: a paletta így is, úgy is mentődik.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "az ansi fekete pontosan a mező színe, így ha egy program blokkot tölt vele, semmi nem látszik",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · a(z) {name2} terminálon mérve, amely érvényben van",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} palettahely a(z) {name} terminálon · leggyengébb: {name2}, {ratio} · {n2} a WCAG AA alatt, ami a világos és a halvány helyeknél szokásos",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi fekete · {ratio} · kitöltés, nem szövegszín, ezért megmérve, de fent nem számolva",
+  "themeEditor.swatch": "{key} színminta",
+  "threadPanel.noThreadOpenDescribeA":
+    "Nincs nyitott Thread. Írj le egy feladatot az alábbi üzenetmezőben, és küldd el ezzel:",
+  "threadPanel.theSendButton": "a Küldés gombbal",
+  "threadPanel.nothingHasHappenedOnThis": "Ezen a Threaden még semmi nem történt.",
+  "threadPanel.typesThisAtTheFocused":
+    "Ezt gépeli be a fókuszban lévő panel promptjába. Return nem megy vele; a shelled billentyűbeállításai érvényesek.",
+  "threadPanel.plan": "Terv",
+  "threadPanel.resume": "Folytatás",
+  "threadPanel.tools": "Eszközök",
+  "threadPanel.edits": "Módosítások",
+  "threadPanel.gate": "Kapu",
+  "threadPanel.cost": "Költség",
+  "threadRecord.inProgress": "folyamatban",
+  "threadRecord.toDo": "teendő",
+  "tmuxSessions.detach": "Leválasztás",
+  "tmuxSessions.cancel": "Mégse",
+  "tmuxSessions.attachAsTabs": "Csatolás lapokként",
+  "triggers.newTrigger": "Új trigger",
+  "triggers.yourTriggersCouldNotBe": "Nem sikerült beolvasni a triggereidet: {unavailable}",
+  "triggers.readingYourTriggers": "Triggereid beolvasása…",
+  "triggers.tervinStoresUpToTriggers":
+    "A Tervin legfeljebb {maxStored} triggert tárol, és ebben a listában már {n} van. Semmi nem került be.",
+  "triggers.theLastSaveIsStill": "Az előző Mentés még tárolódik. Nyomd meg újra a Mentést, ha kész.",
+  "triggers.nothingWasSaved": "Semmi nem lett elmentve. {blank}",
+  "triggers.nothingWasSaved2": "Semmi nem lett elmentve. {reason}",
+  "triggers.nothingWasSaved3": "Semmi nem lett elmentve. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Elmentve. Most {n, plural, one {# trigger} other {# trigger}} figyeli a kimenetet.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} A lista most az övéket mutatja, rajtuk a te módosításaiddal; nézd át, majd Mentés.",
+  "triggers.matchingOutputNowOfStored":
+    "Most {inForce} figyeli a kimenetet, az itt tárolt {n} és a projektben lévő {n2} közül. Egyszerre legfeljebb {maxEnabled} bekapcsolt trigger fordul le; legfeljebb {maxStored} tárolható.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Ezek közül {enabled} van bekapcsolva, és egyszerre {maxEnabled} fordul le. A lista mentése után a többi név szerint megmarad, de semmit nem figyel.",
+  "triggers.youHaveNoTriggers": "Nincsenek triggereid.",
+  "triggers.addATrigger": "Trigger hozzáadása",
+  "triggers.belowWritesAPatternAnd":
+    "alább egy mintát ír, és semmi mást: semmi nem fut és semmi nem küldődik, amíg egy művelet nem kéri.",
+  "triggers.save": "Mentés",
+  "triggers.changesHereAreNotSaved":
+    "Az itteni módosítások nincsenek elmentve, és amíg nincsenek, semmit nem figyelnek.",
+  "triggers.isSwitchedOn": "{name} be van kapcsolva",
+  "triggers.close": "Bezárás",
+  "triggers.edit": "Szerkesztés",
+  "triggers.remove": "Eltávolítás",
+  "triggers.tervinCouldNotPutThis": "A Tervin nem tudta átadni ezt a mintát a motornak: {reason}",
+  "triggers.editing": "„{name}” szerkesztése",
+  "triggers.name": "Név",
+  "triggers.patternMatchedOneLineAt":
+    "Minta. Soronként illeszkedik, az escape-szekvenciák már eltávolítva, így",
+  "triggers.and": "és",
+  "triggers.areTheEndsOfThe": "a sor elejét és végét jelölik.",
+  "triggers.sampleOutputPasteWhatA":
+    "Mintakimenet. Illeszd be, amit egy panel kiírt: ezt a szöveget a panelekben futó motor vizsgálja át, panel, fájl és folyamat nélkül.",
+  "triggers.whatAMatchDoesChosen":
+    "Mit tesz egy találat, itt választva. Az a trigger, amely ezek közül egyiket sem kéri, csendben talál.",
+  "triggers.saySoInTheNotice": "Szóljon az értesítési sávban",
+  "triggers.oneLineNamingThisTrigger":
+    "Egy sor a triggerrel és a talált sorral, amely számol, nem ismétlődik, amíg tovább talál.",
+  "triggers.noteTheMatchOnThe": "A találat feljegyzése a Blockon",
+  "triggers.writesTheMatchedLineOnto":
+    "A talált sort ráírja arra a Blockra, amelyben a parancs futott. Block kell hozzá: shellintegráció nélküli panel, vagy egyenesen másik gépre nyitott panel esetén talál, de nincs hová jegyzetet írnia.",
+  "triggers.noOpenPaneIsForming":
+    "Most egyik nyitott panelben sem alakulnak Blockok, így a jegyzetnek nincs hová kerülnie.",
+  "triggers.runACommand": "Parancs futtatása",
+  "triggers.waitsForTheMatchedCommand":
+    "Megvárja, amíg a talált parancs befejeződik, majd felügyelet nélküli szereplőként a Tervin Rules elé teszi: csak akkor gépelődik a promptba, ha egy szabály vagy egy ember engedélyezi. Az a trigger, amely már futtat valamit, nem indítja újra, a parancshatárok nélküli panelben lévő találatot pedig név szerint megtagadja.",
+  "triggers.startAThreadAboutThe": "Thread indítása a találatról",
+  "triggers.waitsForTheMatchedCommand2":
+    "Megvárja, amíg a talált parancs befejeződik, majd egyetlen Threadet indít a promptoddal és a parancs csatolt kimenetével.",
+  "triggers.attachTheOutputOfThe": "A talált parancs kimenetének csatolása",
+  "triggers.theOnlyThingOnThis":
+    "Ez az egyetlen dolog ezen az oldalon, amely bármit elküld erről a gépről, és ez az egyetlen hozzájárulás rá. Nélküle egyáltalán nem indul Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Ez a trigger ezt is kéri: {kept}.",
+  "triggers.pasteOutputAboveToSee": "Illessz be fent kimenetet, hogy lásd, mely sorokra illik ez a minta.",
+  "triggers.thePatternCompiledAndMatched":
+    "A minta lefordult, és a mintakimenet egyetlen sorára sem illett; ez más válasz, mint egy nem lefordítható minta.",
+  "triggers.matchingLines": "{n, plural, one {# illeszkedő sor} other {# illeszkedő sor}}",
+  "triggers.theNumbersAreTheOnes":
+    ". A számok azok, amelyeket a Block számoz, a kimenet első sorától számolva.",
+  "triggers.lineCutToWhatThe": "a sor levágva arra, amennyit a vizsgáló olvas",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} további találat volt, ezek nincsenek felsorolva. Az a minta, amely egy beillesztett mintán eléri ezt, valódi kimeneten is eléri.",
+  "triggers.onlyTheHeadOfThis":
+    "A mintának csak az eleje lett átvizsgálva. A többi hosszabb, mint amennyit a Tervin egyszerre vizsgál, így róla semmit nem állít.",
+  "triggers.thisProjectHasNoCommitted": "Ennek a projektnek nincsenek commitolt triggerei. Ezek egy",
+  "triggers.inTheRepositoryWhichTervin":
+    "fájlban vannak a repositoryban, amelyet a Tervin olvas, de soha nem ír.",
+  "triggers.openTheProjectDirectory": "A projekt mappájának megnyitása",
+  "triggers.showsWhereItGoes": "megmutatja, hová kerül.",
+  "triggers.offInTheFile": "a fájlban kikapcsolva",
+  "triggers.runs": "Futtatja: {command}",
+  "triggers.startsAThread": "Threadet indít: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(a talált parancs kimenete csatolva)",
+  "triggers.noOutputAttachedSoNothing": "(nincs csatolt kimenet, ezért semmi nem indul)",
+  "triggers.asksToRunACommand":
+    "A(z) „{name}” parancsfuttatást kér, de a parancssora üres. Az üres parancssor Returnt nyom a talált panel promptjánál.",
+  "triggers.asksToStartAThread":
+    "A(z) „{name}” Thread indítását kéri, de a promptja üres. A prompt az egész, ami elküldődne.",
+  "triggers.theNoteOnTheBlock": "a Blockon lévő jegyzet",
+  "triggers.theOutputItAttachesTo": "a Threadhez csatolt kimenet",
+  "triggers.thePromptItWouldType": "a prompt, amelynél a parancsát begépelné",
+  "triggers.noOpenPaneIsForming2":
+    "Egyik nyitott panelben sem alakulnak Blockok, ezért {what} {n, plural, one {nem tud mihez kapcsolódni} other {nem tudnak mihez kapcsolódni}}. A találat így is jelentésre kerül.",
+  "universalSearch.anyTime": "Bármikor",
+  "universalSearch.pastDay": "Elmúlt nap",
+  "universalSearch.pastWeek": "Elmúlt hét",
+  "universalSearch.pastMonth": "Elmúlt hónap",
+  "universalSearch.and": "{controls} és {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "A(z) {named} {n, plural, one {szűrő} other {szűrők}} nem épült fel: {reasons} {n, plural, one {Azért hiányzik} other {Azért hiányoznak}} innen, mert egy olvasás sikertelen volt, nem azért, mert nincs miből választani.",
+  "universalSearch.blocks": "Blockok",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Egy Block sem egyezik ezzel: „{query}”. A Blockokhoz shellintegráció kell: futtass egy parancsot egy terminálban, és itt kereshető lesz a szövege, a kimenete és a kilépési kódja.",
+  "universalSearch.prompts": "Promptok",
+  "universalSearch.noPromptOrReplyMatches":
+    "Egy prompt vagy válasz sem egyezik ezzel: „{query}”. Az agentek gondolatmenete szándékosan kimarad az indexből, így a csak ott szereplő kifejezés nem található meg.",
+  "universalSearch.files": "Fájlok",
+  "universalSearch.noFileMatchesTheIndex":
+    "Egy fájl sem egyezik ezzel: „{query}”. Az index a megnyitott projektet járja be, és figyelembe veszi a .gitignore fájlt, így a projektgyökéren kívüli vagy a git által figyelmen kívül hagyott fájlban nem keres.",
+  "universalSearch.commits": "Commitok",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Egy commit sem egyezik ezzel: „{query}”. A tárgysorokban, a szerzőnevekben és a sha elején keres, ennek a repositorynak a közelmúltbeli előzményeiben.",
+  "universalSearch.sessions": "Munkamenetek",
+  "universalSearch.noSessionMatches": "Egy munkamenet sem egyezik ezzel: „{query}”.",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Gazdagép",
+  "universalSearch.tag": "Címke",
+  "universalSearch.thereIsNoFocusedPane": "Nincs fókuszban lévő panel, amelybe a(z) „{command}” kerülhetne.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ez a build nem tudja, mit keres a(z) „{source}” forrás, így nem tudja megmondani, mi egyezne itt. A gazdafolyamat újabb ennél a felületnél.",
+  "universalSearch.typeToSearchWhatThe":
+    "Gépelj a kereséshez abban, amit a nyitott panelek tartanak, a futtatott parancsaidban, minden Thread promptjaiban és válaszaiban, a projekt fájljainak nevében és szövegében, és a repository commitjaiban.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} A Blockokban, promptokban, fájlnevekben és commitokban nem keresett.",
+  "universalSearch.enterTypesACommandAt":
+    "Az Enter a fókuszban lévő panel promptjába gépeli a parancsot. Return nem megy vele; a shelled billentyűbeállításai érvényesek. Egy prompt a Threadjét nyitja meg; a visszagörgethető kimenet egy sora a panelt, amelyben van, egy fájl sora pedig ott nyitja meg a fájlt.",
+  "universalSearch.searching": "Keresés…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Csak az, amit {agent} Threadjei futtattak. A sima panelben begépelt parancsnak nincs Threadje, ezért akkor sincs itt, ha egyezik.",
+  "universalSearch.thereIsNoTableBehind":
+    "Ezek mögött nincs tábla, tehát ez nem ugyanaz a válasz, mint a „nincs találat”.",
+  "universalSearch.undrawn":
+    "Ez a forrás {n, plural, one {# találatot} other {# találatot}} jelentett, és ez a build nem tudta {n, plural, one {kirajzolni} other {kirajzolni őket}}.",
+  "universalSearch.notSearched": "nem keresett",
+  "universalSearch.matches": "{n, plural, one {# találat} other {# találat}}",
+  "universalSearch.soFar": "eddig {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · a legtöbb, amit kérni lehet",
+  "universalSearch.aPaneThatHasClosed": "egy bezárt panel",
+  "universalSearch.and2": "{set} és {last}",
+  "universalSearch.open": "megnyitás",
+  "webPage.webPage": "weboldal: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Elsősorban terminál. Az agentek a shelled mellett futnak, és a Tervin feljegyzi, mit csinált mindegyik.",
+  "welcome.whereAgentsAreStarted": "Ahonnan az agentek indulnak",
+  "welcome.from": "Innen:",
+  "welcome.agents": "Agentek",
+  "welcome.n3OrACardOn": "(⌘3) vagy egy kártya itt:",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Az ott indított agent a Tervin Rules alatt fut, saját git worktree-ben, hacsak nem a projekt mappáját választod.",
+  "welcome.anAgentYouTypeInto": "Az az agent, amelyet magad gépelsz be egy panelbe, például",
+  "welcome.isRecordedAsAThread":
+    ", Threadként rögzül, de nincs kapu mögött: a Tervin látja, mit csinál, de nem tudja megállítani.",
+  "welcome.whatObservedMeans": "Mit jelent a „megfigyelt”",
+  "welcome.tervinSawTheActionAnd":
+    "A Tervin látta a műveletet, és nem tudta megállítani. Ahol egy runtime megvárja a Tervin válaszát, a felület jóváhagyottat vagy elutasítottat mond; ahol nem, ott megfigyeltet, soha nem jóváhagyottat.",
+  "welcome.offUntilYouTurnThem": "Kikapcsolva, amíg be nem kapcsolod",
+  "welcome.externalControl": "Külső vezérlés:",
 };
 
 export const READ: LanguageFile["READ"] = {};
