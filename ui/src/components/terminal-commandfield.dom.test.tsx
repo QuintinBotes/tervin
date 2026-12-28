@@ -233,6 +233,8 @@ describe("writing and sending", () => {
     // Not a key in the terminal either, which would join the line the shell is reading.
     act(() => grid().focus());
     typeInGrid("x");
+    expect(writeToPane(PANE, "y")).toBe("noShell");
+    expect(pasteIntoPane(PANE, "z")).toBe("noShell");
     expect(typed()).toBe("");
     await act(async () => answer({ said: "ran" }));
     await waitFor(() => expect(box()?.value ?? "").toBe(""));

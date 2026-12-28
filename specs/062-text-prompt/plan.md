@@ -46,11 +46,11 @@ about the field to the host.
 `design/tervin/CommandField.tsx` draws it: a `<textarea>`, for the reasons in `lib/editing.ts`. The draft lives in
 memory in that module and nowhere else.
 
-- Asked at a prompt the shell signed, and only when the setting is on. If the person typed at the pane since the
-  last command began, half a second after the last key and the prompt; otherwise at once.
+- Asked at a prompt the shell signed, and only when the setting is on. It comes half a
+  second after the last key in the terminal, or at once where that is over.
 - It stays away for the rest of a prompt once anything was typed there or stands on the line.
-- It takes the keyboard only where the terminal of the focused pane had it, and never after a password was read
-  since that command began.
+- It takes the keyboard only where the terminal of the focused pane had it, and after a password was
+  read, not until the person has gone to it with a click or its key.
 - When it goes while the person writes, and not because of what they sent, the keyboard goes nowhere: their next
   letters are not typed at a program.
 - It lies over the foot of the pane and moves the prompt up, so the terminal keeps its size and no program is told

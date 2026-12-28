@@ -2857,6 +2857,17 @@ marked; and no key at all until the echo of the last one is on the screen, becau
 would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
 says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
 
+**A command can be written in a text field at the pane's foot** (#1032, `Appearance.commandField`, off).
+`ui/src/terminal/commandfield.ts` holds when it is there and when it may take the keyboard, and holds the
+draft, which is in no store. `ctl/command_line.rs` is the host's half, the IPC command `command_line`: asked without
+text it says whether the pane's shell could take a line, by its signed prompt and by `terminal-core/src/job.rs`'s
+`line_editor`, which asks the kernel whether the shell itself is in front with its line editor reading. With
+text it empties the line and hands the text over with the key a submit uses, and answers ran, refused or unknown.
+It is in `ctl/` for those helpers; no verb of the socket reaches it (`no_agent_can_read_or_send_the_field`).
+While zsh reads, its terminal swaps Return and line break, so a line break is written as a Return, and a zsh whose
+terminal does not swap them is refused. The field lies over the grid and moves the rows up, so no program
+is told of another size at each command.
+
 **What an option means is the program's own line or nothing** (#1008). `shell-integration/src/option_help.rs`
 reads the help text the rules above allowed, for the options already typed, and starts nothing itself.
 ⌘E's menu asks about the line as far as its last option, so a program whose options the shell completes

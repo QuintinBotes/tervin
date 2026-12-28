@@ -69,6 +69,14 @@ it, and taken away if it does not. It starts when that machine has shown a lette
 password question, and stays off on a fast link and in full-screen programs. Settings › Appearance › Show
 what you type at once on a slow link turns it off. In `settings.toml` it is `guessTyping` under `[appearance]`.
 
+**Writing commands in a text field.** Settings › Appearance › Edit commands in a text field draws a field at the foot
+of a pane whose shell waits for a command. The mouse, selection and undo work in it as in any Mac text. Return runs
+what you wrote, ⇧Return adds a line (in bash a command has one line), ↑ or ⌃R opens the command history and Tab lists
+completions. ⌘L moves between the terminal and the field, and from the field puts your line at the shell's own prompt.
+Your shell's own keys, vi mode and suggestions do not work in the field, `!!` is not expanded, and what you have not
+sent is gone when the pane closes. It is there for zsh and bash on this Mac, not over `ssh`, in a container or in tmux.
+While a command runs, all keys are the program's. In `settings.toml` it is `commandField` under `[appearance]`.
+
 **New tabs, windows and panes.** ⌘T opens a terminal. Settings › Appearance › New tab opens can make it a new Git
 worktree or one of your saved layouts; ⌘N and the + button stay a terminal. The rows under it say where a new window, tab and
 pane start. In `settings.toml` these are `newTabOpens` (`"terminal"`, `"worktree"` or a layout's id), `newWindowFolder`,

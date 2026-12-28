@@ -1741,7 +1741,7 @@ function onTheShellsLine(paneId: string, text: string): Exclude<PaneWrite, "writ
   if (refused !== null) return refused;
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return "noShell";
+  if (!target || handles.field.sending) return "noShell";
   handles.tab.release();
   return api.dictationType(target, text);
 }
@@ -1851,7 +1851,8 @@ function submitStep(
 ): Promise<void> | undefined {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return undefined;
+  // Not while a line from the text field is on its way there, which this would join (#1032).
+  if (!target || handles.field.sending) return undefined;
   handles.tab.release();
   return api.ptyWrite(target, new TextEncoder().encode(text), origin, triggerMatch);
 }
@@ -2187,7 +2188,7 @@ export function pasteIntoPane(
 ): "sent" | "asked" | "no-pane" | "noShell" {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return "no-pane";
-  if (!writableBackendId(handles)) return "noShell";
+  if (!writableBackendId(handles) || handles.field.sending) return "noShell";
   // Text in a field is not run by its line breaks, so there is nothing to ask about.
   if (handles.field.takes) return handles.field.insert(text) ? "sent" : "asked";
   const verdict = pasteNeedsConfirmation(
@@ -5882,7 +5883,8 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     // the alternate screen and once the buffer has scrolled, which is every pane that has
     // filled. Written only when the count moves, so a render that changed nothing costs a
     // comparison; the scan runs only while the buffer has not filled, over one screen.
-    let anchoredTop: number | null = null;
+    let anchoredBelow = -1;
+    let anchoredTop = 0;
     const anchorToBottom = () => {
       const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!screen) return;
@@ -5909,17 +5911,18 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       const top = (below * screen.clientHeight) / term.rows - foot;
       const px = Math.max(0, top);
       const column = columnsByPane.get(paneId);
-      if (top === anchoredTop && (!column || column.dataset.px === String(px))) return;
+      if (below === anchoredBelow && top === anchoredTop && (!column || column.dataset.px === String(px))) return;
+      anchoredBelow = below;
       anchoredTop = top;
       screen.style.position = "relative";
-      screen.style.top = top === 0 ? "" : `${top}px`;
+      screen.style.top = below === 0 && foot === 0 ? "" : `${top}px`;
       // The finished commands take the rows the grid is not using (spec 049,
       // `HistoryColumn.tsx`). Written here and never through React: this runs per render.
       if (column) {
         column.dataset.rows = String(below);
         column.dataset.px = String(px);
         column.style.height = `${px}px`;
-        column.hidden = px === 0;
+        column.hidden = below === 0 || (foot > 0 && px === 0);
         followBottom(column);
       }
     };

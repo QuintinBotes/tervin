@@ -4564,7 +4564,7 @@ export const STRINGS = {
     "In a pane whose shell is on another machine. Letters are underlined until it has shown them. Drawn only once it was seen to show what you type, so not at a password question, and not on a fast link.",
   "settings.commandField": "Edit commands in a text field",
   "settings.commandField.hint":
-    "At a prompt of zsh or bash on this Mac, a text field takes the place of the shell's line. Your shell's own keys, vi mode and suggestions do not work in it. Return runs exactly what you wrote. What you have not sent is not saved.",
+    "For zsh and bash on this Mac. Your shell's own keys, vi mode and suggestions do not work in it.",
   "commandField.label": "Command for",
   "commandField.placeholder": "Write a command. Return runs it, Shift-Return adds a line.",
   "commandField.here": "Text field for a command",

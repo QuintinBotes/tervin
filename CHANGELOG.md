@@ -12,6 +12,12 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Write a command in a text field
+
+- Settings, Appearance, Edit commands in a text field draws a field at the foot of a pane that waits for a command. The mouse,
+  selection and undo work in it, ⇧Return adds a line in zsh, and Return runs exactly what you wrote. Off by default (#1032).
+- It is for zsh and bash on this Mac. Your shell's own keys do not work in it; ⌘L puts the line at your shell's own prompt.
+
 ### Start a Codex agent with Tervin closed
 
 - `tervin agent start --profile <id> "<prompt>"` starts a Codex agent in a worktree of its own, prints its Thread's id and leaves it
