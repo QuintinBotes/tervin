@@ -3622,6 +3622,262 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.placeholder.prompt": "Ova izgradnja nije uspjela. Otkrij zašto.",
   "triggers.placeholder.sample": "error[E0308]: mismatched types",
   "triggers.title.offInFile": "Commitana datoteka isključila je ovaj okidač.",
+  "settings.section.appearance": "Koliko Tervin objašnjava i kako pritom izgleda.",
+  "settings.section.keys": "Kombinacija na snazi za svaku radnju i one koje terminal zadržava za sebe.",
+  "settings.section.shell": "Hook koji ono što tipkate pretvara u Blockove i koji ga shellovi ovdje nose.",
+  "settings.label.variables": "Skupovi varijabli",
+  "settings.section.variables":
+    "Imenovani skupovi varijabli s kojima se otvara kartica terminala, s tajnama u vašem privjesku (Keychain).",
+  "settings.variables.hint":
+    "Otvorite jedan odavde ili iz palete naredbi. Pokreće ono što pokreće Novi terminal, vaš zadani profil terminala, sa skupom. Okno koje od njega odvojite ne dobiva skup.",
+  "settings.variables.whoReads":
+    "Svaki program koji pokrenete u toj kartici može pročitati sve ovo, i tajne, a drugi vaši programi mogu ih potražiti dok radi. Naredba koja neku ispiše stavlja je u izlaz okna, koji Tervin bilježi. Varijable se čuvaju u variables.toml onako kako ih upisujete. Tajna se čuva u vašem privjesku (Keychain) i nikad se više ne prikazuje.",
+  "settings.variables.new": "Novi skup",
+  "settings.variables.name": "Naziv",
+  "settings.variables.plain": "Varijable, NAZIV=vrijednost u svakom retku. Ne za lozinke: ovo je u datoteci",
+  "settings.variables.line": "Redak {n} nije NAZIV=vrijednost.",
+  "settings.variables.twice": "Redak {n} imenuje varijablu koja već postoji.",
+  "settings.variables.secret": "Naziv varijable tajne",
+  "settings.variables.secretName": "{name} (tajna)",
+  "settings.variables.value": "Vrijednost",
+  "settings.variables.replace": "Nova vrijednost ili prazno da ostane postojeća",
+  "settings.variables.addSecret": "Dodaj tajnu",
+  "settings.variables.takeOut": "Izvadi",
+  "settings.variables.save": "Spremi",
+  "settings.variables.cancel": "Odustani",
+  "settings.variables.open": "Otvori karticu",
+  "settings.variables.open.named": "Otvori karticu s {name}",
+  "settings.variables.edit": "Uredi",
+  "settings.variables.edit.named": "Uredi {name}",
+  "settings.variables.delete": "Izbriši",
+  "settings.variables.delete.named": "Izbriši {name} i njegove tajne",
+  "settings.section.terminals": "Spremljeni način otvaranja terminala: shell, SSH host ili tmux.",
+  "settings.section.ledger":
+    "Dokle seže čišćenje pri pokretanju, što vam provjera pečata može reći i gdje se može kopirati jedan trag.",
+  "settings.section.agents":
+    "Pronađeni na ovom računalu pri pokretanju umjesto ručno konfigurirani, a sve što govori ACP može se dodati bez nove verzije.",
+  "launch.skills.named": "imenovana u promptu; host je učitava, Tervin ne šalje nijednu njezinu datoteku",
+  "thread.skills.toggle": "Vještine",
+  "thread.skills.reading": "Čitam mape vještina…",
+  "thread.skills.unread": "Mape vještina nisu se mogle pročitati: {reason}",
+  "thread.skills.unconfirmed": "Tervin nije potvrdio odakle ovaj host učitava vještine, pa ne tvrdi nijednu.",
+  "thread.skills.outside":
+    "Mape vještina projekta pročitane su u {project}, a ne u mapi ovog Threada, pa se ovdje uparuju samo vaše.",
+  "thread.skills.none": "Ondje gdje je dokumentirano da ovaj host traži nije pronađena nijedna vještina.",
+  "thread.skills.found": "pronađeno na disku u {dirs}",
+  "thread.skills.reported": "prijavio host i pronađeno na disku u {dirs}",
+  "thread.skills.reportedMany": "host ju je prijavio po nazivu; {n} mapa nosi taj naziv, a koju, nije rekao",
+  "thread.skills.reportedOnly": "prijavio host, nije pronađeno na disku",
+  "thread.skills.elsewhere": "nije u mapi koju ovaj host čita",
+  "settings.nav.agentSkills": "Vještine",
+  "settings.section.agentSkills":
+    "Mape vještina pronađene ondje gdje je dokumentirano da svaki host traži, čitane i nikad izvršavane.",
+  "settings.agentSkills.hint":
+    "Svaki redak imenuje mapu u kojoj je pronađen i hostove za koje je dokumentirano da je čitaju. Pronađeno ondje nije učitano: pitajte host koju je upotrijebio.",
+  "settings.agentSkills.reading": "Čitam mape vještina…",
+  "settings.agentSkills.asWritten": "Njezina mapa i frontmatter, kako su napisani",
+  "settings.agentSkills.unread": "Mape vještina nisu se mogle pročitati: {reason}",
+  "settings.agentSkills.user": "Vaše, u ~/{dir}",
+  "settings.agentSkills.project": "Ovog projekta, u {dir}",
+  "settings.agentSkills.readBy": "dokumentirano je da je čitaju {hosts}",
+  "settings.agentSkills.readByNone": "nijedan host za koji je Tervin potvrdio ne čita ovu mapu",
+  "settings.agentSkills.projectNotOffered":
+    "Ne nudi se na Roleu: pristanak na vještine projekta nije izgrađen. Host je može učitati iz projekta što god se ovdje odlučilo.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# skripta. Tervin je ne izvršava.} few {# skripte. Tervin ne izvršava nijednu.} other {# skripti. Tervin ne izvršava nijednu.}}",
+  "settings.agentSkills.other": "Druga vještina naziva {name} nalazi se u {folder}.",
+  "settings.agentSkills.problems": "Nisu navedene kao vještine",
+  "settings.agentSkills.partial":
+    "Ovaj je popis djelomičan: neka mapa u nastavku sadrži više nego što Tervin čita ili se nije mogla pročitati.",
+  "settings.agentSkills.searched": "Traženo u",
+  "settings.agentSkills.state.absent": "ne postoji",
+  "settings.agentSkills.state.read": "pročitano",
+  "settings.agentSkills.state.partial": "pročitano djelomično, preko Tervinove granice",
+  "settings.agentSkills.state.unreadable": "nije se moglo pročitati: {detail}",
+  "settings.agentSkills.state.inside_project": "unutar ovog projekta, pa pročitano jednom, kao projektovo",
+  "settings.section.bridge":
+    "Što prelazi između Tervina i runtimea i što svaki adapter kaže da ne može prenijeti.",
+  "settings.section.hosts": "SSH veze o kojima je Tervinu rečeno, uređuju se ovdje, a prebacuju iz ⌘K.",
+  "settings.section.triggers": "Što se pokreće bez tipkanja; svako i dalje prolazi kroz Tervin Rules.",
+  "settings.section.rules": "Kako se klasificira rizik, što pravila odgovaraju i zapis o oboje.",
+  "settings.section.macos": "Što Tervin izvorno radi na ovom računalu, a što ne.",
+  "settings.section.roles":
+    "Kao što se Task može pokrenuti, definirano po projektu, i što bi brisanje nekog koštalo.",
+  "settings.section.boardRules":
+    "Kad Task prijeđe u jedan status, premjesti ga u drugi; pravilo nikad ne pokreće ni ne završava Task.",
+  "settings.section.routines":
+    "U određeno vrijeme u odabrane dane pokreni Taskove koji su spremni za agenta.",
+  "settings.section.checks": "Naredbe koje ovaj projekt izvršava na grani Taska kad njegov agent završi.",
+  "settings.section.reviewers":
+    "Programi kojima Review može predati skup izmjena, kako ih imenuje vaša datoteka recenzenata, koju Tervin samo čita.",
+  "settings.section.reviewVoice":
+    "Vlastito spremište vašeg recenzenta koda: što je zabilježio i pravila koja predlaže iz vaših povratnih informacija.",
+  "settings.changes": "Povijest izmjena",
+  "settings.changes.line": "Posljednje izmjene vaših običnih postavki i način da se neka vrati.",
+  "settings.changes.covers":
+    "Posljednjih {n} izmjena izgleda, rasporeda, očitanja, toga koliko Tervin objašnjava i tipkovnih prečaca, čuvaju se na ovom računalu.",
+  "settings.changes.leftOut":
+    "Ne bilježi se i ne vraća se odavde: pravila i odobrenja, zapisi u međuspremnik, povijest lijepljenja, ponovno otvaranje zadnje sesije, okidači, obavijesti, agenti i njihova dopuštenja, vanjsko upravljanje, konektori, tokeni, profili terminala, vaša vlastita vezanja i palete, dva prečaca koji odobravaju zahtjev ili mijenjaju način agenta te je li preglednik datoteka otvoren. Te mijenjajte ondje gdje se postavljaju.",
+  "settings.changes.none": "Još nema zabilježenih izmjena.",
+  "settings.changes.unread":
+    "Povijest izmjena nije se mogla pročitati, pa se izmjene u ovom prozoru ne bilježe.",
+  "settings.changes.list": "Nedavne izmjene",
+  "settings.changes.fromTo": "{before} u {after}",
+  "settings.changes.putBack": "Vrati",
+  "settings.changes.putBackNamed": "Vrati {name} na {value}",
+  "settings.changes.movedOn": "Otad ponovno izmijenjeno. Sada je {value}.",
+  "settings.changes.done": "{name} opet je {value}.",
+  "settings.changes.refused.movedOn":
+    "{name} otad se ponovno promijenio, na {value}. Ništa nije promijenjeno.",
+  "settings.changes.refused.palette": "Paleta {value} više nije instalirana. Ništa nije promijenjeno.",
+  "settings.changes.refused.chord":
+    "{value} sada pokreće {rivals}. Najprije promijenite taj prečac, pod Tipkovnica. Ništa nije promijenjeno.",
+  "settings.changes.chord": "Prečac: {name}",
+  "settings.changes.chord.none": "bez prečaca",
+  "settings.changes.chord.default": "zadani ({value})",
+  "settings.changes.empty": "prazno",
+  "settings.changes.unset": "nije postavljeno u Tervinu",
+  "settings.changes.name.gridLigatures": "Ligature u rešetki terminala",
+  "settings.changes.name.inlineSuggestions": "Prijedlozi u retku",
+  "settings.changes.name.commandColours": "Boje naredbi",
+  "settings.changes.name.hideSecrets": "Ključevi i lozinke na zaslonu",
+  "settings.changes.name.shellSuggestions": "Prijedlozi iz dopuna shella",
+  "settings.changes.name.completions": "Kada se prikazuju dopune",
+  "settings.changes.name.suggestionAcceptKey": "Tipka koja prihvaća prijedlog",
+  "settings.changes.name.graphemes": "Emoji mjereni po grafemskom skupu",
+  "settings.changes.name.blocksEnabled": "Blockovi",
+  "settings.changes.name.wordSeparators": "Znakovi koji završavaju riječ",
+  "settings.changes.name.optionAsMeta": "Option kao Meta",
+  "settings.changes.name.tabBarPosition": "Položaj kartica",
+  "settings.changes.name.explorerSide": "Strana preglednika datoteka",
+  "settings.changes.name.explorerShowHidden": "Skrivene datoteke u pregledniku",
+  "settings.changes.name.explorerShowIgnored": "Zanemarene datoteke u pregledniku",
+  "settings.changes.name.newButtonAction": "Što otvaraju Novi terminal i gumb +",
+  "settings.section.about": "Što je ova verzija, gdje čuva vaše podatke i gdje doseže mrežu.",
+  "settings.group.show": "Prikaži {name}",
+  "settings.group.hide": "Sakrij {name}",
+  "settings.group.showLabel": "Prikaži",
+  "settings.advanced.more": "Više naprednih postavki",
+  "settings.fold.terminal": "Font terminala i više",
+  "settings.fold.terminal.line":
+    "Paleta, font i veličina, pokazivač, scrollback, ligature, prikaz, sesija, povijest lijepljenja, pristupačnost, raspored i uređivanje prompta.",
+  "settings.fold.approvals": "Više postavki odobrenja",
+  "settings.fold.approvals.line":
+    "Koliko Tervin objašnjava, zapisi programa u međuspremnik, pravila i zapisnik revizije.",
+  "settings.group.hideLabel": "Sakrij",
+  "settings.retention.hint":
+    "Pri pokretanju briše transkripte agenata, spremljeni izlaz i zapisnik revizije; nula to isključuje. Ledger je izuzet: baza odbija izbrisati zapečaćen run.",
+  "settings.retention.never": "Nikad ne briše",
+  "settings.retention.days": "{n, plural, one {# dan} few {# dana} other {# dana}}",
+  "settings.retention.unread":
+    "Tervin to nije mogao pročitati. Prozor koji ne može pročitati ništa ne briše.",
+  "settings.retention.open": "Otvori Povijest",
+  "settings.retention.route":
+    "Zatvara Postavke i otvara Povijest, gdje se razdoblje postavlja uz transkripte koje briše.",
+  "settings.seal.hint":
+    "Imenuje prvi redak koji se ne slaže s onim prije njega ili zadnji redak koji nije zabilježeni kraj. Otkriva diranje, nije potpisano: ono što može pisati u ovu bazu može i ponovno zapečatiti svaki redak u njoj.",
+  "settings.seal.unread": "Prolaz nije dovršen: {reason}. Ništa se oko pečata nije promijenilo.",
+  "settings.export.hint":
+    "Nema načina za izvoz cijelog Ledgera; jedan trag može se kopirati u Runovima, kao Markdown ili nepotpisani in-toto iskaz. Pečat otkriva diranje, a dokaz je jedina riječ kojom se ne smije opisati.",
+  "settings.export.control": "Izvezi",
+  "settings.aboutKeyboard.hint":
+    "Kombinacije na snazi; odjeljak Tipkovnica ima svaku radnju i ondje se mijenjaju.",
+  "settings.signature.refused": "Nepotpisano po odluci. Kontrolni zbroj radi posao koji bi radio potpis.",
+  "settings.signature.why":
+    "Developer ID košta $99 godišnje, pa svako izdanje objavljuje kontrolni zbroj, a putovi instalacije odbijaju preuzimanje koje se ne podudara. SECURITY.md kaže što to brani, a što ne.",
+  "settings.phone": "Telefon",
+  "settings.phone.line": "Odbij agenta na čekanju s vlastitog telefona, koji nikad ne može dopustiti.",
+  "settings.phone.switch": "Dopusti mom telefonu da odbija zahtjeve",
+  "settings.phone.hint":
+    "Stranica na vašem telefonu navodi agente koji čekaju i može ih odbiti. Kaže koju vrstu radnje i koliko je rizična, a nikad naredbu, naslov ni projekt. Dopuštanje ostaje na ovom Macu.",
+  "settings.phone.needs":
+    "Radi dok je Tervin otvoren i ovaj Mac budan, preko vašeg vlastitog Tailscalea. S uključenim Tailscaleovim https, naziv ovog Maca javan je u zapisnicima certifikata.",
+  "settings.phone.open": "Otvoreno samo na ovom Macu, na portu {port}.",
+  "settings.phone.run":
+    "Ovo pokrenite sami, jednom. Tervin ga ne pokreće. Zauzima mjesto svega što Tailscale sada poslužuje na toj adresi:",
+  "settings.phone.end": "Za završetak pokrenite {line}. Isključivanje ovog prekidača to ne čini.",
+  "settings.phone.address": "Zatim ovo otvorite na telefonu:",
+  "settings.phone.never":
+    "Još se nijedan telefon nije prijavio, pa Tervin ne može reći može li vaš doći do ovog Maca.",
+  "settings.phone.seen": "Zadnji put prijavio se {time}, pa je tada mogao doći do ovog Maca.",
+  "settings.phone.pair": "Upari telefon",
+  "settings.phone.code": "Upišite ovaj kod na telefonu u roku od dvije minute. Vrijedi jednom.",
+  "settings.phone.yours": "Je li ovo vaš?",
+  "settings.phone.asking": "Telefon koji se naziva {name} znao je kod i stvorio pristupni ključ.",
+  "settings.phone.login":
+    "Tailscaleovo zaglavlje kaže {login}. To može napisati i drugi program na ovom Macu, pa to nije dokaz.",
+  "settings.phone.yes": "Da, upari ga",
+  "settings.phone.no": "Ne",
+  "settings.phone.paired": "{name}, uparen {time}. Mora se ponovno upariti nakon 30 dana.",
+  "settings.phone.forget": "Zaboravi ovaj telefon",
+  "settings.phone.lost":
+    "Ako ste ga izgubili, uklonite ga i iz svog Tailscale računa. Tervin to ne može. Dok ne pritisnete Zaboravi, njegov pristupni ključ radi i na vašim drugim uređajima koji ga dijele.",
+  "settings.newer": "Provjeri ima li novije verzije",
+  "settings.newer.hint":
+    "Pita api.github.com za najnovije izdanje Tervina, jednom dnevno dok je Tervin otvoren i na Provjeri sada. Ništa o vama, ovom Macu ni ovoj verziji ne šalje se; GitHub vidi vašu mrežnu adresu.",
+  "settings.newer.check": "Provjeri sada",
+  "settings.newer.checking": "Provjeravam…",
+  "settings.newer.notChecked": "Još nije provjereno.",
+  "settings.newer.newer": "Objavljen je Tervin {latest}. Ova verzija kaže {build}.",
+  "settings.newer.same": "Nema novijeg izdanja. Najnovije je {latest}, što ova verzija kaže da jest.",
+  "settings.newer.ahead":
+    "Nema novijeg izdanja. Ova verzija kaže {build}, što je ispred najnovijeg izdanja, {latest}.",
+  "settings.newer.failed": "Nije se moglo provjeriti. {reason}",
+  "settings.newer.asked": "Pitano {time}.",
+  "settings.newer.numbers":
+    "Uspoređuju se samo brojevi verzija. Verzija izgrađena iz izvornog koda može sadržavati drugi kod nego što kaže njezin broj.",
+  "settings.newer.steps": "Tervin je ne instalira. Da je izgradite, u svom checkoutu Tervina:",
+  "settings.newer.releases":
+    "Zatim zatvorite Tervin i otvorite novu verziju. Izdanja su na https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Threadovi se ne nastavljaju kad se Tervin zatvori: agenti koje je pokrenuo na ovom Macu gube vezu s njim, a onaj koji to zanemari možda nastavi raditi. Prosljeđivanja portova, gateovi, popratni programi, pregledi i partnerska izvršavanja koje je pokrenuo zaustavljaju se, a shellovi u njegovim oknima nastavljaju, osim ako je nastavljanje rada terminala isključeno. Nova verzija možda neće moći koristiti proces koji ih drži. Tada ih imenuje i pita prije nego što ijedan završi.",
+  "settings.localFirst.hint": "Tervin šalje samo vaš prompt i priloge koje odaberete kao sadržaj kruga.",
+  "settings.auditLog.hint":
+    "Bilježi što je zatraženo, što je odlučeno, tko je odlučio i što se izvršilo. Unosi stariji od postavke povijesti brišu se.",
+  "settings.policyRules.hint":
+    "Tervin upravlja odobrenjima, koji god agent djelovao. Odobrenje je vezano uz točnu radnju: odobrenje `rm -rf build` nikad ne odobrava `rm -rf /`.",
+  "settings.label.boardRules": "Pravila Boarda",
+  "settings.boardRules.hint":
+    "Najviše 10 premještanja po pravilu nakon jedne izmjene. Pravilo koje to prekorači isključuje se i to ovdje kaže.",
+  "settings.label.routines": "Rutine",
+  "settings.routines.hint":
+    "Dok je Tervin otvoren, uključena rutina pokreće Taskove ovog projekta spremne za agenta, najviše 10 po pokretanju, bez ičijeg pritiska. Svaki može trošiti plaćene tokene. Ono za što treba vaše odobrenje čeka vas.",
+  "routines.unread": "Tervin nije mogao pročitati rutine ovog projekta, pa nijedna nije navedena. {problem}",
+  "routines.unreadable": "{name} se nikad ne aktivira: njezin raspored nije se mogao pročitati. {why}",
+  "routines.line": "{name}: u {at} {days}, pokreni Taskove spremne za agenta s agentom {agent}.",
+  "routines.name": "Naziv",
+  "routines.at": "Vrijeme, 24 sata",
+  "routines.days": "Dani",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Promijeni",
+  "routines.change.off": "Izmjena se sprema isključena. Ponovno je uključite iz njezina retka.",
+  "routines.change.named": "Promijeni {name}",
+  "roles.level.ask": "pita prije izmjena",
+  "roles.level.plan": "samo plan",
+  "settings.label.checks": "Provjere",
+  "settings.checks.hint":
+    "Izvršavaju se ovim redom u worktreeu Taska svaki put kad njegov agent završi, do prve koja ne prođe. Rules najprije čita svaku naredbu, a ona koja treba odobrenje čeka vas.",
+  "settings.checks.noproject": "Otvoreni projekt još nije pročitan, pa ni njegove provjere ne mogu biti.",
+  "settings.roleForm.instructions":
+    "Sastavlja se u prompt za pokretanje na koji pristajete; zapečaćeni prompt u Ledgeru zapis je onoga što se izvršilo.",
+  "settings.roleForm.skillsNoneLeft": "Nije pronađena nijedna druga vaša vještina za dodati.",
+  "settings.roleForm.skillsProject":
+    "Vještine projekta ne nude se: pristanak na njihove bajtove nije izgrađen.",
+  "settings.roleForm.skillsLaunch":
+    "Pokretanje imenuje svaku u svom promptu ondje gdje je dokumentirano da je host čita, a gdje nije, kaže zašto.",
+  "settings.roles.hint":
+    "Kao što se Task pokreće: naziv, pločica, naglasak i tekst za to. Definirano po projektu, a pokretanje bilježi onaj koji odaberete.",
+  "settings.roleForm.hint":
+    "Oblik pločice jedan je od pet iz dizajna, a njegova boja je naglasak Rolea. Crta se uz naziv, pa nikad nije jedino što govori koji je to Role.",
+  "settings.roles.held":
+    "Drži ga {live, plural, one {# Task na boardu} few {# Taska na boardu} other {# Taskova na boardu}} i {archived, plural, one {# arhivirani Task} few {# arhivirana Taska} other {# arhiviranih Taskova}}, brojeno kad je popis pročitan.",
+  "settings.roles.unassign":
+    "Brisanjem se uklanja s {live, plural, one {# Taska na boardu} few {# Taska na boardu} other {# Taskova na boardu}} i {archived, plural, one {# arhiviranog Taska} few {# arhivirana Taska} other {# arhiviranih Taskova}}. Svaki zadržava granu, status i povijest.",
+  "settings.roles.unassigned":
+    "{name} više ne postoji. Uklonjen je s {live, plural, one {# Taska na boardu} few {# Taska na boardu} other {# Taskova na boardu}} i {archived, plural, one {# arhiviranog Taska} few {# arhivirana Taska} other {# arhiviranih Taskova}}.",
+  "settings.roles.recount":
+    "Popis je kazivao {live} na boardu i {archived} arhiviranih; ovo je ono što je brisanje prebrojilo.",
 };
 
 export const READ: LanguageFile["READ"] = {};
