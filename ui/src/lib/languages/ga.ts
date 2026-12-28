@@ -6191,6 +6191,252 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.searchPrompts": "Cuardaigh leideanna",
   "promptHistory.nothingMatchesSearchCoversYour":
     "Ní mheaitseálann rud ar bith “{query}”. Clúdaíonn an cuardach do leideanna agus a d'fhreagair gníomhairí.",
+  "promptHistory.noAgentPromptsRecordedYet": "Níor taifeadadh leid ghníomhaire ar bith fós.",
+  "promptHistory.newThreadOnTheAgents": "Thread nua ar dhromchla na nGníomhairí",
+  "promptHistory.startsAThreadItsPrompts":
+    "tosaíonn sé Thread; coinnítear anseo a leideanna agus a fhreagraí agus is féidir iad a chuardach.",
+  "promptHistory.projectThisWasAskedIn": "An tionscadal inar fiafraíodh é seo",
+  "promptHistory.copy": "Cóipeáil",
+  "promptHistory.loadThisPromptIntoThe":
+    "Lódáil an leid seo i mbosca teachtaireachta na nGníomhairí. Ní sheoltar í.",
+  "promptHistory.reuse": "Úsáid arís",
+  "promptHistory.openThread": "Oscail an Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Níorbh fhéidir le Tervin a léamh cá fhad a choinnítear stair na ngníomhairí, mar sin níl aon tréimhse marcáilte thíos. Ní scriosann socrú nach féidir leis a léamh rud ar bith. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Coinnigh stair na ngníomhairí ar feadh",
+  "promptHistory.neverDeleteAgentHistoryOr": "Ná scrios stair na ngníomhairí ná iontrálacha iniúchta riamh",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Scrios imeachtaí gníomhairí agus iontrálacha iniúchta atá níos sine ná {days} lá",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Clúdaíonn sé seo stair na ngníomhairí, aschur sábháilte na bpánaí agus an loga iniúchta. Coinnítear orduithe, agus an t-aschur atá taifeadta ina gcuid bloc.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: á léamh cé chomh reatha is atá a snapshot.",
+  "proofmeshFresh.stopKeepingItFresh": "Stop á choinneáil úr",
+  "proofmeshFresh.keepItFresh": "Coinnigh úr é",
+  "proofmeshFresh.runs": "Ritheann: {command}",
+  "proofmeshFresh.proofmeshSaid": "Dúirt Proofmesh: {last}",
+  "savedCommands.thereIsNoPaneTo": "Níl pána ar bith ann le hordú a sheoladh chuige.",
+  "savedCommands.fillIn": "Líon isteach {name}",
+  "savedCommands.saveACommand": "Sábháil ordú",
+  "savedCommands.savedCommands": "Orduithe sábháilte",
+  "savedCommands.searchSavedCommands": "Cuardaigh orduithe sábháilte",
+  "savedCommands.searchSavedCommands2": "Cuardaigh orduithe sábháilte",
+  "savedCommands.nothingSavedMatches": "Ní mheaitseálann rud ar bith sábháilte “{query}”.",
+  "savedCommands.nothingSavedYet": "Níl rud ar bith sábháilte fós.",
+  "savedCommands.belowWritesOneWithThe": "thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe:",
+  "savedCommands.toFill": "{n} le líonadh",
+  "savedCommands.forgetThisCommand": "Déan dearmad ar an ordú seo",
+  "savedCommands.forget": "Déan dearmad",
+  "savedCommands.enterFillsThePromptWith":
+    "Líonann Enter an leid leis an ordú mar théacs clóscríofa. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "savedCommands.close": "Dún",
+  "savedCommands.thisIsWhatWillBe": "Is é seo a chlóscríobhfar",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} gan líonadh isteach. Seoltar ceann a bhfuil réamhshocrú aige mar an réamhshocrú sin; seoltar ceann gan réamhshocrú mar a ionadchoinneálaí, mar atá scríofa.",
+  "savedCommands.itIsTypedIntoThe":
+    "Clóscríobhtar isteach sa phána é gan Return; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "savedCommands.back": "Ar ais",
+  "savedCommands.typeIntoThePane": "Clóscríobh isteach sa phána",
+  "savedCommands.name": "Ainm",
+  "savedCommands.commandNameThePartsThat": "Ordú. Ainmnigh na codanna a athraíonn:",
+  "savedCommands.or": "nó",
+  "savedCommands.whatItDoesOptional": "Cad a dhéanann sé (roghnach)",
+  "savedCommands.noPartsToFillIn": "Níl codanna le líonadh; téann sé díreach isteach sa phána.",
+  "savedCommands.youWillBeAskedFor": "Iarrfar ort: {unique}",
+  "savedCommands.save": "Sábháil",
+  "savedPrompts.noPromptIsKeptYet": "Níl leid ar bith coinnithe fós.",
+  "savedPrompts.keepAPrompt": "Coinnigh leid",
+  "savedPrompts.belowWritesOneWithThe": "thíos, scríobhann sé ceann, agus na codanna a athraíonn ainmnithe:",
+  "searchOverlay.n1LongCommand": "1 ordú fada",
+  "searchOverlay.longCommands": "{inPart} ordú fada",
+  "searchOverlay.searchedInPart": ", {result} cuardaithe go páirteach",
+  "searchOverlay.noMatch": "gan mheaitseáil{inPart}",
+  "searchOverlay.inCommands": "in {commands} ordú",
+  "searchOverlay.andOnScreen": "{commands} agus ar an scáileán",
+  "searchOverlay.regularExpression": "Slonn rialta",
+  "searchOverlay.findInScrollback": "Aimsigh sa scrollback",
+  "searchOverlay.findInTerminal": "Aimsigh sa teirminéal",
+  "searchOverlay.noPane": "gan phána",
+  "searchOverlay.matchCase": "Meaitseáil an cás",
+  "searchOverlay.wholeWord": "Focal iomlán",
+  "searchOverlay.previousMatch": "An mheaitseáil roimhe",
+  "searchOverlay.previous": "Roimhe (⇧⏎)",
+  "searchOverlay.nextMatch": "An chéad mheaitseáil eile",
+  "searchOverlay.next": "Ar aghaidh (⏎)",
+  "searchOverlay.closeFindInTerminal": "Dún aimsiú sa teirminéal",
+  "searchOverlay.closeEsc": "Dún (Esc)",
+  "terminalPane.onTheAlternateScreen": "ar an scáileán malartach",
+  "terminalPane.aPaneWasReattachedIts": "Athcheanglaíodh pána{boundary}; tá a sheisiún fós ag rith.",
+  "terminalPane.notEverythingCameBack": "Níor tháinig gach rud ar ais: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Atosaíonn Blocks ag an gcéad leid eile óna bhlaosc; ní thaifeadtar ordú atá ar siúl cheana.",
+  "terminalPane.aCommandStartedInThis":
+    "Thosaigh ordú sa phána seo gan marc deiridh leide roimhe. Tá Blocks fós á dtaifeadadh; ní féidir leis an tobar iad a tharraingt agus ní féidir an líne a chlóscríobhann tú a léamh.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Tarraingíodh leid anseo agus lean aschur gan marc deiridh leide ná marc ordaithe eatarthu. Níl rud ar bith sa phána seo á thaifeadadh mar Bhlock.",
+  "terminalPane.theShellAtThisPrompt":
+    "Marcálann an bhlaosc ag an leid seo a horduithe, ach níl síniú an phána seo ar na marcanna, mar sin ní thaifeadann Tervin iad. Oscail pána nua ar an meaisín seo le haghaidh Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Chlóbhuail an bhlaosc seo an rún a shíníonn a marcanna, mar sin ní thaifeadann Tervin rud ar bith eile anseo. Oscail pána nua le haghaidh Blocks.",
+  "terminalPane.sshConfigResolvesTo": "Réitíonn `~/.ssh/config` {target} go {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Níl Blocks á ndéanamh sa phána seo: tá `{command}` ag rith agus níor tháinig marc leide ar bith ón taobh istigh de.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Níl teirminéal ag an bpána seo fós, mar sin níl rud ar bith le leideadh.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Níl an mód leideanna ar fáil fad atá clár lánscáileáin ag rith: ní féidir na lipéid a tharraingt ansin.",
+  "terminalPane.noLinkPathOrHash": "Níl nasc, conair ná hais ar an scáileán sa phána seo.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Níl teirminéal ag an bpána seo fós, mar sin níl scrollback le bogadh tríd.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Níl scrollback sa mhód vi ar fáil fad atá clár lánscáileáin ag rith: ní choinníonn an scáileán malartach scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "níor gabhadh na rónna seo",
+  "terminalPane.thisShell": "an bhlaosc seo",
+  "terminalPane.commandsInThisPaneWill":
+    "Ní ghabhfar orduithe sa phána seo mar Bhlocks: níl crúca blaoisce ag Tervin do {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Cailleadh an nasc le maoirseoir na bpánaí: {reason} Deir gach pána a bhí ina sheilbh sin agus tairgeann sé a sheisiún a lorg arís; níor tuairiscíodh rud ar bith mar scortha, mar nach bhfacthas rud ar bith ag scor.",
+  "terminalPane.interactiveSession": "seisiún idirghníomhach",
+  "terminalPane.localPty": "pty áitiúil",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC thar ssh",
+  "terminalPane.on": "ar {host}: {cwd}",
+  "terminalPane.alternateScreen": "scáileán malartach",
+  "terminalPane.aProgramIsPaintingThe":
+    "Tá clár ag péinteáil na greille ar fad; ní thaifeadtar rud ar bith fad atá sí aige.",
+  "terminalPane.sessionEnded": "seisiún críochnaithe",
+  "terminalPane.theProcessExitedNothingIs":
+    "Tá deireadh leis an bpróiseas; ní thaifeadtar rud ar bith go dtosaíonn seisiún nua.",
+  "terminalPane.noSessionYet": "gan seisiún fós",
+  "terminalPane.tervinAskedForASession": "D'iarr Tervin seisiún anseo agus níor freagraíodh é.",
+  "terminalPane.notRecordingCommands": "gan orduithe á dtaifeadadh",
+  "terminalPane.somePromptMarks": "roinnt marcanna leide",
+  "terminalPane.shellIntegrationOn": "comhtháthú blaoisce ar siúl",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Tá crúca Tervin luchtaithe anseo, mar sin is rith é gach ordú a thuairiscíonn sé.",
+  "terminalPane.running": "{running} ag rith",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Sroicheann an pána seo thar an meaisín seo. Ní Tervin a lainseáil an t-iompar, mar sin ní féidir leis é a ainmniú.",
+  "terminalPane.isRunningInThisPane":
+    "Tá {runtimeId} ag rith sa phána seo. Osclaíonn sé seo taifead Tervin air, “{title}”.",
+  "terminalPane.noBranch": "gan bhrainse",
+  "terminalPane.readingInputItDoesNot":
+    "Ag léamh ionchur nach macallaíonn sé: scáileán gan sábháil, craoladh á choinneáil siar, greamú gan choinneáil",
+  "terminalPane.searchScrollback": "Cuardaigh an scrollback",
+  "terminalPane.noMatchFor": "Gan mheaitseáil do “{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl bog · w b focail · gg G foircinn · / cuardaigh · n an chéad cheann eile · v V roghnaigh · y cóipeáil · Esc fág",
+  "terminalPane.finishedCommands": "· {finished} ordú críochnaithe",
+  "terminalPane.recordingIsPausedThisProgram": "Tá an taifeadadh ar sos: tá an ghreille ag an gclár seo",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Ní thascradh rud ar bith fad atá sé seo in airde, agus tagann liosta na ritheanna ar ais nuair a imíonn sé.",
+  "terminalPane.jumpToBottom": "Léim go bun, {distance}",
+  "terminalPane.jumpToBottom2": "Léim go bun",
+  "terminalPane.connecting": "Ag ceangal",
+  "terminalPane.disconnected": "Dícheangailte",
+  "terminalPane.reconnect": "Athcheangail",
+  "terminalPane.controlModeEnded": "Tá deireadh leis an mód rialaithe",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Níl rud ar bith thuas á nuashonrú. {ended}",
+  "terminalPane.connections": "Naisc",
+  "terminalPane.startingANewSession": "Seisiún nua á thosú",
+  "terminalPane.supervisorUnreachable": "Ní féidir an maoirseoir a shroichint",
+  "terminalPane.whateverWasRunningHereIs":
+    "Ní atosaítear cibé rud a bhí ag rith anseo, agus d'fhéadfadh sé a bheith fós ag rith áit nach bhfeiceann an fhuinneog seo é.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Níl rud ar bith thuas á nuashonrú. D'fhéadfadh an seisiún a bheith fós ag rith áit nach bhfeiceann an fhuinneog seo é, mar sin ní thuairiscítear rud ar bith mar scortha. Iarrann Athcheangail ar mhaoirseoir é",
+  "terminalPane.startsAFreshShell": "tosaíonn sé blaosc úr",
+  "terminalPane.runs": "ritheann {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Seisiún nua {hostCommand}, ag fágáil cibé rud a bhí ag rith san áit a bhfuil sé.",
+  "terminalPane.reattach": "Athcheangail",
+  "terminalPane.newSession": "Seisiún nua",
+  "terminalPane.tervinNoLongerHasThe":
+    "Níl an t-ordú a shroich an t-óstach ag Tervin a thuilleadh, mar sin ní féidir leis athcheangal. Oscail an t-óstach arís ó Naisc.",
+  "terminalPane.ended": "Chríochnaigh {command}.",
+  "terminalPane.exitedWithStatus": "Scoir {command} le stádas {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Ritheann Athcheangail arís é: {nEWSESSION}",
+  "terminalPane.runningAgain": "Ag rith {command} arís: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "blaosc nua ar an óstach, faoi bhun an aschuir thuas. Tá deireadh leis an nasc leis an gceann roimhe, agus ní aischuirtear rud ar bith thuas.",
+  "terminalPane.copy": "Cóipeáil",
+  "terminalPane.nothingSelected": "níl rud ar bith roghnaithe",
+  "terminalPane.paste": "Greamaigh",
+  "terminalPane.selectAll": "Roghnaigh gach rud",
+  "terminalPane.select": "Roghnaigh {kind}",
+  "terminalPane.openWithDefaultApplication": "Oscail leis an bhfeidhmchlár réamhshocraithe",
+  "terminalPane.sendSelectionToAgent": "Seol an roghnúchán chuig gníomhaire",
+  "terminalPane.searchInThisPane": "Cuardaigh sa phána seo",
+  "terminalPane.renamePane": "Athainmnigh an pána",
+  "terminalPane.clearTerminal": "Glan an teirminéal",
+  "terminalPane.movePaneToTab": "Bog an pána go cluaisín: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Deimhnigh an greamú",
+  "terminalPane.pasteLines": "Greamaigh {lines} líne?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Má chumasaíonn tú greamú idir lúibíní i do bhlaosc, baintear an leid seo.",
+  "terminalPane.cancel": "Cealaigh",
+  "terminalPane.confirmOpeningAPathOutside": "Deimhnigh oscailt conaire lasmuigh den tionscadal",
+  "terminalPane.openAPathOutsideThe": "Oscail conair lasmuigh den tionscadal?",
+  "terminalPane.opensInTheEditorYou": "Osclaítear san eagarthóir a roghnaigh tú i Socruithe.",
+  "terminalPane.opensWithYourDefaultApplication":
+    "Osclaítear leis an bhfeidhmchlár réamhshocraithe atá agat don chomhad seo.",
+  "terminalPane.open": "Oscail",
+  "themeEditor.defaultTextInTheWell": "Téacs réamhshocraithe sa tobar",
+  "themeEditor.cursor": "Cúrsóir",
+  "themeEditor.copy": "cóip de {name}",
+  "themeEditor.thisIsNotAPalette": "Ní pailéad é seo fós.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Tá an id {id} ag pailéad sábháilte cheana, agus chuirfeadh sábháil an chinn seo ina áit. Tabhair a id féin don cheann seo, nó oscail an pailéad sin agus cuir in eagar é.",
+  "themeEditor.writtenTo": "Scríofa chuig {path}",
+  "themeEditor.theColoursOf": "dathanna {name}",
+  "themeEditor.into": "isteach in {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Lódáladh {editing} ó {picked}{editing2}. Ní shábháltar rud ar bith go sábhálann tú é.",
+  "themeEditor.editing": "{name} á chur in eagar",
+  "themeEditor.newPaletteFrom": "Pailéad nua ó {name}",
+  "themeEditor.cancel": "Cealaigh",
+  "themeEditor.saveChanges": "Sábháil na hathruithe",
+  "themeEditor.saveAndApply": "Sábháil agus cuir i bhfeidhm",
+  "themeEditor.name": "Ainm",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Tarraingthe le haghaidh",
+  "themeEditor.aDarkBackground": "Cúlra dorcha",
+  "themeEditor.aLightBackground": "Cúlra geal",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Deir sé cad ina aghaidh a roghnaíodh na lí seo. Léitear pailéad a tarraingíodh do leathanach geal go híseal ar an teirminéal dorcha.",
+  "themeEditor.note": "Nóta",
+  "themeEditor.oneLineOnWhatThis": "Líne amháin faoi chuspóir an phailéid seo. Taispeántar sa roghnóir é.",
+  "themeEditor.exportToAFile": "Easpórtáil chuig comhad",
+  "themeEditor.importFromAFile": "Iompórtáil ó chomhad…",
+  "themeEditor.deleteConfirm": "Scrios {name} · deimhnigh",
+  "themeEditor.keepIt": "Coinnigh é",
+  "themeEditor.deletePalette": "Scrios an pailéad",
+  "themeEditor.previewTerminal": "Réamhamharc · teirminéal {name}",
+  "themeEditor.oneColourIsNotA":
+    "Níl dath amháin ina luach heics fós, mar sin is é seo an pailéad iomlán deireanach.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Ní féidir codarsnacht a thomhas go mbeidh gach dath ina luach heics.",
+  "themeEditor.whatTheWellIsRead": "trína léitear an tobar, áit a bhfuil WCAG AA {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "aschur an chláir féin, doléite faoi bhun {aaLarge}:1",
+  "themeEditor.contrast": "Codarsnacht",
+  "themeEditor.aWarningNotABlock": "Rabhadh, ní bac: sábháltar an pailéad ar an dá chaoi.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "is é dubh ansi go beacht an tobar, mar sin ní phéinteálann clár a líonann bloc leis rud ar bith",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · tomhaiste ar theirminéal {name2}, an ceann atá i bhfeidhm",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} sliotán pailéid ar theirminéal {name} · an ceann is laige {name2} ag {ratio} · {n2} faoi bhun WCAG AA, rud atá coitianta do na sliotáin gheala agus lag",
+  "themeEditor.ansiBlackAFillRather":
+    "dubh ansi · {ratio} · líonadh seachas dath téacs, mar sin tomhaistear é agus ní chomhairtear thuas é",
+  "themeEditor.swatch": "swatch {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Níl Thread oscailte. Déan cur síos ar thasc sa bhosca teachtaireachta thíos agus seol é le",
+  "threadPanel.theSendButton": "an cnaipe Seol",
+  "threadPanel.nothingHasHappenedOnThis": "Níor tharla rud ar bith ar an Thread seo fós.",
+  "threadPanel.typesThisAtTheFocused":
+    "Clóscríobhann sé seo ag leid an phána faoi fhócas. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "threadPanel.plan": "Plean",
+  "threadPanel.resume": "Atosaigh",
+  "threadPanel.tools": "Uirlisí",
+  "threadPanel.edits": "Eagarthóireachtaí",
+  "threadPanel.gate": "Geata",
 };
 
 export const READ: LanguageFile["READ"] = {};
