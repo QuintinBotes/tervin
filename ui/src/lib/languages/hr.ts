@@ -3878,6 +3878,282 @@ export const LINES: LanguageFile["LINES"] = {
     "{name} više ne postoji. Uklonjen je s {live, plural, one {# Taska na boardu} few {# Taska na boardu} other {# Taskova na boardu}} i {archived, plural, one {# arhiviranog Taska} few {# arhivirana Taska} other {# arhiviranih Taskova}}.",
   "settings.roles.recount":
     "Popis je kazivao {live} na boardu i {archived} arhiviranih; ovo je ono što je brisanje prebrojilo.",
+  "settings.roles.unbound":
+    "Definiran prije nego što su Roleovi bili po projektu, pa se nudi u svakom projektu i Taskovi u bilo kojem mogu ga imati. Spremanje ovdje veže ga za ovaj.",
+  "settings.clipboard.hint":
+    "Program u oknu može tražiti međuspremnik pomoću OSC 52, a preko SSH taj je program na drugom računalu. Pitaj imenuje host i prvi redak na traci obavijesti. Ovdje namjerno nema Dopusti: obuhvatio bi svako okno i host odjednom. Trajno dopuštanje odgovara se za jedno imenovano računalo, u nastavku. Host je ono što je shell prijavio preko OSC 7, pa se ssh sesija bez integracije sa shellom pamti kao ovo računalo, a ne kao ona sama.",
+  "settings.label.clipboardReadsFromPrograms": "Čitanje međuspremnika od programa",
+  "settings.clipboardReads.hint":
+    "Tervin pita svaki put, s veličinom, a ne tekstom. Nakon ne, okno ne može pitati minutu. Host smije pitati kad mu to dopustite; njegov je naziv vlastiti naziv udaljenog shella, a ssh koji je pokrenula skripta promakne.",
+  "settings.clipboardReads.asks": "smije pitati",
+  "settings.acpAgent.hint":
+    "Svaki agent koji govori Agent Client Protocol ovdje dobiva pravi gate dopuštenja, jer pita Tervin prije nego što djeluje. Navedite naredbu koja ga pokreće u ACP načinu.",
+  "settings.registry.read": "Pročitaj ACP registar s cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Čitam ACP registar…",
+  "settings.registry.head":
+    "Pročitano {time} s {url}. Objavljuje ga ACP projekt. Čitanje ovog popisa ne pokreće i ne provjerava njegove unose.",
+  "settings.registry.empty": "Registar ne navodi nijednog agenta.",
+  "settings.registry.unreadable":
+    "{n, plural, one {# unos nije se mogao pročitati ili je prevelik, i nije naveden.} few {# unosa nisu se mogla pročitati ili su prevelika, i nisu navedena.} other {# unosa nije se moglo pročitati ili su preveliki, i nisu navedeni.}}",
+  "settings.registry.version": "Objavljena verzija",
+  "settings.registry.choose": "Odaberite {kind}",
+  "settings.registry.chooseFor": "Odaberite {kind} za {name}",
+  "settings.registry.noDistribution": "Registar ne navodi nikakav način pokretanja.",
+  "settings.registry.unknownKind": "Tervin ne može pročitati ovu distribuciju:",
+  "settings.registry.command": "Objavljena naredba:",
+  "settings.registry.npx":
+    "Kad se pokrene, ova naredba traži od npm-a da dohvati {package} i izvrši ga s vašim ovlastima. `-y` preskače npm-ovu vlastitu potvrdu jer je ulaz agenta protokol. npm može pokrenuti kopiju koja je već na ovom računalu umjesto da je dohvati.",
+  "settings.registry.uvx":
+    "Kad se pokrene, ova naredba traži od uv-a da dohvati {package} i izvrši ga s vašim ovlastima. uv može pokrenuti kopiju koja je već na ovom računalu umjesto da je dohvati.",
+  "settings.registry.needsEnv":
+    "Ovaj unos treba varijable okruženja koje obrazac Dodaj ne može prenijeti; postavite ga u agents.toml.",
+  "settings.registry.notTypable":
+    "Naredba ovog unosa ne može se upisati u polje naredbenog retka bez izmjene; postavite ga u agents.toml.",
+  "settings.registry.notPinned":
+    "Ovaj unos ne imenuje jednu verziju jednog paketa, pa Tervin ne može reći što bi njegova naredba pokrenula; postavite ga u agents.toml.",
+  "settings.registry.archive": "Objavljena arhiva:",
+  "settings.registry.noArchive": "Registar ne objavljuje arhivu za ovu platformu, {platform}.",
+  "settings.registry.digest": "SHA-256 koji je registar objavio:",
+  "settings.registry.noDigest": "Registar za nju nije objavio SHA-256.",
+  "settings.registry.install": "Instalirajte je, pa ovdje upišite njezinu putanju. Tervin ništa ne preuzima.",
+  "settings.modelEndpoint.hint":
+    "Sve što govori OpenAI dijalektom na adresi koju Tervin već ne ispituje. Model odgovara na pitanja i prenosi kontekst među agentima; ne može izvršavati naredbe ni uređivati datoteke.",
+  "settings.unclassified.hint":
+    "Sve što je runtime poslao, a nijedan adapter nije mogao modelirati, zadržava se i broji ovdje, a ne odbacuje. Spremljena poruka je ono što je Tervin vidio, a ne ono što je od nje napravio.",
+  "settings.externalControl.hint":
+    "Zadano isključeno. Kad je uključeno, Tervin poslužuje lokalnu utičnicu za tervin ctl (ispis okana, čitanje Blocka, stavljanje teksta u prompt, traženje kartice, ispis zadržanih zahtjeva za dopuštenje i odbijanje nekoga) i odgovara na dva AppleScript glagola, new tab i run workflow; kad je isključeno, nema utičnice i oba glagola odbijaju riječima koje imenuju ovaj prekidač. Tekst stavljen u prompt upisuje se bez Returna i bez upravljačkog znaka. Naredba poslana s --submit prolazi Tervin Rules kao vanjski akter, stavlja se pred vas ovdje ako treba odobrenje i u svakom slučaju završava u zapisniku revizije. Tri svojstva rječnika samo za čitanje (broj okana, korijen projekta, verzija) odgovaraju u oba slučaja i ne mogu djelovati. Sve što se izvršava kao vaš korisnik može doći do utičnice dok je uključena; izbor u nastavku odlučuje kojim od tih programa odgovara.",
+  "settings.ctlMode.spawned.why":
+    "Samo programu pokrenutom u Tervinovu oknu, provjereno pri svakom zahtjevu, uključujući new tab i run workflow. Ovo je sužavanje, a ne granica: program koji se izvršava kao vi i dalje može tipkati u okno.",
+  "settings.ctlMode.sameUser.why":
+    "Tervin odgovara svakom programu koji pokrenete, bilo gdje na ovom Macu, kao prije nego što je ovaj izbor postojao, uključujući new tab i run workflow. Samo popratni program i programi koje pokrene mogu djelovati pod njegovim nazivom.",
+  "settings.agentTeams.why":
+    "Zadano isključeno. Kad je uključeno, claudeu pokrenutom na promptu u novom oknu kaže se da radi unutar tmuxa i daje mu se Tervinova zamjena za njega, pa se svaki član tima agenata otvara kao podjela, najviše četiri. Svakog člana odobravate prije nego što krene, svaki jednom, što god vaša pravila dopuštala. Svaki drugi poziv tmuxa pokreće vaš vlastiti tmux. Claude Code otvara okna samo s uključenim timovima agenata i teammateMode postavljenim na auto u svojim postavkama. Dok je ovo uključeno, njegove slike, obavijesti i kopije omotane su za tmux i možda ne stižu do Tervina. Shell na drugom računalu ili u kontejneru ne dobiva ništa od toga.",
+  "settings.agentTeams.needs":
+    "Vanjsko upravljanje je isključeno, pa claude drži tim u vlastitom prozoru dok ga ne uključite.",
+  "settings.mcpServer.hint":
+    "Zadano isključeno. Kad je uključeno, agent koji pokreće `tervin mcp` može čitati što se izvršilo na ovom računalu, što je svaki Thread agenta zadnje radio i provjeriti da se pečati Ledgera još slažu. Ništa ne radi na vašem računalu i nema puta od klijenta do shella. Ne šalje izlaz naredbi, sadržaj datoteka ni okruženje, a svaki se odgovor bilježi u Ledgeru kao vanjski alat, nikad kao vi.",
+  "settings.knowledge.hint":
+    "Zadano isključeno, i samo dok je gornji poslužitelj uključen. Kad je uključeno, agent koji pokreće `tervin mcp` može predložiti bilješku o svom projektu i čitati bilješke koje ste odobrili. Ne može odobriti nijednu preko Tervina: to radite vi u Dijagnostici, a nijednom se agentu bilješka ne pokazuje prije toga. Agent pokrenut u Worktreeu izvršava se kao vi i mogao bi u Tervinovim vlastitim datotekama označiti jednu odobrenom, pa to obećanje vrijedi protiv agenata u Kontejneru ili gVisoru, sve dok nijedan mount koji ste spremili za projekt ne doseže Tervinovu mapu s podacima. Ne šalje sadržaj datoteka, a svaki se odgovor bilježi u Ledgeru kao vanjski alat, nikad kao vi.",
+  "settings.passages.hint":
+    "Zadano isključeno, i samo dok su uključena oba gornja prekidača. Kad je uključeno, agent koji pokreće `tervin mcp` može pretraživati tekst projekta za koji ste u Dijagnostici uključili pretraživanje i dobiva retke koje nađe: do 20 odlomaka datoteke svaki put, kakvi su bili kad su zadnje indeksirani. To je sadržaj datoteka, koji ide agentu koji pokreće poslužitelj, pa je to zaseban prekidač. Kad je isključeno, pretraga odgovara bez teksta. Svaka se pretraga bilježi u Ledgeru kao vanjski alat, sa svojim riječima i time koliko je odlomaka otišlo.",
+  "settings.completions.key":
+    "Tervin pita shell čime dopuniti redak kad pritisnete ⌘E, i ni u koje drugo vrijeme. Svaki Tab pripada vašem shellu.",
+  "settings.completions.tab":
+    "Tab čeka do jedne sekunde dok Tervin pita shell koji pokrene u ovoj mapi, bez mreže. Dva ili više odgovora otvaraju izbornik; inače vaš shell dobiva Tab. Ponovni Tab u izborniku daje ga vašem shellu, čija vlastita konfiguracija može znati više. Vaše skripte za dopunjavanje izvršavaju se pri svakom takvom Tabu, i još jednom kad ga dobije vaš shell.",
+  "settings.completions.typing":
+    "Kad prestanete tipkati unutar riječi, Tervin pita shell koji pokrene u ovoj mapi, bez mreže, i ispisuje odgovore ispod retka. Vaše skripte za dopunjavanje izvršavaju se bez pritiska tipke i ondje mogu pokretati programe. ↓ ulazi u popis, a Escape ga zatvara; Return izvršava vaš redak osim ako ste označili neki.",
+  "settings.completions.where":
+    "Tab i tipkanje ne diraju se u programima preko cijelog zaslona, na pitanjima za lozinku, na drugom računalu te gdje tekst slijedi pokazivač ili je vaš shell nacrtao nešto ispod retka.",
+  "settings.completion.hint": "Ono što Tervin nije mogao zatražiti od vašeg shella.",
+  "settings.mcpSessions.hint":
+    "Poslužitelji koje je sesija prijavila dok je radila, sa statusom koji je prijavila. Ne čita se iz mcp.json: poslužitelj koji je konfiguriran i nikad pokrenut nije na mostu.",
+  "settings.adapters.hint":
+    "Jedan redak po runtimeu i MCP podrška koju njegov adapter deklarira: tvrdnja adaptera, a ne opažanje.",
+  "settings.bypass.refused":
+    "Namjerno nedostaje. Način da se jednim klikom isključi svaka provjera ne može se pomiriti s time da vam se kaže da su vaše radnje pregledive.",
+  "settings.bypass.why":
+    "Tervin ga uklanja s popisa načina svakog agenta, to kaže u toj sesiji i odbija ga pod svakim zapisom: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint": "Svaki agent kojeg Tervin prepoznaje, ima li ili nema dubok adapter.",
+  "settings.breaker.none": "Nema se što koristiti",
+  "settings.breaker.link":
+    "Tervin pita `cb` samo ondje gdje je otvorena sesija prekidača (circuit-breaker), a tada njegovo odbijanje vrijedi što god vaša pravila dopuštala. Dodatak ne stavlja `cb` ni na jedan PATH: povežite vlastiti bin/cb circuit-breakera u mapu na njemu ili se svaka radnja pod otvorenom sesijom odbija.",
+  "settings.breaker.evals":
+    "Vlastite evaluacije ocijenile su granu s dodatkom lošijom u tri od pet slučajeva, a boljom ni u jednom (srednja razlika -0,147), i otad nisu ponovno ocjenjivane.",
+  "settings.foundAgents.hint":
+    "Pročitano iz aliasa vašeg shella i konfiguracijskih mapa, a ništa se ne preuzima automatski.",
+  "settings.agentProfiles.hint":
+    "Jedan profil po instalaciji ili računu, i on u potpunosti određuje koji račun radi: aliasi shella ne vrijede, a CLAUDE_CONFIG_DIR iz okruženja briše se i nikad ne nasljeđuje.",
+  "settings.keepRunning.hint":
+    "Isključeno dok ne uključite. Novi Codex Thread koji pokrenete u vlastitom worktreeu tada nastavlja nakon što zatvorite Tervin, dok ga ponovno ne otvorite ili dok ne prođe jedan dan. Svaki drugi Thread završava s Tervinom, kao i sada.",
+  "settings.keepRunning.asks":
+    "Dok je Tervin zatvoren, ni na što ne odgovara: ono što agent pita čeka i stavlja se pred vas kad otvorite Tervin. Ono što Codex radi bez pitanja nastavlja se dok nitko ne gleda: naredbe koje njegov sandbox dopušta i alati iz vaših vlastitih MCP poslužitelja, koji rade izvan tog sandboxa.",
+  "settings.keepRunning.risk":
+    "Rizik: svaki program koji se izvršava kao vi možda može doći do agenta dok je Tervin zatvoren i odobriti ono što pita. Tervinove provjere to otežavaju i ne sprječavaju.",
+  "settings.keepRunning.limits":
+    "Tervin nije viđen da to radi s pravim Codex krugom ni preko ažuriranja instalirane aplikacije. Noviji Tervin stavljen na mjesto ovoga nastavlja s agentom. Onaj u drugoj mapi ne može ni nastaviti s njim ni zaustaviti ga. Ne otvarajte stariji dok se agent čuva: možda ga samo može zaustaviti ili ne zna da je ondje.",
+  "settings.keepRunning.switch": "Neka {name} nastavi raditi kad se Tervin zatvori",
+  "settings.keepRunning.secret":
+    "Ovaj profil koristi tajnu preko lokalne adrese, a ta se adresa zatvara s Tervinom.",
+  "settings.keepRunning.none":
+    "Nijedan vaš profil agenta ne može se čuvati: može samo Codex, preko svog app-servera.",
+  "settings.secretAddress.hint":
+    "Dopušta agentu da čita s web-mjesta pomoću tajne, a da mu Tervin tajnu ne preda. Svaka je tajna za jedno web-mjesto. Isključeno dok ovdje ne postavite jednu.",
+  "settings.secretAddress.route":
+    "{profile} dobiva zamjenu kao {name}, a adresu na ovom Macu kao {address_env}. Zahtjevi na tu adresu idu na {host}.",
+  "settings.secretAddress.profile": "Profil agenta",
+  "settings.secretAddress.name": "Varijabla tajne",
+  "settings.secretAddress.host": "Web-mjesto kojemu ide",
+  "settings.secretAddress.address": "Varijabla za adresu",
+  "settings.secretAddress.value": "Sama tajna",
+  "settings.secretAddress.valueFor": "Sama tajna, za {host}",
+  "settings.secretAddress.add": "Dodaj tajnu",
+  "settings.secretAddress.row": "{host}, za {profile}",
+  "settings.secretAddress.last": "Zadnje korišteno: {method} u {time} od {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Još nema odgovora",
+  "settings.secretAddress.unused": "Nije korišteno otkad je Tervin otvoren.",
+  "settings.secretAddress.allows":
+    "Tervin će tajnu slati samo na {host}, preko HTTPS-a, kao Authorization: Bearer, i samo za čitanje (GET i HEAD). Neka web-mjesta mijenjaju stvari i pri čitanju, a Tervin to ne može razlikovati.",
+  "settings.secretAddress.hold": "Drži je dok se Tervin ne zatvori",
+  "settings.secretAddress.held":
+    "Tervin drži tajnu u memoriji. {n, plural, one {# Thread} few {# Threada} other {# Threadova}} sada je može koristiti.",
+  "settings.secretAddress.forget": "Zaboravi tajnu",
+  "settings.secretAddress.remove": "Ukloni",
+  "settings.secretAddress.partial":
+    "Tervin pod svakim nazivom predaje zamjenu. Kopija vrijednosti drugdje i dalje se može naći, a agent može zloupotrijebiti ono što tajna dopušta. Može je koristiti samo Thread koji pokrenete u polju za poruku ili nastavite. Izmjena profila zaboravlja njegove tajne; dodavanje drugog ne.",
+  "settings.mcp.hint":
+    "Tervin ih predaje agentima koji govore ACP kad sesija počne. Claude Code i Codex čitaju vlastitu konfiguraciju i sami se prijavljuju. Ništa se ovdje ne pita niti otvara dok to sami ne pritisnete.",
+  "settings.mcp.none": "U {path} nema poslužitelja.",
+  "settings.mcp.kind": "Vrsta",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, starija vrsta",
+  "settings.mcp.off": "isključen u mcp.json",
+  "settings.mcp.tokenFrom": "Token mu se čita iz {name}.",
+  "settings.mcp.check": "Provjeri",
+  "settings.mcp.checkFor": "Provjeri {name}",
+  "settings.mcp.checking": "Pitam {name}…",
+  "settings.mcp.answers": "{name} odgovara i ne traži prijavu.",
+  "settings.mcp.answersSignedIn": "{name} odgovara s vašom prijavom.",
+  "settings.mcp.isOlder": "{name} govori stariju SSE vrstu, a mcp.json kaže HTTP.",
+  "settings.mcp.setOlder": "Zapiši ga kao SSE",
+  "settings.mcp.olderSet": "{name} zapisan je kao SSE.",
+  "settings.mcp.signedInAt": "Prijavljeni preko {issuer}, {time}.",
+  "settings.mcp.again": "Prijava je odbijena. Pritisnite Provjeri da se ponovno prijavite.",
+  "settings.mcp.unsaved":
+    "Vaš privjesak (Keychain) nije prihvatio obnovljeni token. Radi dok se Tervin ne zatvori, a zatim se ponovno prijavljujete.",
+  "settings.mcp.signOut": "Odjava",
+  "settings.mcp.signOutOf": "Odjavi se iz {name}",
+  "settings.mcp.signingOut": "Odjavljujem…",
+  "settings.mcp.signedOut.yes": "Tokeni su izbrisani ovdje i poništeni kod usluge.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokeni su izbrisani ovdje. Usluga ne nudi način da se ponište, pa sami istječu.",
+  "settings.mcp.signedOut.failed": "Tokeni su izbrisani ovdje. Usluga nije potvrdila da ih je poništila.",
+  "settings.mcp.signedOut.nothing": "Nije se držao nijedan token.",
+  "settings.mcp.left": "Prijavljeni, a više nije u mcp.json:",
+  "settings.mcp.remove": "Ukloni",
+  "settings.mcp.removeNamed": "Ukloni {name}",
+  "settings.mcp.removing": "Uklanjam {name}…",
+  "settings.mcp.removed": "{name} više nije u mcp.json. Agent koji sada radi zadržava ga dok ne završi.",
+  "settings.mcp.saving": "Zapisujem mcp.json…",
+  "settings.mcp.waiting": "Čekam vas u pregledniku. Ovo završava nakon pet minuta.",
+  "settings.mcp.cancel": "Otkaži prijavu",
+  "settings.mcp.signedIn": "Prijavljeni ste u {name}. Agent ga ima od sljedeće sesije.",
+  "settings.mcp.sheet.title": "Prijava u {name}",
+  "settings.mcp.sheet.server": "Token ide na",
+  "settings.mcp.sheet.issuer": "Prijavljuje",
+  "settings.mcp.sheet.opens": "Vaš preglednik otvara",
+  "settings.mcp.sheet.exchanges": "Razmjenjuje se na",
+  "settings.mcp.sheet.registers": "Tervin se registrira na",
+  "settings.mcp.sheet.scopes": "Traži",
+  "settings.mcp.sheet.noScopes": "ništa po nazivu, pa odlučuje usluga",
+  "settings.mcp.sheet.kept":
+    "Poslužitelj je imenovao ove adrese i nitko ovdje nije provjerio tko stoji iza njih. Token se čuva u vašem privjesku (Keychain). Agentu se umjesto tokena daje adresa na ovom Macu i može koristiti ono što prijava dopušta.",
+  "settings.mcp.sheet.needsId":
+    "Id klijenta, koji ova usluga treba. Ondje registrirajte http://127.0.0.1/callback, s bilo kojim portom",
+  "settings.mcp.sheet.ownId": "Id klijenta, ako imate vlastiti",
+  "settings.mcp.sheet.idFirst": "Najprije navedite id klijenta.",
+  "settings.mcp.sheet.signIn": "Otvori preglednik i prijavi se",
+  "settings.mcp.close": "Zatvori",
+  "settings.mcp.addOne": "Dodaj poslužitelj…",
+  "settings.mcp.form": "Dodaj MCP poslužitelj",
+  "settings.mcp.add": "Dodaj u mcp.json",
+  "settings.mcp.added": "{name} je u mcp.json. Agent ga ima od sljedeće sesije.",
+  "settings.mcp.name": "Naziv",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumenti, jedan po retku",
+  "settings.mcp.envFrom": "Varijable koje dobiva, po nazivu",
+  "settings.mcp.url": "Adresa",
+  "settings.mcp.tokenEnv": "Varijabla koja sadrži njegov token, ako ga treba",
+  "settings.mcp.willRun": "Agent koji govori ACP pokreće ovaj program s vašim pristupom, od sljedeće sesije.",
+  "settings.mcp.willReach":
+    "Agent koji govori ACP može koristiti ovaj poslužitelj od sljedeće sesije, ako prima poslužitelje preko HTTP-a. Onome koji ne može kaže se da je izostavljen.",
+  "settings.mcp.hidden":
+    "Taj unos sadrži nešto što ova polja ne mogu prikazati, poput skrivenog znaka ili praznog argumenta, pa nije ispunjen.",
+  "settings.mcp.choose": "Odaberi s popisa…",
+  "settings.mcp.unreviewed":
+    "Nitko u Tervinu nije pregledao nijedan od ovih poslužitelja. Upotrijebi ispunjava obrazac, a ništa se ne dodaje dok ondje ne pritisnete Dodaj.",
+  "settings.mcp.from.app": "Upisani u Tervin, svaki sa stranice svog izdavača:",
+  "settings.mcp.from.files":
+    "Imenovani u datotekama vaših drugih alata. Upotrijebi prikazuje taj jedan unos, bez vrijednosti njegovih varijabli i zaglavlja:",
+  "settings.mcp.from.noFiles": "Datoteke vaših drugih alata ne imenuju nijedan poslužitelj.",
+  "settings.mcp.from.registry":
+    "Iz registra čiju adresu upišete. Tervin ne predlaže nijedan. Čitanje šalje zahtjev i riječi koje tražite, i ništa drugo.",
+  "settings.mcp.publisher": "Od {name}:",
+  "settings.mcp.use": "Upotrijebi",
+  "settings.mcp.useNamed": "Upotrijebi {name}",
+  "settings.mcp.registry.address": "Adresa registra",
+  "settings.mcp.registry.words": "Traži, ako želite",
+  "settings.mcp.registry.read": "Pročitaj ovaj registar",
+  "settings.mcp.registry.reading": "Čitam registar…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {# poslužitelj} few {# poslužitelja} other {# poslužitelja}}, kako su navedeni na",
+  "settings.mcp.registry.more": "Registar ima više od ove stranice. Pretražite da suzite.",
+  "settings.mcp.registry.noWay": "Ovdje nema ničega što Tervin može zapisati kao jedan program ili adresu.",
+  "settings.routing.rules": "{n, plural, one {# pravilo} few {# pravila} other {# pravila}}",
+  "settings.routing.off": "isključeno: {n}",
+  "settings.routing.default": "zadano {runtime}",
+  "settings.routing.refused":
+    "To je ono što je Tervin učitao, a ne ono što datoteka sada kaže, što se ne može koristiti: {problem}",
+  "settings.routing.open": "Otvori datoteku",
+  "settings.routing.outside": "{reason} To je {path}. Ponovno pritisnite Otvori datoteku da je otvorite.",
+  "settings.projectInstructions.hint":
+    "Datoteke s uputama koje ovaj repozitorij već nosi, s tim hoće li ih runtime koji odaberete slijediti.",
+  "settings.terminalProfileForm.hint":
+    "Ostavite program prazan da koristite svoj prijavni shell; argumentima treba program kojemu ih se predaje.",
+  "settings.terminalProfiles.hint":
+    "Jedan profil po imenovanom terminalu: program, argumenti, mapa, okruženje, izgled. Tema postavljena ovdje boji samo to okno i ne dira okvir prozora.",
+  "settings.helpCompletion.hint":
+    "Raščlanjuje --help za naredbe za koje vaš shell nema dopune. Zadano isključeno jer pokreće program da pročita njegove zastavice.",
+  "settings.aliases.hint":
+    "Čita se iz vašeg shella kako bi se alias proširio prije klasifikacije rizika i vidjeli ono što će se stvarno izvršiti.",
+  "settings.supervisor.hint":
+    "Koji proces posjeduje pseudoterminale vaših okana: vlastiti proces u pozadini, zvan daemon, ili ovaj prozor gdje se taj nije mogao koristiti. Daemon drži okna pokrenutima i nakon rušenja prozora, svako okno prema vlastitim dokazima kaže je li se njegova sesija vratila, a okno čiji je daemon nestao nikad se ne prijavljuje kao završeno: ništa nije opazilo da je završilo.",
+  "settings.pauseAgents": "Pauziraj neaktivne agente",
+  "settings.pauseAgents.hint":
+    "Za agenta u oknu koji kaže kad njegov krug završi, kao Claude Code. Nikad dok radi ili vas čeka. Tada on i njegovi MCP poslužitelji ne rade ništa dok ondje ne odete ili ne počnete tipkati.",
+  "settings.pauseAgents.never": "Nikad",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminali koji nastavljaju raditi",
+  "settings.label.keepTerminals": "Neka terminali nastave raditi kad se Tervin zatvori",
+  "settings.keepTerminals.hint":
+    "Drži ih Tervinov vlastiti proces, pa nastavljaju kad zatvorite, ažurirate ili se srušite. Pokreće se s Tervinom i nikad pri prijavi. Ako se sedam dana ništa ne spoji na njega, završava zajedno s terminalima u njemu.",
+  "settings.keepTerminals.next":
+    "Vrijedi od sljedećeg pokretanja. Kad je isključeno, novi terminali završavaju s Tervinom, a oni već čuvani ostaju dok ih ne zaustavite.",
+  "settings.keepTerminals.needsRestore":
+    "Ponovno otvori zadnju sesiju je isključeno, pa se nijedno okno ne bi na njih vratilo.",
+  "settings.keepTerminals.none": "Nijedan terminal se ne čuva.",
+  "settings.keepTerminals.attach": "Prikazuje ih bilo koji drugi terminal: tervin attach.",
+  "settings.label.attachPrefix": "Prefiksna tipka naredbe tervin attach",
+  "settings.attachPrefix.hint":
+    "Na primjer ctrl+a. Prazno je ona iz vašeg tmux.conf, a inače Ctrl-b. Tipka zadana s --prefix ima prednost pred obje.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "kartica {n}",
+  "settings.keepTerminals.notShown": "nije u ovom prozoru",
+  "settings.keepTerminals.otherVersion":
+    "Ovaj drži druga verzija Tervina, pa ga ova verzija ne može prikazati.",
+  "settings.keepTerminals.readAgain": "Pročitaj ponovno",
+  "settings.keepTerminals.stop": "Zaustavi",
+  "settings.keepTerminals.stopOne": "Zaustavi {name}",
+  "settings.keepTerminals.stopping": "Zaustavljam…",
+  "settings.keepTerminals.sure": "Zaustavi ga i ono što u njemu radi",
+  "settings.keepTerminals.keep": "Zadrži",
+  "settings.shellIntegration.hint":
+    "Neobavezno: s njom svaka naredba postaje Block s točnim tekstom, izlaznim statusom, trajanjem i radnom mapom. Tervin dodaje jedan ograđeni redak i najprije radi sigurnosnu kopiju datoteke.",
+  "settings.orphanBindings.hint":
+    "Radnje koje ova verzija Tervina nema: nijedna od njih sada ništa ne veže, a uklanjanje mijenja samo ono što je spremljeno.",
+  "settings.customBindings.hint":
+    "Radnja na kombinaciji ili slijedu od dvije kombinacije; prosljeđivanje dalje nudi se samo za radnje koje mogu odgovoriti je li se nešto dogodilo.",
+  "settings.hotkey.hint":
+    "Jedna kombinacija koju drži operacijski sustav, koja dovodi Tervin naprijed i opet ga sklanja.",
+  "settings.quickHotkey.hint":
+    "Druga kombinacija koja otvara jedan shell na rubu zaslona, preko bilo koje aplikacije, i opet ga sklanja. Prozor radnog prostora se ne dira.",
+  "settings.renderer.hint":
+    "WebGL je ono što drži zapisnik izgradnje koji teče na punoj brzini sličica; DOM prikaz je sporiji i jednako točan.",
+  "settings.promptEditing.hint":
+    "Samo polje za poruku; okno terminala uvijek dobiva svaki pritisak netaknut. ⌘⏎ šalje u svakom načinu, a obični ⏎ je novi redak.",
+  "settings.layout.hint": "Gdje se nalaze traka kartica i preglednik datoteka.",
+  "settings.screenReader.hint":
+    "Retci koje terminal crta preslikavaju se u živo područje koje čitač zaslona može čitati; obuhvaća samo rešetku.",
 };
 
 export const READ: LanguageFile["READ"] = {};
