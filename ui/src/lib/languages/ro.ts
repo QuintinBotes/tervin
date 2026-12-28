@@ -3813,6 +3813,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Combinațiile în vigoare; secțiunea Tastatură are toate acțiunile și acolo se modifică.",
   "settings.signature.refused":
     "Nesemnat prin decizie. Suma de control face treaba pe care ar face-o o semnătură.",
+  "settings.signature.why":
+    "Un Developer ID costă 99 $ pe an, deci fiecare versiune publică o sumă de control, iar căile de instalare refuză o descărcare care nu se potrivește. SECURITY.md spune ce apără asta și ce nu.",
   "settings.phone": "Telefon",
   "settings.phone.line":
     "Refuzați un agent care așteaptă de pe propriul telefon, care nu poate permite niciodată.",
@@ -3990,6 +3992,351 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.breaker.none": "Niciunul de folosit",
   "settings.breaker.link":
     "Tervin întreabă `cb` doar acolo unde este deschisă o sesiune circuit-breaker, iar atunci refuzul lui stă, orice ar permite regulile dumneavoastră. Plugin-ul nu pune `cb` în niciun PATH: creați un link de la bin/cb propriu al circuit-breaker într-un director din PATH, altfel fiecare acțiune dintr-o sesiune deschisă este refuzată.",
+  "settings.breaker.evals":
+    "Propriile evaluări au notat varianta cu plugin mai slab în trei din cinci cazuri și mai bine în niciunul (delta medie -0.147), fără o nouă notare de atunci.",
+  "settings.foundAgents.hint":
+    "Citite din aliasurile shell-ului și din directoarele de configurare, iar nimic nu este adoptat automat.",
+  "settings.agentProfiles.hint":
+    "Câte un profil pe instalare sau cont, care determină complet ce cont rulează: aliasurile shell-ului nu se aplică, iar un CLAUDE_CONFIG_DIR din mediu este golit, niciodată moștenit.",
+  "settings.keepRunning.hint":
+    "Dezactivat până îl activați. Un Thread Codex nou pornit într-un worktree propriu continuă atunci și după ce închideți Tervin, până îl deschideți din nou sau trece o zi. Orice alt Thread se încheie odată cu Tervin, ca acum.",
+  "settings.keepRunning.asks":
+    "Cât Tervin este închis nu răspunde la nimic: ce cere agentul așteaptă și vă este prezentat când deschideți Tervin. Ce face Codex fără să întrebe continuă fără ca nimeni să urmărească: comenzile permise de sandbox-ul lui și instrumentele de la serverele MCP proprii, care rulează în afara acelui sandbox.",
+  "settings.keepRunning.risk":
+    "Riscul: orice program care rulează în numele dumneavoastră poate ajunge la agent cât Tervin este închis și poate aproba ce cere acesta. Verificările Tervin îngreunează asta și nu o previn.",
+  "settings.keepRunning.limits":
+    "Tervin nu a fost văzut făcând asta cu o tură Codex reală sau peste o actualizare a unei aplicații instalate. Un Tervin mai nou pus în locul acestuia continuă cu agentul. Unul din alt folder nu poate nici continua cu el, nici să îl oprească. Nu deschideți unul mai vechi cât un agent este păstrat: s-ar putea să poată doar să îl oprească sau să nu știe că este acolo.",
+  "settings.keepRunning.switch": "Păstrați {name} în rulare când se închide Tervin",
+  "settings.keepRunning.secret":
+    "Acest profil folosește un secret printr-o adresă locală, iar acea adresă se închide odată cu Tervin.",
+  "settings.keepRunning.none":
+    "Niciunul dintre profilurile dumneavoastră de agent nu poate fi păstrat: doar Codex, prin app-server-ul lui, poate.",
+  "settings.secretAddress.hint":
+    "Lasă un agent să citească dintr-un site cu un secret, fără ca Tervin să îi dea secretul. Fiecare secret este pentru un singur site. Dezactivat până configurați unul aici.",
+  "settings.secretAddress.route":
+    "{profile} primește un înlocuitor ca {name} și o adresă de pe acest Mac ca {address_env}. Cererile către acea adresă ajung la {host}.",
+  "settings.secretAddress.profile": "Profilul agentului",
+  "settings.secretAddress.name": "Variabila secretului",
+  "settings.secretAddress.host": "Site-ul la care ajunge",
+  "settings.secretAddress.address": "Variabila pentru adresă",
+  "settings.secretAddress.value": "Secretul însuși",
+  "settings.secretAddress.valueFor": "Secretul însuși, pentru {host}",
+  "settings.secretAddress.add": "Adăugați un secret",
+  "settings.secretAddress.row": "{host}, pentru {profile}",
+  "settings.secretAddress.last": "Folosit ultima dată: {method} la {time} de {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Încă niciun răspuns",
+  "settings.secretAddress.unused": "Nefolosit de când s-a deschis Tervin.",
+  "settings.secretAddress.allows":
+    "Tervin va trimite secretul doar către {host}, prin HTTPS, ca Authorization: Bearer, și doar pentru citire (GET și HEAD). Unele site-uri modifică lucruri la o citire, iar Tervin nu poate spune.",
+  "settings.secretAddress.hold": "Țineți-l până se închide Tervin",
+  "settings.secretAddress.held":
+    "Tervin ține secretul în memorie. {n, plural, one {Un Thread îl poate folosi} few {# Thread-uri îl pot folosi} other {# de Thread-uri îl pot folosi}} acum.",
+  "settings.secretAddress.forget": "Uitați secretul",
+  "settings.secretAddress.remove": "Eliminați",
+  "settings.secretAddress.partial":
+    "Tervin transmite un înlocuitor sub fiecare nume. O copie a valorii din altă parte poate fi totuși găsită, iar un agent poate folosi abuziv ce permite secretul. Doar un Thread pornit din caseta de mesaj sau reluat îl poate folosi. Modificarea profilului îi uită secretele; adăugarea altuia nu.",
+  "settings.mcp.hint":
+    "Tervin le dă acestea agenților care vorbesc ACP la începutul unei sesiuni. Claude Code și Codex își citesc propria configurație și își fac propria autentificare. Nu se cere și nu se deschide nimic aici până nu apăsați pentru asta.",
+  "settings.mcp.none": "Nu există servere în {path}.",
+  "settings.mcp.kind": "Tip",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, tipul mai vechi",
+  "settings.mcp.off": "dezactivat în mcp.json",
+  "settings.mcp.tokenFrom": "Tokenul lui este citit din {name}.",
+  "settings.mcp.check": "Verificați",
+  "settings.mcp.checkFor": "Verificați {name}",
+  "settings.mcp.checking": "Se întreabă {name}…",
+  "settings.mcp.answers": "{name} răspunde și nu cere autentificare.",
+  "settings.mcp.answersSignedIn": "{name} răspunde cu autentificarea dumneavoastră.",
+  "settings.mcp.isOlder": "{name} vorbește tipul SSE mai vechi, iar mcp.json spune HTTP.",
+  "settings.mcp.setOlder": "Notați-l ca SSE",
+  "settings.mcp.olderSet": "{name} este notat ca SSE.",
+  "settings.mcp.signedInAt": "Autentificat la {issuer}, {time}.",
+  "settings.mcp.again":
+    "Autentificarea a fost refuzată. Apăsați „Verificați” ca să vă autentificați din nou.",
+  "settings.mcp.unsaved":
+    "Keychain nu a preluat tokenul reînnoit. Funcționează până se închide Tervin, apoi vă autentificați din nou.",
+  "settings.mcp.signOut": "Deconectați-vă",
+  "settings.mcp.signOutOf": "Deconectați-vă de la {name}",
+  "settings.mcp.signingOut": "Se deconectează…",
+  "settings.mcp.signedOut.yes": "Tokenii sunt șterși aici și încheiați la serviciu.",
+  "settings.mcp.signedOut.notOffered":
+    "Tokenii sunt șterși aici. Serviciul nu oferă nicio cale de a-i încheia, deci expiră singuri.",
+  "settings.mcp.signedOut.failed": "Tokenii sunt șterși aici. Serviciul nu a confirmat că i-a încheiat.",
+  "settings.mcp.signedOut.nothing": "Nu se ținea niciun token.",
+  "settings.mcp.left": "Autentificat și nu mai este în mcp.json:",
+  "settings.mcp.remove": "Eliminați",
+  "settings.mcp.removeNamed": "Eliminați {name}",
+  "settings.mcp.removing": "Se elimină {name}…",
+  "settings.mcp.removed":
+    "{name} a ieșit din mcp.json. Un agent care rulează acum îl păstrează până se încheie.",
+  "settings.mcp.saving": "Se scrie mcp.json…",
+  "settings.mcp.waiting": "Vă așteaptă în browser. Se termină după cinci minute.",
+  "settings.mcp.cancel": "Anulați autentificarea",
+  "settings.mcp.signedIn": "Autentificat la {name}. Un agent îl are de la următoarea sesiune.",
+  "settings.mcp.sheet.title": "Autentificați-vă la {name}",
+  "settings.mcp.sheet.server": "Tokenul ajunge la",
+  "settings.mcp.sheet.issuer": "Autentificat de",
+  "settings.mcp.sheet.opens": "Browserul dumneavoastră deschide",
+  "settings.mcp.sheet.exchanges": "Schimbat la",
+  "settings.mcp.sheet.registers": "Tervin se înregistrează la",
+  "settings.mcp.sheet.scopes": "Cere",
+  "settings.mcp.sheet.noScopes": "nimic pe nume, deci decide serviciul",
+  "settings.mcp.sheet.kept":
+    "Serverul a numit aceste adrese și nimeni de aici nu a verificat cine este în spatele lor. Tokenul este păstrat în Keychain. Unui agent i se dă o adresă de pe acest Mac în locul tokenului, iar el poate folosi ce permite autentificarea.",
+  "settings.mcp.sheet.needsId":
+    "ID de client, de care are nevoie acest serviciu. Înregistrați http://127.0.0.1/callback acolo, cu orice port",
+  "settings.mcp.sheet.ownId": "ID de client, dacă aveți unul propriu",
+  "settings.mcp.sheet.idFirst": "Dați mai întâi un ID de client.",
+  "settings.mcp.sheet.signIn": "Deschideți browserul și autentificați-vă",
+  "settings.mcp.close": "Închideți",
+  "settings.mcp.addOne": "Adăugați un server…",
+  "settings.mcp.form": "Adăugați un server MCP",
+  "settings.mcp.add": "Adăugați în mcp.json",
+  "settings.mcp.added": "{name} este în mcp.json. Un agent îl are de la următoarea sesiune.",
+  "settings.mcp.name": "Nume",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumente, câte unul pe linie",
+  "settings.mcp.envFrom": "Variabile care îi sunt date, pe nume",
+  "settings.mcp.url": "Adresă",
+  "settings.mcp.tokenEnv": "Variabila care ține tokenul lui, dacă are nevoie de unul",
+  "settings.mcp.willRun":
+    "Un agent care vorbește ACP pornește acest program cu accesul dumneavoastră, de la următoarea sesiune.",
+  "settings.mcp.willReach":
+    "Un agent care vorbește ACP poate folosi acest server de la următoarea sesiune, dacă acceptă servere prin HTTP. Unuia care nu poate i se spune că a fost lăsat pe dinafară.",
+  "settings.mcp.hidden":
+    "Acea intrare conține ceva ce aceste câmpuri nu pot arăta, cum ar fi un caracter ascuns sau un argument gol, deci nu a fost completată.",
+  "settings.mcp.choose": "Alegeți dintr-o listă…",
+  "settings.mcp.unreviewed":
+    "Nimeni de la Tervin nu a revizuit vreunul dintre aceste servere. „Folosiți” completează formularul, iar nimic nu se adaugă până nu apăsați „Adăugați” acolo.",
+  "settings.mcp.from.app": "Scrise în Tervin, fiecare de pe pagina proprie a editorului său:",
+  "settings.mcp.from.files":
+    "Numite în fișierele celorlalte instrumente ale dumneavoastră. „Folosiți” arată acea intrare, fără valorile variabilelor și antetelor ei:",
+  "settings.mcp.from.noFiles": "Fișierele celorlalte instrumente ale dumneavoastră nu numesc niciun server.",
+  "settings.mcp.from.registry":
+    "Dintr-un registru a cărui adresă o tastați. Tervin nu sugerează niciunul. Citirea trimite cererea și cuvintele pe care le căutați și nimic altceva.",
+  "settings.mcp.publisher": "De la {name}:",
+  "settings.mcp.use": "Folosiți",
+  "settings.mcp.useNamed": "Folosiți {name}",
+  "settings.mcp.registry.address": "Adresa registrului",
+  "settings.mcp.registry.words": "Căutați, dacă doriți",
+  "settings.mcp.registry.read": "Citiți acest registru",
+  "settings.mcp.registry.reading": "Se citește registrul…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Un server} few {# servere} other {# de servere}}, așa cum sunt listate la",
+  "settings.mcp.registry.more": "Registrul are mai multe decât această pagină. Căutați ca să restrângeți.",
+  "settings.mcp.registry.noWay": "Nimic de aici pe care Tervin să îl poată nota ca un program sau o adresă.",
+  "settings.routing.rules": "{n, plural, one {# regulă} few {# reguli} other {# de reguli}}",
+  "settings.routing.off": "{n} dezactivate",
+  "settings.routing.default": "implicit {runtime}",
+  "settings.routing.refused":
+    "Aceasta este ce a încărcat Tervin, nu ce spune fișierul acum, care nu poate fi folosit: {problem}",
+  "settings.routing.open": "Deschideți fișierul",
+  "settings.routing.outside":
+    "{reason} Este {path}. Apăsați din nou „Deschideți fișierul” ca să îl deschideți.",
+  "settings.projectInstructions.hint":
+    "Fișierele de instrucțiuni pe care acest repository le are deja și dacă runtime-ul ales va respecta fiecare.",
+  "settings.terminalProfileForm.hint":
+    "Lăsați programul gol ca să folosiți shell-ul de login; argumentele au nevoie de un program căruia să i le transmită.",
+  "settings.terminalProfiles.hint":
+    "Câte un profil pe terminal numit: program, argumente, director, mediu, aspect. O temă setată aici pictează doar acel panou și lasă chrome-ul ferestrei în pace.",
+  "settings.helpCompletion.hint":
+    "Parsează --help pentru comenzile pentru care shell-ul nu are completări. Dezactivat implicit, pentru că rulează programul ca să îi citească opțiunile.",
+  "settings.aliases.hint":
+    "Citite din shell, ca un alias să fie expandat înainte de clasificarea riscului, iar dumneavoastră să vedeți ce va rula de fapt.",
+  "settings.supervisor.hint":
+    "Ce proces deține pseudo-terminalele panourilor: un proces propriu în fundal, numit daemon, sau această fereastră unde acela nu a putut fi folosit. Daemonul ține panourile în rulare după o fereastră blocată, fiecare panou spune pe baza propriilor dovezi dacă sesiunea a revenit, iar un panou al cărui daemon a dispărut nu este niciodată raportat ca încheiat: nimic nu i-a observat încheierea.",
+  "settings.pauseAgents": "Puneți pe pauză agenții inactivi",
+  "settings.pauseAgents.hint":
+    "Pentru un agent dintr-un panou care spune când i se termină tura, cum face Claude Code. Niciodată cât lucrează sau vă așteaptă. El și serverele lui MCP nu fac apoi nimic până mergeți acolo sau tastați.",
+  "settings.pauseAgents.never": "Niciodată",
+  "settings.pauseAgents.after": "{n} min",
+  "settings.keepTerminals": "Terminale care rulează în continuare",
+  "settings.label.keepTerminals": "Păstrați terminalele în rulare când se închide Tervin",
+  "settings.keepTerminals.hint":
+    "Un proces propriu al Tervin le ține, deci continuă când închideți, actualizați sau se blochează. Pornește odată cu Tervin și niciodată la autentificare. Dacă nimic nu se conectează la el șapte zile, se încheie împreună cu terminalele din el.",
+  "settings.keepTerminals.next":
+    "Se aplică la următoarea lansare. Dezactivat, terminalele noi se încheie cu Tervin, iar cele deja păstrate rămân până le opriți.",
+  "settings.keepTerminals.needsRestore":
+    "„Redeschideți ultima sesiune” este dezactivată, deci niciun panou nu s-ar întoarce la ele.",
+  "settings.keepTerminals.none": "Nu este păstrat niciun terminal.",
+  "settings.keepTerminals.attach": "Orice alt terminal le poate arăta: tervin attach.",
+  "settings.label.attachPrefix": "Tasta prefix pentru tervin attach",
+  "settings.attachPrefix.hint":
+    "Cum ar fi ctrl+a. Gol, este cea din tmux.conf, altfel Ctrl-b. O tastă dată cu --prefix are prioritate asupra ambelor.",
+  "settings.keepTerminals.unnamed": "Terminal",
+  "settings.keepTerminals.tab": "fila {n}",
+  "settings.keepTerminals.notShown": "nu este în această fereastră",
+  "settings.keepTerminals.otherVersion":
+    "O altă versiune de Tervin îl ține pe acesta, deci această versiune nu îl poate arăta.",
+  "settings.keepTerminals.readAgain": "Citiți din nou",
+  "settings.keepTerminals.stop": "Opriți",
+  "settings.keepTerminals.stopOne": "Opriți {name}",
+  "settings.keepTerminals.stopping": "Se oprește…",
+  "settings.keepTerminals.sure": "Opriți-l împreună cu ce rulează în el",
+  "settings.keepTerminals.keep": "Păstrați-l",
+  "settings.shellIntegration.hint":
+    "Opțional: cu ea, fiecare comandă devine un Block cu textul exact, codul de ieșire, durata și directorul de lucru. Tervin adaugă o singură linie delimitată și face mai întâi o copie de rezervă a fișierului.",
+  "settings.orphanBindings.hint":
+    "Acțiuni pe care această versiune de Tervin nu le are: niciuna nu mai leagă nimic acum, iar eliminarea uneia schimbă doar ce este stocat.",
+  "settings.customBindings.hint":
+    "O acțiune pe o combinație sau o secvență de două combinații; trecerea mai departe se oferă doar pentru acțiunile care pot răspunde dacă s-a întâmplat ceva.",
+  "settings.hotkey.hint":
+    "O singură combinație, ținută de sistemul de operare, care aduce Tervin în față și îl ascunde din nou.",
+  "settings.quickHotkey.hint":
+    "A doua combinație, care deschide un shell la o margine a ecranului, peste orice aplicație, și îl ascunde din nou. Fereastra spațiului de lucru nu este atinsă.",
+  "settings.renderer.hint":
+    "WebGL este ce ține un jurnal de compilare în flux la rata de cadre; renderer-ul DOM este mai lent și la fel de corect.",
+  "settings.promptEditing.hint":
+    "Doar caseta de mesaj; un panou de terminal primește mereu fiecare apăsare neatinsă. ⌘⏎ trimite în orice mod, ⏎ simplu este un salt de linie.",
+  "settings.layout.hint": "Unde stau bara de file și exploratorul de fișiere.",
+  "settings.screenReader.hint":
+    "Liniile pe care le desenează terminalul sunt oglindite într-o zonă live pe care un cititor de ecran o poate citi; acoperă doar grila.",
+  "settings.accessibility.hint":
+    "Chrome-ul spațiului de lucru poartă roluri și nume, iar numărul în așteptare este o zonă live; grila terminalului este citită altfel, prin comutatorul de mai jos.",
+  "settings.graphemes.hint":
+    "Ajunge la panourile deschise după modificare. zsh și bash măsoară un emoji compus caracter cu caracter, deci cu asta activată cursorul poate fi la o celulă sau mai mult distanță cât editați o comandă care conține unul.",
+  "settings.ligatures.toggle": "Redă => și != ca glife unice, unde fontul le oferă.",
+  "settings.ligatures.hint":
+    "Textul monospațiat propriu al Tervin, iar grila terminalului pe propriul comutator. Grila unește o listă fixă de secvențe (=> != === -> și altele), deci o ligatură pe care fontul o are pentru altceva nu este desenată.",
+  "settings.keyHints.hint":
+    "Un rând deasupra șinei de stare care numește legăturile în vigoare, listează ce încape și spune câte a lăsat pe dinafară.",
+  "settings.audibleBell.hint": "Redă un ton scurt la volumul de ieșire al sistemului.",
+  "settings.visualBell.hint":
+    "Marchează marginea panoului pentru o clipă și fila când a sunat într-un panou în care nu sunteți.",
+  "settings.editorVim.hint":
+    "În panoul care se deschide din arborele de fișiere. Escape iese dintr-un mod, iar în modul normal închide panoul și vă păstrează editarea. :w este „Salvați”.",
+  "settings.guessTyping": "Arătați imediat ce tastați pe o legătură lentă",
+  "settings.guessTyping.hint":
+    "Într-un panou al cărui shell este pe altă mașină. Literele sunt subliniate până le-a arătat. Desenat doar după ce s-a văzut că arată ce tastați, deci nu la o întrebare de parolă și nu pe o legătură rapidă.",
+  "settings.commandField": "Editați comenzile într-un câmp de text",
+  "settings.commandField.hint":
+    "Pentru zsh și bash pe acest Mac. Tastele proprii ale shell-ului, modul vi și sugestiile nu funcționează în el.",
+  "commandField.label": "Comandă pentru",
+  "commandField.placeholder": "Scrieți o comandă. Return o rulează, Shift-Return adaugă o linie.",
+  "commandField.here": "Câmp de text pentru o comandă",
+  "commandField.gone": "Câmpul de text este închis",
+  "commandField.shell": "Editați în shell",
+  "commandField.sending": "Se așteaptă shell-ul",
+  "commandField.history": "Trimisă așa cum e scrisă: {what} nu repetă aici o comandă anterioară.",
+  "commandField.unknown":
+    "Tervin nu poate spune dacă aceasta a rulat. Uitați-vă mai sus înainte să o trimiteți din nou.",
+  "commandField.refused.held":
+    "Textul conține un caracter de control ({held}), pe care un shell îl citește ca tastă. Nu s-a introdus nimic.",
+  "commandField.refused.control":
+    "Aceasta conține un caracter de control, pe care un shell îl citește ca tastă. Nu a rulat nimic.",
+  "commandField.refused.lines":
+    "bash rulează fiecare linie ca o comandă separată, deci mai mult de o linie nu se trimite acolo. Nu a rulat nimic.",
+  "commandField.refused.lineBreaks":
+    "Acest terminal nu ar transmite salturile de linie așa cum le-ați scris. Nu a rulat nimic.",
+  "commandField.refused.tooLong":
+    "zsh se poate bloca la o comandă atât de lungă. Scurtați-o sau puneți-o într-un script. Nu a rulat nimic.",
+  "commandField.refused.notNow": "Shell-ul nu mai este la un prompt gol. Nu a rulat nimic.",
+  "commandField.refused.notEmptied":
+    "Shell-ul nu a răspuns că linia lui este goală. S-ar putea să fie deschisă o căutare sau alt mod al liniei. Nu a rulat nimic.",
+  "commandField.refused.changed":
+    "Shell-ul nu a preluat exact această linie: ceva de-al dumneavoastră a modificat-o sau nu a ajuns întreagă. Uitați-vă mai sus înainte să o trimiteți din nou.",
+  "commandField.refused.shellLines":
+    "Linia shell-ului acceptă o singură linie fără tabulatori, pentru că un salt de linie acolo este un Return. Nu s-a mutat nimic.",
+  "commandField.refused.shell": "Shell-ul nu este la un prompt care să primească asta. Nu s-a mutat nimic.",
+  "commandField.never.tmux":
+    "Fără câmp de text în acest panou: Tervin nu poate spune pe ce mașină este un panou tmux.",
+  "commandField.never.elsewhere": "Fără câmp de text în acest panou: este pentru un shell de pe acest Mac.",
+  "commandField.never.otherShell":
+    "Fără câmp de text în acest panou: are nevoie de zsh sau bash pe acest Mac, cu integrarea de shell Tervin.",
+  "commandField.never.keyTaken":
+    "Fără câmp de text în acest panou: altă legătură de taste este în locul celei cu care Tervin predă o linie sau editarea liniei este dezactivată.",
+  "settings.fileAutosave.hint":
+    "În panoul de fișiere, la o secundă după ce vă opriți din tastat și doar cât fișierul este pe ecran. Un fișier care s-a schimbat pe disc sau care nu poate fi scris nu se salvează niciodată singur.",
+  "settings.formatOnSave.hint":
+    "În panoul de fișiere, de serverul de limbaj activat pentru proiect, înainte de fiecare salvare. Are șase secunde. Fără răspuns, fișierul se salvează cum este, iar panoul spune asta.",
+  "settings.scrollOnInput.hint":
+    "O apăsare de tastă readuce vizualizarea la capătul activ; output-ul nu trage niciodată vizualizarea după el.",
+  "settings.translucency.refused":
+    "Refuzată, nu lipsă: are nevoie de un comutator la compilare pe care această versiune nu îl are.",
+  "settings.translucency.why":
+    "Ambele au nevoie de o fereastră transparentă, care pe macOS este un API privat pe care Tauri îl compilează în toată versiunea prin macOSPrivateApi. Înlocuitorul, estomparea terminalului într-o fereastră opacă, ar arăta fundalul Tervin, nu desktopul.",
+  "settings.terminalFont.hint":
+    "Glifele powerlevel10k și starship au nevoie de un Nerd Font; fără unul, prompturile arată pătrățele.",
+  "settings.disclosure.hint":
+    "Niciun nivel nu elimină o confirmare de siguranță și nu schimbă ce are voie să facă un agent.",
+  "settings.chrome.hint":
+    "Aceeași dispunere și aceleași litere pe alt set de tokeni. Terminalul rămâne întunecat în ambele, deci culorile unui program nu se schimbă.",
+  "settings.chrome.systemDeciding": "alege sistemul",
+  "triggers.project.hint":
+    "Adăugate în commit în repository în .tervin/triggers.toml și citite de acolo. Tervin nu scrie .tervin/, deci sunt listate aici și modificate acolo. Se potrivesc deja cu output-ul acestui proiect, pentru că potrivirea nu rulează nimic; ce așteaptă răspunsul despre acel director este comanda pe care o rulează un trigger și Thread-ul pe care îl pornește.",
+  "triggers.editing.hint": "Nimic de aici nu este în vigoare până nu se salvează setul.",
+  "triggers.own.hint":
+    "O expresie regulată peste output-ul fiecărui panou deschis, potrivită linie cu linie. Potrivirea în sine nu rulează și nu trimite nimic: ce face o potrivire se alege pentru fiecare trigger mai jos.",
+  "connections.layouts.hint":
+    "Aranjamente numite de panouri pe care le puteți redeschide. O comandă salvată este oferită, iar Return vă aparține, dacă aranjamentul nu vă întreabă ceva: atunci vedeți fiecare comandă, iar „Deschideți” le rulează.",
+  "connections.wsl.hint": "Distribuții Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Sesiuni existente. Atașarea refolosește sesiunea în loc să pornească una nouă.",
+  "connections.shells.hint":
+    "Shell-urile instalate. Tervin le rulează ca shell-uri de login, deci promptul, aliasurile și plugin-urile dumneavoastră rămân neatinse.",
+  "connections.saved.hint":
+    "Numele dumneavoastră pentru conexiunile pe care le folosiți. Numele este al Tervin: nu schimbă ~/.ssh/config și nu se stochează nimic secret.",
+  "palette.text.hint": "Prin ce se citește terminalul când un program nu numește nicio culoare.",
+  "palette.ansi.hint":
+    "Programele aleg un slot, nu o culoare, deci aceste șaisprezece decid cum arată ls, git și un framework de prompt.",
+  "plan.revision": "propus {at}",
+  "plan.proposedBy.fallback": "Agentul",
+  "plan.save": "Salvați în fișier",
+  "plan.save.busy": "Se salvează…",
+  "plan.save.why": "Scrieți acest conținut înapoi în {path}, înlocuind ce a scris agentul",
+  "plan.save.unchanged": "Încă nu s-a modificat nimic",
+  "plan.save.done": "Planul a fost salvat în {path}.",
+  "plan.save.matches": "Fișierul corespunde cu acest plan.",
+  "plan.save.notYet": "Acest plan nu este încă în fișier.",
+  "plan.rendered": "Citiți-l redat",
+  "plan.rendered.why": "Citiți-l aranjat, în vizualizarea markdown Tervin",
+  "plan.pane": "Panoul în care rulează",
+  "plan.pane.why":
+    "Arătați panoul în care lucrează acest Thread și oferiți calea de întoarcere aici. Tervin înregistrează panoul pe Thread și nu pe pas, deci acesta este panoul întregului plan, nu al unui pas.",
+  "plan.takeSteps":
+    "{n, plural, one {Scoateți # pas} few {Scoateți cei # pași} other {Scoateți cei # de pași}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Transformați # element numerotat într-un pas} few {Transformați cele # elemente numerotate în pași} other {Transformați cele # de elemente numerotate în pași}} pe care să îi reordonați și să îi săriți. Ei devin revizia dumneavoastră, nu planul agentului.",
+  "plan.backToDocument": "Editați documentul",
+  "plan.backToDocument.why": "Reveniți la plan ca document, cu fiecare reordonare deja în el",
+  "plan.onDisk": "Pe disc la",
+  "plan.document.note":
+    "Un document, nu o listă de pași: nimic aici de reordonat sau sărit, iar markdown-ul de mai jos este cum l-a scris agentul.",
+  "plan.document.asWritten": "Cum l-a scris agentul",
+  "plan.document.asStands": "Planul cum stă acum",
+  "plan.steps.label": "Pași",
+  "plan.state.observedSuffix": " · observat",
+  "plan.step.skipped": "sărit",
+  "plan.step.included": "inclus",
+  "plan.step.skip": "Săriți",
+  "plan.step.include": "Includeți",
+  "plan.dragHint": "Trageți un pas ca să reordonați.",
+  "plan.refused.staysOnRecord": "și rămâne în istoric",
+  "plan.guidance.ended":
+    "Acest Thread s-a încheiat, deci nu i se mai poate trimite nimic. Planul poate fi totuși rulat: editați-l aici și porniți un Thread nou.",
+  "plan.guidance.waiting.document":
+    "Agentul așteaptă. Aprobați-l sau editați planul de mai sus și trimiteți revizia.",
+  "plan.guidance.waiting.steps":
+    "Agentul așteaptă. Aprobați, revizuiți pașii sau predați din antetul Thread-ului.",
+  "plan.guidance.working": "Agentul a trecut de acest plan și lucrează. Nimic de aprobat.",
+  "plan.guidance.idle.document":
+    "Agentul s-a oprit și nimic de aici nu este controlat de un gate. Editați planul de mai sus și trimiteți revizia ca prompt.",
+  "plan.guidance.idle.steps":
+    "Agentul s-a oprit și nimic de aici nu este controlat de un gate. Revizuirea pașilor îi trimite înapoi ca prompt.",
+  "plan.sending": "Se trimite…",
+  "plan.approve": "Aprobați și continuați",
+  "plan.approve.why": "Spuneți agentului să continue cu acest plan",
+  "plan.approve.notWaiting": "Agentul nu așteaptă acum o decizie",
+  "plan.sendRevision": "Trimiteți planul revizuit",
+  "plan.sendRevision.why": "Trimiteți planul reordonat înapoi agentului",
+  "plan.sendRevision.nothingEdited": "Reordonați, editați sau săriți mai întâi un pas",
+  "plan.newThread": "Rulați-l într-un Thread nou",
+  "plan.newThread.why":
+    "Puneți acest plan în caseta de mesaj ca prompt al unui Thread nou. Nu se trimite nimic până nu apăsați „Trimiteți”.",
+  "plan.newThread.done":
+    "Planul este în caseta de mesaj, care acum pornește un Thread nou. Încă nu s-a trimis nimic.",
 };
 
 export const READ: LanguageFile["READ"] = {};
