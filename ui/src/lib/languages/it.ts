@@ -1065,6 +1065,297 @@ export const LINES: LanguageFile["LINES"] = {
     "Questi stanno corrispondendo all'output di questo progetto ora. Abilitare copre solo le due azioni che escono dal riquadro: eseguire un comando e avviare un Thread con l'output del comando corrispondente allegato. Un comando eseguito da un trigger passa comunque da Tervin Rules, come uno digitato da te.",
   "workspace.stale":
     "Questi file sono cambiati da quando li hai abilitati il {when}, quindi quella risposta non copre più ciò che c'è sopra. Nulla da qui gira o parte finché non sono stati riletti.",
+  "workspace.stale.matching":
+    " {n, plural, one {Il suo # trigger sta} other {I suoi # trigger stanno}} ancora corrispondendo all'output di questo progetto, il che non esegue nulla.",
+  "workspace.unattended.lead": "Cosa avvia l'abilitazione senza di te: ",
+  "workspace.unattended.runs": "{n, plural, one {# comando} other {# comandi}} che un trigger qui esegue",
+  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Thread}} che un trigger qui avvia",
+  "workspace.unattended.and": ", e ",
+  "workspace.unattended.rules":
+    ". Un trigger scatta quando un modello corrisponde all'output di questo progetto, senza nessuno presente. Un comando che esegue viene sottoposto a Tervin Rules come ogni altro: fermano ciò che una regola nomina e ciò che il classificatore chiama rischioso, e consentono il resto senza chiedere.",
+  "workspace.unattended.output":
+    " Un Thread che chiede anche di allegare l'output del comando corrispondente invia quell'output a qualunque agente lo esegua; è l'unica cosa in questa directory che lascia questa macchina.",
+  "workspace.decision.lines": "{n, plural, one {questa # riga di comando} other {queste # righe di comando}}",
+  "workspace.decision.above": "ciò che c'è sopra",
+  "workspace.decision.notPolicy": "{lines}, non policy.yaml",
+  "workspace.decision.given":
+    "Abilitato il {when}, esattamente per {lines}. Qualsiasi modifica a una di esse richiede di nuovo.",
+  "workspace.decision.pending":
+    "Abilitando registri di aver letto {lines}. Un workflow, una cella di notebook e una configurazione di avvio si avviano comunque a mano, e ogni passo di uno di essi passa da Tervin Rules; una modifica a uno di questi file richiede di nuovo anziché ereditare questa risposta.",
+  "workspace.decision.withdraw": "Ritira",
+  "workspace.decision.enable": "Abilita per questo progetto",
+  "keymap.scope.global": "Ovunque",
+  "keymap.scope.global.hint":
+    "In vigore ovunque si trovi la tastiera, anche dentro un riquadro. Una combinazione qui non raggiunge mai il terminale.",
+  "keymap.scope.terminal": "In un riquadro di terminale",
+  "keymap.scope.terminal.hint":
+    "Valutata prima delle associazioni globali mentre un riquadro ha il focus, quindi un'associazione qui ne oscura una globale della stessa forma invece di entrarvi in conflitto.",
+  "keymap.scope.overlay": "Mentre è aperta una sovrapposizione",
+  "keymap.scope.overlay.hint":
+    "La palette, la ricerca, le Impostazioni e il resto. Questi tengono già la tastiera, quindi qui Escape è un'associazione e una lettera da sola ancora no.",
+  "keymap.scope.composer": "In una casella del messaggio di un agente",
+  "keymap.scope.composer.hint": "La casella del prompt nella superficie Agenti.",
+  "keymap.scope.approval": "In un riquadro che mostra un'approvazione",
+  "keymap.scope.approval.hint":
+    "Un riquadro il cui agente è in attesa di una richiesta che Tervin può ancora fermare. Anche i tasti del terminale funzionano qui. Solo un rifiuto è associato: consentire richiede una pressione sulla scheda.",
+  "keymap.none.searchNext":
+    "Nulla la esegue. Scorrere le corrispondenze esiste solo nella ricerca in sovrapposizione, con Enter e ⇧Enter.",
+  "keymap.none.searchPrev": "Nulla la esegue. ⇧Enter va all'indietro nella ricerca in sovrapposizione.",
+  "keymap.none.agentMode":
+    "Nulla la esegue, e non c'è una modalità agente da alternare: un Thread gira sotto un profilo agente, che ⇧⌘P apre.",
+  "keymap.component.composerSend":
+    "Gestita dalla casella del messaggio del Thread; riassociare qui non la sposta. ⌘⏎ e ⌃⏎ inviano entrambi.",
+  "keymap.component.agentInterrupt":
+    "Gestita dalla casella del messaggio del Thread; riassociare qui non la sposta. Escape interrompe il turno solo nella modalità nativa di modifica del prompt, e solo dove il runtime dice che un turno si può interrompere; in vim ed emacs lo fa ⌘..",
+  "keymap.component.composerRoute":
+    "Gestita dalla casella del messaggio del Thread; riassociare qui non la sposta. ⌘I e ⌃I cambiano entrambi il percorso, e il controllo Agente | Terminale sulla casella è lo stesso interruttore con un clic.",
+  "keymap.sendText.empty": "Non c'è nulla da inviare. Scrivi il testo, sequenze di escape comprese.",
+  "keymap.sendText.controlChar":
+    "Il testo contiene un carattere di controllo letterale, che l'etichetta dell'associazione non può mostrare. Scrivilo invece come \\r, \n, \\t o \\xHH.",
+  "keymap.tabGoto.hint": "La posizione della scheda nella barra, contata da 1.",
+  "keymap.tabGoto.refusal": "L'argomento è la posizione di una scheda: un numero intero, contato da 1.",
+  "keymap.hotkey.modifierOnly":
+    "Quello è un modificatore da solo, cioè l'inizio di una combinazione e non una combinazione.",
+  "keymap.hotkey.noModifier":
+    "Una scorciatoia globale senza modificatore viene trattenuta dal sistema operativo per ogni applicazione, quindi il tasto smetterebbe di raggiungere ciò in cui stai digitando. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin non sa nominare quel tasto al sistema operativo. Usa una lettera, una cifra, un tasto funzione, una freccia o un segno di punteggiatura.",
+  "keymap.advice.apple": "Aggiungi Command, Control o Option.",
+  "keymap.advice.other": "Aggiungi Control o Alt.",
+  "keymap.terminal.tab": "Tab completa una parola in zsh e fish.",
+  "keymap.terminal.escape": "Escape è un tasto da cui dipendono vim e readline.",
+  "keymap.terminal.enter": "Enter esegue il comando.",
+  "keymap.terminal.backspace": "Backspace modifica la riga di comando.",
+  "disclosure.note.guided": "Una frase in inglese semplice sotto un comando, e nessuna seconda.",
+  "disclosure.note.standard": "Il predefinito. Spiegazioni dove una superficie ne ha una da dare.",
+  "disclosure.note.expert":
+    "Nessun testo esplicativo, e nessuna conferma che non riguardi la sicurezza. Le conferme di sicurezza restano: nessun livello in Tervin ne toglie una.",
+  "disclosure.readsToday":
+    "Una superficie legge il livello: in Guidato, un Block porta una frase sotto il comando dove il classificatore di Tervin ne ha una, e nessuna dove non ce l'ha. Per ora non cambia altro. Esperto non toglie testo, e nessun livello toglie una conferma di sicurezza.",
+  "ledger.unread":
+    "Non è stato possibile leggere il Ledger: questa finestra non ha potuto chiedere, il che non dice nulla su ciò che è stato eseguito. {detail}",
+  "ledger.reading": "Lettura del Ledger…",
+  "ledger.actor.you": "Tu, a un prompt su questa macchina.",
+  "ledger.actor.agent": "Un turno di agente. Il runtime si è chiamato {id}.",
+  "ledger.actor.trigger": "Un trigger configurato da te, di nome {name}.",
+  "ledger.actor.external":
+    "Qualcosa fuori da Tervin che si è chiamato {tool}. Un socket non può provare chi vi si è collegato.",
+  "ledger.actor.sidecar":
+    "Il sidecar {name} di .tervin/ di questo progetto, avviato da Tervin: la richiesta portava il nonce consegnato da Tervin. Un processo che gira con il tuo utente e leggesse l'ambiente del sidecar avrebbe lo stesso nonce.",
+  "ledger.actor.extension":
+    "Il programma dell'estensione {id}, che hai chiesto di avviare. Lo hanno deciso Tervin Rules, e Tervin non ferma ciò che il programma fa da sé.",
+  "ledger.actor.unresolved":
+    "Tervin non ha potuto capire chi l'abbia eseguito. È stato eseguito in un riquadro aperto per un Thread, e nessun invio visto da Tervin vi è stato abbinato.",
+  "ledger.actor.unreadable": "Un attore che questa build non sa leggere. Qui non si sa chi l'abbia eseguito.",
+  "ledger.gate.unreadable":
+    "Un gate che questa build non sa leggere. Nulla qui dice se avrebbe potuto fermarlo.",
+  "ledger.gate.held": "Tervin lo ha trattenuto prima che venisse eseguito e ha aspettato una risposta.",
+  "ledger.gate.observed": "Tervin l'ha visto e non poteva fermarlo. È registrato, non approvato.",
+  "ledger.gate.ungated":
+    "Nessuna regola ha chiesto di questo, quindi nulla l'ha trattenuto. Non è lo stesso che consentirlo.",
+  "ledger.column.stoppable":
+    "Se Tervin lo ha trattenuto prima che venisse eseguito, o lo ha solo visto passare.",
+  "ledger.when.unrecorded": "Tervin non ha registrato quando è iniziato.",
+  "ledger.filter.notYou": "Agenti, trigger e tutto ciò che è fuori da Tervin.",
+  "ledger.filter.couldntStop": "Tervin li ha visti passare e non avrebbe potuto impedirli.",
+  "ledger.filter.stopped": "Rifiutato prima di essere eseguito, o fermato a metà.",
+  "ledger.controls.label": "Restringi il Ledger",
+  "ledger.search.label": "Restringi il Ledger per testo",
+  "ledger.search.placeholder": "restringi per comando, chi l'ha eseguito o directory",
+  "ledger.count": "{shown} di {loaded} mostrati · dal più recente",
+  "ledger.count.paged":
+    "{shown} di {loaded} mostrati · dal più recente · i {limit} più recenti, fin dove arriva questo elenco",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Apri il registro di Tervin della sessione agente sotto cui è archiviato questo run: i suoi prompt, ciò che ha modificato e ciò che è stato rifiutato.",
+  "ledger.thread.gone":
+    "Quel Thread non è più in questo workspace. La conservazione sfoltisce la cronologia degli agenti, e una riga del Ledger sopravvive a ciò che nomina.",
+  "ledger.back": "Torna al Ledger",
+  "ledger.seal.check": "Controlla il sigillo",
+  "ledger.seal.checking": "Controllo…",
+  "ledger.seal.checkRunning": "la scansione è in corso",
+  "ledger.seal.export": "Esporta il Ledger",
+  "ledger.seal.exportRefused":
+    "Nessuna via esporta il Ledger per intero; una traccia si può copiare in Run, come Markdown o come dichiarazione in-toto non firmata.",
+  "ledger.seal.state.checking": "controllo del sigillo",
+  "ledger.seal.detail.checking": "scansione di ogni riga",
+  "ledger.seal.why.checking": "Nulla è verificato finché la scansione non termina.",
+  "ledger.seal.state.unchecked": "sigillo non controllato",
+  "ledger.seal.detail.unchecked": "nulla lo ha scandito",
+  "ledger.seal.why.unchecked":
+    "Nulla ha verificato questo file in questa finestra. Un sigillo non controllato non è un sigillo integro.",
+  "ledger.seal.state.intact": "sigillo controllato",
+  "ledger.seal.detail.empty": "il Ledger è vuoto",
+  "ledger.seal.detail.walked": "{n, plural, one {# riga scandita} other {# righe scandite}}",
+  "ledger.seal.why.intact": "Il sigillo di ogni riga concorda con la riga precedente.",
+  "ledger.seal.state.broken": "sigillo rotto",
+  "ledger.seal.detail.broken": "la riga {seq} non concorda",
+  "ledger.seal.why.broken": "Una riga non corrisponde al proprio sigillo.",
+  "ledger.seal.state.unsealable": "sigillo indecidibile",
+  "ledger.seal.detail.unsealable": "la riga {seq} non può essere sigillata",
+  "ledger.seal.why.unsealable":
+    "Una riga contiene il byte con cui il sigillo separa i campi, quindi nulla può dire se sia stata modificata.",
+  "ledger.seal.state.unreadable": "sigillo illeggibile",
+  "ledger.seal.detail.unreadable": "la riga {seq} non può essere letta",
+  "ledger.seal.why.unreadable":
+    "Una riga contiene un gate, un esito o un attore che questa build non sa leggere, quindi il suo sigillo non può essere controllato qui.",
+  "ledger.unreadable": "illeggibile",
+  "ledger.seal.state.endMismatch": "la fine non corrisponde",
+  "ledger.seal.detail.endMismatch": "l'ultima riga non è la fine registrata",
+  "ledger.seal.why.endMismatch":
+    "Ogni riga presente concorda con quella precedente, e la registrazione del Ledger della sua ultima riga manca o indica una fine diversa.",
+  "ledger.endMismatch.empty": "La fine non corrisponde: {detail}.",
+  "ledger.endMismatch":
+    "La fine non corrisponde: {detail}. {n, plural, one {La # riga presente risulta verificata.} other {Le # righe presenti risultano verificate.}}",
+  "ledger.intact.empty": "Non ci sono righe. Un Ledger vuoto è integro.",
+  "ledger.intact.walked":
+    "{n, plural, one {Scandito # run. Il suo sigillo corrisponde.} other {Scanditi tutti i # run. Ogni sigillo corrisponde alla riga precedente.}}",
+  "ledger.row.seal": "Riga {seq}, sigillo {hash}",
+  "ledger.intact.head":
+    "L'ultima riga scandita è la riga {seq}, sigillo {hash}. Righe tagliate dalla fine insieme alla registrazione della sua fine nel Ledger non si potrebbero distinguere da qui.",
+  "ledger.broken":
+    "La riga {seq} non concorda: {detail} {n, plural, one {La # riga precedente risulta verificata.} other {Le # righe precedenti risultano verificate.}}",
+  "ledger.unsealable":
+    "La riga {seq} non può essere sigillata: {detail} {n, plural, one {La # riga precedente risulta verificata.} other {Le # righe precedenti risultano verificate.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Cosa dice il registro di audit di questo rifiuto. Il sigillo non lo copre.",
+  "ledger.row.does":
+    "Lo digita al prompt del riquadro con il focus. Nessun Return viene inviato con esso; valgono le associazioni di tasti della tua shell.",
+  "ledger.fill.noPane": "Nessun riquadro ha il focus, quindi non c'è dove mettere il comando.",
+  "ledger.fill.noShell":
+    "Il riquadro con il focus non ha una shell raggiungibile da questa finestra, quindi non è stato digitato nulla.",
+  "ledger.nomatch.lead": "Nessun run corrisponde.",
+  "ledger.nomatch.way":
+    "{n, plural, one {L'unica riga caricata da questa finestra non è quella.} other {Nessuna delle # righe caricate da questa finestra è quella.}}",
+  "ledger.nomatch.clear": "Cancella ricerca e filtri",
+  "history.list.commands": "Cronologia",
+  "history.list.prompts": "Prompt",
+  "history.controls.label": "Cerca e restringi la cronologia",
+  "history.count.noMatches": "Nessuna corrispondenza",
+  "history.count.nothingCaptured": "Ancora nulla di registrato",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Block}}",
+  "history.count.shownOf": "{shown} di {matched} Block",
+  "history.count.running": "{n} in esecuzione",
+  "history.count.searches": "cerca nel testo dei comandi, nell'output e nelle note",
+  "history.count.capped":
+    "le {n} corrispondenze più recenti; la query si ferma lì, quindi oltre potrebbero essercene di più vecchie",
+  "history.filter.all": "Tutti",
+  "history.filter.all.hint": "Ogni comando restituito da questa query, senza filtri che lo restringano",
+  "history.filter.failed": "Falliti",
+  "history.filter.failed.hint":
+    "Solo i comandi usciti con codice diverso da zero o che hanno prodotto errori",
+  "history.filter.slow": "Lenti",
+  "history.filter.slow.hint":
+    "Solo i comandi che hanno impiegato un secondo o più, cioè dove la durata sulla riga smette di essere in millisecondi",
+  "history.filter.noted": "Annotati",
+  "history.filter.noted.hint": "Solo i comandi su cui hai scritto una nota",
+  "history.filter.bookmarked": "Nei segnalibri",
+  "history.filter.bookmarked.hint": "I comandi che hai conservato di proposito",
+  "history.filter.thisProject": "Questo progetto",
+  "history.filter.thisProject.hint": "Solo i comandi eseguiti nel progetto attualmente aperto",
+  "history.filter.tag": "Mostra solo i Block con tag {name}",
+  "history.filter.host": "Host",
+  "history.filter.host.hint":
+    "Solo i comandi registrati su una macchina. Un Block il cui host non è mai stato dichiarato è elencato come sconosciuto e non si può scegliere qui.",
+  "history.filter.host.all": "Tutti gli host",
+  "history.search.placeholder": "Cerca in comandi, output e note",
+  "history.search.label": "Cerca nella cronologia",
+  "history.stat.blocks": "Block",
+  "history.stat.failures": "Fallimenti",
+  "history.stat.withTests": "Con risultati dei test",
+  "history.stat.outputStored": "Output salvato",
+  "history.stat.truncated": "Troncati",
+  "history.stat.truncated.hint":
+    "L'output ha superato il limite in linea ed è finito su disco. Espandendo una riga si recupera tutto.",
+  "history.notes":
+    "Si cerca anche nelle note. Apri un Block e scrivine una, e le parole che hai scelto lo ritrovano in seguito anche se nulla nell'output le contiene.",
+  "history.about.show": "Mostra il totale di questi risultati",
+  "history.about.hide": "Nascondi il totale di questi risultati",
+  "history.group.today": "Oggi",
+  "history.group.yesterday": "Ieri",
+  "history.group.noProject": "nessun progetto registrato",
+  "history.group.why":
+    "Un riquadro, su un branch, in un giorno. Un comando eseguito altrove, o dopo mezzanotte, avvia il gruppo successivo.",
+  "history.view.commands": "Comandi",
+  "history.view.commands.hint": "Ogni comando che hai eseguito, cercabile per il suo output",
+  "history.view.prompts": "Prompt",
+  "history.view.prompts.hint": "Tutto ciò che hai chiesto a un agente, e ciò che ha risposto",
+  "history.detail.narrow":
+    "La finestra è troppo stretta per l'ispettore, quindi una riga si apre nell'elenco.",
+  "history.detail.closed": "L'ispettore è chiuso, quindi una riga si apre nell'elenco.",
+  "history.detail.request":
+    "L'ispettore sta trattenendo una richiesta di permesso, quindi una riga si apre nell'elenco.",
+  "block.noCommand": "(nessun comando registrato)",
+  "block.noExitStatus": "nessun codice di uscita dichiarato",
+  "block.noExitStatus.why": "Il runtime ha dichiarato l'esito ma non un codice di uscita",
+  "block.truncated.shell": "output troncato al limite di cattura",
+  "block.truncated.agent": "solo estratto: un campione limitato dal runtime, non il log completo",
+  "host.unknown": "una macchina che Tervin non sa nominare",
+  "block.host.recorded": "Registrato su {host}",
+  "block.host.unknown":
+    "Per questo Block non è stato registrato alcun host. Tervin non sa su quale macchina sia stato eseguito, e non presume che sia questa.",
+  "gate.stoppable": "si può fermare",
+  "gate.unstoppable": "non si può fermare",
+  "inbox.label": "Decisioni in attesa di te",
+  "inbox.count": "{n, plural, one {# decisione in attesa di te} other {# decisioni in attesa di te}}",
+  "inbox.order": "ordinate per ciò che raggiungono",
+  "inbox.held": "in attesa da {age}",
+  "inbox.gate.stoppable.why": "Tervin sta trattenendo questa azione e non la eseguirà finché non rispondi.",
+  "inbox.gate.unstoppable.why":
+    "Tervin ha visto questa azione e non può trattenerla. La tua risposta viene registrata su di essa.",
+  "inbox.reach.named":
+    "{n, plural, one {# percorso nominato, il più ampio} other {# percorsi nominati, il più ampio}}",
+  "inbox.reach.none": "Tervin non ha trovato percorsi qui, quindi non si sa dove arrivi.",
+  "inbox.reach.none.why":
+    "blast_radius legge una riga di comando in cerca dei percorsi che nomina. Questa richiesta non ne contiene che abbia potuto leggere.",
+  "inbox.observed": "Tervin non avrebbe potuto fermarlo; rispondere registra ciò che hai deciso.",
+  "inbox.tooLate":
+    "L'agente ha smesso di aspettare questa. La tua risposta viene comunque registrata e crea comunque l'autorizzazione che scegli.",
+  "inbox.detail": "Dettaglio",
+  "inbox.detail.why": "Categorie di rischio, effetti collaterali, ogni percorso nominato, e cosa segue.",
+  "inbox.detail.elsewhere":
+    "Il foglio risponde a qualunque richiesta sia stata posta per prima, non a questa. Rispondi qui.",
+  "approval.notConfirmed.reEvaluate":
+    "La richiesta originale è stata negata. Solo un workflow, un notebook o un trigger in esecuzione può eseguire la modifica, e deve prima passare da Tervin Rules.",
+  "approval.notConfirmed.unknown":
+    "Non più in attesa: qualcos'altro ha risposto. Qui non è stato deciso nulla.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID non ha confermato, quindi non è stato deciso nulla. L'azione non è stata eseguita e la richiesta è ancora in attesa. Premi di nuovo la stessa risposta per riprovare.",
+  "approval.notConfirmed.notNow":
+    "Non è stato possibile rispondere ora, quindi non è stato deciso nulla. L'azione non è stata eseguita e l'agente sta ancora aspettando. L'avviso dice perché.",
+  "approval.notConfirmed.unavailable":
+    "Tervin non ha potuto chiedere un'impronta, quindi non è stato deciso nulla. L'azione non è stata eseguita e la richiesta è ancora in attesa. Impostazioni → macOS → Sicurezza e sistema dice cosa ha riferito questo Mac, e disattivando lì “Richiedi un'impronta” si torna a rispondere nel foglio.",
+  "approval.notConfirmed.undelivered":
+    "L'agente aveva smesso di aspettare questa risposta, quindi non l'ha sentita e nulla è stato eseguito in base a essa.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin non ha accettato quella risposta, quindi non è stato deciso nulla, e la richiesta è ancora in attesa.",
+  "approval.onceOnly":
+    "Questo agente agisce direttamente sulla risposta di Tervin, quindi questa singola richiesta si può consentire una volta o negare, e da essa non si crea nulla di permanente.",
+  "approval.where.inspector": "l'ispettore",
+  "approval.where.queue": "la coda",
+  "approval.risk": "rischio {level}",
+  "approval.position": "1 di {n}",
+  "approval.heading.required": "Approvazione richiesta",
+  "approval.heading.observed": "Azione osservata",
+  "approval.held": "È trattenuta in attesa della tua risposta. Rifiutare rifiuta davvero.",
+  "approval.heldPast": "Era trattenuta in attesa della tua risposta, e la sua scadenza è passata.",
+  "approval.observed": "Tervin non avrebbe potuto fermarla, e rispondere non la annulla.",
+  "approval.action.label": "la riga che verrà eseguita",
+  "approval.action.claim": "come verrà eseguita: una variabile compare come sé stessa, mai il suo valore",
+  "approval.action.writtenOut": "Scritta per esteso, con ogni carattere invisibile nominato:",
+  "approval.external.who": "strumento esterno",
+  "inbox.attach.sheetOnly":
+    "La lettura di un'anteprima si allega solo nel foglio di approvazione, che mostra l'indirizzo da cui è stata presa.",
+  "inbox.external.sheetOnly":
+    "Un comando dall'esterno è consentito solo nel foglio di approvazione, dove ogni suo carattere è scritto per esteso.",
+  "approval.external.claim":
+    "Il nome è come lo strumento si chiama sul socket di controllo; Tervin non può verificarlo.",
+  "approval.external.onceOnly":
+    "Un comando dall'esterno viene eseguito solo con la tua risposta qui: una volta, esattamente come mostrato, o per niente. Da esso non si crea nulla di permanente.",
+  "approval.section.why": "Perché ti viene chiesto",
+  "approval.section.affects": "Cosa riguarda",
+  "approval.section.sideEffects": "Effetti collaterali previsti",
+  "approval.section.pointed": "Dove punta",
 };
 
 export const READ: LanguageFile["READ"] = {};
