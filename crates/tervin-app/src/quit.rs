@@ -530,6 +530,31 @@ mod tests {
     }
 
     #[test]
+    fn unsaved_text_is_asked_about_first_with_nothing_running_and_where_a_window_closes() {
+        let unsaved = vec!["/p/notes.md".to_string()];
+        let asked = question(&Running {
+            ends: vec!["cargo build (tab 1)".into()],
+            unsaved: unsaved.clone(),
+            ..Running::default()
+        })
+        .expect("a question");
+        assert_eq!(
+            asked.text,
+            "Quitting loses unsaved text in:\n• /p/notes.md\n\nQuitting ends:\n• cargo build (tab 1)"
+        );
+        assert!(question(&Running {
+            unsaved: unsaved.clone(),
+            ..Running::default()
+        })
+        .is_some());
+        assert_eq!(close_question(&[]), None);
+        assert_eq!(
+            close_question(&unsaved).expect("a question").text,
+            "Closing it loses unsaved text in:\n• /p/notes.md"
+        );
+    }
+
+    #[test]
     fn terminals_that_keep_running_are_named_and_can_be_ended() {
         let asked = question(&Running {
             terminals: vec!["zsh in shop (tab 1)".into()],

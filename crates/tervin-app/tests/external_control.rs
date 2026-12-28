@@ -2084,6 +2084,56 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
 
 /// Spec 057, FR-009 and SC-004: a tool, a trigger and a workflow step each put nothing in a pane
 /// that draws a tmux session, which is what a shell kept on a host is.
+/// A pane that shows a file (#1029) is listed with its kind, and no verb takes it for a terminal,
+/// nor falls through to the terminal beside it.
+#[test]
+fn a_pane_that_shows_a_file_is_listed_and_takes_no_text_and_has_no_screen() {
+    let _guard = one_at_a_time();
+    let ws = Workspace::open();
+    let (shell, output) = ws.open_shell();
+    let file = PaneId::new().to_string();
+    ws.state.window_files.told(
+        "main",
+        tervin_app::window_files::WindowFiles {
+            panes: vec![tervin_app::window_files::FilePane {
+                id: file.clone(),
+                path: "/p/notes.md".into(),
+                cwd: "/p".into(),
+            }],
+            unsaved: vec![],
+        },
+    );
+    let mut client = ws.serve();
+
+    let listed = client.request(json!({ "verb": "list-panes" }));
+    let rows = listed["panes"].as_array().expect("rows");
+    let row = |id: &str| rows.iter().find(|r| r["id"] == id).expect("a row").clone();
+    assert_eq!(row(&shell.to_string())["kind"], "terminal");
+    assert_eq!(row(&file)["kind"], "file");
+    assert_eq!(row(&file)["file"], "/p/notes.md");
+
+    for request in [
+        json!({ "verb": "send-text", "pane_id": file, "text": "echo reached", "submit": false }),
+        json!({ "verb": "send-text", "pane_id": file, "text": "echo reached", "submit": true }),
+        json!({ "verb": "send-key", "pane_id": file, "keys": ["enter"] }),
+        json!({ "verb": "read-screen", "pane_id": file }),
+        json!({ "verb": "wait-text", "pane_id": file, "pattern": "reached" }),
+        json!({ "verb": "list-blocks", "pane_id": file }),
+        json!({ "verb": "close-pane", "pane_id": file }),
+    ] {
+        let answer = client.request(request.clone());
+        assert_eq!(answer["ok"], false, "{request}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("shows a file"),
+            "{request}: {answer}"
+        );
+    }
+    assert!(!snapshot(&output).contains("reached"));
+}
+
 #[test]
 fn a_tool_a_trigger_and_a_step_each_put_no_line_in_a_tmux_pane_and_say_so() {
     let Some(tmux) = tervin_core::binaries::locate("tmux")

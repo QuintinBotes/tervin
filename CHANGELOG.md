@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### A file beside a terminal
+
+- A file can sit in a pane of its own: "Open in a split" in the file panel, the file list's menu, the menu of a file link in
+  a terminal, or the command palette. It is the same viewer and editor, and the pane moves, floats, docks and comes back after a
+  restart as any other does.
+- One file open twice in a window is one text. A save that would overwrite somebody else's change now asks what to do.
+- Tervin asks before a quit, a log out or a closed window would lose unsaved text, and names the files. It used to lose it.
+- `tervin ctl list-panes` says of each pane whether it is a `terminal` or a `file`. Nothing can be typed into a file pane from
+  outside, and a layout in `.tervin/` opens one as a terminal.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

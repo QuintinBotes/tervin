@@ -39,7 +39,7 @@ No read or write is allowed that was refused before.
 | --- | --- |
 | Writes: `writeToPane`, `submitToPane`, `pasteIntoPane`, every picker | They go through `handlesByPane`, which has no entry for it: "no shell this window can reach". Nothing is sent. |
 | Broadcast | Left out, named as left out; two terminals are still needed. "Add to broadcast" refuses it. |
-| `tervin ctl` | Listed with its kind; sending, keys, reading a screen, waiting, focusing and closing are refused by name. |
+| `tervin ctl` | Listed with its kind; sending, keys, reading a screen, waiting, focusing and closing are refused by name. Closing a tab that holds one is refused by the window, whose panes are then not the ones checked. |
 | Triggers, OSC marks, notices from a program | Come from a session's bytes. It has none. |
 | Workflows, notebooks, templates | Ask `paneObservability`, which answers "no shell". A layout's file pane has no command. |
 | Agent waiting, attention ring, bell | Read from a Thread, a program status or a bell, and it has none. |
@@ -47,7 +47,7 @@ No read or write is allowed that was refused before.
 | Tab names, side tabs | The file's name, from `title`. |
 | Session, reopen (⇧⌘T), ⌘Z | The path is kept and the pane comes back as a file; unsaved text is still in the window. |
 | Layouts in Tervin | Kept, with the path. |
-| Layouts committed to `.tervin/` | The path is written relative to the project, or left out where the file is outside it. |
+| Layouts committed to `.tervin/` | Not carried: the pane opens as a terminal, and the review names what was dropped. A file from a clone does not choose what opens. |
 | Quit | Not a shell, so not counted; its unsaved text is asked about. |
 | Kept shells | Counted from the supervisor's list. It is not in it. |
 | Close pane, close tab, replace tab | No "cannot see" for it. Unsaved text is kept, and a notice says so. |

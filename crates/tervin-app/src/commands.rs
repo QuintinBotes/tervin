@@ -44,13 +44,15 @@
 //!   written somewhere none of them was talking about. It
 //!   replaces a file that already exists — `confined_to_project` canonicalises, so a path naming nothing is
 //!   refused before the question of creating it arises.
-//! - [`fs_watch_open`] and [`fs_watch_close`] — the same panel again, saying which files
-//!   it has on screen. The same helper for a fourth and fifth time and for the reason
-//!   the three above give: a path that could be watched but not read, or read but not
-//!   watched, would be a fourth answer to a question that has one. Neither writes
-//!   anything; what `fs_watch_open` takes besides the path is the text the panel already
+//! - [`fs_watch_open`] — the same panel again, saying which files it has on screen. The same
+//!   helper and for the reason the three above give: a path that could be watched but not
+//!   read, or read but not watched, would be a fourth answer to a question that has one. It
+//!   writes nothing; what `fs_watch_open` takes besides the path is the text the panel already
 //!   holds, and what it grants is a `stat` and a read of a file the same caller could
 //!   have read anyway.
+//! - [`fs_watch_close`] is not confined: it only ends a watch the calling window made, and the
+//!   project may be another one by the time the file is closed. `crate::window_files` keeps paths
+//!   a window names, to print in `list-panes` and in the quit question, and opens none.
 //! - [`fs_create`], [`fs_rename`] and [`fs_trash`] — the explorer's row menu. The folder above
 //!   the entry goes through the same helper and is then held open; the entry's own name is one
 //!   plain name and never followed (`crate::file_ops`).

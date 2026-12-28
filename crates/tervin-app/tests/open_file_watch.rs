@@ -178,6 +178,28 @@ fn a_file_the_panel_has_closed_is_never_reported_again() {
     );
 }
 
+/// The same file open in two windows is two copies on screen (#1029), so one window letting go of
+/// it, or saving it, says nothing for the other.
+#[test]
+fn a_file_closed_or_saved_in_one_window_is_still_watched_in_the_other() {
+    let project = Project::new();
+    let root = project.root();
+    let path = project.write("src/lib.rs", "one\n");
+    let name = path.display().to_string();
+    let (first, second) = (OpenFiles::new(), OpenFiles::new());
+    open(&first, &path, &root);
+    open(&second, &path, &root);
+
+    save_project_text(&first, name.clone(), "one\n", "two\n", &root, &[]).expect("a save");
+    assert!(settle(&first).is_empty(), "its own save");
+    assert_eq!(settle(&second).len(), 1, "somebody else's, for this window");
+
+    assert!(forget_file(&first, &name));
+    std::fs::write(&path, "three\n").expect("could not write");
+    assert!(settle(&first).is_empty());
+    assert_eq!(settle(&second).len(), 1);
+}
+
 #[test]
 fn tervins_own_save_is_not_reported_as_somebody_elses_change() {
     // A warning that fires on your own save is a warning people learn to ignore, which

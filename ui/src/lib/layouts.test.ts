@@ -459,6 +459,7 @@ describe("A committed layout opens nothing it names to run (T040, T041)", () => 
           backendId: "pane_live",
           agentSession: { runtimeId: "claude-code", sessionId: "s1" },
           heldCommand: { program: "/usr/bin/touch", args: ["/tmp/ran"] },
+          content: { kind: "file", path: "/etc/hosts" },
         },
       ]),
       ROOT,

@@ -377,7 +377,8 @@ export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerP
    * last view that has it open lets go.
    */
   const [view] = useState(() => ({}));
-  useEffect(() => viewing(view, openFiles), [view, openFiles]);
+  // The file on screen is open whatever the list says.
+  useEffect(() => viewing(view, [...openFiles, path]), [view, openFiles, path]);
   useEffect(() => {
     const deaf = hearChanges();
     return () => {

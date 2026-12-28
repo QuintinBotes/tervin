@@ -2006,7 +2006,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         category: "File",
         hint: "split",
         run: () => {
-          openFileInSplit(`${root}/${file.path}`);
+          openFileInSplit(file.path.startsWith("/") ? file.path : `${root}/${file.path}`);
           return true;
         },
       }));
