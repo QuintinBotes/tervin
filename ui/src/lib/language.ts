@@ -25,6 +25,7 @@ export interface LanguageFile {
 /** Every language there is beside English: its own name for itself, and its file. */
 export const LANGUAGES = {
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
+  "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
 
 type Tag = keyof typeof LANGUAGES;
@@ -39,7 +40,12 @@ const macLanguage = (): string => navigator.language;
 
 /** The language a choice comes to. One there is no file for, or a word that is none, is English. */
 export function languageFor(choice: string, mac: string = macLanguage()): "en" | Tag {
-  const wanted = choice === "system" ? mac.toLowerCase().split("-")[0]! : choice;
+  let wanted = choice;
+  if (choice === "system") {
+    wanted = mac.toLowerCase().split("-")[0]!;
+    // Chinese is two scripts: a bare `zh`, `Hans`, China and Singapore read the simplified one.
+    if (wanted === "zh" && /^zh(-(hans(-.*)?|cn|sg))?$/i.test(mac)) wanted = "zh-Hans";
+  }
   return has(wanted) ? wanted : "en";
 }
 

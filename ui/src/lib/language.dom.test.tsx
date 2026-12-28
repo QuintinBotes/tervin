@@ -31,6 +31,13 @@ describe("which language", () => {
     expect(languageFor("toString", "en-US")).toBe("en");
   });
 
+  it("follows_a_chinese_mac_by_its_script_and_takes_a_chosen_tag_whole", () => {
+    for (const mac of ["zh", "zh-CN", "zh-SG", "zh-Hans", "zh-Hans-HK"]) expect(languageFor("system", mac)).toBe("zh-Hans");
+    for (const mac of ["zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN"]) expect(languageFor("system", mac)).toBe("en");
+    expect(languageFor("zh-Hans", "en-US")).toBe("zh-Hans");
+    expect(languageFor("zh", "en-US")).toBe("en");
+  });
+
   it("a_launch_draws_the_remembered_language_first", async () => {
     localStorage.setItem("tervin.language", "nl");
     await speakFirst();
