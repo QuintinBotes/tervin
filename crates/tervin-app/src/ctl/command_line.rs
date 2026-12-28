@@ -173,20 +173,25 @@ impl Drop for Held<'_> {
 /// Whether zsh's key for a line is there now, asked with a frame it refuses: a length that is not
 /// the text's. The prompt's own report can be older than a `zle-line-init` of theirs, and without the
 /// key each line of a longer text would be a Return at the prompt. This has none in it.
-fn takes_now(deps: &CtlDeps, pane: &str, emptied: &super::Emptied) -> bool {
+fn takes_now(state: &AppState, deps: &CtlDeps, pane: &PaneId, emptied: &super::Emptied) -> bool {
     let token = uuid::Uuid::new_v4().simple().to_string();
     let Some((before, after)) = emptied.clearing.takes else {
         return false;
     };
     let ask = [before, format!("{token} 1 ").as_bytes(), after].concat();
-    if (deps.pane_write)(pane, &ask).is_err() {
+    let asked = {
+        let _order = state.pane_order();
+        // Past the pane's builder, which would count the key as a Return and the prompt as spent.
+        !state.moves.is_held(pane) && state.terminals.write(pane, &ask).is_ok()
+    };
+    if !asked {
         return false;
     }
-    if taken(deps, pane, Some(&token), CLEARED_WITHIN) == Taken::Refused {
+    if taken(deps, pane.as_str(), Some(&token), CLEARED_WITHIN) == Taken::Refused {
         return true;
     }
     // Unread, it stands on the line as text.
-    let _ = (deps.pane_write)(pane, emptied.clearing.keys);
+    let _ = (deps.pane_write)(pane.as_str(), emptied.clearing.keys);
     false
 }
 
@@ -232,7 +237,7 @@ pub fn give(state: &Arc<AppState>, pane: &PaneId, text: &str) -> Said {
     let Ok(emptied) = clear_line(&deps, pane.as_str(), &at.cwd, &at.host, text) else {
         return refused(Refused::NotEmptied);
     };
-    if several && !takes_now(&deps, pane.as_str(), &emptied) {
+    if several && !takes_now(state, &deps, pane, &emptied) {
         return refused(Refused::NotEmptied);
     }
     let token = {

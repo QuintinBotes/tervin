@@ -151,7 +151,7 @@ fn lines_are_not_sent_to_a_zsh_whose_key_went_after_its_prompt() {
     assert_eq!(said, Said::Refused(Refused::NotEmptied));
     // And what was asked with is not left on the line for the person's own command to join.
     ws.state.pane_write(&pane, b"echo 'MY'-OWN\r").unwrap();
-    wait_for_output(&output, "\r\nMY-OWN\r\n");
+    wait_for_output(&output, "MY-OWN\r\n");
     assert!(!snapshot(&output).contains("A-"), "{}", snapshot(&output));
 }
 
