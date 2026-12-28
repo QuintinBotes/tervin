@@ -8212,6 +8212,189 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.readingPendingVerdicts": "Loen ootel otsuseid",
   "verdict.chooseTheTaskThisVerdict": "Valige Task, mille kohta see otsus on",
   "verdict.pickALaneFirst": "Valige kõigepealt rada",
+  "verdict.thePickedLanesBranchCould": "Valitud raja haru ei õnnestunud lugeda",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Lepitage poolik käivitus enne „Kiida heaks ja merge'i“",
+  "verdict.writeANoteBeforeSend": "Kirjutage märkus enne „Saada tagasi“ või „Lükka tagasi“",
+  "verdict.writeTheReasonForApproving":
+    "Kirjutage märkusesse põhjus, miks kiidate heaks Unknot'ist hoolimata",
+  "verdict.approvedAtNothingIsMerged": "{key}: heaks kiidetud seisus {head}. Midagi ei merge'ita.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Heaks kiidetud. GitHub oli selle juba merge'inud; worktree ja haru jäetakse alles.",
+  "verdict.approvedAndSquashMergedThe": "Heaks kiidetud ja squash-merge'itud; worktree ja haru kustutati.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Heaks kiidetud. Kustutatavat worktree'd polnud ja merge'i ei tehtud.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Tagasi lükatud ja tühistatud; kõik worktree'd hoitakse arhiveerimiseni.",
+  "verdict.sentBackToInProgress": "Saadetud tagasi tulpa „Töös“, märkus järgmise prompt'ina.",
+  "verdict.sentBackToReadyFor":
+    "Saadetud tagasi tulpa „Valmis agendile“, märkus lisatud. Selles aknas pole Thread'i, kellele prompt'i anda.",
+  "verdict.itsCardSaysWhatBecame": "Selle kaart ütleb, mis sai teistest radadest.",
+  "verdict.pickTheLaneThisVerdict":
+    "Valige rada, mille kohta see otsus on. Selle tööst saab Task'i oma ja valik tehakse üks kord.",
+  "verdict.rejectNeedsNoPickIt":
+    "Tagasilükkamine ei vaja valikut: see peatab kõik rajad ja hoiab nende worktree'd, kuni Task arhiveeritakse.",
+  "verdict.anyVerdictStopsTheOther":
+    "Iga otsus peatab teised rajad. „Kiida heaks“ eemaldab seejärel nende worktree'd seal, kus pole midagi commit'imata, ja jätab nende harud alles. Git'i eiratud failid kaovad koos worktree'ga.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Lepitage poolik käivitus enne „Kiida heaks ja merge'i“; selle haru või worktree kirje puudub.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Tagasilükkamine hoiab selle arhiveerimiseni; „Kiida heaks ja merge'i“ kustutab selle ja selle haru pärast merge'i õnnestumist.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Kustutatavat worktree'd pole. „Kiida heaks“ salvestab otsuse ilma merge'i tegemata.",
+  "verdict.or": "{approveLabel} või",
+  "verdict.aRunningThreadWasObserved":
+    "Viimasel värskendamisel täheldati selles aknas töötavat Thread'i. „Saada tagasi“ kontrollib enne selle märkuse saatmist uuesti; {github}„Lükka tagasi“ palub sellel peatuda.",
+  "verdict.noThreadToPromptWas":
+    "Viimasel värskendamisel ei täheldatud selles aknas ühtegi Thread'i, kellele prompt'i anda. „Saada tagasi“ kontrollib uuesti ja lisab märkuse tulpa „Valmis agendile“, kui ükski ei tööta.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Thread'i elusoleku teave katab ainult seda akent; siin ei täheldata Thread'i deemoni all, mida see aken pole kunagi käivitanud.",
+  "verdict.squashIntoAsReviewLast": "Squash harusse {landsOn}, nagu ülevaatus seda viimati luges",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash projekti harusse, mis nimetatakse siin, kui Task'i muudatus on loetud",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Projektipõhiseid squash'i, merge'i või rebase'i seadeid pole veel ehitatud.",
+  "verdict.theCommitMessageUsesThe":
+    "Commit'i teade kasutab Task'i võtit, pealkirja ja saadaolevat omistust; selle muutmist siin pole veel ehitatud.",
+  "verdict.theLanesConvergedEveryOne": "Rajad koondusid: iga käivitunud rada commit'is sama sisu",
+  "verdict.taskAwaitingVerdict": "Task ootab otsust",
+  "verdict.chooseATask": "Valige Task",
+  "verdict.tasksInReview": "Ülevaatusel Task'id",
+  "verdict.noGateWasRecordedFor": "Selle Task'i jaoks pole gate'i salvestatud",
+  "verdict.sendBack": "Saada tagasi",
+  "verdict.reject": "Lükka tagasi",
+  "runs.theRunsCouldNotBe": "Run'e ei õnnestunud lugeda",
+  "runs.readRunsAgain": "Loe run'id uuesti",
+  "runs.noRunsMatchThisPage": "Ükski run ei vasta sellele lehele",
+  "runs.showNewestRuns": "Näita uusimaid run'e",
+  "runs.newTabInTheCommand": "Käsk „Uus vaheleht“ käsupaletis",
+  "runs.opensAShellItsFinished": "avab shelli; selle lõpetatud käsud ilmuvad siia.",
+  "runs.theTraceCouldNotBe": "Jälge ei õnnestunud lugeda",
+  "runs.readTraceAgain": "Loe jälg uuesti",
+  "runCheckpoints.passed": "{passed} läbis",
+  "runCheckpoints.failed": "{failed} ebaõnnestus",
+  "runCheckpoints.theSameFilesAsThe": "Samad failid mis välja võetud commit'is",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Eelmisest checkpoint'ist saadik muutumatu",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} eelmisest checkpoint'ist saadik",
+  "runCheckpoints.checkpointsOnRun": "Checkpoint'id run'il run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Loen checkpoint'e.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Checkpoint'e veel pole. See võetakse pärast iga käsku, mis lõpeb selle Thread'i repo koopias.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervinil pole selle Thread'i käskude kohta ühtegi checkpoint'i. Need võetakse ainult agendile, kellel on oma repo koopia, ja kaovad, kui see koopia eemaldatakse.",
+  "runs.you": "Teie",
+  "runs.sidecarTervinStarted": "{name} (Tervini käivitatud kaasprogramm)",
+  "runs.extensionsProgram": "{id} (laienduse programm)",
+  "runs.notKnown": "teadmata",
+  "runs.anActorThisBuildCannot": "toimija, keda see järk lugeda ei oska",
+  "runs.notObserved": "täheldamata",
+  "runs.rowsCheckedEverySealAgreed": "Kontrolliti {checked} rida; iga pitser klappis.",
+  "runs.firstBrokenSealRowRun":
+    "Esimene katkine pitser: rida {atSeq}, Run {runId}; kontrolliti {checked} rida. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Rida {atSeq}, Run {runId} ei õnnestu lugeda; kontrolliti {checked} rida. {detail}",
+  "runs.theEndDoesNotMatch": "Lõpp ei klapi: {detail}; kontrolliti {checked} rida.",
+  "runs.sealCannotDecideAtRow":
+    "Pitser ei saa real {atSeq}, Run {runId} otsustada; kontrolliti {checked} rida. {detail}",
+  "runs.theTraceCouldNotBe2": "Jälge ei õnnestunud kopeerida: {reason}",
+  "runs.theChainCouldNotBe": "Ahelat ei õnnestunud kontrollida: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Run'id salvestavad, mis juhtus; Thread'i sündmused näitavad, mida täheldati.",
+  "runs.thisPageReachedItsLimit": "; see leht jõudis oma piirini, seega võib olla veel",
+  "runs.rowsReadNewestFirst": "Loeti {n} rida, uusimad ees{runs}.",
+  "runs.traceCopiedAsMarkdown": "Jälg kopeeritud Markdownina.",
+  "runs.theClipboardRefusedTheTrace": "Lõikelaud keeldus jälge vastu võtmast.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopeeritud allkirjastamata in-toto avaldusena. See pole allkiri: igaüks, kes saab kogu faili ümber kirjutada, saab koos sellega ümber kirjutada ka ahela.",
+  "runs.theClipboardRefusedTheStatement": "Lõikelaud keeldus avaldust vastu võtmast.",
+  "settings.typeACommandLineTo": "Tippige kõigepealt proovimiseks käsurida.",
+  "about.theAgentNativeTerminalWorkspace": "Agendipõhine terminali tööruum.",
+  "about.version": "Versioon {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Tööruumi andmebaas, Block'id, sündmused ja auditilogi talletatakse kohapeal.",
+  "about.noTelemetryNoCloudSync": "Telemeetriat pole. Pilvesünkroonimist pole. Kontot pole.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin ise pöördub võrku ainult failis SECURITY.md loetletud kohtades, kus on kirjas, mida igaüks kaasa viib. Teie käivitatud agent on eraldi programm ja ühendub oma teenusepakkujaga. Iga lubatud HTTP MCP-serveri kohta annab Tervin ühilduvale ACP-agendile URL-i ja päised, sealhulgas võimaliku kandjatokeni. Agent ühendub serveriga.",
+  "agents.tervinDidNotFindThe":
+    "Tervin ei leidnud agenti {displayName}. Allolev märkus ütleb, kuidas seda installida.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin leidis, et {displayName} on käivitamiseks valmis. Avastamine ei käivita ühtegi vooru, seega see ei tõesta, et see töötab.",
+  "agents.tervinFoundAndItIs":
+    "Tervin leidis agendi {displayName} ja see pole valmis. Allolev märkus ütleb, miks.",
+  "agents.duplicateId": "korduv id: {shadowedProfileNote}",
+  "agents.sharedAccount": "jagatud konto",
+  "agents.aVariableShownAs": "Muutuja, mida näidatakse kujul",
+  "agents.isReadFromTheEnvironment":
+    "loetakse keskkonnast, milles Tervin käivitati; Tervin selle väärtust ei talleta. Kui seda seal pole määratud, Thread ei käivitu ja ütleb, milline puudub.",
+  "agents.profilesLiveIn": "Profiilid asuvad failis",
+  "agents.theTervinConfigDirectory": "Tervini konfiguratsioonikaustas",
+  "agents.andAnEditThatDoes":
+    "ja muudatusest, mida parsida ei saa, teatatakse ning laaditud profiilid jäävad kasutusse.",
+  "agents.mcpServersForAcpAgents": "ACP-agentide MCP-serverid asuvad failis",
+  "agents.readByEachSessionAs": ", mida iga seanss loeb käivitumisel.",
+  "agents.addProfile": "Lisa profiil",
+  "agents.lookingForInstalledAgents": "Otsin installitud agente…",
+  "agents.tervinGates": "Tervini gate'id",
+  "agents.observed2": "Täheldatud",
+  "agents.theListsBelowAreThings":
+    "Allolevad loendid on juhtunud asjad ja runtime, millel pole kumbagi, puudub, mitte ei näidata nullina.",
+  "agents.supportedWhereARuntimeSupports":
+    "Toetatud seal, kus runtime seda toetab, ja kusagil nõutud mitte: Tervini enda load, plaani ja tööriista sündmused ei liigu üle MCP.",
+  "agents.channelRelay": "Kanali edastus {level}: {channelRelay}",
+  "agents.servers": "{n} serverit",
+  "agents.n1ToolInTheSession": "1 tööriist seansis",
+  "agents.toolsInTheSession": "{tools} tööriista seansis",
+  "agents.mcpServersForAcpAgents2": "ACP-agentide MCP-serverid seadistatakse failis",
+  "agents.whichEachSessionReadsAs":
+    ", mida iga seanss loeb käivitumisel; server ilmub ülal, kui mõni seanss on selle teatanud.",
+  "agents.notSupported": "pole toetatud",
+  "agents.askingTheHostWhetherThe": "Küsin hostilt, kas MCP-server on sees…",
+  "agents.add": "Lisa",
+  "agents.asAnMcpServerIn":
+    "oma agendi konfiguratsioonis MCP-serverina. Miski ei kuula enne, kui agent selle käivitab: pole soklit ega porti, ainult selle protsessi stdin ja stdout.",
+  "agents.askingTheHostWhetherProject": "Küsin hostilt, kas projekti märkmeid jagatakse…",
+  "agents.askingTheHostWhetherPassages": "Küsin hostilt, kas projekti failide lõike jagatakse…",
+  "agents.askingTheHostWhetherExternal": "Küsin hostilt, kas väline juhtimine on sees…",
+  "agents.noSocketIsBoundSo":
+    "Ühtegi soklit pole seotud, seega tervin ctl-il pole, millega ühenduda. Kaks AppleScripti verbi vastavad endiselt programmidele, mida allolev valik lubab. Nende sulgemiseks lülitage see välja, või välja ja uuesti sisse, et soklit uuesti proovida.",
+  "agents.messages": "{n} sõnumit",
+  "agents.mostRecent": "Viimane, {row}",
+  "agents.hideMessage": "Peida sõnum",
+  "agents.showMessage": "Näita sõnumit",
+  "agents.noMessageBodyWasKept": "Sõnumi sisu ei hoitud",
+  "agents.partsOfThisMessageWere":
+    "Selle sõnumi osad eemaldati enne talletamist. Järgnev pole täielikult see, mida runtime saatis.",
+  "agents.reading": "Loen…",
+  "agents.nothingIsStoredUnderThis":
+    "Selle sündmuse viida all pole midagi talletatud. Kas adapter ei hoidnud sellega sisu või on säilitusreegel selle juba eemaldanud.",
+  "agents.checking": "Kontrollin…",
+  "agents.add2": "Lisa",
+  "agents.theEndpointIsBeingChecked": "Endpoint'i kontrollitakse.",
+  "agents.aNameAndAnAddress": "Vaja on nime ja aadressi.",
+  "agents.theNameAndAddressAre": "Nimi ja aadress kirjutatakse faili agents.toml, kusjuures",
+  "agents.addedIfYouLeaveIt":
+    "lisatakse, kui te selle ära jätate, et endpoint taaskäivituse üle elaks. Kolmas väli on keskkonnamuutuja nimi, mitte võti: selle väärtus loetakse keskkonnast, milles Tervin käivitati, ja seda ei kirjutata kunagi kettale. Kui seda pole määratud, ütleb jaotise „Mudeli teenusepakkujad“ rida „Local“ seda ja nimetab selle.",
+  "agents.added": "Lisatud {displayName}{discovery}.",
+  "agents.adding": "Lisan…",
+  "agents.theAgentIsBeingAdded": "Agenti lisatakse.",
+  "agents.aNameAndACommand": "Vaja on nime ja käsku.",
+  "appearance.block": "Plokk",
+  "appearance.underline": "Allakriips",
+  "appearance.bar": "Püstkriips",
+  "appearance.full16ColourTerminalPalettes":
+    "Kaasas on {n} täielikku 16-värvilist terminali paletti, lisaks teie kirjutatud. Ülal olev teema neid ei muuda.",
+  "appearance.weakest1": "nõrgim {ratio}:1",
+  "appearance.newPalette": "Uus palett",
+  "appearance.edit": "Muuda paletti {name}",
+  "appearance.toChangeAPaletteYou": "Enda kirjutatud paleti muutmiseks rakendage see kõigepealt.",
+  "appearance.startsFromTheAppliedPalette":
+    "Alustab rakendatud paletist; paletifaili saab importida redaktori seest.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Kui neli glüüfi noolte järel paistavad kastidena, pole valitud font Nerd Font.",
+  "appearance.sizePx": "Suurus · {fontSize}px",
+  "appearance.lineHeight": "Reakõrgus · {lineHeight}",
+  "appearance.dimInactivePanes": "Tuhmista mitteaktiivsed paanid · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Klaviatuurita paanid hajuvad terminali tausta poole, peatudes {round}% juures, et helisignaali märk äärel jääks nähtavaks.",
 };
 
 export const READ: LanguageFile["READ"] = {};
