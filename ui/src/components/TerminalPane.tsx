@@ -9115,12 +9115,11 @@ export async function activateLink(
 
   switch (match.kind) {
     case "url":
-      await opener?.openUrl(match.text);
+    case "port": {
+      const url = match.kind === "url" ? match.text : `http://localhost:${match.port}`;
+      if (!(await api.webLinkOpen(url))) await opener?.openUrl(url);
       return;
-
-    case "port":
-      await opener?.openUrl(`http://localhost:${match.port}`);
-      return;
+    }
 
     case "email":
       await opener?.openUrl(`mailto:${match.text}`);

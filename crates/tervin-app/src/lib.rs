@@ -77,6 +77,7 @@ pub mod mcp_server;
 pub mod newer_version;
 pub mod notices;
 pub mod open_files;
+pub mod opened_links;
 pub mod orbit;
 pub mod origin;
 pub mod pane_agents;
@@ -132,6 +133,7 @@ pub mod usage_by_work;
 pub mod variable_sets;
 pub mod verification;
 pub mod warden;
+pub mod web_links;
 pub mod window;
 pub mod work;
 
@@ -774,7 +776,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
             }
         };
 
-        // Exhaustive on purpose. A third variant of `Navigation` would fail to compile
+        // Exhaustive on purpose. Another variant of `Navigation` would fail to compile
         // here, which is where a reader should be made to think about what a link is now
         // able to cause.
         let payload = match &navigation {
@@ -802,17 +804,28 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
                 );
                 serde_json::json!({ "kind": "thread", "threadId": id.as_str() })
             }
+            // Three more that are the window's, which has the tabs, the sheet that shows a
+            // layout's commands and asks, and the page (#1003).
+            commands::Navigation::Tab { path } => {
+                serde_json::json!({ "kind": "tab", "path": path })
+            }
+            commands::Navigation::Layout { id } => {
+                serde_json::json!({ "kind": "layout", "layoutId": id })
+            }
+            commands::Navigation::Settings { page } => {
+                serde_json::json!({ "kind": "settings", "page": page })
+            }
         };
 
         // Dropped rather than logged when there is no window: the only failure an emit
         // has is that there is nothing left to tell.
-        // A Thread opens in one window (#330), the one brought forward; a project is the
-        // process's root, so every window adopts it.
+        // Anything else opens in one window (#330), the one brought forward, and is held until
+        // that window asks; a project is the process's root, so every window adopts it.
         let front = window::front_workspace(&app);
         if payload["kind"] == "project" {
             let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
         } else {
-            let _ = app.emit_to(front.as_str(), commands::LINK_OPENED_EVENT, payload);
+            opened_links::hold(&app, &state, &front, payload);
         }
         // Last, so the window comes forward to a workspace that has already been told.
         hotkey::summon_window(&app, &front);
@@ -1932,6 +1945,11 @@ pub fn run() -> anyhow::Result<()> {
             editor::editors_list,
             editor::editor_choose,
             editor::open_in_editor,
+            web_links::web_link_rules,
+            web_links::web_link_rule_choose,
+            web_links::web_link_rule_remove,
+            web_links::web_link_open,
+            opened_links::link_next,
             login_item::login_item,
             dock_icon::dock_icon,
             command_file::command_file_next,

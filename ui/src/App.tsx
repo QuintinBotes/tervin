@@ -192,6 +192,7 @@ import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { TabTemplates } from "./components/TabTemplates";
+import { openLinked, showWaitingLinks } from "./components/openedlink";
 import { newWindow, openChosenTab, openWindowOpening, openWorktreeTab } from "./components/templatestart";
 import { arrangementOf, asksFirst } from "./lib/templates";
 import type { NewPlace } from "./lib/startfolder";
@@ -750,6 +751,7 @@ export default function App() {
       takeMoves();
       // One that Tervin was opened with has waited for the tabs of the last session.
       void showNextCommandFile();
+      void showWaitingLinks();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -898,34 +900,13 @@ export default function App() {
       // the reason it is there: a link can land Tervin in a project whose shell
       // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
-        void (async () => {
-          const s = store();
-          try {
-            if (link.kind === "project") {
-              // First, and the gap here is wider than the picker's: the payload is a
-              // report of a move the host has already made, so the window has been
-              // behind since before this event was delivered.
-              s.beginProjectSwitch();
-              await s.refreshEnvironment();
-              // The host's own path, already opened and already contained — the payload
-              // is a report of what it did, not a request to do it.
-              await s.adoptProject(link.path);
-              return;
-            }
-            // Loaded from the event store rather than looked up in memory: a link can
-            // name a Thread that ended weeks ago, which is exactly the reason to have a
-            // link to one. The same route the prompt history's Open Thread takes.
-            await s.openStoredThread(link.threadId);
-            s.setSurface("agents");
-          } catch (e) {
-            // The one thing a link may put on the rail, and only because this half is
-            // Tervin's own failure rather than the link's: the host already validated the
-            // id, so a refusal here is a read that did not work. A refusal of the *link*
-            // is logged and never shown — a sentence chosen by whatever sent it would be
-            // a web page writing into the workspace.
-            s.pushNotice(describeError(e));
-          }
-        })();
+        void openLinked(link);
+      }),
+      // The links that are for one window (#1003), asked for once listening as well, because the one
+      // Tervin was launched with was held before this window could hear of it.
+      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks()).then((unlisten) => {
+        void showWaitingLinks();
+        return unlisten;
       }),
       // `tervin ctl open-tab`, validated before it was emitted: the host held the
       // directory to the same containment rule a `tervin://project` link passes, and

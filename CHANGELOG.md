@@ -12,6 +12,14 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Links open in the app you choose, and `tervin://` opens a tab, a layout or a page of Settings
+
+- Settings, Advanced, Open web addresses in: choose an app for a site, such as github.com in one browser. Without a rule an
+  address opens in your default browser, as before. If the app is gone, Tervin says so and offers the default browser.
+- `tervin://tab/<path>` opens a new tab in a folder, `tervin://layout/<name>` shows a saved layout with its folders and commands
+  and asks before it opens, and `tervin://settings/<page>` shows a page of Settings. A link never runs or types anything.
+- A `tervin://` link that starts Tervin is now shown once the window is ready. A link to a Thread was lost there before.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

@@ -284,7 +284,7 @@
 //! One path on this list comes from neither the webview nor the user, and it is the
 //! reason the list is a list rather than a rule:
 //!
-//! - [`navigation_for`] — the directory in a `tervin://project/…` link, handed to this
+//! - [`navigation_for`] — the directory in a `tervin://project/…` or `tervin://tab/…` link, handed to this
 //!   process by macOS on behalf of whatever produced the link. It is measured against
 //!   the same two roots as [`open_path`] and gets the opposite answer: outside them is a
 //!   *refusal*, because the confirmation [`decide_and_open`] offers assumes a person who
@@ -14470,6 +14470,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::newer_version::KEY, "newer_version_switch"),
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
+    (crate::web_links::KEY, "web_link_rule_choose"),
     (crate::dock_icon::KEY, "dock_icon"),
 ];
 
@@ -15216,13 +15217,14 @@ fn reindex_project(state: &Arc<AppState>, root: &Path) {
 // where it goes. One sentence covers the whole surface: **a link may say what to look
 // at, and may not say what to do.**
 //
-// That is true by construction rather than by review. `Navigation` has two variants,
-// each naming something that is already on this machine: a directory, and a Thread
-// already on record. There is no variant carrying a command, a prompt, a program, a
-// setting, or bytes for a pane, so nothing downstream of the parser has anything to run
-// even if the parser is wrong. What the parser adds is that everything which is not one
-// of those two is refused *by name*, so a link that did something surprising can be
-// found in the log rather than reasoned about afterwards.
+// That is true by construction rather than by review. Every variant of `Navigation` names
+// something that is already on this machine: a directory, a Thread already on record, a
+// layout the person saved, a page of Settings. There is no variant carrying a command, a
+// prompt, a program, a setting's value, or bytes for a pane, so nothing downstream of the
+// parser has anything to run even if the parser is wrong. A saved layout does hold commands,
+// so the window only ever puts one in the sheet that shows them and asks (#1003). What the
+// parser adds is that everything else is refused *by name*, so a link that did something
+// surprising can be found in the log rather than reasoned about afterwards.
 //
 // `tests/url_scheme.rs` holds both halves: a table of hostile links, each refused with
 // the reason named, and a scan of this section and of the handler in `lib.rs` for any
@@ -15239,11 +15241,50 @@ pub const URL_SCHEME: &str = "tervin";
 
 /// The whole of what a link may ask for.
 ///
-/// Two, and both of them nouns. The allowlist is the security argument — everything not
+/// Every one a noun. The allowlist is the security argument — everything not
 /// on it is refused before its path or its parameters are looked at — so it is written
-/// out here rather than assembled from a match, and the test that a third entry is a
+/// out here rather than assembled from a match, and the test that another entry is a
 /// deliberate act reads this constant.
-pub const VERBS: [&str; 2] = ["project", "thread"];
+pub const VERBS: [&str; 5] = ["project", "thread", "tab", "layout", "settings"];
+
+/// The pages of Settings a link may show: every section and group `useSettings.ts` arranges,
+/// which `app.link.dom.test.tsx` holds this list to.
+pub const SETTINGS_PAGES: &[&str] = &[
+    "appearance",
+    "approvals",
+    "notifications",
+    "readouts",
+    "agentTools",
+    "advanced",
+    "terminals",
+    "triggers",
+    "agents",
+    "agentSkills",
+    "providers",
+    "isolation",
+    "bridge",
+    "integrations",
+    "roles",
+    "boardRules",
+    "routines",
+    "checks",
+    "reviewers",
+    "reviewVoice",
+    "keys",
+    "shell",
+    "variables",
+    "hosts",
+    "sidecars",
+    "extensions",
+    "ledger",
+    "macos",
+    "changes",
+    "about",
+];
+
+/// What a saved layout's row id begins with, as `LAYOUT_PREFIX` in `ui/src/lib/layouts.ts`
+/// writes it. The saved session is a row of the same table and is no layout.
+const LAYOUT_PREFIX: &str = "layout:";
 
 /// The longest link that will be looked at.
 ///
@@ -15264,10 +15305,8 @@ const MAX_THREAD_ID: usize = 128;
 
 /// What a link asked Tervin to show.
 ///
-/// Two variants, and the absence of a third is the feature. Each names something that
-/// already exists: a directory on this disk, and a Thread already in the workspace
-/// database. Neither carries anything that could be run, and adding a variant that did
-/// would fail `tests/url_scheme.rs`, which matches on this exhaustively.
+/// Each variant names something that already exists, and none carries anything that could
+/// be run. Adding one fails `tests/url_scheme.rs`, which matches on this exhaustively.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Navigation {
     /// Open a project. The path has been resolved and found inside the roots
@@ -15275,6 +15314,12 @@ pub enum Navigation {
     Project { path: PathBuf },
     /// Bring a Thread into view. The id belongs to a Thread the store holds.
     Thread { id: ThreadId },
+    /// Open a new tab in a directory, resolved and contained as a project's is.
+    Tab { path: PathBuf },
+    /// Show a saved layout and ask. The id is its row's, and not one the link wrote.
+    Layout { id: String },
+    /// Show a page of Settings, one of [`SETTINGS_PAGES`].
+    Settings { page: &'static str },
 }
 
 /// Why a link was not acted on.
@@ -15312,6 +15357,9 @@ impl Refusal {
 pub enum LinkTarget {
     Project { path: PathBuf },
     Thread { id: String },
+    Tab { path: PathBuf },
+    Layout { name: String },
+    Settings { page: &'static str },
 }
 
 /// Which verb a link named.
@@ -15323,25 +15371,33 @@ pub enum LinkTarget {
 enum Verb {
     Project,
     Thread,
+    Tab,
+    Layout,
+    Settings,
 }
 
 impl Verb {
     fn named(text: &str) -> Option<Self> {
         // Case-insensitively, because the authority component of a url is
         // case-insensitive and macOS may hand this over already folded.
-        if text.eq_ignore_ascii_case(VERBS[0]) {
-            Some(Verb::Project)
-        } else if text.eq_ignore_ascii_case(VERBS[1]) {
-            Some(Verb::Thread)
-        } else {
-            None
-        }
+        [
+            Verb::Project,
+            Verb::Thread,
+            Verb::Tab,
+            Verb::Layout,
+            Verb::Settings,
+        ]
+        .into_iter()
+        .find(|verb| text.eq_ignore_ascii_case(verb.as_str()))
     }
 
     fn as_str(self) -> &'static str {
         match self {
             Verb::Project => VERBS[0],
             Verb::Thread => VERBS[1],
+            Verb::Tab => VERBS[2],
+            Verb::Layout => VERBS[3],
+            Verb::Settings => VERBS[4],
         }
     }
 }
@@ -15414,9 +15470,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
         return Err(Refusal::new(
             "no_verb",
             format!(
-                "{} names no verb. A link is {URL_SCHEME}://project/<path> or \
-                 {URL_SCHEME}://thread/<id>, and nothing else.",
-                quoted(url)
+                "{} names no verb. A link is {URL_SCHEME}:// and one of {}, then what to \
+                 show.",
+                quoted(url),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -15430,9 +15487,10 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
             "unknown_verb",
             format!(
                 "{} is not something a link may ask for. A {URL_SCHEME}:// link may name \
-                 a project or a thread; anything else is a request to *do* something, \
-                 which a link does not get to make.",
-                quoted(verb)
+                 one of {}; anything else is a request to *do* something, which a link \
+                 does not get to make.",
+                quoted(verb),
+                VERBS.join(", ")
             ),
         ));
     };
@@ -15485,22 +15543,55 @@ pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
     }
 
     match verb {
-        Verb::Project => {
+        Verb::Project | Verb::Tab => {
             if decoded.is_empty() {
                 return Err(Refusal::new(
                     "nothing_named",
                     format!(
-                        "A {URL_SCHEME}://project link named no directory. The path is the \
-                         rest of the link: {URL_SCHEME}://project/Users/you/code/thing."
+                        "A {URL_SCHEME}://{verb_name} link named no directory. The path is the \
+                         rest of the link: {URL_SCHEME}://{verb_name}/Users/you/code/thing."
                     ),
                 ));
             }
             // The separator the authority was split on is the path's leading slash, so
-            // what a project link can name is an absolute path and only that. A relative
+            // what such a link can name is an absolute path and only that. A relative
             // one is not a case to catch here: there is no way to write it.
-            Ok(LinkTarget::Project {
-                path: PathBuf::from(format!("/{decoded}")),
+            let path = PathBuf::from(format!("/{decoded}"));
+            Ok(match verb {
+                Verb::Tab => LinkTarget::Tab { path },
+                _ => LinkTarget::Project { path },
             })
+        }
+        Verb::Layout => {
+            let name = decoded.trim();
+            if name.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://layout link named no saved layout."),
+                ));
+            }
+            Ok(LinkTarget::Layout {
+                name: name.to_string(),
+            })
+        }
+        Verb::Settings => {
+            let named = decoded.strip_suffix('/').unwrap_or(&decoded);
+            if named.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://settings link named no page of Settings."),
+                ));
+            }
+            SETTINGS_PAGES
+                .iter()
+                .find(|page| page.eq_ignore_ascii_case(named))
+                .map(|page| LinkTarget::Settings { page })
+                .ok_or_else(|| {
+                    Refusal::new(
+                        "no_such_page",
+                        format!("{} is not a page of Settings.", quoted(named)),
+                    )
+                })
         }
         Verb::Thread => {
             // One trailing slash is how a browser and the Finder both spell "no more
@@ -15614,8 +15705,8 @@ fn percent_decoded(text: &str) -> std::result::Result<String, Refusal> {
 
 /// Decide what a link names on *this* machine, or refuse it.
 ///
-/// The second half of the parse, and the one that needs the workspace: a project has to
-/// be a directory that is there, and a Thread has to be one the store holds. Both are
+/// The second half of the parse, and the one that needs the workspace: a directory has to
+/// be there, and a Thread or a layout has to be one the store holds. These are
 /// refusals rather than questions, which is the difference between this and
 /// [`open_path`]. That command asks the user about a path outside the project, because a
 /// path printed by a command they ran is theirs and clicking it is a decision they took.
@@ -15631,42 +15722,36 @@ pub fn navigation_for(
     url: &str,
 ) -> std::result::Result<Navigation, Refusal> {
     match link_for(url)? {
-        LinkTarget::Project { path } => {
-            let named = path.display().to_string();
-            // Canonicalised before the comparison, so a symlink inside the home
-            // directory pointing at a volume outside it is one case with the rest rather
-            // than the one that gets through. Same rule as `decide_and_open` and as ACP
-            // filesystem access; three answers to one question would eventually be three
-            // different answers.
-            let resolved = path.canonicalize().map_err(|e| {
+        LinkTarget::Settings { page } => Ok(Navigation::Settings { page }),
+        // The home directory itself is allowed here: a tab in it makes nothing the project.
+        LinkTarget::Tab { path } => Ok(Navigation::Tab {
+            path: directory_named(state, &path)?,
+        }),
+        LinkTarget::Layout { name } => {
+            let rows = state.store.list_workspaces().map_err(|e| {
                 Refusal::new(
-                    "no_such_path",
-                    format!("{} cannot be opened: {e}.", quoted(&named)),
+                    "unreadable",
+                    format!("{} could not be looked up: {e}.", quoted(&name)),
                 )
             })?;
-            if !resolved.is_dir() {
-                return Err(Refusal::new(
-                    "not_a_dir",
-                    format!(
-                        "{} is not a directory, and a project is one.",
-                        quoted(&named)
-                    ),
-                ));
+            let mut named = rows
+                .into_iter()
+                .filter(|(id, called)| id.starts_with(LAYOUT_PREFIX) && called.trim() == name);
+            match (named.next(), named.next()) {
+                (Some((id, _)), None) => Ok(Navigation::Layout { id }),
+                (None, _) => Err(Refusal::new(
+                    "no_such_layout",
+                    format!("{} is not a layout you saved.", quoted(&name)),
+                )),
+                // Which one was meant is not Tervin's to pick.
+                (Some(_), Some(_)) => Err(Refusal::new(
+                    "two_layouts",
+                    format!("Two layouts are called {}.", quoted(&name)),
+                )),
             }
-            if !contained_by(
-                &resolved,
-                &state.project_root(),
-                dirs::home_dir().as_deref(),
-            ) {
-                return Err(Refusal::new(
-                    "outside_the_roots",
-                    format!(
-                        "{} is outside the open project and your home directory. Open it \
-                         from the palette, where the choice is yours.",
-                        quoted(&resolved.display().to_string())
-                    ),
-                ));
-            }
+        }
+        LinkTarget::Project { path } => {
+            let resolved = directory_named(state, &path)?;
             // Contained, and still no project: rooted at the home directory, every file
             // the user owns is in a Thread's reach. `carries_no_intent` refuses it on
             // every other route to a project root, and a link is the route with nobody
@@ -15708,6 +15793,43 @@ pub fn navigation_for(
             }
         }
     }
+}
+
+/// The directory a link names, resolved, or why no link may name it.
+fn directory_named(state: &Arc<AppState>, path: &Path) -> std::result::Result<PathBuf, Refusal> {
+    let named = path.display().to_string();
+    // Canonicalised before the comparison, so a symlink inside the home
+    // directory pointing at a volume outside it is one case with the rest rather
+    // than the one that gets through. Same rule as `decide_and_open` and as ACP
+    // filesystem access; three answers to one question would eventually be three
+    // different answers.
+    let resolved = path.canonicalize().map_err(|e| {
+        Refusal::new(
+            "no_such_path",
+            format!("{} cannot be opened: {e}.", quoted(&named)),
+        )
+    })?;
+    if !resolved.is_dir() {
+        return Err(Refusal::new(
+            "not_a_dir",
+            format!("{} is not a directory.", quoted(&named)),
+        ));
+    }
+    if !contained_by(
+        &resolved,
+        &state.project_root(),
+        dirs::home_dir().as_deref(),
+    ) {
+        return Err(Refusal::new(
+            "outside_the_roots",
+            format!(
+                "{} is outside the open project and your home directory. Open it \
+                 from the palette, where the choice is yours.",
+                quoted(&resolved.display().to_string())
+            ),
+        ));
+    }
+    Ok(resolved)
 }
 
 /// Whether `dir` is `inner` or a directory above it, asked of the filesystem.

@@ -5760,9 +5760,16 @@ export const followProjectRoot = (cwd: string) =>
  */
 export type LinkOpened =
   | { kind: "project"; path: string }
-  | { kind: "thread"; threadId: string };
+  | { kind: "thread"; threadId: string }
+  | { kind: "tab"; path: string }
+  | { kind: "layout"; layoutId: string }
+  | { kind: "settings"; page: string };
 
 export const LINK_OPENED_EVENT = "link://opened";
+
+/** Every link but a project's is held in the host until this window asks for it (#1003). */
+export const LINK_WAITING_EVENT = "link://waiting";
+export const linkNext = () => invoke<LinkOpened | null>("link_next");
 
 // --------------------------------------------------- the project's .tervin/
 
@@ -6718,6 +6725,24 @@ export const editorChoose = (choice: string, command: string | null) =>
 /** Open a file in the chosen editor. Refused with `no_editor` while files open in Tervin. */
 export const openInEditor = (path: string, line: number | null, column: number | null, confirmed = false) =>
   invoke<OpenOutcome>("open_in_editor", { path, line, column, confirmed });
+
+/** One rule for web addresses: `site` opens in the application at `app`, if it is still `found`. */
+export interface WebLinkRule {
+  site: string;
+  name: string;
+  app: string;
+  found: boolean;
+}
+
+export const webLinkRules = () => invoke<WebLinkRule[]>("web_link_rules");
+/** The host asks for the application and stores it. Null: the person chose none. */
+export const webLinkRuleChoose = (site: string) => invoke<WebLinkRule[] | null>("web_link_rule_choose", { site });
+export const webLinkRuleRemove = (site: string) => invoke<WebLinkRule[]>("web_link_rule_remove", { site });
+/**
+ * Open an address by its rule. False is the default browser's. The host says itself what went wrong,
+ * so nothing but a page with no host behind it is caught here.
+ */
+export const webLinkOpen = (url: string) => invoke<boolean>("web_link_open", { url }).catch(() => false);
 
 /** macOS's answer about starting Tervin at login, changed first when `on` is given. */
 export interface LoginItem {

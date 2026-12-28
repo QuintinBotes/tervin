@@ -569,12 +569,17 @@ divider and asserts where it lands, which passes locally and fails on the runner
 **`tervin://` links, which navigate and cannot run.** A built Tervin claims the `tervin` url
 scheme, so macOS hands it any link on that scheme with nothing behind it but a click on text that
 need not say where it goes. The rule is one sentence: **a link may say what to look at, and may
-not say what to do.** Two verbs exist, `project` and `thread`, both naming something already on
-the machine, and there is no verb that runs a command, opens a pane, writes to a pty, starts an
+not say what to do.** Five verbs exist, `project`, `thread`, `tab`, `layout` and `settings`, each naming
+something already on the machine, and there is no verb that runs a command, writes to a pty, starts an
 agent, answers a permission or changes a setting, absent from the type rather than refused by a
-check. Four bounds beyond that allowlist: a query string or fragment is refused *even on the two
+check. `tab` opens a plain login shell in a folder, never your default profile's program, and types nothing
+in it. `layout` names one layout you saved, never a file, and always shows its folders, programs and
+commands first; it opens on your press, and its commands are run only if it is a template that asks something, as for one
+you open yourself. `settings` shows a page, which reads what opening Settings always reads (#1003). None of these, nor a
+Thread, opens while a sheet or a dialog is open.
+Four bounds beyond that allowlist: a query string or fragment is refused *even on the
 accepted verbs*, since a parameter is the shape a link takes when it wants to carry an
-instruction; a project path is percent-decoded, refused for a `..` or a control character,
+instruction; the path of a project or a tab is percent-decoded, refused for a `..` or a control character,
 resolved through its symlinks and measured against the open project and your home directory, the
 same two roots `open_path` uses but with the opposite answer, because that command can ask you and
 here there is nobody to ask; a `thread` id must name a Thread the workspace already holds; and a
@@ -1555,6 +1560,15 @@ begins with `/` or follows a long option you wrote, such as `--file=`
 script or another wrapper of your own is trusted: what it does with the file's name is not seen.
 `settings.toml` can choose a known editor and can neither name your own command nor choose it. A file
 outside the project and your home folder asks first, as it does for the default application.
+
+### The app a web address opens in
+
+A rule names an application you picked in the open dialog (#1003), and the address comes from anybody.
+`crates/tervin-app/src/web_links.rs` takes `http` and `https` only, matches the host its parser read, so
+`https://github.com@evil.example/` is not github.com, and hands that same parsed text to `/usr/bin/open` as one
+argument, never through a shell. `settings.toml` cannot hold a rule, because a program can write that file. What
+the app does with the address is the app's. The host opens the dialog, so the web view cannot name an app. If it is gone, a macOS alert says so and opens your default browser only
+if you say yes.
 
 ### The Ghostty config, which can name any file
 

@@ -115,7 +115,7 @@ Tervin also attaches to sessions you already have. `tmux -CC` windows become tab
 
 ## Driving Tervin from outside
 
-Three ways in, each off until you turn it on and each gated: **`tervin://`** navigates and never runs, **`tervin ctl`** is a local socket whose acting verbs reach Tervin Rules as an external tool, and **AppleScript** gets a dictionary with no `do script`. Approvals can be answered from a Notification Center banner, and Touch ID can sit in front of High and Critical approvals. [SECURITY.md](SECURITY.md) has the detail.
+Three ways in, each off until you turn it on and each gated: **`tervin://`** opens a project, a Thread, a tab, a saved layout or a page of Settings and never runs anything, **`tervin ctl`** is a local socket whose acting verbs reach Tervin Rules as an external tool, and **AppleScript** gets a dictionary with no `do script`. Approvals can be answered from a Notification Center banner, and Touch ID can sit in front of High and Critical approvals. [SECURITY.md](SECURITY.md) has the detail.
 
 ## Building it yourself
 

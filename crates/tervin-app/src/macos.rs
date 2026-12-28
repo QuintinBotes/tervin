@@ -604,18 +604,20 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
         MacosRow::caveated(
             "url_scheme",
             "URL scheme (tervin://)",
-            "A link that opens a project or a Thread.",
-            "The built app claims `tervin://` and answers two verbs, both of them nouns: \
-             `project` names a directory and `thread` names a conversation already on \
-             record. Everything else is refused by name: another verb, a query or a \
+            "A link that opens a project, a Thread, a tab, a saved layout or a page of Settings.",
+            "The built app claims `tervin://` and answers five verbs, all of them nouns: \
+             `project` and `tab` name a directory, `thread` names a conversation already on \
+             record, `layout` a layout you saved and `settings` a page of Settings. \
+             Everything else is refused by name: another verb, a query or a \
              fragment, a `..`, a control character, a directory outside the open project \
              and your home directory. A link navigates and runs nothing. What is not \
              claimed is the click: a development build registers nothing with \
              LaunchServices, so this works from the built Tervin.app only and no test in \
              the suite has ever opened a link, and nobody has opened one by hand. \
-             The two verbs also do different amounts: `project` \
-             changes the directory Tervin is pointed at, and `thread` opens a conversation \
-             already on record without resuming it. A Thread whose session has ended stays \
+             They do different amounts: `project` \
+             changes the directory Tervin is pointed at, `tab` starts your own shell there, \
+             `layout` shows its folders and commands and asks before it opens, and `thread` \
+             opens a conversation without resuming it. A Thread whose session has ended stays \
              ended.",
         ),
         MacosRow::caveated(
