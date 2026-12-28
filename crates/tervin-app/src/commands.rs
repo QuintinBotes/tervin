@@ -12279,8 +12279,11 @@ pub async fn notification_settings_save(
 ) -> Result<()> {
     let store = state.store.clone();
     blocking(move || {
+        // Only then: giving held notices their end again could bring back one just withdrawn.
+        let hours = matches!(&change, crate::settings_file::RowChange::Fields { set, .. }
+            if set.contains_key("quietHours"));
         if merge_notifications(&store, &crate::settings_file::path(), change)? {
-            {
+            if hours {
                 // As stored now and under the lock, so of two windows' hours the last ones hold.
                 let _guard = crate::settings_file::lock();
                 let now = crate::state::notification_prefs_in(&store);
@@ -12301,12 +12304,17 @@ pub fn merge_notifications(
     change: crate::settings_file::RowChange,
 ) -> Result<bool> {
     use crate::macos::notify::NotificationPrefs;
-    let bad = |e: serde_json::Error| {
+    let refused = |why: String| {
         CommandError::new(
             "bad_notification_settings",
-            format!("the notification settings could not be saved: {e}"),
+            format!("the notification settings could not be saved: {why}"),
         )
     };
+    // An empty list would be read as every setting at its default.
+    if matches!(change, crate::settings_file::RowChange::List { .. }) {
+        return Err(refused("they are not a list".into()));
+    }
+    let bad = |e: serde_json::Error| refused(e.to_string());
     crate::settings_file::change_row(store, path, crate::state::NOTIFICATIONS_KEY, |stored| {
         let held: NotificationPrefs = stored
             .and_then(|raw| serde_json::from_str(raw).ok())
@@ -22910,7 +22918,7 @@ mod tests {
         let row = store.kv_get(crate::state::NOTIFICATIONS_KEY).unwrap();
         for bad in [
             serde_json::json!({"fields": {"set": {"slack": {"includeCommand": "yes"}}}}),
-            serde_json::json!({"list": {"by": null, "put": [1]}}),
+            serde_json::json!({"list": {"by": null, "put": []}}),
         ] {
             merge_notifications(&store, &file, change(bad)).expect_err("a bad change was stored");
         }

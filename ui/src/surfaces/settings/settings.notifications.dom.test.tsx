@@ -153,6 +153,22 @@ describe("the Slack column", () => {
     await waitFor(() => expect(cell().getAttribute("aria-checked")).toBe("false"));
   });
 
+  it("reads_the_settings_only_once_it_would_hear_another_window_change_them", async () => {
+    let listening = () => {};
+    vi.spyOn(api, "on").mockImplementation(
+      () => new Promise((resolve) => {
+        const before = listening;
+        listening = () => (before(), resolve(() => {}));
+      }),
+    );
+    const opened = open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.notificationSettings).not.toHaveBeenCalled();
+    listening();
+    await opened;
+    expect(api.notificationSettings).toHaveBeenCalledTimes(1);
+  });
+
   it("follows_a_notice_changed_in_another_window_or_in_the_file", async () => {
     const heard = new Map<string, (payload: unknown) => void>();
     vi.spyOn(api, "on").mockImplementation(async (event, listen) => {

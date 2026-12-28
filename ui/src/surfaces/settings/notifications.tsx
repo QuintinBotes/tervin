@@ -57,7 +57,6 @@ function usePreferences(read: boolean) {
   );
   useEffect(() => {
     if (!read) return;
-    void reread();
     const moved = () => {
       rowMoved(api.NOTIFICATIONS_KEY);
       void reread();
@@ -66,6 +65,8 @@ function usePreferences(read: boolean) {
       api.on<api.SettingChanged>(api.SETTING_CHANGED_EVENT, ({ key }) => key === api.NOTIFICATIONS_KEY && moved()),
       api.on<api.ConfigReloaded>("config://reloaded", ({ file, applied }) => file === "settings" && applied && moved()),
     ];
+    // Read once these listen, or a change made in between would be missed.
+    void Promise.allSettled(heard).then(reread);
     return () => heard.forEach((listening) => void listening.then((stop) => stop(), () => {}));
   }, [read, reread]);
 

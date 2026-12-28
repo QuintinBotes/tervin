@@ -56,8 +56,12 @@ export async function readRow<T = string | null>(
   for (;;) {
     while (row.last) await row.last;
     const before = row.moved + allMoved;
-    const raw = await get();
-    if (before === row.moved + allMoved) return raw;
+    try {
+      const raw = await get();
+      if (before === row.moved + allMoved) return raw;
+    } catch (e) {
+      if (before === row.moved + allMoved) throw e;
+    }
   }
 }
 
