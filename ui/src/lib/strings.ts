@@ -3911,7 +3911,7 @@ export const STRINGS = {
     "Which process owns your panes' pseudo-terminals: a process of its own in the background, called the daemon, or this window where that could not be used. The daemon keeps panes running past a crashed window, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited: nothing observed it exit.",
   "settings.pauseAgents": "Pause idle agents",
   "settings.pauseAgents.hint":
-    "For an agent in a pane that says when its turn ends, as Claude Code does. One that works or waits for you is left alone. Paused, it and the MCP servers it started do nothing, their own timers and connections included, until you go there or type.",
+    "For an agent in a pane that says when its turn ends, as Claude Code does. Never while it works or waits for you. It and its MCP servers then do nothing until you go there or type.",
   "settings.pauseAgents.never": "Never",
   "settings.pauseAgents.after": "{n} min",
   "settings.keepTerminals": "Terminals that keep running",
