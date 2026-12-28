@@ -1011,7 +1011,9 @@ fn a_pane_opened_while_its_program_writes_has_its_cursor_after_the_last_of_it() 
             .strip_prefix("\u{1b}[")
             .and_then(|rest| rest.split_once('C'))
             .map_or(0, |(n, _)| n.parse::<usize>().unwrap());
-        assert_eq!(column, last.len(), "{last:?} {after:?}");
+        // tmux can have read the return that ends a line and not yet the line feed.
+        let returned = column == 0 && last == "abcdefghijkl";
+        assert!(column == last.len() || returned, "{last:?} {after:?}");
         middles += usize::from(column > 0);
     }
     assert!(middles > 0, "no capture was taken in the middle of a line");
