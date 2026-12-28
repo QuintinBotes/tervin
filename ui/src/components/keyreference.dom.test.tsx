@@ -64,6 +64,8 @@ function paneInput(container: HTMLElement): Element {
 
 describe("the keyboard reference sheet", () => {
   it("every_default_binding_appears_in_the_reference_sheet", async () => {
+    // The text field's key is bound only while that setting is on (#1032).
+    useWorkspace.setState((s) => ({ appearance: { ...s.appearance, commandField: true } }));
     const view = await sheet();
 
     // Every id in the table, with the label and the chord read out of the row itself

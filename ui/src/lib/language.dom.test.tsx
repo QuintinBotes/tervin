@@ -25,10 +25,17 @@ afterEach(async () => {
 describe("which language", () => {
   it("follows_the_mac_and_is_english_where_there_is_no_file_for_it", () => {
     expect(languageFor("system", "nl-BE")).toBe("nl");
-    expect(languageFor("system", "fr-FR")).toBe("en");
+    expect(languageFor("system", "eo")).toBe("en");
     expect(languageFor("en", "nl-NL")).toBe("en");
     expect(languageFor("nl", "en-US")).toBe("nl");
     expect(languageFor("toString", "en-US")).toBe("en");
+  });
+
+  it("follows_a_chinese_mac_by_its_script_and_takes_a_chosen_tag_whole", () => {
+    for (const mac of ["zh", "zh-CN", "zh-SG", "zh-Hans", "zh-Hans-HK"]) expect(languageFor("system", mac)).toBe("zh-Hans");
+    for (const mac of ["zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN"]) expect(languageFor("system", mac)).toBe("en");
+    expect(languageFor("zh-Hans", "en-US")).toBe("zh-Hans");
+    expect(languageFor("zh", "en-US")).toBe("en");
   });
 
   it("a_launch_draws_the_remembered_language_first", async () => {

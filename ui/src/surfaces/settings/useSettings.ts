@@ -96,7 +96,11 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "otherTerminals", get name() { return t("settings.other"); }, get line() { return t("settings.other.line"); } },
     { id: "settingsSets", get name() { return t("settings.sets"); }, get line() { return t("settings.sets.line"); } },
   ],
-  approvals: [{ id: "triggers", get name() { return t("settings.triggers"); }, get line() { return t("settings.section.triggers"); } }],
+  approvals: [
+    { id: "triggers", get name() { return t("settings.triggers"); }, get line() { return t("settings.section.triggers"); } },
+    // Spec 060: a phone may refuse a request and never allow one.
+    { id: "phone", get name() { return t("settings.phone"); }, get line() { return t("settings.phone.line"); } },
+  ],
   notifications: [],
   readouts: [],
   agentTools: [
@@ -131,6 +135,7 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
     { id: "sidecars", get name() { return t("settings.sidecars"); }, get line() { return t("settings.section.sidecars"); } },
     // Spec 058: folders of data the person installed, never a project's.
     { id: "extensions", get name() { return t("settings.extensions"); }, get line() { return t("settings.section.extensions"); } },
+    { id: "browser", get name() { return t("settings.nav.browser"); }, get line() { return t("settings.section.browser"); } },
     { id: "ledger", get name() { return t("settings.ledger"); }, get line() { return t("settings.section.ledger"); } },
     { id: "macos", name: "macOS", get line() { return t("settings.section.macos"); } },
     // #926: here because it covers Appearance, Readouts, Keyboard and how much is explained.

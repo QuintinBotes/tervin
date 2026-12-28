@@ -65,11 +65,11 @@ export function QuickTerminalLook() {
         return reread();
       });
   };
-  const across = look.edge === "left" || look.edge === "right" ? "width" : "height";
+  const across = look.edge === "left" || look.edge === "right" ? "quickterminal.windowOfTheWidth" : "quickterminal.windowOfTheHeight";
 
   return (
     <Group
-      label={t("quickterminal.quickTerminalWindowOfThe", { round: Math.round(look.size * 100), across })}
+      label={t(across, { round: Math.round(look.size * 100) })}
       hint={t("quickterminal.inForceAtTheNext")}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3" data-testid="quick-look">

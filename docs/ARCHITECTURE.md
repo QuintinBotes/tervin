@@ -633,6 +633,18 @@ place that decides which address an outsider's metadata may name, by `preview_gu
 `mcp_servers.rs` is the commands, the list to choose from and the only writer of `mcp.json`, which keeps the person's order
 and refuses a file it cannot read.
 
+A phone may refuse a held request (#929, `specs/060-answer-from-phone`) through three files. `tervin-app/src/phone.rs` holds
+what it may do. `Act` is every act there is, and none of them allows: `Hands::refuse` makes the denial itself and is handed no
+outcome, so a mistake in the page or the door has nothing to carry a grant in. `Waiting` is the narrow row as a type, so a
+command or a title is left out by there being no field for it, and the ids it does hold are swapped for numbers. A
+challenge is filed with what it is for, and what is refused is read from that and never from the answer. The switch, the
+port and the phone are one `kv` row read again at every act, so another window or another Tervin that forgets the phone has
+forgotten it for a page already open. A refusal's last step waits 250 ms for that read and then goes by the last one, because
+an agent's hold can end while another process has the database. `tervin-app/src/phone_door.rs` is the listener on `127.0.0.1` and checks `Host` and `Origin`;
+who is calling is never read from the network. `tervin-app/src/phone_passkey.rs` is the WebAuthn check, for ES256 alone: the standard
+fixes that key's encoding to the byte, so it is compared and there is no CBOR reader. The port is kept between launches because
+the person's `tailscale serve` names it, and one that is taken is said and not replaced quietly.
+
 `tervin-app/src/variable_sets.rs` (#984) keeps named sets of variables for a terminal tab. `variables.toml` has the plain
 values, the secrets' names and the Keychain account each value is under. A value typed again gets a new account, and the file
 is written between putting the new one in and taking the old one out, so a failure at any step leaves a set that opens. An edit
@@ -2859,6 +2871,19 @@ marked; and no key at all until the echo of the last one is on the screen, becau
 would be typed after another line than the one it was drawn for. `promptLine` in `TerminalPane.tsx`
 says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh` holds the shell's half.
 
+**A command can be written in a text field at the pane's foot** (#1032, `Appearance.commandField`, off).
+`ui/src/terminal/commandfield.ts` holds when it is there and when it may take the keyboard, and holds the
+draft, which is in no store. `ctl/command_line.rs` is the host's half, the IPC command `command_line`: asked without
+text it says whether the pane's shell could take a line, by its signed prompt and by `terminal-core/src/job.rs`'s
+`line_editor`, which asks the kernel whether the shell itself is in front with its line editor reading. With
+text it empties the line and hands the text over with the key a submit uses, and answers ran, refused or unknown.
+It is in `ctl/` for those helpers; no verb of the socket reaches it (`no_agent_can_read_or_send_the_field`).
+While zsh reads, its terminal swaps Return and line break, so a line break is written as a Return, and a zsh whose
+terminal does not swap them is refused, and so is one that does not answer, for several lines, that its key is
+still there. Meanwhile `AppState::giving` holds the pane: what the window writes is kept and goes on after the
+answer, and what is sent only because of where the pane stands is refused. The field lies over the grid and moves the rows up, so no program
+is told of another size at each command.
+
 **What an option means is the program's own line or nothing** (#1008). `shell-integration/src/option_help.rs`
 reads the help text the rules above allowed, for the options already typed, and starts nothing itself.
 ⌘E's menu asks about the line as far as its last option, so a program whose options the shell completes
@@ -3376,7 +3401,7 @@ arrived would still be the very names that were read. It arrives under a name of
 `get` writes over a file that is there. The list is bytes, not text, because `sftp` splits words at bytes that are
 inside a letter.
 
-`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
+`session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press, and reads this Mac's own name from the same answer for the phone's page. A
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
 not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
 
@@ -5105,6 +5130,13 @@ for each connection. `carry_tls` holds a server's close back until the client's 
 type 23, and `Delegate::sign_in` never answers for a certificate it does not accept: a handshake that
 fails has CFNetwork judge the certificate again with fetching on, and trustd then sends a plain `GET`
 to the issuer address in it. `spikes.md`, "S1, finished for internet windows", has the measurements.
+
+**A window that keeps sign-ins is that process holding a seal** (#1038, `specs/059-browser-profile/plan.md`). Its web view's store still keeps
+nothing; `preview_keeps.rs` puts cookies and local storage into it at the start and takes them out again, and `profile_seal.rs` is the
+encrypted file and its Keychain key. Both run in the window's process alone. `browser_profile.rs` is Tervin's side: whether something is there, opening
+the window, and deleting the key and then the file. It is asked for by a word before the address on the channel, so `ps` shows any internet window. The channel stays
+open, so that Tervin can end the window and the window seals when Tervin goes. If WebKit's network process was replaced, its cookies went with it and the
+window stops keeping: an empty store must not be sealed over a full one.
 
 **A page in a pane is that same process, with a window that follows the pane** (#1029, `tervin-app/src/page_pane.rs`,
 `specs/page-pane-1029/plan.md`). A second web view in Tervin's own process would give up "a process with

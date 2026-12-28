@@ -6297,9 +6297,8 @@ export const LINES: LanguageFile["LINES"] = {
     "Alleen wat Threads van {agent} uitvoerden. Een opdracht die je in een gewoon paneel typte heeft geen Thread en staat hier dus niet, ook als ze past.",
   "universalSearch.thereIsNoTableBehind":
     "Hier zit geen tabel achter, dus dit is niet hetzelfde antwoord als “niets gevonden”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {Deze bron meldde # treffer} other {Deze bron meldde # treffers}}",
-  "universalSearch.andThisBuildCouldNot": "en deze build kon niet tekenen:",
+  "universalSearch.undrawn":
+    "Deze bron meldde {n, plural, one {# treffer} other {# treffers}}, en deze build kon {n, plural, one {hem} other {ze}} niet tekenen.",
   "universalSearch.notSearched": "niet doorzocht",
   "universalSearch.matches": "{n, plural, one {# treffer} other {# treffers}}",
   "universalSearch.soFar": "{counted} tot nu toe",
@@ -6441,6 +6440,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Er is niets geopend: sinds dit overzicht getekend werd, veranderde het project of waar de antwoorden naartoe leiden. Hieronder wordt het opnieuw gevraagd.",
   "workspaceDirectory.nothingWasOpened2": "Er is niets geopend:",
   "workspaceDirectory.theProjectChangedFrom": "Het project veranderde van",
+  "workspaceDirectory.changedTo": "naar",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "sinds dit overzicht getekend werd, dus er is niets geopend. Het overzicht hieronder wordt opnieuw gelezen voor het project waarin het venster is.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7120,7 +7120,10 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.tabSTreeIsNested":
     "De boom van tab {index} is meer dan {mAXCOMMITTEDDEPTH} niveaus diep, dus er opent niets uit deze indeling.",
   "layouts.thisTabHoldsNoOther": "Deze tab heeft geen ander paneel en wordt dus niet geopend.",
+  "layouts.names": "noemt",
+  "layouts.andAnother": "; en",
   "layouts.which": ", die",
+  "layouts.holds": "heeft",
   "layouts.aPaneOpensInOne": ". Een paneel opent in maar één tab, dus het opent daar.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", dat deze indeling niet definieert, dus dat deel van de boom is weggelaten.{notOpened}",
@@ -8615,8 +8618,8 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.notifyMe": "Mij een melding geven",
   "macos.thisIsOnAndThis":
     "Dit staat aan en deze Mac kan het niet vragen, dus elke goedkeuring met risico High of Critical wordt geweigerd, niet bevestigd. Er is niets uitgevoerd en geen verzoek verloren gegaan. Zet dit uit om ze weer in het goedkeuringsvenster te beantwoorden.",
-  "quickterminal.quickTerminalWindowOfThe":
-    "Venster van de snelle terminal · {round}% van de {across} van het scherm",
+  "quickterminal.windowOfTheWidth": "Venster van de snelle terminal · {round}% van de breedte van het scherm",
+  "quickterminal.windowOfTheHeight": "Venster van de snelle terminal · {round}% van de hoogte van het scherm",
   "quickterminal.inForceAtTheNext":
     "Geldt vanaf de volgende druk op zijn toets. Het bedekt de menubalk en het Dock niet.",
   "quickterminal.edgeOfTheScreenThe": "Rand van het scherm waar de snelle terminal opent",

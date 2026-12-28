@@ -69,6 +69,7 @@ const OVERLAYS: { field: string; open: () => void }[] = [
   { field: "savedCommandsOpen", open: () => useWorkspace.getState().setSavedCommands(true) },
   { field: "savedPromptsOpen", open: () => useWorkspace.getState().setSavedPrompts(true) },
   { field: "webPageOpen", open: () => useWorkspace.getState().setWebPage(true) },
+  { field: "keptSignIns", open: () => useWorkspace.setState({ keptSignIns: { address: "a.test", problem: null } }) },
   {
     field: "hostText",
     open: () =>

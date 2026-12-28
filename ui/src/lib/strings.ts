@@ -2286,6 +2286,42 @@ export const STRINGS = {
   "webpage.cut": "cut: the page is longer than Tervin attaches",
   "webpage.text": "The text of the page",
   "webpage.close": "Close",
+  // The window that keeps sign-ins (#1038).
+  "keptSignIns.palette": "Open a web page and stay signed in",
+  "keptSignIns.palette.ask":
+    "Enter a site's https address. Return opens it in the window that keeps your sign-ins: Tervin lets no agent open, read or drive it.",
+  "keptSignIns.label": "Keep your sign-ins?",
+  "keptSignIns.problem": "The window that keeps sign-ins did not open",
+  "keptSignIns.what":
+    "What is kept: cookies that have an end date, and what sites store in the page. A site that keeps its sign-in another way asks you again each time.",
+  "keptSignIns.where":
+    "Where: one encrypted file on this Mac, whose key is in your Keychain. Nothing is taken from Safari or another browser.",
+  "keptSignIns.agents": "Agents cannot use this window, and Tervin does not tell them that it is there.",
+  "keptSignIns.programs":
+    "An agent is also a program running as you. What keeps such a program out of the key is macOS's own question, which is not a wall: if a program asks for “Tervin browser profile” and you did not just open this window, answer Deny.",
+  "keptSignIns.not":
+    "Signing in with Google does not work here, nor do passkeys, pop-ups and downloads. After 30 days without use Tervin deletes what is kept.",
+  "keptSignIns.make": "Make the profile",
+  "keptSignIns.cancel": "Cancel",
+  "keptSignIns.close": "Close",
+  "keptSignIns.forget": "Forget everything",
+  "keptSignIns.forget.sure": "Yes, forget everything",
+  "keptSignIns.settings": "The window that keeps sign-ins",
+  "keptSignIns.settings.hint":
+    "Open a web page and stay signed in, in the command palette, opens it. Cookies and what sites store are in one encrypted file, whose key is in your Keychain. Agents cannot use the window.",
+  "keptSignIns.settings.kept": "Kept on this Mac",
+  "keptSignIns.settings.none": "Nothing is kept.",
+  "keptSignIns.settings.broken": "The key is in your Keychain and its file is gone, so nothing can be opened.",
+  "keptSignIns.settings.last": "Last used {when}. Deleted after 30 days without use.",
+  "keptSignIns.settings.sites": "Sites with something kept: {sites}",
+  "keptSignIns.settings.notYet": "The window is open. Its sites are listed once a page in it has loaded.",
+  "keptSignIns.settings.noSites": "The window is open. No site has anything kept yet.",
+  "keptSignIns.settings.closed": "Which sites are in it is inside the encrypted file, so it is listed only while the window is open.",
+  "keptSignIns.settings.sure": "This closes the window and signs you out of every site in it. It cannot be undone.",
+  "keptSignIns.settings.yes": "Forget",
+  "keptSignIns.settings.keep": "Keep",
+  "settings.nav.browser": "Browser",
+  "settings.section.browser": "Whether an internet window keeps your sign-ins, and forgetting them.",
   "agentsmd.ask": "Ask for a first AGENTS.md",
   "agentsmd.exists": "This project already has an AGENTS.md at its root, so nothing was put in the composer.",
   "agentsmd.note": "Puts a request in the composer. You read it and send it.",
@@ -2584,6 +2620,7 @@ export const STRINGS = {
 
   "pane.copy.refused":
     "The clipboard refused the write, so nothing was copied. The selection is still there, and Command-C copies it.",
+  "pane.paste.elsewhere": "Nothing was pasted: the pane was at another place when the clipboard had been read.",
   "pane.paste.refused": "The clipboard could not be read, so nothing was pasted. Command-V pastes it.",
   "pane.copy.joined": "Copy with lines joined",
   "pane.copy.joined.done": "{n, plural, one {Copied, with # line break taken out.} other {Copied, with # line breaks taken out.}}",
@@ -4171,6 +4208,33 @@ export const STRINGS = {
     "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
   // Whether a newer Tervin is published (#928). The commands are the README's; what a restart
   // ends is `RunEvent::Exit` in lib.rs and "What the daemon still does not do" in ARCHITECTURE.md.
+  "settings.phone": "Phone",
+  "settings.phone.line": "Refuse a waiting agent from your own phone, which can never allow one.",
+  "settings.phone.switch": "Let my phone refuse requests",
+  "settings.phone.hint":
+    "A page on your phone lists the agents that wait and can refuse them. It says which kind of action and how risky, and never " +
+    "the command, the title or the project. Allowing stays on this Mac.",
+  "settings.phone.needs":
+    "It works while Tervin is open and this Mac is awake, over your own Tailscale. With Tailscale's https on, this Mac's name " +
+    "is public in the certificate logs.",
+  "settings.phone.open": "Open on this Mac only, at port {port}.",
+  "settings.phone.run": "Run this yourself, once. Tervin does not run it. It takes the place of anything Tailscale serves at that address now:",
+  "settings.phone.end": "To end it, run {line}. Turning this switch off does not.",
+  "settings.phone.address": "Then open this on your phone:",
+  "settings.phone.never": "No phone has signed in yet, so Tervin cannot say whether yours can reach this Mac.",
+  "settings.phone.seen": "It last signed in {time}, so it could reach this Mac then.",
+  "settings.phone.pair": "Pair a phone",
+  "settings.phone.code": "Type this code on your phone within two minutes. It works once.",
+  "settings.phone.yours": "Is this yours?",
+  "settings.phone.asking": "A phone that calls itself {name} knew the code and made a passkey.",
+  "settings.phone.login": "Tailscale's header says {login}. Another program on this Mac can write that too, so it is no proof.",
+  "settings.phone.yes": "Yes, pair it",
+  "settings.phone.no": "No",
+  "settings.phone.paired": "{name}, paired {time}. It has to be paired again after 30 days.",
+  "settings.phone.forget": "Forget this phone",
+  "settings.phone.lost":
+    "If you lost it, remove it from your Tailscale account as well. Tervin cannot do that. Until you press Forget, its passkey " +
+    "also works on your other devices that share it.",
   "settings.newer": "Check for a newer version",
   "settings.newer.hint":
     "Asks api.github.com for Tervin's latest release, once a day while Tervin is open and on Check now. Nothing about you, this Mac or this version is sent; GitHub sees your network address.",
@@ -4545,6 +4609,37 @@ export const STRINGS = {
   "settings.guessTyping": "Show what you type at once on a slow link",
   "settings.guessTyping.hint":
     "In a pane whose shell is on another machine. Letters are underlined until it has shown them. Drawn only once it was seen to show what you type, so not at a password question, and not on a fast link.",
+  "settings.commandField": "Edit commands in a text field",
+  "settings.commandField.hint":
+    "For zsh and bash on this Mac. Your shell's own keys, vi mode and suggestions do not work in it.",
+  "commandField.label": "Command for",
+  "commandField.placeholder": "Write a command. Return runs it, Shift-Return adds a line.",
+  "commandField.here": "Text field for a command",
+  "commandField.gone": "The text field is away",
+  "commandField.shell": "Edit in the shell",
+  "commandField.sending": "Waiting for your shell",
+  "commandField.history": "Sent as written: {what} does not repeat an earlier command here.",
+  "commandField.unknown": "Tervin cannot tell whether this ran. Look above before you send it again.",
+  "commandField.refused.held": "That text holds a control character ({held}), which a shell reads as a key. Nothing was put in.",
+  "commandField.refused.control": "This holds a control character, which a shell reads as a key. Nothing ran.",
+  "commandField.refused.lines":
+    "bash runs each line as a command of its own, so more than one line is not sent there. Nothing ran.",
+  "commandField.refused.lineBreaks": "This terminal would not pass the line breaks on as you wrote them. Nothing ran.",
+  "commandField.refused.tooLong": "zsh can crash on a command this long. Shorten it or put it in a script. Nothing ran.",
+  "commandField.refused.notNow": "Your shell is not at an empty prompt any more. Nothing ran.",
+  "commandField.refused.notEmptied":
+    "Your shell did not answer that its line is empty. A search or another mode of its line may be open. Nothing ran.",
+  "commandField.refused.changed":
+    "Your shell did not take exactly this line: something of yours changed it, or it did not arrive whole. Look above before you send it again.",
+  "commandField.refused.shellLines":
+    "Your shell's line takes one line without tabs, because a line break there is a Return. Nothing was moved.",
+  "commandField.refused.shell": "Your shell is not at a prompt that can take this. Nothing was moved.",
+  "commandField.never.tmux": "No text field in this pane: Tervin cannot tell which machine a tmux pane is on.",
+  "commandField.never.elsewhere": "No text field in this pane: it is for a shell on this Mac.",
+  "commandField.never.otherShell":
+    "No text field in this pane: it needs zsh or bash on this Mac, with Tervin's shell integration.",
+  "commandField.never.keyTaken":
+    "No text field in this pane: another key binding is in the place of the one Tervin hands a line over with, or line editing is off.",
   "settings.fileAutosave.hint":
     "In the file panel, a second after you stop typing and only while the file is on screen. A file that changed on disk, or that cannot be written, is never saved by itself.",
   "settings.formatOnSave.hint":
@@ -6802,9 +6897,8 @@ export const STRINGS = {
     "Only what {agent}'s Threads ran. A command you typed in a plain pane has no Thread, so it is not here even if it matches.",
   "universalSearch.thereIsNoTableBehind":
     "There is no table behind these, so this is not the same answer as “nothing matched”.",
-  "universalSearch.thisSourceReportedMatches":
-    "{n, plural, one {This source reported # match} other {This source reported # matches}}",
-  "universalSearch.andThisBuildCouldNot": "and this build could not draw",
+  "universalSearch.undrawn":
+    "This source reported {n, plural, one {# match} other {# matches}} and this build could not draw {n, plural, one {it} other {them}}.",
   "universalSearch.notSearched": "not searched",
   "universalSearch.matches": "{n, plural, one {# match} other {# matches}}",
   "universalSearch.soFar": "{counted} so far",
@@ -6953,6 +7047,7 @@ export const STRINGS = {
     "Nothing was opened: since this review was drawn, the project or what the answers lead to changed. It is asked again below.",
   "workspaceDirectory.nothingWasOpened2": "Nothing was opened:",
   "workspaceDirectory.theProjectChangedFrom": "The project changed from",
+  "workspaceDirectory.changedTo": "to",
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "since this review was drawn, so nothing was opened. The review below is read again for the project the window is in.",
   "workspaceDirectory.whileOpenWasCheckingSo":
@@ -7696,7 +7791,10 @@ export const STRINGS = {
   "layouts.tabSTreeIsNested":
     "Tab {index}'s tree is nested more than {mAXCOMMITTEDDEPTH} levels deep, so nothing in this layout opens.",
   "layouts.thisTabHoldsNoOther": "This tab holds no other pane, so it is not opened.",
+  "layouts.names": "names",
+  "layouts.andAnother": "; and",
   "layouts.which": ", which",
+  "layouts.holds": "holds",
   "layouts.aPaneOpensInOne": ". A pane opens in one tab only, so it opens there.{notOpened}",
   "layouts.whichThisLayoutDoesNot":
     ", which this layout does not define, so that part of its tree is left out.{notOpened}",
@@ -9307,7 +9405,8 @@ export const STRINGS = {
     "This is on and this Mac cannot ask, so every High and Critical approval is refused, not confirmed. Nothing ran and no request was lost. Turn this off to answer them in the approval sheet again.",
 
   // surfaces/settings/quickterminal.tsx
-  "quickterminal.quickTerminalWindowOfThe": "Quick terminal window · {round}% of the screen's {across}",
+  "quickterminal.windowOfTheWidth": "Quick terminal window · {round}% of the screen's width",
+  "quickterminal.windowOfTheHeight": "Quick terminal window · {round}% of the screen's height",
   "quickterminal.inForceAtTheNext":
     "In force at the next press of its key. It covers neither the menu bar nor the Dock.",
   "quickterminal.edgeOfTheScreenThe": "Edge of the screen the quick terminal opens at",
@@ -10453,6 +10552,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.keepRunning.asks",
   "settings.keepRunning.risk",
   "settings.keepRunning.limits",
+  "settings.phone.hint",
+  "settings.phone.needs",
+  "settings.phone.login",
+  "settings.phone.lost",
   "settings.newer.hint",
   "settings.newer.ahead",
   "settings.newer.failed",

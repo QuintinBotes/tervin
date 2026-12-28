@@ -231,6 +231,14 @@ beforeEach(() => {
 // next test's events as well as its own.
 afterEach(cleanup);
 
+it("what_could_not_be_forgotten_or_kept_of_the_signed_in_window_is_said_at_once", async () => {
+  backend();
+  await mountApp();
+  const left = "Not everything was deleted. Still there: the key.";
+  await emit("browser-profile://said", left);
+  expect(useWorkspace.getState().notices).toContain(left);
+});
+
 describe("a command Tervin has seen start", () => {
   it("is_reported_as_running_against_the_pane_that_saw_it", async () => {
     backend();

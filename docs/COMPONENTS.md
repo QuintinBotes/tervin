@@ -206,6 +206,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `RowMenu.tsx` | a row's overflow menu on the stock dropdown, with a disabled row's reason at its foot; `RowMenuContent` is the sheet alone, for the menu a column of cards shares | `board.dom.test.tsx`, `agents.table.dom.test.tsx` |
 | `Toast.tsx` | one toast: a glyph for its tone, the sentence, at most one action, and a Dismiss where no clock takes it away | `shell/shell.dom.test.tsx` |
 | `Literal.tsx` | text a file or a program supplied, every space kept and every invisible character named | `components/workspace-layouts.dom.test.tsx`, `app.notices.dom.test.tsx` |
+| `CommandField.tsx` | the text field a command is written in at a pane's foot (#1032): empty, written, waiting for the shell, a sentence under it, or that sentence alone while the field is away | `components/terminal-commandfield.dom.test.tsx` |
 | `roles.tsx` | the five agent roles' glyphs; a role is told apart by glyph and name, never by colour | the surfaces that draw a role |
 
 Three stylesheets sit beside them. `terminal.css` draws the tab strip, which stays Tervin's own

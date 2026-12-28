@@ -3197,6 +3197,9 @@ pub mod touch_id {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) use platform::none_here;
+
+    #[cfg(target_os = "macos")]
     mod platform {
         use super::{Availability, Sensor, Verdict, ANSWER_TIMEOUT};
         use block2::RcBlock;
@@ -3279,6 +3282,17 @@ pub mod touch_id {
                 Ok(()) => Availability::Ready,
                 Err(error) => Availability::Unavailable(describe(&error)),
             }
+        }
+
+        /// Whether this Mac has no Touch ID at all, as against one that will not answer now. Only
+        /// the first may be gone on without; locked out after wrong fingers is the second.
+        pub fn none_here() -> bool {
+            const NOT_AVAILABLE: isize = -6;
+            const NOT_ENROLLED: isize = -7;
+            const NOT_PAIRED: isize = -12;
+            LAContext::new()
+                .can_evaluate(POLICY_BIOMETRICS)
+                .is_err_and(|e| [NOT_AVAILABLE, NOT_ENROLLED, NOT_PAIRED].contains(&e.code()))
         }
 
         /// The real sensor.

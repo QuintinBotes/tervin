@@ -29,6 +29,7 @@ pub mod argument_choices;
 pub mod assistant;
 pub mod attach;
 pub mod block_watch;
+pub mod browser_profile;
 pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
@@ -100,12 +101,19 @@ pub mod pane_move;
 pub mod partner;
 pub mod past_notices;
 pub mod peer;
+pub mod phone;
+pub mod phone_door;
+pub mod phone_passkey;
 pub mod ports;
 pub mod preview;
 pub mod preview_control;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
+mod preview_keeps;
+#[cfg(target_os = "macos")]
 mod preview_window;
+#[cfg(target_os = "macos")]
+mod profile_seal;
 pub mod project_rules;
 pub mod proofmesh;
 pub mod proofmesh_watch;
@@ -1236,6 +1244,7 @@ pub fn run() -> anyhow::Result<()> {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             commands::drive_sweep(&state);
+            browser_profile::sweep(&state);
             assistant::sweep(&state);
         });
     }
@@ -1540,6 +1549,7 @@ pub fn run() -> anyhow::Result<()> {
             // After the project is known and the window is there: a fire's Threads are drawn in it.
             routines::watch(Arc::clone(&ctl_state), handle.clone());
             newer_version::watch(Arc::clone(&ctl_state.store));
+            phone::start(&ctl_state, handle.clone());
 
             config_watch::spawn(
                 watch_state,
@@ -1568,6 +1578,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_attach,
             commands::pty_write,
             commands::pty_write_not_run,
+            ctl::command_line::command_line,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
             far_shell::far_shell_complete,
@@ -1763,6 +1774,11 @@ pub fn run() -> anyhow::Result<()> {
             newer_version::newer_version_read,
             newer_version::newer_version_switch,
             newer_version::newer_version_check,
+            phone::phone_status,
+            phone::phone_switch,
+            phone::phone_pair,
+            phone::phone_pair_answer,
+            phone::phone_forget,
             commands::agents_add_acp,
             commands::agents_add_local_model,
             commands::agents_save_profiles,
@@ -1777,6 +1793,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_interrupt,
             commands::preview_open,
             commands::internet_open,
+            browser_profile::browser_profile_status,
+            browser_profile::browser_profile_open,
+            browser_profile::browser_profile_forget,
             commands::drive_list,
             commands::drive_grant,
             commands::drive_stop,
