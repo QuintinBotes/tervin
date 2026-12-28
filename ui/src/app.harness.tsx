@@ -88,6 +88,9 @@ export function installBrowserGaps(): void {
     disconnect(): void {}
   };
 
+  // CodeMirror measures text in a frame callback, so without this the throw lands in whichever test is running.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
   // xterm's CoreBrowserService watches the device pixel ratio through a media
   // query and registers with the deprecated `addListener`. jsdom has no
   // `matchMedia` whatsoever, so this is the whole of it rather than a patch.
