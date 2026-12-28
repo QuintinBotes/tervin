@@ -8311,6 +8311,332 @@ export const LINES: LanguageFile["LINES"] = {
   "rewrite.thereIsNoStashIn": "Nu există niciun stash în acest repository.",
   "rewrite.stashesBelongToTheWhole":
     "Stash-urile aparțin întregului repository, indiferent în ce checkout au fost făcute.",
+  "rewrite.apply": "Aplicați",
+  "rewrite.appliedToAndKept": "Aplicat la {where} și păstrat.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Aplicat la {where} și scos din listă. git stash store {sha} îl pune la loc.",
+  "rewrite.drop": "Drop",
+  "rewrite.thisTakesOffTheList": "Aceasta scoate „{subject}” din listă fără să îl aplice.",
+  "rewrite.droppedUntilGitCleansUp":
+    "Eliminat. Până când git face curățenie, git stash store {sha} îl pune la loc.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Alegeți a cui copie a repository-ului să faceți rebase peste directorul proiectului.",
+  "rewrite.readingTheCommits": "Se citesc commit-urile.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} few {# commit-uri} other {# de commit-uri}} din {branch}, cele mai vechi primele, peste {target}, unde este directorul proiectului.",
+  "rewrite.thisCopyOfTheRepo":
+    "Această copie a repository-ului sau directorul proiectului s-a mutat de când au fost citite aceste commit-uri. Reîmprospătați ca să le citiți din nou.",
+  "rewrite.runTheRebase": "Rulați rebase-ul",
+  "rewrite.andLeavesOut": "și lasă în afară {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin stochează mai întâi în git fiecare mesaj nou; comanda îl numește după ID.",
+  "rewrite.thisRewritesRunItWhen":
+    "Aceasta rescrie {branch}{dropped}. Rulați-o când niciun agent nu lucrează în această copie a repository-ului. git branch <name> {headSha} aduce înapoi ce a înlocuit.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "Rebase-ul s-a oprit pe parcurs. Rezolvați-l la „Conflicte”. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase-ul s-a oprit pe parcurs.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebase făcut. git branch <name> {before} aduce înapoi ce a înlocuit.",
+  "rewrite.chooseWhoseCopyOfThe2": "Alegeți a cui copie a repository-ului să îi vedeți checkpoint-urile.",
+  "rewrite.readingTheCheckpoints": "Se citesc checkpoint-urile.",
+  "rewrite.noCheckpointYetOneIs":
+    "Niciun checkpoint încă. Se face unul înainte ca fiecare prompt să ajungă la agent și după fiecare comandă care se termină aici.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Făcute înainte ca fiecare prompt să ajungă la agent și după fiecare comandă terminată aici, cele mai noi primele. Fișierele ignorate de git și repository-urile clonate în acesta nu sunt în ele, iar o restaurare le lasă în pace. Opriți agentul înainte de restaurare.",
+  "rewrite.restore": "Restaurați",
+  "rewrite.thisPutsTheFilesIn":
+    "Aceasta readuce fișierele din această copie a repository-ului cum erau aici. Commit-urile rămân cum sunt. Tervin face mai întâi un checkpoint al fișierelor cum sunt acum, deci nu se pierde nimic.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Restaurat. Checkpoint-ul {before} conține fișierele cum erau, iar restaurarea lui le pune la loc.",
+  "verdict.currentRole": "{roleName} (Role-ul curent)",
+  "verdict.noRole": "Niciun Role",
+  "verdict.runtimeNotRecorded": "runtime neînregistrat",
+  "verdict.runtimeLastRecorded": "{runtimeName} (ultimul runtime înregistrat)",
+  "verdict.testsReportedInTheOutput":
+    ", teste raportate în output-ul comenzii {testsCommand}: {passed} trecute, {failed} eșuate",
+  "verdict.noTestRunObserved": ", nicio rulare de teste observată",
+  "verdict.on": "{role} pe {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Modificarea lui nu a putut fi citită",
+  "verdict.changedSinceTheBase": "{files} modificate față de bază",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} în afara directorului acestui proiect, pe care o aprobare le include și ele în merge",
+  "verdict.notCommittedWhichAnApproval":
+    "{uncommitted} fără commit, pe care o aprobare nu le include în merge",
+  "verdict.testsReportedInTheOutput2":
+    "Teste raportate în output-ul comenzii {testsCommand}: {passed} trecute, {failed} eșuate",
+  "verdict.noTestRunObserved2": "Nicio rulare de teste observată",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Verdictele în așteptare nu au putut fi reîmprospătate: {reason}",
+  "verdict.approve": "Aprobați",
+  "verdict.approveAndMerge": "Aprobați și faceți merge",
+  "verdict.pickedOnTheVerdictIs": "{title} ales pe {key}. Verdictul este despre munca lui.",
+  "verdict.recordingTheVerdict": "Se înregistrează verdictul",
+  "verdict.waitingForGithub": "Se așteaptă GitHub",
+  "verdict.readingPendingVerdicts": "Se citesc verdictele în așteptare",
+  "verdict.chooseTheTaskThisVerdict": "Alegeți Task-ul despre care este acest verdict",
+  "verdict.pickALaneFirst": "Alegeți mai întâi un lane",
+  "verdict.thePickedLanesBranchCould": "Branch-ul lane-ului ales nu a putut fi citit",
+  "verdict.reconcileTheIncompleteLaunchBefore":
+    "Reconciliați lansarea incompletă înainte de „Aprobați și faceți merge”",
+  "verdict.writeANoteBeforeSend": "Scrieți o notă înainte de „Trimiteți înapoi” sau „Respingeți”",
+  "verdict.writeTheReasonForApproving": "Scrieți în notă motivul aprobării peste Unknot",
+  "verdict.approvedAtNothingIsMerged": "{key}: Aprobat la {head}. Nu se face merge la nimic.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Aprobat. GitHub îi făcuse deja merge; worktree-ul și branch-ul sunt păstrate.",
+  "verdict.approvedAndSquashMergedThe":
+    "Aprobat și merge cu squash; worktree-ul și branch-ul au fost șterse.",
+  "verdict.approvedNoWorktreeToDelete": "Aprobat. Niciun worktree de șters și nu s-a făcut niciun merge.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Respins și anulat; orice worktree este păstrat până la arhivare.",
+  "verdict.sentBackToInProgress": "Trimis înapoi în „În lucru” cu nota drept următorul prompt.",
+  "verdict.sentBackToReadyFor":
+    "Trimis înapoi la „Ready for agent” cu nota atașată. Niciun Thread căruia să i se dea un prompt în această fereastră.",
+  "verdict.itsCardSaysWhatBecame": "Cardul lui spune ce s-a întâmplat cu celelalte lane-uri.",
+  "verdict.pickTheLaneThisVerdict":
+    "Alegeți lane-ul despre care este acest verdict. Munca lui devine a Task-ului, iar alegerea se face o singură dată.",
+  "verdict.rejectNeedsNoPickIt":
+    "„Respingeți” nu are nevoie de alegere: oprește fiecare lane și le păstrează worktree-urile până când Task-ul este arhivat.",
+  "verdict.anyVerdictStopsTheOther":
+    "Orice verdict oprește celelalte lane-uri. „Aprobați” le elimină apoi worktree-urile unde nu este nimic fără commit și le păstrează branch-urile. Fișierele ignorate de git dispar odată cu un worktree.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Reconciliați lansarea incompletă înainte de „Aprobați și faceți merge”; lipsește înregistrarea branch-ului sau a worktree-ului ei.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. „Respingeți” îl păstrează până la arhivare; „Aprobați și faceți merge” îl șterge, cu branch-ul lui, după ce merge-ul ajunge.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Niciun worktree de șters. „Aprobați” înregistrează verdictul fără să facă un merge.",
+  "verdict.or": "{approveLabel} sau",
+  "verdict.aRunningThreadWasObserved":
+    "Un Thread în rulare a fost observat în această fereastră la ultima reîmprospătare. „Trimiteți înapoi” verifică din nou înainte de a trimite această notă; {github}„Respingeți” îi cere să se oprească.",
+  "verdict.noThreadToPromptWas":
+    "Niciun Thread căruia să i se dea un prompt nu a fost observat în această fereastră la ultima reîmprospătare. „Trimiteți înapoi” verifică din nou și atașează nota la „Ready for agent” dacă niciunul nu rulează.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Starea de activitate a Thread-urilor acoperă doar această fereastră; un Thread aflat sub un daemon pe care această fereastră nu l-a pornit nu este observat aici.",
+  "verdict.squashIntoAsReviewLast": "Squash în {landsOn}, cum l-a citit ultima oară Review",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash în branch-ul proiectului, numit aici după ce se citește modificarea Task-ului",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Setările pe proiect pentru squash, merge sau rebase nu sunt construite încă.",
+  "verdict.theCommitMessageUsesThe":
+    "Mesajul de commit folosește cheia Task-ului, titlul și atribuirea disponibilă; editarea lui aici nu este construită încă.",
+  "verdict.theLanesConvergedEveryOne":
+    "Lane-urile au convers: fiecare care a rulat a pus în commit același conținut",
+  "verdict.taskAwaitingVerdict": "Task care așteaptă verdict",
+  "verdict.chooseATask": "Alegeți un Task",
+  "verdict.tasksInReview": "Task-uri în Review",
+  "verdict.noGateWasRecordedFor": "Niciun gate nu a fost înregistrat pentru acest Task",
+  "verdict.sendBack": "Trimiteți înapoi",
+  "verdict.reject": "Respingeți",
+  "runs.theRunsCouldNotBe": "Rulările nu au putut fi citite",
+  "runs.readRunsAgain": "Citiți rulările din nou",
+  "runs.noRunsMatchThisPage": "Nicio rulare nu se potrivește cu această pagină",
+  "runs.showNewestRuns": "Arătați cele mai noi rulări",
+  "runs.newTabInTheCommand": "„Filă nouă” din paleta de comenzi",
+  "runs.opensAShellItsFinished": "deschide un shell; comenzile terminate apar aici.",
+  "runs.theTraceCouldNotBe": "Urma nu a putut fi citită",
+  "runs.readTraceAgain": "Citiți urma din nou",
+  "runCheckpoints.passed": "{passed} trecute",
+  "runCheckpoints.failed": "{failed} eșuate",
+  "runCheckpoints.theSameFilesAsThe": "Aceleași fișiere ca în commit-ul scos în checkout",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Neschimbat față de checkpoint-ul dinainte",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} față de checkpoint-ul dinainte",
+  "runCheckpoints.checkpointsOnRun": "Checkpoint-uri pe run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Se citesc checkpoint-urile.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Niciun checkpoint încă. Se face unul după fiecare comandă care se termină în copia repository-ului acestui Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin nu are niciun checkpoint al comenzilor acestui Thread. Se fac doar pentru un agent cu propria copie a repository-ului și dispar când acea copie este eliminată.",
+  "runs.you": "Dumneavoastră",
+  "runs.sidecarTervinStarted": "{name} (sidecar pornit de Tervin)",
+  "runs.extensionsProgram": "{id} (programul extensiei)",
+  "runs.notKnown": "necunoscut",
+  "runs.anActorThisBuildCannot": "un actor pe care această versiune nu îl poate citi",
+  "runs.notObserved": "neobservat",
+  "runs.rowsCheckedEverySealAgreed": "{checked} rânduri verificate; fiecare sigiliu s-a potrivit.",
+  "runs.firstBrokenSealRowRun":
+    "Primul sigiliu rupt: rândul {atSeq}, Run {runId}; {checked} rânduri verificate. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Nu se poate citi rândul {atSeq}, Run {runId}; {checked} rânduri verificate. {detail}",
+  "runs.theEndDoesNotMatch": "Capătul nu se potrivește: {detail}; {checked} rânduri verificate.",
+  "runs.sealCannotDecideAtRow":
+    "Sigiliul nu poate decide la rândul {atSeq}, Run {runId}; {checked} rânduri verificate. {detail}",
+  "runs.theTraceCouldNotBe2": "Urma nu a putut fi copiată: {reason}",
+  "runs.theChainCouldNotBe": "Lanțul nu a putut fi verificat: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Rulările înregistrează ce s-a întâmplat; evenimentele Thread-ului arată ce s-a observat.",
+  "runs.thisPageReachedItsLimit": "; această pagină a atins limita, deci pot rămâne altele",
+  "runs.rowsReadNewestFirst": "{n} rânduri citite, cele mai noi primele{runs}.",
+  "runs.traceCopiedAsMarkdown": "Urma copiată ca Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Clipboardul a refuzat urma.",
+  "runs.copiedAsAnUnsignedIn":
+    "Copiat ca declarație in-toto nesemnată. Aceasta nu este o semnătură: oricine poate rescrie întregul fișier poate rescrie și lanțul odată cu el.",
+  "runs.theClipboardRefusedTheStatement": "Clipboardul a refuzat declarația.",
+  "settings.typeACommandLineTo": "Tastați mai întâi o linie de comandă de încercat.",
+  "about.theAgentNativeTerminalWorkspace": "Spațiul de lucru în terminal, nativ pentru agenți.",
+  "about.version": "Versiunea {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Baza de date a spațiului de lucru, Block-urile, evenimentele și jurnalul de audit sunt stocate local.",
+  "about.noTelemetryNoCloudSync": "Fără telemetrie. Fără sincronizare în cloud. Fără cont.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin însuși ajunge în rețea doar în locurile listate în SECURITY.md, fiecare cu ce duce. Un agent pe care îl rulați este un program separat și se conectează la propriul furnizor. Pentru fiecare server MCP HTTP pe care îl activați, Tervin dă unui agent ACP compatibil adresa URL și anteturile, inclusiv orice token bearer. Agentul se conectează la server.",
+  "agents.tervinDidNotFindThe": "Tervin nu a găsit {displayName}. Nota de mai jos spune cum se instalează.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin a găsit {displayName} gata de pornire. Descoperirea nu rulează nicio tură, deci aceasta nu dovedește că funcționează.",
+  "agents.tervinFoundAndItIs":
+    "Tervin a găsit {displayName}, iar acesta nu este gata. Nota de mai jos spune de ce.",
+  "agents.duplicateId": "ID dublat: {shadowedProfileNote}",
+  "agents.sharedAccount": "cont comun",
+  "agents.aVariableShownAs": "O variabilă arătată ca",
+  "agents.isReadFromTheEnvironment":
+    "este citită din mediul în care a fost lansat Tervin; Tervin nu îi stochează valoarea. Dacă nu este setată acolo, Thread-ul nu pornește și spune care lipsește.",
+  "agents.profilesLiveIn": "Profilurile se află în",
+  "agents.theTervinConfigDirectory": "directorul de configurație Tervin",
+  "agents.andAnEditThatDoes":
+    ", iar o editare care nu se parsează este raportată, cu profilurile încărcate lăsate în uz.",
+  "agents.mcpServersForAcpAgents": "Serverele MCP pentru agenții ACP se află în",
+  "agents.readByEachSessionAs": ", citit de fiecare sesiune la pornire.",
+  "agents.addProfile": "Adăugați un profil",
+  "agents.lookingForInstalledAgents": "Se caută agenți instalați…",
+  "agents.tervinGates": "Gate-uri Tervin",
+  "agents.observed2": "Observat",
+  "agents.theListsBelowAreThings":
+    "Listele de mai jos sunt lucruri care s-au întâmplat, iar un runtime fără niciunul din ele lipsește în loc să fie arătat cu zero.",
+  "agents.supportedWhereARuntimeSupports":
+    "Suportat unde un runtime îl suportă și necerut nicăieri: gate-ul de permisiune, planul și evenimentele de instrumente proprii Tervin nu trec prin MCP.",
+  "agents.channelRelay": "Releu de canal {level}: {channelRelay}",
+  "agents.servers": "{n} servere",
+  "agents.n1ToolInTheSession": "1 instrument în sesiune",
+  "agents.toolsInTheSession": "{tools} instrumente în sesiune",
+  "agents.mcpServersForAcpAgents2": "Serverele MCP pentru agenții ACP sunt configurate în",
+  "agents.whichEachSessionReadsAs":
+    ", pe care fiecare sesiune îl citește la pornire; un server apare mai sus după ce o sesiune l-a raportat.",
+  "agents.notSupported": "nesuportat",
+  "agents.askingTheHostWhetherThe": "Se întreabă host-ul dacă serverul MCP este pornit…",
+  "agents.add": "Adăugați",
+  "agents.asAnMcpServerIn":
+    "ca server MCP în configurația agentului dumneavoastră. Nimic nu ascultă până când un agent nu îl pornește: niciun socket și niciun port, doar stdin și stdout ale acelui proces.",
+  "agents.askingTheHostWhetherProject": "Se întreabă host-ul dacă notele de proiect sunt servite…",
+  "agents.askingTheHostWhetherPassages":
+    "Se întreabă host-ul dacă pasajele din fișierele proiectului sunt servite…",
+  "agents.askingTheHostWhetherExternal": "Se întreabă host-ul dacă este pornit controlul extern…",
+  "agents.noSocketIsBoundSo":
+    "Niciun socket nu este legat, deci tervin ctl nu are la ce să se conecteze. Cele două verbe AppleScript răspund totuși programelor pe care le admite alegerea de mai jos. Dezactivați aceasta ca să le închideți sau dezactivați și activați din nou ca să reîncercați socket-ul.",
+  "agents.messages": "{n} mesaje",
+  "agents.mostRecent": "Cel mai recent, {row}",
+  "agents.hideMessage": "Ascundeți mesajul",
+  "agents.showMessage": "Arătați mesajul",
+  "agents.noMessageBodyWasKept": "Nu a fost păstrat corpul niciunui mesaj",
+  "agents.partsOfThisMessageWere":
+    "Părți din acest mesaj au fost eliminate înainte de stocare. Ce urmează nu este, în întregime, ce a trimis runtime-ul.",
+  "agents.reading": "Se citește…",
+  "agents.nothingIsStoredUnderThis":
+    "Nimic nu este stocat sub pointerul acestui eveniment. Fie adaptorul nu a păstrat niciun corp cu el, fie păstrarea l-a eliminat deja.",
+  "agents.checking": "Se verifică…",
+  "agents.add2": "Adăugați",
+  "agents.theEndpointIsBeingChecked": "Endpoint-ul este verificat.",
+  "agents.aNameAndAnAddress": "Sunt necesare un nume și o adresă.",
+  "agents.theNameAndAddressAre": "Numele și adresa sunt scrise în agents.toml, cu",
+  "agents.addedIfYouLeaveIt":
+    "adăugat dacă îl lăsați deoparte, ca endpoint-ul să supraviețuiască unei reporniri. Al treilea câmp este numele unei variabile de mediu, nu o cheie: valoarea ei este citită din mediul în care a fost lansat Tervin și nu este scrisă niciodată pe disc. Dacă nu este setată, rândul „Local” de la furnizorii de modele spune asta și o numește.",
+  "agents.added": "{displayName} adăugat{discovery}.",
+  "agents.adding": "Se adaugă…",
+  "agents.theAgentIsBeingAdded": "Agentul este adăugat.",
+  "agents.aNameAndACommand": "Sunt necesare un nume și o comandă.",
+  "appearance.block": "Bloc",
+  "appearance.underline": "Subliniere",
+  "appearance.bar": "Bară",
+  "appearance.full16ColourTerminalPalettes":
+    "Sunt incluse {n} palete întregi de terminal cu 16 culori, plus orice scrieți. Tema de mai sus nu le schimbă.",
+  "appearance.weakest1": "cel mai slab {ratio}:1",
+  "appearance.newPalette": "Paletă nouă",
+  "appearance.edit": "Editați {name}",
+  "appearance.toChangeAPaletteYou": "Ca să schimbați o paletă scrisă de dumneavoastră, aplicați-o mai întâi.",
+  "appearance.startsFromTheAppliedPalette":
+    "Pornește de la paleta aplicată; importați un fișier de paletă din editor.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Dacă cele patru glife de după săgeți apar ca pătrate, fontul ales nu este un Nerd Font.",
+  "appearance.sizePx": "Dimensiune · {fontSize}px",
+  "appearance.lineHeight": "Înălțimea liniei · {lineHeight}",
+  "appearance.dimInactivePanes": "Estompați panourile inactive · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Panourile fără tastatură se sting spre fundalul terminalului, oprindu-se la {round}%, ca semnul unui clopoțel pe chenar să rămână vizibil.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} linii",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rândurile pe care fiecare panou le ține în memorie cât trăiește. „Găsire” și „Căutați peste tot” le citesc pe toate.",
+  "appearance.measuredByGraphemeCluster": "Măsurat pe grupuri de grafeme",
+  "appearance.measuredOneCharacterAtA": "Măsurat caracter cu caracter",
+  "appearance.drawsAFlagASkin":
+    "Desenează un steag, o nuanță de piele sau o familie ZWJ ca un singur caracter pe două celule.",
+  "appearance.commandColours": "Culorile comenzii",
+  "appearance.colourTheCommandAsYou": "Colorați comanda pe măsură ce o tastați",
+  "appearance.inZshAndBashUnless":
+    "În zsh și bash, dacă shell-ul nu colorează deja linia. În zsh, un program care nu există primește o subliniere punctată; unde Tervin nu poate spune, nu se desenează nimic. Nimic nu se trimite shell-ului.",
+  "appearance.onForInterfaceText": "Activat pentru textul interfeței",
+  "appearance.off": "Dezactivat",
+  "appearance.onInTheTerminalGrid": "Activat în grila terminalului",
+  "appearance.offInTheTerminalGrid": "Dezactivat în grila terminalului",
+  "appearance.joinsAndTheLikeIn":
+    "Unește => != și altele asemenea în panouri, unde fontul le desenează ca o singură glifă.",
+  "appearance.reopeningTheLastSession": "Se redeschide ultima sesiune",
+  "appearance.startingWithOneEmptyPane": "Se pornește cu un singur panou gol",
+  "appearance.inMemoryOnlyNeverOn":
+    "Doar în memorie, niciodată pe disc, cel mult {pASTEHISTORYCAP} intrări, și golit în clipa în care dezactivați aceasta. Nu este istoricul clipboardului sistemului: Tervin nu îl poate citi.",
+  "appearance.keepingTheLast": "Se păstrează ultimele {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Nu se păstrează nimic",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Animația urmează Setările de sistem → Accesibilitate → Afișaj → Reducerea mișcării. Animația proprie a unui program în terminal nu este afectată: Tervin nu îi editează output-ul.",
+  "appearance.tabs": "File",
+  "appearance.newTerminal": "Terminal nou",
+  "appearance.newTab": "Filă nouă",
+  "appearance.newPane": "Panou nou",
+  "appearance.newWindow": "Fereastră nouă",
+  "appearance.fileExplorer": "Explorator de fișiere",
+  "appearance.left": "stânga",
+  "appearance.right": "dreapta",
+  "appearance.clickingAFileOpensIt": "Un clic pe un fișier îl deschide într-un panou.",
+  "appearance.copyPath": "Copiați calea",
+  "appearance.besideTheNameTypesThe":
+    "lângă nume tastează calea, între ghilimele de shell, la promptul panoului cu focus, fără Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Înregistrarea de rezervă a fost golită, dar randatorul este încă fixat la {renderer}. Alegeți „Automat” mai jos ca Tervin să încerce din nou WebGL.",
+  "appearance.tryTheFastRendererAgain": "Încercați din nou randatorul rapid",
+  "appearance.use": "Folosiți",
+  "appearance.untilTheyHaveBeenOut": "până când au fost în afara vederii un minut",
+  "appearance.rendererPinnedToPanesOpened":
+    "Randator fixat la {renderer}. Panourile deschise de acum îl folosesc; cele deja deschise păstrează randatorul pe care l-au atașat{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin nu a putut citi regulile de tablă ale acestui proiect, deci nu este listată niciuna. {unread}",
+  "boardrules.noBoardRulesInThis": "Nicio regulă de tablă în acest proiect",
+  "boardrules.addRule": "Adăugați o regulă",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Alegeți cele două stări de mai jos; „Adăugați o regulă” salvează acea pereche, activată.",
+  "boardrules.board": "tablă",
+  "boardrules.whenATaskMovesInto": "Când un Task ajunge în",
+  "boardrules.moveItTo": "mutați-l în",
+  "boardrules.moveItTo2": "Mutați-l în",
+  "checks.checkName": "Verificarea {n}, nume",
+  "checks.checkCommand": "Verificarea {n}, comandă",
+  "checks.runCheckEarlier": "Rulați verificarea {n} mai devreme",
+  "checks.runEarlier": "Rulați mai devreme",
+  "checks.removeCheck": "Eliminați verificarea {n}",
+  "checks.remove": "Eliminați",
+  "checks.addCheck": "Adăugați o verificare",
+  "checks.saveChecks": "Salvați verificările",
+  "fromotherterminals.on": "{name} pe {keys}",
+  "hostdisconnect.wait": "Așteptați",
+  "hostdisconnect.pauseTheRun": "Puneți rularea pe pauză",
+  "hostdisconnect.whileNoOneIsAttached": "Cât nimeni nu este atașat la o rulare pe {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Oprește agentul cu SIGSTOP când se detașează ultimul client și îl continuă la atașare; o cerere în zbor se poate pierde. Un capac închis contează doar după ce host-ul observă: poate după ore.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin nu setează nimic acolo: unde CLI-ul agentului întreabă, promptul lui așteaptă în panoul lui până vă reatașați. Setările lui de pe host, pe care Tervin nu le citește, îl pot lăsa să acționeze fără să întrebe.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "O politică permanentă doar de refuz pe host nu este construită: necesită un design revizuit. Ar fi un al doilea evaluator de reguli pe o mașină pe care Tervin nu o controlează.",
+  "integrations.gaveNoAnswer": "nu a dat niciun răspuns",
 };
 
 export const READ: LanguageFile["READ"] = {};
