@@ -3793,6 +3793,378 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.phone.pair": "Telefon párosítása",
   "settings.phone.code": "Írd be ezt a kódot a telefonodon két percen belül. Egyszer működik.",
   "settings.phone.yours": "Ez a tiéd?",
+  "settings.phone.asking":
+    "Egy telefon, amely {name} néven jelentkezik, ismerte a kódot, és passkeyt készített.",
+  "settings.phone.login":
+    "A Tailscale fejléce szerint: {login}. Ezt ezen a Macen egy másik program is beírhatja, ezért nem bizonyíték.",
+  "settings.phone.yes": "Igen, párosítás",
+  "settings.phone.no": "Nem",
+  "settings.phone.paired": "{name}, párosítva: {time}. 30 nap után újra kell párosítani.",
+  "settings.phone.forget": "A telefon elfelejtése",
+  "settings.phone.lost":
+    "Ha elvesztetted, vedd le a Tailscale-fiókodból is. A Tervin ezt nem tudja megtenni. Amíg meg nem nyomod az Elfelejtés gombot, a passkeyje a vele megosztó többi eszközödön is működik.",
+  "settings.newer": "Újabb verzió keresése",
+  "settings.newer.hint":
+    "Az api.github.com-tól kérdezi le a Tervin legújabb kiadását, naponta egyszer, amíg a Tervin nyitva van, és az Ellenőrzés most gombra. Rólad, erről a Macről vagy erről a verzióról semmit nem küld; a GitHub látja a hálózati címedet.",
+  "settings.newer.check": "Ellenőrzés most",
+  "settings.newer.checking": "Ellenőrzés…",
+  "settings.newer.notChecked": "Még nincs ellenőrizve.",
+  "settings.newer.newer": "Megjelent a Tervin {latest}. Ez a build ezt mondja magáról: {build}.",
+  "settings.newer.same": "Nincs újabb kiadás. A legújabb: {latest}, és ez a build is ennek mondja magát.",
+  "settings.newer.ahead":
+    "Nincs újabb kiadás. Ez a build ezt mondja magáról: {build}, ami a legújabb kiadásnál ({latest}) előrébb van.",
+  "settings.newer.failed": "Nem lehetett ellenőrizni. {reason}",
+  "settings.newer.asked": "Lekérdezve: {time}.",
+  "settings.newer.numbers":
+    "Csak a verziószámokat veti össze. A forrásból készült build más kódot is tartalmazhat, mint amit a száma mond.",
+  "settings.newer.steps": "A Tervin nem telepíti. A Tervin checkoutjában így buildeld:",
+  "settings.newer.releases":
+    "Aztán lépj ki a Tervinből, és nyisd meg az új buildet. A kiadások itt vannak: https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "A Threadek nem futnak tovább, amikor a Tervin kilép: az általa ezen a Macen indított agentek elveszítik vele a kapcsolatot, és amelyik ezt figyelmen kívül hagyja, tovább futhat. Az általa indított porttovábbítások, kapuk, sidecarok, review-k és partnerfutások leállnak, a paneljeiben lévő shellek pedig tovább futnak, hacsak a terminálok futva tartása nincs kikapcsolva. Lehet, hogy egy új build nem tudja használni az őket tartó folyamatot. Ekkor megnevezi őket, és kérdez, mielőtt bármelyiket leállítja.",
+  "settings.localFirst.hint":
+    "A Tervin egy kör tartalmaként csak a promptodat és az általad választott mellékleteket küldi el.",
+  "settings.auditLog.hint":
+    "Rögzíti, mit kértek, mit döntöttek, ki döntött, és mi futott. Az előzménybeállításnál régebbi bejegyzések törlődnek.",
+  "settings.policyRules.hint":
+    "A jóváhagyások a Tervin kezében vannak, bármelyik agent cselekszik. A jóváhagyás pontosan az adott műveletre szól: az `rm -rf build` jóváhagyása soha nem hagyja jóvá az `rm -rf /` parancsot.",
+  "settings.label.boardRules": "Board-szabályok",
+  "settings.boardRules.hint":
+    "Egy módosítás után szabályonként legfeljebb 10 áthelyezés. Az a szabály, amely ezt eléri, kikapcsolja magát, és itt jelzi.",
+  "settings.label.routines": "Rutinok",
+  "settings.routines.hint":
+    "Amíg a Tervin nyitva van, egy bekapcsolt rutin elindítja ennek a projektnek az agentre kész Taskjait, alkalmanként legfeljebb 10-et, úgy, hogy senki nem nyom meg semmit. Mindegyik fizetős tokeneket használhat. Aminek a jóváhagyásod kell, az rád vár.",
+  "routines.unread":
+    "A Tervin nem tudta beolvasni a projekt rutinjait, ezért egy sincs felsorolva. {problem}",
+  "routines.unreadable": "{name} soha nem indul el: az ütemezését nem lehetett beolvasni. {why}",
+  "routines.line":
+    "{name}: {days} napokon {at} időpontban indítsa el az agentre kész Taskokat ezzel: {agent}.",
+  "routines.name": "Név",
+  "routines.at": "Időpont, 24 órás",
+  "routines.days": "Napok",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Módosítás",
+  "routines.change.off": "A módosítás kikapcsolt állapotban mentődik. Kapcsold be újra a sorából.",
+  "routines.change.named": "{name} módosítása",
+  "roles.level.ask": "módosítás előtt kérdez",
+  "roles.level.plan": "csak tervez",
+  "settings.label.checks": "Ellenőrzések",
+  "settings.checks.hint":
+    "Ebben a sorrendben futnak egy Task worktreejében, valahányszor az agentje végez, az első sikertelenig. A Rules minden parancsot előbb elolvas, és amelyiknek jóváhagyás kell, az rád vár.",
+  "settings.checks.noproject":
+    "A nyitott projekt még nincs beolvasva, ezért az ellenőrzései sem olvashatók be.",
+  "settings.roleForm.instructions":
+    "Bekerül abba az indítási promptba, amelyhez hozzájárulsz; a Ledger lepecsételt promptja a feljegyzés arról, mi futott.",
+  "settings.roleForm.skillsNoneLeft": "Nem található más, hozzáadható skilled.",
+  "settings.roleForm.skillsProject":
+    "Egy projekt skilljeit nem kínálja fel: a bájtjaikhoz adott hozzájárulás még nem készült el.",
+  "settings.roleForm.skillsLaunch":
+    "Az indítás mindegyiket megnevezi a promptjában, ahol a gazda a dokumentációja szerint olvassa, és megmondja, miért nem, ahol nem.",
+  "settings.roles.hint":
+    "Amiként egy Task indítható: név, csempe, kiemelőszín és a hozzá tartozó szöveg. Projektenként van meghatározva, és az indítás rögzíti a választottat.",
+  "settings.roleForm.hint":
+    "A csempe alakja a terv öt alakjának egyike, a színe a Role kiemelőszíne. A név mellett rajzolódik, így soha nem az egyetlen jele annak, melyik Role ez.",
+  "settings.roles.held":
+    "Ennyi tartja: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}, a lista beolvasásakor számolva.",
+  "settings.roles.unassign":
+    "A törlése leveszi ezekről: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}. Mindegyik megtartja a branchét, állapotát és előzményeit.",
+  "settings.roles.unassigned":
+    "{name} törölve. Levette ezekről: {live, plural, one {# Task a boardon} other {# Task a boardon}} és {archived, plural, one {# archivált Task} other {# archivált Task}}.",
+  "settings.roles.recount":
+    "A lista {live} darabot mondott a boardon és {archived} archiváltat; ezek azok, amelyeket a törlés számolt.",
+  "settings.roles.unbound":
+    "Azelőtt határozták meg, hogy a Role-ok projektenkéntiek lettek volna, ezért minden projektben felkínálja, és bármelyik Taskja tarthatja. Ha itt elmented, ehhez köti.",
+  "settings.clipboard.hint":
+    "Egy panelben futó program az OSC 52-vel kérheti a vágólapot, és SSH-n keresztül az a program másik gépen van. A Kérdezzen megnevezi a gazdagépet és az első sort az értesítési sávban. Itt szándékosan nincs Engedélyezés: egyszerre minden panelre és gazdagépre kiterjedne. A mindig engedélyezés egy megnevezett gépről szól, lent. A gazdagép az, amit a shell az OSC 7-tel jelentett, ezért egy shellintegráció nélküli ssh-munkamenet ennek a gépnek számít, nem önmagának.",
+  "settings.label.clipboardReadsFromPrograms": "Programok vágólapolvasása",
+  "settings.clipboardReads.hint":
+    "A Tervin minden alkalommal megkérdezi, a méretet mutatva, a szöveget nem. Nem után egy panel egy percig nem kérdezhet. Egy gazdagép kérdezhet, ha egyszer engedélyezed; a neve a távoli shell sajátja, és a szkript által indított ssh-t nem látja.",
+  "settings.clipboardReads.asks": "kérheti",
+  "settings.acpAgent.hint":
+    "Bármely agent, amely az Agent Client Protocolt beszéli, itt valódi engedélykaput kap, mert cselekvés előtt megkérdezi a Tervint. Add meg a parancsot, amely ACP módban indítja.",
+  "settings.registry.read": "Az ACP-jegyzék beolvasása a cdn.agentclientprotocol.com-ról",
+  "settings.registry.reading": "Az ACP-jegyzék beolvasása…",
+  "settings.registry.head":
+    "Beolvasva: {time}, innen: {url}. Az ACP projekt teszi közzé. A lista beolvasása nem futtatja és nem ellenőrzi a bejegyzéseit.",
+  "settings.registry.empty": "A jegyzék egyetlen agentet sem sorol fel.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Egy bejegyzést nem lehetett beolvasni, vagy túl nagy volt, és nincs felsorolva.} other {# bejegyzést nem lehetett beolvasni, vagy túl nagy volt, és nincsenek felsorolva.}}",
+  "settings.registry.version": "Közzétett verzió",
+  "settings.registry.choose": "{kind} választása",
+  "settings.registry.chooseFor": "{kind} választása ehhez: {name}",
+  "settings.registry.noDistribution": "A jegyzék nem nevez meg indítási módot.",
+  "settings.registry.unknownKind": "A Tervin nem tudja beolvasni ezt a terjesztést:",
+  "settings.registry.command": "Közzétett parancs:",
+  "settings.registry.npx":
+    "Indításkor ez a parancs az npm-mel letölteti a(z) {package} csomagot, és a te jogosultságaiddal futtatja. A `-y` átugorja az npm saját megerősítését, mert az agent bemenete a protokoll. Az npm futtathat egy már ezen a gépen lévő példányt letöltés helyett.",
+  "settings.registry.uvx":
+    "Indításkor ez a parancs az uv-vel letölteti a(z) {package} csomagot, és a te jogosultságaiddal futtatja. Az uv futtathat egy már ezen a gépen lévő példányt letöltés helyett.",
+  "settings.registry.needsEnv":
+    "Ehhez a bejegyzéshez olyan környezeti változók kellenek, amelyeket a Hozzáadás űrlap nem tud átvinni; állítsd be az agents.toml fájlban.",
+  "settings.registry.notTypable":
+    "Ennek a bejegyzésnek a parancsát nem lehet változtatás nélkül beírni a parancssor mezőbe; állítsd be az agents.toml fájlban.",
+  "settings.registry.notPinned":
+    "Ez a bejegyzés nem nevez meg egy csomag egy verzióját, ezért a Tervin nem tudja megmondani, mit futtatna a parancsa; állítsd be az agents.toml fájlban.",
+  "settings.registry.archive": "Közzétett archívum:",
+  "settings.registry.noArchive": "A jegyzék nem tesz közzé archívumot ehhez a platformhoz: {platform}.",
+  "settings.registry.digest": "A jegyzék által közzétett SHA-256:",
+  "settings.registry.noDigest": "A jegyzék nem tett közzé hozzá SHA-256-ot.",
+  "settings.registry.install": "Telepítsd, aztán írd be ide az útvonalát. A Tervin semmit nem tölt le.",
+  "settings.modelEndpoint.hint":
+    "Bármi, ami az OpenAI dialektusát beszéli egy olyan címen, amelyet a Tervin még nem vizsgál. A modell kérdésekre válaszol, és kontextust visz az agentek között; parancsot nem futtathat és fájlt nem szerkeszthet.",
+  "settings.unclassified.hint":
+    "Minden, amit egy runtime küldött, és egyetlen adapter sem tudott modellezni, itt megmarad és számolva van, nem dobódik el. A tárolt üzenet az, amit a Tervin látott, nem az, amit kiolvasott belőle.",
+  "settings.externalControl.hint":
+    "Alapból ki van kapcsolva. Bekapcsolva a Tervin helyi socketet szolgál ki a tervin ctl számára (panelek listázása, Block olvasása, szöveg a prompthoz, lap kérése, visszatartott engedélykérések listázása és megtagadása), és két AppleScript-igére válaszol: új lap és workflow futtatása; kikapcsolva nincs socket, és mindkét ige ezt a kapcsolót megnevezve utasít el. A prompthoz tett szöveg Return és vezérlőkarakter nélkül íródik be. A --submit kapcsolóval küldött parancs külső szereplőként megy át a Tervin Rules ellenőrzésén, itt eléd kerül, ha jóváhagyás kell, és mindkét esetben bekerül az auditnaplóba. A szótár három csak olvasható tulajdonsága (panelszám, projektgyökér, verzió) mindkét esetben válaszol, és nem tud cselekedni. Amíg be van kapcsolva, a felhasználódként futó bármi elérheti a socketet; az alábbi választás dönti el, mely programoknak válaszol.",
+  "settings.ctlMode.spawned.why":
+    "Csak egy Tervin-panelben indított programnak, minden kérésnél ellenőrizve, az új lapot és a workflow futtatását is beleértve. Ez szűkítés, nem határ: a nevedben futó program továbbra is gépelhet egy panelbe.",
+  "settings.ctlMode.sameUser.why":
+    "A Tervin minden általad futtatott programnak válaszol, bárhol ezen a Macen, ahogy e választás előtt, az új lapot és a workflow futtatását is beleértve. Az ő nevében csak egy sidecar és az általa indított programok cselekedhetnek.",
+  "settings.agentTeams.why":
+    "Alapból ki van kapcsolva. Bekapcsolva az új panelben a promptnál indított claude azt kapja, hogy tmuxon belül fut, és megkapja a Tervin helyettesítőjét, így egy agentcsapat minden tagja felosztásként nyílik meg, legfeljebb négy. Minden tagot te hagysz jóvá az indulása előtt, egyszer-egyszer, akármit engednek a szabályaid. Bármely más tmux-hívás a saját tmuxodat futtatja. A Claude Code csak akkor nyit paneleket, ha a beállításaiban az agentcsapatok be vannak kapcsolva, és a teammateMode auto. Amíg ez be van kapcsolva, a képei, értesítései és másolásai tmuxhoz vannak csomagolva, és lehet, hogy nem érik el a Tervint. A másik gépen vagy konténerben lévő shell ebből semmit nem kap.",
+  "settings.agentTeams.needs":
+    "A külső vezérlés ki van kapcsolva, ezért a claude a saját ablakában tartja a csapatát, amíg be nem kapcsolod.",
+  "settings.mcpServer.hint":
+    "Alapból ki van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent elolvashatja, mi futott ezen a gépen, mit csinált utoljára egy-egy agent Thread, és ellenőrizheti, hogy a Ledger pecsétjei még egyeznek. Semmit nem csinál a gépeden, és klienstől nem vezet út shellhez. Nem küld parancskimenetet, fájltartalmat és környezetet, és minden válasz külső eszközként rögzül a Ledgerben, soha nem a te neveden.",
+  "settings.knowledge.hint":
+    "Alapból ki van kapcsolva, és csak amíg a fenti szerver be van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent javasolhat jegyzetet a projektjéről, és elolvashatja az általad jóváhagyott jegyzeteket. A Tervinen keresztül nem hagyhat jóvá: azt te teszed meg a Diagnosztikában, és agent nem lát jegyzetet, amíg meg nem tetted. A Worktreeben indított agent a te neveden fut, és a Tervin saját fájljaiban jóváhagyottnak jelölhetne egyet, ezért ez az ígéret a Konténerben vagy gVisorban futó agentekkel szemben áll, amíg a projekthez elmentett egyetlen csatolás sem éri el a Tervin adatmappáját. Fájltartalmat nem küld, és minden válasz külső eszközként rögzül a Ledgerben, soha nem a te neveden.",
+  "settings.passages.hint":
+    "Alapból ki van kapcsolva, és csak amíg a fenti mindkét kapcsoló be van kapcsolva. Bekapcsolva a `tervin mcp` parancsot futtató agent kereshet egy olyan projekt szövegében, amelynél a Diagnosztikában bekapcsoltad a keresést, és megkapja a talált sorokat: alkalmanként legfeljebb egy fájl 20 részletét, ahogy az utolsó indexeléskor voltak. Ez fájltartalom, amely annak az agentnek megy, amelyik a szervert futtatja, ezért külön kapcsolója van. Kikapcsolva a keresés szöveg nélkül válaszol. Minden keresés külső eszközként rögzül a Ledgerben, a szavaival és azzal, hány részlet ment el.",
+  "settings.completions.key":
+    "A Tervin akkor kérdezi meg egy shelltől, mi egészíti ki a sort, amikor megnyomod a ⌘E-t, és máskor nem. Minden Tab a shelledé.",
+  "settings.completions.tab":
+    "A Tab legfeljebb egy másodpercet vár, amíg a Tervin megkérdez egy ebben a mappában, hálózat nélkül indított shellt. Két vagy több válasz megnyitja a menüt; különben a shelled kapja a Tabot. A menüben újabb Tab a shellednek adja, amelynek a saját konfigurációja többet tudhat. A kiegészítő szkriptjeid minden ilyen Tabnál lefutnak, és még egyszer, amikor a shelled megkapja.",
+  "settings.completions.typing":
+    "Amikor egy szó belsejében abbahagyod a gépelést, a Tervin megkérdez egy ebben a mappában, hálózat nélkül indított shellt, és a válaszokat a sor alatt listázza. A kiegészítő szkriptjeid billentyűleütés nélkül futnak, és ott programokat futtathatnak. A ↓ belép a listába, az Escape bezárja; a Return a sorodat futtatja, hacsak nem jelöltél meg egy sort.",
+  "settings.completions.where":
+    "A Tab és a gépelés érintetlen a teljes képernyős programokban, jelszókérdéseknél, másik gépen, és ahol szöveg van a kurzor után, vagy a shelled valamit rajzolt a sor alá.",
+  "settings.completion.hint": "Amit a Tervin nem tudott megkérdezni a shelledtől.",
+  "settings.mcpSessions.hint":
+    "Szerverek, amelyeket egy munkamenet futás közben jelentett, a jelentett állapottal. Nem az mcp.json fájlból olvassa: a beállított, de soha el nem indított szerver nincs a hídon.",
+  "settings.adapters.hint":
+    "Egy sor runtime-onként, az adapter által deklarált MCP-támogatással: ez az adapter állítása, nem megfigyelés.",
+  "settings.bypass.refused":
+    "Szándékosan hiányzik. Az egy kattintással minden ellenőrzést kikapcsoló mód nem egyeztethető össze azzal, hogy azt mondjuk, a műveleteid átnézhetők.",
+  "settings.bypass.why":
+    "A Tervin minden agent módlistájából eltávolítja, az adott munkamenetben ezt jelzi, és minden írásmódban elutasítja: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Minden agent, amelyet a Tervin felismer, akár van hozzá mély adaptere, akár nincs.",
+  "settings.breaker.none": "Nincs használható",
+  "settings.breaker.link":
+    "A Tervin csak akkor kérdezi a `cb`-t, ahol nyitva van egy circuit-breaker-munkamenet, és ekkor az elutasítása érvényes, akármit engednek a szabályaid. A plugin a `cb`-t egyetlen PATH-ra sem teszi: linkeld a circuit-breaker saját bin/cb fájlját egy azon lévő könyvtárba, különben nyitott munkamenet alatt minden művelet elutasításra kerül.",
+  "settings.breaker.evals":
+    "A saját kiértékelései a pluginos ágat öt esetből háromban rosszabbnak, egyikben sem jobbnak pontozták (átlagos eltérés -0.147), azóta nem pontozták újra.",
+  "settings.foundAgents.hint":
+    "A shell-aliasaidból és konfigurációs könyvtáraidból olvasva; semmit nem vesz át automatikusan.",
+  "settings.agentProfiles.hint":
+    "Egy profil telepítésenként vagy fiókonként, és teljesen meghatározza, melyik fiók fut: a shell-aliasok nem érvényesek, a környezetben lévő CLAUDE_CONFIG_DIR pedig törlődik, soha nem öröklődik.",
+  "settings.keepRunning.hint":
+    "Ki van kapcsolva, amíg be nem kapcsolod. Egy saját worktreeben indított új Codex Thread ezután a Tervinből való kilépés után is tovább fut, amíg újra meg nem nyitod, vagy el nem telik egy nap. Minden más Thread a Tervinnel együtt ér véget, ahogy most.",
+  "settings.keepRunning.asks":
+    "Amíg a Tervin be van zárva, semmire nem válaszol: amit az agent kérdez, vár, és a Tervin megnyitásakor eléd kerül. Amit a Codex kérdés nélkül csinál, felügyelet nélkül folytatódik: a sandboxa által engedett parancsok és a saját MCP-szervereid eszközei, amelyek azon a sandboxon kívül futnak.",
+  "settings.keepRunning.risk":
+    "A kockázat: a nevedben futó bármely program lehet, hogy eléri az agentet, amíg a Tervin be van zárva, és jóváhagyhatja, amit kér. A Tervin ellenőrzései ezt megnehezítik, de nem akadályozzák meg.",
+  "settings.keepRunning.limits":
+    "A Tervin még nem látta, hogy ezt egy valódi Codex-körrel vagy egy telepített alkalmazás frissítésén át megtenné. Az e helyére tett újabb Tervin folytatja az agenttel. A másik mappában lévő nem tudja folytatni, sem leállítani. Ne nyiss meg régebbit, amíg egy agent meg van tartva: lehet, hogy csak leállítani tudja, vagy nem is tud róla.",
+  "settings.keepRunning.switch": "{name} fusson tovább, amikor a Tervin bezárul",
+  "settings.keepRunning.secret":
+    "Ez a profil egy helyi címen keresztül használ titkot, és az a cím a Tervinnel együtt bezárul.",
+  "settings.keepRunning.none":
+    "Egyik agentprofilod sem tartható meg: erre csak a Codex képes, az app-serverén keresztül.",
+  "settings.secretAddress.hint":
+    "Lehetővé teszi, hogy egy agent titokkal olvasson egy webhelyről úgy, hogy a Tervin nem adja át neki a titkot. Minden titok egy webhelyhez tartozik. Ki van kapcsolva, amíg itt be nem állítasz egyet.",
+  "settings.secretAddress.route":
+    "{profile} helyettesítőt kap {name} néven, és egy ezen a Macen lévő címet {address_env} néven. Az arra a címre küldött kérések ide mennek: {host}.",
+  "settings.secretAddress.profile": "Agentprofil",
+  "settings.secretAddress.name": "A titok változója",
+  "settings.secretAddress.host": "A webhely, ahová megy",
+  "settings.secretAddress.address": "A cím változója",
+  "settings.secretAddress.value": "Maga a titok",
+  "settings.secretAddress.valueFor": "Maga a titok ehhez: {host}",
+  "settings.secretAddress.add": "Titok hozzáadása",
+  "settings.secretAddress.row": "{host}, ennek: {profile}",
+  "settings.secretAddress.last": "Utoljára használva: {method}, {time}, {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Még nincs válasz",
+  "settings.secretAddress.unused": "A Tervin indulása óta nem használták.",
+  "settings.secretAddress.allows":
+    "A Tervin a titkot csak ide küldi: {host}, HTTPS-en, Authorization: Bearer formában, és csak olvasásra (GET és HEAD). Egyes webhelyek olvasásra is módosítanak dolgokat, és a Tervin ezt nem tudja megállapítani.",
+  "settings.secretAddress.hold": "Megtartás a Tervin bezárásáig",
+  "settings.secretAddress.held":
+    "A Tervin a memóriában tartja a titkot. {n, plural, one {Egy Thread} other {# Thread}} tudja most használni.",
+  "settings.secretAddress.forget": "A titok elfelejtése",
+  "settings.secretAddress.remove": "Eltávolítás",
+  "settings.secretAddress.partial":
+    "A Tervin minden név alatt egy helyettesítőt ad át. Az érték máshol lévő másolata még megtalálható lehet, és egy agent visszaélhet azzal, amit a titok megenged. Csak az üzenetmezőben indított vagy folytatott Thread használhatja. A profil módosítása elfelejti a titkait; egy másik hozzáadása nem.",
+  "settings.mcp.hint":
+    "A Tervin ezeket a munkamenet indulásakor adja át az ACP-t beszélő agenteknek. A Claude Code és a Codex a saját konfigurációját olvassa, és maga jelentkezik be. Itt semmit nem kérdez vagy nyit meg, amíg meg nem nyomod.",
+  "settings.mcp.none": "Nincsenek szerverek itt: {path}.",
+  "settings.mcp.kind": "Fajta",
+  "settings.mcp.kind.stdio": "program",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, a régebbi fajta",
+  "settings.mcp.off": "kikapcsolva az mcp.json fájlban",
+  "settings.mcp.tokenFrom": "A tokenjét innen olvassa: {name}.",
+  "settings.mcp.check": "Ellenőrzés",
+  "settings.mcp.checkFor": "{name} ellenőrzése",
+  "settings.mcp.checking": "{name} lekérdezése…",
+  "settings.mcp.answers": "{name} válaszol, és nem kér bejelentkezést.",
+  "settings.mcp.answersSignedIn": "{name} a bejelentkezéseddel válaszol.",
+  "settings.mcp.isOlder": "{name} a régebbi SSE fajtát beszéli, az mcp.json pedig HTTP-t ír.",
+  "settings.mcp.setOlder": "Felírás SSE-ként",
+  "settings.mcp.olderSet": "{name} SSE-ként lett felírva.",
+  "settings.mcp.signedInAt": "Bejelentkezve itt: {issuer}, {time}.",
+  "settings.mcp.again":
+    "A bejelentkezést elutasították. A bejelentkezéshez nyomd meg újra az Ellenőrzés gombot.",
+  "settings.mcp.unsaved":
+    "A Kulcskarikád nem vette át a megújított tokent. A Tervin bezárásáig működik, utána újra bejelentkezel.",
+  "settings.mcp.signOut": "Kijelentkezés",
+  "settings.mcp.signOutOf": "Kijelentkezés innen: {name}",
+  "settings.mcp.signingOut": "Kijelentkezés…",
+  "settings.mcp.signedOut.yes": "A tokenek itt törlődtek, és a szolgáltatásnál érvénytelenítve lettek.",
+  "settings.mcp.signedOut.notOffered":
+    "A tokenek itt törlődtek. A szolgáltatás nem kínál módot az érvénytelenítésükre, ezért maguktól járnak le.",
+  "settings.mcp.signedOut.failed":
+    "A tokenek itt törlődtek. A szolgáltatás nem erősítette meg, hogy érvénytelenítette őket.",
+  "settings.mcp.signedOut.nothing": "Nem volt tárolt token.",
+  "settings.mcp.left": "Bejelentkezve, és már nincs az mcp.json fájlban:",
+  "settings.mcp.remove": "Eltávolítás",
+  "settings.mcp.removeNamed": "{name} eltávolítása",
+  "settings.mcp.removing": "{name} eltávolítása…",
+  "settings.mcp.removed": "{name} kikerült az mcp.json fájlból. A most futó agent a végéig megtartja.",
+  "settings.mcp.saving": "Az mcp.json írása…",
+  "settings.mcp.waiting": "Rád vár a böngészőben. Öt perc után véget ér.",
+  "settings.mcp.cancel": "Bejelentkezés megszakítása",
+  "settings.mcp.signedIn": "Bejelentkezve ide: {name}. Az agentek a következő munkamenetüktől kapják meg.",
+  "settings.mcp.sheet.title": "Bejelentkezés ide: {name}",
+  "settings.mcp.sheet.server": "A token ide megy",
+  "settings.mcp.sheet.issuer": "A bejelentkeztető",
+  "settings.mcp.sheet.opens": "A böngésződ ezt nyitja meg",
+  "settings.mcp.sheet.exchanges": "A csere helye",
+  "settings.mcp.sheet.registers": "A Tervin itt regisztrál",
+  "settings.mcp.sheet.scopes": "Ezt kéri",
+  "settings.mcp.sheet.noScopes": "név szerint semmit, ezért a szolgáltatás dönt",
+  "settings.mcp.sheet.kept":
+    "Ezeket a címeket a szerver nevezte meg, és itt senki nem ellenőrizte, ki van mögöttük. A token a Kulcskarikádon marad. Az agent a token helyett egy ezen a Macen lévő címet kap, és azt használhatja, amit a bejelentkezés megenged.",
+  "settings.mcp.sheet.needsId":
+    "Kliensazonosító, amely ehhez a szolgáltatáshoz szükséges. Regisztráld ott a http://127.0.0.1/callback címet, bármely porttal",
+  "settings.mcp.sheet.ownId": "Kliensazonosító, ha van sajátod",
+  "settings.mcp.sheet.idFirst": "Előbb adj meg kliensazonosítót.",
+  "settings.mcp.sheet.signIn": "A böngésző megnyitása és bejelentkezés",
+  "settings.mcp.close": "Bezárás",
+  "settings.mcp.addOne": "Szerver hozzáadása…",
+  "settings.mcp.form": "MCP-szerver hozzáadása",
+  "settings.mcp.add": "Hozzáadás az mcp.json fájlhoz",
+  "settings.mcp.added":
+    "{name} bekerült az mcp.json fájlba. Az agentek a következő munkamenetüktől kapják meg.",
+  "settings.mcp.name": "Név",
+  "settings.mcp.command": "Program",
+  "settings.mcp.args": "Argumentumok, soronként egy",
+  "settings.mcp.envFrom": "A megkapott változók, név szerint",
+  "settings.mcp.url": "Cím",
+  "settings.mcp.tokenEnv": "A tokenjét tartalmazó változó, ha kell ilyen",
+  "settings.mcp.willRun":
+    "Az ACP-t beszélő agent a következő munkamenetétől a te jogosultságaiddal indítja ezt a programot.",
+  "settings.mcp.willReach":
+    "Az ACP-t beszélő agent a következő munkamenetétől használhatja ezt a szervert, ha fogad HTTP-n keresztüli szervereket. Amelyik nem tud, az megtudja, hogy kihagyták.",
+  "settings.mcp.hidden":
+    "Az a bejegyzés olyasmit tartalmaz, amit ezek a mezők nem tudnak megmutatni, például rejtett karaktert vagy üres argumentumot, ezért nem lett kitöltve.",
+  "settings.mcp.choose": "Választás listából…",
+  "settings.mcp.unreviewed":
+    "A Tervinnél senki nem nézte át ezeket a szervereket. A Használat kitölti az űrlapot, és semmi nem lesz hozzáadva, amíg ott meg nem nyomod a Hozzáadás gombot.",
+  "settings.mcp.from.app": "A Tervinbe írva, mindegyik a kiadója saját oldaláról:",
+  "settings.mcp.from.files":
+    "Más eszközeid fájljaiban megnevezve. A Használat azt az egy bejegyzést mutatja meg, a változói és fejlécei értékei nélkül:",
+  "settings.mcp.from.noFiles": "A többi eszközöd fájljai egyetlen szervert sem neveznek meg.",
+  "settings.mcp.from.registry":
+    "Egy általad beírt című jegyzékből. A Tervin egyet sem javasol. A beolvasás a kérést és a keresett szavakat küldi el, mást semmit.",
+  "settings.mcp.publisher": "Innen: {name}:",
+  "settings.mcp.use": "Használat",
+  "settings.mcp.useNamed": "{name} használata",
+  "settings.mcp.registry.address": "A jegyzék címe",
+  "settings.mcp.registry.words": "Keresés erre, ha akarod",
+  "settings.mcp.registry.read": "A jegyzék beolvasása",
+  "settings.mcp.registry.reading": "A jegyzék beolvasása…",
+  "settings.mcp.registry.head": "{n, plural, one {Egy szerver} other {# szerver}}, ahogy felsorolta itt:",
+  "settings.mcp.registry.more": "A jegyzékben több van ennél az oldalnál. Keress a szűkítéshez.",
+  "settings.mcp.registry.noWay":
+    "Itt nincs semmi, amit a Tervin egy programként vagy címként fel tudna írni.",
+  "settings.routing.rules": "{n, plural, one {# szabály} other {# szabály}}",
+  "settings.routing.off": "{n} kikapcsolva",
+  "settings.routing.default": "alapértelmezett: {runtime}",
+  "settings.routing.refused":
+    "Ez az, amit a Tervin betöltött, és nem az, amit a fájl most mond, amely nem használható: {problem}",
+  "settings.routing.open": "A fájl megnyitása",
+  "settings.routing.outside":
+    "{reason} Ez a(z) {path}. A megnyitásához nyomd meg újra a Fájl megnyitása gombot.",
+  "settings.projectInstructions.hint":
+    "A repositoryban már meglévő utasításfájlok, azzal, hogy a választott runtime betartja-e mindegyiket.",
+  "settings.terminalProfileForm.hint":
+    "Hagyd üresen a programot a bejelentkezési shelled használatához; az argumentumokhoz program kell, amelynek átadhatók.",
+  "settings.terminalProfiles.hint":
+    "Egy profil elnevezett terminálonként: program, argumentumok, könyvtár, környezet, megjelenés. Az itt beállított téma csak azt a panelt festi, az ablak keretét nem érinti.",
+  "settings.helpCompletion.hint":
+    "A --help feldolgozása azokhoz a parancsokhoz, amelyekhez a shelledben nincs kiegészítés. Alapból ki van kapcsolva, mert a kapcsolók kiolvasásához futtatja a programot.",
+  "settings.aliases.hint":
+    "A shelledből olvasva, hogy egy alias a kockázat osztályozása előtt kifejtve legyen, és lásd, mi fog valójában futni.",
+  "settings.supervisor.hint":
+    "Melyik folyamaté a paneljeid pszeudoterminálja: egy saját háttérfolyamaté, a daemoné, vagy ezé az ablaké, ahol az nem volt használható. A daemon a panelek futását egy összeomlott ablakon túl is fenntartja, minden panel a saját bizonyítéka alapján mondja meg, visszajött-e a munkamenete, és az a panel, amelynek a daemonja eltűnt, soha nem jelenik meg kilépettként: semmi nem figyelte meg a kilépését.",
+  "settings.pauseAgents": "Tétlen agentek szüneteltetése",
+  "settings.pauseAgents.hint":
+    "Olyan panelben futó agentre, amely jelzi, mikor ér véget a köre, mint a Claude Code. Soha nem, amíg dolgozik vagy rád vár. Ekkor ő és az MCP-szerverei semmit nem csinálnak, amíg oda nem mész vagy nem gépelsz.",
+  "settings.pauseAgents.never": "Soha",
+  "settings.pauseAgents.after": "{n} perc után",
+  "settings.keepTerminals": "Futva maradó terminálok",
+  "settings.label.keepTerminals": "A terminálok futva tartása, amikor a Tervin kilép",
+  "settings.keepTerminals.hint":
+    "A Tervin egy saját folyamata tartja őket, így kilépéskor, frissítéskor vagy összeomláskor is futnak tovább. A Tervinnel indul, soha nem bejelentkezéskor. Ha hét napig semmi nem csatlakozik hozzá, a benne lévő terminálokkal együtt véget ér.",
+  "settings.keepTerminals.next":
+    "A következő indításkor lép érvénybe. Kikapcsolva az új terminálok a Tervinnel együtt érnek véget, a már megtartottak pedig megmaradnak, amíg le nem állítod őket.",
+  "settings.keepTerminals.needsRestore":
+    "Az Utolsó munkamenet újranyitása ki van kapcsolva, ezért egyetlen panel sem térne vissza hozzájuk.",
+  "settings.keepTerminals.none": "Egyetlen terminál sincs megtartva.",
+  "settings.keepTerminals.attach": "Bármely más terminál meg tudja mutatni őket: tervin attach.",
+  "settings.label.attachPrefix": "A tervin attach prefixbillentyűje",
+  "settings.attachPrefix.hint":
+    "Például ctrl+a. Üresen a tmux.conf-odban lévő, egyébként Ctrl-b. A --prefix kapcsolóval megadott billentyű mindkettőt megelőzi.",
+  "settings.keepTerminals.unnamed": "Terminál",
+  "settings.keepTerminals.tab": "{n}. lap",
+  "settings.keepTerminals.notShown": "nincs ebben az ablakban",
+  "settings.keepTerminals.otherVersion":
+    "Ezt a Tervin egy másik verziója tartja, ezért ez a verzió nem tudja megmutatni.",
+  "settings.keepTerminals.readAgain": "Újraolvasás",
+  "settings.keepTerminals.stop": "Leállítás",
+  "settings.keepTerminals.stopOne": "{name} leállítása",
+  "settings.keepTerminals.stopping": "Leállítás…",
+  "settings.keepTerminals.sure": "Leállítás a benne futókkal együtt",
+  "settings.keepTerminals.keep": "Megtartás",
+  "settings.shellIntegration.hint":
+    "Nem kötelező: vele minden parancs Block lesz, a pontos szövegével, kilépési állapotával, időtartamával és munkakönyvtárával. A Tervin egy elkerített sort fűz hozzá, és előbb biztonsági mentést készít a fájlról.",
+  "settings.orphanBindings.hint":
+    "Műveletek, amelyek ebben a Tervin-verzióban nincsenek meg: egyik sem köt most semmit, és az eltávolítás csak a tárolt adatot változtatja meg.",
+  "settings.customBindings.hint":
+    "Művelet egy kombináción vagy kétkombinációs sorozaton; a továbbengedés csak olyan műveletekhez érhető el, amelyek meg tudják mondani, történt-e valami.",
+  "settings.hotkey.hint":
+    "Egy kombináció, amelyet az operációs rendszer tart, és előhozza a Tervint, majd újra elteszi.",
+  "settings.quickHotkey.hint":
+    "Második kombináció, amely a képernyő egyik szélén nyit egy shellt, bármely alkalmazás fölött, és újra elteszi. A munkaterület ablakát nem érinti.",
+  "settings.renderer.hint":
+    "A WebGL tartja képkockasebességen a folyamatosan érkező build-naplót; a DOM megjelenítő lassabb, de ugyanúgy pontos.",
+  "settings.promptEditing.hint":
+    "Csak az üzenetmező; a terminálpanel mindig érintetlenül kap minden billentyűleütést. A ⌘⏎ minden módban küld, a sima ⏎ új sor.",
+  "settings.layout.hint": "Hol legyen a lapsáv és a fájlböngésző.",
+  "settings.screenReader.hint":
+    "A terminál által rajzolt sorok egy élő régióba tükröződnek, amelyet a képernyőolvasó olvashat; csak a rácsot fedi le.",
+  "settings.accessibility.hint":
+    "A munkaterület kerete szerepeket és neveket visel, a várakozók száma pedig élő régió; a terminálrácsot másképp olvassa, ez az alábbi kapcsoló.",
+  "settings.graphemes.hint":
+    "A módosítás után megnyitott panelekre hat. A zsh és a bash az összekapcsolt emojit karakterenként méri, ezért bekapcsolva a kurzor egy vagy több cellával eltérhet, amíg egy ilyet tartalmazó parancsot szerkesztesz.",
+  "settings.ligatures.toggle": "A => és != egy jelként jelenik meg, ha a betűtípus tartalmazza.",
+  "settings.ligatures.hint":
+    "A Tervin saját egyenközű szövege, a terminálrács pedig a saját kapcsolójával. A rács a sorozatok rögzített listáját (=> != === -> és hasonlók) kapcsolja össze, ezért a betűtípusod más ligatúrája nem rajzolódik ki.",
+  "settings.keyHints.hint":
+    "Az állapotsáv fölötti sor, amely megnevezi az érvényes kötéseket, felsorolja, ami elfér, és megmondja, hány maradt ki.",
+  "settings.audibleBell.hint": "Rövid hangot játszik le a rendszer kimeneti hangerején.",
 };
 
 export const READ: LanguageFile["READ"] = {};
