@@ -6,7 +6,7 @@ open; no file is written there; what it answers is text that machine wrote, with
 ## What is built
 
 1. **The line binds one key** (`shell-integration/src/set_up.rs`), `ESC [ 7376 ~`, in every keymap of zsh and of
-   bash 5.1 or later, and then prints a mark that says so. The line was 1,444 characters and is 3,803, still one
+   bash 5.1 or later, and then prints a mark that says so. The line was 1,444 characters and is 3,805, still one
    line of printable ASCII, shown whole before the press. No limit of a terminal is near: a line editor reads it raw.
 2. **⌘E in such a pane** sends that key (`far_shell_complete`), waits, and draws the existing completion menu.
    Choosing a row types the rest of the word (`far_shell_fill`), with no Return.

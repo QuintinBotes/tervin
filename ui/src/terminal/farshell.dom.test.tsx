@@ -250,7 +250,7 @@ describe("a shell inside a pane's own", () => {
       fill.mockRejectedValue({ code: "far_shell_changed", message: "The line changed." });
       fireEvent.keyDown(screen.getByTestId("completion-filter"), { key: "Enter" });
       await waitFor(() =>
-        expect(useWorkspace.getState().notices.map((n) => n.message).join()).toContain("The line changed."),
+        expect(useWorkspace.getState().notices).toContain("The line changed."),
       );
       expect(useWorkspace.getState().completionMenu).not.toBeNull();
     });

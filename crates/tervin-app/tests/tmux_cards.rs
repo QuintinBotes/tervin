@@ -754,6 +754,8 @@ fn a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed() {
     // Its completions too, under the same terms (#1033).
     let completed = |pane: &Pane| {
         pane.write("ls /etc/host");
+        // tmux types the key only where the cursor stands as it did, so not into an echo.
+        std::thread::sleep(Duration::from_millis(500));
         far_shell::ask(&pane.state, &pane.id, WAIT).unwrap()
     };
     let names = completed(&pane).names;

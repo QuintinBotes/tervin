@@ -12,6 +12,16 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Completions from the shell on the other machine
+
+- In a pane where you pressed "Show its commands as cards" for a shell inside `ssh`, a container, another shell or your own tmux,
+  ⌘E now lists what that shell itself completes. The menu says the choices come from there. Choosing one types the rest of the word
+  and presses no Return.
+- The line you are shown before that press is longer for it, about 3,800 characters instead of 1,450. It still works in that shell
+  only, until it ends, and creates no file there.
+- A completion that takes over three seconds there is stopped, and it says so. bash before 5.1 and other shells still cannot take the line.
+- Not yet: descriptions beside the names, and the settings "On Tab" and "while typing", which leave that shell's own Tab as it is.
+
 ### Stage all stages only what is listed
 
 - A changed file called `*.txt` no longer brings every other `.txt` file with it, for Stage all and Unstage all. A deleted

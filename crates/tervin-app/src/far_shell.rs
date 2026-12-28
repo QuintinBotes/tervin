@@ -1,8 +1,8 @@
 //! Setting up a shell inside a pane's own, with one line the person is shown and sends (#994).
 //!
 //! **This is the second place where a press in the window sends a Return**, after `steprunner.ts`,
-//! and the argument is that one's. A picker's safeguard is reading the line at your prompt. This line is a
-//! thousand characters in somebody else's shell, where nobody can read it, so the consent moves
+//! and the argument is that one's. A picker's safeguard is reading the line at your prompt. This line is
+//! four thousand characters in somebody else's shell, where nobody can read it, so the consent moves
 //! earlier and covers everything that is sent: the window shows the whole line, one press sends
 //! it, and what is sent is compared here with what was shown.
 //!

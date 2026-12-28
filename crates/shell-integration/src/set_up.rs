@@ -65,7 +65,7 @@ const LINE: &str = concat!(
     r#"case "${@[1,(i)(-|--)]}" in *-[OAD]\ *) builtin compadd "$@"; return;; esac; "#,
     r#"local -a h; local -A p; builtin compadd -A h "$@"; zparseopts -E P:=p p:=p; "#,
     r#"[ ${#h} -gt 0 ] && print -rl -- "$IPREFIX${p[-P]-}${p[-p]-}"$^h; }; "#,
-    r#"[ -n "${functions[_main_complete]-}" ] || { autoload -Uz compinit; compinit -Di; }; _main_complete; }; "#,
+    r#"[ -n "${functions[_main_complete]-}" ] || { autoload -Uz compinit; compinit -D -i; }; _main_complete; }; "#,
     r#"__tf_in() { __tf_answer "$LBUFFER" "$KEYMAP"; compstate[insert]= compstate[list]=; }; "#,
     r#"__tf_ask() { zle __tf_in; return 0; }; "#,
     r#"zle -C __tf_in complete-word __tf_in && zle -N __tf_ask && "#,

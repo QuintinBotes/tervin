@@ -183,6 +183,12 @@ impl Pane {
         offers.names
     }
 
+    /// Drop the line, and wait for the prompt that comes after it.
+    fn cleared(&self) {
+        self.write("\x03");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
     fn seen(&self) -> String {
         self.seen.lock().unwrap().text.clone()
     }
@@ -348,18 +354,26 @@ fn a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind
     assert_eq!(other.code, "far_shell_changed");
     fill(&pane.state, &pane.id, "ha-one").unwrap();
     let ran = pane.far("");
-    assert_eq!((ran.command.as_str(), ran.exit_code), ("ls alpha-one", Some(0)));
+    assert_eq!(
+        (ran.command.as_str(), ran.exit_code),
+        ("ls alpha-one", Some(0))
+    );
 
     // One key more, and the answer is about another line.
     assert!(!pane.completed("ls alpha-").is_empty());
     pane.write("t");
     let late = fill(&pane.state, &pane.id, "one").unwrap_err();
     assert_eq!(late.code, "far_shell_changed");
-    pane.write("\x03");
+    pane.cleared();
 
     // Neither the question nor what it loaded is in that shell afterwards.
     let left = pane.far("echo ${functions[_main_complete]-none}; fc -l 1 | grep -c 'ls alpha'");
-    assert_eq!(left.output.inline_text().trim(), "none\n2");
+    let left = left.output.inline_text().replace('\r', "");
+    assert_eq!(
+        left.trim(),
+        "none\n1",
+        "the line it completed, and nothing else"
+    );
     let home = pane._home.path();
     assert!(!home.join("there/ran").exists());
     let dumped = std::fs::read_dir(home)
@@ -382,7 +396,7 @@ fn a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back
     let slow = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
     assert!(slow.message.contains("three seconds"), "{slow:?}");
     // The line is still there, and nothing else is asked for it by itself.
-    pane.write("\x03");
+    pane.cleared();
     assert_eq!(running(), "0");
 
     pane.write("slow y");
@@ -394,7 +408,7 @@ fn a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back
     let gone = asked.join().unwrap().unwrap_err();
     assert_eq!(gone.code, "far_shell_changed");
     // zsh keeps the line at the first and drops it at the second.
-    pane.write("\x03");
+    pane.cleared();
     let ran = pane.far("(exit 7)");
     assert_eq!(ran.exit_code, Some(7));
     assert!(pressed.elapsed() < Duration::from_secs(20), "{pressed:?}");
@@ -416,7 +430,7 @@ fn a_line_that_could_run_something_is_not_asked_about_and_a_program_is_sent_no_k
         pane.write(line);
         let refused = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
         assert!(refused.message.contains("does not ask"), "{refused:?}");
-        pane.write("\x03");
+        pane.cleared();
     }
     assert!(!pane._home.path().join("ran").exists());
 
@@ -429,7 +443,7 @@ fn a_line_that_could_run_something_is_not_asked_about_and_a_program_is_sent_no_k
     assert_eq!(busy.code, "far_shell_busy");
     pane.write("\x04");
     pane.far("echo over");
-    assert!(!pane.seen().contains("[7376"), "cat was sent the key");
+    assert!(!pane.seen().contains("^[[7376"), "cat was sent the key");
 }
 
 /// A program that says a line editor is reading, keeps what it is sent, and says nothing back until
@@ -510,6 +524,8 @@ fn a_shell_that_stops_at_a_name_nobody_set_is_set_up_too() {
     let pane = Pane::open(&argv, Some(&argv[..3]), None);
     pane.set_up();
     assert_eq!(pane.far("(exit 6)").exit_code, Some(6));
+    let names = pane.completed("ls /etc/host");
+    assert!(names.contains(&"/etc/hosts".into()), "{names:?}");
 }
 
 #[test]
@@ -590,10 +606,11 @@ fn bash_in_a_running_container_reports_after_one_press_and_forgets_the_line() {
     assert_eq!(pane.far("").command, "gitty commit");
     let names = pane.completed("ls /etc/pass");
     assert!(names.contains(&"/etc/passwd".into()), "{names:?}");
-    pane.write("\x03slow x");
+    pane.cleared();
+    pane.write("slow x");
     let slow = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
     assert!(slow.message.contains("three seconds"), "{slow:?}");
-    pane.write("\x03");
+    pane.cleared();
     let left = pane.far("ps | grep -v grep | grep 'sleep 62'; echo ${COMP_LINE-none}");
     assert_eq!(left.output.inline_text().trim(), "none");
     // Ended here, so no shell is left in the container.

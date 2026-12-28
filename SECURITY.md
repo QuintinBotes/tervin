@@ -690,6 +690,13 @@ the shell it came from, shows no directory of this Mac and makes no link to a fi
 command suggestions, `tervin ctl` or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
 program there that imitates one can be sent the line, which holds nothing but its own text and that token.
 
+**That line also lets you ask that shell for completions** (#1033), on ⌘E and never by itself. Tervin sends it one key,
+which runs the completions you have there, as your Tab there would, in a process that is stopped after three seconds. They can
+do what your own completions do: some ask another machine or keep a cache of their own. A line that holds a backquote, `(` or `${`
+is not asked about. The names that come back are that machine's text: at most 200, none with a control character, and none
+listed that would need quoting. Choosing one types the rest of it there, with no Return, and only if nothing was typed since
+(`an_answer_counts_only_for_the_line_it_was_asked_about`, `what_was_offered_is_read_within_bounds_and_as_text`).
+
 **The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory
 outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `A-Za-z0-9._-`, as
 `localhost` otherwise, so neither can end the sequence and break a true mark
