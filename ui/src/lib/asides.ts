@@ -10,6 +10,7 @@ import { recorded } from "./layoutundo";
 import { beginPaneMove } from "./panemove";
 import {
   detachPane,
+  heir,
   joined,
   leaf,
   listPanes,
@@ -43,7 +44,7 @@ const holding = (s: State, paneId: string): Tab | undefined =>
   s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
 
 /** The tab record holding the pane, where it may be moved; said and undefined where it may not. */
-function movable(store: Store, paneId: string): (Tab & { root: PaneNode }) | undefined {
+export function movable(store: Store, paneId: string): (Tab & { root: PaneNode }) | undefined {
   const s = store.getState();
   const tab = holding(s, paneId);
   if (!tab?.root) return undefined;
@@ -54,7 +55,7 @@ function movable(store: Store, paneId: string): (Tab & { root: PaneNode }) | und
   return tab as Tab & { root: PaneNode };
 }
 
-const mark = (...roots: (PaneNode | null | undefined)[]): void => {
+export const mark = (...roots: (PaneNode | null | undefined)[]): void => {
   for (const root of roots) if (root) listPanes(root).forEach(beginPaneMove);
 };
 
@@ -137,7 +138,7 @@ function without(tab: Tab, paneId: string, root: PaneNode): Tab {
   return {
     ...tab,
     root,
-    activePaneId: tab.activePaneId === paneId ? (listPanes(root)[0] ?? null) : tab.activePaneId,
+    activePaneId: tab.activePaneId === paneId ? heir(tab.root!, paneId) : tab.activePaneId,
     zoomedPaneId: tab.zoomedPaneId === paneId ? null : tab.zoomedPaneId,
   };
 }

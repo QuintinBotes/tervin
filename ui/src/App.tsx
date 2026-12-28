@@ -96,6 +96,7 @@ import {
   toggleFloat,
 } from "./lib/asides";
 import { frontTab, panesWith, spaceHere, stripTabs, type DockSide } from "./lib/spaces";
+import { joinNeighbour, leaveInnerTabs, newInnerTab } from "./lib/innertabs";
 import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import { keymapInForce } from "./lib/ghostty";
 import {
@@ -4465,6 +4466,15 @@ export function dispatchAction(
     case "pane.dock.right":
     case "pane.dock.bottom":
       if (pane) toggleDock(useWorkspace, pane, action.slice("pane.dock.".length) as DockSide);
+      return "done";
+    case "pane.tab.new":
+      if (pane) newInnerTab(useWorkspace, pane, makePane());
+      return "done";
+    case "pane.tab.join":
+      if (pane) joinNeighbour(useWorkspace, pane);
+      return "done";
+    case "pane.tab.leave":
+      if (pane) leaveInnerTabs(useWorkspace, pane);
       return "done";
     case "space.new":
       newSpace(useWorkspace, makePane());

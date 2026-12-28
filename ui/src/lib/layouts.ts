@@ -595,6 +595,7 @@ export function fromCommitted(
   // and counted before anything is pruned, across every tab. Nodes are checked before depth,
   // so a node past both is refused for the count (review round 4, E).
   const leaves: string[][] = tabs.map(() => []);
+  const behind = new Set<number>();
   let nodes = 0;
   for (const [index, tab] of tabs.entries()) {
     const stack: [unknown, number][] = [[tab.shape, 0]];
@@ -611,6 +612,7 @@ export function fromCommitted(
       if (!isRecord(node)) continue;
       if (node.type === "leaf" && typeof node.paneId === "string") leaves[index]!.push(node.paneId);
       else if (node.type === "split" && Array.isArray(node.children)) {
+        if (typeof node.front === "string") behind.add(index);
         for (let child = node.children.length - 1; child >= 0; child--) {
           stack.push([node.children[child], depth + 1]);
         }
@@ -675,6 +677,12 @@ export function fromCommitted(
       if (windows.indexOf(windowOf(tab.raw.window)) > 0) {
         const number = windows.indexOf(windowOf(tab.raw.window)) + 1;
         notes.push([...tabAt(index, title), ` opens in another window, number ${number} of this layout.`]);
+      }
+      if (behind.has(index)) {
+        notes.push([
+          ...tabAt(index, title),
+          " puts panes behind one another in one split, so not every pane listed here is seen when it opens.",
+        ]);
       }
       for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
         notes.push([

@@ -124,6 +124,12 @@ export const STRINGS = {
   "space.rename": "Name of this space",
   "space.waiting": "{n} waiting",
   "space.help": "Double-click to rename. Drop a tab here to move it to this space.",
+  "innerTabs.label": "Tabs in this split",
+  "innerTabs.columns": "Columns",
+  "innerTabs.new": "New tab in this split",
+  "innerTabs.toWaiting": "Go to a pane here that is waiting on you",
+  "innerTabs.none": "This pane has no tabs beside it in its split.",
+  "innerTabs.noNeighbour": "There is no other split in this tab to join.",
   "space.none": "There is one space. New space makes another.",
   "space.taken": "There is a space named “{name}” already.",
   "space.tmux": "tmux arranges this tab, so a pane cannot leave it. Move the whole tab to the space.",
@@ -253,6 +259,8 @@ export const STRINGS = {
   "broadcast.added.many": "{names} were added to the broadcast: what you type in any member reaches them too.",
   "broadcast.leftOut.files":
     "{n, plural, one {1 pane showing a file was left out} other {# panes showing a file were left out}}: {names}.",
+  "broadcast.leftOut.unseen":
+    "{n, plural, one {1 pane out of sight was left out} other {# panes out of sight were left out}}: {names}.",
   "broadcast.otherTabs": "For a pane in another tab, search the palette for “Broadcast also to”.",
   "settings.label.tabCycle": "Ctrl+Tab",
   "settings.tabCycle.recent": "Last used",
