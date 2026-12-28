@@ -7295,6 +7295,443 @@ export const LINES: LanguageFile["LINES"] = {
   "steprunner.wasNotStarted": "{name} не беше стартиран. {reason}",
   "steprunner.stoppedBeforeNothingWasSubmitted":
     "{name} спря преди {where}: {reason} Нищо не беше изпратено за нея.{rest}",
+  "steprunner.stoppedAt": "{name} спря на {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} спря да чака на {where}: за нея не пристигна Block в рамките на {n, plural, one {# минута} other {# минути}}. Може още да се изпълнява в панела. Нищо не беше прекратено и нищо повече не беше изпратено.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} спря на {where}: `{command}` приключи в този панел и изпълнението не я е изпратило, затова това, което панелът прави, вече не е тази последователност.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} спря преди {where}: това {n, plural, one {е # команден ред} other {са # командни реда}}, а програмата в този панел не е включила bracketed paste, затова щяха да пристигнат като {n, plural, one {# отделна команда} other {# отделни команди}}, а не като една стъпка. Нищо не беше изпратено за нея.{rest}",
+  "steprunner.stoppedAt2": "{name} спря на {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} беше отменен на {where}. Нищо след нея не беше изпратено; всичко, което вече върви в панела, продължава да върви.{rest}",
+  "steprunner.exit": "{status} · изход {exitCode}",
+  "steprunner.beingChecked": "проверява се",
+  "steprunner.waitingForPermission": "чака разрешение",
+  "steprunner.waitingItsTurn": "чака реда си",
+  "steprunner.notSubmitted": "не е изпратена",
+  "steprunner.theSequence": "последователността",
+  "steprunner.stepOf": "стъпка {what} от {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "чака се разрешение за",
+  "steprunner.finishedAt": "приключи на",
+  "steprunner.itFailed": "тя беше неуспешна.",
+  "steprunner.itExited": "излезе с {exitCode}.",
+  "steprunner.itWasInterrupted": "беше прекъсната.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin не можа да разбере дали е успяла, затова последователността спря дотук.",
+  "steprunner.thisPaneHasNoShell":
+    "Този панел няма работещ shell, затова няма към какво да се изпрати последователност.",
+  "steprunner.aSequenceStopsOnThe":
+    "Последователността спира на първата стъпка, която не успее, а този панел не може да съобщи какво е направила стъпка. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} съдържа контролния знак {control}, по който терминалът действа като по клавиш, вместо да го напише като текст, затова нямаше да пристигне като посочената една команда.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} съдържа {unseen}, което не се изчертава като себе си там, където стъпката е показана, затова изпълненото нямаше да е показаният ред.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} е {n, plural, one {# команден ред} other {# командни реда}}, а Tervin изпраща стъпка като един ред: всеки от новите редове в нея щеше да е Return или да бъде прочетен като клавиши от редактор, който Tervin не вижда. Изпълнете я на ръка или я разделете на стъпки.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} е празна, затова нейният Return щеше да изпълни каквото е написано в подканата.",
+  "steprunner.thisSequenceHasNoSteps": "Тази последователност няма стъпки.",
+  "steprunner.stepOf2": "Стъпка {what} от {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin вече няма как да пише в този панел.",
+  "steprunner.theSequenceEndedBeforeThis":
+    "Последователността „{name}“ приключи, преди на това да се отговори.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules не можаха да бъдат попитани за тази стъпка: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Заявката за разрешение беше забранена.",
+  "steprunner.thisStepWasEditedTimes":
+    "Тази стъпка беше редактирана {mAXEDITSPERSTEP} пъти, без да бъде одобрена.",
+  "steprunner.theEditedCommand": "Редактираната команда",
+  "steprunner.thePermissionRequestCameBack":
+    "Заявката за разрешение се върна като „{result}“, което не е отговор, по който тази версия може да действа.",
+  "store.terminalFirst": "Първо терминалът",
+  "store.terminalInspectorClosed": "Терминал, инспекторът е затворен",
+  "store.missionControl": "Контролен център",
+  "store.agentsNoInspectorBesideIt": "Агенти, без инспектор до тях",
+  "store.reviewDesk": "Бюро за преглед",
+  "store.reviewInspectorOpen": "Review, инспекторът е отворен",
+  "store.debugBench": "Стенд за диагностика",
+  "store.diagnosticsInspectorOpen": "Диагностика, инспекторът е отворен",
+  "store.panesInTabs": "панели в {tabs} раздела",
+  "store.broadcast": "Излъчване · {total} {panes}",
+  "store.oneShellHasExited": "един shell е приключил",
+  "store.shellsHaveExited": "{exited} shell-а са приключили",
+  "store.oneHasNoSessionYet": "един още няма сесия",
+  "store.haveNoSessionYet": "{starting} още нямат сесия",
+  "store.oneHasLostItsSupervisor": "един е изгубил надзорника си",
+  "store.haveLostTheirSupervisor": "{lost} са изгубили надзорника си",
+  "store.broadcastOf": "Излъчване · {reachable} от {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Излъчването е включено: написаното от вас в обхванат панел отива наведнъж във всеки обхванат панел. Нищо не го спира за проверка и поставяне, потвърдено веднъж, се изпраща до всички. Новите панели не се присъединяват; изключете го и го включете отново, за да ги обхванете.",
+  "store.broadcastIsHoldingAPane":
+    "Излъчването е задържано: обхванат панел чете вход, който не повтаря на екрана (запитване за парола), затова нищо написано от вас не стига до останалите. Възобновява се, когато на запитването се отговори.",
+  "store.aShell": "shell",
+  "store.n1PaneRunningAnAgent": "1 панел с работещ агент беше пропуснат: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} панела с работещ агент бяха пропуснати: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 панел на алтернативния екран беше пропуснат: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} панела на алтернативния екран бяха пропуснати: {fullScreen}.",
+  "store.thisMachine": "тази машина",
+  "store.theWindowIsTooNarrow":
+    "Прозорецът е твърде тесен, за да се постави инспекторът до терминала, без терминалът да падне под 80 колони. Разширете прозореца и инспекторът се връща, ако е бил отворен.",
+  "store.theAgentsSurfaceIsThe":
+    "Повърхността „Агенти“ е самият Thread, затова инспекторът няма какво да добави до нея. Отваря се на всяка друга повърхност.",
+  "store.sWorktreeIsNotOn":
+    "Worktree-ят на {title}, {worktree}, вече не е на диска, затова там не беше отворен терминал. {reason}",
+  "store.nothingToDetachThisPane": "Няма какво да се откачи: този панел е единственият в раздела си.",
+  "store.broadcastNeedsASecondPane":
+    "Излъчването изисква втори панел в този раздел: обхваща панелите, отворени при включването му, а отворените след това не се присъединяват.",
+  "store.broadcastWasNotSwitchedOn":
+    "Излъчването не беше включено: трябват поне два панела, които не пропуска, а в този раздел са {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Написаното от вас в този панел стига само до него.",
+  "store.focusOneAndChooseIn": "Фокусирайте един и изберете „{add}“ в палитрата, за да го добавите.",
+  "store.moreWereAlsoRefused": "Отказани бяха още {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Заредена е # собствена палитра} other {Заредени са # собствени палитри}}. Отказани: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Изведени напред бяха още {n}.",
+  "store.theStoredWindowThemeIs":
+    "Запазената тема на прозореца {jSON} не е сред тези на тази версия, затова прозорецът е тъмен. Изберете тема в „Настройки“ → „Външен вид“.",
+  "store.theStoredTerminalPaletteIs":
+    "Запазената палитра на терминала {jSON} не е инсталирана тук, затова панелите се изчертават в {findPalette}. Изберете друга в „Настройки“ → „Външен вид“, за да я замените.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin не можа да прочете каква фонова работа е свършил в тази сесия, затова Deck не изброява нищо от нея. {reason}",
+  "store.aProgramOnAskedTo":
+    "Програма на {where} поиска да запише {bytes} байта в клипборда. Записването в клипборда е зададено на „Deny“, затова нищо не беше записано.",
+  "store.aProgramOnWroteTo":
+    "Програма на {where} записа в клипборда. Вие винаги позволявате на този хост; „Настройки“ → Tervin Rules отменя това.",
+  "store.aProgramOnAskedTo2":
+    "Програма на {where} поиска да запише {bytes} байта в клипборда. Вие позволявате на този хост, но системата отказа записа, затова клипбордът е непроменен. Прозорецът трябва да е на фокус, за да се осъществи запис.",
+  "store.theClipboardWriteFromWas":
+    "Записването в клипборда от {host} беше разрешено, но системата го отказа, затова клипбордът е непроменен. Webview не може да пише в него, докато прозорецът му не е на фокус.",
+  "store.thereIsNoTerminalProfile": "Няма терминален профил с име {id}.",
+  "store.couldNotBeRead": "{name} не можа да бъде прочетен: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} е запазено като конфигурация за стартиране и вече не е такава. Забравете го и запазете подредбата отново.",
+  "store.aLaunchConfigurationNeedsA": "Конфигурацията за стартиране изисква име.",
+  "store.thereIsNothingHereThat":
+    "Тук няма нищо, което да може да се отвори отново, затова няма какво да се запази. Панел с работещ агент не може да се стартира отново; неговият Thread е в „История“.",
+  "store.describesNoPaneThatCan":
+    "„{name}“ не описва панел, който да може да се отвори, затова нищо не беше отворено.",
+  "store.tervinCouldNotReadIts":
+    "Tervin не можа да прочете чакащите си заявки за разрешение, затова чакаща може да не е на екрана, а отговорена другаде може още да е. {reason}",
+  "store.backTo": "Обратно към {title}",
+  "store.thePane": "панела",
+  "store.backTo2": "Обратно към {panes}",
+  "store.theSessionEndedBeforeA":
+    "Сесията приключи, преди задържан prompt да бъде изпратен. Той се пази над полето за съобщения: „{summarise}“",
+  "store.theSessionEndedBeforeHeld":
+    "Сесията приключи, преди {n} задържани prompts да бъдат изпратени. Пазят се над полето за съобщения.",
+  "store.sendingAHeldPromptFailed": "Изпращането на задържан prompt беше неуспешно: {unsent} („{summarise}“)",
+  "store.hasNoWindowsToAttach": "„{session}“ няма прозорци за закачане, затова нищо не беше отворено.",
+  "store.aTmuxSession": "tmux сесия",
+  "store.tmuxAddedAWindowTo":
+    "tmux добави прозорец в {session}, който не се показва тук. Откачете и закачете отново, за да го видите като раздел.",
+  "store.tmuxControlModeEnded": "Режимът за управление на tmux приключи",
+  "store.controlModeToEnded": "Режимът за управление към {session} приключи. {ended}",
+  "store.files": "{n, plural, one {# файл} other {# файла}}",
+  "store.commands": "{n, plural, one {# команда} other {# команди}}",
+  "store.openProjectDirectoryInThe":
+    "Отворете „Директория на проекта“ в палитрата с команди, за да я прочетете.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Неговият # trigger вече сравнява} other {Неговите # triggers вече сравняват}} изхода на този проект, което не изпълнява нищо; разрешаването там обхваща командите, които изпълняват, и Threads, които стартират.",
+  "store.itsPolicyYamlHas1":
+    "Неговият policy.yaml има 1 правило, което забранява или пита, и то не чака тази директория да бъде разрешена. „Настройки“, „Одобрения“ казва дали е в сила.",
+  "store.itsPolicyYamlHasRules":
+    "Неговият policy.yaml има {restricting} правила, които забраняват или питат, и те не чакат тази директория да бъде разрешена. „Настройки“, „Одобрения“ казва кои са в сила.",
+  "store.theRestOfTheDirectory":
+    "{rules} Останалото в директорията не е разрешено, докато не бъде прочетено отново.",
+  "store.nothingFromItIsEnabled": "Нищо от нея не е разрешено, докато не бъде прочетена отново.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} има подадена с commit .tervin/ директория, която се е променила, откакто я разрешихте: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Останалото в директорията не е разрешено и нищо не е изпълнено.",
+  "store.nothingInItIsEnabled": "Нищо в нея не е разрешено и нищо не е изпълнено.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} има подадена с commit .tervin/ директория: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Коренът на проекта вече е {root}; {kept}, а преместването важи за следващия стартиран Thread.",
+  "store.aFew": "няколко",
+  "tasklist.inProgress": "в ход",
+  "tasklist.toDo": "за вършене",
+  "tasklist.withNoStateGiven": "без посочено състояние",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` не е нито `folder`, нито `worktree`",
+  "templates.questionsIsNotAList": "`questions` не е списък от най-много {mAXQUESTIONS}",
+  "templates.question": "въпрос {index} {why}",
+  "templates.isNotAQuestion": "не е въпрос",
+  "templates.hasNoUsableName": "няма използваемо `name`",
+  "templates.hasTheNameOfAn": "има името на по-ранен",
+  "templates.hasAKindTervinDoes": "има `kind`, който Tervin не познава",
+  "templates.hasAChoicesCommandWhich": "има `choices_command`, какъвто въпрос в оформление не може да има",
+  "templates.hasAThatIsNot": "има `{key}`, което не е обикновен текст",
+  "templates.hasChoicesThatAreNot": "има `choices`, които не са списък от обикновен текст",
+  "templates.didNotSayWhatIt": "{silent} не каза какво съдържа.",
+  "templates.aLayoutHoldsAtMost":
+    "Едно оформление съдържа най-много {mAXLAYOUTWINDOWS} прозореца, затова не беше запазено.",
+  "templates.thisLayoutsSoItWas": "{problem} на това оформление, затова то не беше запазено.",
+  "terminalimage.thePictureIsDamagedAnd": "Картината е повредена и не може да бъде изчертана.",
+  "terminalimage.thisWindowCouldNotDraw": "Този прозорец не можа да изчертае картината.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin вижда какво прави този Thread, но не може да го спре, затова това е запис, а не gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Gates на SCF решават това изпълнение. Отговорете на такъв в SCF или от Board, SCF, „Одобрения“; насочвайте го в SCF.",
+  "threadstate.structured": "Структуриран",
+  "threadstate.enhancedCli": "Разширен CLI",
+  "threadstate.genericTerminal": "Общ терминал",
+  "threadstate.answers": "Отговаря",
+  "threadstate.cannotAct": "не може да действа",
+  "toastverbs.view": "Преглед",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Терминал",
+  "toastverbs.auditLog": "Дневник за одит",
+  "toastverbs.refusedRecordedInTheAudit": "Отказано. Записано в дневника за одит.",
+  "toastverbs.verdictRequestedOn": "Поискана е присъда за {title}",
+  "triggers.notEnabled": "не е разрешена",
+  "triggers.projectDirectoryShowsWhatIs":
+    "„Директория на проекта“ показва какво има в нея и какво обхваща разрешаването.",
+  "triggers.enabledForFilesThatHave": "разрешена за файлове, които оттогава са се променили",
+  "triggers.enabledButForOtherFiles":
+    "разрешена, но за други файлове, а не тези, от които е прочетен този trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin зарежда разрешените сам в рамките на няколко секунди.",
+  "triggers.runACommand2": "да изпълни команда",
+  "triggers.runCommands": "да изпълни {run} команди",
+  "triggers.startAThread": "да стартира Thread",
+  "triggers.startThreads": "да стартира {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "Trigger „{triggerName}“ съвпадна, а той идва от .tervin/ директорията на този проект, която е {because}. Той поиска {asked}. Tervin не го направи.",
+  "triggers.noOtherTriggerRunsA":
+    "Никой друг trigger не изпълнява команда в този панел вместо неговата, докато не приключи командата, в която е съвпаднал.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Trigger „{triggerName}“ съвпадна отново, докато още чакаше командата, в която е съвпаднал, да приключи, затова `{first}` не беше изпратена два пъти. Изпълнява се една команда за съвпадналата команда, а не по една за всеки неин ред.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Trigger „{triggerName}“ съвпадна отново, докато командата, изпълнена от него миналия път, още вървеше, затова `{first}` не беше изпълнена втори път.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Trigger „{triggerName}“ съвпадна отново в рамките на {round} секунди от собственото си изпълнение, затова `{first}` не беше изпълнена отново. Това спира trigger да се задейства от изхода на командата, която е изпълнил.",
+  "triggers.triggerMatchedInAPane":
+    "Trigger „{triggerName}“ съвпадна в панел, който вече не е отворен, затова `{first}` не беше изпълнена.",
+  "triggers.triggerMatchedAndThatPane":
+    "Trigger „{triggerName}“ съвпадна, а този панел е запазен за trigger от .tervin/ на този проект, чиято команда беше задържана, докато не приключи командата, в която е съвпаднал, затова `{first}` не беше изпратена вместо нея.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Trigger „{triggerName}“ съвпадна, а Tervin вече изпълнява нещо в подканата на този панел, затова `{first}` не беше изпратена.",
+  "triggers.triggerMatchedAndThePane":
+    "Trigger „{triggerName}“ съвпадна, а панелът, в който е съвпаднал, не съобщи граница на команда: панел вътре в `ssh` или такъв, чийто shell няма интеграция с Tervin. Tervin не може да разбере дали този панел е в подкана, затова `{first}` не беше написана в него.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Trigger „{triggerName}“ чака {round} минути и не видя командата, в която е съвпаднал, да стигне до подкана, затова `{first}` не беше изпратена. Tervin написва командата на trigger в подкана и никъде другаде.",
+  "triggers.triggerCouldNotWatchFor":
+    "Trigger „{triggerName}“ не можа да следи кога командата, в която е съвпаднал, ще приключи, затова `{first}` не беше изпратена: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Trigger „{triggerName}“ съвпадна в панел, който беше затворен, преди командата, в която е съвпаднал, да приключи, затова `{first}` не беше изпълнена.",
+  "triggers.triggerWaitedForTheCommand":
+    "Trigger „{triggerName}“ изчака командата, в която е съвпаднал, да приключи, а дотогава Tervin изпълняваше нещо друго в подканата на този панел, затова `{first}` не беше изпратена.",
+  "triggers.triggerCouldNotBeRun":
+    "Trigger „{triggerName}“ не можа да бъде изпълнен: {reason} Не се знае дали `{first}` е стигнала до панела.",
+  "triggers.triggerAsksToStartA":
+    "Trigger „{triggerName}“ иска да стартира Thread и не иска да приложи изхода, с който е съвпаднал, затова нищо не беше стартирано и нищо не напусна тази машина. Това действие прилага изхода на командата, в която е съвпаднал, и го прави само за trigger, който го казва.",
+  "triggers.triggerAsksToStartA2":
+    "Trigger „{triggerName}“ иска да стартира Thread с приложен изход на съвпадналата команда, а панелът, в който е съвпаднал, не съобщи граница на команда: панел вътре в `ssh` или такъв, чийто shell няма интеграция с Tervin. Няма запазен изход за прилагане, затова не беше стартиран Thread.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Trigger „{triggerName}“ съвпадна отново, докато вече чакаше командата, в която е съвпаднал, да приключи. Стартира се един Thread за тази команда, а не по един за всеки съвпаднал ред.",
+  "triggers.triggerStartedAThreadLess":
+    "Trigger „{triggerName}“ стартира Thread преди по-малко от {round} секунди, затова не стартира друг за тази команда. Това спира поредица от неуспешни команди да се превърне в по един агент за всяка.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Trigger „{triggerName}“ чака {round} минути и не видя командата, в която е съвпаднал, да приключи, затова не беше стартиран Thread и нищо не беше изпратено.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Trigger „{triggerName}“ не можа да следи кога командата, в която е съвпаднал, ще приключи, затова не беше стартиран Thread: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Trigger „{triggerName}“ не можа да прочете изхода на `{command}`, затова не беше стартиран Thread: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Trigger „{triggerName}“ стартира Thread с приложен изход на `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Trigger „{triggerName}“ не можа да стартира Thread за `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Trigger „{name}“ е съвпаднал с {n} реда. Най-скорошният: {line}",
+  "triggers.markTheMatchedLine": "да отбележи съвпадналия ред",
+  "triggers.saySoInTheNotice2": "да го съобщи в лентата с известия",
+  "triggers.noteTheMatchOnThe2": "да отбележи съвпадението в Block",
+  "triggers.runACommand3": "да изпълни команда",
+  "triggers.startAThread2": "да стартира Thread",
+  "triggers.notPerformed": "{highlight} (не се извършва)",
+  "triggers.withTheOutputAttached": "{startThread} с приложен изход",
+  "triggers.notStartedNoOutputAttached": "{startThread} (не е стартиран: няма приложен изход)",
+  "triggers.nothingThisTriggerMatchesIn": "нищо: този trigger съвпада мълчаливо",
+  "triggers.whenOutputMatches": "когато изходът съвпада с /{pattern}/ · {trigger}",
+  "triggers.waiting": "чака",
+  "triggers.aCommandThisTriggerAsked":
+    "Команда, която този trigger поиска да се изпълни, чака решение. Нищо не се изпраща, докато не се отговори, а trigger не може сам да отговори.",
+  "triggers.off": "изключен",
+  "triggers.theCommittedFileSwitchedThis": "Подаденият с commit файл изключи този trigger.",
+  "triggers.notRunning": "не работи",
+  "triggers.inForce": "в сила",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# команда, която той изпълнява} other {# команди, които той изпълнява}}",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread, който той стартира} other {# Threads, които той стартира}}",
+  "triggers.withheldThisProjectsTervinIs":
+    "Задържано: {held}. .tervin/ на този проект е одобрена, а този trigger е прочетен от други файлове, а не от одобрените, които Tervin зарежда сам в рамките на няколко секунди. Шаблонът сравнява сега, което не изпълнява нищо.",
+  "triggers.offUntilThisProjectsTervin":
+    "Изключено, докато .tervin/ на този проект не бъде одобрена{again}: {held}. Шаблонът сравнява сега, което не изпълнява нищо.",
+  "viewport.linesBelow": "{n, plural, one {# ред} other {# реда}} по-долу",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Известия",
+  "toastHost.dismiss": "Затваряне",
+  "agents.answerTo": "Отговор на: {question}",
+  "agents.howThisWasSettled": "Как беше решено това",
+  "agents.resolve": "Решаване",
+  "agents.nothingIsWaitingOnYou": "Нищо не чака вас.",
+  "agents.readingTheThreadsThisProject": "Четат се Threads, които този проект е изпълнявал.",
+  "agents.theThreadsThisProjectHas":
+    "Threads, които този проект е изпълнявал, не можаха да бъдат прочетени, затова този празен списък не е техният брой.",
+  "agents.noAgentThreadsYet": "Още няма Threads на агенти.",
+  "previews.previews": "Прегледи",
+  "previews.isDrivingThisPage": "{name} управлява тази страница",
+  "previews.noAgentIsDrivingThis": "Никой агент не управлява тази страница",
+  "previews.lastAction": "Последно действие: {last}",
+  "previews.stopDrivingAndCloseThis": "Спиране на управлението и затваряне на този преглед",
+  "previews.stop": "Спиране",
+  "previews.letAnAgentDrive": "Позволяване на агент да управлява",
+  "agents.you": "Вие",
+  "agents.observed": "{label} · наблюдавано",
+  "agents.approved": "Одобрено.",
+  "agents.startAgentAbove": "„Стартиране на агент“ по-горе",
+  "agents.startsOne": "стартира такъв.",
+  "agents.historyUnderMoreInThe": "„История“, под „Още“ в страничната лента,",
+  "agents.holdsThemUnderDecisions": "ги пази под „Решения“.",
+  "agents.agents": "Агенти",
+  "phases.circuitBreaker": "{state}, circuit-breaker",
+  "phases.sinceCircuitBreaker": "{state} от {day}{at}, circuit-breaker",
+  "phases.circuitBreakerSessionOpenCb": "сесия с отворен circuit-breaker; `cb` не можа да бъде попитан",
+  "board.board": "Board",
+  "board.newTask": "Нов Task",
+  "board.theBoardCouldNotBe": "Board не можа да бъде прочетен",
+  "board.readTheBoardAgain": "Повторно прочитане на Board",
+  "board.nothingOnTheBoardYet": "Още няма нищо на Board.",
+  "board.openSpecs": "Отваряне на Specs",
+  "board.aTaskIsOnePiece":
+    "Един Task е едно парче делегирана работа: spec, написан от някого, Role и клон, на който се изпълнява. Specs са файловете под .tervin/specs/ в този проект и тези на spec-kit под specs/. Одобряването на план или внасянето на tasks.md под Specs завежда Tasks тук, а „Нов Task“ по-горе завежда един.",
+  "board.deleteThisTask": "Да се изтрие ли този Task?",
+  "board.goesWithItsTransitionsIts":
+    "{key} се премахва заедно с преходите си, присъдите си и всяка висяща заявка за gate по него. Редовете му в Ledger са запечатани и остават. Нищо тук не може да се отмени.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} се премахва заедно със своите {criteria} критерия за приемане, преходите си, присъдите си и всяка висяща заявка за gate по него. Редовете му в Ledger са запечатани и остават. Нищо тук не може да се отмени.",
+  "board.archiveKeepsTheCardAnd":
+    "Архивирането запазва картата и всичко, което е записала, и я сваля от Board.",
+  "board.keepIt": "Запазване",
+  "board.delete": "Изтриване",
+  "newTask.theOpenProjectHasNot":
+    "Отвореният проект още не е прочетен, затова няма Board, на който да се заведе това.",
+  "newTask.filed": "Заведен е {key}.",
+  "newTask.newTask": "Нов Task",
+  "newTask.anAgentLaunchedOnIt":
+    "На стартирания по него агент се изпращат заглавието и критериите. Под Spec, който никой не е одобрил, той чака в backlog, докато някой не го одобри.",
+  "newTask.title": "Заглавие",
+  "newTask.spec": "Spec",
+  "newTask.noSpec": "Без Spec",
+  "newTask.role": "Role",
+  "newTask.noRole": "Без Role",
+  "newTask.acceptanceCriteriaOneOnEach": "Критерии за приемане, по един на всеки ред",
+  "newTask.notesFromTheBlock": "Бележки от Block",
+  "newTask.ranInKeptOnThe":
+    "Изпълнено в {cwd}. Пази се при Task-а. Стартирането не ги изпраща на неговия агент; Grill, изпълнение на Orbit и черновата на pull request ги включват.",
+  "newTask.cancel": "Отказ",
+  "newTask.filing": "Завежда се…",
+  "newTask.fileTask": "Завеждане на Task",
+  "sendBack.sendBack": "Връщане на {key}",
+  "sendBack.itsAgentIsSentThis":
+    "На неговия агент се изпраща тази бележка. Когато агентът го няма, Task-ът чака друг, който я получава при стартирането.",
+  "sendBack.note": "Бележка",
+  "sendBack.cancel": "Отказ",
+  "sendBack.sendBack2": "Връщане",
+  "lanes.lane": "Лента {lane}",
+  "lanes.port": "Порт {port}",
+  "lanes.tervinHasNoRecordThat": "Tervin няма запис, че неговият агент е стартирал.",
+  "lanes.pickedByYou": "{title}, избрана от вас",
+  "lanes.ofLanesStillWorking": "{working} от {n} ленти още работят",
+  "lanes.lanesNotAllObservedIn": "{n} ленти, не всички наблюдавани в този прозорец",
+  "lanes.noLaneIsStillWorking": "Никоя лента вече не работи. Изберете една в Review",
+  "board.backlog2": "Backlog",
+  "board.held": "Задържани",
+  "board.blocked": "Блокирани",
+  "board.aVerdictIsPendingAnswer":
+    "Предстои присъда. Отговорете в лентата за присъда в Review, преди да преместите тази карта.",
+  "board.portIsAlsoRecordedOn": "Порт {port} е записан и при {key}",
+  "board.portIsMentionedListeningIn": "Порт {port} е споменат като слушащ в Block {id} на {key}",
+  "board.theProjectMovedWhileThat":
+    "Проектът се смени, докато менюто беше отворено, затова нищо не беше направено с картата.",
+  "board.theProjectMovedDuringThat":
+    "Проектът се смени по време на влаченето, затова нищо не беше направено с картата.",
+  "board.openVerdictBar": "Отваряне на лентата за присъда",
+  "board.startAgentRun": "Стартиране на изпълнение на агент",
+  "board.startArenaRun": "Стартиране на arena изпълнение",
+  "board.moveToInProgress": "Преместване във „В ход“",
+  "board.runChecks": "Изпълняване на проверките",
+  "board.duplicate": "Дублиране",
+  "board.archive": "Архивиране",
+  "board.isArchivedEverythingItRecorded": "{key} е архивиран. Всичко, което е записал, се пази.",
+  "board.delete2": "Изтриване",
+  "board.filedACopyOf": "Заведен е {key}, копие на {key2}.",
+  "board.filedACopyOfWith":
+    "Заведен е {key}, копие на {key2} с неговите {n} критерия за приемане, нито един изпълнен.",
+  "board.hasMovedOnSinceIts":
+    "{key} е продължил нататък, откакто проверките му спряха. Нищо не беше изпратено.",
+  "board.isSentBack": "{key} е върнат.",
+  "board.clarifying": "Изяснява се",
+  "board.ofCriteriaMet": "Изпълнени са {met} от {n} критерия",
+  "board.openQuestionsOn": "{n, plural, one {# отворен въпрос} other {# отворени въпроса}} по {spec}",
+  "board.onGithub": "#{number} {entry} в GitHub",
+  "board.port": "Порт {port}",
+  "board.on": "на {alias}",
+  "board.noAgentIsOnThis": "Тук никой агент не работи по този Task; щракването го избира.",
+  "board.clickToOpenItsThread": "Щракнете, за да отворите неговия Thread в „Терминал“.",
+  "board.aVerdictIsPendingAnswer2":
+    "Предстои присъда. Отговорете в лентата за присъда в Review, преди да архивирате този Task.",
+  "board.resolveOpenQuestionsInThis": "Първо решете отворените въпроси в този spec",
+  "board.noReasonWasRecorded": "не е записана причина",
+  "board.noDestinationColumnIsAvailable": "В момента няма достъпна колона за преместване.",
+  "board.youCanDropThisCard": "Можете да пуснете тази карта в: {availableColumns}.",
+  "board.cannotDropInto": "Не може да се пусне в {column}: {reason}{punctuation}",
+  "board.startedWithAProblem": "стартирана, с проблем",
+  "board.didNotStart": "не се стартира",
+  "board.lane": "Лента {lane} {what}: {said}",
+  "board.arenaLaunchedLanesOn": "Стартирана arena: {n, plural, one {# лента} other {# ленти}} по {title}",
+  "board.agentLaunchedOn": "Стартиран агент: {agent} по {title}",
+  "board.agentLaunchedOn2": "Стартиран агент по {title}",
+  "board.andItsCriteriaAreGone": "{key} и критериите му ги няма. Редовете му в Ledger остават.",
+  "debug.opensInReview": "отваря се в Review",
+  "debug.noRoute": "няма маршрут",
+  "debug.noPathReported": "не е съобщен път",
+  "debug.numbers": "числа",
+  "debug.noLogLinesYet": "Още няма редове в log.",
+  "debug.newThreadInTheCommand": "„Нов Thread“ в палитрата с команди",
+  "debug.startsAThreadWhoseEvents": "стартира Thread, чиито събития се записват тук.",
+  "debug.noLineMatchesThisFilter": "Никой ред не съвпада с този филтър.",
+  "debug.severityAndSourceMatchExactly":
+    "Тежестта и източникът съвпадат точно; текстът съвпада навсякъде в реда.",
+  "debug.all": "Всички",
+  "debug.noCommandInThisList": "Никоя команда в този списък не е съобщила грешка или предупреждение.",
+  "debug.terminalInTheCommandPalette": "„Терминал“ в палитрата с команди",
+  "debug.isWhereACommandRuns":
+    "е мястото, където се изпълнява команда; това, което изходът ѝ назовава, се появява тук.",
+  "debug.tervinCouldNotReadThe":
+    "Tervin не можа да прочете скорошните команди, затова не може да каже какво е съобщила някоя от тях.",
+  "debug.terminal": "Терминал",
+  "debug.commandsInThisListReported":
+    "{n, plural, one {# команда} other {# команди}} в този списък са съобщили грешка или предупреждение и Tervin не можа да {n, plural, one {я} other {ги}} прочете обратно.",
+  "debug.leavingThisSurfaceAndReturning": "Напускането на тази повърхност и връщането пита отново.",
+  "debug.theLastLinesThisWindow":
+    "Последните {mAXLOGLINES} реда, които този прозорец е видял, пазени в паметта; събитията са на диска.",
+  "debug.rawKept": "пазени сурови",
+  "debug.time": "Време",
+  "debug.event": "Събитие",
+  "debug.severity": "Тежест",
+  "debug.message": "Съобщение",
+  "debug.payload": "Данни",
+  "debug.theProgramsOwnNumberTervin": "собственото число на програмата; Tervin не изчертава лента от него",
+  "debug.diagnostics": "Диагностика",
+  "debug.path": "Път",
+  "debug.source": "Източник",
+  "debug.route": "Маршрут",
+  "debug.readingCommands": "Чете се {n, plural, one {# команда} other {# команди}}…",
+  "agentGraph.live": "На живо",
+  "graph.graph": "Graph",
+  "codemap.codexReportsChangesNotReads": "Codex съобщава промени, не четения",
+  "codemap.thread": "Thread",
+  "codemap.threads": "Threads",
 };
 
 export const READ: LanguageFile["READ"] = {};
