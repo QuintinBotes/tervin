@@ -132,7 +132,6 @@ import {
   tabDisplayTitle,
   useKeymap,
   useWorkspace,
-  zoomHides,
   type Appearance,
 } from "../lib/store";
 import {
@@ -144,6 +143,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { hintTargets, resolveHint, type HintTarget } from "../lib/hints";
+import { openFileInSplit } from "../lib/filepane";
 import { endPaneMove, keyboardIsHeld, paneIsMoving } from "../lib/panemove";
 import {
   arrivingPane,
@@ -162,8 +162,8 @@ import { hostLost, ownMachineUrl } from "../lib/hostpane";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
 // header draws is the position ⌘] counts to rather than a second ordering of its own.
-import { listPanes, paneNameId } from "../lib/panes";
-import { shownTabs, stripTabs } from "../lib/spaces";
+import { listPanes } from "../lib/panes";
+import { stripTabs } from "../lib/spaces";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -254,6 +254,7 @@ import {
   usePaneRepo,
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
+import { usePaneHead } from "./panehead";
 import { formatClock } from "../lib/time";
 import { optionIsMeta, trackOption, type OptionHeld } from "../lib/optionmeta";
 import { setGridLigatures } from "../lib/ligatures";
@@ -7793,23 +7794,6 @@ function PaneHead({
   active: boolean;
   altScreen: boolean;
 }) {
-  // Where this pane sits in its own tab, by the walk the pane chords step through. Null
-  // while a pane is between tabs mid-move: a 1 there would be a claim about an order that
-  // does not currently hold it.
-  const ordinal = useWorkspace((s) => {
-    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
-    if (!tab?.root) return null;
-    return listPanes(tab.root).indexOf(paneId) + 1;
-  });
-  // The tab's tree rather than what is on screen: a zoom hides the siblings and leaves them.
-  const split = useWorkspace((s) => {
-    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
-    if (!tab?.root) return false;
-    // One with another floating over it or docked beside it is one of several as well (#930).
-    const shown = shownTabs(s);
-    return listPanes(tab.root).length > 1 || (shown.length > 1 && shown.includes(tab));
-  });
-  const name = useWorkspace((s) => s.panes[paneId]?.name ?? null);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd ?? "");
   // A path on another machine: this machine's home is not a prefix of it, and git here
   // cannot answer for it.
@@ -7859,7 +7843,6 @@ function PaneHead({
     if (!far) setSettingUp(false);
   }, [far]);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
-  const asked = useWorkspace((st) => st.renamingPaneId === paneId);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
   // The store's own record, not the pane's pointer alone: `forgetThread` can take the row
   // away while the pane goes on running, and a header naming a record that no longer
@@ -7867,38 +7850,11 @@ function PaneHead({
   const thread = useWorkspace((s) => (threadId ? (s.threads[threadId] ?? null) : null));
   const pending = useWorkspace((s) => s.pendingApprovals);
   const broadcast = useWorkspace((s) => s.broadcast?.paneIds.includes(paneId) ?? false);
-  // Two numbers rather than the object, so the selector's answer compares equal between
-  // renders that changed nothing.
-  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
-  const zoomWaiting = useWorkspace((s) => zoomHides(s, paneId)?.waiting ?? 0);
-  // The held keys of a sequence belong to the pane with the keyboard.
-  const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
   const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
   const repo = usePaneRepo(cwd, remote);
   const chrome = useContext(PaneChromeContext);
 
-  const [renaming, setRenaming] = useState<string | null>(null);
-  /**
-   * That this rename has already been answered. A ref because Escape moves focus back to the
-   * shell, which fires `onBlur` synchronously with the handler still closed over the name
-   * being abandoned; without it the blur put the abandoned name back.
-   */
-  const settled = useRef(false);
-  useEffect(() => {
-    settled.current = false;
-    setRenaming(asked ? (useWorkspace.getState().panes[paneId]?.name ?? "") : null);
-  }, [asked, paneId]);
-
-  /** Take what was typed, or discard it, and give the keyboard back to the shell. */
-  function commitRename(commit: boolean): void {
-    if (settled.current || renaming === null) return;
-    settled.current = true;
-    const typed = renaming;
-    setRenaming(null);
-    useWorkspace.getState().setRenamingPane(null);
-    if (commit) useWorkspace.getState().renamePane(paneId, typed);
-    handlesByPane.get(paneId)?.term.focus();
-  }
+  const head = usePaneHead(paneId, active, () => handlesByPane.get(paneId)?.term.focus());
 
   const local = !remote && home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
   const where = host ? `on ${host}: ${cwd}` : local;
@@ -7990,56 +7946,10 @@ function PaneHead({
       }
     : null;
 
-  const nameText = name ?? (ordinal === null ? "pane" : `pane ${ordinal}`);
-
   return (
     <>
     <PaneHeader
-      nameId={paneNameId(paneId)}
-      name={nameText}
-      renamed={name !== null}
-      onRename={() => useWorkspace.getState().setRenamingPane(paneId)}
-      renameField={
-        renaming === null ? null : (
-          <input
-            className="font-mono"
-            id={paneNameId(paneId)}
-            data-testid="pane-head-rename"
-            aria-label="Pane name"
-            value={renaming}
-            // Guarded, because this runs on every render of an open field and re-selecting
-            // under the caret would make it unusable.
-            ref={(el) => {
-              if (el && document.activeElement !== el) {
-                el.focus();
-                el.select();
-              }
-            }}
-            onChange={(e) => setRenaming(e.target.value)}
-            // The pane's own mousedown would focus the terminal and take the keyboard out
-            // of this field the instant it opened.
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitRename(true);
-              else if (e.key === "Escape") commitRename(false);
-              else return;
-              e.preventDefault();
-            }}
-            onBlur={() => commitRename(true)}
-            style={{
-              flex: "none",
-              width: 140,
-              height: "20px",
-              padding: "0 6px",
-              background: "var(--terminal-card)",
-              border: "1px solid var(--primary)",
-              borderRadius: 6,
-              color: "var(--terminal-foreground)",
-              fontSize: "12px",
-            }}
-          />
-        )
-      }
+      {...head}
       programStatus={
         <>
           {agentPaused && (
@@ -8100,16 +8010,6 @@ function PaneHead({
       waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}
       agent={agent}
       broadcast={broadcast}
-      zoom={zoomHidden > 0 ? { hidden: zoomHidden, waiting: zoomWaiting } : null}
-      keyPrefix={keyPrefix ? formatChord(keyPrefix) : null}
-      split={split}
-      focused={active}
-      // The workspace's actions, handed down by the Terminal surface. The quick window
-      // draws a pane outside any tab and passes none, so it has no Split, no Close and no
-      // readouts.
-      onSplit={chrome ? () => chrome.split(paneId) : null}
-      onClose={chrome && split ? () => chrome.close(paneId) : null}
-      onDragStart={chrome ? (event) => chrome.beginDrag(paneId, event, event.currentTarget) : null}
       // Off by default, each under its own switch. Drawn in the pane with the keyboard, because every
       // readout is about the session in front of you.
       readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
@@ -8935,6 +8835,10 @@ function ContextMenu({
       items.splice(1, 0, {
         label: t("pane.link.openInEditor"),
         run: () => void openThroughHost(absolute, actions, false, linkPosition(link)),
+      });
+      items.splice(1, 0, {
+        label: t("viewer.split"),
+        run: () => openFileInSplit(absolute, linkPosition(link).line ?? undefined),
       });
     }
   }

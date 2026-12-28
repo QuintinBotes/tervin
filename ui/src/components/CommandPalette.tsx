@@ -87,6 +87,7 @@ import { currentProjectFirst, projectName } from "../lib/layouts";
 import { goToSpace, moveTabsToSpace, renameSpace } from "../lib/asides";
 import { frontTab, spaceHere, spacesInUse, stripTabs } from "../lib/spaces";
 import { asksFirst } from "../lib/templates";
+import { openFileInSplit, showsFile } from "../lib/filepane";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
@@ -208,6 +209,9 @@ export function limitOf(query: string): { kind: PaletteKind | null; words: strin
  * and the full list is one character away. Ten holds the nine places and a few tabs.
  */
 const UNTYPED_ROWS_PER_GROUP = 10;
+
+/** How many of the best file matches can be opened in a split: past these, a longer word is quicker. */
+const SPLIT_ROWS = 3;
 
 /**
  * The Terminal and Show groups are three rows each while nothing is typed, as the design
@@ -1009,9 +1013,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       label: "Find in terminal",
       category: "Workspace",
       hint: chord("search.open"),
+      // The keymap's own, which knows a pane that shows a file.
       run: () => {
         s.setSurface("terminal");
-        s.setSearch(true);
+        runAction("search.open", focusedPaneOf(s));
       },
     });
     // Two of the four entries whose id is not the binding's id: the palette named these
@@ -1069,6 +1074,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     if (
       s.broadcast &&
       addable !== null &&
+      !showsFile(s.panes, addable) &&
       !s.broadcast.paneIds.includes(addable)
     ) {
       out.push({
@@ -1988,6 +1994,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     }));
 
+    // The best matches again, to open beside the pane in focus. Few, because each is a second row
+    // for a file that has one.
+    const root = s.environment?.project_root?.replace(/\/+$/, "");
+    const besideEntries: Entry[] = files
+      .filter((file) => root && !file.is_dir)
+      .slice(0, SPLIT_ROWS)
+      .map((file) => ({
+        id: `split.${file.path}`,
+        label: t("palette.openInSplit", { path: file.path }),
+        category: "File",
+        hint: "split",
+        run: () => {
+          openFileInSplit(`${root}/${file.path}`);
+          return true;
+        },
+      }));
+
     // Whole lines of a file that hold the words. Choosing one opens the file to read and
     // writes nothing to a pane.
     const textEntries: Entry[] = passages.map((passage) => ({
@@ -2012,7 +2035,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     const matched = looksLikePath
       ? [...fileEntries, ...ranked]
       : [...(typed ? ranked : mine.filter((entry) => kind !== null || !entry.typedOnly)), ...fileEntries];
-    matched.push(...textEntries);
+    matched.push(...besideEntries, ...textEntries);
     // An answer that was on its way when the limit went on is not of the kind asked for.
     if (kind !== null) matched.splice(0, matched.length, ...matched.filter((entry) => entry.category === kind));
 

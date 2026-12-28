@@ -283,6 +283,9 @@ export function toTabs(
   const panes = config.panes.map((pane) => ({
     ...pane,
     cwd: rebase(pane.cwd, config.projectRoot, projectRoot),
+    ...(pane.content
+      ? { content: { ...pane.content, path: rebase(pane.content.path, config.projectRoot, projectRoot) } }
+      : {}),
   }));
   return {
     ...planRestore({ ...config, panes }, freshId),
@@ -367,6 +370,8 @@ export const COMMITTED_PANE_FIELDS = {
   name: "kept",
   command: "kept",
   cwd: "directory",
+  // A clone does not choose which file opens: the pane is a terminal in its directory.
+  content: "dropped",
   program: "dropped",
   args: "dropped",
   env: "dropped",

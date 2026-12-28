@@ -222,6 +222,9 @@ import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
 import { vimTakesEscape } from "./components/vimkeys";
+import { openFind } from "./components/CodeEditor";
+import { useWindowFiles } from "./components/windowfiles";
+import { filePane, showsFile } from "./lib/filepane";
 
 /**
  * The surfaces that are fetched when somebody opens them, rather than before the first
@@ -1207,10 +1210,11 @@ export default function App() {
         t.aside,
         t.muted,
       ]),
-      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
+      Object.values(st.panes).map((p) => [p.id, p.cwd, p.program, p.content]),
     ]),
   );
   const restoreEnabled = useWorkspace((st) => st.appearance.restoreSession);
+  useWindowFiles();
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -3890,11 +3894,14 @@ function duplicateOf(source: Pane): Pane {
     fontSize: source.fontSize,
     remote: source.remote,
     sshProfile: source.sshProfile,
+    ...(source.content ? { content: source.content } : {}),
   };
 }
 
 /** A pane for one a saved session or a Reopen names, started the way that one was drawn. */
 function paneFromSaved(saved: SavedPane): Pane {
+  // Its own folder, which is what the project follows to reach the file.
+  if (saved.content) return { ...filePane(saved.content.path), cwd: saved.cwd || "/", name: saved.name };
   return {
     ...makePane(saved.cwd || undefined),
     title: saved.title,
@@ -4058,9 +4065,9 @@ export function requestReplaceTab(config: LaunchConfiguration): void {
     replaceWith: {
       config,
       // Named as `requestClosePane` names a pane, so the two questions agree.
-      shells: listPanes(tab.root).map((id) => {
+      shells: listPanes(tab.root).flatMap((id) => {
         const pane = s.panes[id];
-        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+        return pane?.content ? [] : [pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell"];
       }),
     },
   });
@@ -4114,7 +4121,7 @@ export function stepPaneLayout(forward: boolean): void {
   stepLayout(useWorkspace, forward, {
     closePane: requestClosePane,
     closeTab: (tabId, after) => requestCloseTabs([tabId], after),
-    freshPane: makePane,
+    freshPane: (cwd, content) => (content ? filePane(content.path) : makePane(cwd)),
     reopen: paneFromSaved,
   });
 }
@@ -4201,6 +4208,10 @@ function reshapeOrNudge(act: "move" | "resize", dir: PaneDirection): void {
   if (root() === before) nudge(useWorkspace, act, dir);
 }
 
+/** The actions about a shell, its grid or its commands, which a pane showing a file has none of. */
+const NEEDS_TERMINAL =
+  /^(terminal\.(sendText|hints|clear|copyJoined|showCovered|mouse|selectAll)|completion\.open|scrollback\.vi|block\.|bookmark\.)/;
+
 /**
  * The one dispatcher, distinguishing `held` where a performable binding can ask.
  *
@@ -4226,6 +4237,20 @@ export function dispatchAction(
   if (moveTo) {
     s.setSurface(moveTo.id);
     return "done";
+  }
+
+  if (showsFile(s.panes, pane)) {
+    if (action === "search.open" && s.surface !== "settings") {
+      s.setSurface("terminal");
+      if (!openFind(document.querySelector(`[data-pane="${pane}"]`))) s.pushNotice(t("filePane.noFind"));
+      return "done";
+    }
+    // Consumed and said, as each of these says it of a pane that has no shell yet. Not for a
+    // performable binding, whose key is then the editor's.
+    if (NEEDS_TERMINAL.test(action)) {
+      if (!performable) s.pushNotice(t("filePane.notTerminal"));
+      return "held";
+    }
   }
 
   switch (action) {

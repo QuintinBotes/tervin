@@ -1389,7 +1389,12 @@ pub struct AppState {
     /// Deliberately narrow, and the narrowness is the decision: see
     /// [`crate::open_files`], which opens with why this is not the file watching the
     /// explorer refuses to do.
-    pub open_files: crate::open_files::OpenFiles,
+    ///
+    /// One set for each window, by label: the same file open in two is two baselines, and closing
+    /// it in one must not stop the other from hearing of a change.
+    pub open_files: Mutex<HashMap<String, Arc<crate::open_files::OpenFiles>>>,
+    /// What each window says it holds in files. See [`crate::window_files`].
+    pub window_files: crate::window_files::AllFiles,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -1830,7 +1835,8 @@ impl AppState {
             placing: RwLock::new(HashMap::new()),
             starting: RwLock::default(),
             unseen: Mutex::default(),
-            open_files: crate::open_files::OpenFiles::new(),
+            open_files: Mutex::new(HashMap::new()),
+            window_files: crate::window_files::AllFiles::default(),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
@@ -2604,6 +2610,12 @@ impl AppState {
                     .collect(),
             )
         })
+    }
+
+    /// The files `window` has open and is watching.
+    pub fn open_files_of(&self, window: &str) -> Arc<crate::open_files::OpenFiles> {
+        let mut all = self.open_files.lock();
+        Arc::clone(all.entry(window.to_string()).or_default())
     }
 
     pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {

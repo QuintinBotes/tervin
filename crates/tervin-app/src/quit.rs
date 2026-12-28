@@ -17,6 +17,8 @@ use crate::state::AppState;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Running {
     pub ends: Vec<String>,
+    /// Files with an edit in some window that is in no file on disk (#1029).
+    pub unsaved: Vec<String>,
     pub goes_on: Vec<String>,
     /// Terminals the supervisor keeps, at a prompt or not: what the third button ends.
     pub terminals: Vec<String>,
@@ -53,6 +55,10 @@ pub enum Answer {
 /// The question, or `None` when quitting can just happen.
 pub fn question(running: &Running) -> Option<Question> {
     let mut parts = Vec::new();
+    // First, because nothing brings it back: a command can be run again.
+    if !running.unsaved.is_empty() {
+        parts.push(listed("Quitting loses unsaved text in:", &running.unsaved));
+    }
     if !running.ends.is_empty() {
         parts.push(listed("Quitting ends:", &running.ends));
     }
@@ -115,7 +121,10 @@ fn listed(heading: &str, names: &[String]) -> String {
 pub fn running(state: &AppState) -> Running {
     // 80, as a banner's line is: a longer command would fill the alert on its own.
     let line = |text: &str| crate::macos::notify::program::clean_to(text, 80);
-    let mut found = Running::default();
+    let mut found = Running {
+        unsaved: state.window_files.unsaved(None),
+        ..Running::default()
+    };
     // The supervisor's own list, so one that no window shows is named too. Asked before the
     // pane registry's lock is held below.
     let listed = state.kept_terminals();
@@ -223,6 +232,48 @@ pub fn running(state: &AppState) -> Running {
     found
 }
 
+/// The question before a window that holds unsaved text closes, or `None` where it holds none.
+pub fn close_question(unsaved: &[String]) -> Option<Question> {
+    (!unsaved.is_empty()).then(|| Question {
+        title: "Close this window?".to_string(),
+        text: listed("Closing it loses unsaved text in:", unsaved),
+        ends_terminals: Vec::new(),
+    })
+}
+
+/// Whether closing `window` waits for an answer. A yes closes it from here (#1029).
+#[cfg(target_os = "macos")]
+pub fn asks_to_close(window: &tauri::Window) -> bool {
+    use tauri::Manager;
+    // As `install` says: nobody answers an alert there.
+    if cfg!(any(feature = "e2e", feature = "e2e-live")) {
+        return false;
+    }
+    let app = window.app_handle().clone();
+    let state = app.state::<std::sync::Arc<AppState>>();
+    let unsaved = state.window_files.unsaved(Some(window.label()));
+    let Some(question) = close_question(&unsaved) else {
+        return false;
+    };
+    let window = window.clone();
+    // After this event is answered: the alert runs a loop of its own.
+    std::thread::spawn(move || {
+        let asked = window.clone();
+        let _ = asked.run_on_main_thread(move || {
+            if platform::ask_close(&question) {
+                crate::window::closed(&app, window.label());
+                let _ = window.destroy();
+            }
+        });
+    });
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn asks_to_close(_window: &tauri::Window) -> bool {
+    false
+}
+
 /// The terminals the person said end too.
 static ENDS_TERMINALS: Mutex<Vec<PaneId>> = Mutex::new(Vec::new());
 
@@ -305,7 +356,11 @@ pub mod platform {
         _sender: *mut AnyObject,
     ) -> usize {
         // Before the question already open: a shutdown is not held up by it.
-        if CONFIRMED.load(Ordering::Acquire) || system_is_ending() {
+        // The first one is held up where text would be lost, as any app that edits a file holds it.
+        if CONFIRMED.load(Ordering::Acquire)
+            || (system_is_ending()
+                && (ASKING.load(Ordering::Acquire) || !crate::window_files::any_unsaved()))
+        {
             return NOW;
         }
         let Some((asks, ask)) = QUESTION.get() else {
@@ -408,14 +463,33 @@ pub mod platform {
     }
 
     pub fn alert(mtm: MainThreadMarker, question: &Question) -> Retained<NSAlert> {
+        let mut buttons = vec!["Quit"];
+        if !question.ends_terminals.is_empty() {
+            buttons.push("Quit and End Terminals");
+        }
+        alert_with(mtm, question, &buttons)
+    }
+
+    /// Whether the person closes the window the question is about. Asked once its close was refused.
+    pub fn ask_close(question: &Question) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        alert_with(mtm, question, &["Close Window"]).runModal() == NSAlertSecondButtonReturn
+    }
+
+    fn alert_with(
+        mtm: MainThreadMarker,
+        question: &Question,
+        buttons: &[&str],
+    ) -> Retained<NSAlert> {
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(&question.title));
         alert.setInformativeText(&NSString::from_str(&question.text));
         // First, so Return is never Quit's: ⌘Q and then Return must not end a build.
         alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-        alert.addButtonWithTitle(&NSString::from_str("Quit"));
-        if !question.ends_terminals.is_empty() {
-            alert.addButtonWithTitle(&NSString::from_str("Quit and End Terminals"));
+        for button in buttons {
+            alert.addButtonWithTitle(&NSString::from_str(button));
         }
         // An alert holds up a log out by default.
         alert

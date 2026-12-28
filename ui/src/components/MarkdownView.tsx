@@ -98,7 +98,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, errorCode, useWorkspace, type OpenLine } from "../lib/store";
 import { t } from "../lib/strings";
 import {
   inlineText,
@@ -115,7 +115,22 @@ import { useLanguageServer } from "./LanguageServer";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
-import { BASES, DRAFTS, noteReal } from "./drafts";
+import { BASES, DRAFTS, filesChanged } from "./drafts";
+import {
+  adopted,
+  CHANGES,
+  hearChanges,
+  landed,
+  READS,
+  SAVES,
+  saveFoundAnother,
+  UNWATCHED,
+  useServes,
+  useFileStates,
+  viewing,
+  watchWhatIsOpen,
+} from "./openfile";
+import { openFileInSplit } from "../lib/filepane";
 import { CODE_BLOCK, CodeBlock, InFilePanel } from "./CodeBlock";
 import { isSvgPath, Picture, pictureKind, PictureFile } from "./PictureFile";
 
@@ -167,70 +182,6 @@ export function openFileLabels(paths: string[]): string[] {
   });
 }
 
-/**
- * The text each open file was read as, by the path it was asked for.
- *
- * This is the `expected` the host is given twice: once at Save, where it decides whether
- * the write goes through, and once at `fs_watch_open`, where it is the baseline a change
- * is measured against. Both have to be the *same string*, which is why it is one map
- * rather than two pieces of component state — a save that compared against one version
- * while the watcher compared against another would report a conflict the save then
- * accepted, or the reverse.
- *
- * Outside React beside `DRAFTS` and for the same reason, with one addition: the panel
- * holds the read for the file that is *selected*, and the watch is over every file that
- * is open. A baseline that lived in component state would be lost for every tab but one,
- * so the panel could only ever watch the file you happen to be looking at — which is the
- * narrower thing, and not the thing that was asked for.
- *
- * An entry is written when a read lands, moved when a save succeeds and when a reload
- * takes the disk's version, and removed when the file closes.
- */
-const BASELINES = new Map<string, string>();
-
-/**
- * What the host is watching, as requested path → the resolved path it answered with.
- *
- * Both halves are needed and they are not always the same string. The panel, the tabs and
- * `DRAFTS` are keyed by the path that was *asked for*; every event the host sends names
- * the path it *resolved* to, after symlinks. A map keyed one way and read the other would
- * silently never match for a file reached through a link, which is the case a symlinked
- * `AGENTS.md` produces in half the repositories this is pointed at.
- *
- * Outside React because it is a registration with a process, not a rendering: two of
- * these must never exist for one file, and a `useState` that re-ran an effect would open
- * a second watch before closing the first.
- */
-const WATCHED = new Map<string, string>();
-
-/**
- * Re-register a watch against a version of the file the panel has just adopted.
- *
- * `OpenFiles::watch` replaces an entry rather than refusing a second one, so this is one
- * call and not a close followed by an open — which would leave a window in which the file
- * was not watched at all, exactly while somebody is deciding what to do about it having
- * changed.
- *
- * Silent on failure, and the reason is that the alternative is worse: the check at Save
- * compares the whole file byte for byte and is unaffected by anything here, so a watch
- * that could not be re-registered costs the early warning and nothing else — and a second
- * notice about a warning system, on top of the notice about the file, is noise over a
- * screen that is already asking for a decision.
- */
-function rebaseline(requested: string, version: string) {
-  if (!WATCHED.has(requested)) return;
-  void api
-    .fsWatchOpen(requested, version)
-    .then((watched) => WATCHED.set(requested, watched.path))
-    .catch(() => {});
-}
-
-/**
- * Saves that are out, by path. A file opened again meanwhile is read once its save has ended: a read
- * before that is about to be out of date, and the next edit would be measured against it.
- */
-const SAVES = new Map<string, Promise<void>>();
-
 /** Which of a markdown file's two renderings is on screen. */
 type Mode = "edit" | "preview";
 
@@ -243,61 +194,88 @@ const AUTOSAVE_PAUSE = 1000;
 /** A file with a source and a rendering of it: a document, or an SVG. */
 const isDrawn = (path: string) => isMarkdownPath(path) || isSvgPath(path);
 
+/** The panel over the window: the files opened in it, one of them on screen. */
 export function MarkdownView() {
   const s = useWorkspace();
   const path = s.markdownFile;
+  if (path === null) return null;
+  const close = () => s.setMarkdownFile(null);
+  return (
+    <div
+      className="tv fixed inset-0 z-[160] grid place-items-start justify-center bg-scrim pt-[8vh]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Viewing ${basename(path)}`}
+      data-testid="markdown-view"
+      onClick={close}
+    >
+      <div
+        className="tv flex max-h-[80vh] w-[min(860px,94vw)] min-w-0 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <FileViewer
+          path={path}
+          openFiles={s.openFiles}
+          line={s.markdownLine}
+          onOpen={s.setMarkdownFile}
+          panel={{ close, closeFile: s.closeFile }}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface FileViewerProps {
+  path: string;
+  /** Every file this view has open, `path` among them. All of them are watched. */
+  openFiles: string[];
+  /** The line to go to, where it is one of `path`. */
+  line: OpenLine | null;
+  onOpen: (path: string, line?: number) => void;
+  /** Set by the panel over the window. A pane has a header of its own, with its name and its Close. */
+  panel: { close: () => void; closeFile: (path: string) => void } | null;
+}
+
+/** One file, read, edited and written back, whatever it is drawn in. */
+export function FileViewer({ path, openFiles, line, onOpen, panel }: FileViewerProps) {
+  const s = useWorkspace();
+  useFileStates();
   /**
-   * The host's answer, and the path it was an answer *to*.
-   *
-   * The pair, rather than the answer alone, and the second half is not bookkeeping. React
-   * renders once with the new `path` before the effect below has run, so a component
-   * holding only the file would spend that frame drawing the previous file's characters
-   * under the new file's name — in an editor, which is worse than it sounds: a keystroke
-   * landing in that frame is typed against a buffer nobody asked for, and `edit` writes
-   * it into `DRAFTS` under whichever path is current by then. Openings are now fast
-   * enough for that frame to be one frame, and a tab strip made them frequent.
-   *
-   * With the requested path beside it the question "is this answer about the file on
-   * screen" has an answer that does not depend on when an effect ran, and `file` below is
-   * null through the whole of the read rather than through the part of it after the
-   * effect. `file.path` cannot do this job: it is the *resolved* path, after symlinks,
-   * which is deliberately not always the path that was asked for.
+   * The path this view's own read answered for. React renders once with the new `path` before the
+   * effect below has run, and a keystroke in that frame would go into the file before it.
    */
-  const [read, setRead] = useState<{ requested: string; file: api.TextFile } | null>(null);
-  const file = read !== null && read.requested === path ? read.file : null;
+  const [readFor, setReadFor] = useState<string | null>(null);
+  const file = readFor === path ? (READS.get(path) ?? null) : null;
   const [refusal, setRefusal] = useState<string | null>(null);
+  /**
+   * Counts the reads made again. The host reads inside the open project, so a pane restored in one
+   * project and focused from another is refused until the project has followed it.
+   */
+  const [again, setAgain] = useState(0);
+  const root = s.environment?.project_root;
+  const refused = useRef(false);
+  refused.current = refusal !== null;
+  useEffect(() => {
+    if (refused.current) setAgain((n) => n + 1);
+  }, [root]);
   /** Documents opened from a link in another one, so Back means something. */
   const [history, setHistory] = useState<string[]>([]);
   /** The edit, or null when the buffer is exactly what the file holds. */
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = DRAFTS.get(path) ?? null;
   const [mode, setMode] = useState<Mode>("preview");
-  const [saving, setSaving] = useState(false);
-  /** The path a save is out for, for `edit`, which has to know it between two renders. */
-  const savingPath = useRef<string | null>(null);
+  const saving = SAVES.has(path);
+  /** The file on screen, for an answer that comes back later. Null once the view is gone. */
+  const showing_ = useRef<string | null>(null);
+  useEffect(() => {
+    showing_.current = path;
+    return () => {
+      showing_.current = null;
+    };
+  }, [path]);
   /** The save that waits for a formatter. Dropped with the edit it is about. */
   const waiting = useRef<object | null>(null);
   /** Whether *Discard the edit* has been armed. Never armed across a file change. */
   const [discarding, setDiscarding] = useState(false);
-  /**
-   * Open files the host has reported changed, keyed by the path they were asked for.
-   *
-   * Every open file, not only the one on screen: a tab you are not looking at can be
-   * rewritten too, and finding that out when you click it is finding out too late to
-   * matter less. An entry arrives on `differs` or `gone` and is removed on `as_opened`,
-   * which is a change that was *undone* — a `git checkout` over an agent's work looks
-   * exactly like that from here, and a warning that could be raised and never cleared is
-   * a warning that outlives the thing it was about.
-   */
-  const [changes, setChanges] = useState<Record<string, api.OpenFileChanged>>({});
-  /**
-   * Why a watch was not established, by path.
-   *
-   * Kept and drawn rather than swallowed. `WatchedFile.watching` can be false — the host
-   * is at its limit, the file could not be read — and what a false costs is the early
-   * warning and nothing else, because the check at Save is unchanged. That is a sentence
-   * the reader is owed before they spend ten minutes typing, not after.
-   */
-  const [unwatched, setUnwatched] = useState<Record<string, string>>({});
   /**
    * The file on disk, fetched after a conflict so the reader can be shown what changed.
    *
@@ -323,12 +301,9 @@ export function MarkdownView() {
   const [autosaved, setAutosaved] = useState<{ path: string; unformatted: string } | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
 
-  const close = () => s.setMarkdownFile(null);
-
   useEffect(() => {
-    if (path === null) return;
     let current = true;
-    setRead(null);
+    setReadFor(null);
     setRefusal(null);
     // An armed destructive control must not survive the file it was armed over. Two
     // presses in the same place would otherwise discard an edit to a file nobody had
@@ -336,7 +311,6 @@ export function MarkdownView() {
     setDiscarding(false);
 
     const kept = DRAFTS.get(path) ?? null;
-    setDraft(kept);
     // The mode a file opens in. A kept edit opens in Edit, whatever kind of file it is:
     // landing in Preview over unsaved work would hide the thing the panel just went out
     // of its way to keep, and the reader would have to find it. A file with no source
@@ -362,13 +336,9 @@ export function MarkdownView() {
     (out ? out.then(() => api.fsReadText(path)) : api.fsReadText(path))
       .then((answer) => {
         if (!current) return;
-        if (out) setDraft(DRAFTS.get(path) ?? null);
-        // Before the state, because the watch effect reads this map and a baseline that
-        // arrived after the render it belongs to would leave the file unwatched until
-        // something else re-rendered the panel.
-        BASELINES.set(path, answer.text);
-        noteReal(path, answer.path);
-        setRead({ requested: path, file: answer });
+        landed(path, answer);
+        watchWhatIsOpen();
+        setReadFor(path);
         // A new document starts at its own top, not where the last one was left.
         scroller.current?.scrollTo({ top: 0 });
       })
@@ -382,10 +352,10 @@ export function MarkdownView() {
     return () => {
       current = false;
     };
-  }, [path]);
+  }, [path, again]);
 
   /** The line this file was opened at. Its number is one of the source's, so a document opens in Edit. */
-  const at = s.markdownLine?.path === path ? s.markdownLine : null;
+  const at = line?.path === path ? line : null;
   useEffect(() => {
     if (at) setMode("edit");
   }, [at]);
@@ -403,124 +373,21 @@ export function MarkdownView() {
    * line about a file you already have open. `crates/tervin-app/src/open_files.rs` makes
    * the same argument from the other end.
    *
-   * A file joins the set when its first read lands — before that there is no baseline to
-   * measure a change against, and the host refuses to invent one by reading the file
-   * itself, because a read taken at registration would quietly adopt whatever an agent
-   * had already written. It leaves when its tab closes, and the whole set leaves when the
-   * panel does: the cleanup below is what makes "open" mean *on screen* rather than
-   * *opened at some point*.
-   *
-   * Registrations are `void`ed rather than awaited. Each is independent, the effect must
-   * not hold a render, and the failure that matters — a watch the host would not
-   * establish — comes back as `watching: false` with a sentence rather than as a
-   * rejection.
+   * `openfile.ts` does the registering, for every view there is: a file leaves the set when the
+   * last view that has it open lets go.
    */
+  const [view] = useState(() => ({}));
+  useEffect(() => viewing(view, openFiles), [view, openFiles]);
   useEffect(() => {
-    for (const open of s.openFiles) {
-      const baseline = BASELINES.get(open);
-      if (baseline === undefined || WATCHED.has(open)) continue;
-      // Claimed before the call resolves, so a second render cannot open a second watch
-      // on the same file while the first is in flight. The value is replaced with the
-      // resolved path the host answers with.
-      WATCHED.set(open, open);
-      void api
-        .fsWatchOpen(open, baseline)
-        .then((watched) => {
-          WATCHED.set(open, watched.path);
-          setUnwatched((prev) => {
-            const next = { ...prev };
-            if (watched.watching) delete next[open];
-            else if (watched.not_watching !== null) next[open] = watched.not_watching;
-            return next;
-          });
-          // The host answers what the file already was, which closes the race between the
-          // panel's read and this registration: a file rewritten in that gap is reported
-          // now rather than waited for, and it is the same shape as a poll's event so it
-          // goes through the same arm.
-          if (watched.state === "differs" || watched.state === "gone") {
-            setChanges((prev) => ({
-              ...prev,
-              [open]: {
-                path: watched.path,
-                state: watched.state!,
-                bytes: null,
-                ts: new Date().toISOString(),
-                // Nothing is known about who did this, and the host says so in its own
-                // words rather than this composing a weaker sentence of its own.
-                attribution: { confidence: "unattributed", threads: [], sentence: "" },
-              },
-            }));
-          }
-        })
-        .catch((e) => {
-          WATCHED.delete(open);
-          setUnwatched((prev) => ({ ...prev, [open]: describeError(e) }));
-        });
-    }
-    for (const [requested] of WATCHED) {
-      if (s.openFiles.includes(requested)) continue;
-      WATCHED.delete(requested);
-      BASELINES.delete(requested);
-      // Swallowed, and it is the one call here whose failure genuinely does not matter:
-      // the registration is already gone from this side, and a host that could not
-      // unregister it will stat a file nobody has open until the panel closes, which is
-      // a cost and not a wrong answer.
-      void api.fsWatchClose(requested).catch(() => {});
-    }
-  }, [s.openFiles, read]);
-
-  // The panel going away takes every watch with it. Without this the host would go on
-  // stat-ing files nobody has on screen, which is the exact cost the explorer's refusal
-  // to watch the tree exists to avoid — arrived at from the other direction.
-  useEffect(() => {
+    const deaf = hearChanges();
     return () => {
-      for (const [requested] of WATCHED) void api.fsWatchClose(requested).catch(() => {});
-      WATCHED.clear();
-      BASELINES.clear();
+      deaf();
+      viewing(view, null);
     };
-  }, []);
-
-  /**
-   * One open file moved on disk.
-   *
-   * The event names the *resolved* path, and everything else here is keyed by the path
-   * that was asked for, so it is translated through `WATCHED` on the way in. An event
-   * about a path nothing here recognises is dropped rather than shown: it can only be a
-   * file this panel has just closed, and a warning about a file that is not open is a
-   * warning nobody can act on.
-   */
-  useEffect(() => {
-    let live = true;
-    let release: (() => void) | null = null;
-    void api
-      .on<api.OpenFileChanged>(api.FILE_CHANGED_EVENT, (moved) => {
-        let requested: string | null = null;
-        for (const [asked, resolved] of WATCHED) {
-          if (resolved === moved.path) requested = asked;
-        }
-        if (requested === null) return;
-        const key = requested;
-        setChanges((prev) => {
-          if (moved.state === "as_opened") {
-            const next = { ...prev };
-            delete next[key];
-            return next;
-          }
-          return { ...prev, [key]: moved };
-        });
-      })
-      .then((off) => {
-        if (live) release = off;
-        else off();
-      });
-    return () => {
-      live = false;
-      release?.();
-    };
-  }, []);
+  }, [view]);
 
   /** What the host says happened to the file that is on screen, if anything did. */
-  const change = path === null ? undefined : changes[path];
+  const change = CHANGES.get(path);
   // A change that was undone takes its comparison and its question with it.
   const settled = change === undefined;
   useEffect(() => {
@@ -553,7 +420,7 @@ export function MarkdownView() {
    * compare against, so what is drawn is the fact, and the edit stays exactly where it is.
    */
   useEffect(() => {
-    if (path === null || change === undefined || change.state !== "differs") return;
+    if (change === undefined || change.state !== "differs") return;
     let current = true;
 
     // `DRAFTS` rather than the `edited` state, and the difference is a frame. React
@@ -588,18 +455,8 @@ export function MarkdownView() {
       .fsReadText(path)
       .then((answer) => {
         if (!current) return;
-        BASELINES.set(path, answer.text);
-        setRead({ requested: path, file: answer });
+        adopted(path, answer);
         setReloaded(path);
-        setChanges((prev) => {
-          const next = { ...prev };
-          delete next[path];
-          return next;
-        });
-        // The watcher's baseline has to move with the panel's, or the next tick reports
-        // this same change again and every one after it — the file on disk is no longer
-        // the text the watch was registered against.
-        rebaseline(path, answer.text);
       })
       .catch(() => {
         // Same silence, same reason: the notice is already up and the buffer is untouched.
@@ -612,22 +469,21 @@ export function MarkdownView() {
   /** Move to another document, remembering where we were. */
   const navigate = useCallback(
     (next: string) => {
-      if (path !== null) setHistory((prev) => [...prev, path]);
-      s.setMarkdownFile(next);
+      setHistory((prev) => [...prev, path]);
+      onOpen(next);
     },
-    [path, s],
+    [path, onOpen],
   );
 
   const back = () => {
     const previous = history[history.length - 1];
     if (previous === undefined) return;
     setHistory((prev) => prev.slice(0, -1));
-    s.setMarkdownFile(previous);
+    onOpen(previous);
   };
 
   const follow = useCallback(
     (target: MdTarget) => {
-      if (path === null) return;
       void followTarget(target, path, {
         notice: (message) => useWorkspace.getState().pushNotice(message),
         open: navigate,
@@ -649,54 +505,30 @@ export function MarkdownView() {
    * edit* offering to throw away an edit that no longer exists.
    */
   function edit(next: string) {
-    if (path === null || file === null) return;
+    if (file === null) return;
     // The reader is now acting on what is in front of them, so the line saying the panel
     // reloaded it has done its job.
     if (reloaded === path) setReloaded(null);
     // While a save is out, what the file is about to hold is not `file.text`: an undo back to
     // that is an edit to what the save writes.
-    if (next === file.text && savingPath.current !== path) {
+    if (next === file.text && !SAVES.has(path)) {
       DRAFTS.delete(path);
-      setDraft(null);
       return;
     }
     if (!DRAFTS.has(path)) BASES.set(path, file.text);
     DRAFTS.set(path, next);
-    setDraft(next);
   }
 
   /**
-   * Adopt a version of the file as the one everything is measured against.
-   *
-   * Three things read a baseline and all three have to move together: `BASELINES`, which
-   * is what the next Save sends as `expected`; the host's watcher, which is what decides
-   * whether a later change is a change; and `read`, which is what `edit` compares a
-   * keystroke against to decide whether the buffer is still an edit. Moving one and not
-   * the others produces the two failures worth naming — a save refused as a conflict the
-   * panel already resolved, and a watcher that reports the same change on every tick
-   * because the file no longer matches a baseline nothing updated.
-   *
-   * The draft is deliberately untouched. Which version of the *file* is underneath an
-   * edit and whether the edit survives are two questions, and the callers below answer
-   * them separately.
+   * Adopt a version of the file as the one everything is measured against. The draft is untouched:
+   * which version is underneath an edit and whether the edit survives are two questions, and the
+   * callers below answer them separately.
    */
-  function adopt(target: string, version: string) {
+  function adopt(version: string) {
     if (file === null) return;
-    BASELINES.set(target, version);
-    setRead({
-      requested: target,
-      // The byte count is recomputed rather than carried: it is drawn beside the name,
-      // and a length from the previous version would be a number about a file that is no
-      // longer there. `TextEncoder` counts what the host counts, which is bytes and not
-      // UTF-16 code units — the two disagree on every non-ASCII character.
-      file: { ...file, text: version, bytes: new TextEncoder().encode(version).length },
-    });
-    rebaseline(target, version);
-    setChanges((prev) => {
-      const next = { ...prev };
-      delete next[target];
-      return next;
-    });
+    // The byte count is recomputed rather than carried: it is drawn beside the name.
+    // `TextEncoder` counts bytes, as the host does, and not UTF-16 code units.
+    adopted(path, { ...file, text: version, bytes: new TextEncoder().encode(version).length });
     setComparing(false);
     setTaking(false);
     setTheirs(null);
@@ -722,24 +554,25 @@ export function MarkdownView() {
    * formatter has answered; a press stands, whatever is on screen by then.
    */
   async function save(pressed: boolean) {
-    if (path === null || file === null || draft === null || savingPath.current !== null) return;
-    // The panel can be on another file by the time this answers.
-    const shown = () => useWorkspace.getState().markdownFile === path;
-    savingPath.current = path;
-    setSaving(true);
+    if (file === null || draft === null || SAVES.has(path)) return;
+    // The view can be on another file, or gone, by the time this answers.
+    const shown = () => showing_.current === path;
+    // While the question about the disk stands, what the edit began on: the host then refuses, and
+    // the version nobody has decided about is not written over.
+    const expected = CHANGES.has(path) ? (BASES.get(path) ?? file.text) : file.text;
     let over = () => {};
     SAVES.set(path, new Promise((done) => (over = done)));
+    filesChanged();
     const ended = () => {
-      savingPath.current = null;
       SAVES.delete(path);
       over();
-      setSaving(false);
+      filesChanged();
     };
     let text = draft;
     let unformatted = "";
     if (s.appearance.formatOnSave) {
       const mine = (waiting.current = {});
-      const why = await language.format(draft);
+      const why = serves ? await language.format(draft) : t("viewer.save.otherView");
       const now = DRAFTS.get(path);
       // Discarded, or moved to another name, while it was being formatted. A new edit made since is
       // not the one that was to be saved.
@@ -755,7 +588,7 @@ export function MarkdownView() {
     const typed = text;
     if (/\r\n/.test(file.text) && !/(^|[^\r])\n/.test(file.text)) text = text.replace(/\r?\n/g, "\r\n");
     api
-      .fsWriteText(path, file.text, text)
+      .fsWriteText(path, expected, text)
       .then((written) => {
         // The file now holds what the buffer does, so the buffer stops being an edit and
         // the base it is compared against moves with it. Without the second half, the
@@ -765,15 +598,9 @@ export function MarkdownView() {
         // Only what was saved: `:w` leaves the hands on the keys, and a character typed while
         // the write was on its way is an edit to what it wrote.
         if (DRAFTS.get(path) === typed) DRAFTS.delete(path);
-        if (shown()) {
-          setDraft(DRAFTS.get(path) ?? null);
-          setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
-        }
-        // The third reader of the baseline. `fs_write_text` already moved the host's —
-        // `save_project_text` calls `note_written` for exactly this reason, so that
-        // Tervin's own save is not the next thing the watcher reports — and this is the
-        // panel's copy of the same fact, which the next Save sends as `expected`.
-        BASELINES.set(path, text);
+        // The window's copy of what `fs_write_text` told the host's watch, for every view of the
+        // file. Not where all of them closed it meanwhile: the next one reads it again.
+        if (READS.has(path)) READS.set(path, { ...file, path: written.path, bytes: written.bytes, text });
         if (DRAFTS.has(path)) BASES.set(path, text);
         else BASES.delete(path);
         setReloaded(null);
@@ -786,25 +613,24 @@ export function MarkdownView() {
       .catch((e) => {
         s.pushNotice(describeError(e));
         // Not tried again by itself: whatever refused it is the person's to read first.
+        if (errorCode(e) === "changed_on_disk") return saveFoundAnother(path);
         BASES.delete(path);
         // Where the file did not change, a buffer that came back to it is no edit after all.
-        if ((e as { code?: unknown }).code === "changed_on_disk" || DRAFTS.get(path) !== file.text) return;
-        DRAFTS.delete(path);
-        if (shown()) setDraft(null);
+        if (DRAFTS.get(path) === file.text) DRAFTS.delete(path);
       })
       .finally(ended);
   }
 
+  const serves = useServes(path, view);
   const language = useLanguageServer({
     // A document has no language server, and a file that cannot be written has no editor.
-    path: file !== null && file.not_writable === null && path !== null && !isMarkdownPath(path) ? path : null,
+    path: file !== null && file.not_writable === null && !isMarkdownPath(path) && serves ? path : null,
     text: draft ?? file?.text ?? "",
     open: (target, line) => {
-      if (path === null) return;
       // The host names the file itself, and this one may have been opened through a link.
       const to = target === file?.path ? path : target;
       if (to !== path) setHistory((prev) => [...prev, path]);
-      s.setMarkdownFile(to, line);
+      onOpen(to, line);
     },
     // Not from a file, whichever file it is about.
     draw: (blocks) => (
@@ -815,12 +641,14 @@ export function MarkdownView() {
   });
 
   /** An edit that began on another version of the file than the disk holds, or whose save was refused. */
-  const held = edited && path !== null && file !== null && BASES.get(path) !== file.text;
+  const held = edited && file !== null && BASES.get(path) !== file.text;
   const saveNow = useRef(save);
   saveNow.current = save;
   // Counted again from every keystroke. Never over a question: a file that changed on disk, or a
   // Discard that is armed, waits for the person.
   const allowed =
+    // One view of a file saves it by itself, the one that can format it.
+    serves &&
     s.appearance.fileAutosave &&
     edited &&
     file !== null &&
@@ -844,7 +672,6 @@ export function MarkdownView() {
     return () => clearTimeout(wait);
   }, [autosaves, draft, path]);
 
-  if (path === null) return null;
   const kind = edited ? null : pictureKind(path);
   const svg = isSvgPath(path);
   // Which of the two renderings this file gets, decided once and read four times below.
@@ -871,13 +698,13 @@ export function MarkdownView() {
   // panel's and the parse is the editor's, and both have to be answering about the same
   // file — `modeFor` is a pure function of the path, so the two calls cannot disagree.
   const grammar = modeFor(path);
-  const labels = openFileLabels(s.openFiles);
+  const labels = openFileLabels(openFiles);
   const nothingToShow =
     file !== null && showing === "reading" && (rendered && !svg ? blocks.length === 0 : text === "");
   // Open files that moved and are not the one on screen. Sorted by the order they are
   // open in rather than by when they changed, so the sentence reads in the same order as
   // the tabs it is about.
-  const othersChanged = s.openFiles.filter((open) => open !== path && changes[open] !== undefined);
+  const othersChanged = openFiles.filter((open) => open !== path && CHANGES.has(open));
   // What the two versions differ by, from the alignment that is actually drawn below —
   // the same call, so the count in the sentence and the rows in the comparison cannot
   // disagree. Zero when there is nothing to compare against yet.
@@ -885,19 +712,11 @@ export function MarkdownView() {
     theirs !== null && theirs.requested === path ? diffLines(text, theirs.text) : null;
   const counts = { added: compared?.added ?? 0, removed: compared?.removed ?? 0 };
 
+  // The columns of the row or the panel this stands in are its own: a fragment, so one box less
+  // stands between the editor and the height it is given.
   return (
-    <div
-      className="tv fixed inset-0 z-[160] grid place-items-start justify-center bg-scrim pt-[8vh]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Viewing ${basename(path)}`}
-      data-testid="markdown-view"
-      onClick={close}
-    >
-      <div
-        className="tv flex max-h-[80vh] w-[min(860px,94vw)] min-w-0 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <>
+      {panel ? (
         <div className={BAND}>
           {/* Which of the two the reader is looking at, said rather than left to be
               inferred from whether the type has serifs. "Document" is a rendering and
@@ -916,10 +735,31 @@ export function MarkdownView() {
               by a question: the edit is in `DRAFTS` and comes back with the file. So
               there is no confirmation here and the label does not change — a control
               that sometimes asks is one people learn to dismiss. */}
-          <Button size="xs" variant="ghost" data-testid="markdown-close" onClick={close}>
-            {t("viewer.closeAll", { n: s.openFiles.length })}
+          <Button
+            size="xs"
+            variant="ghost"
+            data-testid="file-split"
+            title={t("viewer.split.why")}
+            onClick={() => {
+              panel.close();
+              openFileInSplit(path, line?.path === path ? line.line : undefined);
+            }}
+          >
+            {t("viewer.split")}
+          </Button>
+          <Button size="xs" variant="ghost" data-testid="markdown-close" onClick={panel.close}>
+            {t("viewer.closeAll", { n: openFiles.length })}
           </Button>
         </div>
+      ) : (
+        history.length > 0 && (
+          <div className={BAND}>
+            <Button size="xs" variant="ghost" data-testid="markdown-back" onClick={back}>
+              {t("viewer.back")}
+            </Button>
+          </div>
+        )
+      )}
 
         {/* The tabs, and only where there is more than one. A single tab is a second
             label for the file the header already names, and a strip that appears the
@@ -932,7 +772,7 @@ export function MarkdownView() {
             comment is the reason — `aria-selected` is what the edge is drawn from and
             what a test reads, and it is dropped by assistive technology on a button, so
             `aria-current` is the half that is announced. */}
-        {s.openFiles.length > 1 && (
+        {panel !== null && openFiles.length > 1 && (
           <nav
             className={cn(BAND, "gap-0 overflow-x-auto")}
             data-testid="file-tabs"
@@ -942,7 +782,7 @@ export function MarkdownView() {
             // truncated name in a strip whose whole job is telling two files apart is
             // the one thing it may not do.
           >
-            {s.openFiles.map((open, i) => (
+            {openFiles.map((open, i) => (
               <span key={open} className="flex flex-none items-center">
                 <button
                   className="h-8 flex-none border-b-2 border-transparent px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-selected:border-primary aria-selected:text-foreground"
@@ -950,7 +790,7 @@ export function MarkdownView() {
                   aria-selected={open === path}
                   aria-current={open === path ? "page" : undefined}
                   title={open}
-                  onClick={() => s.setMarkdownFile(open)}
+                  onClick={() => onOpen(open)}
                 >
                   {labels[i]}
                 </button>
@@ -967,7 +807,7 @@ export function MarkdownView() {
                   data-testid="file-tab-close"
                   aria-label={t("viewer.tabs.close", { name: labels[i]! })}
                   title={t("viewer.tabs.close", { name: labels[i]! })}
-                  onClick={() => s.closeFile(open)}
+                  onClick={() => panel.closeFile(open)}
                 >
                   ✕
                 </Button>
@@ -985,10 +825,10 @@ export function MarkdownView() {
             Drawn only for a dirty buffer. A clean one has already been reloaded — the
             effect above does it without asking, because a question with one answer is not
             a question — and says so in the state row instead. */}
-        {change !== undefined && edited && (
+        {change !== undefined && (edited || change.state === "gone") && (
           <div className={BAND} data-testid="file-conflict">
             <span className="min-w-0 flex-1 text-xs text-foreground" data-testid="file-conflict-what">
-              {change.state === "gone" ? t("viewer.changed.gone") : t("viewer.changed.conflict")}
+              {change.state === "gone" ? t(edited ? "viewer.changed.gone" : "viewer.changed.goneClean") : t("viewer.changed.conflict")}
               {/* The host's own sentence about who did it, verbatim and only where there
                   is one. It is already calibrated — "is the only Thread working in it"
                   and "may have changed it" are the same facts at two strengths — and an
@@ -1014,10 +854,9 @@ export function MarkdownView() {
                   variant="destructive"
                   data-testid="file-take-confirm"
                   onClick={() => {
-                    if (path === null || theirs === null) return;
+                    if (theirs === null) return;
                     DRAFTS.delete(path);
-                    setDraft(null);
-                    adopt(path, theirs.text);
+                    adopt(theirs.text);
                   }}
                 >
                   {t("viewer.takeTheirs.confirm")}
@@ -1045,7 +884,7 @@ export function MarkdownView() {
                     variant="outline"
                     data-testid="file-keep-mine"
                     title={t("viewer.keepMine.why")}
-                    onClick={() => path !== null && adopt(path, theirs.text)}
+                    onClick={() => adopt(theirs.text)}
                   >
                     {t("viewer.keepMine")}
                   </Button>
@@ -1093,10 +932,10 @@ export function MarkdownView() {
             refuses to write over somebody else's edit, so what is lost is the early
             warning. Saying so is the honesty rule at its plainest — the panel has a
             capability for this file and does not have it for that one. */}
-        {path !== null && unwatched[path] !== undefined && (
+        {UNWATCHED.has(path) && (
           <div className={BAND} data-testid="file-not-watched">
             <span className={cn(CLIP, "flex-1 text-xs text-muted-foreground")}>
-              {t("viewer.changed.notWatched", { reason: unwatched[path]! })}
+              {t("viewer.changed.notWatched", { reason: UNWATCHED.get(path)! })}
             </span>
           </div>
         )}
@@ -1201,7 +1040,6 @@ export function MarkdownView() {
                     waiting.current = null;
                     DRAFTS.delete(path);
                     BASES.delete(path);
-                    setDraft(null);
                     setDiscarding(false);
                   }}
                 >
@@ -1295,7 +1133,9 @@ export function MarkdownView() {
 
         <div
           ref={scroller}
-          className="min-h-0 min-w-0 flex-1 select-text overflow-auto p-5"
+          className={cn("min-h-0 min-w-0 flex-1 select-text overflow-auto", (panel || showing === "reading") && "p-5")}
+          // Where the keyboard goes in a pane with no editor in it: the arrows scroll the file.
+          tabIndex={panel ? undefined : -1}
           data-testid="markdown-body"
         >
           {refusal ? (
@@ -1314,7 +1154,7 @@ export function MarkdownView() {
                   Outside the `.empty` element on purpose: the sentence in there is
                   the host's, word for word, and a button folded into it would read
                   as part of what the host said. */}
-              <div className="px-6 pb-6">
+              {panel && <div className="px-6 pb-6">
                 <Button
                   size="xs"
                   variant="outline"
@@ -1326,7 +1166,7 @@ export function MarkdownView() {
                 >
                   {t("viewer.refused.copyPath")}
                 </Button>
-              </div>
+              </div>}
             </div>
           ) : kind !== null ? (
             <PictureFile key={path} path={path} kind={kind} onRefused={setRefusal} />
@@ -1366,7 +1206,8 @@ export function MarkdownView() {
             // taller because the panel is capped at 80vh and the editor scrolls inside
             // it. The height is set here rather than in `CodeEditor`'s theme because it
             // is a fact about this panel's geometry and not about the editor.
-            <div className="h-[60vh] min-h-0">
+            // In a pane it fills what the pane gives it.
+            <div className={panel ? "h-[60vh] min-h-0" : "h-full min-h-0"}>
               <CodeEditor
                 path={path}
                 text={text}
@@ -1384,7 +1225,7 @@ export function MarkdownView() {
             <Picture of={text} type="image/svg+xml" alt={basename(path)} />
           ) : rendered ? (
             <div className="flex min-w-0 flex-col gap-4" style={{ maxWidth: MEASURE }}>
-              <InFilePanel value={close}>
+              <InFilePanel value={panel?.close ?? null}>
                 <MarkdownBlocks blocks={blocks} onFollow={follow} />
               </InFilePanel>
             </div>
@@ -1443,8 +1284,7 @@ export function MarkdownView() {
             </>
           )}
         </div>
-      </div>
-    </div>
+    </>
   );
 }
 

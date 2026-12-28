@@ -880,6 +880,7 @@ mod tests {
                     taken: None,
                 }]
             }),
+            files: Arc::new(Vec::new),
             pane_write: Arc::new(move |_, bytes| {
                 seen.lock().unwrap().push(bytes.to_vec());
                 Ok(())

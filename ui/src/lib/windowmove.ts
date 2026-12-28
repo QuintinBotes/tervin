@@ -17,6 +17,7 @@ import { deserialise, leaf, listPanes, serialise } from "./panes";
 import { describeError, useWorkspace, type ClipboardRequest, type Pane, type RunningBlock, type Tab } from "./store";
 import { t } from "./strings";
 import type { PackedPane, PackedScreen } from "../terminal/paneparcel";
+import { BASES, DRAFTS, unsavedFiles } from "../components/drafts";
 
 /** What `TerminalPane` does for a pane that is leaving. */
 export interface Leaving {
@@ -36,7 +37,10 @@ interface Sent {
   panes: {
     pane: Pane;
     backendId: string | null;
-    state: PackedPane;
+    /** Null for a pane that shows a file, which has drawn nothing. */
+    state: PackedPane | null;
+    /** The unsaved text of the file it shows, and what that edit began on. */
+    unsaved?: { text: string; base?: string };
     running: RunningBlock[];
     /** Questions of its programs that nobody has answered. Closing the pane here drops them. */
     clipboard: ClipboardRequest[];
@@ -102,8 +106,8 @@ function whyNotMoved(what: MoveWhat, to: string | null): string | null {
   const moved = ids.flatMap((id) => panes[id] ?? []);
   if (tab.tmuxCc || moved.some((pane) => pane.tmuxCc)) return t("windowMove.tmux");
   if (moved.some((pane) => pane.supervisorLost)) return t("windowMove.lost");
-  if (moved.some((pane) => !pane.backendId && !pane.exited)) return t("windowMove.starting");
-  if (!moved.some((pane) => pane.backendId)) return t("windowMove.ended");
+  if (moved.some((pane) => !pane.content && !pane.backendId && !pane.exited)) return t("windowMove.starting");
+  if (!moved.some((pane) => pane.backendId || pane.content)) return t("windowMove.ended");
   if (to === null && tabs.length === 1 && ids.length === all.length) return t("windowMove.only");
   return null;
 }
@@ -135,6 +139,7 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
     }
   };
   let move: { id: number; window: string } | null = null;
+  let sent: Sent["panes"] = [];
   try {
     move = await api.paneMoveBegin(ids.flatMap((id) => panes[id]?.backendId ?? []), to);
     // By this move: the host can say so before its own answer is back, and the word for a move
@@ -149,14 +154,15 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
     await within(GIVE_UP_MS, Promise.all(ids.filter((id) => panes[id]?.backendId).map(held)), () =>
       t("windowMove.busy"),
     );
-    await Promise.all(ids.map(leaving.settled));
+    await Promise.all(ids.filter((id) => !panes[id]?.content).map(leaving.settled));
     // Read in one turn, so nothing is drawn between two panes, or after the first is read.
     const now = tabOf(useWorkspace.getState().tabs, { paneId: ids[0]! });
     if (whole && String(now?.root && listPanes(now.root)) !== String(ids)) throw new Error(t("windowMove.changed"));
     const parcel = pack(from, ids, whole, leaving);
     if (!parcel) throw new Error(t("windowMove.nothing"));
+    sent = parcel.sent;
     for (const id of ids) waiting.set(id, []);
-    await api.paneMoveSend(move.id, parcel);
+    await api.paneMoveSend(move.id, parcel.bytes);
   } catch (e) {
     if (move) void api.paneMoveGiveUp(move.id, describeError(e)).catch(() => {});
     stay();
@@ -164,13 +170,30 @@ export async function moveToWindow(what: MoveWhat, to: string | null, leaving: L
     return null;
   }
   for (const id of ids) {
-    leaving.letGo(id);
+    if (!panes[id]?.content) leaving.letGo(id);
     holding.delete(id);
   }
   takeDown(ids);
+  forgetSent(sent);
   for (const id of ids) waiting.delete(id);
-  if (useWorkspace.getState().tabs.length === 0) void api.paneMoveEmptied().catch(() => {});
+  // It closes with no question, which text that is kept here and was not sent has to be asked about.
+  if (useWorkspace.getState().tabs.length === 0 && unsavedFiles().length === 0) void api.paneMoveEmptied().catch(() => {});
   return move.window;
+}
+
+/**
+ * The unsaved text that went along is the other window's now. Kept here where this window still
+ * shows the file, and where something was typed after it was read for the move.
+ */
+function forgetSent(sent: Sent["panes"]): void {
+  const { panes, openFiles } = useWorkspace.getState();
+  for (const { pane, unsaved } of sent) {
+    const path = pane.content?.path;
+    if (!path || !unsaved || openFiles.includes(path)) continue;
+    if (Object.values(panes).some((one) => one.content?.path === path)) continue;
+    if (DRAFTS.get(path) === unsaved.text) DRAFTS.delete(path);
+    else useWorkspace.getState().pushNotice(t("windowMove.typedSince", { path }));
+  }
 }
 
 /** Take these panes off this window's tabs, and leave whatever was opened beside them meanwhile. */
@@ -188,7 +211,7 @@ export async function windowUnderPointer(): Promise<string | null> {
 }
 
 /** A parcel: the length of the description, the description, then each pane's two screens. */
-function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8Array<ArrayBuffer> | null {
+function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): { bytes: Uint8Array<ArrayBuffer>; sent: Sent["panes"] } | null {
   const { panes, runningBlocks, clipboardRequests, tabs } = useWorkspace.getState();
   const now = tabs.find((tab) => tab.id === from.id);
   if (!now?.root) return null;
@@ -196,15 +219,19 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8
   const sent: Sent["panes"] = [];
   for (const id of ids) {
     const pane = panes[id];
-    const drawn = leaving.pack(id);
-    if (!pane || !drawn) return null;
+    const drawn = pane?.content ? null : leaving.pack(id);
+    if (!pane || (!drawn && !pane.content)) return null;
     // What belongs to this window's own start of the pane, or is asked again where it arrives.
     const { attachId: _a, restoreKey: _r, reopened: _o, connecting: _c, backendId, ...record } = pane;
-    screens.push(drawn.screen.normal, drawn.screen.rest);
+    // Two for each pane, empty for a file: they are found again by their place.
+    screens.push(drawn?.screen.normal ?? new Uint8Array(), drawn?.screen.rest ?? new Uint8Array());
+    const path = pane.content?.path;
+    const text = path && DRAFTS.get(path);
     sent.push({
       pane: { ...record, bell: false },
       backendId: backendId ?? null,
-      state: drawn.state,
+      state: drawn?.state ?? null,
+      ...(path && text !== undefined ? { unsaved: { text, base: BASES.get(path) } } : {}),
       running: Object.values(runningBlocks).filter((block) => block.paneId === id),
       clipboard: clipboardRequests.filter((request) => request.paneId === id),
     });
@@ -231,7 +258,7 @@ function pack(from: Tab, ids: string[], whole: boolean, leaving: Leaving): Uint8
     out.set(part, at + 4);
     at += 4 + part.length;
   }
-  return out;
+  return { bytes: out, sent };
 }
 
 function unpack(bytes: ArrayBuffer): Sent & { screens: PackedScreen[] } {
@@ -293,11 +320,22 @@ export function takeMoves(): void {
 async function arrive(move: number): Promise<void> {
   let tabId: string | null = null;
   let ids: string[] = [];
+  /** Unsaved text this window has only from the move, and gives up with it. */
+  const drafts: string[] = [];
   try {
     const { tab, panes, screens } = unpack(await api.paneMoveParcel(move));
     ids = panes.map(({ pane }) => pane.id);
+    for (const { pane, unsaved } of panes) {
+      const path = pane.content?.path;
+      if (!path || !unsaved || DRAFTS.get(path) === unsaved.text) continue;
+      // One window holds one text of a file. Two different ones cannot be made into one here.
+      if (DRAFTS.has(path)) throw new Error(t("windowMove.fileEditedThere", { path }));
+      if (unsaved.base !== undefined) BASES.set(path, unsaved.base);
+      DRAFTS.set(path, unsaved.text);
+      drafts.push(path);
+    }
     const channels: [string, api.OutputChannel][] = [];
-    let left = panes.length;
+    let left = panes.filter(({ pane }) => !pane.content).length;
     let taken!: (secure: string[]) => void;
     let failed!: (why: unknown) => void;
     const answer = new Promise<string[]>((resolve, reject) => {
@@ -305,7 +343,10 @@ async function arrive(move: number): Promise<void> {
       failed = reject;
     });
     const drawn = new Promise<void>((resolve, reject) => {
-      panes.forEach(({ pane, backendId, state }, i) =>
+      // A file has nothing to hand over: it is read again here.
+      if (left === 0) resolve();
+      panes.forEach(({ pane, backendId, state }, i) => {
+        if (state === null) return;
         arrivals.set(pane.id, {
           backendId,
           state,
@@ -317,8 +358,8 @@ async function arrive(move: number): Promise<void> {
             return (await answer).includes(backendId ?? "");
           },
           failed: reject,
-        }),
-      );
+        });
+      });
     });
     const store = useWorkspace.getState();
     const id = (tabId = store.addTab());
@@ -352,6 +393,7 @@ async function arrive(move: number): Promise<void> {
     // After the panes have heard, so none of them still holds a session that is not its own.
     await new Promise((resolve) => setTimeout(resolve));
     if (tabId) takeDown(ids);
+    for (const path of drafts) DRAFTS.delete(path);
   } finally {
     for (const id of ids) arrivals.delete(id);
   }

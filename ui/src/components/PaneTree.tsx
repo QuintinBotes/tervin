@@ -38,9 +38,11 @@ import {
 import { beginAxisDrag } from "../lib/drag";
 import { beginPointerDrag } from "../lib/reorder";
 import { putBack } from "../lib/asides";
+import { showsFile } from "../lib/filepane";
 import { asideTargetAt, floatTargetAt, type AsideTarget, type Zone } from "./asidedrag";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
+import { FilePane } from "./FilePane";
 import { TerminalPane, dropOutside } from "./TerminalPane";
 
 interface Props {
@@ -170,6 +172,7 @@ function PaneLeaf({
   onFocus: (paneId: string) => void;
 }) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
+  const file = useWorkspace((s) => showsFile(s.panes, paneId));
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
   const dim = useWorkspace((s) => clampPaneDim(s.appearance.inactivePaneDim));
   // The pane with the keyboard is already being looked at, so it draws no ring.
@@ -264,7 +267,11 @@ function PaneLeaf({
           <span className="text-xs font-medium text-muted-foreground">remote</span>
         </div>
       )}
-      <TerminalPane paneId={paneId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
+      {file !== null ? (
+        <FilePane paneId={paneId} path={file} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
+      ) : (
+        <TerminalPane paneId={paneId} active={active} shown={shown} onFocus={() => onFocus(paneId)} />
+      )}
       {exited && (
         <div
           data-slot="pane-bar"

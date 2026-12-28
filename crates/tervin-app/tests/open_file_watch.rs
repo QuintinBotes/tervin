@@ -28,8 +28,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tervin_app::commands::{
-    forget_project_file, read_project_text, save_project_text, watch_project_file,
-    write_project_text,
+    forget_file, read_project_text, save_project_text, watch_project_file, write_project_text,
 };
 use tervin_app::open_files::{attribute, Attribution, OpenFileState, OpenFiles, ThreadLocation};
 
@@ -159,8 +158,7 @@ fn a_file_the_panel_has_closed_is_never_reported_again() {
     let files = OpenFiles::new();
     open(&files, &path, &root);
 
-    let closed = forget_project_file(&files, path.display().to_string(), &root, &[])
-        .expect("could not close");
+    let closed = forget_file(&files, &path.display().to_string());
     assert!(
         closed,
         "the close should report that something was watching"
@@ -173,8 +171,7 @@ fn a_file_the_panel_has_closed_is_never_reported_again() {
         "a closed file is not watched, whatever happens to it"
     );
 
-    let again = forget_project_file(&files, path.display().to_string(), &root, &[])
-        .expect("could not close");
+    let again = forget_file(&files, &path.display().to_string());
     assert!(
         !again,
         "closing twice is not an error, and says so honestly"

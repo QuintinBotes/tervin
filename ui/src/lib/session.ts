@@ -116,8 +116,30 @@ export function restoreClaim(owner: PaneOwner | null): string {
 }
 
 /** One pane, as saved. Only what a fresh pane needs to be started the same way. */
+/** A pane that shows a file, by its path: the text is the file's, and is never kept here. */
+export interface FileContent {
+  kind: "file";
+  path: string;
+}
+
+/** What a pane shows where that is not a terminal, told apart by `kind` (#1029). */
+export type PaneContent = FileContent;
+
+/**
+ * `content` as read from disk. A kind this build does not know is a pane with a terminal, which is
+ * also how a build from before there were kinds reads the field, so `SESSION_VERSION` stays where
+ * it is.
+ */
+function contentFrom(raw: unknown): { content?: PaneContent } {
+  if (!raw || typeof raw !== "object") return {};
+  const { kind, path } = raw as Record<string, unknown>;
+  return kind === "file" && typeof path === "string" && path.startsWith("/") ? { content: { kind, path } } : {};
+}
+
 export interface SavedPane {
   id: string;
+  /** Absent for a terminal. */
+  content?: PaneContent;
   title: string;
   /**
    * A name somebody typed for this pane, when they have.
@@ -351,6 +373,7 @@ export interface SnapshotSource {
     {
       id: string;
       title: string;
+      content?: PaneContent;
       name?: string;
       cwd: string;
       program?: string;
@@ -447,6 +470,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const saved: SavedPane = { id, title: pane.title, cwd: pane.launchCwd ?? pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
+      // Nothing below is about a pane that never had a process.
+      if (pane.content) return [{ ...saved, content: pane.content }];
       // A session never records the program of a pane an agent was seen in (T040, IPC round 3
       // I9): it can be `claude --resume <id> "<prompt>"`, and a restore would run it with no
       // press. Asked of `threadId` and not of `agentSession` below, which is absent when the
@@ -511,6 +536,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
       if (typeof p.id !== "string" || !p.id) continue;
       panes.push({
         id: p.id,
+        ...contentFrom(p.content),
         title: typeof p.title === "string" && p.title ? p.title : "Shell",
         // A string and nothing else, and dropped when it is empty. It is drawn in the
         // well's header where an ordinal would be, so anything that is not text has no

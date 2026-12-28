@@ -25,6 +25,15 @@ pub(super) fn list(deps: &CtlDeps) -> Value {
     for pane in (deps.panes)() {
         windows.entry(pane.window).or_default().push(pane.id);
     }
+    // `list-panes` names these too.
+    for pane in (deps.files)() {
+        if let (Some(window), Some(id)) = (pane["window"].as_str(), pane["id"].as_str()) {
+            windows
+                .entry(window.to_string())
+                .or_default()
+                .push(id.to_string());
+        }
+    }
     let rows: Vec<Value> = windows
         .into_iter()
         .map(|(window, mut panes)| {

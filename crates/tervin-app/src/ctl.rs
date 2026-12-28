@@ -680,6 +680,9 @@ pub struct CtlDeps {
     /// risk of what `deploy` expands to, so the gate reads the expansion.
     pub aliases: Arc<dyn Fn() -> ShellAliases + Send + Sync>,
     pub panes: Arc<dyn Fn() -> Vec<PaneRow> + Send + Sync>,
+    /// The panes that show a file, as `list-panes` prints them. Apart from `panes`, so no verb
+    /// that sends to a pane or reads one can find them.
+    pub files: Arc<dyn Fn() -> Vec<Value> + Send + Sync>,
     pub pane_write: PaneDoor,
     /// Whether a pane is reading input its pty does not echo, from the host's own
     /// record — [`AppState::is_secure_input`], the same answer every other gate in the
@@ -844,6 +847,7 @@ impl CtlDeps {
     /// `AppHandle`, and a test passes recorders instead.
     pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab, resolved: Resolved) -> Self {
         let panes = Arc::clone(state);
+        let files = Arc::clone(state);
         let writer = Arc::clone(state);
         let secure = Arc::clone(state);
         let root = Arc::clone(state);
@@ -858,6 +862,7 @@ impl CtlDeps {
             rules: state.rules.clone(),
             aliases: Arc::new(crate::aliases_snapshot),
             panes: Arc::new(move || panes.ctl_pane_rows()),
+            files: Arc::new(move || files.window_files.rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
                 let pane = tervin_core::PaneId::from_external(pane_id);
                 writer.pane_write_now(&writer.pane_order(), &pane, bytes)
@@ -2116,7 +2121,7 @@ fn error(reason: impl Into<String>) -> Value {
 /// Decide and act on one request. Synchronous, tested directly and over the socket.
 fn handle(request: Request, deps: &CtlDeps) -> Value {
     match request {
-        Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
+        Request::ListPanes => list_panes(deps),
         Request::ReadBlock { block_id } => read_block(deps, &block_id),
         Request::WaitBlock {
             block_id,
@@ -2778,6 +2783,9 @@ fn list_blocks(deps: &CtlDeps, pane_id: &str) -> Value {
         }
     }
     if rows.is_empty() && !(deps.panes)().iter().any(|p| p.id == pane_id) {
+        if (deps.files)().iter().any(|row| row["id"] == pane_id) {
+            return error(no_terminal(deps, pane_id));
+        }
         // Refused rather than answered empty, so a mistyped id is not read as a quiet pane.
         return error(format!(
             "No pane {pane_id} in this window, and no Block recorded from one."
@@ -2889,7 +2897,7 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
     let (cwd, host) = match pane_id {
         Some(pane_id) => match (deps.panes)().into_iter().find(|p| p.id == pane_id) {
             Some(pane) => (pane.cwd, pane.host),
-            None => return error(format!("No pane {pane_id} in this window.")),
+            None => return error(no_terminal(deps, pane_id)),
         },
         None => (
             (deps.project_root)().display().to_string(),
@@ -3031,14 +3039,34 @@ fn unplaced_refusal(pane_id: &str, why: Unplaced) -> String {
     )
 }
 
+/// Every pane and what it holds. A terminal's row says so too, so a caller has one field to read.
+fn list_panes(deps: &CtlDeps) -> Value {
+    let mut rows: Vec<Value> = (deps.panes)()
+        .into_iter()
+        .map(|pane| {
+            let mut row = json!(pane);
+            row["kind"] = json!("terminal");
+            row
+        })
+        .collect();
+    rows.extend((deps.files)());
+    json!({ "ok": true, "panes": rows })
+}
+
+/// Why `pane_id` is no terminal here: none has that id, or the pane shows a file (#1029).
+pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
+    if (deps.files)().iter().any(|row| row["id"] == pane_id) {
+        return format!(
+            "Pane {pane_id} shows a file and not a terminal: there is no shell to send to and no \
+             screen to read."
+        );
+    }
+    format!("No pane {pane_id} in this window.")
+}
+
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
-        return refused_unread(
-            deps,
-            tool,
-            text,
-            format!("No pane {pane_id} in this window."),
-        );
+        return refused_unread(deps, tool, text, no_terminal(deps, pane_id));
     };
     // The actor string and the audit rows are the same for both forms: filling a
     // prompt is putting words at the user's cursor, which is worth a record whether
@@ -4553,6 +4581,7 @@ mod tests {
             rules: Arc::new(RulesEngine::new()),
             aliases: Arc::new(ShellAliases::default),
             panes: Arc::new(Vec::new),
+            files: Arc::new(Vec::new),
             pane_write: Arc::new(|_, _| panic!("an answer wrote to a pane")),
             secure_input: Arc::new(|_| false),
             project_root: Arc::new(std::env::temp_dir),
