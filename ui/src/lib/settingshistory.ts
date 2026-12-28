@@ -89,6 +89,7 @@ export const APPEARANCE_NAMES: Record<Exclude<keyof Appearance, NotKept | "reado
   blocksEnabled: "settings.changes.name.blocksEnabled",
   scrollback: "settings.field.scrollbackLinesPerPane",
   scrollOnInput: "settings.label.jumpToTheBottom",
+  guessTyping: "settings.guessTyping",
   wordSeparators: "settings.changes.name.wordSeparators",
   screenReaderMode: "settings.label.announcing",
   optionAsMeta: "settings.changes.name.optionAsMeta",

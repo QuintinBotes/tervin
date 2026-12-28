@@ -1910,6 +1910,21 @@ decoration on the alternate screen, and replaces the value in what xterm gives a
 part reads two private objects of xterm's; `terminal-cover.dom.test.tsx` fails if an upgrade moves them.
 Every copy goes through `copyText`, so a new one that calls `writeClipboard` itself would not ask.
 
+### A typed letter is drawn before a far machine answers only once that machine was seen to echo
+
+`ui/src/terminal/guesses.ts` (#1009) decides which typed letters may be drawn ahead of their echo, and
+`ui/src/terminal/guesslayer.ts` draws them, underlined, as elements over the grid. Only in a pane whose
+shell is reached by `ssh`. No byte is written to the terminal, so search, copy, Blocks, the saved
+scrollback and an agent's screen read hold only what arrived, and the elements are hidden from a screen
+reader. Whether the far side echoes is learnt: after Return, a control key, output nobody typed, a wrong
+guess, a missing answer or a second's pause, nothing is drawn until a letter or a digit has come back as
+itself. That is what keeps a password off the screen where the far machine cannot say it asks for one.
+One case is not covered: a program that turns its echo off in the middle of a line, prints nothing, and
+is typed at within a second. Its letters are drawn until the echo is overdue, the slowest answer lately
+plus 250ms, and then taken back. The link is timed by the quickest of the last eight echoes: guesses are
+drawn above 60ms and go off again below 40ms. Nothing is drawn on the alternate screen, so not in a
+`tmux` attached there without control mode.
+
 ### A route names the rule that picked it, and picks only among the person's profiles
 
 `agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a

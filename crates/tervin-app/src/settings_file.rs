@@ -108,6 +108,7 @@ const APPEARANCE: &[(&str, Kind)] = &[
     ("blocksEnabled", Kind::Bool),
     ("scrollback", Kind::Int(1_000, 100_000)),
     ("scrollOnInput", Kind::Bool),
+    ("guessTyping", Kind::Bool),
     ("wordSeparators", Kind::Str),
     ("screenReaderMode", Kind::Bool),
     ("composerMode", Kind::OneOf(&["native", "emacs", "vim"])),
