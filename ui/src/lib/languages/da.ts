@@ -1054,6 +1054,336 @@ export const LINES: LanguageFile["LINES"] = {
   "workspace.decision.lines": "disse {n, plural, one {# kommandolinje} other {# kommandolinjer}}",
   "workspace.decision.above": "det ovenfor",
   "workspace.decision.notPolicy": "{lines}, ikke policy.yaml",
+  "workspace.decision.given":
+    "Aktiveret {when}, for præcis {lines}. Enhver ændring i en af dem spørger igen.",
+  "workspace.decision.pending":
+    "Aktivering registrerer, at du har læst {lines}. Et workflow, en notebookcelle og en startkonfiguration startes stadig i hånden, og hvert trin i en går til Tervin Rules; en ændring i en af disse filer spørger igen i stedet for at arve dette svar.",
+  "workspace.decision.withdraw": "Træk tilbage",
+  "workspace.decision.enable": "Aktiver for dette projekt",
+  "keymap.scope.global": "Overalt",
+  "keymap.scope.global.hint":
+    "Gælder, hvor tastaturet end er, også inde i en rude. En tastekombination her når aldrig terminalen.",
+  "keymap.scope.terminal": "I en terminalrude",
+  "keymap.scope.terminal.hint":
+    "Matches før de globale bindinger, mens en rude har fokus, så en binding her skygger for en global af samme form i stedet for at kollidere med den.",
+  "keymap.scope.overlay": "Mens et overlay er åbent",
+  "keymap.scope.overlay.hint":
+    "Paletten, søgningen, Indstillinger og resten. De har allerede tastaturet, så Escape er en binding her, og et enkelt bogstav er stadig ikke.",
+  "keymap.scope.composer": "I en agents skrivefelt",
+  "keymap.scope.composer.hint": "Promptfeltet på overfladen Agenter.",
+  "keymap.scope.approval": "I en rude, der viser en godkendelse",
+  "keymap.scope.approval.hint":
+    "En rude, hvis agent venter på en anmodning, Tervin stadig kan stoppe. Terminalens taster virker også her. Kun en afvisning er bundet: at tillade kræver et tryk på kortet.",
+  "keymap.none.searchNext":
+    "Intet udsender den. At træde gennem matches findes kun i søgeoverlayet, på Enter og ⇧Enter.",
+  "keymap.none.searchPrev": "Intet udsender den. ⇧Enter træder baglæns i søgeoverlayet.",
+  "keymap.none.agentMode":
+    "Intet udsender den, og der er ingen agenttilstand at skifte imellem: en Thread kører under en agentprofil, som ⇧⌘P åbner.",
+  "keymap.component.composerSend":
+    "Håndteres af Threadens skrivefelt selv; at ombinde her flytter den ikke. ⌘⏎ og ⌃⏎ sender begge.",
+  "keymap.component.agentInterrupt":
+    "Håndteres af Threadens skrivefelt selv; at ombinde her flytter den ikke. Escape afbryder kun turen i den indbyggede redigeringstilstand, og kun hvor runtimen siger, at en tur kan afbrydes; i vim- og emacs-tilstand gør ⌘. det.",
+  "keymap.component.composerRoute":
+    "Håndteres af Threadens skrivefelt selv; at ombinde her flytter den ikke. ⌘I og ⌃I skifter begge ruten, og kontrollen Agent | Terminal på skrivefeltet er samme kontakt som et klik.",
+  "keymap.sendText.empty": "Der er intet at sende. Skriv teksten, escapesekvenser inklusive.",
+  "keymap.sendText.controlChar":
+    "Teksten indeholder et bogstaveligt kontroltegn, som bindingens etiket ikke kan vise. Skriv det som \\r, \n, \\t eller \\xHH i stedet.",
+  "keymap.tabGoto.hint": "Fanens placering på linjen, talt fra 1.",
+  "keymap.tabGoto.refusal": "Argumentet er en faneplacering: et helt tal, talt fra 1.",
+  "keymap.hotkey.modifierOnly":
+    "Det er en modifikatortast alene, hvilket er begyndelsen på en tastekombination og ikke en.",
+  "keymap.hotkey.noModifier":
+    "En global genvej uden modifikator holdes af styresystemet for alle programmer, så tasten ville holde op med at nå frem til det, du skriver i. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin kan ikke navngive den tast over for styresystemet. Brug et bogstav, et ciffer, en funktionstast, en piletast eller en tegnsætningstast.",
+  "keymap.advice.apple": "Tilføj Command, Control eller Option.",
+  "keymap.advice.other": "Tilføj Control eller Alt.",
+  "keymap.terminal.tab": "Tab fuldfører et ord i zsh og fish.",
+  "keymap.terminal.escape": "Escape er et tastetryk, vim og readline er afhængige af.",
+  "keymap.terminal.enter": "Enter kører kommandoen.",
+  "keymap.terminal.backspace": "Backspace redigerer kommandolinjen.",
+  "disclosure.note.guided": "Én sætning i almindeligt sprog under en kommando, og ikke en til.",
+  "disclosure.note.standard": "Standarden. Forklaringer, hvor en overflade har en at give.",
+  "disclosure.note.expert":
+    "Ingen forklarende tekst og ingen bekræftelse, der ikke bærer sikkerhed. Sikkerhedsbekræftelser bliver: intet niveau i Tervin fjerner en.",
+  "disclosure.readsToday":
+    "Én overflade læser niveauet: i Guidet har en Block én sætning under kommandoen, hvor Tervins klassificering har en, og ingen, hvor den ikke har. Intet andet ændres endnu. Ekspert fjerner ingen tekst, og intet niveau fjerner en sikkerhedsbekræftelse.",
+  "ledger.unread":
+    "Ledgeren kunne ikke læses: dette vindue kunne ikke spørge, hvilket intet siger om, hvad der kørte. {detail}",
+  "ledger.reading": "Læser Ledgeren…",
+  "ledger.actor.you": "Du, ved en prompt på denne maskine.",
+  "ledger.actor.agent": "En agenttur. Runtimen kaldte sig {id}.",
+  "ledger.actor.trigger": "En trigger, du har konfigureret, med navnet {name}.",
+  "ledger.actor.external":
+    "Noget uden for Tervin, der kaldte sig {tool}. En socket kan ikke bevise, hvem der forbandt til den.",
+  "ledger.actor.sidecar":
+    "Sidecaren {name} fra projektets .tervin/, som Tervin startede: anmodningen bar den nonce, Tervin gav den. En proces, der kører som dig og har læst sidecarens miljø, ville have den samme nonce.",
+  "ledger.actor.extension":
+    "Programmet i udvidelsen {id}, som du bad om at starte. Tervin Rules afgjorde det, og Tervin stopper ikke, hvad programmet gør på egen hånd.",
+  "ledger.actor.unresolved":
+    "Tervin kunne ikke afgøre, hvem der kørte dette. Det kørte i en rude åbnet til en Thread, og ingen afsendelse, Tervin så, blev matchet med den.",
+  "ledger.actor.unreadable": "En aktør, denne build ikke kan læse. Hvem der kørte dette, vides ikke her.",
+  "ledger.gate.unreadable":
+    "En gate, denne build ikke kan læse. Intet her siger, om den kunne have stoppet dette.",
+  "ledger.gate.held": "Tervin holdt dette, før det kørte, og ventede på et svar.",
+  "ledger.gate.observed": "Tervin så dette og kunne ikke stoppe det. Det er registreret, ikke godkendt.",
+  "ledger.gate.ungated":
+    "Ingen regel spurgte om denne, så intet holdt den. Det er ikke det samme som at tillade den.",
+  "ledger.column.stoppable": "Om Tervin holdt dette, før det kørte, eller kun så det passere.",
+  "ledger.when.unrecorded": "Tervin registrerede ikke, hvornår dette startede.",
+  "ledger.filter.notYou": "Agenter, triggers og alt uden for Tervin.",
+  "ledger.filter.couldntStop": "Tervin så disse passere og kunne ikke have forhindret dem.",
+  "ledger.filter.stopped": "Afvist, før det kørte, eller stoppet undervejs.",
+  "ledger.controls.label": "Indsnævr Ledgeren",
+  "ledger.search.label": "Indsnævr Ledgeren med tekst",
+  "ledger.search.placeholder": "indsnævr efter kommando, hvem der kørte den, eller mappe",
+  "ledger.count": "{shown} af {loaded} vist · nyeste først",
+  "ledger.count.paged": "{shown} af {loaded} vist · nyeste først · de nyeste {limit}, så langt listen rækker",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Åbn Tervins registrering af den agentsession, dette run er arkiveret under: dens prompts, hvad den ændrede, og hvad der blev afvist.",
+  "ledger.thread.gone":
+    "Den Thread er ikke længere i dette arbejdsområde. Opbevaringsreglen rydder agenthistorik, og en række i Ledgeren overlever det, den navngiver.",
+  "ledger.back": "Tilbage til Ledger",
+  "ledger.seal.check": "Kontrollér seglet",
+  "ledger.seal.checking": "Kontrollerer…",
+  "ledger.seal.checkRunning": "gennemgangen kører",
+  "ledger.seal.export": "Eksportér Ledgeren",
+  "ledger.seal.exportRefused":
+    "Ingen rute eksporterer Ledgeren som helhed; ét spor kan kopieres i Runs, som Markdown eller et usigneret in-toto-statement.",
+  "ledger.seal.state.checking": "segl kontrolleres",
+  "ledger.seal.detail.checking": "gennemgår hver række",
+  "ledger.seal.why.checking": "Intet er verificeret, før gennemgangen slutter.",
+  "ledger.seal.state.unchecked": "segl ikke kontrolleret",
+  "ledger.seal.detail.unchecked": "intet har gennemgået det",
+  "ledger.seal.why.unchecked":
+    "Intet har verificeret denne fil i dette vindue. Et ukontrolleret segl er ikke et intakt.",
+  "ledger.seal.state.intact": "segl kontrolleret",
+  "ledger.seal.detail.empty": "Ledgeren er tom",
+  "ledger.seal.detail.walked": "{n, plural, one {# række gennemgået} other {# rækker gennemgået}}",
+  "ledger.seal.why.intact": "Hver rækkes segl stemmer med rækken før den.",
+  "ledger.seal.state.broken": "segl brudt",
+  "ledger.seal.detail.broken": "række {seq} stemmer ikke",
+  "ledger.seal.why.broken": "En række stemmer ikke med sit eget segl.",
+  "ledger.seal.state.unsealable": "segl kan ikke afgøres",
+  "ledger.seal.detail.unsealable": "række {seq} kan ikke forsegles",
+  "ledger.seal.why.unsealable":
+    "En række indeholder den byte, seglet adskiller felter med, så intet kan sige, om den er ændret.",
+  "ledger.seal.state.unreadable": "segl kan ikke læses",
+  "ledger.seal.detail.unreadable": "række {seq} kan ikke læses",
+  "ledger.seal.why.unreadable":
+    "En række indeholder en gate, et udfald eller en aktør, denne build ikke kan læse, så dens segl kan ikke kontrolleres her.",
+  "ledger.unreadable": "kan ikke læses",
+  "ledger.seal.state.endMismatch": "slutningen stemmer ikke",
+  "ledger.seal.detail.endMismatch": "den sidste række er ikke den registrerede slutning",
+  "ledger.seal.why.endMismatch":
+    "Hver tilstedeværende række stemmer med den før, og Ledgerens registrering af sin sidste række mangler eller nævner en anden slutning.",
+  "ledger.endMismatch.empty": "Slutningen stemmer ikke: {detail}.",
+  "ledger.endMismatch":
+    "Slutningen stemmer ikke: {detail}. {n, plural, one {Den ene # tilstedeværende række verificeres.} other {De # tilstedeværende rækker verificeres.}}",
+  "ledger.intact.empty": "Ingen rækker er til stede. En tom Ledger er intakt.",
+  "ledger.intact.walked":
+    "{n, plural, one {Gennemgik # run. Dets segl stemmer.} other {Gennemgik alle # runs. Hvert segl stemmer med rækken før.}}",
+  "ledger.row.seal": "Række {seq}, segl {hash}",
+  "ledger.intact.head":
+    "Den sidst gennemgåede række er række {seq}, segl {hash}. Rækker skåret af fra slutningen sammen med Ledgerens registrering af slutningen kunne ikke opdages herfra.",
+  "ledger.broken":
+    "Række {seq} stemmer ikke: {detail} {n, plural, one {Den ene # række før den verificeres.} other {De # rækker før den verificeres.}}",
+  "ledger.unsealable":
+    "Række {seq} kan ikke forsegles: {detail} {n, plural, one {Den ene # række før den verificeres.} other {De # rækker før den verificeres.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Hvad auditloggen siger om denne afvisning. Seglet dækker det ikke.",
+  "ledger.row.does":
+    "Skriver dette ved prompten i den rude, der har fokus. Intet Return sendes med; din shells tastebindinger gælder.",
+  "ledger.fill.noPane": "Ingen rude har fokus, så der er intet sted at sætte kommandoen.",
+  "ledger.fill.noShell": "Ruden med fokus har ingen shell, dette vindue kan nå, så intet blev skrevet.",
+  "ledger.nomatch.lead": "Intet run matcher det.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Den ene række, dette vindue indlæste, er ikke den.} other {Ingen af de # rækker, dette vindue indlæste, er den.}}",
+  "ledger.nomatch.clear": "Ryd søgning og filtre",
+  "history.list.commands": "Historik",
+  "history.list.prompts": "Prompts",
+  "history.controls.label": "Søg og indsnævr historikken",
+  "history.count.noMatches": "Ingen matches",
+  "history.count.nothingCaptured": "Intet opfanget endnu",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Blocks}}",
+  "history.count.shownOf": "{shown} af {matched} Blocks",
+  "history.count.running": "{n} kører",
+  "history.count.searches": "søger i kommandotekst, output og noter",
+  "history.count.capped": "de nyeste {n} matches; forespørgslen stopper dér, så der kan være ældre bagved",
+  "history.filter.all": "Alle",
+  "history.filter.all.hint": "Alle kommandoer, denne forespørgsel returnerede, uden at nogen chip indsnævrer",
+  "history.filter.failed": "Mislykkede",
+  "history.filter.failed.hint": "Kun kommandoer, der afsluttede med andet end nul eller gav fejl",
+  "history.filter.slow": "Langsomme",
+  "history.filter.slow.hint":
+    "Kun kommandoer, der tog et sekund eller mere, hvor varigheden på rækken holder op med at være millisekunder",
+  "history.filter.noted": "Med noter",
+  "history.filter.noted.hint": "Kun kommandoer, du har skrevet en note på",
+  "history.filter.bookmarked": "Bogmærkede",
+  "history.filter.bookmarked.hint": "De kommandoer, du har gemt med vilje",
+  "history.filter.thisProject": "Dette projekt",
+  "history.filter.thisProject.hint": "Kun kommandoer kørt i det projekt, der er åbent nu",
+  "history.filter.tag": "Vis kun Blocks med mærket {name}",
+  "history.filter.host": "Vært",
+  "history.filter.host.hint":
+    "Kun kommandoer registreret på én maskine. En Block, hvis vært aldrig blev rapporteret, står som ukendt og kan ikke vælges her.",
+  "history.filter.host.all": "Alle værter",
+  "history.search.placeholder": "Søg i kommandoer, output og noter",
+  "history.search.label": "Søg i historikken",
+  "history.stat.blocks": "Blocks",
+  "history.stat.failures": "Fejl",
+  "history.stat.withTests": "Med testresultater",
+  "history.stat.outputStored": "Output gemt",
+  "history.stat.truncated": "Afkortet",
+  "history.stat.truncated.hint":
+    "Outputtet oversteg grænsen for inline og blev lagt på disken. At udvide en række henter det hele.",
+  "history.notes":
+    "Noter gennemsøges også. Åbn en Block og skriv en, så finder de ord, du vælger, den senere, selv når intet i outputtet indeholder dem.",
+  "history.about.show": "Vis, hvad disse resultater tilsammen viser",
+  "history.about.hide": "Skjul, hvad disse resultater tilsammen viser",
+  "history.group.today": "I dag",
+  "history.group.yesterday": "I går",
+  "history.group.noProject": "intet projekt registreret",
+  "history.group.why":
+    "Én rude, på én branch, på én dag. En kommando kørt et andet sted eller efter midnat starter den næste gruppe.",
+  "history.view.commands": "Kommandoer",
+  "history.view.commands.hint": "Alle kommandoer, du har kørt, søgbare på deres output",
+  "history.view.prompts": "Prompts",
+  "history.view.prompts.hint": "Alt, du har bedt en agent om, og hvad den svarede",
+  "history.detail.narrow": "Vinduet er for smalt til inspektøren, så en række åbnes i listen.",
+  "history.detail.closed": "Inspektøren er lukket, så en række åbnes i listen.",
+  "history.detail.request": "Inspektøren holder en tilladelsesanmodning, så en række åbnes i listen.",
+  "block.noCommand": "(ingen kommando registreret)",
+  "block.noExitStatus": "ingen exitstatus rapporteret",
+  "block.noExitStatus.why": "Runtimen rapporterede udfaldet, men ikke en exitstatus",
+  "block.truncated.shell": "output afkortet ved opfangningsgrænsen",
+  "block.truncated.agent": "kun uddrag: en afgrænset prøve fra runtimen, ikke hele loggen",
+  "host.unknown": "en maskine, Tervin ikke kan navngive",
+  "block.host.recorded": "Registreret på {host}",
+  "block.host.unknown":
+    "Ingen vært blev registreret for denne Block. Tervin ved ikke, hvilken maskine den kørte på, og antager ikke, at det var denne.",
+  "gate.stoppable": "kan stoppes",
+  "gate.unstoppable": "kan ikke stoppes",
+  "inbox.label": "Afgørelser, der venter på dig",
+  "inbox.count": "{n, plural, one {# afgørelse venter på dig} other {# afgørelser venter på dig}}",
+  "inbox.order": "ordnet efter, hvad de rækker ind i",
+  "inbox.held": "har ventet {age}",
+  "inbox.gate.stoppable.why": "Tervin holder denne handling og kører den ikke, før du svarer.",
+  "inbox.gate.unstoppable.why":
+    "Tervin så denne handling og kan ikke holde den. Dit svar registreres på den.",
+  "inbox.reach.named":
+    "{n, plural, one {# navngiven sti, den bredeste} other {# navngivne stier, den bredeste}}",
+  "inbox.reach.none": "Tervin fandt ingen stier her, så det vides ikke, hvor langt den rækker.",
+  "inbox.reach.none.why":
+    "blast_radius læser en kommandolinje for de stier, den nævner. Denne anmodning indeholder ingen, den kunne læse.",
+  "inbox.observed": "Tervin kunne ikke have stoppet denne; at svare registrerer, hvad du besluttede.",
+  "inbox.tooLate":
+    "Agenten er holdt op med at vente på denne. Dit svar registreres stadig og opretter stadig den tilladelse, du vælger.",
+  "inbox.detail": "Detaljer",
+  "inbox.detail.why": "Risikokategorier, bivirkninger, hver sti, dette nævner, og hvad der følger.",
+  "inbox.detail.elsewhere":
+    "Arket besvarer den anmodning, der blev stillet først, ikke denne. Svar på den her i stedet.",
+  "approval.notConfirmed.reEvaluate":
+    "Den oprindelige anmodning blev afvist. Kun et kørende workflow, en notebook eller en trigger kan køre redigeringen, og den skal først passere Tervin Rules.",
+  "approval.notConfirmed.unknown":
+    "Ikke længere afventende: noget andet besvarede den. Intet blev afgjort her.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID bekræftede ikke dette, så intet blev afgjort. Handlingen er ikke kørt, og anmodningen venter stadig. Tryk på det samme svar igen for at prøve igen.",
+  "approval.notConfirmed.notNow":
+    "Dette kunne ikke besvares nu, så intet blev afgjort. Handlingen er ikke kørt, og agenten venter stadig. Meddelelsen siger hvorfor.",
+  "approval.notConfirmed.unavailable":
+    "Tervin kunne ikke bede om et fingeraftryk, så intet blev afgjort. Handlingen er ikke kørt, og anmodningen venter stadig. Indstillinger → macOS → Sikkerhed og system siger, hvad denne Mac rapporterede, og slår du “Kræv et fingeraftryk” fra dér, besvares disse i arket igen.",
+  "approval.notConfirmed.undelivered":
+    "Agenten var holdt op med at vente på dette svar, så den hørte det ikke, og intet kørte på det.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin tog ikke imod det svar, så intet blev afgjort, og anmodningen venter stadig.",
+  "approval.onceOnly":
+    "Denne agent handler direkte på Tervins svar, så denne ene anmodning kan tillades én gang eller afvises, og intet stående laves ud af den.",
+  "approval.where.inspector": "inspektøren",
+  "approval.where.queue": "køen",
+  "approval.risk": "{level} risiko",
+  "approval.position": "1 af {n}",
+  "approval.heading.required": "Godkendelse påkrævet",
+  "approval.heading.observed": "Handling observeret",
+  "approval.held": "Den afventer dit svar. At afvise afviser faktisk.",
+  "approval.heldPast": "Den afventede dit svar, og dens frist er udløbet.",
+  "approval.observed": "Tervin kunne ikke have stoppet dette, og at svare fortryder det ikke.",
+  "approval.action.label": "den linje, der vil køre",
+  "approval.action.claim": "som den vil køre: en variabel vises som sig selv, aldrig sin værdi",
+  "approval.action.writtenOut": "Skrevet ud, hvert usynligt tegn navngivet:",
+  "approval.external.who": "eksternt værktøj",
+  "inbox.attach.sheetOnly":
+    "En læsning af en forhåndsvisning vedhæftes kun på godkendelsesarket, som viser den adresse, den blev taget fra.",
+  "inbox.external.sheetOnly":
+    "En kommando udefra tillades kun på godkendelsesarket, hvor hvert tegn i den er skrevet ud.",
+  "approval.external.claim":
+    "Navnet er det, værktøjet kalder sig over kontrolsocketen; Tervin kan ikke kontrollere det.",
+  "approval.external.onceOnly":
+    "En kommando udefra kører kun på dit svar her: én gang, præcis som vist, eller slet ikke. Intet stående laves ud af den.",
+  "approval.section.why": "Hvorfor du bliver spurgt",
+  "approval.section.affects": "Hvad den påvirker",
+  "approval.section.sideEffects": "Forventede bivirkninger",
+  "approval.section.pointed": "Hvor den peger hen",
+  "approval.leavesWorktree": "Dette rækker uden for den kopi af repo'et, denne Thread fik.",
+  "approval.tooLate.lead": "Agenten er holdt op med at vente på denne.",
+  "approval.tooLate.rest":
+    "At svare registrerer stadig din afgørelse og opretter den tilladelse, du vælger, men kan ikke stoppe den handling, der allerede er sluppet igennem.",
+  "approval.cannotStop.lead": "Tervin kan ikke stoppe denne handling.",
+  "approval.cannotStop.rest":
+    "Agentens egen runtime kører den og afgør sine egne tilladelser. Tervin har klassificeret og registreret den og kan stoppe hele Threaden, men at afvise her stopper ikke denne. Dette er ikke en sandbox.",
+  "approval.matchedRule": "Matchet regel: {rule}",
+  "approval.deciding": "Registrerer din afgørelse…",
+  "approval.answerable.label": "Kan besvares fra",
+  "approval.answerable.window": "dette vindue",
+  "approval.answerable.socket":
+    "dette vindue og tervin ctl answer, som kun kan afvise den (ekstern styring er slået til)",
+  "approval.refusedVia": "Afvist via {tool}.",
+  "approval.refusedVia.audit": "Audit",
+  "approval.defer.held":
+    "Intet er afgjort. Anmodningen forbliver afventende, og handlingen forbliver blokeret; du besvarer den i {where}.",
+  "approval.defer.observed":
+    "Intet er afgjort. Anmodningen forbliver afventende og flytter til {where}. Tervin kunne under ingen omstændigheder have stoppet denne handling.",
+  "approval.defer.label": "Svar i {where}",
+  "approval.edit.why":
+    "Afviser den oprindelige linje. Kun et kørende workflow, en notebook eller en trigger kan køre redigeringen, og den skal først passere Tervin Rules. En agents anmodning kan ikke redigeres: dens runtime har ingen måde at få en anden kommando på.",
+  "approval.edit.label": "Kør den redigerede linje, hvis Tervin Rules tillader den",
+  "approval.allowOnce": "Tillad én gang",
+  "approval.attachOnce": "Vedhæft én gang",
+  "approval.refuseAttach": "Afvis",
+  "approval.acknowledge": "Kvitter",
+  "approval.allowTask": "Tillad for denne task",
+  "approval.acknowledgeTask": "Kvitter for denne task",
+  "approval.allowWorkspace": "Tillad for dette arbejdsområde",
+  "approval.acknowledgeWorkspace": "Kvitter for dette arbejdsområde",
+  "approval.workspace.why": "Gælder kun netop denne handling, ikke lignende",
+  "approval.dontRun": "Kør den ikke",
+  "approval.recordRefusal": "Registrer en afvisning",
+  "approval.alwaysDeny": "Afvis altid denne",
+  "approval.alwaysDeny.why":
+    "Afviser denne og tilføjer en regel, der fra nu af afviser denne linje, uanset hvordan den er sat op med mellemrum, og hvem der spørger. Du kan fjerne den i Indstillinger.",
+  "approval.alwaysDeny.name": "Altid afvist fra en godkendelse",
+  "approval.alwaysDeny.reason": "Brugeren afviser altid denne.",
+  "deck.group.waiting": "Venter på dig",
+  "deck.group.working": "Arbejder",
+  "deck.group.failed": "Mislykkede",
+  "deck.group.done": "Færdige",
+  "deck.group.idle": "Ledige eller ukendte",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Hvad Tervin selv laver",
+  "deck.background.heading": "Baggrund · {n}",
+  "deck.background.line": "Intet af det er en agent, og intet af det venter på dig.",
+  "deck.heading.reading": "Læser, hvad dette projekt har kørt",
+  "deck.heading.unread": "Hvad dette projekt har kørt, kunne ikke læses",
+  "deck.heading.none": "Ingen agenter endnu",
+  "deck.heading.waiting":
+    "{waiting} af {total, plural, one {# agent} other {# agenter}} {waiting, plural, one {har} other {har}} brug for dig",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, ingen venter på dig} other {# agenter, ingen venter på dig}}",
+  "deck.newThread.why": "Start en Thread, og lad en kørende fortsætte",
+  "deck.newThread.whyChord": "Start en Thread, og lad en kørende fortsætte ({chord})",
+  "deck.forgetAll": "Ryd historikken",
+  "deck.forgetAll.why": "Glem alle registrerede Threads. Blocks røres ikke.",
 };
 
 export const READ: LanguageFile["READ"] = {};
