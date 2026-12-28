@@ -667,9 +667,9 @@ pub mod claims {
     ///
     /// The write is surfaced as a request carrying the decoded bytes — the terminal
     /// does not touch the clipboard, which is a decision for someone who can see who
-    /// is asking. The read is surfaced as a refusal and answered with nothing at
+    /// is asking. The read is surfaced too, and this crate answers it with nothing at
     /// all: a reply would put this machine's clipboard into a program that may be
-    /// running on another one.
+    /// running on another one, so the app asks the person first.
     pub fn an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer(
         transport: &dyn Transport,
     ) {
@@ -706,15 +706,14 @@ pub mod claims {
                 s,
                 ShellSignal::ClipboardReadRequested { selection } if selection == "c"
             )),
-            "{}: the read was dropped rather than refused out loud: {:?}",
+            "{}: the read was dropped rather than reported: {:?}",
             pane.transport,
             pane.signals
         );
 
         // The claim the rest of this is in aid of. `queries` is the one list a
-        // consumer answers the program from; nothing else in Tervin writes to a pane
-        // on the program's behalf. An OSC 52 read leaves it empty, so there is no
-        // reply to send.
+        // consumer answers the program from; an OSC 52 read leaves it empty,
+        // so nobody can answer one without knowing it is a read.
         assert!(
             pane.queries.is_empty(),
             "{}: an OSC 52 read produced something for the terminal to answer: {:?}",

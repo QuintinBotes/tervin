@@ -4250,7 +4250,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
-  const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
+  const { noteClipboardReadAsked, noteClipboardReadRefused } = useWorkspace.getState();
   const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
   const setPaneUnplacedBlocks = useWorkspace((s) => s.setPaneUnplacedBlocks);
   const pushNotice = useWorkspace((s) => s.pushNotice);
@@ -5071,6 +5071,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
           agentPausedUnlisten,
           clipboardUnlisten,
           clipboardReadUnlisten,
+          clipboardReadAskedUnlisten,
           secureInputUnlisten,
           exitUnlisten,
           supervisorUnlisten,
@@ -6849,15 +6850,13 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       },
     );
 
-    // And a program asking to *read* it, which is refused every time. Surfaced rather
-    // than dropped so the program's wait has a stated reason; nothing is sent back.
-    const clipboardReadUnlisten = onHost<api.ClipboardReadRefusal>(
-      "clipboard://read-refused",
-      (payload) => {
-        if (payload.paneId !== handles.backendPaneId) return;
-        noteClipboardReadRefused(payload.host);
-      },
-    );
+    // And one asking to *read* it. The host decides and hands over; this draws the question.
+    const clipboardReadUnlisten = onHost<api.ClipboardReadRefusal>("clipboard://read-refused", (payload) => {
+      if (payload.paneId === handles.backendPaneId) noteClipboardReadRefused(paneId, payload);
+    });
+    const clipboardReadAskedUnlisten = onHost<api.ClipboardReadAsked>("clipboard://read-asked", (payload) => {
+      if (payload.paneId === handles.backendPaneId) noteClipboardReadAsked(paneId, payload);
+    });
 
     // The program in this pane started, or stopped, reading input it does not echo.
     //
@@ -7081,6 +7080,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       if (promptWait !== null) clearTimeout(promptWait);
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
+      void clipboardReadAskedUnlisten.then((un) => un());
       void secureInputUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       void supervisorUnlisten.then((un) => un());

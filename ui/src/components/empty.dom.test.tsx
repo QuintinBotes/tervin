@@ -982,6 +982,15 @@ const SITES: Site[] = [
   },
   {
     file: "surfaces/settings/rules.tsx",
+    says: "No other host may ask.",
+    kind: "list",
+    routes: [{ path: "Let that host ask" }],
+    because:
+      "The host is a name the far shell reports, so it is let ask from the row of a request that " +
+      "was refused, where the name is on screen (#1025). There is nothing to press here.",
+  },
+  {
+    file: "surfaces/settings/rules.tsx",
     says: "Tervin could not read the audit log",
     kind: "unavailable",
   },
@@ -2079,6 +2088,7 @@ describe("an empty state names one action and the route to it", () => {
       "components/ProjectInstructions.tsx: No instruction files here.",
       // Spec 038: the same arrangement for skill folders, which Tervin lists and never writes.
       "surfaces/settings/skills.tsx: No skill found.",
+      "surfaces/settings/rules.tsx: No other host may ask.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
       // row in it, and the sentence names the writer instead.

@@ -172,7 +172,7 @@ const UNUSED_OPTIONS: Record<string, string> = {
     "Programs in a pane can use the mouse in Tervin, and Toggle mouse reporting keeps it from one pane at a time.",
   "middle-click-action": "Settings, Appearance, Paste with a click has the middle button. Tervin pastes with one button.",
   "unfocused-split-fill": "A dimmed pane fades toward the terminal's own background.",
-  "clipboard-read": "Tervin never lets a program read the clipboard.",
+  "clipboard-read": "Tervin asks you each time a program wants to read the clipboard, and no file changes that.",
   "clipboard-write": "Whether a program may write the clipboard is asked or refused in Tervin, and no file changes that.",
   "clipboard-paste-protection": "Tervin's own question before a paste stays, whatever a file says.",
   "clipboard-paste-bracketed-safe": "Tervin's own question before a paste stays, whatever a file says.",

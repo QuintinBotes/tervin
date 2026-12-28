@@ -68,6 +68,7 @@ const UI_SRC = uiSrc();
 const DECISION_PATHS = [
   "resolveApproval",
   "answerClipboardRequest",
+  "answerClipboardRead",
   "answerWorkspaceDir",
   "setPendingClose",
 ];
@@ -132,6 +133,11 @@ const CONFIRMATIONS: Confirmation[] = [
     file: "App.tsx",
     scopes: ["CloseDialog", "ClipboardRequestRow"],
     asks: "whether to close a tab with running work, and whether a program may read or write the clipboard",
+  },
+  {
+    file: "shell/ClipboardReadRow.tsx",
+    scopes: null,
+    asks: "whether a program gets the clipboard's text, and whether a host may ask for it",
   },
   {
     file: "lib/store.ts",

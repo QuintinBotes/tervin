@@ -470,22 +470,82 @@ describe("the deny setting", () => {
 });
 
 describe("a program asking to read the clipboard", () => {
-  it("is told nothing, and the refusal is stated instead of being silence", async () => {
+  const reads = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLElement>('[data-testid="clipboard-read"]'),
+  ];
+  const asked = (over = {}) => ({ id: 4, paneId: BACKEND_PANE, host: "local", bytes: 1234, ...over });
+  const refused = (over = {}) => ({ paneId: BACKEND_PANE, host: "build-7", reason: "host-not-allowed", ...over });
+  let answers: [number, boolean][];
+  beforeEach(() => {
+    answers = [];
+    vi.spyOn(api, "clipboardReadAnswer").mockImplementation(async (id, allow) => void answers.push([id, allow]));
+  });
+
+  it("asks_with_the_pane_the_machine_and_the_size_and_sends_back_only_the_answer", async () => {
     const { container } = await mountApp();
     await paneReady();
+    await emit("clipboard://read-asked", asked());
 
-    await emit("clipboard://read-refused", {
-      paneId: BACKEND_PANE,
-      host: "build-server-07",
-      selection: "c",
-    });
+    const [row] = reads(container);
+    expect(row!.textContent).toContain("A program in tab 1, pane 1, on this machine, asks to read the clipboard");
+    expect(row!.textContent).toContain("1234 bytes");
+    // What "this machine" is worth, where the answer is given.
+    expect(row!.textContent).toContain("An ssh that a script");
+    expect(answers).toEqual([]);
 
-    // Never a question: there is no answer on offer, so a row with an Allow button would
-    // be a control for something Tervin does not do.
-    expect(rows(container)).toHaveLength(0);
-    expect(notices(container)).toContain("Tervin never answers a clipboard read");
-    expect(notices(container)).toContain("build-server-07");
-    expect(written).toEqual([]);
+    click(row!, "clipboard-read-yes");
+    expect(answers).toEqual([[4, true]]);
+    expect(reads(container)).toHaveLength(0);
+
+    await emit("clipboard://read-asked", asked({ id: 5 }));
+    click(reads(container)[0]!, "clipboard-read-no");
+    expect(answers.at(-1)).toEqual([5, false]);
+  });
+
+  it("says_so_when_a_yes_handed_nothing_over", async () => {
+    vi.spyOn(api, "clipboardReadAnswer").mockRejectedValue({ message: "The clipboard changed after the question." });
+    const { container } = await mountApp();
+    await paneReady();
+    await emit("clipboard://read-asked", asked());
+    click(reads(container)[0]!, "clipboard-read-yes");
+    await settle();
+    expect(notices(container)).toContain("The clipboard changed after the question");
+  });
+
+  it("takes_the_question_away_when_the_host_says_it_is_over_and_when_its_pane_closes", async () => {
+    const { container } = await mountApp();
+    await paneReady();
+    await emit("clipboard://read-asked", asked());
+    await emit("clipboard://read-ended", { id: 4 });
+    await emit("clipboard://read-refused", refused({ host: "local", reason: "timed-out" }));
+    expect(reads(container)).toHaveLength(0);
+    expect(notices(container)).toContain("nobody answered within 30 seconds");
+
+    await emit("clipboard://read-asked", asked({ id: 5 }));
+    act(() => useWorkspace.getState().removePane(Object.keys(useWorkspace.getState().panes)[0]!));
+    expect(reads(container)).toHaveLength(0);
+    expect(answers).toEqual([]);
+  });
+
+  it("offers_once_to_let_a_refused_host_ask_and_keeps_that_apart_from_writing", async () => {
+    const { container } = await mountApp();
+    await paneReady();
+    await emit("clipboard://read-refused", refused());
+    // A name that changes under the pointer is not the one that was read.
+    await emit("clipboard://read-refused", refused({ host: "other-host" }));
+    expect(reads(container)).toHaveLength(1);
+    expect(reads(container)[0]!.textContent).toContain("build-7");
+
+    click(reads(container)[0]!, "clipboard-read-yes");
+    await settle();
+    expect(answers).toEqual([]);
+    expect(useWorkspace.getState().clipboardReadHosts).toEqual(["build-7"]);
+    expect(useWorkspace.getState().clipboardAllowedHosts).toEqual([]);
+    expect(saved.filter(([key]) => key === "clipboardReadHosts").at(-1)?.[1]).toBe('["build-7"]');
+
+    act(() => useWorkspace.getState().forgetClipboardReadHost("build-7"));
+    await settle();
+    expect(saved.filter(([key]) => key === "clipboardReadHosts").at(-1)?.[1]).toBe("[]");
   });
 });
 

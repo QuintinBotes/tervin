@@ -79,10 +79,9 @@ pub enum BlockEvent {
     },
     /// A program asked to *read* the system clipboard via OSC 52.
     ///
-    /// Carried so the refusal can be shown rather than being silent. Tervin never
-    /// answers a clipboard read, and this event is the only thing that happens as a
-    /// result: there is deliberately no field here a consumer could reply with.
-    ClipboardReadRefused {
+    /// Nothing is answered here. The app asks the person, and hands nothing over without a
+    /// yes (#1025).
+    ClipboardReadRequested {
         pane_id: PaneId,
         host: String,
         selection: String,
@@ -1316,10 +1315,7 @@ impl BlockBuilder {
             }
 
             ShellSignal::ClipboardReadRequested { selection } => {
-                // No reply is prepared here or anywhere else. The event exists so the
-                // refusal reaches a person; the program is left unanswered, which is
-                // what OSC 52 reads get and what they will keep getting.
-                events.push(BlockEvent::ClipboardReadRefused {
+                events.push(BlockEvent::ClipboardReadRequested {
                     pane_id: self.pane_id.clone(),
                     host: self.host().to_string(),
                     selection: selection.clone(),
@@ -2426,14 +2422,14 @@ mod tests {
     }
 
     #[test]
-    fn a_clipboard_read_is_reported_as_refused_rather_than_dropped() {
+    fn a_clipboard_read_is_reported_rather_than_dropped() {
         let (mut b, pane) = builder();
         let events = b.consume(&chunk(&pane, b"\x1b]52;c;?\x07"));
 
-        // Reported, so someone can be told why the program is waiting…
+        // Reported, so a person can be asked…
         assert!(events.iter().any(|e| matches!(
             e,
-            BlockEvent::ClipboardReadRefused { pane_id, selection, .. }
+            BlockEvent::ClipboardReadRequested { pane_id, selection, .. }
                 if pane_id == &pane && selection == "c"
         )));
         // …and never turned into a write, which is the shape that would put the local

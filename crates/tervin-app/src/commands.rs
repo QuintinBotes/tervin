@@ -1883,23 +1883,11 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 let _ = app.emit("pane://integration", integration_payload(&pane_id, &state));
             }
 
-            BlockEvent::ClipboardReadRefused {
+            BlockEvent::ClipboardReadRequested {
                 pane_id,
                 host,
                 selection,
-            } => {
-                // The whole of Tervin's response to an OSC 52 read: say so. Nothing is
-                // written back to the pane, here or anywhere — answering would hand the
-                // local clipboard to whatever asked, which over SSH is another machine.
-                let _ = app.emit(
-                    "clipboard://read-refused",
-                    serde_json::json!({
-                        "paneId": pane_id.as_str(),
-                        "host": host,
-                        "selection": selection,
-                    }),
-                );
-            }
+            } => crate::clipboard_read::requested(state, app, pane_id, host, selection),
 
             BlockEvent::TriggerFired {
                 pane_id,
@@ -23156,6 +23144,7 @@ mod tests {
             "terminalDockOpen",
             "workflowRuns",
             "clipboardAllowedHosts",
+            "clipboardReadHosts",
             "disclosure.prompt_text",
         ] {
             write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));

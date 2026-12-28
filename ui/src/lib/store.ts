@@ -129,6 +129,7 @@ import { routeToTmux, tmuxPane } from "./tmuxtabs";
 import { recordLayout } from "./layoutundo";
 import {
   placedAgain,
+  paneWords,
   placeWords,
   settled,
   shownTabs,
@@ -1135,6 +1136,17 @@ export interface ClipboardRequest {
   bytes: number;
 }
 
+/** A program that asks to read the clipboard, or one whose host is not allowed to ask (#1025). */
+export interface ClipboardRead {
+  id: string;
+  /** The *store's* pane id. */
+  paneId: string;
+  host: string;
+  /** The host's number for the question, or null where the row offers to let its host ask. */
+  question: number | null;
+  bytes: number;
+}
+
 /**
  * Pending clipboard questions kept at once.
  *
@@ -1148,6 +1160,9 @@ const MAX_CLIPBOARD_REQUESTS = 8;
 
 /** Settings key holding the hosts whose clipboard writes were answered "always". */
 const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
+
+/** Settings key holding the hosts whose programs may ask to read it. `clipboard_read.rs` reads it. */
+const CLIPBOARD_READ_HOSTS_KEY = "clipboardReadHosts";
 
 /**
  * Settings key holding palettes the user authored or imported, as a JSON array.
@@ -2984,6 +2999,9 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
+  clipboardReads: ClipboardRead[];
+  /** Hosts whose programs may ask to read the clipboard. Each request is still asked about. */
+  clipboardReadHosts: string[];
   /**
    * The user's changes to the default keybindings, by action id. Persisted.
    *
@@ -4575,14 +4593,11 @@ interface WorkspaceActions {
   answerClipboardRequest: (id: string, allow: boolean, remember: boolean) => void;
   /** Drop a host's standing permission. The undo for "always allow", without which it is a grant with no exit. */
   forgetClipboardHost: (host: string) => void;
-  /**
-   * Say that a clipboard *read* was refused.
-   *
-   * Not a request, and never rendered as one: there is no answer to offer. Tervin does
-   * not reply to OSC 52 reads at all, and this exists so the program's silence has a
-   * stated reason instead of looking like a terminal that did not understand.
-   */
-  noteClipboardReadRefused: (host: string) => void;
+  noteClipboardReadAsked: (paneId: string, asked: api.ClipboardReadAsked) => void;
+  noteClipboardReadRefused: (paneId: string, refused: api.ClipboardReadRefusal) => void;
+  /** Hand the clipboard over or do not, or let the row's host ask from now on. */
+  answerClipboardRead: (id: string, yes: boolean) => void;
+  forgetClipboardReadHost: (host: string) => void;
 
   refreshAgents: () => Promise<void>;
   /**
@@ -6167,6 +6182,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
+  clipboardReads: [],
+  clipboardReadHosts: [],
   keybindings: {},
   settingsHistory: null,
   customKeybindings: [],
@@ -6988,6 +7005,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // look at to decide, so the question has stopped being answerable. Leaving it
       // would offer an Allow button for a program that has already gone.
       const clipboardRequests = s.clipboardRequests.filter((r) => r.paneId !== paneId);
+      const clipboardReads = s.clipboardReads.filter((r) => r.paneId !== paneId);
 
       const tabs = s.tabs
         .map((tab) => {
@@ -7012,6 +7030,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         runningBlocks,
         finishedBlocks,
         clipboardRequests,
+        clipboardReads,
         // A question about a tab that has just gone cannot be answered, and leaving it
         // set would keep `overlayOpen` true with nothing on screen — the terminal would
         // give up the keyboard to a dialog nobody can see.
@@ -7102,6 +7121,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         runningBlocks,
         // As `removePane` does, and for its reason.
         clipboardRequests: s.clipboardRequests.filter((r) => !ids.includes(r.paneId)),
+        clipboardReads: s.clipboardReads.filter((r) => !ids.includes(r.paneId)),
         // Whatever raised the question, it has been answered by the tab going away.
         pendingClose: s.pendingClose?.tabId === tabId ? null : s.pendingClose,
         // Every member went with the tab, since a broadcast covers one tab.
@@ -8377,17 +8397,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ railExpanded: rail === "true" });
       }
 
+      // Checked element by element rather than cast. These lists decide what a program may do
+      // with the clipboard, so a row edited by hand, or written by an older build, must not put
+      // something unrecognisable into one and have it compared against a hostname.
+      const hostsIn = (json: string): string[] => {
+        const parsed: unknown = JSON.parse(json);
+        return Array.isArray(parsed) ? parsed.filter((h) => typeof h === "string" && h !== "") : [];
+      };
       const hosts = await rowOf(CLIPBOARD_HOSTS_KEY);
-      if (hosts) {
-        const parsedHosts: unknown = JSON.parse(hosts);
-        // Checked element by element rather than cast. This list decides whether a
-        // program's clipboard write happens without asking, so a settings file that has
-        // been edited by hand — or written by an older build — must not be able to put
-        // something unrecognisable into it and have it compared against a hostname.
-        if (Array.isArray(parsedHosts)) {
-          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string" && h !== "") });
-        }
-      }
+      if (hosts) set({ clipboardAllowedHosts: hostsIn(hosts) });
+      const readHosts = await rowOf(CLIPBOARD_READ_HOSTS_KEY);
+      if (readHosts) set({ clipboardReadHosts: hostsIn(readHosts) });
 
       // Row by row inside `runRecordsFromStored`, for the reason the host list above is
       // checked that way. A record that cannot be read is dropped rather than repaired,
@@ -8944,10 +8964,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return { clipboardAllowedHosts };
     }),
 
-  noteClipboardReadRefused: (host) =>
-    get().pushNotice(
-      `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
-    ),
+  noteClipboardReadAsked: (paneId, { id, host, bytes }) =>
+    set((s) => ({
+      clipboardReads: [...s.clipboardReads, { id: `read-${id}`, paneId, host, question: id, bytes }],
+    })),
+
+  noteClipboardReadRefused: (paneId, { host, reason }) => {
+    if (reason === "host-not-allowed") {
+      set((s) =>
+        // One offer per pane, and the first stays: the name is the far side's own word, and one
+        // that changed under the pointer would be allowed in place of the one that was read.
+        s.clipboardReads.some((r) => r.paneId === paneId && r.question === null)
+          ? {}
+          : {
+              clipboardReads: [
+                ...s.clipboardReads,
+                { id: crypto.randomUUID(), paneId, host, question: null, bytes: 0 },
+              ],
+            },
+      );
+      return;
+    }
+    const at = paneWords(get(), paneId);
+    if (at) get().pushNotice(t("clipboardRead.refused", { at, why: t(`clipboardRead.why.${reason}`) }));
+  },
+
+  answerClipboardRead: (id, yes) => {
+    const read = get().clipboardReads.find((r) => r.id === id);
+    if (!read) return;
+    set((s) => ({ clipboardReads: s.clipboardReads.filter((r) => r.id !== id) }));
+    if (read.question !== null) {
+      void api.clipboardReadAnswer(read.question, yes).catch((e) => get().pushNotice(describeError(e)));
+      return;
+    }
+    if (!yes) return;
+    set((s) => ({ clipboardReadHosts: [...new Set([...s.clipboardReadHosts, read.host])] }));
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, put: [read.host] } }).catch((e) =>
+      get().pushNotice(describeError(e)),
+    );
+  },
+
+  forgetClipboardReadHost: (host) => {
+    set((s) => ({ clipboardReadHosts: s.clipboardReadHosts.filter((h) => h !== host) }));
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, drop: [host] } }).catch((e) =>
+      get().pushNotice(describeError(e)),
+    );
+  },
 
   refreshTerminalProfiles: async () => {
     try {
@@ -10427,6 +10489,7 @@ const FOLLOWED = [
   CUSTOM_KEYBINDINGS_KEY,
   CUSTOM_THEMES_KEY,
   CLIPBOARD_HOSTS_KEY,
+  CLIPBOARD_READ_HOSTS_KEY,
   SETTINGS_HISTORY_KEY,
 ];
 

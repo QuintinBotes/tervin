@@ -19,6 +19,14 @@ marked superseded. Each entry below says what a person who used one of them does
   Background in the palette's editor, for Tervin's own background again.
 - Only panes change. Text and marks that would be too close to the background to read are drawn lighter or darker.
 
+### A program can ask for the clipboard
+
+- When a program in a pane asks to read the clipboard (OSC 52), as an editor does to paste, Tervin now asks you each time. It names
+  the pane, the machine and the size, and hands nothing over without your yes. Before, it always refused.
+- It refuses at once while the window is not in front. A program on another machine may not ask until you let its host, in the
+  row that says it was refused; Settings, Tervin Rules lists those hosts. That is apart from who may write the clipboard.
+- After you refuse, that pane cannot ask again for a minute.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

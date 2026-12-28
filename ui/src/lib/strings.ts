@@ -641,6 +641,24 @@ export const STRINGS = {
   "app.remote.noHost":
     "No other host was reported for this pane. An ssh that a script or a shell inside this one started is not seen, so it counts as this machine.",
 
+  "clipboardRead.ask":
+    "A program in {at}, on {where}, asks to read the clipboard: {bytes, plural, one {# byte} other {# bytes}} of text. Handed over, the program has all of it.",
+  "clipboardRead.offer":
+    "A program in {at} asked to read the clipboard and was refused: it is on {where}, which may not ask. If you let it ask, you still answer each time.",
+  "clipboardRead.refuse": "Refuse",
+  "clipboardRead.handOver": "Hand over",
+  "clipboardRead.keepRefusing": "Keep refusing",
+  "clipboardRead.mayAsk": "Let that host ask",
+  "clipboardRead.refused": "A program in {at} asked to read the clipboard. Nothing was handed over: {why}",
+  "clipboardRead.why.not-in-front": "this window was not in front.",
+  "clipboardRead.why.no-place-to-ask": "Tervin cannot ask about a pane that tmux holds or the quick terminal.",
+  "clipboardRead.why.unknown-host": "it is on a machine Tervin cannot name.",
+  "clipboardRead.why.bad-request": "it named a clipboard that does not exist.",
+  "clipboardRead.why.no-text": "the clipboard holds no text.",
+  "clipboardRead.why.too-large": "the text is larger than 256 KB.",
+  "clipboardRead.why.timed-out": "nobody answered within 30 seconds.",
+  "clipboardRead.why.program-gone": "the program ended.",
+  "clipboardRead.why.clipboard-changed": "the clipboard changed after the question.",
   "app.notice.noPaneToClose": "No pane is focused, so there is none to close.",
   "app.notice.noTabToClose": "No tab is open, so there is none to close.",
   "app.notice.nothingToReopen": "Nothing was closed in the last minute, so there is nothing to reopen.",
@@ -4049,6 +4067,10 @@ export const STRINGS = {
     "Defined before Roles were per project, so it is offered in every project and Tasks in any of them may hold it. Saving it here binds it to this one.",
   "settings.clipboard.hint":
     "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
+  "settings.label.clipboardReadsFromPrograms": "Clipboard reads from programs",
+  "settings.clipboardReads.hint":
+    "Tervin asks each time, with the size and not the text. After a no, a pane cannot ask for a minute. A host may ask once you let it; its name is the far shell's own, and an ssh a script started is missed.",
+  "settings.clipboardReads.asks": "may ask",
   "settings.acpAgent.hint":
     "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
   "settings.registry.read": "Read the ACP registry from cdn.agentclientprotocol.com",
@@ -5774,6 +5796,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.mcpServer.hint",
   "settings.knowledge.hint",
   "settings.clipboard.hint",
+  "settings.clipboardReads.hint",
+  "clipboardRead.ask",
+  "clipboardRead.offer",
   "settings.helpCompletion.hint",
   // Caveats: an answer on screen that must not read as more than it is. A claim by an
   // adapter rather than an observation, a list of what a session reported rather than of

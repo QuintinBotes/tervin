@@ -79,6 +79,8 @@ beforeEach(() => {
     keybindings: {},
     recordingBinding: null,
     clipboardAllowedHosts: [],
+    clipboardReads: [],
+    clipboardReadHosts: [],
     agents: null,
     agentsDiscovery: null,
     agentsUnclassified: null,

@@ -517,6 +517,10 @@ asked. A Grill that ended while Tervin was quitting is read at the next start (`
 assumed and what was not a question are stored nowhere: `spec_grills` reads the message again, and
 `grill_overturn` files an assumed item by its id, never by text the window sent.
 
+`tervin-app/src/clipboard_read.rs` (#1025) decides an OSC 52 read. The text stays in the host: the page gets a
+size and a number, and answers the number. A slot is taken before a thread, so a program in a loop costs
+one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count.
+
 `tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
 its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
 because it asks about a whole feature and a claimed Task would look started. A feature has no row on the

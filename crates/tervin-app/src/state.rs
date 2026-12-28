@@ -1412,6 +1412,8 @@ pub struct AppState {
     /// Held here because the answer comes from the UI's theme while the question arrives
     /// on the PTY pump, and the two never meet otherwise.
     pub color_scheme: Mutex<ColorSchemeState>,
+    /// Programs asking to read the clipboard (#1025).
+    pub clipboard_reads: crate::clipboard_read::Reads,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
     /// Background work this session: index walks and retention prunes.
@@ -1837,6 +1839,7 @@ impl AppState {
             pane_agents: crate::pane_agents::PaneAgents::new(),
             agent_pause: Default::default(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
+            clipboard_reads: Default::default(),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             tasks,
             completions: Arc::new(CompletionCache::new()),

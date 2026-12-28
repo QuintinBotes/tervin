@@ -31,6 +31,7 @@ pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
 pub mod cli;
+pub mod clipboard_read;
 pub mod code_map;
 pub mod command_file;
 pub mod commands;
@@ -1544,6 +1545,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            clipboard_read::clipboard_read_answer,
             past_notices::notices_past,
             past_notices::notice_open,
             past_notices::notice_mutes,

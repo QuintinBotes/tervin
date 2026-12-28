@@ -1168,12 +1168,17 @@ export default function App() {
         void store().refreshBlocks();
         void store().refreshGit();
       }),
+      api.on<{ id: number }>("clipboard://read-ended", ({ id }) =>
+        useWorkspace.setState((s) => ({
+          clipboardReads: s.clipboardReads.filter((r) => r.question !== id),
+        })),
+      ),
       // `pane://cwd` is deliberately not here. It names a pane by the id the *backend*
       // generated in `pty_spawn`, which is not the id the store keys panes by, so a
       // lookup from here finds nothing and quietly does nothing — the pane's directory
       // never moved. `TerminalPane` holds both ids and subscribes there instead.
-      // `clipboard://requested` and `clipboard://read-refused` are deliberately not here
-      // either, and for the same reason as `pane://cwd`: both name a pane by the
+      // `clipboard://requested`, `read-asked` and `read-refused` are deliberately not here
+      // either, and for the same reason as `pane://cwd`: each names a pane by the
       // backend's id. They used to land here as a notice saying Tervin "did not allow it
       // automatically", with nothing anywhere that could allow it — a question with no
       // answer. `TerminalPane` subscribes to them now and the rail asks properly.

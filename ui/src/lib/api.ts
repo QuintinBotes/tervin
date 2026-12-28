@@ -1461,17 +1461,34 @@ export interface ClipboardWriteRequest {
   bytes: number;
 }
 
-/**
- * `clipboard://read-refused` — a program asked to *read* the system clipboard.
- *
- * Tervin never answers one, and this event is the entirety of what happens instead:
- * there is no field here that could become a reply.
- */
+/** `clipboard://read-asked`: a program asks to read the clipboard. The text stays in the host (#1025). */
+export interface ClipboardReadAsked {
+  id: number;
+  paneId: string;
+  host: string;
+  bytes: number;
+}
+
+/** `clipboard://read-refused`: nothing was handed over, and why. `Refusal` in `clipboard_read.rs`. */
 export interface ClipboardReadRefusal {
   paneId: string;
   host: string;
-  selection: string;
+  reason:
+    | "not-in-front"
+    | "no-place-to-ask"
+    | "unknown-host"
+    | "host-not-allowed"
+    | "bad-request"
+    | "no-text"
+    | "too-large"
+    | "timed-out"
+    | "program-gone"
+    | "clipboard-changed";
 }
+
+/** Answer question `id`. A yes that hands nothing over fails, and says why. */
+export const clipboardReadAnswer = (id: number, allow: boolean) =>
+  invoke<void>("clipboard_read_answer", { id, allow });
 
 /** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
 export type NestedKind = "ssh" | "mosh" | "container" | "cluster" | "subshell" | "elevated";
