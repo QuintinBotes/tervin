@@ -8240,6 +8240,252 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.theLanesConvergedEveryOne": "Banene konvergerte: alle som kjørte, committet samme innhold",
   "verdict.taskAwaitingVerdict": "Task som venter på vurdering",
   "verdict.chooseATask": "Velg en Task",
+  "verdict.tasksInReview": "Tasker i Review",
+  "verdict.noGateWasRecordedFor": "Ingen gate ble registrert for denne Tasken",
+  "verdict.sendBack": "Send tilbake",
+  "verdict.reject": "Avvis",
+  "runs.theRunsCouldNotBe": "Kjøringene kunne ikke leses",
+  "runs.readRunsAgain": "Les kjøringene på nytt",
+  "runs.noRunsMatchThisPage": "Ingen kjøringer passer til denne siden",
+  "runs.showNewestRuns": "Vis de nyeste kjøringene",
+  "runs.newTabInTheCommand": "Ny fane i kommandopaletten",
+  "runs.opensAShellItsFinished": "åpner et shell; de ferdige kommandoene vises her.",
+  "runs.theTraceCouldNotBe": "Sporet kunne ikke leses",
+  "runs.readTraceAgain": "Les sporet på nytt",
+  "runCheckpoints.passed": "{passed} bestått",
+  "runCheckpoints.failed": "{failed} feilet",
+  "runCheckpoints.theSameFilesAsThe": "De samme filene som i den utsjekkede commiten",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Uendret siden forrige sjekkpunkt",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} siden forrige sjekkpunkt",
+  "runCheckpoints.checkpointsOnRun": "Sjekkpunkter på run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Leser sjekkpunktene.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Ingen sjekkpunkter ennå. Det tas ett etter hver kommando som blir ferdig i denne Threadens kopi av repoet.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin har ikke noe sjekkpunkt av kommandoene til denne Threaden. De tas bare for en agent med en egen kopi av repoet, og forsvinner når den kopien fjernes.",
+  "runs.you": "Du",
+  "runs.sidecarTervinStarted": "{name} (sidevogn Tervin startet)",
+  "runs.extensionsProgram": "{id} (program fra en utvidelse)",
+  "runs.notKnown": "ikke kjent",
+  "runs.anActorThisBuildCannot": "en aktør denne utgaven ikke kan lese",
+  "runs.notObserved": "ikke observert",
+  "runs.rowsCheckedEverySealAgreed": "{checked} rader kontrollert; hvert segl stemte.",
+  "runs.firstBrokenSealRowRun":
+    "Første brutte segl: rad {atSeq}, Run {runId}; {checked} rader kontrollert. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Kan ikke lese rad {atSeq}, Run {runId}; {checked} rader kontrollert. {detail}",
+  "runs.theEndDoesNotMatch": "Slutten stemmer ikke: {detail}; {checked} rader kontrollert.",
+  "runs.sealCannotDecideAtRow":
+    "Seglet kan ikke avgjøre ved rad {atSeq}, Run {runId}; {checked} rader kontrollert. {detail}",
+  "runs.theTraceCouldNotBe2": "Sporet kunne ikke kopieres: {reason}",
+  "runs.theChainCouldNotBe": "Kjeden kunne ikke kontrolleres: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Kjøringer registrerer hva som skjedde; Thread-hendelser viser hva som ble observert.",
+  "runs.thisPageReachedItsLimit": "; denne siden nådde grensen sin, så det kan være flere",
+  "runs.rowsReadNewestFirst": "{n} rader lest, nyeste først{runs}.",
+  "runs.traceCopiedAsMarkdown": "Sporet er kopiert som Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Utklippstavlen avviste sporet.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopiert som en usignert in-toto-erklæring. Dette er ikke en signatur: den som kan skrive om hele filen, kan skrive om kjeden sammen med den.",
+  "runs.theClipboardRefusedTheStatement": "Utklippstavlen avviste erklæringen.",
+  "settings.typeACommandLineTo": "Skriv en kommandolinje å prøve først.",
+  "about.theAgentNativeTerminalWorkspace": "Det agent-native terminalarbeidsområdet.",
+  "about.version": "Versjon {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Arbeidsområdets database, Blocks, hendelser og revisjonsloggen lagres lokalt.",
+  "about.noTelemetryNoCloudSync": "Ingen telemetri. Ingen skysynkronisering. Ingen konto.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin selv når nettverket bare på stedene SECURITY.md lister opp, hvert med hva det tar med seg. En agent du kjører, er et eget program og kobler til sin egen leverandør. For hver HTTP MCP-server du aktiverer, gir Tervin en kompatibel ACP-agent URL-en og headerne, inkludert eventuell bearer-token. Agenten kobler til serveren.",
+  "agents.tervinDidNotFindThe":
+    "Tervin fant ikke {displayName}. Merknaden nedenfor sier hvordan du installerer den.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin fant {displayName} klar til å starte. Oppdagelsen kjører ingen runde, så det er ikke noe bevis på at den virker.",
+  "agents.tervinFoundAndItIs":
+    "Tervin fant {displayName}, og den er ikke klar. Merknaden nedenfor sier hvorfor.",
+  "agents.duplicateId": "duplisert id: {shadowedProfileNote}",
+  "agents.sharedAccount": "delt konto",
+  "agents.aVariableShownAs": "En variabel vist som",
+  "agents.isReadFromTheEnvironment":
+    "leses fra miljøet Tervin ble startet i; Tervin lagrer ikke verdien. Er den ikke satt der, starter ikke Threaden og sier hvilken som mangler.",
+  "agents.profilesLiveIn": "Profilene ligger i",
+  "agents.theTervinConfigDirectory": "Tervins konfigurasjonsmappe",
+  "agents.andAnEditThatDoes":
+    ", og en redigering som ikke kan tolkes, meldes mens de innlastede profilene forblir i bruk.",
+  "agents.mcpServersForAcpAgents": "MCP-servere for ACP-agenter ligger i",
+  "agents.readByEachSessionAs": ", lest av hver økt når den starter.",
+  "agents.addProfile": "Legg til profil",
+  "agents.lookingForInstalledAgents": "Ser etter installerte agenter…",
+  "agents.tervinGates": "Tervin gater",
+  "agents.observed2": "Observert",
+  "agents.theListsBelowAreThings":
+    "Listene nedenfor er ting som har skjedd, og en runtime uten noen av delene er utelatt i stedet for å vises som null.",
+  "agents.supportedWhereARuntimeSupports":
+    "Støttet der en runtime støtter det, og påkrevd ingen steder: Tervins egen tillatelsesgate, planen og verktøyhendelsene går ikke over MCP.",
+  "agents.channelRelay": "Kanalrelé {level}: {channelRelay}",
+  "agents.servers": "{n} servere",
+  "agents.n1ToolInTheSession": "1 verktøy i økten",
+  "agents.toolsInTheSession": "{tools} verktøy i økten",
+  "agents.mcpServersForAcpAgents2": "MCP-servere for ACP-agenter konfigureres i",
+  "agents.whichEachSessionReadsAs":
+    ", som hver økt leser når den starter; en server vises ovenfor når en økt har rapportert den.",
+  "agents.notSupported": "støttes ikke",
+  "agents.askingTheHostWhetherThe": "Spør verten om MCP-serveren er på…",
+  "agents.add": "Legg til",
+  "agents.asAnMcpServerIn":
+    "som en MCP-server i agentens konfigurasjon. Ingenting lytter før en agent starter den: ingen socket og ingen port, bare prosessens stdin og stdout.",
+  "agents.askingTheHostWhetherProject": "Spør verten om prosjektnotater serveres…",
+  "agents.askingTheHostWhetherPassages": "Spør verten om utdrag fra prosjektfiler serveres…",
+  "agents.askingTheHostWhetherExternal": "Spør verten om ekstern styring er på…",
+  "agents.noSocketIsBoundSo":
+    "Ingen socket er bundet, så tervin ctl har ingenting å koble til. De to AppleScript-verbene svarer fortsatt programmene valget nedenfor slipper inn. Slå dette av for å stenge dem, eller av og på igjen for å prøve socketen på nytt.",
+  "agents.messages": "{n} meldinger",
+  "agents.mostRecent": "Nyeste, {row}",
+  "agents.hideMessage": "Skjul meldingen",
+  "agents.showMessage": "Vis meldingen",
+  "agents.noMessageBodyWasKept": "Ingen meldingstekst ble beholdt",
+  "agents.partsOfThisMessageWere":
+    "Deler av denne meldingen ble fjernet før den ble lagret. Det som følger, er ikke alt runtimen sendte.",
+  "agents.reading": "Leser…",
+  "agents.nothingIsStoredUnderThis":
+    "Ingenting er lagret under pekeren til denne hendelsen. Enten beholdt ikke adapteren noen tekst med den, eller så har oppbevaringsreglene allerede fjernet den.",
+  "agents.checking": "Kontrollerer…",
+  "agents.add2": "Legg til",
+  "agents.theEndpointIsBeingChecked": "Endepunktet kontrolleres.",
+  "agents.aNameAndAnAddress": "Det trengs et navn og en adresse.",
+  "agents.theNameAndAddressAre": "Navnet og adressen skrives til agents.toml, med",
+  "agents.addedIfYouLeaveIt":
+    "lagt til hvis du utelater den, så endepunktet overlever en omstart. Det tredje feltet er navnet på en miljøvariabel, ikke en nøkkel: verdien leses fra miljøet Tervin ble startet i og skrives aldri til disk. Er den ikke satt, sier Local-raden under Modelleverandører fra og navngir den.",
+  "agents.added": "La til {displayName}{discovery}.",
+  "agents.adding": "Legger til…",
+  "agents.theAgentIsBeingAdded": "Agenten legges til.",
+  "agents.aNameAndACommand": "Det trengs et navn og en kommando.",
+  "appearance.block": "Blokk",
+  "appearance.underline": "Understrek",
+  "appearance.bar": "Strek",
+  "appearance.full16ColourTerminalPalettes":
+    "Det følger med {n} fulle terminalpaletter med 16 farger, pluss dem du skriver selv. Temaet ovenfor endrer dem ikke.",
+  "appearance.weakest1": "svakest {ratio}:1",
+  "appearance.newPalette": "Ny palett",
+  "appearance.edit": "Rediger {name}",
+  "appearance.toChangeAPaletteYou": "Vil du endre en palett du har skrevet, tar du den i bruk først.",
+  "appearance.startsFromTheAppliedPalette":
+    "Starter fra paletten som er i bruk; importer en palettfil fra redigeringsprogrammet.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Hvis de fire tegnene etter pilene vises som firkanter, er den valgte skriften ikke en Nerd Font.",
+  "appearance.sizePx": "Størrelse · {fontSize}px",
+  "appearance.lineHeight": "Linjehøyde · {lineHeight}",
+  "appearance.dimInactivePanes": "Demp inaktive paneler · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Paneler uten tastaturet toner mot terminalbakgrunnen og stopper ved {round} %, så en bjelles merke på kanten forblir synlig.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} linjer",
+  "appearance.rowsEachPaneKeepsIn":
+    "Rader hvert panel holder i minnet så lenge det lever. Finn og Søk overalt leser alle.",
+  "appearance.measuredByGraphemeCluster": "Målt etter grafemklynge",
+  "appearance.measuredOneCharacterAtA": "Målt ett tegn om gangen",
+  "appearance.drawsAFlagASkin": "Tegner et flagg, en hudtone eller en ZWJ-familie som ett tegn på to celler.",
+  "appearance.commandColours": "Kommandofarger",
+  "appearance.colourTheCommandAsYou": "Fargelegg kommandoen mens du skriver den",
+  "appearance.inZshAndBashUnless":
+    "I zsh og bash, med mindre shellet ditt allerede fargelegger linjen. I zsh får et program som ikke finnes, en prikket understrek; der Tervin ikke kan avgjøre det, tegnes ingenting. Ingenting sendes til shellet.",
+  "appearance.onForInterfaceText": "På for grensesnittekst",
+  "appearance.off": "Av",
+  "appearance.onInTheTerminalGrid": "På i terminalrutenettet",
+  "appearance.offInTheTerminalGrid": "Av i terminalrutenettet",
+  "appearance.joinsAndTheLikeIn":
+    "Binder sammen => != og lignende i paneler, der skriften tegner dem som ett tegn.",
+  "appearance.reopeningTheLastSession": "Gjenåpner forrige økt",
+  "appearance.startingWithOneEmptyPane": "Starter med ett tomt panel",
+  "appearance.inMemoryOnlyNeverOn":
+    "Bare i minnet, aldri på disk, høyst {pASTEHISTORYCAP} oppføringer, og tømt i det øyeblikket du slår dette av. Ikke systemets utklippstavlehistorikk: den kan Tervin ikke lese.",
+  "appearance.keepingTheLast": "Beholder de siste {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Beholder ingenting",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Bevegelser følger Systeminnstillinger → Tilgjengelighet → Skjerm → Reduser bevegelse. Et programs egen animasjon i terminalen påvirkes ikke: Tervin redigerer ikke utdataene.",
+  "appearance.tabs": "Faner",
+  "appearance.newTerminal": "Ny terminal",
+  "appearance.newTab": "Ny fane",
+  "appearance.newPane": "Nytt panel",
+  "appearance.newWindow": "Nytt vindu",
+  "appearance.fileExplorer": "Filutforsker",
+  "appearance.left": "venstre",
+  "appearance.right": "høyre",
+  "appearance.clickingAFileOpensIt": "Et klikk på en fil åpner den i et panel.",
+  "appearance.copyPath": "Kopier sti",
+  "appearance.besideTheNameTypesThe":
+    "ved siden av navnet skriver den shell-siterte stien ved prompten i panelet med fokus uten Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Oppføringen om reserveløsningen er tømt, men rendereren er fortsatt låst til {renderer}. Velg Automatisk nedenfor for å la Tervin prøve WebGL igjen.",
+  "appearance.tryTheFastRendererAgain": "Prøv den raske rendereren igjen",
+  "appearance.use": "Bruk",
+  "appearance.untilTheyHaveBeenOut": "til de har vært ute av syne i et minutt",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderer låst til {renderer}. Paneler som åpnes fra nå av, bruker den; de som allerede er åpne, beholder rendereren de koblet til{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin kunne ikke lese tavlereglene for dette prosjektet, så ingen er listet. {unread}",
+  "boardrules.noBoardRulesInThis": "Ingen tavleregler i dette prosjektet",
+  "boardrules.addRule": "Legg til regel",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Velg de to statusene nedenfor; Legg til regel lagrer det paret, slått på.",
+  "boardrules.board": "Board",
+  "boardrules.whenATaskMovesInto": "Når en Task flyttes til",
+  "boardrules.moveItTo": "flytt den til",
+  "boardrules.moveItTo2": "Flytt den til",
+  "checks.checkName": "Kontroll {n}, navn",
+  "checks.checkCommand": "Kontroll {n}, kommando",
+  "checks.runCheckEarlier": "Kjør kontroll {n} tidligere",
+  "checks.runEarlier": "Kjør tidligere",
+  "checks.removeCheck": "Fjern kontroll {n}",
+  "checks.remove": "Fjern",
+  "checks.addCheck": "Legg til kontroll",
+  "checks.saveChecks": "Lagre kontrollene",
+  "fromotherterminals.on": "{name} på {keys}",
+  "hostdisconnect.wait": "Vent",
+  "hostdisconnect.pauseTheRun": "Sett kjøringen på pause",
+  "hostdisconnect.whileNoOneIsAttached": "Når ingen er koblet til en kjøring på {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Stopper agenten med SIGSTOP når den siste klienten kobler fra, og fortsetter den ved tilkobling; en forespørsel underveis kan gå tapt. Et lukket lokk teller først når verten oppdager det: kanskje etter timer.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin setter ingenting der: der agentens CLI spør, venter prompten i panelet til du kobler til igjen. Agentens egne innstillinger på verten, som Tervin ikke leser, kan la den handle uten å spørre.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "En stående policy på verten som bare avslår, er ikke bygget: den krever et gjennomgått design. Det ville vært en annen regelevaluator på en maskin Tervin ikke styrer.",
+  "integrations.gaveNoAnswer": "ga ikke noe svar",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Container",
+  "isolation.savingTheImagesIdIs": "Lagrer: id-en til imaget leses fra docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Kontrollerer: korte containere startes og fjernes, innen 75 sekunder.",
+  "isolation.noTerminalPaneIsOpen": "Ingen terminalpanel er åpent å skrive byggelinjen inn i.",
+  "isolation.theFocusedPaneIsOn":
+    "Panelet med fokus er på en annen maskin, og filen til dette prosjektet er ikke der.",
+  "isolation.thisProjectsPathHoldsA":
+    "Stien til dette prosjektet inneholder et anførselstegn eller en omvendt skråstrek, som shell siterer forskjellig, så ingen linje skrives.",
+  "isolation.theFocusedPaneHasNo": "Panelet med fokus har ikke noe shell å skrive inn i.",
+  "isolation.readingDockerNoContainerIs": "Leser docker. Ingen container startes.",
+  "isolation.defaultTier": "Standardnivå",
+  "isolation.containerImage": "Container-image",
+  "isolation.imageTag": "Image-tag",
+  "isolation.mounts": "Monteringer",
+  "isolation.dockerAndRunsc": "docker og runsc",
+  "isolation.save": "Lagre",
+  "isolation.savedForThisProjectIn": "Lagret for dette prosjektet i isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Det åpne prosjektet er ikke kjent ennå, så det er ikke noe sted å lagre.",
+  "isolation.checkTheImage": "Kontroller imaget",
+  "isolation.runsTheChosenProfilesAgent":
+    "Kjører agenten til den valgte profilen med --version, deretter én observasjonscontainer, hver under en oppstarts egne flagg. Ingenting hentes.",
+  "isolation.profileToCheck": "Profil å kontrollere",
+  "isolation.selectAProfile": "Velg en profil",
+  "isolation.profiles": "Profiler",
+  "isolation.selectAProfileToCheck": "Velg en profil for å kontrollere agenten i imaget.",
+  "isolation.check": "Kontroller",
+  "isolation.saveRecordsYourConsentTo":
+    "Lagre registrerer samtykket ditt til nøyaktig teksten nedenfor, SHA-256 {digest}, og fester imaget {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Prosjektets egen fil, SHA-256 {digest}. Les den, bygg den, og bruk den så. Bygg image skriver docker-linjen i terminalen din og trykker ikke Return.",
+  "isolation.buildImage": "Bygg image",
+  "isolation.useThisFile": "Bruk denne filen",
+  "isolation.theTextOfTervinDockerfile": "Teksten i .tervin/Dockerfile",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Kommandoer du har stoppet Tervin fra å foreslå, i alle prosjekter.",
 };
 
 export const READ: LanguageFile["READ"] = {};
