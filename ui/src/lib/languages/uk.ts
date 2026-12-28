@@ -830,6 +830,394 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.update.program.gone": "Воно більше не виконує програму. Ось яка була її команда:",
   "extensions.update.program.was": "Її команда змінилася. Була:",
   "extensions.update.program.now": "Стала б:",
+  "extensions.update.nothingNew": "Воно не просить у Tervin нічого нового, і його команда та сама.",
+  "extensions.update.noFile": "Жоден файл не відрізняється від версії {version}.",
+  "extensions.update.files":
+    "{n, plural, one {# файл відрізняється} few {# файли відрізняються} many {# файлів відрізняються} other {# файлу відрізняється}} від версії {version}.",
+  "extensions.update.everything": "Усе у версії {version}",
+  "extensions.update.differs": "Що відрізняється від версії {version}",
+  "extensions.update.added": "Новий файл.",
+  "extensions.update.gone": "Вилучено.",
+  "extensions.update.madeExecutable": "Тепер його можна запускати як програму.",
+  "extensions.update.notExecutable": "Його більше не можна запускати як програму.",
+  "extensions.update.sameBytes": "Його вміст той самий.",
+  "extensions.update.notText": "Не текст, тож Tervin не може показати, що в ньому змінилося.",
+  "extensions.update.tooLong": "Не показано: ця різниця більша за те, що Tervin малює на одній сторінці.",
+  "extensions.update.notCompared": "Не показано: Tervin не зміг порівняти його текст.",
+  "extensions.update.failed": "Tervin не зміг порівняти текст файлів. {why}",
+  "extensions.update.hash.was": "SHA-256 раніше: {hash}",
+  "extensions.update.hash.now": "SHA-256 тепер: {hash}",
+  "extensions.previous": "Tervin зберігає попередню версію, {version}, з {source}. SHA-256 {digest}.",
+  "extensions.previous.back": "Повернутися до {version}",
+  "extensions.previous.back.label": "Повернутися до версії {version} для {id}",
+  "extensions.previous.done": "{id} знову на версії {version}. Нічого не запущено.",
+  "extensions.source.git": "{address} на коміті {commit}",
+  "extensions.source.folder": "тека {folder}",
+  "extensions.source.unknown": "місце, про яке Tervin не має запису",
+  "extensions.dataOnly": "Лише дані",
+  "extensions.runsProgram": "Виконує програму",
+  "extensions.kindUnknown": "Невідомо, чи виконує програму",
+  "extensions.program.warning":
+    "Виконує програму від вашого імені. Tervin не зупиняє того, що ця програма робить сама.",
+  "extensions.program.confined":
+    "macOS не пускає цю програму до ваших файлів і мережі. Tervin перевірив це на цьому Mac під час її запуску. Програма може читати власну теку та теки macOS, Xcode і Homebrew і писати у власну теку.",
+  "extensions.program.confined.network":
+    "Вона може користуватися мережею, зокрема серверами на цьому Mac. macOS не пускає її до ваших файлів.",
+  "extensions.program.confined.unchecked":
+    "Виконує програму, яку macOS має не пускати до ваших файлів і мережі. Tervin перевіряє це на цьому Mac перед запуском програми й не запускає її, якщо перевірка не пройшла.",
+  "extensions.program.confined.network.unchecked":
+    "Виконує програму, яка може користуватися мережею, зокрема серверами на цьому Mac, і яку macOS має не пускати до ваших файлів. Tervin перевіряє це на цьому Mac перед запуском програми й не запускає її, якщо перевірка не пройшла.",
+  "extensions.program.network.asked": "Просить користуватися мережею, зокрема серверами на цьому Mac.",
+  "extensions.program.starts":
+    "Встановлення не запускає її. Ви запускаєте її тут, у Налаштуваннях, і щоразу Tervin Rules вирішує щодо цієї команди. Вилучення розширення зупиняє її, але Tervin не знає, що вона записала деінде.",
+  "extensions.program.asks": "Що вона може просити в Tervin:",
+  "extensions.program.asksNothing": "Вона нічого не просить у Tervin.",
+  "extensions.program.switches":
+    "Що вона може просити в Tervin. Те, що ви вимкнете, отримає відмову з її наступного виклику. Перемикач не змінює того, що програма робить сама.",
+  "extensions.program.switch": "{ask}, для {id}",
+  "extensions.program.reason": "Причина від автора:",
+  "extensions.program.start.label": "Запустити програму розширення {id}",
+  "extensions.program.stop.label": "Зупинити програму розширення {id}",
+  "extensions.program.log.label": "Журнал розширення {id}",
+  "extensions.program.loading": "Читаємо стан її програми.",
+  "extensions.program.unread": "Tervin не зміг прочитати стан її програми: {why}",
+  "extensions.executable": "Можна запускати як програму",
+  "extensions.summary":
+    "{palettes, plural, one {# палітра} few {# палітри} many {# палітр} other {# палітри}}, {workflows, plural, one {# workflow} few {# workflow} many {# workflow} other {# workflow}}, {commands, plural, one {# збережена команда} few {# збережені команди} many {# збережених команд} other {# збереженої команди}}.",
+  "extensions.notUsed": "Не використовується.",
+  "extensions.again": "Прочитати його файли",
+  "extensions.again.label": "Прочитати файли {id} ще раз",
+  "extensions.remove": "Вилучити",
+  "extensions.remove.label": "Вилучити {id}",
+  "extensions.installed": "Встановлено {id}.",
+  "extensions.removed":
+    "Вилучено {id}. Tervin видалив свою копію, старішу версію, якщо зберігав її, та приватну теку, якщо створював її для нього, і більше нічого.",
+  "extensions.bytes": "{n, plural, one {# байт} few {# байти} many {# байтів} other {# байта}}",
+  "extensions.adds.manifest": "Називає розширення.",
+  "extensions.adds.program": "Програма, яку воно виконує.",
+  "extensions.adds.palette": "Палітра термінала:",
+  "extensions.adds.workflow":
+    "{n, plural, one {Workflow з # командою:} few {Workflow з # командами:} many {Workflow з # командами:} other {Workflow з # команди:}}",
+  "extensions.adds.commands":
+    "{n, plural, one {# збережена команда.} few {# збережені команди.} many {# збережених команд.} other {# збереженої команди.}}",
+  "extensions.adds.nothing": "Нічого не додає. Копіюється разом з рештою.",
+  "extensions.sheet.title": "Встановити {id} {version}?",
+  "extensions.sheet.adds": "Що воно додає",
+  "extensions.sheet.program": "Його програма",
+  "extensions.sheet.noProgram": "Його маніфест не називає програми.",
+  "extensions.sheet.files": "Його файли",
+  "extensions.sheet.off": "Ви вимкнули {id}. Воно лишається вимкненим, доки ви його не ввімкнете.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Це # файл} few {Це всі # файли} many {Це всі # файлів} other {Це всі # файлу}} в теці. Tervin їх копіює, і ніхто не перевіряв їх за вас. Якщо котрась із копій згодом зміниться, Tervin припинить використовувати розширення й запитає вас знову.",
+  "extensions.sheet.from": "З {address} на коміті {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Це # файл} few {Це всі # файли} many {Це всі # файлів} other {Це всі # файлу}} на тому коміті. Tervin їх копіює, і ніхто не перевіряв їх за вас. Якщо котрась із копій згодом зміниться, Tervin припинить використовувати розширення й запитає вас знову.",
+  "extensions.sheet.replaces":
+    "У вас уже є {id}, і та копія не використовується, тож Tervin не порівнює ці файли з нею. Встановлення замінить її.",
+  "extensions.sheet.digest":
+    "SHA-256 за кожною назвою, кожним байтом і тим, які файли можна запускати: {digest}",
+  "extensions.sheet.install": "Встановити",
+  "extensions.sheet.cancel": "Скасувати",
+  "extensions.sheet.listed":
+    "У переліку каталогу за адресою {address}. Файли відповідають хешам каталогу. Ніхто не перевіряв код за вас.",
+  "extensions.revoked":
+    "Каталог за адресою {by} відкликав ці файли, як прочитав Tervin {when}. Причина, яку він наводить:",
+  "extensions.revoked.on": "Ви ввімкнули це знову.",
+  "extensions.turnOn": "Увімкнути знову",
+  "extensions.turnOn.label": "Увімкнути {id} знову",
+  "extensions.turnedOn":
+    "{id} увімкнено знову. Нова причина з каталогу вимкне його знову. Його програму, якщо вона є, не запущено.",
+  "catalogues.title": "Каталоги",
+  "catalogues.about":
+    "Каталог — це підписаний список розширень, який хтось веде в публічному репозиторії Git. Tervin не постачається з жодним. Він звертається за адресою, лише коли ви натискаєте тут кнопку, тож відкликане каталогом доходить до вас тільки тоді, коли ви читаєте його знову.",
+  "catalogues.loading": "Читаємо, які каталоги ви додали.",
+  "catalogues.none": "Жодного каталогу в списку немає.",
+  "catalogues.unread": "Tervin не зміг прочитати, які каталоги ви додали.",
+  "catalogues.address": "Адреса каталогу",
+  "catalogues.look": "Прочитати каталог, щоб додати",
+  "catalogues.read": "Прочитати знову",
+  "catalogues.read.label": "Прочитати {address} знову",
+  "catalogues.read.when":
+    "Востаннє прочитано {when}. Його список має номер {number}, містить {n, plural, one {# розширення} few {# розширення} many {# розширень} other {# розширення}}.",
+  "catalogues.stopped": "Читання {when} було зупинено, і прочитане раніше збережено.",
+  "catalogues.key": "Підписано ключем {key}",
+  "catalogues.search": "Шукати в назвах і описах",
+  "catalogues.listed":
+    "У переліку — не означає перевірено: каталог каже, де лежать файли розширення, і ніхто не перевіряв код за вас. Список не каже, що виконує програму; це каже сторінка, яку ви бачите перед встановленням.",
+  "catalogues.found":
+    "{n, plural, one {# розширення.} few {# розширення.} many {# розширень.} other {# розширення.}}",
+  "catalogues.found.first": "Намальовано перші {n}.",
+  "catalogues.more": "Намалювати ще {n}",
+  "catalogues.entry.from": "З {repository}, у переліку {address}",
+  "catalogues.install": "Встановити",
+  "catalogues.install.label": "Встановити {id} {version} з {address}",
+  "catalogues.sheet.title": "Додати цей каталог?",
+  "catalogues.sheet.key": "Список підписано ключем із таким відбитком:",
+  "catalogues.sheet.means":
+    "Порівняйте його з тим, який супровідник каталогу опублікував деінде. Tervin не знає, чий це ключ. Відтепер він зупиняє читання, яке знаходить інший ключ.",
+  "catalogues.sheet.lists":
+    "Список має номер {number}, містить {n, plural, one {# розширення} few {# розширення} many {# розширень} other {# розширення}}.",
+  "catalogues.sheet.add": "Додати",
+  "extensions.from": "з {id}",
+  "extensions.planChanged":
+    "Файли {id} змінилися після того, як ці рядки було перелічено. Нічого не запущено. Ось його рядки тепер.",
+  "extensions.notice":
+    "Розширення {id} не використовується. {why} Воно є в Налаштуваннях: «Додатково», «Розширення».",
+  "sidecars.unread": "Tervin не зміг прочитати супутні програми цього проєкту: {why}",
+  "sidecars.none": "Проєкт {project} не оголошує супутніх програм.",
+  "sidecars.held": "Tervin Rules запитав про запуск {name}. Дайте відповідь на аркуші схвалення.",
+  "sidecars.cwd": "Виконується в {cwd}",
+  "sidecars.file": "{path}, файл у цьому репозиторії, SHA-256 {sha}…",
+  "sidecars.start": "Запустити",
+  "sidecars.stop": "Зупинити",
+  "sidecars.log": "Журнал",
+  "sidecars.log.whose": "Власні слова {name}, як їх надруковано:",
+  "sidecars.log.none": "Tervin її не запускав.",
+  "contributions.title": "Від супутніх програм",
+  "contributions.none": "Жодна супутня програма нічого не додала.",
+  "contributions.from": "Від супутньої програми {name}",
+  "contributions.badge": "Від супутньої програми {name}, про {target}",
+  "contributions.extension.title": "Що воно показує",
+  "contributions.extension.from": "Від розширення {name}",
+  "contributions.extension.badge": "Від розширення {name}, про {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, як попередження: {text}",
+  "contributions.more": "ще {n} у Налаштуваннях, «Супутні програми»",
+  "contributions.answer": "Відповісти на запитання від {name}: {title}",
+  "form.asks": "{name} запитує",
+  "form.no_password": "Не вводьте тут пароль. Це передається до {name}.",
+  "form.send": "Надіслати до {name}",
+  "form.decline": "Відхилити",
+  "form.choose": "Не вибрано",
+  "form.required": "Поле {label} потребує відповіді, перш ніж це можна надіслати.",
+  "form.requiredMark": "(потрібна відповідь)",
+  "form.whole": "Поле {label} приймає ціле число.",
+  "form.number": "Поле {label} приймає число.",
+  "workspace.entry.panes": " · {n, plural, one {# панель} few {# панелі} many {# панелей} other {# панелі}}",
+  "workspace.tag.notRunning": "не виконується",
+  "workspace.tag.notRunning.why": "Цей тригер не працює, тож ні з чим не збігається.",
+  "workspace.tag.offInFile": "вимкнено у файлі",
+  "workspace.tag.offInFile.why": "Закомічений файл вимкнув цей тригер. Він ні з чим не збігається.",
+  "workspace.tag.outputAttached": "вивід прикріплено",
+  "workspace.tag.outputAttached.why":
+    "Цей тригер просить надіслати разом із тим промптом вивід команди, в якій він збігся.",
+  "workspace.tag.noOutputAttached": "вивід не прикріплено",
+  "workspace.tag.noOutputAttached.why":
+    "Він не просив прикріпити вивід команди, в якій збігся, а без нього ця дія нічого не робить.",
+  "workspace.tag.enabled": "увімкнено",
+  "workspace.tag.enabled.why": "Охоплено відповіддю, записаною нижче.",
+  "workspace.tag.notEnabled": "не ввімкнено",
+  "workspace.tag.notEnabled.why":
+    "Tervin це знайшов, і йому не казали, що це можна використовувати. Тригер і далі збігається; ця дія не відбувається.",
+  "workspace.tag.found": "знайдено · не ввімкнено",
+  "workspace.tag.found.why": "Tervin знайшов цей файл, і йому не казали, що його можна використовувати.",
+  "workspace.tag.matchingNow": "збігається зараз",
+  "workspace.tag.matchingNow.why":
+    "Скомпільовано під час відкриття проєкту й збігається з виводом цього проєкту. Відповідь нижче вирішує окремо щодо кожної дії.",
+  "workspace.tag.unreadable": "не вдалося прочитати",
+  "workspace.tag.unreadable.why": "Tervin не зміг прочитати цей файл, тож вмикати тут нічого.",
+  "workspace.action.runs": "Виконує",
+  "workspace.action.startsThread": "Починає Thread",
+  "workspace.action.highlight": "Позначає рядок",
+  "workspace.action.notify": "Повідомляє",
+  "workspace.action.capture": "Занотовує в Block",
+  "workspace.active.highlight":
+    "Не виконується: ніщо в цій збірці не позначає рядок усередині панелі. Позначка, яку лишає збіг, — це примітка на його Block.",
+  "workspace.active.notify":
+    "Уже активно: один рядок у вашій смузі сповіщень із назвою цього тригера з цього файлу. Нічого не запускає й нічого не надсилає.",
+  "workspace.active.capture": "Уже активно: це нічого не запускає й нічого не надсилає.",
+  "workspace.reach.notebook.prose": "Лише текст: у цьому блокноті немає командних комірок.",
+  "workspace.reach.notebook.cells": "Командні комірки, що запускаються по одній з панелі «Блокноти».",
+  "workspace.reach.savedCommands":
+    "Перелічені тут і не прийняті: «Збережені команди» пропонує ті, які ви зберегли на цій машині. Увімкнення не додає ці туди.",
+  "workspace.reach.layout":
+    "Відкривається лише звідси, через «Переглянути»: воно перелічує теку й команду кожної панелі та відкидає все, що файл називає для запуску, перш ніж щось відкриється, і нічого не відкривається, доки ви там не натиснете «Відкрити». Щоб це прочитати, цю теку треба ввімкнути. «Підключення → Конфігурації запуску» пропонує лише збережені на цій машині.",
+  "workspace.layout.review": "Переглянути",
+  "workspace.reach.sidecars":
+    "Програми, які цей проєкт просить Tervin тримати запущеними. Увімкнення не запускає жодної: кожна стартує лише коли ви натискаєте «Запустити» в Налаштуваннях, «Додатково», «Супутні програми», з увімкненим зовнішнім керуванням, а її командний рядок усе одно йде до Tervin Rules. Те, що супутня програма надсилає мережею, — її власна справа, і Tervin за цим не стежить.",
+  "workspace.reach.routing":
+    "Правила, що пропонують, якому агентові дістанеться Task. Увімкнення дає чинним правилам обирати агента поперед ваших, серед ваших власних профілів; правило називає runtime і більше нічого, та нічого не запускає.",
+  "workspace.reach.policy":
+    "Увімкнення цієї теки цього не охоплює. «Налаштування», «Схвалення» показує, які з цих правил чинні, і саме там схвалюється правило, що дозволяє.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# з них дозволяє і чинне} few {# з них дозволяють і чинні} many {# з них дозволяють і чинні} other {# з них дозволяють і чинні}} лише поки ви там схвалили саме ці байти файлу.",
+  "workspace.routing.keywords": "коли Task містить",
+  "workspace.routing.categories": "або для категорії",
+  "workspace.routing.off.why": "Закомічений файл вимкнув це правило. Воно нічого не обирає.",
+  "workspace.routing.always": "ніколи саме: немає ключового слова чи категорії",
+  "workspace.decision.rules":
+    "{lines} та {n, plural, one {# правило маршрутизації} few {# правила маршрутизації} many {# правил маршрутизації} other {# правила маршрутизації}}",
+  "workspace.reach.triggers":
+    "Ці зараз збігаються з виводом цього проєкту. Увімкнення охоплює лише дві дії, що виходять за межі панелі: запуск команди та старт Thread із прикріпленим виводом команди, в якій був збіг. Команда, яку запускає тригер, усе одно йде до Tervin Rules, як набрана вами.",
+  "workspace.stale":
+    "Ці файли змінилися відтоді, як ви їх увімкнули {when}, тож та відповідь більше не охоплює показане вище. Ніщо звідси не запускається й не стартує, доки це не прочитано знову.",
+  "workspace.stale.matching":
+    " Його {n, plural, one {# тригер і далі збігається} few {# тригери й далі збігаються} many {# тригерів і далі збігаються} other {# тригера й далі збігаються}} з виводом цього проєкту, що нічого не запускає.",
+  "workspace.unattended.lead": "Що увімкнення запускає без вас: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# команду} few {# команди} many {# команд} other {# команди}} запускає тригер тут",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} few {# Thread} many {# Thread} other {# Thread}} починає тригер тут",
+  "workspace.unattended.and": ", а також ",
+  "workspace.unattended.rules":
+    ". Тригер спрацьовує, коли шаблон збігається з виводом цього проєкту, і нікого поруч може не бути. Команду, яку він запускає, подають на Tervin Rules, як будь-яку іншу: вони зупиняють те, що називає правило і що класифікатор вважає ризикованим, а решту дозволяють без запитання.",
+  "workspace.unattended.output":
+    " Thread, який також просить прикріпити вивід команди зі збігом, надсилає цей вивід тому агентові, який його виконує; це єдине в цій теці, що залишає цей комп'ютер.",
+  "workspace.decision.lines":
+    "ці {n, plural, one {# командний рядок} few {# командні рядки} many {# командних рядків} other {# командного рядка}}",
+  "workspace.decision.above": "те, що вище",
+  "workspace.decision.notPolicy": "{lines}, а не policy.yaml",
+  "workspace.decision.given":
+    "Увімкнено {when}, рівно для того, що тут: {lines}. Будь-яка зміна будь-чого з цього запитає знову.",
+  "workspace.decision.pending":
+    "Увімкнення фіксує, що ви прочитали {lines}. Workflow, комірку блокнота та конфігурацію запуску все одно запускають вручну, і кожен їхній крок іде до Tervin Rules; зміна будь-якого з цих файлів запитує знову, а не успадковує цю відповідь.",
+  "workspace.decision.withdraw": "Відкликати",
+  "workspace.decision.enable": "Увімкнути для цього проєкту",
+  "keymap.scope.global": "Всюди",
+  "keymap.scope.global.hint":
+    "Діє, де б не була клавіатура, зокрема всередині панелі. Сполучення звідси ніколи не доходить до термінала.",
+  "keymap.scope.terminal": "У панелі термінала",
+  "keymap.scope.terminal.hint":
+    "Зіставляється перед глобальними прив'язками, поки панель у фокусі, тож прив'язка тут перекриває глобальну такої самої форми, а не конфліктує з нею.",
+  "keymap.scope.overlay": "Поки відкрито накладне вікно",
+  "keymap.scope.overlay.hint":
+    "Палітра, пошук, Налаштування та решта. Вони вже тримають клавіатуру, тож Escape тут є прив'язкою, а окрема літера все одно ні.",
+  "keymap.scope.composer": "У полі повідомлення агента",
+  "keymap.scope.composer.hint": "Поле промпту в розділі «Агенти».",
+  "keymap.scope.approval": "У панелі, що показує схвалення",
+  "keymap.scope.approval.hint":
+    "Панель, чий агент чекає на запит, який Tervin ще може зупинити. Клавіші термінала тут теж працюють. Прив'язано лише відмову: дозвіл потребує натискання на картці.",
+  "keymap.none.searchNext":
+    "Ніщо це не викликає. Переходити між збігами можна лише всередині накладного вікна пошуку, клавішами Enter і ⇧Enter.",
+  "keymap.none.searchPrev": "Ніщо це не викликає. ⇧Enter крокує назад усередині накладного вікна пошуку.",
+  "keymap.none.agentMode":
+    "Ніщо це не викликає, і режиму агента для перемикання немає: Thread працює з профілем агента, який відкриває ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Обробляє саме поле повідомлення Thread; переприв'язка тут його не переносить. ⌘⏎ і ⌃⏎ обидва надсилають.",
+  "keymap.component.agentInterrupt":
+    "Обробляє саме поле повідомлення Thread; переприв'язка тут його не переносить. Escape перериває хід лише в рідному режимі редагування промпту й лише там, де runtime каже, що хід можна перервати; у режимах vim та emacs це робить ⌘..",
+  "keymap.component.composerRoute":
+    "Обробляє саме поле повідомлення Thread; переприв'язка тут його не переносить. ⌘I і ⌃I обидва перемикають маршрут, а перемикач «Агент | Термінал» у полі повідомлення — той самий перемикач, але клацанням.",
+  "keymap.sendText.empty": "Надсилати нічого. Напишіть текст разом з екрануваннями.",
+  "keymap.sendText.controlChar":
+    "Текст містить буквальний керівний символ, якого підпис прив'язки не може показати. Напишіть його натомість як \\r, \n, \\t або \\xHH.",
+  "keymap.tabGoto.hint": "Позиція вкладки у смузі, рахуючи з 1.",
+  "keymap.tabGoto.refusal": "Аргумент — це позиція вкладки: ціле число, рахуючи з 1.",
+  "keymap.hotkey.modifierOnly": "Це сам модифікатор, тобто початок сполучення, а не сполучення.",
+  "keymap.hotkey.noModifier":
+    "Глобальну гарячу клавішу без модифікатора операційна система тримає для всіх застосунків, тож клавіша перестала б доходити туди, де ви набираєте. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin не може назвати цю клавішу операційній системі. Використайте літеру, цифру, функціональну клавішу, стрілку або розділовий знак.",
+  "keymap.advice.apple": "Додайте Command, Control або Option.",
+  "keymap.advice.other": "Додайте Control або Alt.",
+  "keymap.terminal.tab": "Tab доповнює слово в zsh і fish.",
+  "keymap.terminal.escape": "Escape — це натискання, від якого залежать vim і readline.",
+  "keymap.terminal.enter": "Enter запускає команду.",
+  "keymap.terminal.backspace": "Backspace редагує командний рядок.",
+  "disclosure.note.guided": "Одне речення простою мовою під командою, і другого немає.",
+  "disclosure.note.standard": "Типовий. Пояснення там, де поверхня має що пояснити.",
+  "disclosure.note.expert":
+    "Без пояснювального тексту й без підтверджень, не пов'язаних із безпекою. Підтвердження безпеки лишаються: жоден рівень у Tervin їх не прибирає.",
+  "disclosure.readsToday":
+    "Рівень читає одна поверхня: у режимі Guided Block має одне речення під командою там, де класифікатор Tervin його має, і жодного там, де ні. Більше поки нічого не змінюється. Expert не прибирає тексту, і жоден рівень не прибирає підтвердження безпеки.",
+  "ledger.unread":
+    "Не вдалося прочитати журнал: це вікно не змогло запитати, і це нічого не говорить про те, що виконувалося. {detail}",
+  "ledger.reading": "Читаємо Ledger…",
+  "ledger.actor.you": "Ви, у запрошенні на цій машині.",
+  "ledger.actor.agent": "Хід агента. Runtime назвав себе {id}.",
+  "ledger.actor.trigger": "Тригер, який ви налаштували, на ім'я {name}.",
+  "ledger.actor.external":
+    "Щось поза Tervin, що назвало себе {tool}. Сокет не може довести, хто до нього під'єднався.",
+  "ledger.actor.sidecar":
+    "Супутня програма {name} з теки .tervin/ цього проєкту, яку запустив Tervin: запит містив одноразовий код, який Tervin їй передав. Процес, запущений від вашого імені, який прочитав би середовище супутньої програми, мав би той самий код.",
+  "ledger.actor.extension":
+    "Програма розширення {id}, яку ви попросили запустити. Так вирішив Tervin Rules, і Tervin не зупиняє того, що програма робить сама.",
+  "ledger.actor.unresolved":
+    "Tervin не зміг визначити, хто це виконав. Воно виконувалося в панелі, відкритій для Thread, і жодного спостереженого Tervin доручення з ним не зіставлено.",
+  "ledger.actor.unreadable": "Виконавець, якого ця збірка не може прочитати. Хто це виконав, тут невідомо.",
+  "ledger.gate.unreadable":
+    "Гейт, який ця збірка не може прочитати. Ніщо тут не говорить, чи міг він це зупинити.",
+  "ledger.gate.held": "Tervin затримав це перед виконанням і чекав на відповідь.",
+  "ledger.gate.observed": "Tervin це бачив і не міг зупинити. Це зафіксовано, а не схвалено.",
+  "ledger.gate.ungated":
+    "Жодне правило про це не запитувало, тож ніщо його не затримало. Це не те саме, що дозволити.",
+  "ledger.column.stoppable": "Чи Tervin затримав це перед виконанням, чи лише бачив, як воно проходить.",
+  "ledger.when.unrecorded": "Tervin не зафіксував, коли це почалося.",
+  "ledger.filter.notYou": "Агенти, тригери та все поза Tervin.",
+  "ledger.filter.couldntStop": "Tervin бачив, як це проходить, і не міг запобігти.",
+  "ledger.filter.stopped": "Відмовлено до виконання або зупинено на півдорозі.",
+  "ledger.controls.label": "Звузити Ledger",
+  "ledger.search.label": "Звузити Ledger за текстом",
+  "ledger.search.placeholder": "звузити за командою, виконавцем або текою",
+  "ledger.count": "показано {shown} з {loaded} · спершу найновіші",
+  "ledger.count.paged":
+    "показано {shown} з {loaded} · спершу найновіші · найновіші {limit}, наскільки сягає цей список",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Відкрити запис Tervin про сеанс агента, під яким подано цей запуск: його промпти, що він змінив і в чому йому відмовлено.",
+  "ledger.thread.gone":
+    "Цього Thread більше немає в цьому робочому просторі. Обмеження зберігання прибирає історію агентів, а рядок Ledger живе довше за те, що він називає.",
+  "ledger.back": "Назад до Ledger",
+  "ledger.seal.check": "Перевірити печатку",
+  "ledger.seal.checking": "Перевіряємо…",
+  "ledger.seal.checkRunning": "прохід триває",
+  "ledger.seal.export": "Експортувати Ledger",
+  "ledger.seal.exportRefused":
+    "Немає шляху, який експортує Ledger цілком; один слід можна скопіювати в Runs як Markdown або непідписане твердження in-toto.",
+  "ledger.seal.state.checking": "печатка перевіряється",
+  "ledger.seal.detail.checking": "проходимо кожен рядок",
+  "ledger.seal.why.checking": "Нічого не перевірено, доки прохід не закінчиться.",
+  "ledger.seal.state.unchecked": "печатку не перевірено",
+  "ledger.seal.detail.unchecked": "її ніхто не проходив",
+  "ledger.seal.why.unchecked":
+    "У цьому вікні ніщо не перевіряло цей файл. Неперевірена печатка — це не ціла печатка.",
+  "ledger.seal.state.intact": "печатку перевірено",
+  "ledger.seal.detail.empty": "Ledger порожній",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {пройдено # рядок} few {пройдено # рядки} many {пройдено # рядків} other {пройдено # рядка}}",
+  "ledger.seal.why.intact": "Печатка кожного рядка узгоджується з попереднім рядком.",
+  "ledger.seal.state.broken": "печатку порушено",
+  "ledger.seal.detail.broken": "рядок {seq} не узгоджується",
+  "ledger.seal.why.broken": "Один рядок не відповідає власній печатці.",
+  "ledger.seal.state.unsealable": "про печатку не можна судити",
+  "ledger.seal.detail.unsealable": "рядок {seq} не можна запечатати",
+  "ledger.seal.why.unsealable":
+    "Один рядок містить байт, яким печатка розділяє поля, тож ніщо не може сказати, чи його змінювали.",
+  "ledger.seal.state.unreadable": "печатку не прочитати",
+  "ledger.seal.detail.unreadable": "рядок {seq} не можна прочитати",
+  "ledger.seal.why.unreadable":
+    "Один рядок містить гейт, результат або виконавця, яких ця збірка не може прочитати, тож його печатку тут перевірити не можна.",
+  "ledger.unreadable": "не прочитати",
+  "ledger.seal.state.endMismatch": "кінець не збігається",
+  "ledger.seal.detail.endMismatch": "останній рядок не є зафіксованим кінцем",
+  "ledger.seal.why.endMismatch":
+    "Кожен наявний рядок узгоджується з попереднім, а запис Ledger про останній рядок відсутній або називає інший кінець.",
+  "ledger.endMismatch.empty": "Кінець не збігається: {detail}.",
+  "ledger.endMismatch":
+    "Кінець не збігається: {detail}. {n, plural, one {Наявний # рядок проходить перевірку.} few {Наявні # рядки проходять перевірку.} many {Наявні # рядків проходять перевірку.} other {Наявні # рядка проходять перевірку.}}",
+  "ledger.intact.empty": "Рядків немає. Порожній Ledger — цілий.",
+  "ledger.intact.walked":
+    "{n, plural, one {Пройдено # запуск. Його печатка збігається.} few {Пройдено всі # запуски. Кожна печатка узгоджується з попереднім рядком.} many {Пройдено всі # запусків. Кожна печатка узгоджується з попереднім рядком.} other {Пройдено всі # запуску. Кожна печатка узгоджується з попереднім рядком.}}",
+  "ledger.row.seal": "Рядок {seq}, печатка {hash}",
+  "ledger.intact.head":
+    "Останній пройдений рядок — {seq}, печатка {hash}. Рядки, відрізані з кінця разом із записом Ledger про його кінець, звідси не розпізнати.",
+  "ledger.broken":
+    "Рядок {seq} не узгоджується: {detail} {n, plural, one {# рядок перед ним проходить перевірку.} few {# рядки перед ним проходять перевірку.} many {# рядків перед ним проходять перевірку.} other {# рядка перед ним проходять перевірку.}}",
+  "ledger.unsealable":
+    "Рядок {seq} не можна запечатати: {detail} {n, plural, one {# рядок перед ним проходить перевірку.} few {# рядки перед ним проходять перевірку.} many {# рядків перед ним проходять перевірку.} other {# рядка перед ним проходять перевірку.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Що журнал аудиту говорить про цю відмову. Печатка цього не охоплює.",
+  "ledger.row.does":
+    "Набирає це в запрошенні панелі у фокусі. Return разом із цим не надсилається; діють прив'язки клавіш вашої оболонки.",
+  "ledger.fill.noPane": "Жодна панель не у фокусі, тож вставити команду нікуди.",
+  "ledger.fill.noShell":
+    "У панелі у фокусі немає оболонки, до якої може дістатися це вікно, тож нічого не набрано.",
+  "ledger.nomatch.lead": "Жоден запуск цьому не відповідає.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Це не той єдиний рядок, який завантажило це вікно.} few {Жоден із # рядків, які завантажило це вікно, цьому не відповідає.} many {Жоден із # рядків, які завантажило це вікно, цьому не відповідає.} other {Жоден із # рядків, які завантажило це вікно, цьому не відповідає.}}",
+  "ledger.nomatch.clear": "Очистити пошук і фільтри",
+  "history.list.commands": "Історія",
 };
 
 export const READ: LanguageFile["READ"] = {};
