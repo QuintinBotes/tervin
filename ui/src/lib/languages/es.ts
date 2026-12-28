@@ -5768,6 +5768,348 @@ export const LINES: LanguageFile["LINES"] = {
     "{n, plural, one {Lo que imprimió # ejecución está} other {Lo que imprimieron # ejecuciones está}} en el archivo.",
   "notebook.recordedRunsAreNamedIn":
     "{n, plural, one {# ejecución registrada se nombra en él sin salida, porque esta máquina no tiene lo que imprimió.} other {# ejecuciones registradas se nombran en él sin salida, porque esta máquina no tiene lo que imprimieron.}}",
+  "notebook.thereIsNoPaneTo": "No hay ningún panel en el que ejecutar una celda.",
+  "notebook.thisCellReadsHereAnd":
+    "Esta celda dice aquí “{command}” y el archivo contiene ahora “{command2}”. No se envió nada. Guarda este notebook, o vuelve a abrirlo para ver qué hay en el archivo.",
+  "notebook.notebooks": "Notebooks",
+  "notebook.tervinNotebooksIn": ".tervin/notebooks/ en {projectRoot}",
+  "notebook.close": "Cerrar",
+  "notebook.isStillBeingSavedSo":
+    "{path} todavía se está guardando, así que no se creó ningún notebook con ese nombre.",
+  "notebook.readingThisProjectsNotebooks": "Leyendo los notebooks de este proyecto…",
+  "notebook.thisProjectHasNoNotebooks": "Este proyecto no tiene notebooks.",
+  "notebook.newNotebook": "Notebook nuevo",
+  "notebook.belowWritesOneAMarkdown": "de abajo escribe uno: un archivo markdown en",
+  "notebook.committedToTheRepositoryHolding":
+    ", con commit en el repositorio, que contiene prosa y celdas de comandos que se ejecutan de una en una.",
+  "notebook.commands": "{n, plural, one {# comando} other {# comandos}}",
+  "notebook.runs": "{n, plural, one {# ejecución} other {# ejecuciones}}",
+  "notebook.recorded": "registradas",
+  "notebook.discoveryStoppedAtItsCap":
+    "La búsqueda se detuvo al llegar a su límite, así que esto es una parte de lo que hay y no todo.",
+  "notebook.newNotebookName": "Nombre del notebook nuevo",
+  "notebook.typeANameFirst": "Escribe primero un nombre.",
+  "notebook.thisNotebookHasNotBeen":
+    "Este notebook todavía no se ha escrito. Una celda se ejecuta tal como la tiene el archivo, así que guárdalo antes.",
+  "notebook.hasNotFinishedTervinFollows": "“{name}” no ha terminado. Tervin sigue una secuencia a la vez.",
+  "notebook.theFocusedPaneHasNo":
+    "El panel enfocado no tiene ninguna shell en ejecución, así que no hay a qué enviar un comando.",
+  "notebook.olderRunReferencesWere":
+    "{n, plural, one {Se descartó # referencia de ejecución anterior:} other {Se descartaron # referencias de ejecuciones anteriores:}}",
+  "notebook.droppedANotebookKeepsThe":
+    "un notebook conserva solo las más recientes de cada celda. Los Blocks siguen en el historial.",
+  "notebook.line": "Línea {line}: {detail}",
+  "notebook.thisNotebookIsEmpty": "Este notebook está vacío.",
+  "notebook.edit": "Editar",
+  "notebook.belowAddsProseAndCommand":
+    "de abajo añade celdas de prosa y de comandos; una celda es un comando, y se ejecutan de una en una.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Este notebook todavía no se ha escrito. Lo que se exporta es el archivo, así que guárdalo antes.",
+  "notebook.exportToAFile": "Exportar a un archivo",
+  "notebook.includeWhatEachRunPrinted": "Incluir lo que imprimió cada ejecución",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Exportar escribe el markdown donde le indiques en esta máquina. No se envía nada a ningún sitio.",
+  "notebook.thisPutsWhatEachRun":
+    "Esto pone en el archivo exportado lo que imprimió cada ejecución. La salida suele llevar un token, un nombre de host o un directorio personal; el notebook con commit nunca la contiene.",
+  "notebook.whatEachRunPrintedStays":
+    "Lo que imprimió cada ejecución se queda en el historial de Blocks y no está en el archivo.",
+  "notebook.theExportIsTheFile":
+    "La exportación es el archivo en disco, así que no incluye nada que aquí esté sin guardar.",
+  "notebook.notWrittenYetSavingRecords":
+    "Todavía sin escribir. Al guardar se registran la prosa y una referencia a cada ejecución: su id de Block, su código de salida y su hora. Nunca su salida.",
+  "notebook.aCellIsPutTo":
+    "Una celda se somete a Tervin Rules, se escribe en el prompt del panel enfocado y se envía. Lo que imprime se queda en el historial de Blocks.",
+  "notebook.nothingHereDiffersFromThe": "Nada de aquí difiere del archivo.",
+  "notebook.saving": "Guardando…",
+  "notebook.save": "Guardar",
+  "notebook.cancel": "Cancelar",
+  "notebook.run": "Ejecutar",
+  "notebook.ranJustNow": "Ejecutada ahora mismo: {status}",
+  "notebook.exit": "· salida {exitCode}",
+  "notebook.notInTheFileUntil": ". No está en el archivo hasta que guardes.",
+  "notebook.recordedHere": "Registrada aquí:",
+  "notebook.blockIsNotInThis":
+    "El Block {blockId} no está en el historial de esta máquina, así que no se puede mostrar lo que imprimió. La ejecución puede haber ocurrido en otra máquina y haber llegado aquí con el archivo.",
+  "notebook.showAllBytes": "Mostrar los {outputBytes} bytes",
+  "notebook.commandCell": "Celda de comando",
+  "notebook.runsRecorded": "· {n, plural, one {# ejecución registrada} other {# ejecuciones registradas}}",
+  "notebook.remove": "Quitar",
+  "notebook.addProse": "Añadir prosa",
+  "notebook.addCommandCell": "Añadir celda de comando",
+  "notebook.theFileIsMarkdownProse":
+    "El archivo es markdown: la prosa se escribe como markdown y cada celda de comando es un bloque delimitado que Tervin marca como ejecutable. Se puede leer en cualquier editor y en una pull request.",
+  "paneTree.remote": "remoto",
+  "paneTree.processExitedClosesThisPane": "El proceso ha salido. {closeChord} cierra este panel.",
+  "paneTree.processExited": "El proceso ha salido.",
+  "paneTree.resizePanes": "Redimensionar paneles",
+  "partnerSheet.reported": "{command}: informó {passed}",
+  "pasteHistory.thereIsNoPaneTo": "No hay ningún panel en el que pegar.",
+  "pasteHistory.pasteHistory": "Historial de pegado",
+  "pasteHistory.searchWhatYouCopiedOr": "Busca lo que copiaste o pegaste aquí",
+  "pasteHistory.searchPasteHistory": "Buscar en el historial de pegado",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "El historial de pegado está desactivado en Ajustes, así que no se está guardando nada.",
+  "pasteHistory.settingsUnderMoreInThe": "Ajustes, en Más en la barra lateral,",
+  "pasteHistory.opensTheSettingThatSwitches": "abre el ajuste que lo vuelve a activar.",
+  "pasteHistory.nothingYouCopiedOrPasted": "Nada de lo que copiaste o pegaste aquí coincide con “{query}”.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Lo que copias o pegas dentro de Tervin aparece aquí. Lo copiado en otra aplicación no: Tervin no puede leer el portapapeles del sistema, y no lo vigila.",
+  "pasteHistory.closeBelow": "Cerrar abajo",
+  "pasteHistory.returnsToThePane": "vuelve al panel.",
+  "pasteHistory.pasteHistoryEntries": "Entradas del historial de pegado",
+  "pasteHistory.enterPastesItAtThe":
+    "Enter lo pega en el prompt del panel como haría ⌘V. No se envía ningún Return con ello. Se guarda solo en memoria, como máximo {pASTEHISTORYCAP} entradas, y desaparece cuando Tervin se cierra.",
+  "pasteHistory.forgetEveryEntryNowRather": "Olvidar cada entrada ahora en lugar de al salir",
+  "pasteHistory.clear": "Borrar",
+  "pasteHistory.close": "Cerrar",
+  "pathComplete.couldNotCompletePaths": "No se pudieron completar las rutas: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Ningún archivo coincide con “{query}”. El índice recorre el proyecto abierto y respeta .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Escribe para buscar en los archivos del proyecto. El índice recorre el proyecto abierto y respeta .gitignore.",
+  "pathComplete.fileCompletions": "Completado de archivos",
+  "projectInstructions.cursorRules": "Reglas de Cursor",
+  "projectInstructions.copilotInstructions": "Instrucciones de Copilot",
+  "projectInstructions.windsurfRules": "Reglas de Windsurf",
+  "projectInstructions.clineRules": "Reglas de Cline",
+  "projectInstructions.aLocalModel": "Un modelo local",
+  "projectInstructions.couldNotReadTheProject": "No se pudo leer el proyecto: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Buscando archivos de instrucciones…",
+  "projectInstructions.instructionsInForce": "Instrucciones en vigor",
+  "projectInstructions.readingAs": "Leyendo como",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime del que informar la lectura",
+  "projectInstructions.noInstructionFilesHere": "Aquí no hay archivos de instrucciones.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "La búsqueda en subdirectorios se limitó; puede que haya otros más abajo en el árbol. La mayoría de los agentes leen un AGENTS.md en la raíz del proyecto.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "Un AGENTS.md que incluyas con commit en la raíz del proyecto lo leen la mayoría de los agentes, incluidos Claude Code y Codex; Tervin lista lo que hay y no escribe nada de ello.",
+  "projectInstructions.personalNotCommitted": "· personal, sin commit",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "La búsqueda en subdirectorios se limitó, así que puede que haya más.",
+  "projectInstructions.mcpServers": "Servidores MCP",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Configurados en archivos de otras herramientas. Solo los nombres: Tervin no lee aquí el comando ni el entorno de un servidor.",
+  "projectInstructions.couldNotBeParsed": "no se pudo interpretar: {error}",
+  "projectInstructions.noServersConfigured": "no hay servidores configurados",
+  "projectInstructions.couldBeAdopted": "Se podrían adoptar",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Tervin suministra servidores MCP a los agentes ACP, que no tienen configuración propia. Copiar uno añade herramientas a un agente, así que nada se adopta automáticamente: elígelo en Ajustes, Agentes, Servidores MCP para agentes ACP.",
+  "projectInstructions.from": "de {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· Tervin ya tiene este nombre",
+  "projectInstructions.ignoredIsPresent": "ignorado, está presente {beside}",
+  "projectInstructions.readAfterWorkspaceTrust": "se lee tras confiar en el espacio de trabajo",
+  "projectInstructions.inForce": "en vigor",
+  "projectInstructions.afterTrust": "tras confiar",
+  "projectInstructions.thisRuntimeDoesNotRead": "Este runtime no lee este archivo.",
+  "projectInstructions.notRead": "no se lee",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Este runtime no lee ningún archivo de instrucciones, así que Tervin puede pasarle el texto. No es automático: cambia lo que se le dijo al agente.",
+  "projectInstructions.tervinCanPassIn": "Tervin puede pasárselo",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Tervin no tiene ningún dato verificado sobre este runtime. Puede que lea este archivo o que lo ignore, y adivinar sería peor que decirlo.",
+  "projectInstructions.unknown": "desconocido",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Claude Code trae fijada la detección de CLAUDE.md / AGENTS.md (verificado en 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Codex lee AGENTS.md como su archivo de instrucciones",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Muse lee AGENTS.md, o CLAUDE.md donde no haya un AGENTS.md al lado, y solo después de que confíes en el espacio de trabajo en Muse (observado en 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Gemini CLI lee GEMINI.md como su archivo de contexto",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Cursor lee .cursorrules y .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions": "Copilot lee .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Claude Code carga AGENTS.md por sí solo únicamente donde el proyecto no tiene CLAUDE.md ni CLAUDE.local.md (desde 2.1.277; verificado en 2.1.352). Un CLAUDE.md que importe @AGENTS.md, o el ajuste instructionFiles de Claude, lo carga igualmente, y Tervin no lee ninguno de los dos",
+  "projectInstructions.museReadsOneFilePer":
+    "Muse lee un archivo por carpeta, y AGENTS.md va antes que CLAUDE.md (observado en 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "tu directorio personal, así que todos los proyectos",
+  "projectInstructions.projectRoot": "raíz del proyecto",
+  "promptHistory.keptTheLastDaysOf":
+    "Se conservaron los últimos {days} días del historial de agentes y se quitaron {n} eventos anteriores. Las entradas de auditoría más antiguas se eliminan en segundo plano. Los Blocks no se tocaron.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "El historial de agentes y el registro de auditoría se conservarán indefinidamente.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "El historial de agentes se conserva {days} días, y no había nada tan antiguo que quitar. Las entradas de auditoría más antiguas se eliminan en segundo plano.",
+  "promptHistory.prompts": "Prompts",
+  "promptHistory.searching": "Buscando…",
+  "promptHistory.noMatches": "Sin coincidencias",
+  "promptHistory.nothingRecordedYet": "Todavía no hay nada registrado",
+  "promptHistory.results": "{n, plural, one {# resultado} other {# resultados}}",
+  "promptHistory.searchWhatYouAskedAnd": "Busca lo que pediste y lo que respondieron los agentes",
+  "promptHistory.searchPrompts": "Buscar prompts",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Nada coincide con “{query}”. La búsqueda abarca tus prompts y lo que respondieron los agentes.",
+  "promptHistory.noAgentPromptsRecordedYet": "Todavía no se ha registrado ningún prompt de agente.",
+  "promptHistory.newThreadOnTheAgents": "Un Thread nuevo en la superficie Agentes",
+  "promptHistory.startsAThreadItsPrompts":
+    "inicia un Thread; sus prompts y respuestas se guardan aquí y se pueden buscar.",
+  "promptHistory.projectThisWasAskedIn": "Proyecto en el que se pidió",
+  "promptHistory.copy": "Copiar",
+  "promptHistory.loadThisPromptIntoThe":
+    "Cargar este prompt en el cuadro de mensaje de Agentes. No se envía.",
+  "promptHistory.reuse": "Reutilizar",
+  "promptHistory.openThread": "Abrir Thread",
+  "promptHistory.tervinCouldNotReadHow":
+    "Tervin no pudo leer cuánto tiempo se conserva el historial de agentes, así que abajo no se marca ningún periodo. Un ajuste que no puede leer no elimina nada. {retentionUnread}",
+  "promptHistory.keepAgentHistoryFor": "Conservar el historial de agentes durante",
+  "promptHistory.neverDeleteAgentHistoryOr":
+    "No eliminar nunca el historial de agentes ni las entradas de auditoría",
+  "promptHistory.deleteAgentEventsAndAudit":
+    "Eliminar los eventos de agentes y las entradas de auditoría de más de {days} días",
+  "promptHistory.thisCoversAgentHistorySaved":
+    "Esto abarca el historial de agentes, la salida de paneles guardada y el registro de auditoría. Los comandos, y la salida registrada en sus Blocks, se conservan.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts": "Proofmesh: leyendo lo actualizado que está su snapshot.",
+  "proofmeshFresh.stopKeepingItFresh": "Dejar de mantenerlo actualizado",
+  "proofmeshFresh.keepItFresh": "Mantenerlo actualizado",
+  "proofmeshFresh.runs": "Ejecuta: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh dijo: {last}",
+  "savedCommands.thereIsNoPaneTo": "No hay ningún panel al que enviar un comando.",
+  "savedCommands.fillIn": "Rellenar {name}",
+  "savedCommands.saveACommand": "Guardar un comando",
+  "savedCommands.savedCommands": "Comandos guardados",
+  "savedCommands.searchSavedCommands": "Buscar comandos guardados",
+  "savedCommands.searchSavedCommands2": "Buscar comandos guardados",
+  "savedCommands.nothingSavedMatches": "Nada de lo guardado coincide con “{query}”.",
+  "savedCommands.nothingSavedYet": "Todavía no hay nada guardado.",
+  "savedCommands.belowWritesOneWithThe": "de abajo escribe uno, con las partes que cambian nombradas:",
+  "savedCommands.toFill": "{n} por rellenar",
+  "savedCommands.forgetThisCommand": "Olvidar este comando",
+  "savedCommands.forget": "Olvidar",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter rellena el prompt con el comando como texto escrito. No se envía ningún Return con él; se aplican las asignaciones de teclas de tu shell.",
+  "savedCommands.close": "Cerrar",
+  "savedCommands.thisIsWhatWillBe": "Esto es lo que se escribirá",
+  "savedCommands.notFilledInOneWith":
+    "{unfilled} sin rellenar. Uno con valor predeterminado se envía con ese valor; uno sin él se envía como su marcador, tal como está escrito.",
+  "savedCommands.itIsTypedIntoThe":
+    "Se escribe en el panel sin Return; se aplican las asignaciones de teclas de tu shell.",
+  "savedCommands.back": "Volver",
+  "savedCommands.typeIntoThePane": "Escribir en el panel",
+  "savedCommands.name": "Nombre",
+  "savedCommands.commandNameThePartsThat": "Comando. Nombra las partes que cambian:",
+  "savedCommands.or": "o",
+  "savedCommands.whatItDoesOptional": "Qué hace (opcional)",
+  "savedCommands.noPartsToFillIn": "No hay partes que rellenar; va directo al panel.",
+  "savedCommands.youWillBeAskedFor": "Se te pedirá: {unique}",
+  "savedCommands.save": "Guardar",
+  "savedPrompts.noPromptIsKeptYet": "Todavía no se conserva ningún prompt.",
+  "savedPrompts.keepAPrompt": "Conservar un prompt",
+  "savedPrompts.belowWritesOneWithThe": "de abajo escribe uno, con las partes que cambian nombradas:",
+  "searchOverlay.n1LongCommand": "1 comando largo",
+  "searchOverlay.longCommands": "{inPart} comandos largos",
+  "searchOverlay.searchedInPart": ", {result} buscados en parte",
+  "searchOverlay.noMatch": "sin coincidencias{inPart}",
+  "searchOverlay.inCommands": "en {commands} comandos",
+  "searchOverlay.andOnScreen": "{commands} y en pantalla",
+  "searchOverlay.regularExpression": "Expresión regular",
+  "searchOverlay.findInScrollback": "Buscar en el scrollback",
+  "searchOverlay.findInTerminal": "Buscar en la terminal",
+  "searchOverlay.noPane": "ningún panel",
+  "searchOverlay.matchCase": "Distinguir mayúsculas",
+  "searchOverlay.wholeWord": "Palabra completa",
+  "searchOverlay.previousMatch": "Coincidencia anterior",
+  "searchOverlay.previous": "Anterior (⇧⏎)",
+  "searchOverlay.nextMatch": "Coincidencia siguiente",
+  "searchOverlay.next": "Siguiente (⏎)",
+  "searchOverlay.closeFindInTerminal": "Cerrar la búsqueda en la terminal",
+  "searchOverlay.closeEsc": "Cerrar (Esc)",
+  "terminalPane.onTheAlternateScreen": "en la pantalla alternativa",
+  "terminalPane.aPaneWasReattachedIts":
+    "Se volvió a acoplar un panel{boundary}; su sesión sigue en ejecución.",
+  "terminalPane.notEverythingCameBack": "No todo volvió: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Los Blocks se reanudan en el siguiente prompt de su shell; un comando ya en marcha no se registra.",
+  "terminalPane.aCommandStartedInThis":
+    "En este panel empezó un comando sin una marca de fin de prompt antes. Los Blocks se siguen registrando; la terminal no puede dibujarlos y no se puede leer la línea que escribes.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Aquí se dibujó un prompt y después vino salida sin una marca de fin de prompt ni de comando entre ellos. Nada de este panel se está registrando como Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "La shell de este prompt marca sus comandos, pero las marcas no llevan la firma de este panel, así que Tervin no las registra. Abre un panel nuevo en esta máquina para tener Blocks.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Esta shell imprimió el secreto que firma sus marcas, así que Tervin no registra nada más aquí. Abre un panel nuevo para tener Blocks.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` convierte {target} en {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "No se están formando Blocks en este panel: `{command}` está en ejecución y desde dentro no ha llegado ninguna marca de prompt.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Este panel todavía no tiene terminal, así que no hay nada que señalar.",
+  "terminalPane.hintModeIsNotAvailable":
+    "El modo de pistas no está disponible mientras se ejecuta un programa a pantalla completa: las etiquetas no se pueden dibujar allí.",
+  "terminalPane.noLinkPathOrHash": "En la pantalla de este panel no hay ningún enlace, ruta ni hash.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Este panel todavía no tiene terminal, así que no hay scrollback por el que moverse.",
+  "terminalPane.viModeScrollbackIsNot":
+    "El scrollback en modo vi no está disponible mientras se ejecuta un programa a pantalla completa: la pantalla alternativa no conserva scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "estas filas no se capturaron",
+  "terminalPane.thisShell": "esta shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Los comandos de este panel no se capturarán como Blocks: Tervin no tiene un hook de shell para {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Se perdió la conexión con el supervisor de paneles: {reason} Cada panel que mantenía lo dice y ofrece buscar de nuevo su sesión; no se informó nada como salido, porque no se observó que nada saliera.",
+  "terminalPane.interactiveSession": "sesión interactiva",
+  "terminalPane.localPty": "pty local",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC por ssh",
+  "terminalPane.on": "en {host}: {cwd}",
+  "terminalPane.alternateScreen": "pantalla alternativa",
+  "terminalPane.aProgramIsPaintingThe":
+    "Un programa está pintando toda la cuadrícula; no se registra nada mientras la ocupa.",
+  "terminalPane.sessionEnded": "sesión terminada",
+  "terminalPane.theProcessExitedNothingIs":
+    "El proceso ha salido; no se registra nada hasta que empiece una sesión nueva.",
+  "terminalPane.noSessionYet": "todavía sin sesión",
+  "terminalPane.tervinAskedForASession": "Tervin pidió una sesión aquí y no ha recibido respuesta.",
+  "terminalPane.notRecordingCommands": "sin registrar comandos",
+  "terminalPane.somePromptMarks": "algunas marcas de prompt",
+  "terminalPane.shellIntegrationOn": "integración con la shell activada",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "El hook de Tervin está cargado aquí, así que cada comando que informa pasa a ser una ejecución.",
+  "terminalPane.running": "{running} en ejecución",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Este panel llega más allá de esta máquina. Tervin no lanzó el transporte, así que no puede nombrarlo.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} se está ejecutando en este panel. Esto abre el registro que Tervin tiene de él, “{title}”.",
+  "terminalPane.noBranch": "sin rama",
+  "terminalPane.readingInputItDoesNot":
+    "Leyendo una entrada que no muestra: pantalla sin guardar, difusión retenida, pegado sin conservar",
+  "terminalPane.searchScrollback": "Buscar en el scrollback",
+  "terminalPane.noMatchFor": "Sin coincidencias para “{missed}”",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl mover · w b palabras · gg G extremos · / buscar · n siguiente · v V seleccionar · y copiar · Esc salir",
+  "terminalPane.finishedCommands": "· {finished} comandos terminados",
+  "terminalPane.recordingIsPausedThisProgram": "Registro en pausa: este programa ocupa la cuadrícula",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "No se intercepta nada mientras está en pantalla, y la lista de ejecuciones vuelve cuando se va.",
+  "terminalPane.jumpToBottom": "Ir al final, {distance}",
+  "terminalPane.jumpToBottom2": "Ir al final",
+  "terminalPane.connecting": "Conectando",
+  "terminalPane.disconnected": "Sin conexión",
+  "terminalPane.reconnect": "Volver a conectar",
+  "terminalPane.controlModeEnded": "El modo control terminó",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Nada de arriba se está actualizando. {ended}",
+  "terminalPane.connections": "Conexiones",
+  "terminalPane.startingANewSession": "Iniciando una sesión nueva",
+  "terminalPane.supervisorUnreachable": "Supervisor inaccesible",
+  "terminalPane.whateverWasRunningHereIs":
+    "Lo que se estuviera ejecutando aquí no se reanuda, y puede que siga en ejecución donde esta ventana no lo ve.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Nada de arriba se está actualizando. Puede que la sesión siga en ejecución donde esta ventana no la ve, así que nada se informa como salido. Volver a acoplar se la pide a un supervisor",
+  "terminalPane.startsAFreshShell": "inicia una shell nueva",
+  "terminalPane.runs": "ejecuta {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Sesión nueva {hostCommand}, dejando donde está lo que se estuviera ejecutando.",
+  "terminalPane.reattach": "Volver a acoplar",
+  "terminalPane.newSession": "Sesión nueva",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin ya no tiene el comando que llegó al host, así que no puede volver a conectar. Vuelve a abrir el host desde Conexiones.",
+  "terminalPane.ended": "{command} terminó.",
+  "terminalPane.exitedWithStatus": "{command} salió con estado {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Volver a conectar lo ejecuta de nuevo: {nEWSESSION}",
+  "terminalPane.runningAgain": "Ejecutando {command} de nuevo: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "una shell nueva en el host, debajo de la salida de arriba. La conexión con la anterior ha terminado, y no se restaura nada de lo de arriba.",
+  "terminalPane.copy": "Copiar",
+  "terminalPane.nothingSelected": "nada seleccionado",
+  "terminalPane.paste": "Pegar",
+  "terminalPane.selectAll": "Seleccionar todo",
+  "terminalPane.select": "Seleccionar {kind}",
+  "terminalPane.openWithDefaultApplication": "Abrir con la aplicación predeterminada",
 };
 
 export const READ: LanguageFile["READ"] = {};
