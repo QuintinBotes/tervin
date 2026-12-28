@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Literal } from "@/design/tervin/Literal";
 import * as api from "../lib/api";
 import type { LaunchConfiguration } from "../lib/layouts";
+import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import {
@@ -155,7 +156,6 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
   const [filled, setFilled] = useState<api.TemplateFilled | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const close = () => useWorkspace.setState({ tabTemplate: null });
   const live = useRef(true);
   useEffect(() => {
@@ -179,10 +179,20 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
     }
   }
 
-  const review = () => hold(async () => setFilled(await fillTemplate(template, commandsOf(template), values)));
+  // The project the folders are read against, kept from the review on: a link or a `cd` can move
+  // the window's while this is being read.
+  const [project, setProject] = useState<string | null>(null);
+  const review = () =>
+    hold(async () => {
+      const now = useWorkspace.getState().environment?.project_root ?? null;
+      const next = await fillTemplate(template, commandsOf(template), values);
+      setProject(now);
+      setFilled(next);
+    });
 
   // Only a link brings a layout with no question here (#1003): there is nothing to fill in, so what
-  // it would open is shown at once, and there is no step to go back to.
+  // it would open is shown at once, and there is no step to go back to. Its commands are offered in
+  // their terminals and not run, as when it is opened from the palette.
   const asks = asksFirst(template);
   useEffect(() => {
     if (!asks) void review();
@@ -192,14 +202,15 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
   const place = filled?.worktree ?? null;
   const root = filled?.folder?.root ?? place?.path ?? null;
   const config = filled && answered(template, filled.commands, root, project);
-  const commands = config?.panes.filter(starts).length ?? 0;
+  const runs = (pane: SavedPane) => asks && starts(pane);
+  const commands = config?.panes.filter(runs).length ?? 0;
 
   const open = () =>
     hold(async () => {
       if (!filled || !config) return;
       if (!place) {
         close();
-        openAnswered(config, true, root ?? project);
+        openAnswered(config, asks, root ?? project);
         return;
       }
       // The path git answered with, which on macOS can be spelled another way than the one shown.
@@ -258,7 +269,7 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
                         <Literal text={pane.command} testId="template-command" />
                       </pre>
                     )}
-                    {pane.command && !starts(pane) && (
+                    {pane.command && !runs(pane) && (
                       <span className={QUIET} data-testid="template-offered">
                         {t("template.offered")}
                       </span>
@@ -285,9 +296,17 @@ export function TabTemplates({ template }: { template: LaunchConfiguration }) {
           >
             {t(filled && asks ? "template.back" : "template.cancel")}
           </Button>
-          <Button data-testid="template-go" onClick={() => void (filled ? open() : review())}>
-            {filled ? openLabel(commands) : t("template.review")}
-          </Button>
+          {/* Keyed: a press that began on Review must not end on Open. With nothing to fill in, Review
+              is only there to try again after a refusal. */}
+          {(filled || asks || problem) && (
+            <Button
+              key={filled ? "open" : "review"}
+              data-testid="template-go"
+              onClick={() => void (filled ? open() : review())}
+            >
+              {filled ? openLabel(commands) : t("template.review")}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

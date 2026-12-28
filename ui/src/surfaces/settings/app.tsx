@@ -5,7 +5,6 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { open as chooseFile } from "@tauri-apps/plugin-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -150,21 +149,9 @@ function EditorRows() {
 function WebLinkRows() {
   const { value, problem, take } = useHostAnswer(api.webLinkRules);
   const [site, setSite] = useState("");
-  const add = async () => {
-    // Before the dialog: a person should not pick an app for nothing.
-    if (!site.trim()) return take(Promise.reject(new Error(t("settings.app.web.noSite"))));
-    let app: string | null;
-    try {
-      app = await chooseFile({
-        title: t("settings.app.web.pick", { site: site.trim() }),
-        defaultPath: "/Applications",
-        filters: [{ name: t("settings.app.web.apps"), extensions: ["app"] }],
-      });
-    } catch (e) {
-      return take(Promise.reject(e));
-    }
-    if (app !== null) take(api.webLinkRuleSet(site, app).then((now) => (setSite(""), now)));
-  };
+  // Null is a person who chose no app: what they typed stays, and so do the rules.
+  const add = () =>
+    take(api.webLinkRuleChoose(site).then((now) => (now ? (setSite(""), now) : api.webLinkRules())));
   return (
     <>
       <SettingRow label={t("settings.app.web")} why={t("settings.app.web.line")} testId="settings-web">
@@ -177,7 +164,7 @@ function WebLinkRows() {
           value={site}
           onChange={(event) => setSite(event.target.value)}
         />
-        <SettingsButton variant="ghost" size="inline" testId="settings-web-add" onClick={() => void add()}>
+        <SettingsButton variant="ghost" size="inline" testId="settings-web-add" onClick={add}>
           {t("settings.app.web.add")}
         </SettingsButton>
       </SettingRow>
@@ -193,7 +180,7 @@ function WebLinkRows() {
             size="inline"
             testId="settings-web-remove"
             label={t("settings.app.web.removeWhat", { site: rule.site })}
-            onClick={() => take(api.webLinkRuleSet(rule.site, null))}
+            onClick={() => take(api.webLinkRuleRemove(rule.site))}
           >
             {t("settings.app.web.remove")}
           </SettingsButton>

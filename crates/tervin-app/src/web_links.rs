@@ -51,15 +51,20 @@ impl Site {
             Some(rest) => (true, rest),
             None => (false, text),
         };
-        if rest.contains(|c: char| c.is_whitespace() || c.is_control() || "*@?#\\".contains(c)) {
+        // `//` is what is left of a scheme that is not a web one.
+        if rest.contains("//")
+            || rest.contains(|c: char| c.is_whitespace() || c.is_control() || "*@?#\\".contains(c))
+        {
             return None;
         }
         // By the parser that reads the address, so both spell a host one way.
         let url = Url::parse(&format!("https://{rest}")).ok()?;
+        // Each scheme leaves its own usual port out, so one that was typed is asked of both.
+        let plain = Url::parse(&format!("http://{rest}")).ok()?;
         Some(Self {
             under,
             host: url.host_str()?.to_string(),
-            port: url.port(),
+            port: url.port().or(plain.port()),
             path: url.path().trim_end_matches('/').to_string(),
         })
     }
@@ -77,7 +82,11 @@ impl Site {
             .path()
             .strip_prefix(&self.path)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-        host_fits && path_fits && self.port.is_none_or(|port| url.port() == Some(port))
+        host_fits
+            && path_fits
+            && self
+                .port
+                .is_none_or(|port| url.port_or_known_default() == Some(port))
     }
 
     /// The more exact of two that hold wins, so the order of the rules means nothing.
@@ -150,25 +159,36 @@ fn rows(rules: &[Rule]) -> Vec<RuleRow> {
         .collect()
 }
 
-fn set(store: &block_engine::Store, site: &str, app: Option<&str>) -> Result<Vec<RuleRow>> {
-    let refuse = |why: &str| Err(CommandError::new("web_link_rule", why));
-    let typed = site.trim();
-    let typed = typed
-        .strip_prefix("https://")
-        .or_else(|| typed.strip_prefix("http://"))
-        .unwrap_or(typed);
-    let Some(site) = Site::read(typed).map(|site| site.text()) else {
-        return refuse(
-            "Type a site, such as github.com, *.example.com for every site under it, or \
-             github.com/acme for one part of it.",
-        );
-    };
-    let app = match app.map(PathBuf::from) {
-        Some(app) if !is_application(&app) => {
-            return refuse("That is not an application, so the rule was not saved.")
+/// The site as a rule stores it, or what to type instead.
+fn site_typed(text: &str) -> Result<String> {
+    let typed = text.trim();
+    let typed = match typed.split_once("://") {
+        Some((scheme, rest))
+            if ["http", "https"]
+                .iter()
+                .any(|s| scheme.eq_ignore_ascii_case(s)) =>
+        {
+            rest
         }
-        app => app,
+        _ => typed,
     };
+    Site::read(typed).map(|site| site.text()).ok_or_else(|| {
+        CommandError::new(
+            "web_link_rule",
+            "Type a site first, such as github.com, *.example.com for every site under it, or \
+             github.com/acme for one part of it.",
+        )
+    })
+}
+
+fn set(store: &block_engine::Store, site: &str, app: Option<PathBuf>) -> Result<Vec<RuleRow>> {
+    let site = site_typed(site)?;
+    if app.as_ref().is_some_and(|app| !is_application(app)) {
+        return Err(CommandError::new(
+            "web_link_rule",
+            "That is not an application, so the rule was not saved.",
+        ));
+    }
     let _one = CHANGING.lock();
     let mut rules = read(store)?;
     rules.retain(|rule| rule.site != site);
@@ -186,15 +206,44 @@ pub async fn web_link_rules(state: State<'_, Arc<AppState>>) -> Result<Vec<RuleR
     blocking(move || Ok(rows(&read(&store)?))).await
 }
 
-/// Open `site` in `app` from now on, or with no app by no rule.
+/// Ask the person for the application that opens `site`, and store it. `None`: they chose nothing.
+///
+/// The host opens the dialog, so the page cannot name a program.
 #[tauri::command]
-pub async fn web_link_rule_set(
+pub async fn web_link_rule_choose(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     site: String,
-    app: Option<String>,
+) -> Result<Option<Vec<RuleRow>>> {
+    use tauri_plugin_dialog::DialogExt;
+    let store = state.store.clone();
+    blocking(move || {
+        // Before the dialog: nobody should pick an application for nothing.
+        let site = site_typed(&site)?;
+        let picked = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(format!("Choose the app that opens {site}"))
+            .set_directory("/Applications")
+            .add_filter("Applications", &["app"])
+            .blocking_pick_file();
+        match picked {
+            Some(picked) => set(&store, &site, Some(picked.into_path()?)).map(Some),
+            None => Ok(None),
+        }
+    })
+    .await
+}
+
+/// Remove the rule for `site`.
+#[tauri::command]
+pub async fn web_link_rule_remove(
+    state: State<'_, Arc<AppState>>,
+    site: String,
 ) -> Result<Vec<RuleRow>> {
     let store = state.store.clone();
-    blocking(move || set(&store, &site, app.as_deref())).await
+    blocking(move || set(&store, &site, None)).await
 }
 
 /// `open` with the app and the address as two arguments. The address begins with its scheme, so it
@@ -222,7 +271,7 @@ fn start(app: &Path, url: &Url) -> std::result::Result<(), String> {
 ///
 /// `ask` is put a sentence when the app cannot take it, and `browser` is used only on its yes.
 fn open_by_rule(
-    rules: &[Rule],
+    rules: Result<Vec<Rule>>,
     url: &str,
     start: impl Fn(&Path, &Url) -> std::result::Result<(), String>,
     ask: impl Fn(&str) -> bool,
@@ -231,7 +280,21 @@ fn open_by_rule(
     let Some(url) = web_address(url) else {
         return Ok(false);
     };
-    let Some(rule) = rule_for(rules, &url) else {
+    let offer = |why: &str| match ask(why) {
+        true => browser(&url).map(|()| true),
+        false => Ok(true),
+    };
+    let rules = match rules {
+        Ok(rules) => rules,
+        // Not the same as no rule: this address may be one the person keeps out of that browser.
+        Err(e) => {
+            return offer(&format!(
+                "{}\n\nOpen it in your default browser?",
+                e.message
+            ))
+        }
+    };
+    let Some(rule) = rule_for(&rules, &url) else {
         return Ok(false);
     };
     let name = name_of(&rule.app);
@@ -243,14 +306,13 @@ fn open_by_rule(
     } else {
         format!("{name} is not at {} any more.", rule.app.display())
     };
-    if ask(&format!(
+    offer(&format!(
         "{why}\n\nYour rule for {} in Settings opens it there. Open it in your default browser?",
         rule.site
-    )) {
-        browser(&url)?;
-    }
-    Ok(true)
+    ))
 }
+
+const OPEN_IN_BROWSER: &str = "Open in default browser";
 
 /// Open a web address in the app a rule names. `false`: no rule, so the caller opens it as always.
 #[tauri::command]
@@ -259,11 +321,13 @@ pub async fn web_link_open(
     state: State<'_, Arc<AppState>>,
     url: String,
 ) -> Result<bool> {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    use tauri_plugin_dialog::{
+        DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+    };
     let state = Arc::clone(&state);
     blocking(move || {
         open_by_rule(
-            &read(&state.store)?,
+            read(&state.store),
             &url,
             start,
             |why| {
@@ -273,15 +337,21 @@ pub async fn web_link_open(
                     .parent(&window)
                     .title("The address was not opened")
                     .kind(MessageDialogKind::Warning)
+                    // Cancel first, because macOS gives Return to the first button and this can
+                    // appear while the person types. Only the other one's own name is a yes.
                     .buttons(MessageDialogButtons::OkCancelCustom(
-                        "Open in default browser".into(),
                         "Cancel".into(),
+                        OPEN_IN_BROWSER.into(),
                     ))
-                    .blocking_show()
+                    .blocking_show_with_result()
+                    == MessageDialogResult::Custom(OPEN_IN_BROWSER.into())
             },
             |url| {
-                tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
-                    .map_err(|e| CommandError::new("open_failed", e))
+                // Said here: an error would have the window open the address a second time.
+                if let Err(e) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+                    state.notice(format!("The default browser did not open the address: {e}"));
+                }
+                Ok(())
             },
         )
     })
@@ -312,6 +382,8 @@ mod tests {
             rule("github.com", "/A/Home.app"),
             rule("docs.example.com", "/A/Docs.app"),
             rule("localhost:3000", "/A/Dev.app"),
+            rule("secure.test:443", "/A/Tls.app"),
+            rule("plain.test:80", "/A/Plain.app"),
         ];
         for (url, app) in [
             ("https://github.com/", Some("Home")),
@@ -319,6 +391,10 @@ mod tests {
             ("http://github.com/acme", Some("Work")),
             ("https://github.com/acme-evil/x", Some("Home")),
             ("https://github.com:443/x", Some("Home")),
+            ("https://secure.test/", Some("Tls")),
+            ("http://secure.test:8080/", None),
+            ("http://plain.test/", Some("Plain")),
+            ("https://plain.test/", None),
             ("https://a.b.example.com/", Some("Wide")),
             ("https://example.com/", Some("Wide")),
             ("https://docs.example.com/", Some("Docs")),
@@ -348,7 +424,7 @@ mod tests {
             "",
         ] {
             let opened = open_by_rule(
-                &rules,
+                Ok(rules.to_vec()),
                 url,
                 |_, _| panic!("{url} was handed to an app"),
                 |_| panic!("{url} raised a question"),
@@ -401,7 +477,7 @@ mod tests {
             for yes in [true, false] {
                 let (asked, browsed) = (RefCell::new(None), RefCell::new(false));
                 let handled = open_by_rule(
-                    std::slice::from_ref(rule),
+                    Ok(vec![rule.clone()]),
                     "https://github.com/x",
                     |_, _| starts.clone(),
                     |why| {
@@ -426,11 +502,29 @@ mod tests {
     }
 
     #[test]
+    fn rules_that_cannot_be_read_are_said_and_not_taken_for_no_rule() {
+        let store = block_engine::Store::open_in_memory().unwrap();
+        store.kv_set(KEY, "{").unwrap();
+        let asked = RefCell::new(String::new());
+        let handled = open_by_rule(
+            read(&store),
+            "https://github.com/",
+            |_, _| panic!("handed to an app"),
+            |why| {
+                *asked.borrow_mut() = why.to_string();
+                false
+            },
+            |_| panic!("handed to the browser"),
+        );
+        assert!(handled.unwrap());
+        assert!(asked.into_inner().contains("could not be read"));
+    }
+
+    #[test]
     fn a_rule_is_stored_only_for_a_site_and_an_application() {
         let store = block_engine::Store::open_in_memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let app = application(dir.path(), "Here");
-        let app = app.to_str().unwrap();
         for site in [
             "",
             "  ",
@@ -439,15 +533,19 @@ mod tests {
             "me@github.com",
             "github.com?x=1",
             "a*.com",
+            "ftp://a.test",
         ] {
-            assert!(set(&store, site, Some(app)).is_err(), "{site:?}");
+            assert!(set(&store, site, Some(app.clone())).is_err(), "{site:?}");
         }
         for app in ["Safari", "/bin/sh", "/nowhere/Gone.app", ""] {
-            assert!(set(&store, "github.com", Some(app)).is_err(), "{app:?}");
+            assert!(
+                set(&store, "github.com", Some(app.into())).is_err(),
+                "{app:?}"
+            );
         }
         assert_eq!(store.kv_get(KEY).unwrap(), None);
 
-        let stored = set(&store, " https://GitHub.com/ ", Some(app)).unwrap();
+        let stored = set(&store, " HTTPS://GitHub.com/ ", Some(app.clone())).unwrap();
         assert_eq!(
             (stored[0].site.as_str(), stored[0].name.as_str()),
             ("github.com", "Here")

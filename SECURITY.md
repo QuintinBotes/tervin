@@ -572,9 +572,11 @@ need not say where it goes. The rule is one sentence: **a link may say what to l
 not say what to do.** Five verbs exist, `project`, `thread`, `tab`, `layout` and `settings`, each naming
 something already on the machine, and there is no verb that runs a command, writes to a pty, starts an
 agent, answers a permission or changes a setting, absent from the type rather than refused by a
-check. `tab` opens your own default terminal in a folder and types nothing in it. `layout` names one
-layout you saved, never a file, and always shows its folders, programs and commands first; it opens on
-your press, and not at all while another sheet is open. `settings` shows a page (#1003).
+check. `tab` opens a plain login shell in a folder, never your default profile's program, and types nothing
+in it. `layout` names one layout you saved, never a file, and always shows its folders, programs and
+commands first; it opens on your press, and its commands are run only if it is a template that asks something, as for one
+you open yourself. `settings` shows a page, which reads what opening Settings always reads (#1003). None of these, nor a
+Thread, opens while a sheet or a dialog is open.
 Four bounds beyond that allowlist: a query string or fragment is refused *even on the
 accepted verbs*, since a parameter is the shape a link takes when it wants to carry an
 instruction; the path of a project or a tab is percent-decoded, refused for a `..` or a control character,
@@ -1556,7 +1558,7 @@ A rule names an application you picked in the open dialog (#1003), and the addre
 `crates/tervin-app/src/web_links.rs` takes `http` and `https` only, matches the host its parser read, so
 `https://github.com@evil.example/` is not github.com, and hands that same parsed text to `/usr/bin/open` as one
 argument, never through a shell. `settings.toml` cannot hold a rule, because a program can write that file. What
-the app does with the address is the app's. If it is gone, a macOS alert says so and opens your default browser only
+the app does with the address is the app's. The host opens the dialog, so the web view cannot name an app. If it is gone, a macOS alert says so and opens your default browser only
 if you say yes.
 
 ### The Ghostty config, which can name any file

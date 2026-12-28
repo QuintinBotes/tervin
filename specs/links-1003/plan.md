@@ -8,7 +8,8 @@ Read in the code on 2026-12-28: a web address always goes to the default browser
 | Command | Module | What it does |
 |---|---|---|
 | `web_link_rules` | `web_links.rs` | The rules, each with whether its app is still there |
-| `web_link_rule_set` | `web_links.rs` | Stores one rule after checking it, or with no app removes it |
+| `web_link_rule_choose` | `web_links.rs` | The host asks for the app that opens a site, and stores the rule |
+| `web_link_rule_remove` | `web_links.rs` | Removes a rule |
 | `web_link_open` | `web_links.rs` | Opens an address by its rule; `false` when no rule matches |
 | `link_next` | `opened_links.rs` | The next `tervin://` link held for the calling window |
 
@@ -32,13 +33,14 @@ Read in the code on 2026-12-28: a web address always goes to the default browser
 - `Navigation` gets three variants, each naming something that exists. No variant carries a command,
   and a query and a fragment stay refused on every verb.
 - `tab`: the containment a project link has (project or home, symlinks resolved, a directory). The home
-  folder itself is allowed: a tab there makes nothing the project. The tab starts the person's own
-  default profile, as `ctl open-tab` does, and nothing is typed.
+  folder itself is allowed: a tab there makes nothing the project. The tab is a plain login shell and
+  not the default profile, whose program can be an agent (review), and nothing is typed.
 - `layout`: one saved layout of exactly that name; none or two is refused. The window always puts it in
   the sheet of #982, also a layout with no question and one with no command, with every folder, program
   and command shown. The focus starts on the button that closes, so a Return typed as it appears opens
-  nothing. With another overlay open the sheet is not raised, and a notice says so: a link must not
-  change a sheet under a press.
+  nothing. A layout with no question has its commands offered and not run, as when it is opened by hand.
+  With anything else open no held link is shown, and a notice says so: a link must not change a sheet,
+  or the pane a sheet would type into, under a press.
 - `settings`: a page's id out of a list the host holds and a test compares with the page. It shows the
   page and changes nothing.
 - A link that launches Tervin arrives before the window listens. Everything but a project is held in the

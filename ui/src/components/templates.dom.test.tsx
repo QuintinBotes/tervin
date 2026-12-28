@@ -115,6 +115,21 @@ describe("a tab template", () => {
     expect(pane.submit).not.toHaveBeenCalled();
   });
 
+  it("the_folders_that_were_read_stay_when_the_project_moves_and_a_press_does_not_carry_over", async () => {
+    const env = (project_root: string) => ({ environment: { project_root } }) as never;
+    useWorkspace.setState(env("/a"));
+    const mine = { ...TEMPLATE, projectRoot: "/old", panes: TEMPLATE.panes.map((p) => ({ ...p, cwd: "/old/api" })) };
+    vi.mocked(api.templateFill).mockResolvedValue({ ...FILLED, folder: null });
+    const view = render(<TabTemplates template={mine} />);
+    const review = view.getByTestId("template-go");
+    await press(view);
+    expect(review.isConnected).toBe(false);
+    act(() => useWorkspace.setState(env("/b")));
+    expect(view.getByTestId("tab-template").textContent).toContain("/a/api");
+    expect(view.getByTestId("tab-template").textContent).not.toContain("/b/api");
+    useWorkspace.setState({ environment: null });
+  });
+
   it("the_press_runs_the_line_that_was_drawn_through_the_rules_and_hands_the_other_window_its_own", async () => {
     const view = render(<TabTemplates template={TEMPLATE} />);
     await press(view);

@@ -168,7 +168,7 @@ pub fn closed(app: &AppHandle, label: &str) {
     state.closed_windows.lock().insert(label.to_string());
     state.window_openings.lock().remove(label);
     crate::command_file::window_closed(app, label);
-    crate::opened_links::window_closed(label);
+    crate::opened_links::window_closed(app, label);
     let label = label.to_string();
     // Off the main thread: a daemon-held pane's close is a round trip to the daemon.
     tauri::async_runtime::spawn_blocking(move || {

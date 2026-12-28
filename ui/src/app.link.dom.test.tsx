@@ -265,6 +265,62 @@ describe("a tervin:// link to a tab, a layout or a page of Settings (#1003)", ()
     vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined as never);
   });
 
+  it("a_tab_is_a_plain_shell_also_when_the_default_profile_starts_an_agent", async () => {
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        terminalProfiles: {
+          default_profile: "agent",
+          profiles: [{ id: "agent", name: "Agent", program: "claude", args: ["--go"], env: {}, cwd: null }],
+        } as never,
+      }),
+    );
+    await waiting({ kind: "tab", path: "/w/linked" });
+    const pane = Object.values(store().panes).find((p) => p.cwd === "/w/linked")!;
+    expect(pane).toBeDefined();
+    expect(pane.program ?? null).toBeNull();
+    expect(pane.args).toBeUndefined();
+  });
+
+  it("a_link_that_is_slow_to_show_is_not_overtaken_by_the_next", async () => {
+    await mountApp();
+    let answer: () => void = () => {};
+    vi.spyOn(store(), "openStoredThread").mockReturnValue(new Promise<void>((done) => (answer = done)));
+    await waiting({ kind: "thread", threadId: "thr_recorded" });
+    await waiting({ kind: "settings", page: "keys" });
+    expect(store().surface).not.toBe("settings");
+    await act(async () => answer());
+    await vi.waitFor(() => expect(store().surface).toBe("settings"));
+  });
+
+  it("a_dialog_a_surface_keeps_to_itself_holds_a_link_back_too", async () => {
+    await mountApp();
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    const tabs = store().tabs.length;
+    await waiting({ kind: "tab", path: "/w/linked" });
+    dialog.remove();
+    expect(store().tabs).toHaveLength(tabs);
+    expect(store().notices.join()).toContain("A link was not opened");
+  });
+
+  it("the_press_opens_the_layout_and_offers_its_command_without_running_it", async () => {
+    const view = await mountApp();
+    let fill: (answer: api.TemplateFilled) => void = () => {};
+    vi.mocked(api.templateFill).mockReturnValue(new Promise((done) => (fill = done)));
+    await waiting({ kind: "layout", layoutId: "layout:1" });
+    const sheet = await view.findByTestId("tab-template");
+    // While it is read there is no button for a held key to turn into Open.
+    expect(view.queryByTestId("template-go")).toBeNull();
+    await act(async () => fill({ commands: ["make serve"], folder: null, worktree: null }));
+    expect(sheet.textContent).toContain("Not run");
+    const go = view.getByTestId("template-go");
+    expect(go.textContent).toBe("Open");
+    await act(async () => go.click());
+    expect(Object.values(store().panes).find((p) => p.cwd === "/w/api")?.pendingCommand).toBe("make serve");
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
   it("a_link_tervin_was_launched_with_is_shown_once_the_window_is_ready", async () => {
     held.push({ kind: "tab", path: "/w/linked" });
     await mountApp();
@@ -298,7 +354,7 @@ describe("a tervin:// link to a tab, a layout or a page of Settings (#1003)", ()
     act(() => useWorkspace.setState({ tabTemplate: open }));
     await waiting({ kind: "layout", layoutId: "layout:1" });
     expect(store().tabTemplate).toBe(open);
-    expect(store().notices.join()).toContain("Nothing was opened");
+    expect(store().notices.join()).toContain("A link was not opened");
   });
 
   it("a_settings_link_shows_the_group_it_names_and_changes_nothing", async () => {

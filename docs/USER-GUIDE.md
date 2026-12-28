@@ -62,13 +62,13 @@ Advanced › Open files in picks an editor found on this Mac, or a command of yo
 `github.com`, `*.example.com` for every site under it, or `github.com/acme` for one part of it. The most exact rule is used,
 and an address with no rule opens in your default browser. The rules are not in `settings.toml`, because a program can write that file.
 
-**Links to Tervin.** In the built app, a `tervin://` link opens a place and never runs or types anything. Write a space as `%20`.
+**Links to Tervin.** In the built app, a `tervin://` link opens a place and never runs or types anything. While a sheet or a dialog is open it opens nothing and a notice says so. Write a space as `%20`.
 
 | Link | What it opens |
 |---|---|
 | `tervin://project/Users/you/code/thing` | That folder as the project |
-| `tervin://tab/Users/you/code/thing` | A new tab in that folder, inside the project or your home folder |
-| `tervin://layout/Work%20day` | The saved layout of that name: its folders and commands are shown, and open when you press Open |
+| `tervin://tab/Users/you/code/thing` | A plain shell in a new tab in that folder, inside the project or your home folder |
+| `tervin://layout/Work%20day` | The saved layout of that name: its folders and commands are shown first, and it opens when you press Open |
 | `tervin://settings/keys` | A page of Settings: `appearance`, `approvals`, `notifications`, `readouts`, `agentTools`, `advanced`, or a group such as `keys`, `terminals` or `hosts` |
 | `tervin://thread/thr_…` | A Thread |
 

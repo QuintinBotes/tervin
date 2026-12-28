@@ -6735,10 +6735,13 @@ export interface WebLinkRule {
 }
 
 export const webLinkRules = () => invoke<WebLinkRule[]>("web_link_rules");
-/** Store a rule, or with no `app` remove it. */
-export const webLinkRuleSet = (site: string, app: string | null) =>
-  invoke<WebLinkRule[]>("web_link_rule_set", { site, app });
-/** Open an address by its rule. False, also when the host could not say, is the default browser's. */
+/** The host asks for the application and stores it. Null: the person chose none. */
+export const webLinkRuleChoose = (site: string) => invoke<WebLinkRule[] | null>("web_link_rule_choose", { site });
+export const webLinkRuleRemove = (site: string) => invoke<WebLinkRule[]>("web_link_rule_remove", { site });
+/**
+ * Open an address by its rule. False is the default browser's. The host says itself what went wrong,
+ * so nothing but a page with no host behind it is caught here.
+ */
 export const webLinkOpen = (url: string) => invoke<boolean>("web_link_open", { url }).catch(() => false);
 
 /** macOS's answer about starting Tervin at login, changed first when `on` is given. */

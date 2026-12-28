@@ -824,7 +824,7 @@ fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) 
         if payload["kind"] == "project" {
             let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
         } else {
-            opened_links::hold(&app, &front, payload);
+            opened_links::hold(&app, &state, &front, payload);
         }
         // Last, so the window comes forward to a workspace that has already been told.
         hotkey::summon_window(&app, &front);
@@ -1945,7 +1945,8 @@ pub fn run() -> anyhow::Result<()> {
             editor::editor_choose,
             editor::open_in_editor,
             web_links::web_link_rules,
-            web_links::web_link_rule_set,
+            web_links::web_link_rule_choose,
+            web_links::web_link_rule_remove,
             web_links::web_link_open,
             opened_links::link_next,
             login_item::login_item,

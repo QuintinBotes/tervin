@@ -14470,7 +14470,7 @@ const OWNED_KEYS: &[(&str, &str)] = &[
     (crate::newer_version::KEY, "newer_version_switch"),
     (crate::editor::KEY, "editor_choose"),
     (crate::editor::COMMAND_KEY, "editor_choose"),
-    (crate::web_links::KEY, "web_link_rule_set"),
+    (crate::web_links::KEY, "web_link_rule_choose"),
     (crate::dock_icon::KEY, "dock_icon"),
 ];
 

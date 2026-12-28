@@ -746,7 +746,7 @@ export default function App() {
       takeMoves();
       // One that Tervin was opened with has waited for the tabs of the last session.
       void showNextCommandFile();
-      void showWaitingLinks(makePane);
+      void showWaitingLinks();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -895,12 +895,12 @@ export default function App() {
       // the reason it is there: a link can land Tervin in a project whose shell
       // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
-        void openLinked(link, makePane);
+        void openLinked(link);
       }),
       // The links that are for one window (#1003), asked for once listening as well, because the one
       // Tervin was launched with was held before this window could hear of it.
-      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks(makePane)).then((unlisten) => {
-        void showWaitingLinks(makePane);
+      api.on(api.LINK_WAITING_EVENT, () => void showWaitingLinks()).then((unlisten) => {
+        void showWaitingLinks();
         return unlisten;
       }),
       // `tervin ctl open-tab`, validated before it was emitted: the host held the
