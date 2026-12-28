@@ -3666,6 +3666,294 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.title.tervinGates":
     "Αυτό το runtime ρωτά το Tervin πριν ενεργήσει, οπότε αποφασίζει το Tervin Rules.",
   "triggers.field.commandToRun": "Εντολή προς εκτέλεση",
+  "triggers.field.pattern": "Μοτίβο",
+  "triggers.field.promptForTheThread": "Prompt για το Thread",
+  "triggers.field.sampleOutput": "Δείγμα εξόδου",
+  "triggers.field.triggerName": "Όνομα trigger",
+  "triggers.label.thisProjectSOwn": "Οι trigger του ίδιου του έργου",
+  "triggers.label.yourTriggers": "Οι trigger σας",
+  "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "Αυτό το build απέτυχε. Βρείτε γιατί.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Το αρχείο στο repository απενεργοποίησε αυτόν τον trigger.",
+  "settings.section.appearance": "Πόσα εξηγεί το Tervin για τον εαυτό του, και πώς δείχνει όσο το κάνει.",
+  "settings.section.keys":
+    "Ο συνδυασμός που ισχύει για κάθε ενέργεια, και όσους κρατά το terminal για τον εαυτό του.",
+  "settings.section.shell":
+    "Το hook που μετατρέπει ό,τι πληκτρολογείτε σε Block, και ποια shell εδώ το έχουν.",
+  "settings.label.variables": "Σύνολα μεταβλητών",
+  "settings.section.variables":
+    "Ονομασμένα σύνολα μεταβλητών με τα οποία ανοίγει μια καρτέλα terminal, με τα μυστικά στο Keychain σας.",
+  "settings.variables.hint":
+    "Ανοίξτε ένα από εδώ ή από την παλέτα εντολών. Ξεκινά ό,τι ξεκινά το Νέο terminal, το προεπιλεγμένο προφίλ terminal σας, με το σύνολο. Ένα πλαίσιο που διαχωρίζετε από αυτό δεν παίρνει το σύνολο.",
+  "settings.variables.whoReads":
+    "Κάθε πρόγραμμα που εκτελείτε σε εκείνη την καρτέλα μπορεί να διαβάσει όλα αυτά, και τα μυστικά, και άλλα δικά σας προγράμματα μπορούν να τα αναζητήσουν όσο εκτελείται. Μια εντολή που τυπώνει ένα το βάζει στην έξοδο του πλαισίου, που το Tervin καταγράφει. Οι μεταβλητές φυλάσσονται στο variables.toml όπως τις πληκτρολογείτε. Ένα μυστικό φυλάσσεται στο Keychain σας και δεν εμφανίζεται ποτέ ξανά.",
+  "settings.variables.new": "Νέο σύνολο",
+  "settings.variables.name": "Όνομα",
+  "settings.variables.plain":
+    "Μεταβλητές, NAME=value σε κάθε γραμμή. Όχι για κωδικούς πρόσβασης: αυτές είναι σε αρχείο",
+  "settings.variables.line": "Η γραμμή {n} δεν είναι NAME=value.",
+  "settings.variables.twice": "Η γραμμή {n} κατονομάζει μεταβλητή που υπάρχει ήδη.",
+  "settings.variables.secret": "Όνομα μεταβλητής του μυστικού",
+  "settings.variables.secretName": "{name} (μυστικό)",
+  "settings.variables.value": "Τιμή",
+  "settings.variables.replace": "Νέα τιμή, ή κενό για να μείνει αυτή που έχει",
+  "settings.variables.addSecret": "Προσθήκη μυστικού",
+  "settings.variables.takeOut": "Αφαίρεση",
+  "settings.variables.save": "Αποθήκευση",
+  "settings.variables.cancel": "Ακύρωση",
+  "settings.variables.open": "Άνοιγμα καρτέλας",
+  "settings.variables.open.named": "Άνοιγμα καρτέλας με {name}",
+  "settings.variables.edit": "Επεξεργασία",
+  "settings.variables.edit.named": "Επεξεργασία του {name}",
+  "settings.variables.delete": "Διαγραφή",
+  "settings.variables.delete.named": "Διαγραφή του {name} και των μυστικών του",
+  "settings.section.terminals": "Ένας αποθηκευμένος τρόπος να ανοίγει terminal: shell, host SSH ή tmux.",
+  "settings.section.ledger":
+    "Ως πού φτάνει ο καθαρισμός κατά την εκκίνηση, τι μπορεί να σας πει ένας έλεγχος σφραγίδας, και πού μπορεί να αντιγραφεί ένα ίχνος.",
+  "settings.section.agents":
+    "Βρέθηκαν σε αυτό το μηχάνημα κατά την εκκίνηση και δεν διαμορφώθηκαν με το χέρι, και οτιδήποτε μιλά ACP μπορεί να προστεθεί χωρίς νέα έκδοση.",
+  "launch.skills.named":
+    "κατονομάζεται στο prompt. Ο host το φορτώνει, το Tervin δεν στέλνει κανένα αρχείο του",
+  "thread.skills.toggle": "Skill",
+  "thread.skills.reading": "Ανάγνωση των φακέλων skill…",
+  "thread.skills.unread": "Οι φάκελοι skill δεν ήταν δυνατό να διαβαστούν: {reason}",
+  "thread.skills.unconfirmed":
+    "Το Tervin δεν έχει επιβεβαιώσει από πού φορτώνει skill αυτός ο host, οπότε δεν δηλώνει κανένα.",
+  "thread.skills.outside":
+    "Οι φάκελοι skill του έργου διαβάστηκαν στο {project}, όχι στον φάκελο αυτού του Thread, οπότε εδώ αντιστοιχίζονται μόνο τα δικά σας.",
+  "thread.skills.none": "Δεν βρέθηκε skill εκεί όπου αυτός ο host τεκμηριώνεται ότι κοιτάζει.",
+  "thread.skills.found": "βρέθηκε στον δίσκο σε {dirs}",
+  "thread.skills.reported": "αναφέρθηκε από τον host, και βρέθηκε στον δίσκο σε {dirs}",
+  "thread.skills.reportedMany":
+    "αναφέρθηκε από τον host με το όνομα. {n} φάκελοι έχουν αυτό το όνομα, και δεν είπε ποιος",
+  "thread.skills.reportedOnly": "αναφέρθηκε από τον host, δεν βρέθηκε στον δίσκο",
+  "thread.skills.elsewhere": "όχι σε φάκελο που διαβάζει αυτός ο host",
+  "settings.nav.agentSkills": "Skill",
+  "settings.section.agentSkills":
+    "Φάκελοι skill που βρέθηκαν εκεί όπου κάθε host τεκμηριώνεται ότι κοιτάζει, διαβάζονται και δεν εκτελούνται ποτέ.",
+  "settings.agentSkills.hint":
+    "Κάθε γραμμή κατονομάζει τον φάκελο όπου βρέθηκε και τους host που τεκμηριώνονται ότι τον διαβάζουν. Ότι βρέθηκε εκεί δεν σημαίνει ότι φορτώθηκε: ρωτήστε τον host ποιο χρησιμοποίησε.",
+  "settings.agentSkills.reading": "Ανάγνωση των φακέλων skill…",
+  "settings.agentSkills.asWritten": "Ο φάκελος και το frontmatter του, όπως είναι γραμμένα",
+  "settings.agentSkills.unread": "Οι φάκελοι skill δεν ήταν δυνατό να διαβαστούν: {reason}",
+  "settings.agentSkills.user": "Δικά σας, στο ~/{dir}",
+  "settings.agentSkills.project": "Αυτού του έργου, στο {dir}",
+  "settings.agentSkills.readBy": "τεκμηριώνεται ότι διαβάζεται από {hosts}",
+  "settings.agentSkills.readByNone":
+    "κανένας host που το Tervin έχει επιβεβαιώσει δεν διαβάζει αυτόν τον φάκελο",
+  "settings.agentSkills.projectNotOffered":
+    "Δεν προσφέρεται σε Role: η συγκατάθεση για τα skill ενός έργου δεν έχει υλοποιηθεί. Ένας host μπορεί να το φορτώσει από το έργο ό,τι κι αν αποφασιστεί εδώ.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# script. Το Tervin δεν το εκτελεί.} other {# script. Το Tervin δεν εκτελεί κανένα.}}",
+  "settings.agentSkills.other": "Άλλο skill με όνομα {name} βρίσκεται στο {folder}.",
+  "settings.agentSkills.problems": "Δεν αναγράφονται ως skill",
+  "settings.agentSkills.partial":
+    "Αυτή η λίστα είναι μερική: ένας φάκελος παρακάτω περιέχει περισσότερα από όσα διαβάζει το Tervin, ή δεν ήταν δυνατό να διαβαστεί.",
+  "settings.agentSkills.searched": "Αναζητήθηκε σε",
+  "settings.agentSkills.state.absent": "δεν υπάρχει",
+  "settings.agentSkills.state.read": "διαβάστηκε",
+  "settings.agentSkills.state.partial": "διαβάστηκε εν μέρει, πέρα από το όριο του Tervin",
+  "settings.agentSkills.state.unreadable": "δεν ήταν δυνατό να διαβαστεί: {detail}",
+  "settings.agentSkills.state.inside_project":
+    "μέσα σε αυτό το έργο, οπότε διαβάστηκε μία φορά, ως του έργου",
+  "settings.section.bridge":
+    "Τι περνά ανάμεσα στο Tervin και ένα runtime, και τι λέει κάθε adapter ότι δεν μπορεί να μεταφέρει.",
+  "settings.section.hosts":
+    "Οι συνδέσεις SSH που έχουν δηλωθεί στο Tervin, με επεξεργασία εδώ και εναλλαγή από το ⌘K.",
+  "settings.section.triggers":
+    "Τι ξεκινά χωρίς να πληκτρολογηθεί. Καθένα περνά και πάλι από το Tervin Rules.",
+  "settings.section.rules": "Πώς ταξινομείται ο κίνδυνος, τι απαντά η πολιτική και η καταγραφή και των δύο.",
+  "settings.section.macos": "Τι κάνει το Tervin με native τρόπο σε αυτό το μηχάνημα, και τι δεν κάνει.",
+  "settings.section.roles":
+    "Ως τι μπορεί να εκκινηθεί ένα Task, ορισμένα ανά έργο, και τι θα κόστιζε η διαγραφή ενός.",
+  "settings.section.boardRules":
+    "Όταν ένα Task μεταβαίνει σε μια κατάσταση, μεταφέρετέ το σε άλλη. Ένας κανόνας δεν εκκινεί ούτε τερματίζει ποτέ Task.",
+  "settings.section.routines":
+    "Σε μια ώρα τις ημέρες που διαλέγετε, εκκίνηση των Task που είναι έτοιμα για agent.",
+  "settings.section.checks":
+    "Οι εντολές που εκτελεί αυτό το έργο στο branch ενός Task όταν τελειώνει ο agent του.",
+  "settings.section.reviewers":
+    "Προγράμματα στα οποία το Review μπορεί να δώσει ένα σύνολο αλλαγών, όπως τα κατονομάζει το αρχείο αξιολογητών σας, που το Tervin μόνο διαβάζει.",
+  "settings.section.reviewVoice":
+    "Η αποθήκη του ίδιου του αξιολογητή κώδικα: τι έχει καταγράψει και τους κανόνες που προτείνει από τα σχόλιά σας.",
+  "settings.changes": "Ιστορικό αλλαγών",
+  "settings.changes.line":
+    "Οι τελευταίες αλλαγές στις συνηθισμένες σας ρυθμίσεις, και ένας τρόπος να επαναφέρετε μία.",
+  "settings.changes.covers":
+    "Οι τελευταίες {n} αλλαγές στην εμφάνιση, τη διάταξη, τις ενδείξεις, το πόσα εξηγεί το Tervin και τις συντομεύσεις πληκτρολογίου, που διατηρούνται σε αυτό το μηχάνημα.",
+  "settings.changes.leftOut":
+    "Δεν καταγράφονται και δεν επαναφέρονται από εδώ: κανόνες και εγκρίσεις, εγγραφές στο πρόχειρο, ιστορικό επικολλήσεων, άνοιγμα ξανά της τελευταίας συνεδρίας, trigger, ειδοποιήσεις, agent και οι άδειές τους, εξωτερικός έλεγχος, σύνδεσμοι, token, προφίλ terminal, οι δικές σας συντομεύσεις και παλέτες, οι δύο συντομεύσεις που εγκρίνουν αίτημα ή αλλάζουν τη λειτουργία ενός agent, και το αν είναι ανοιχτή η εξερεύνηση αρχείων. Αλλάξτε τα εκεί όπου ορίζονται.",
+  "settings.changes.none": "Δεν έχουν καταγραφεί αλλαγές ακόμη.",
+  "settings.changes.unread":
+    "Το ιστορικό αλλαγών δεν ήταν δυνατό να διαβαστεί, οπότε οι αλλαγές δεν καταγράφονται σε αυτό το παράθυρο.",
+  "settings.changes.list": "Πρόσφατες αλλαγές",
+  "settings.changes.fromTo": "από {before} σε {after}",
+  "settings.changes.putBack": "Επαναφορά",
+  "settings.changes.putBackNamed": "Επαναφορά του {name} σε {value}",
+  "settings.changes.movedOn": "Άλλαξε ξανά από τότε. Τώρα είναι {value}.",
+  "settings.changes.done": "Το {name} επέστρεψε σε {value}.",
+  "settings.changes.refused.movedOn": "Το {name} άλλαξε ξανά από τότε, σε {value}. Δεν άλλαξε τίποτα.",
+  "settings.changes.refused.palette": "Η παλέτα {value} δεν είναι πια εγκατεστημένη. Δεν άλλαξε τίποτα.",
+  "settings.changes.refused.chord":
+    "Το {value} εκτελεί τώρα {rivals}. Αλλάξτε πρώτα εκείνη τη συντόμευση, στο Πληκτρολόγιο. Δεν άλλαξε τίποτα.",
+  "settings.changes.chord": "Συντόμευση: {name}",
+  "settings.changes.chord.none": "χωρίς συντόμευση",
+  "settings.changes.chord.default": "η προεπιλογή ({value})",
+  "settings.changes.empty": "κενό",
+  "settings.changes.unset": "δεν έχει οριστεί στο Tervin",
+  "settings.changes.name.gridLigatures": "Ligature στο πλέγμα του terminal",
+  "settings.changes.name.inlineSuggestions": "Προτάσεις μέσα στη γραμμή",
+  "settings.changes.name.commandColours": "Χρώματα εντολών",
+  "settings.changes.name.hideSecrets": "Κλειδιά και κωδικοί στην οθόνη",
+  "settings.changes.name.shellSuggestions": "Προτάσεις από τις συμπληρώσεις του shell",
+  "settings.changes.name.completions": "Πότε εμφανίζονται οι συμπληρώσεις",
+  "settings.changes.name.suggestionAcceptKey": "Πλήκτρο που δέχεται μια πρόταση",
+  "settings.changes.name.graphemes": "Emoji που μετριούνται ανά συστάδα γραφημάτων",
+  "settings.changes.name.blocksEnabled": "Block",
+  "settings.changes.name.wordSeparators": "Χαρακτήρες που τελειώνουν μια λέξη",
+  "settings.changes.name.optionAsMeta": "Option ως Meta",
+  "settings.changes.name.tabBarPosition": "Θέση καρτελών",
+  "settings.changes.name.explorerSide": "Πλευρά εξερεύνησης αρχείων",
+  "settings.changes.name.explorerShowHidden": "Κρυφά αρχεία στην εξερεύνηση",
+  "settings.changes.name.explorerShowIgnored": "Αγνοημένα αρχεία στην εξερεύνηση",
+  "settings.changes.name.newButtonAction": "Τι ανοίγουν το Νέο terminal και το κουμπί +",
+  "settings.section.about": "Τι είναι αυτή η έκδοση, πού κρατά τα δεδομένα σας και πού φτάνει στο δίκτυο.",
+  "settings.group.show": "Εμφάνιση: {name}",
+  "settings.group.hide": "Απόκρυψη: {name}",
+  "settings.group.showLabel": "Εμφάνιση",
+  "settings.advanced.more": "Περισσότερες προχωρημένες ρυθμίσεις",
+  "settings.fold.terminal": "Γραμματοσειρά terminal και άλλα",
+  "settings.fold.terminal.line":
+    "Παλέτα, γραμματοσειρά και μέγεθος, δρομέας, scrollback, ligature, renderer, συνεδρία, ιστορικό επικολλήσεων, προσβασιμότητα, διάταξη και επεξεργασία prompt.",
+  "settings.fold.approvals": "Περισσότερες ρυθμίσεις εγκρίσεων",
+  "settings.fold.approvals.line":
+    "Πόσα εξηγεί το Tervin, εγγραφές στο πρόχειρο από προγράμματα, κανόνες πολιτικής και το αρχείο ελέγχου.",
+  "settings.group.hideLabel": "Απόκρυψη",
+  "settings.retention.hint":
+    "Καθαρίζει κατά την εκκίνηση τις απομαγνητοφωνήσεις των agent, την αποθηκευμένη έξοδο και το αρχείο ελέγχου. Το μηδέν το απενεργοποιεί. Το Ledger εξαιρείται: η βάση δεδομένων αρνείται να διαγράψει σφραγισμένο run.",
+  "settings.retention.never": "Δεν καθαρίζει ποτέ",
+  "settings.retention.days": "{n, plural, one {# ημέρα} other {# ημέρες}}",
+  "settings.retention.unread":
+    "Το Tervin δεν μπόρεσε να το διαβάσει. Από ένα χρονικό διάστημα που δεν μπορεί να διαβάσει δεν διαγράφεται τίποτα.",
+  "settings.retention.open": "Άνοιγμα Ιστορικού",
+  "settings.retention.route":
+    "Κλείνει τις Ρυθμίσεις και ανοίγει το Ιστορικό, όπου το χρονικό διάστημα ορίζεται δίπλα στις απομαγνητοφωνήσεις που καθαρίζει.",
+  "settings.seal.hint":
+    "Κατονομάζει την πρώτη γραμμή που δεν συμφωνεί με την προηγούμενη, ή μια τελευταία γραμμή που δεν είναι το καταγεγραμμένο τέλος. Η αλλοίωση φαίνεται, αλλά δεν υπογράφεται: ό,τι μπορεί να γράψει σε αυτήν τη βάση δεδομένων μπορεί και να ξανασφραγίσει κάθε γραμμή της.",
+  "settings.seal.unread": "Η διάσχιση δεν ολοκληρώθηκε: {reason}. Δεν άλλαξε τίποτα στη σφραγίδα.",
+  "settings.export.hint":
+    "Καμία διαδρομή δεν εξάγει ολόκληρο το Ledger. Ένα ίχνος μπορεί να αντιγραφεί στα Run, ως Markdown ή ως ανυπόγραφη δήλωση in-toto. Η σφραγίδα κάνει την αλλοίωση ορατή, και η λέξη «απόδειξη» είναι η μία με την οποία δεν πρέπει να περιγράφεται.",
+  "settings.export.control": "Εξαγωγή",
+  "settings.aboutKeyboard.hint":
+    "Οι συνδυασμοί που ισχύουν. Η ενότητα Πληκτρολόγιο έχει κάθε ενέργεια και εκεί αλλάζουν.",
+  "settings.signature.refused":
+    "Χωρίς υπογραφή, με απόφαση. Το checksum κάνει τη δουλειά που θα έκανε μια υπογραφή.",
+  "settings.signature.why":
+    "Ένα Developer ID κοστίζει 99 $ τον χρόνο, οπότε κάθε έκδοση δημοσιεύει ένα checksum και οι διαδρομές εγκατάστασης αρνούνται μια λήψη που δεν ταιριάζει. Το SECURITY.md λέει τι προστατεύει αυτό και τι όχι.",
+  "settings.phone": "Τηλέφωνο",
+  "settings.phone.line":
+    "Αρνηθείτε έναν agent που περιμένει από το δικό σας τηλέφωνο, που δεν μπορεί ποτέ να επιτρέψει.",
+  "settings.phone.switch": "Να μπορεί το τηλέφωνό μου να αρνείται αιτήματα",
+  "settings.phone.hint":
+    "Μια σελίδα στο τηλέφωνό σας εμφανίζει τους agent που περιμένουν και μπορεί να τους αρνηθεί. Λέει τι είδους ενέργεια και πόσο επικίνδυνη, και ποτέ την εντολή, τον τίτλο ή το έργο. Το να επιτρέψετε μένει σε αυτόν τον Mac.",
+  "settings.phone.needs":
+    "Λειτουργεί όσο το Tervin είναι ανοιχτό και αυτός ο Mac ξύπνιος, μέσω του δικού σας Tailscale. Με ενεργό το https του Tailscale, το όνομα αυτού του Mac είναι δημόσιο στα αρχεία καταγραφής πιστοποιητικών.",
+  "settings.phone.open": "Ανοιχτό μόνο σε αυτόν τον Mac, στη θύρα {port}.",
+  "settings.phone.run":
+    "Εκτελέστε το εσείς, μία φορά. Το Tervin δεν το εκτελεί. Παίρνει τη θέση οποιουδήποτε εξυπηρετεί τώρα το Tailscale σε εκείνη τη διεύθυνση:",
+  "settings.phone.end":
+    "Για να το τερματίσετε, εκτελέστε {line}. Η απενεργοποίηση αυτού του διακόπτη δεν το κάνει.",
+  "settings.phone.address": "Μετά ανοίξτε αυτό στο τηλέφωνό σας:",
+  "settings.phone.never":
+    "Δεν έχει συνδεθεί ακόμη κανένα τηλέφωνο, οπότε το Tervin δεν μπορεί να πει αν το δικό σας μπορεί να φτάσει αυτόν τον Mac.",
+  "settings.phone.seen": "Συνδέθηκε τελευταία φορά {time}, οπότε μπορούσε τότε να φτάσει αυτόν τον Mac.",
+  "settings.phone.pair": "Σύζευξη τηλεφώνου",
+  "settings.phone.code":
+    "Πληκτρολογήστε αυτόν τον κωδικό στο τηλέφωνό σας μέσα σε δύο λεπτά. Λειτουργεί μία φορά.",
+  "settings.phone.yours": "Είναι δικό σας;",
+  "settings.phone.asking":
+    "Ένα τηλέφωνο που αποκαλεί τον εαυτό του {name} γνώριζε τον κωδικό και δημιούργησε passkey.",
+  "settings.phone.login":
+    "Η κεφαλίδα του Tailscale λέει {login}. Και άλλο πρόγραμμα σε αυτόν τον Mac μπορεί να το γράψει, οπότε δεν αποτελεί απόδειξη.",
+  "settings.phone.yes": "Ναι, σύζευξη",
+  "settings.phone.no": "Όχι",
+  "settings.phone.paired": "{name}, συζεύχθηκε {time}. Πρέπει να συζευχθεί ξανά μετά από 30 ημέρες.",
+  "settings.phone.forget": "Διαγραφή αυτού του τηλεφώνου",
+  "settings.phone.lost":
+    "Αν το χάσατε, αφαιρέστε το και από τον λογαριασμό σας Tailscale. Το Tervin δεν μπορεί να το κάνει. Μέχρι να πατήσετε Διαγραφή, το passkey του λειτουργεί και στις άλλες συσκευές σας που το μοιράζονται.",
+  "settings.newer": "Έλεγχος για νεότερη έκδοση",
+  "settings.newer.hint":
+    "Ρωτά το api.github.com για την τελευταία έκδοση του Tervin, μία φορά την ημέρα όσο το Tervin είναι ανοιχτό και με το Έλεγχος τώρα. Δεν στέλνεται τίποτα για εσάς, αυτόν τον Mac ή αυτήν την έκδοση. Το GitHub βλέπει τη διεύθυνση δικτύου σας.",
+  "settings.newer.check": "Έλεγχος τώρα",
+  "settings.newer.checking": "Έλεγχος…",
+  "settings.newer.notChecked": "Δεν έχει ελεγχθεί ακόμη.",
+  "settings.newer.newer": "Δημοσιεύτηκε το Tervin {latest}. Αυτή η έκδοση λέει {build}.",
+  "settings.newer.same":
+    "Δεν υπάρχει νεότερη έκδοση. Η τελευταία είναι η {latest}, που είναι αυτή που λέει ότι είναι αυτή η έκδοση.",
+  "settings.newer.ahead":
+    "Δεν υπάρχει νεότερη έκδοση. Αυτή η έκδοση λέει {build}, που είναι πιο μπροστά από την τελευταία έκδοση, {latest}.",
+  "settings.newer.failed": "Δεν ήταν δυνατός ο έλεγχος. {reason}",
+  "settings.newer.asked": "Ρωτήθηκε {time}.",
+  "settings.newer.numbers":
+    "Συγκρίνονται μόνο οι αριθμοί έκδοσης. Ένα build από τον πηγαίο κώδικα μπορεί να περιέχει άλλον κώδικα από αυτόν που λέει ο αριθμός του.",
+  "settings.newer.steps": "Το Tervin δεν την εγκαθιστά. Για να τη φτιάξετε, στο checkout σας του Tervin:",
+  "settings.newer.releases":
+    "Μετά τερματίστε το Tervin και ανοίξτε το νέο build. Οι εκδόσεις βρίσκονται στο https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Τα Thread δεν συνεχίζουν όταν τερματίζεται το Tervin: οι agent που ξεκίνησε σε αυτόν τον Mac χάνουν τη σύνδεσή τους με αυτό, και ένας που το αγνοεί μπορεί να συνεχίσει να εκτελείται. Οι προωθήσεις θυρών, τα gate, τα sidecar, οι αξιολογήσεις και τα run συνεργατών που ξεκίνησε διακόπτονται, και τα shell στα πλαίσιά του συνεχίζουν, εκτός αν η διατήρηση των terminal σε εκτέλεση είναι ανενεργή. Ένα νέο build ίσως να μην μπορεί να χρησιμοποιήσει τη διεργασία που τα κρατά. Τότε τα κατονομάζει και ρωτά πριν τερματίσει κάποιο.",
+  "settings.localFirst.hint":
+    "Το Tervin στέλνει ως περιεχόμενο ενός γύρου μόνο το prompt σας και τα συνημμένα που διαλέγετε.",
+  "settings.auditLog.hint":
+    "Καταγράφει τι ζητήθηκε, τι αποφασίστηκε, από ποιον και τι εκτελέστηκε. Οι εγγραφές που είναι παλιότερες από τη ρύθμιση ιστορικού διαγράφονται.",
+  "settings.policyRules.hint":
+    "Το Tervin κατέχει τις εγκρίσεις, όποιος agent κι αν ενεργεί. Μια έγκριση συνδέεται με την ακριβή ενέργεια: η έγκριση του `rm -rf build` δεν εγκρίνει ποτέ το `rm -rf /`.",
+  "settings.label.boardRules": "Κανόνες Board",
+  "settings.boardRules.hint":
+    "Το πολύ 10 μετακινήσεις ανά κανόνα μετά από μία αλλαγή. Ένας κανόνας που το ξεπερνά απενεργοποιείται μόνος του και το λέει εδώ.",
+  "settings.label.routines": "Ρουτίνες",
+  "settings.routines.hint":
+    "Όσο το Tervin είναι ανοιχτό, μια ενεργή ρουτίνα εκκινεί τα Task αυτού του έργου που είναι έτοιμα για agent, το πολύ 10 σε κάθε ενεργοποίηση, χωρίς να πατήσει κανείς. Το καθένα μπορεί να χρησιμοποιήσει token επί πληρωμή. Ό,τι χρειάζεται την έγκρισή σας σας περιμένει.",
+  "routines.unread":
+    "Το Tervin δεν μπόρεσε να διαβάσει τις ρουτίνες αυτού του έργου, οπότε δεν εμφανίζεται καμία. {problem}",
+  "routines.unreadable":
+    "Η {name} δεν ενεργοποιείται ποτέ: το πρόγραμμά της δεν ήταν δυνατό να διαβαστεί. {why}",
+  "routines.line": "{name}: στις {at}, {days}, εκκίνηση των Task που είναι έτοιμα για agent με {agent}.",
+  "routines.name": "Όνομα",
+  "routines.at": "Ώρα, 24ωρο",
+  "routines.days": "Ημέρες",
+  "routines.agent": "Agent",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Αλλαγή",
+  "routines.change.off":
+    "Μια αλλαγή αποθηκεύεται απενεργοποιημένη. Ενεργοποιήστε την ξανά από τη γραμμή της.",
+  "routines.change.named": "Αλλαγή της {name}",
+  "roles.level.ask": "ρωτά πριν από αλλαγές",
+  "roles.level.plan": "μόνο πλάνο",
+  "settings.label.checks": "Έλεγχοι",
+  "settings.checks.hint":
+    "Εκτελούνται με αυτήν τη σειρά στο worktree ενός Task κάθε φορά που τελειώνει ο agent του, μέχρι τον πρώτο που δεν περνά. Το Rules διαβάζει πρώτα κάθε εντολή, και όποια χρειάζεται έγκριση σας περιμένει.",
+  "settings.checks.noproject":
+    "Το ανοιχτό έργο δεν έχει διαβαστεί ακόμη, οπότε δεν μπορούν να διαβαστούν οι έλεγχοί του.",
+  "settings.roleForm.instructions":
+    "Συντίθεται στο prompt εκκίνησης στο οποίο συναινείτε. Το σφραγισμένο prompt του Ledger είναι η καταγραφή του τι εκτελέστηκε.",
+  "settings.roleForm.skillsNoneLeft": "Δεν βρέθηκε άλλο δικό σας skill για προσθήκη.",
+  "settings.roleForm.skillsProject":
+    "Τα skill ενός έργου δεν προσφέρονται: η συγκατάθεση για τα byte τους δεν έχει υλοποιηθεί.",
+  "settings.roleForm.skillsLaunch":
+    "Μια εκκίνηση κατονομάζει το καθένα στο prompt της όπου ο host τεκμηριώνεται ότι το διαβάζει, και λέει γιατί όχι όπου δεν το διαβάζει.",
+  "settings.roles.hint":
+    "Ως τι εκκινείται ένα Task: ένα όνομα, ένα πλακίδιο, ένα χρώμα έμφασης και το κείμενό του. Ορίζεται ανά έργο, και μια εκκίνηση καταγράφει αυτό που διαλέγετε.",
+  "settings.roleForm.hint":
+    "Το σχήμα του πλακιδίου είναι ένα από τα πέντε του σχεδιασμού και το χρώμα του είναι το χρώμα έμφασης του Role. Σχεδιάζεται δίπλα στο όνομα, οπότε δεν είναι ποτέ το μόνο που λέει ποιο Role είναι.",
+  "settings.roles.held":
+    "Το κρατούν {live, plural, one {# Task στο board} other {# Task στο board}} και {archived, plural, one {# αρχειοθετημένο Task} other {# αρχειοθετημένα Task}}, όπως μετρήθηκαν όταν διαβάστηκε αυτή η λίστα.",
+  "settings.roles.unassign":
+    "Η διαγραφή του το αποδεσμεύει από {live, plural, one {# Task στο board} other {# Task στο board}} και {archived, plural, one {# αρχειοθετημένο Task} other {# αρχειοθετημένα Task}}. Καθένα κρατά το branch, την κατάσταση και το ιστορικό του.",
+  "settings.roles.unassigned":
+    "Το {name} δεν υπάρχει πια. Αποδεσμεύτηκε από {live, plural, one {# Task στο board} other {# Task στο board}} και {archived, plural, one {# αρχειοθετημένο Task} other {# αρχειοθετημένα Task}}.",
+  "settings.roles.recount":
+    "Η λίστα έλεγε {live} στο board και {archived} αρχειοθετημένα. Αυτοί είναι οι αριθμοί που μέτρησε η διαγραφή.",
 };
 
 export const READ: LanguageFile["READ"] = {};
