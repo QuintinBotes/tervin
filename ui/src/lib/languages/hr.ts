@@ -4154,6 +4154,281 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.layout.hint": "Gdje se nalaze traka kartica i preglednik datoteka.",
   "settings.screenReader.hint":
     "Retci koje terminal crta preslikavaju se u živo područje koje čitač zaslona može čitati; obuhvaća samo rešetku.",
+  "settings.accessibility.hint":
+    "Okvir radnog prostora nosi uloge i nazive, a broj čekanja je živo područje; rešetka terminala čita se na drugi način, što je prekidač u nastavku.",
+  "settings.graphemes.hint":
+    "Dopire do okana otvorenih nakon izmjene. zsh i bash mjere spojeni emoji znak po znak, pa s ovim uključenim pokazivač može biti ćeliju ili više pomaknut dok uređujete naredbu koja ga sadrži.",
+  "settings.ligatures.toggle": "Prikazuje => i != kao jedan glif, gdje ih font ima.",
+  "settings.ligatures.hint":
+    "Tervinov vlastiti neproporcionalni tekst i rešetka terminala vlastitim prekidačem. Rešetka spaja fiksni popis nizova (=> != === -> i slične), pa ligatura koju vaš font ima za bilo što drugo se ne crta.",
+  "settings.keyHints.hint":
+    "Redak iznad statusne trake s imenima vezanja na snazi, koji ispisuje ono što stane i kaže koliko je izostavio.",
+  "settings.audibleBell.hint": "Reproducira kratak ton na glasnoći izlaza vašeg sustava.",
+  "settings.visualBell.hint": "Na trenutak označi rub okna, i karticu kad zazvoni u oknu u kojem niste.",
+  "settings.editorVim.hint":
+    "U ploči koja se otvara iz stabla datoteka. Escape izlazi iz načina, a u normalnom načinu zatvara ploču i zadržava vašu izmjenu. :w je Spremi.",
+  "settings.guessTyping": "Na sporoj vezi odmah prikaži ono što tipkate",
+  "settings.guessTyping.hint":
+    "U oknu čiji je shell na drugom računalu. Slova su podcrtana dok ih on ne prikaže. Crtaju se tek nakon što se vidjelo da on prikazuje ono što tipkate, dakle ne na pitanju za lozinku i ne na brzoj vezi.",
+  "settings.commandField": "Uređuj naredbe u tekstnom polju",
+  "settings.commandField.hint":
+    "Za zsh i bash na ovom Macu. Vlastite tipke vašeg shella, vi način i prijedlozi u njemu ne rade.",
+  "commandField.label": "Naredba za",
+  "commandField.placeholder": "Napišite naredbu. Return je izvršava, Shift-Return dodaje redak.",
+  "commandField.here": "Tekstno polje za naredbu",
+  "commandField.gone": "Tekstno polje je sklonjeno",
+  "commandField.shell": "Uredi u shellu",
+  "commandField.sending": "Čekam vaš shell",
+  "commandField.history": "Poslano kako je napisano: {what} ne ponavlja raniju naredbu ovdje.",
+  "commandField.unknown":
+    "Tervin ne može reći je li se ovo izvršilo. Pogledajte gore prije nego što pošaljete ponovno.",
+  "commandField.refused.held":
+    "Taj tekst sadrži upravljački znak ({held}), koji shell čita kao tipku. Ništa nije uneseno.",
+  "commandField.refused.control":
+    "Ovo sadrži upravljački znak, koji shell čita kao tipku. Ništa se nije izvršilo.",
+  "commandField.refused.lines":
+    "bash izvršava svaki redak kao zasebnu naredbu, pa se više od jednog retka ondje ne šalje. Ništa se nije izvršilo.",
+  "commandField.refused.lineBreaks":
+    "Ovaj terminal ne bi prenio prijelome redaka kako ste ih napisali. Ništa se nije izvršilo.",
+  "commandField.refused.tooLong":
+    "zsh se može srušiti na ovako dugačkoj naredbi. Skratite je ili je stavite u skriptu. Ništa se nije izvršilo.",
+  "commandField.refused.notNow": "Vaš shell više nije na praznom promptu. Ništa se nije izvršilo.",
+  "commandField.refused.notEmptied":
+    "Vaš shell nije odgovorio da mu je redak prazan. Možda je otvorena pretraga ili neki drugi način njegova retka. Ništa se nije izvršilo.",
+  "commandField.refused.changed":
+    "Vaš shell nije preuzeo točno ovaj redak: nešto vaše ga je izmijenilo ili nije stigao cijeli. Pogledajte gore prije nego što pošaljete ponovno.",
+  "commandField.refused.shellLines":
+    "Redak vašeg shella prima jedan redak bez tabulatora, jer je prijelom retka ondje Return. Ništa nije premješteno.",
+  "commandField.refused.shell": "Vaš shell nije na promptu koji ovo može primiti. Ništa nije premješteno.",
+  "commandField.never.tmux":
+    "U ovom oknu nema tekstnog polja: Tervin ne može reći na kojem je računalu tmux okno.",
+  "commandField.never.elsewhere": "U ovom oknu nema tekstnog polja: ono je za shell na ovom Macu.",
+  "commandField.never.otherShell":
+    "U ovom oknu nema tekstnog polja: treba zsh ili bash na ovom Macu, s Tervinovom integracijom sa shellom.",
+  "commandField.never.keyTaken":
+    "U ovom oknu nema tekstnog polja: na mjestu tipke kojom Tervin predaje redak je drugo vezanje, ili je uređivanje retka isključeno.",
+  "settings.fileAutosave.hint":
+    "U ploči s datotekama, sekundu nakon što prestanete tipkati i samo dok je datoteka na zaslonu. Datoteka koja se promijenila na disku ili se ne može zapisati nikad se ne sprema sama.",
+  "settings.formatOnSave.hint":
+    "U ploči s datotekama, jezičnim poslužiteljem koji ste uključili za projekt, prije svakog spremanja. Ima šest sekundi. Bez odgovora datoteka se sprema kakva jest i ploča to kaže.",
+  "settings.scrollOnInput.hint":
+    "Pritisak tipke vraća pogled na živi kraj; izlaz nikad ne povlači pogled za sobom.",
+  "settings.translucency.refused":
+    "Odbijeno, a ne nedostaje: treba prekidač u vrijeme prevođenja koji ova verzija nema.",
+  "settings.translucency.why":
+    "Oboje treba proziran prozor, što je na macOS-u privatni API koji Tauri prevodi za cijelu verziju iza macOSPrivateApi. Zamjena, blijeđenje terminala unutar neprozirnog prozora, pokazala bi Tervinovu pozadinu, a ne radnu površinu.",
+  "settings.terminalFont.hint":
+    "powerlevel10k i starship glifovi trebaju Nerd Font; bez njega promptovi pokazuju kvadratiće.",
+  "settings.disclosure.hint":
+    "Nijedna razina ne uklanja sigurnosnu potvrdu niti mijenja ono što agent smije raditi.",
+  "settings.chrome.hint":
+    "Isti raspored i slova na drugom skupu tokena. Udubljenje ostaje tamno u oba, pa se boje programa ne pomiču.",
+  "settings.chrome.systemDeciding": "sustav odabire",
+  "triggers.project.hint":
+    "Commitani u repozitorij u .tervin/triggers.toml i čitani iz njega. Tervin ne zapisuje .tervin/, pa su ovdje navedeni, a mijenjaju se ondje. Već se poklapaju s izlazom ovog projekta, jer poklapanje ništa ne izvršava; ono što čeka odgovor o toj mapi jest naredba koju okidač izvršava i Thread koji pokreće.",
+  "triggers.editing.hint": "Ništa ovdje nije na snazi dok se skup ne spremi.",
+  "triggers.own.hint":
+    "Regularni izraz nad izlazom svakog otvorenog okna, uspoređuje se redak po redak. Samo uspoređivanje ništa ne izvršava i ništa ne šalje: što podudaranje radi, bira se po okidaču u nastavku.",
+  "connections.layouts.hint":
+    "Imenovani aranžmani okana koje možete ponovno otvoriti. Spremljena naredba se nudi, a Return je vaš, osim ako vas aranžman nešto pita: tada vidite svaku naredbu, a Otvori ih izvršava.",
+  "connections.wsl.hint": "Distribucije za Windows Subsystem for Linux.",
+  "connections.multiplexers.hint":
+    "Postojeće sesije. Priključivanje ponovno koristi sesiju umjesto da pokreće novu.",
+  "connections.shells.hint":
+    "Vaši instalirani shellovi. Tervin ih pokreće kao prijavne shellove, pa su vaš prompt, aliasi i dodaci netaknuti.",
+  "connections.saved.hint":
+    "Vaši vlastiti nazivi veza koje koristite. Naziv je Tervinov: ne mijenja ~/.ssh/config i ništa tajno se ne sprema.",
+  "palette.text.hint": "Kroz što se udubljenje čita kad program ne imenuje nikakvu boju.",
+  "palette.ansi.hint":
+    "Programi biraju mjesto, a ne boju, pa ovih šesnaest odlučuje kako izgledaju ls, git i okvir za prompt.",
+  "plan.revision": "predloženo {at}",
+  "plan.proposedBy.fallback": "Agent",
+  "plan.save": "Spremi u datoteku",
+  "plan.save.busy": "Spremam…",
+  "plan.save.why": "Zapiši ovo natrag u {path}, umjesto onoga što je agent napisao",
+  "plan.save.unchanged": "Još ništa nije izmijenjeno",
+  "plan.save.done": "Plan spremljen u {path}.",
+  "plan.save.matches": "Datoteka odgovara ovom planu.",
+  "plan.save.notYet": "Ovaj plan još nije u datoteci.",
+  "plan.rendered": "Pročitaj prikazano",
+  "plan.rendered.why": "Pročitajte ga raspoređeno, u Tervinovu markdown prikazu",
+  "plan.pane": "Okno u kojem radi",
+  "plan.pane.why":
+    "Prikaži okno u kojem ovaj Thread radi i ponudi povratak ovamo. Tervin bilježi okno po Threadu, a ne po koraku, pa je ovo okno cijelog plana, a ne jednog koraka.",
+  "plan.takeSteps":
+    "{n, plural, one {Izdvoji njegov # korak} few {Izdvoji njegova # koraka} other {Izdvoji njegovih # koraka}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Pretvori # numeriranu stavku u korak} few {Pretvori # numerirane stavke u korake} other {Pretvori # numeriranih stavki u korake}} koje možete preslagivati i preskakati. Postaju vaša revizija, a ne agentov plan.",
+  "plan.backToDocument": "Uredi dokument",
+  "plan.backToDocument.why": "Vratite se na plan kao dokument, sa svakim preslagivanjem već u njemu",
+  "plan.onDisk": "Na disku na",
+  "plan.document.note":
+    "Dokument, a ne popis koraka: ovdje nema čega preslagivati ni preskakati, a markdown u nastavku je kako ga je agent napisao.",
+  "plan.document.asWritten": "Kako ga je agent napisao",
+  "plan.document.asStands": "Plan kakav je sada",
+  "plan.steps.label": "Koraci",
+  "plan.state.observedSuffix": " · opaženo",
+  "plan.step.skipped": "preskočeno",
+  "plan.step.included": "uključeno",
+  "plan.step.skip": "Preskoči",
+  "plan.step.include": "Uključi",
+  "plan.dragHint": "Povucite korak da ga preslože.",
+  "plan.refused.staysOnRecord": "i ostaje u zapisu",
+  "plan.guidance.ended":
+    "Ovaj je Thread završio, pa mu se ništa ne može poslati natrag. Plan se i dalje može izvršiti: uredite ga ovdje i pokrenite novi Thread.",
+  "plan.guidance.waiting.document":
+    "Agent čeka. Odobrite ga ili uredite plan gore i pošaljite reviziju natrag.",
+  "plan.guidance.waiting.steps":
+    "Agent čeka. Odobrite, revidirajte korake ili predajte dalje iz zaglavlja Threada.",
+  "plan.guidance.working": "Agent je krenuo dalje od ovog plana i radi. Nema što odobriti.",
+  "plan.guidance.idle.document":
+    "Agent je stao i ništa ovdje nije nadzirano. Uredite plan gore i pošaljite reviziju natrag kao prompt.",
+  "plan.guidance.idle.steps":
+    "Agent je stao i ništa ovdje nije nadzirano. Revizija koraka šalje ih natrag kao prompt.",
+  "plan.sending": "Šaljem…",
+  "plan.approve": "Odobri i nastavi",
+  "plan.approve.why": "Recite agentu da krene s ovim planom",
+  "plan.approve.notWaiting": "Agent trenutačno ne čeka odluku",
+  "plan.sendRevision": "Pošalji revidirani plan",
+  "plan.sendRevision.why": "Pošalji preslagani plan natrag agentu",
+  "plan.sendRevision.nothingEdited": "Najprije preslagajte, uredite ili preskočite korak",
+  "plan.newThread": "Izvrši u novom Threadu",
+  "plan.newThread.why":
+    "Stavite ovaj plan u polje za poruku kao prompt novog Threada. Ništa se ne šalje dok ne pritisnete Pošalji.",
+  "plan.newThread.done": "Plan je u polju za poruku, koje sada pokreće novi Thread. Još ništa nije poslano.",
+  "tasks.title": "Commitano u ovaj repozitorij",
+  "tasks.couldNotRead": "Nije se moglo pročitati",
+  "tasks.sequences.dir": ".tervin/workflows/",
+  "tasks.sequences.reading": "Čitam .tervin/…",
+  "tasks.notice.noPane": "Nema okna u kojem bi se slijed izvršio.",
+  "tasks.state.runsNothing": "navedeno, ništa ne izvršava",
+  "tasks.state.consented": "s pristankom",
+  "tasks.state.stale": "zastarjelo, bajtovi su se promijenili",
+  "tasks.state.notEnabled": "navedeno, nije omogućeno",
+  "tasks.notEnabled.stale":
+    ".tervin/ ovog projekta promijenio se otkad je omogućen, pa se ništa iz njega ne može pokrenuti dok se ponovno ne pročita.",
+  "tasks.notEnabled.unasked":
+    ".tervin/ ovog projekta nije omogućen, pa se ništa iz njega ne može pokrenuti dok se ne pročitaju retci naredbi.",
+  "tasks.openDirectory": "Otvori mapu projekta",
+  "tasks.openInWorkflows": "Otvori u Workflowima",
+  "tasks.fillInWorkflows": "Ispuni ih u Workflowima",
+  "tasks.run": "Izvrši",
+  "tasks.cancel": "Odustani",
+  "tasks.unused.keys":
+    "{keys} {n, plural, one {je ključ na koji ova verzija ne djeluje} few {su ključevi na koje ova verzija ne djeluje} other {su ključevi na koje ova verzija ne djeluje}}",
+  "tasks.unused.arguments":
+    "{names} {n, plural, one {deklariran je i nijedna ga naredba ne koristi} few {deklarirani su i nijedna ih naredba ne koristi} other {deklarirano je i nijedna ih naredba ne koristi}}",
+  "tasks.unused.adoptedByNothing": ". Pročitano i navedeno, a nitko ga nije preuzeo.",
+  "tasks.detail.reading": "Čitam naredbe koje bi ovaj slijed poslao…",
+  "tasks.detail.unfilled":
+    "{names} {n, plural, one {nema} few {nemaju} other {nema}} vrijednost ni deklariranu zadanu, pa se ovaj slijed odavde ne može pokrenuti.",
+  "tasks.step.notClassified": "nije klasificirano",
+  "tasks.run.inFlight": "„{name}“ nije dovršen.",
+  "tasks.run.unfilled": "Ovaj slijed ima vrijednosti bez zadane.",
+  "tasks.run.unread": "Naredbe koje bi ovaj slijed poslao nisu pročitane.",
+  "tasks.run.unobserved": "Ovo okno ne može prijaviti što je korak učinio.",
+  "tasks.consent.noCommandLine":
+    "Ova datoteka ne nosi redak naredbe: nema ničega za izvršiti ni na što pristati.",
+  "tasks.consent.stale":
+    ".tervin/ ovog projekta promijenio se nakon vašeg pristanka. Pročitajte nove retke i pristanite ponovno: Otvori mapu projekta, gore.",
+  "tasks.consent.unasked":
+    ".tervin/ ovog projekta nije omogućen, pa se ovdje ništa ne može pokrenuti. Otvori mapu projekta, gore.",
+  "tasks.consent.notRead":
+    "Gornji retci su vlastiti retci datoteke. Ono što bi ovaj slijed poslao nije pročitano, pa se Izvrši ne nudi.",
+  "tasks.consent.inFlight": "Ništa se neće poslati dok „{name}“ još traje.",
+  "tasks.consent.hole":
+    "Vrijednost bez zadane ostala je u naredbi kao rupa, pa se ovaj slijed odavde ne može pokrenuti.",
+  "tasks.consent.unreadable":
+    "Retci koje bi ovaj slijed poslao nisu se mogli pročitati, pa se iz njega ništa ne može pokrenuti. Gornji retci su vlastiti retci datoteke.",
+  "tasks.consent.reading": "Naredbe se čitaju. Ništa se ne može pokrenuti dok nisu na zaslonu.",
+  "tasks.consent.unobserved":
+    "Slijed staje na prvom koraku koji ne uspije, a okno u fokusu ne može prijaviti što je korak učinio, pa mu se ništa ne šalje.",
+  "tasks.consent.ready":
+    "Ovo su vlastiti retci datoteke, s rupama i svime. Svaki se stavlja pred Tervin Rules, upisuje u prompt okna u fokusu i šalje, a izvršavanje staje na prvom koraku koji ne uspije.",
+  "tasks.triggers.reading": "Čitam vaše okidače…",
+  "tasks.triggers.inForce": "na snazi: {n}",
+  "tasks.trigger.fromProject": "iz .tervin/",
+  "tasks.trigger.fromProject.why":
+    "Commitan u .tervin/triggers.toml ovog projekta. Tervin čita tu mapu i nikad je ne zapisuje, pa se ovaj ne može uređivati ni ovdje ni u Postavkama.",
+  "tasks.trigger.neverMatched": "Nije se poklopio otkad se otvorio ovaj prozor",
+  "tasks.trigger.lastMatched": "Zadnje podudaranje {at}",
+  "tasks.background.count": "u ovoj sesiji: {n}",
+  "tasks.background.running": "u radu: {n}",
+  "tasks.reindex.why": "Zamjenjuje indeks koji čitaju dopunjavanje @path i pretraga datoteka.",
+  "tasks.reindex.failed": "Indeks datoteka nije se mogao ponovno izgraditi: {error}",
+  "impact.dependents":
+    "{n, plural, one {# mjesto ovisi} few {# mjesta ovise} other {# mjesta ovisi}} o {what}, unutar tri koraka.",
+  "impact.dependents.atLeast":
+    "Barem {n, plural, one {# mjesto ovisi} few {# mjesta ovise} other {# mjesta ovisi}} o {what}.",
+  "impact.dependents.inferred":
+    "{n, plural, one {# mjesto možda ovisi} few {# mjesta možda ovise} other {# mjesta možda ovisi}} o {what}, neka pronađena podudaranjem naziva.",
+  "impact.dependents.none": "Nije pronašao ništa što ovisi o {what}.",
+  "impact.tests":
+    "{n, plural, one {# test ga izvršava.} few {# testa ga izvršavaju.} other {# testova ga izvršava.}}",
+  "impact.tests.atLeast":
+    "Barem {n, plural, one {# test ga izvršava.} few {# testa ga izvršavaju.} other {# testova ga izvršava.}}",
+  "impact.tests.inferred":
+    "{n, plural, one {# test ga možda izvršava} few {# testa ga možda izvršavaju} other {# testova ga možda izvršava}}, neki pronađeni podudaranjem naziva.",
+  "impact.tests.none": "Nije pronašao nijedan test koji ga izvršava.",
+  "impact.what.file": "ova datoteka",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} i još {n}",
+  "impact.read.none_seen": "Proofmesh, čitajući commit {commit}:",
+  "impact.read.other_file":
+    "Proofmesh, čitajući commit {commit}, pročitao je drugu verziju ove datoteke, a ne onu koja se uređuje:",
+  "impact.read.not_compared":
+    "Proofmesh, čitajući commit {commit}; Tervin nije mogao reći je li pročitao ovu datoteku onakvu kakva se uređuje:",
+  "impact.list.dependents": "Ovisi o njoj",
+  "thread.event.claim": "agentova Proofmesh provjera: {verdict}",
+  "recipe.read": "Pročitaj recept",
+  "recipe.reading": "Čitam recept iz vašeg Proofmesha…",
+  "recipe.lead":
+    "Agent je ovo pripremio za Proofmesh da jednom izvrši, u kopiji datoteka snimke. Odobrenje veže sve:",
+  "recipe.expires": "Proofmesh ga drži do {at}.",
+  "recipe.state": "Proofmesh kaže da je ovaj recept {state}, pa se ovdje ne može odobriti.",
+  "recipe.run": "Odobri i izvrši",
+  "recipe.running": "Odobravam i izvršavam…",
+  "recipe.asYou": "Obje su naredbe vaše: za svaku se pita Tervin Rules, a svaka je vaš redak u Ledgeru.",
+  "recipe.unsandboxed":
+    "Tervin ga izvršava bez kontejnera: Proofmesh tada ograničava samo njegovo vrijeme i izlaz. Naredba se izvršava kao običan proces na ovom Macu, s vašim datotekama i mrežom, što god vezanje kazivalo.",
+  "review.deletion.used":
+    "Proofmesh, čitajući commit {commit}: {n, plural, one {# mjesto koristi} few {# mjesta koriste} other {# mjesta koristi}} {name}, što ovo briše:",
+  "review.deletion.used_unnamed":
+    "Proofmesh, čitajući commit {commit}: nešto koristi {name}, što ovo briše, iako ne imenuje mjesto: {why}",
+  "review.deletion.unused":
+    "Proofmesh, čitajući commit {commit}: ništa što vidi ne koristi {name}, što ovo briše.",
+  "review.deletion.unknown":
+    "Proofmesh, čitajući commit {commit}, nije mogao reći koristi li išta {name}, što ovo briše.",
+  "impact.list.tests": "Testovi koji ga izvršavaju",
+  "impact.list.more": "i još {n}",
+  "impact.list.inferred": "(podudaranjem naziva)",
+  "impact.list.limits": "Što kaže da ne vidi",
+  "impact.mainCheckout":
+    "Proofmesh čita glavni checkout projekta, nikad vlastiti worktree agenta, i možda je pročitao izmjene koje nitko nije commitao; uspoređena je samo ova datoteka. Ne mijenja ništa o čemu odlučuju Tervin Rules.",
+  "unknot.map": "prema unknot {version} na {commit}",
+  "unknot.noCommit": "nepoznat commit",
+  "unknot.stale": "zastarjelo: mapa na {mapped}, HEAD na {head}; `unknot map` je osvježava",
+  "unknot.reaches": "Doseže, prema Unknotovoj mapi",
+  "unknot.reading": "čitam Unknotovu mapu",
+  "unknot.outside": "Unknotova mapa nema čvor na ovoj putanji.",
+  "unknot.importer": "uvozi {id}",
+  "unknot.importers": "uvozi modula: {n}",
+  "unknot.hub": "rang čvorišta {rank} od prvih {listed} po ulaznim vezama {edge_type}",
+  "unknot.cut": "prikazano {n}, izrezano Unknotovim ograničenjem",
+  "unknot.confidence": "pouzdanost {value}",
+  "unknot.mcp":
+    "unutar Unknot runa, Unknotovi hookovi odbijaju MCP poslužitelje izvan Unknotovih mcp.allowed_servers",
+  "unknot.verdict":
+    "Unknotovo odobrenje izmjene zasebno je: `unknot approve {slice} --role <role> --as <you>` u oknu u koje tipkate; ovaj slice je {state} prema unknot",
+  "unknot.override": "Odobri unatoč Unknotu",
+  "unknot.bundle.ledger": "Prvo čitanje bilježi Unknotovo izvješće u Ledger.",
+  "unknot.bundle.read": "Pročitaj Unknotov paket dokaza",
+  "unknot.bundle.title": "Unknotov paket dokaza",
+  "unknot.bundle.broker": "provjerio Unknotov broker",
+  "unknot.bundle.human": "čovjek",
+  "unknot.bundle.diff": "diff.patch",
+  "unknot.bundle.uncertainties": "uncertainties.md",
+  "unknot.bundle.recovery": "recovery.md",
 };
 
 export const READ: LanguageFile["READ"] = {};
