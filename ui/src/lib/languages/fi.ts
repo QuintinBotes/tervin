@@ -459,6 +459,59 @@ export const LINES: LanguageFile["LINES"] = {
   "scf.start.taskId": "SCF:n task-tunniste",
   "scf.start.press": "Lähetä ja käynnistä SCF:ssä",
   "scf.start.close": "Sulje",
+  "move.row": "Siirrä toiselle koneelle…",
+  "move.off.agent":
+    "Vain Claude Code -agentin voi siirtää, koska Tervin ei tunne minkään muun agentin keskustelua",
+  "move.off.working": "Sen agentti työskentelee. Siirrä se, kun agentti on levossa",
+  "move.off.waiting": "Sen agentti odottaa vastaustasi. Vastaa sille ennen siirtoa",
+  "move.title": "Siirrä kohteen {key} agentti toiselle koneelle",
+  "move.what":
+    "Se pysäytetään täällä ja jatkaa siellä keskustelunsa ja commitoimattoman työnsä kanssa. Joko kaikki siirtyy tai ei mitään.",
+  "move.noHosts": "Ssh-asetuksesi eivät nimeä yhtään konetta.",
+  "move.machine": "Kone",
+  "move.machine.pick": "Valitse kone",
+  "move.machines": "Isännät ssh configissasi",
+  "move.repo": "Projektin kansio kohteessa {host}",
+  "move.asks":
+    "Tarkista kysyy kohteelta {host}, mitä sillä on. Sille kerrotaan tämä kansio eikä mitään muuta.",
+  "move.asking": "Kysytään kohteelta {host}, mitä sillä on…",
+  "move.check": "Tarkista",
+  "move.notStopped":
+    "Siellä Tervin ei voi pysäyttää sen komentoja eikä kysyä sinulta niistä. Agentin omat kysymykset odottavat sen paneelissa.",
+  "move.host": "Kone ja sen avain",
+  "move.goes": "Mitä siirtyy ja minne",
+  "move.goes.commits": "Kohteesta {host} puuttuu {n, plural, one {# commit} other {# commitia}}.",
+  "move.changed":
+    "{n, plural, one {Yksi muutettu tiedosto, lähetetään} other {# muutettua tiedostoa, lähetetään}}",
+  "move.new": "{n, plural, one {Yksi uusi tiedosto, lähetetään} other {# uutta tiedostoa, lähetetään}}",
+  "move.removed":
+    "{n, plural, one {Yksi poistettu tiedosto, poistetaan sieltäkin} other {# poistettua tiedostoa, poistetaan sieltäkin}}",
+  "move.talk": "Keskustelu",
+  "move.talk.size": "Yhteensä {size}, ja sen ohessa {n, plural, one {# tiedosto} other {# tiedostoa}}.",
+  "move.talk.secret": "Siinä on kaikki, mitä agentti luki tai tulosti täällä, myös mahdolliset salaisuudet.",
+  "move.ignored":
+    "{n, plural, one {Yksi ohitettu tiedosto, ei lähetetä} other {# ohitettua tiedostoa, ei lähetetä}}",
+  "move.stays": "Mitä muuta jää tänne",
+  "move.checks": "Löytyi kohteesta {host}",
+  "move.misses": "Mitä sillä ei siellä ole",
+  "move.command": "Komento siellä",
+  "move.message": "Ensimmäinen viesti, jonka se saa siellä",
+  "move.left":
+    "Jäi kohteeseen {host} siirrosta, joka ei valmistunut. Siirto poistaa sen ensin, jos mitään siinä ei ole sen jälkeen muutettu",
+  "move.byHand":
+    "Täällä oleva kopio säilyy, se merkitään tilaan Moved, eikä Tervin käynnistä sitä uudelleen. Komennon claude --resume ajamista käsin ei estetä: silloin se olisi käynnissä molemmissa paikoissa.",
+  "move.press": "Siirrä kohteeseen {host}",
+  "move.cancel": "Peruuta",
+  "move.close": "Sulje",
+  "move.step.looking": "Katsotaan molemmat puolet vielä kerran…",
+  "move.step.stopping": "Pysäytetään täällä…",
+  "move.step.packing": "Pakataan…",
+  "move.step.sending": "Lähetetään…",
+  "move.step.checking": "Tarkistetaan siellä…",
+  "move.step.starting": "Käynnistetään siellä…",
+  "move.giveUp": "Jatka silti täällä",
+  "move.giveUp.why":
+    "Yhdistä uudelleen kysyy koneelta ja ratkaisee asian. Täällä jatkaminen ei kysy keneltäkään. Jos se on käynnissä siellä, se on sitten käynnissä kahdesti.",
   "scf.card": "SCF-run {id}, palvelin {server}, pyydetty {at}. SCF:n oma, ei tämän Taskin tila.",
   "scf.card.unseen": "SCF:lle lähetettiin käynnistys, aika {at}, eikä sen vastausta nähty.",
   "scf.steer": "Tämä run on SCF:n. Ohjaa sitä SCF:ssä.",
@@ -703,6 +756,8 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.close": "Selvä",
   "menu.keyboard.title": "Avaa näppäimistöohjeen: jokainen sidonta sellaisena kuin se on nyt.",
   "menu.log": "Virheenkorjausloki",
+  "menu.log.title":
+    "Avaa Diagnostiikan: rivit, jotka tämä ikkuna on pitänyt muistissa. Itse tapahtumat ovat levyllä.",
   "menu.docs": "Dokumentaatio",
   "menu.releases": "Julkaisutiedot",
   "menu.issues": "Ilmoita ongelmasta",
@@ -1987,6 +2042,46 @@ export const LINES: LanguageFile["LINES"] = {
   "webpage.cut": "katkaistu: sivu on pidempi kuin Tervin liittää",
   "webpage.text": "Sivun teksti",
   "webpage.close": "Sulje",
+  "keptSignIns.palette": "Avaa verkkosivu ja pysy kirjautuneena",
+  "keptSignIns.palette.ask":
+    "Kirjoita sivuston https-osoite. Return avaa sen ikkunassa, joka säilyttää kirjautumisesi: Tervin ei anna yhdenkään agentin avata, lukea tai ohjata sitä.",
+  "keptSignIns.label": "Säilytetäänkö kirjautumisesi?",
+  "keptSignIns.problem": "Kirjautumiset säilyttävä ikkuna ei avautunut",
+  "keptSignIns.what":
+    "Mitä säilytetään: evästeet, joilla on päättymispäivä, ja se, mitä sivustot tallentavat sivulle. Sivusto, joka säilyttää kirjautumisensa muulla tavalla, kysyy sinulta uudelleen joka kerta.",
+  "keptSignIns.where":
+    "Missä: yhdessä salatussa tiedostossa tällä Macilla, jonka avain on Keychainissasi. Mitään ei oteta Safarista tai muusta selaimesta.",
+  "keptSignIns.agents":
+    "Agentit eivät voi käyttää tätä ikkunaa, eikä Tervin kerro niille, että se on olemassa.",
+  "keptSignIns.programs":
+    "Agentti on myös ohjelma, joka toimii sinuna. Se, mikä pitää tällaisen ohjelman poissa avaimelta, on macOS:n oma kysymys, joka ei ole muuri: jos ohjelma pyytää kohdetta ”Tervin browser profile” etkä juuri avannut tätä ikkunaa, vastaa Deny.",
+  "keptSignIns.not":
+    "Kirjautuminen Googlella ei toimi täällä, eivätkä passkeyt, ponnahdusikkunat ja lataukset. Kun 30 päivää on kulunut ilman käyttöä, Tervin poistaa säilytetyt tiedot.",
+  "keptSignIns.make": "Luo profiili",
+  "keptSignIns.cancel": "Peruuta",
+  "keptSignIns.close": "Sulje",
+  "keptSignIns.forget": "Unohda kaikki",
+  "keptSignIns.forget.sure": "Kyllä, unohda kaikki",
+  "keptSignIns.settings": "Ikkuna, joka säilyttää kirjautumiset",
+  "keptSignIns.settings.hint":
+    "Sen avaa ”Avaa verkkosivu ja pysy kirjautuneena” komentopaletissa. Evästeet ja se, mitä sivustot tallentavat, ovat yhdessä salatussa tiedostossa, jonka avain on Keychainissasi. Agentit eivät voi käyttää ikkunaa.",
+  "keptSignIns.settings.kept": "Säilytetään tällä Macilla",
+  "keptSignIns.settings.none": "Mitään ei säilytetä.",
+  "keptSignIns.settings.broken":
+    "Avain on Keychainissasi ja sen tiedosto on poissa, joten mitään ei voi avata.",
+  "keptSignIns.settings.last":
+    "Viimeksi käytetty {when}. Poistetaan, kun 30 päivää on kulunut ilman käyttöä.",
+  "keptSignIns.settings.sites": "Sivustot, joilta on säilytetty jotakin: {sites}",
+  "keptSignIns.settings.notYet": "Ikkuna on auki. Sen sivustot luetellaan, kun siinä on latautunut sivu.",
+  "keptSignIns.settings.noSites": "Ikkuna on auki. Yhdeltäkään sivustolta ei ole vielä säilytetty mitään.",
+  "keptSignIns.settings.closed":
+    "Tieto siinä olevista sivustoista on salatun tiedoston sisällä, joten ne luetellaan vain ikkunan ollessa auki.",
+  "keptSignIns.settings.sure":
+    "Tämä sulkee ikkunan ja kirjaa sinut ulos kaikilta siinä olevilta sivustoilta. Sitä ei voi kumota.",
+  "keptSignIns.settings.yes": "Unohda",
+  "keptSignIns.settings.keep": "Säilytä",
+  "settings.nav.browser": "Selain",
+  "settings.section.browser": "Säilyttääkö internet-ikkuna kirjautumisesi, ja niiden unohtaminen.",
   "agentsmd.ask": "Pyydä ensimmäistä AGENTS.md-tiedostoa",
   "agentsmd.exists": "Tämän projektin juuressa on jo AGENTS.md, joten viestikenttään ei laitettu mitään.",
   "agentsmd.note": "Laittaa pyynnön viestikenttään. Sinä luet ja lähetät sen.",
