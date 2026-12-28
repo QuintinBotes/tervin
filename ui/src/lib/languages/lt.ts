@@ -109,11 +109,11 @@ export const LINES: LanguageFile["LINES"] = {
   "app.tabMuted": "nutildyta",
   "app.tabMuted.some": "iš dalies nutildyta",
   "app.tabMuted.tab":
-    "Ši kortelė nutildyta: jokio macOS skydelio, garso ar šokinėjimo. Tai, kas laukia jūsų, vis tiek rodoma.",
+    "Ši kortelė nutildyta: jokio macOS iškylančio pranešimo, garso ar šokinėjimo. Tai, kas laukia jūsų, vis tiek rodoma.",
   "app.tabMuted.project":
-    "Jos projektas nutildytas: jokio macOS skydelio, garso ar šokinėjimo. Tai, kas laukia jūsų, vis tiek rodoma.",
+    "Jos projektas nutildytas: jokio macOS iškylančio pranešimo, garso ar šokinėjimo. Tai, kas laukia jūsų, vis tiek rodoma.",
   "app.tabMuted.some.why":
-    "Vienas šios kortelės skydelis priklauso nutildytam projektui: iš jo jokio macOS skydelio, garso ar šokinėjimo.",
+    "Vienas šios kortelės skydelis priklauso nutildytam projektui: iš jo jokio macOS iškylančio pranešimo, garso ar šokinėjimo.",
   "app.folderColour": "Aplanko spalva: {colour} ({folder})",
   "app.notice.tabPulls": "Jungiklis neįrašytas, todėl liko kaip buvo: {reason}",
   "app.notice.folderColour": "Aplanko spalva neįrašyta, todėl niekas nepasikeitė: {reason}",
@@ -1167,7 +1167,7 @@ export const LINES: LanguageFile["LINES"] = {
     "rodoma {shown} iš {loaded} · naujausi viršuje · naujausi {limit}, tiek siekia šis sąrašas",
   "ledger.thread.open": "Thread",
   "ledger.thread.why":
-    "Atverti Tervin įrašą apie agento seansą, prie kurio šis vykdymas priskirtas: jo užklausas, tai, ką jis pakeitė, ir kas buvo atmesta.",
+    "Atidaryti Tervin įrašą apie agento seansą, prie kurio šis vykdymas priskirtas: jo užklausas, tai, ką jis pakeitė, ir kas buvo atmesta.",
   "ledger.thread.gone":
     "Tos Thread gijos šioje darbo srityje nebėra. Saugojimo taisyklės apkarpo agentų istoriją, o Ledger eilutė pergyvena tai, ką ji nurodo.",
   "ledger.back": "Grįžti į Ledger",
@@ -1445,7 +1445,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.cost.none.why":
     "Sąnaudų momentinės nuotraukos negauta. Runtime, kuris neįkainoja savo ėjimų, jos nesiunčia, o išsaugota Thread gija neturi įvykių, kol neatveriama.",
   "deck.plan": "Planas",
-  "deck.plan.why": "Atverti šios Thread gijos planą",
+  "deck.plan.why": "Atidaryti šios Thread gijos planą",
   "deck.forget": "Pamiršti",
   "deck.forget.why": "Pamiršti „{title}“: laiko juosta dingsta, jos Block blokai lieka",
   "agents.role.none": "be vaidmens",
@@ -1773,7 +1773,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.handoff": "Perduoti",
   "thread.handoff.preparing": "Ruošiama…",
   "thread.handoff.why":
-    "Atverti šios Thread gijos įrašą kaip paketą kitam agentui: perskaityti, redaguoti ir siųsti. Niekas nesiunčiama, kol nepaspaudžiate „Siųsti“ arba „Paleisti“.",
+    "Atidaryti šios Thread gijos įrašą kaip paketą kitam agentui: perskaityti, redaguoti ir siųsti. Niekas nesiunčiama, kol nepaspaudžiate „Siųsti“ arba „Paleisti“.",
   "thread.hook.failed": "nepavyko (išėjimo kodas {code})",
   "thread.hook.failedWith": "nepavyko (išėjimo kodas {code}): {message}",
   "thread.hook.times": "{n} k.",
@@ -2268,7 +2268,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Įrašyta su klavišais, kurių ši versija negali perskaityti. Nustatymai, skiltis „Klaviatūra“, tai išvardija.",
   "keys.footer":
     "Jums galiojantys deriniai, įskaitant numatytuosius. Derinys, į kurį Tervin neatsako, nepakeistas pasiekia skydelyje veikiančią programą.",
-  "keys.settings": "Atverti Nustatymus",
+  "keys.settings": "Atidaryti Nustatymus",
   "keys.close": "Uždaryti",
   "explorer.label": "Failai",
   "explorer.root.none": "Nėra katalogo",
@@ -2478,7 +2478,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pagePane.hidden":
     "Puslapis paslėptas, kol kažkas jį dengia arba kol dalis šio skydelio nematoma. Kai jis grįš, paspauskite Return čia, kad jame rašytumėte.",
   "pagePane.gone": "Puslapis užsidarė. Iš jo nieko neišsaugota.",
-  "pagePane.again": "Atverti dar kartą",
+  "pagePane.again": "Atidaryti dar kartą",
   "pagePane.notKept":
     "Tervin neįrašo, kur buvote internete, todėl šio puslapio adreso čia nebėra. Įveskite jį, kad atvertumėte puslapį dar kartą.",
   "pagePane.address": "Adresas",
@@ -2486,7 +2486,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pagePane.notTerminal": "Šis skydelis rodo tinklalapį, o ne terminalą. Pirmiausia sufokusuokite terminalą.",
   "pagePane.noFind": "Paieška veikia terminale arba faile, o šis skydelis rodo tinklalapį.",
   "previews.split": "Atidaryti padalijime",
-  "previews.split.why": "Atverti šį adresą dar kartą skydelyje šalia židinyje esančio. Šis langas lieka.",
+  "previews.split.why": "Atidaryti šį adresą dar kartą skydelyje šalia židinyje esančio. Šis langas lieka.",
   "filePane.unsaved": "Neįrašyta",
   "filePane.kept":
     "Neįrašytas {path} tekstas laikomas šiame lange, kol Tervin neužsidaro. Atverkite failą dar kartą, kad jį įrašytumėte.",
@@ -2756,12 +2756,12 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.notice.rendererAutomatic":
     "Piešimo priemonės pasirinkimas grąžintas į automatinį, o bet koks ankstesnio pažeminimo įrašas išvalytas.",
   "session.unread":
-    "Tervin nepavyko perskaityti jūsų paskutinio seanso. Jis paliekamas, koks yra, ir šio lango kortelės ant jo neįrašomos. Norėdami jo atsisakyti ir vėl įrašinėti, Nustatymuose išjunkite „Atverti paskutinį seansą“ (tai ištrina visų langų išsaugotus seansus), o tada įjunkite.",
+    "Tervin nepavyko perskaityti jūsų paskutinio seanso. Jis paliekamas, koks yra, ir šio lango kortelės ant jo neįrašomos. Norėdami jo atsisakyti ir vėl įrašinėti, Nustatymuose išjunkite „Atidaryti paskutinį seansą“ (tai ištrina visų langų išsaugotus seansus), o tada įjunkite.",
   "settings.notice.sessionDeleted": "Išsaugotas išdėstymas ir terminalo išvestis ištrinti.",
   "settings.notice.sessionNotDeleted":
     "Išsaugotas išdėstymas ir terminalo išvestis ištrinti ne visi, todėl dalis gali likti šiame Mac. Tervin bandys dar kartą kaskart, kai būtų įrašęs. Priežastis: {reason}",
   "settings.notice.reopenNotStored":
-    "„Atverti paskutinį seansą“ įrašyti nepavyko, todėl kitas paleidimas gali vadovautis ankstesniu nustatymu. Jei jis buvo išjungtas, paleidimas ištrina išsaugotą išdėstymą ir terminalo išvestį. Perjunkite dar kartą, kad bandytumėte. Priežastis: {reason}",
+    "„Atidaryti paskutinį seansą“ įrašyti nepavyko, todėl kitas paleidimas gali vadovautis ankstesniu nustatymu. Jei jis buvo išjungtas, paleidimas ištrina išsaugotą išdėstymą ir terminalo išvestį. Perjunkite dar kartą, kad bandytumėte. Priežastis: {reason}",
   "settings.profile.loginShell": "jūsų prisijungimo shell",
   "settings.profile.needsName": "Terminalo profiliui reikia pavadinimo. Jį rodo parinkiklis.",
   "settings.profile.unreadable":
@@ -2820,7 +2820,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Atjungti šio lango valdymo režimo ryšį. Seansas ir viskas jame veikia toliau tmux.",
   "connections.title.forgetArrangement": "Pamiršti šį išdėstymą. Niekas atverta nepaveikiama.",
   "connections.title.forgetConnection": "Pamiršti šį įrašytą ryšį. Pats serveris neliečiamas.",
-  "connections.title.launchArrangement": "Atverti šį išdėstymą šalia to, kas jau atverta",
+  "connections.title.launchArrangement": "Atidaryti šį išdėstymą šalia to, kas jau atverta",
   "connections.title.name": "Suteikite šiam ryšiui savo pavadinimą, kurį saugo Tervin",
   "connections.title.noAnswer": "Jokio atsako. Ugniasienė, miegas ar dingimas: iš čia neatskiriama",
   "connections.title.refused": "Serveris atsakė, bet niekas neklauso tame prievade",
@@ -2916,14 +2916,14 @@ export const LINES: LanguageFile["LINES"] = {
   "hostCopy.show": "Rodyti komandą",
   "hostCopy.agree":
     "Atveria skydelį su šia laukiančia komanda. Niekas nekopijuojama, kol ten nepaspaudžiate Return.",
-  "hostCopy.press": "Atverti skydelį su ja",
+  "hostCopy.press": "Atidaryti skydelį su ja",
   "hostCopy.pane": "Kopijavimas · {host}",
   "hostCopy.shell":
     "Jūsų shell kabutę, atvirkštinį brūkšnį ar && skaito savaip, todėl Tervin negali jam parašyti šios komandos.",
-  "keptShell.open": "Atverti išliekantį shell",
+  "keptShell.open": "Atidaryti išliekantį shell",
   "keptShell.open.why":
     "Saugomas paties serverio tmux. Ką jis ten daro, perskaitote prieš ką nors siunčiant.",
-  "keptShell.sheet": "Atverti išliekantį shell serveryje {host}",
+  "keptShell.sheet": "Atidaryti išliekantį shell serveryje {host}",
   "keptShell.folder": "Aplankas serveryje {host}",
   "keptShell.show": "Rodyti, ką jis daro",
   "keptShell.reaches": "Pasiekia",
@@ -3081,7 +3081,7 @@ export const LINES: LanguageFile["LINES"] = {
   "integrations.test": "Testuoti ryšį: siunčia į {hosts}",
   "integrations.saveFirst": "Įrašykite {variable}, kad išbandytumėte.",
   "integrations.testing": "Testuojama…",
-  "integrations.board": "Lentos sinchronizavimas",
+  "integrations.board": "Board sinchronizavimas",
   "integrations.board.none": "{trackers}. Neprijungta nė viena.",
   "integrations.board.answered": "{name} atsakė {time}",
   "integrations.board.rest": "Neprijungta: {trackers}",
@@ -3137,7 +3137,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notices.volume.line": "Šio Mac garsumo dalis. macOS neleidžia Tervin nustatyti numatytojo garso garsumo.",
   "notices.mutes": "Nutildyti projektai",
   "notices.mutes.line":
-    "Iš projekto aplanko ar jo Git worktree – jokio macOS skydelio, garso ar šokinėjimo. Tai, kas laukia jūsų, Tervin vis tiek rodo, o Slack vadovaujasi savo jungikliais. Saugoma šiame Mac, niekada projekte.",
+    "Iš projekto aplanko ar jo Git worktree – jokio macOS iškylančio pranešimo, garso ar šokinėjimo. Tai, kas laukia jūsų, Tervin vis tiek rodo, o Slack vadovaujasi savo jungikliais. Saugoma šiame Mac, niekada projekte.",
   "notices.mutes.none": "Nenutildytas joks projektas.",
   "notices.mutes.add": "Nutildyti {project}",
   "notices.mutes.remove": "Įjungti garsą",
@@ -3416,14 +3416,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.noPane": "Nėra skydelio, kuriame tai vykdyti.",
   "settings.diagnostics": "Diagnostika",
   "settings.diagnostics.line": "Žurnalai, daemon, kelių indeksas ir įrankių versijos.",
-  "settings.diagnostics.open": "Atverti diagnostiką",
+  "settings.diagnostics.open": "Atidaryti diagnostiką",
   "settings.skills": "Projekto įgūdžiai",
   "settings.skills.none":
     "Tervin įrašo .tervin/skills/ tik tada, kai Diagnostikoje patvirtintą pastabą paverčiate įgūdžiu, o šiame projekte tokių nėra.",
   "settings.skills.some":
     "{n, plural, one {# įgūdis} few {# įgūdžiai} many {# įgūdžio} other {# įgūdžių}} .tervin/skills/ aplanke: {names}. Tervin prideda jį tik kai paverčiate patvirtintą pastabą.",
   "settings.skills.reading": "Skaitomas .tervin/skills/…",
-  "settings.skills.open": "Atverti Diagnostiką",
+  "settings.skills.open": "Atidaryti Diagnostiką",
   "settings.warden": "Warden",
   "settings.warden.reading": "Ieškoma Warden CLI…",
   "settings.warden.line": "CLI {cli} · saugykla {store}",
@@ -3581,7 +3581,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.lookAgain.found":
     "Patikrinta iš naujo: rasta {observed}, nerasta {absent}, nepavyko patikrinti {unproven}. {names}",
   "settings.label.externalControl": "Išorinis valdymas",
-  "settings.label.agentTeams": "Atverti Claude agentų komandas padalijimais",
+  "settings.label.agentTeams": "Atidaryti Claude agentų komandas padalijimais",
   "settings.label.ctlMode": "Kam atsako išorinis valdymas",
   "settings.ctlMode.spawned": "Programoms, paleistoms Tervin skydelyje",
   "settings.ctlMode.sameUser": "Bet kuriai jūsų vardu veikiančiai programai",
@@ -3613,7 +3613,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.policyRules": "Politikos taisyklės",
   "settings.label.projectInstructions": "Ką šis projektas jau sako agentams",
   "settings.label.promptEditing": "Užklausos redagavimas",
-  "settings.label.reopenLastSession": "Atverti paskutinį seansą",
+  "settings.label.reopenLastSession": "Atidaryti paskutinį seansą",
   "settings.label.retentionWindow": "Saugojimo laikotarpis",
   "settings.label.runHelp": "Vykdyti komandą su --help, kai shell nieko nesiūlo",
   "settings.label.sealCheck": "Antspaudo patikra",
@@ -3804,7 +3804,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.retention.days": "{n, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}",
   "settings.retention.unread":
     "Tervin nepavyko to perskaityti. Langas, kurio jis negali perskaityti, nieko neištrina.",
-  "settings.retention.open": "Atverti Istoriją",
+  "settings.retention.open": "Atidaryti Istoriją",
   "settings.retention.route":
     "Uždaro Nustatymus ir atveria Istoriją, kur laikotarpis nustatomas šalia jo apkarpomų transkripcijų.",
   "settings.seal.hint":
@@ -3871,7 +3871,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Įrašo, ko prašyta, kas nuspręsta, kieno ir kas vykdyta. Įrašai, senesni už istorijos nustatymą, ištrinami.",
   "settings.policyRules.hint":
     "Patvirtinimai priklauso Tervin, kad ir kuris agentas veiktų. Patvirtinimas susietas su konkrečiu veiksmu: patvirtinus `rm -rf build`, niekada nepatvirtinama `rm -rf /`.",
-  "settings.label.boardRules": "Lentos taisyklės",
+  "settings.label.boardRules": "Board taisyklės",
   "settings.boardRules.hint":
     "Daugiausiai 10 perkėlimų pagal taisyklę po vieno pakeitimo. Tai peržengusi taisyklė pati išsijungia ir čia tai pasako.",
   "settings.label.routines": "Rutinos",
@@ -3991,7 +3991,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.discoveredRuntimes.hint": "Visi Tervin atpažįstami agentai, turintys gilų adapterį ar ne.",
   "settings.breaker.none": "Nėra kuo naudotis",
   "settings.breaker.link":
-    "Tervin klausia `cb` tik ten, kur atvertas grandinės pertraukiklio seansas, ir tada jo atsisakymas galioja, kad ir ką leistų jūsų taisyklės. Įskiepis nededa `cb` į jokį PATH: susiekite circuit-breaker bin/cb į katalogą PATH, arba kiekvienas veiksmas atvertame seanse bus atmestas.",
+    "Tervin klausia `cb` tik ten, kur atvertas circuit-breaker seansas, ir tada jo atsisakymas galioja, kad ir ką leistų jūsų taisyklės. Įskiepis nededa `cb` į jokį PATH: susiekite circuit-breaker bin/cb į katalogą PATH, arba kiekvienas veiksmas atvertame seanse bus atmestas.",
   "settings.breaker.evals":
     "Jo paties vertinimai įskiepio variantą įvertino blogiau trimis iš penkių atvejų ir geriau nė vienu (vidutinis skirtumas -0.147), nuo tada pakartotinai nevertinta.",
   "settings.foundAgents.hint":
@@ -4087,7 +4087,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Kliento id, kurio reikia šiai paslaugai. Užregistruokite ten http://127.0.0.1/callback su bet kuriuo prievadu",
   "settings.mcp.sheet.ownId": "Kliento id, jei turite savo",
   "settings.mcp.sheet.idFirst": "Pirmiausia nurodykite kliento id.",
-  "settings.mcp.sheet.signIn": "Atverti naršyklę ir prisijungti",
+  "settings.mcp.sheet.signIn": "Atidaryti naršyklę ir prisijungti",
   "settings.mcp.close": "Uždaryti",
   "settings.mcp.addOne": "Pridėti serverį…",
   "settings.mcp.form": "Pridėti MCP serverį",
@@ -4157,7 +4157,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keepTerminals.next":
     "Taikoma nuo kito paleidimo. Išjungus nauji terminalai baigiasi su Tervin, o jau laikomi lieka, kol jų nesustabdote.",
   "settings.keepTerminals.needsRestore":
-    "„Atverti paskutinį seansą“ išjungta, todėl prie jų negrįžtų joks skydelis.",
+    "„Atidaryti paskutinį seansą“ išjungta, todėl prie jų negrįžtų joks skydelis.",
   "settings.keepTerminals.none": "Nelaikomas joks terminalas.",
   "settings.keepTerminals.attach": "Juos gali parodyti bet kuris kitas terminalas: tervin attach.",
   "settings.label.attachPrefix": "tervin attach prefikso klavišas",
@@ -4950,7 +4950,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.knowledge.add": "Pridėti pastabą",
   "diagnostics.knowledge.promote": "Paversti įgūdžiu",
   "diagnostics.knowledge.skillName": "Įgūdžio aplanko pavadinimas: a-z, 0-9 ir brūkšneliai",
-  "graph.preview.open": "Atverti grafą",
+  "graph.preview.open": "Atidaryti grafą",
   "graph.views.label": "Ką rodo Graph",
   "graph.views.agents": "Agentai",
   "graph.views.code": "Kodas",
@@ -5333,7 +5333,7 @@ export const LINES: LanguageFile["LINES"] = {
   "app.newWindow": "Naujas langas",
   "app.noTabToGoTo": "Nėra kortelės {arg}, į kurią eiti; juostoje jų yra {n}.",
   "app.theTurnWasNotInterrupted": "Ėjimas nenutrauktas, todėl tebevyksta: {reason}",
-  "app.openAProject": "Atverti projektą",
+  "app.openAProject": "Atidaryti projektą",
   "app.noProject": "be projekto",
   "approvalSheet.thisLineHoldsCharactersThat":
     "Šioje eilutėje yra simbolių, kurie nieko nepiešia, todėl ji ne visai tokia, kokia atrodo: {unseenIn}.",
@@ -5342,7 +5342,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.stoppable": "Ar galima sustabdyti",
   "approvalSheet.afterwards": "Po to",
   "approvalSheet.tervinCannotUndoItYour":
-    "Tervin negali to anuliuoti. Jūsų atsakymas patenka į audito žurnalą, Nustatymuose, „Rules“.",
+    "Tervin negali to anuliuoti. Jūsų atsakymas patenka į audito žurnalą, Nustatymuose, „Taisyklės“.",
   "approvalSheet.workingDirectory": "Darbinis katalogas",
   "approvalSheet.host": "Serveris",
   "approvalSheet.whateverYouChooseGoesTo":
@@ -5475,7 +5475,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.newTab": "Nauja kortelė",
   "commandPalette.newPane": "Naujas skydelis",
   "commandPalette.newThread": "Nauja Thread gija",
-  "commandPalette.openThread": "Atverti Thread giją, {title}",
+  "commandPalette.openThread": "Atidaryti Thread giją, {title}",
   "commandPalette.newPane2": "Naujas skydelis · {name}",
   "commandPalette.defaultForNewPanes": "numatytasis naujiems skydeliams",
   "commandPalette.commandHistory": "Komandų istorija",
@@ -5488,7 +5488,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.notEnabled": "· neįgalinta",
   "commandPalette.readingOnly": "· tik skaitymas",
   "commandPalette.jumpToADirectory": "Pereiti į katalogą",
-  "commandPalette.openADifferentProject": "Atverti kitą projektą",
+  "commandPalette.openADifferentProject": "Atidaryti kitą projektą",
   "commandPalette.untilTheFocusedPaneMoves": "kol pasirinktas skydelis jo neperkelia",
   "commandPalette.findInTerminal": "Ieškoti terminale",
   "commandPalette.splitRight": "Padalyti į dešinę",
@@ -5514,7 +5514,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.inReview": "Review",
   "commandPalette.commitAndPush": "Commit ir push",
   "commandPalette.compareWithABranchOr": "Palyginti su šaka ar commit",
-  "commandPalette.openAPullRequestFrom": "Atverti pull request iš šakos",
+  "commandPalette.openAPullRequestFrom": "Atidaryti pull request iš šakos",
   "commandPalette.blameAFile": "Blame failui",
   "commandPalette.stashes": "Stash įrašai",
   "commandPalette.rebaseABranch": "Rebase šakai",
@@ -5556,7 +5556,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.nameForThisLayout": "Šio išdėstymo pavadinimas",
   "commandPalette.keyboardReference": "Klaviatūros žinynas",
   "commandPalette.welcomeToTervin": "Sveiki, čia Tervin",
-  "commandPalette.openSettings": "Atverti nustatymus",
+  "commandPalette.openSettings": "Atidaryti nustatymus",
   "commandPalette.rebuildTheFileIndex": "Atkurti failų indeksą",
   "commandPalette.agent": "Agentas: {name}",
   "commandPalette.noRunnableCells": "nėra vykdomų langelių",
@@ -5811,7 +5811,7 @@ export const LINES: LanguageFile["LINES"] = {
   "launchModal.lane2": ", takelis {letter}",
   "launchModal.roleRecordedOnTheTask": "Task užduotyje įrašytas Role vaidmuo",
   "launchModal.noRolesAreDefinedIn":
-    "Šiame projekte neapibrėžta jokių vaidmenų, todėl šis paleidimas jokio neįrašo. Vaidmuo apibrėžiamas per „Nustatymai“ → „Advanced“ → „Roles“.",
+    "Šiame projekte neapibrėžta jokių vaidmenų, todėl šis paleidimas jokio neįrašo. Vaidmuo apibrėžiamas per „Nustatymai“ → „Išplėstiniai“ → „Role vaidmenys“.",
   "launchModal.role": "Role vaidmuo",
   "launchModal.selectABaseBranch": "Pasirinkite bazinę šaką",
   "launchModal.localBranches": "Vietinės šakos",
@@ -6042,7 +6042,7 @@ export const LINES: LanguageFile["LINES"] = {
   "promptHistory.copy": "Kopijuoti",
   "promptHistory.loadThisPromptIntoThe": "Įkelti šią užklausą į „Agentų“ rašymo langelį. Ji neišsiunčiama.",
   "promptHistory.reuse": "Naudoti dar kartą",
-  "promptHistory.openThread": "Atverti Thread giją",
+  "promptHistory.openThread": "Atidaryti Thread giją",
   "promptHistory.tervinCouldNotReadHow":
     "Tervin nepavyko perskaityti, kiek laiko saugoma agentų istorija, todėl žemiau joks laikotarpis nepažymėtas. Niekas netrinama pagal nustatymą, kurio negalima perskaityti. {retentionUnread}",
   "promptHistory.keepAgentHistoryFor": "Agentų istoriją saugoti",
@@ -6201,7 +6201,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.paste": "Įklijuoti",
   "terminalPane.selectAll": "Pažymėti viską",
   "terminalPane.select": "Pažymėti: {kind}",
-  "terminalPane.openWithDefaultApplication": "Atverti numatytąja programa",
+  "terminalPane.openWithDefaultApplication": "Atidaryti numatytąja programa",
   "terminalPane.sendSelectionToAgent": "Siųsti pažymėtą tekstą agentui",
   "terminalPane.searchInThisPane": "Ieškoti šiame skydelyje",
   "terminalPane.renamePane": "Pervadinti skydelį",
@@ -6213,10 +6213,10 @@ export const LINES: LanguageFile["LINES"] = {
     "Įjungus aptvertąjį įklijavimą savo shell, šis klausimas išnyksta.",
   "terminalPane.cancel": "Atšaukti",
   "terminalPane.confirmOpeningAPathOutside": "Patvirtinkite kelio už projekto ribų atvėrimą",
-  "terminalPane.openAPathOutsideThe": "Atverti kelią už projekto ribų?",
+  "terminalPane.openAPathOutsideThe": "Atidaryti kelią už projekto ribų?",
   "terminalPane.opensInTheEditorYou": "Atsiveria rengyklėje, kurią pasirinkote „Nustatymuose“.",
   "terminalPane.opensWithYourDefaultApplication": "Atsiveria numatytąja šio failo programa.",
-  "terminalPane.open": "Atverti",
+  "terminalPane.open": "Atidaryti",
   "themeEditor.defaultTextInTheWell": "Numatytasis tekstas šulinyje",
   "themeEditor.cursor": "Žymeklis",
   "themeEditor.copy": "{name} kopija",
@@ -6354,7 +6354,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Peržiūrėta tik šio pavyzdžio pradžia. Likusi dalis ilgesnė, nei Tervin patikrina vienu kartu, todėl apie ją nieko neteigiama.",
   "triggers.thisProjectHasNoCommitted": "Šiame projekte nėra į commit įtrauktų trigger. Jie yra",
   "triggers.inTheRepositoryWhichTervin": "repozitorijoje, kurią Tervin skaito ir niekada į ją nerašo.",
-  "triggers.openTheProjectDirectory": "Atverti projekto katalogą",
+  "triggers.openTheProjectDirectory": "Atidaryti projekto katalogą",
   "triggers.showsWhereItGoes": "parodo, kur jis turi būti.",
   "triggers.offInTheFile": "faile išjungta",
   "triggers.runs": "Vykdoma: {command}",
@@ -6443,7 +6443,7 @@ export const LINES: LanguageFile["LINES"] = {
     ", ir projekto failai per MCP, kiekvienas su atskiru jungikliu („Nustatymai“ › „Tiltas“)",
   "welcome.touchIdInFrontOf": "Touch ID prieš „High“ ir „Critical“ patvirtinimus",
   "welcome.bannersRaisedByAProgram":
-    "Skydelyje veikiančios programos rodomi pranešimų skydeliai („Nustatymai“ › „Pranešimai“)",
+    "Skydelyje veikiančios programos rodomi iškylantys pranešimai („Nustatymai“ › „Pranešimai“)",
   "welcome.tokenUseCostMachineLoad":
     "Token naudojimas, kaina, kompiuterio apkrova, įrankių versijos ir kiekvieno skydelio Python aplinka, Node versija bei Kubernetes kontekstas („Nustatymai“ › „Rodmenys“)",
   "welcome.nothingLeavesThisMachineThat": "Iš šio kompiuterio neiškeliauja niekas, ko jūs nepridėjote.",
@@ -6463,7 +6463,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Šio projekto .tervin/ pasikeitė nuo tada, kai buvo įjungtas, todėl nieko jame paleisti negalima, kol jis nebus perskaitytas iš naujo.",
   "workflows.thisProjectsTervinIsNot":
     "Šio projekto .tervin/ neįjungtas, todėl nieko jame paleisti negalima, kol nebus perskaitytos komandų eilutės.",
-  "workflows.openProjectDirectory": "Atverti projekto katalogą",
+  "workflows.openProjectDirectory": "Atidaryti projekto katalogą",
   "workflows.discoveryStoppedAtItsCap":
     "Paieška sustojo ties savo riba, todėl čia tik dalis to, kas ten yra, o ne viskas.",
   "workflows.aWorkflowRunsInThe":
@@ -6528,11 +6528,11 @@ export const LINES: LanguageFile["LINES"] = {
     "Laukiama, kol pagrindinė programa pasakys, kur veda šis katalogas.",
   "workspaceDirectory.theRepository": "repozitorija",
   "workspaceDirectory.resolvedInsideAtTheLast":
-    "Paskutinio patikrinimo, kurį šis langas dar kartą atlieka paspaudus „Atverti“ prieš paleidžiant shell, metu kelias buvo {root} viduje. Po to patikrinimo perkeltas, pakeistas ar pašalintas katalogas daugiau netikrinamas.",
+    "Paskutinio patikrinimo, kurį šis langas dar kartą atlieka paspaudus „Atidaryti“ prieš paleidžiant shell, metu kelias buvo {root} viduje. Po to patikrinimo perkeltas, pakeistas ar pašalintas katalogas daugiau netikrinamas.",
   "workspaceDirectory.theRootOf": "{root} šaknis",
   "workspaceDirectory.theRepositoryRoot": "repozitorijos šaknis",
   "workspaceDirectory.notResolvedAtThatCheck":
-    "Per tą patikrinimą nenustatytas, todėl šis skydelis paleidžiamas kataloge {root}; šis kelias po „Atverti“ patikrinimo taip pat daugiau netikrinamas.",
+    "Per tą patikrinimą nenustatytas, todėl šis skydelis paleidžiamas kataloge {root}; šis kelias po „Atidaryti“ patikrinimo taip pat daugiau netikrinamas.",
   "workspaceDirectory.notTyped": "Neįvesta",
   "workspaceDirectory.runs": "Vykdoma",
   "workspaceDirectory.typedNotRun": "Įvesta, neįvykdyta",
@@ -6558,7 +6558,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.sinceThisReviewWasDrawn":
     "po šios peržiūros nubraižymo, todėl niekas neatverta. Žemiau peržiūra perskaitoma iš naujo projektui, kuriame yra langas.",
   "workspaceDirectory.whileOpenWasCheckingSo":
-    "kol „Atverti“ tikrino, todėl niekas neatverta. Žemiau peržiūra perskaitoma iš naujo projektui, kuriame yra langas.",
+    "kol „Atidaryti“ tikrino, todėl niekas neatverta. Žemiau peržiūra perskaitoma iš naujo projektui, kuriame yra langas.",
   "workspaceDirectory.nothingWasOpenedSinceThis2":
     "Niekas neatverta: po šios peržiūros nubraižymo {changed}. Žemiau peržiūra perskaitoma iš naujo pagal tai, kas yra dabar.",
   "workspaceDirectory.reviewOfACommittedLayout": "Į commit įtraukto išdėstymo peržiūra",
@@ -6567,9 +6567,9 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.readingTheLayoutAndAsking":
     "Skaitomas išdėstymas ir pagrindinės programos klausiama, kur veda jo katalogai…",
   "workspaceDirectory.openAsksTheHostAgain":
-    "„Atverti“ dar kartą klausia pagrindinės programos ir atveria juos tik tada, jei niekas viršuje nepasikeitė. {count}",
+    "„Atidaryti“ dar kartą klausia pagrindinės programos ir atveria juos tik tada, jei niekas viršuje nepasikeitė. {count}",
   "workspaceDirectory.openAsksTheHostAgain2":
-    "„Atverti“ dar kartą klausia pagrindinės programos ir atveria šiuos skydelius tik tada, jei niekas viršuje nepasikeitė. Komandos įvedamos ir laukia Return.",
+    "„Atidaryti“ dar kartą klausia pagrindinės programos ir atveria šiuos skydelius tik tada, jei niekas viršuje nepasikeitė. Komandos įvedamos ir laukia Return.",
   "workspaceDirectory.askingTheHostAgain": "Pagrindinės programos klausiama dar kartą…",
   "workspaceDirectory.theHostDidNotSay":
     "Pagrindinė programa nepasakė, kur veda kiekvienas katalogas, todėl nieko atverti negalima.",
@@ -6577,7 +6577,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Du atsakymai nurodė skirtingas repozitorijos šaknis, todėl nieko atverti negalima.",
   "workspaceDirectory.nothingInThisLayoutCan": "Šiame išdėstyme nieko atverti negalima.",
   "workspaceDirectory.back": "Atgal",
-  "workspaceDirectory.open": "Atverti",
+  "workspaceDirectory.open": "Atidaryti",
   "panehead.pane": "{ordinal} skydelis",
   "panehead.paneName": "Skydelio vardas",
   "command.esc": "esc",
@@ -6599,8 +6599,8 @@ export const LINES: LanguageFile["LINES"] = {
   "board.stoppedAt": "Sustota ties {stoppedAt}",
   "board.sendBack": "Grąžinti",
   "board.runChecksAgain": "Vykdyti patikrinimus dar kartą",
-  "board.openReview": "Atverti „Review“",
-  "board.openTerminal": "Atverti terminalą",
+  "board.openReview": "Atidaryti „Review“",
+  "board.openTerminal": "Atidaryti terminalą",
   "chart.noDataYetThisSeries": "Duomenų dar nėra. Ši seka prasideda, kai runtime juos praneša.",
   "codeMap.noCargoTomlPackageJson":
     "Šio projekto šaknyje nėra Cargo.toml, package.json, pnpm-workspace.yaml ar graphify-out/graph.json. Iš šių failų skaitomas žemėlapis, o pats Tervin neanalizuoja jokio pradinio kodo, todėl be bent vieno nėra ko nupiešti.",
@@ -6780,7 +6780,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.copyingTheSelectedTrace": "Kopijuojama pasirinkta seka…",
   "runs.theStoredInlineOutputCould": "Nepavyko iškoduoti saugomos įterptosios išvesties.",
   "runs.checkpoints": "Checkpoint taškai",
-  "runs.openInReview": "Atverti srityje „Review“",
+  "runs.openInReview": "Atidaryti srityje „Review“",
   "runs.after": "po {command}",
   "runs.replay": "Atkurti",
   "runs.replay2": "Atkurti {name}",
@@ -6818,7 +6818,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Įrašyta Run eilutė ir antspaudas",
   "runs.findingsItLeftOnA": "Radiniai, kuriuos paliko Task užduotyje",
   "runs.theSidecarsClaimsKeptOn":
-    "Šalutinės programos teiginiai, saugomi Task užduotyje, srities „Review“ skiltyje „Iš recenzentų“. Antspaudas jų neapima.",
+    "Pagalbinės programos teiginiai, saugomi Task užduotyje, srities „Review“ skiltyje „Iš recenzentų“. Antspaudas jų neapima.",
   "runs.onlyTheFirst200Are": "Skaitoma tik pirmieji 200.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, Task užduotyje {taskId}.",
   "runs.namedBlock": "Įvardytas Block blokas",
@@ -7251,14 +7251,14 @@ export const LINES: LanguageFile["LINES"] = {
     "Nė vienoje šio išdėstymo kortelėje nėra skydelio, kurį būtų galima atverti, todėl niekas neatsiveria.",
   "linediff.theseTwoDifferOverLines":
     "Šios dvi versijos skiriasi {n} eilutėse vienoje pusėje ir {n2} kitoje, o tai daugiau, nei Tervin sulygiuoja. Abi versijos pateiktos žemiau, nesulygiuotos. Niekur niekas neįrašyta.",
-  "links.open": "Atverti {what}",
+  "links.open": "Atidaryti {what}",
   "links.composeTo": "Rašyti laišką adresu {what}",
-  "links.openAtLine": "Atverti {what}, {what2} eilutę",
-  "links.openAt": "Atverti {what} ties {what2}:{what3}",
-  "links.openAtLine2": "Atverti {path}, {what} eilutę",
-  "links.openHttpLocalhost": "Atverti http://localhost:{port}",
+  "links.openAtLine": "Atidaryti {what}, {what2} eilutę",
+  "links.openAt": "Atidaryti {what} ties {what2}:{what3}",
+  "links.openAtLine2": "Atidaryti {path}, {what} eilutę",
+  "links.openHttpLocalhost": "Atidaryti http://localhost:{port}",
   "links.searchFor": "Ieškoti {what}",
-  "links.openIssue": "Atverti problemą {what}",
+  "links.openIssue": "Atidaryti problemą {what}",
   "links.showCommit": "Rodyti commit {text}",
   "links.commitHash": "commit hash",
   "links.emailAddress": "el. pašto adresas",
@@ -7477,9 +7477,9 @@ export const LINES: LanguageFile["LINES"] = {
   "store.itsTriggersAreAlreadyMatching":
     "{n, plural, one {Jo # trigger jau tikrina} few {Jo # trigger jau tikrina} many {Jo # trigger jau tikrina} other {Jo # trigger jau tikrina}} šio projekto išvestį, o tai nieko nevykdo; įjungimas ten apima jų vykdomas komandas ir pradedamas Thread gijas.",
   "store.itsPolicyYamlHas1":
-    "Jo policy.yaml yra 1 taisyklė, kuri draudžia arba klausia, ir ji nelaukia, kol šis katalogas bus įjungtas. Ar ji galioja, nurodo „Nustatymai“, „Approvals“.",
+    "Jo policy.yaml yra 1 taisyklė, kuri draudžia arba klausia, ir ji nelaukia, kol šis katalogas bus įjungtas. Ar ji galioja, nurodo „Nustatymai“, „Patvirtinimai“.",
   "store.itsPolicyYamlHasRules":
-    "Jo policy.yaml taisyklių, kurios draudžia arba klausia ir nelaukia, kol šis katalogas bus įjungtas: {restricting}. Kurios galioja, nurodo „Nustatymai“, „Approvals“.",
+    "Jo policy.yaml taisyklių, kurios draudžia arba klausia ir nelaukia, kol šis katalogas bus įjungtas: {restricting}. Kurios galioja, nurodo „Nustatymai“, „Patvirtinimai“.",
   "store.theRestOfTheDirectory": "{rules} Likusi katalogo dalis neįjungta, kol nebus perskaityta iš naujo.",
   "store.nothingFromItIsEnabled": "Niekas iš jo neįjungta, kol nebus perskaityta iš naujo.",
   "store.hasACommittedTervinDirectory":
@@ -7644,7 +7644,7 @@ export const LINES: LanguageFile["LINES"] = {
   "board.theBoardCouldNotBe": "Nepavyko perskaityti Board",
   "board.readTheBoardAgain": "Skaityti Board dar kartą",
   "board.nothingOnTheBoardYet": "Board dar nieko nėra.",
-  "board.openSpecs": "Atverti Spec aprašus",
+  "board.openSpecs": "Atidaryti Spec aprašus",
   "board.aTaskIsOnePiece":
     "Task yra viena perduoto darbo dalis: kieno nors parašytas aprašas, Role vaidmuo ir šaka, kurioje ji vykdoma. Spec aprašai yra šio projekto .tervin/specs/ failai ir spec-kit failai po specs/. Patvirtinus planą arba importavus tasks.md srityje „Specs“, jos Task užduotys įrašomos čia, o „Nauja Task užduotis“ viršuje įrašo vieną.",
   "board.deleteThisTask": "Ištrinti šią Task užduotį?",
@@ -7698,7 +7698,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Kol tas meniu buvo atvertas, projektas pasikeitė, todėl su ta kortele niekas nepadaryta.",
   "board.theProjectMovedDuringThat":
     "Vilkimo metu projektas pasikeitė, todėl su ta kortele niekas nepadaryta.",
-  "board.openVerdictBar": "Atverti sprendimo juostą",
+  "board.openVerdictBar": "Atidaryti sprendimo juostą",
   "board.startAgentRun": "Pradėti agento paleidimą",
   "board.startArenaRun": "Pradėti arenos paleidimą",
   "board.moveToInProgress": "Perkelti į „Vykdoma“",
@@ -7991,7 +7991,7 @@ export const LINES: LanguageFile["LINES"] = {
   "comments.sendComments": "Siųsti komentarus",
   "commit.readingWhatIsStaged": "Skaitoma, kas yra indekse.",
   "commit.nothingIsStagedAcceptA":
-    "Indekse nieko nėra. Priimkite failą ar hunk skiltyje „Changes“ arba naudokite git add skydelyje: git dar nesekamą failą galima įtraukti tik ten.",
+    "Indekse nieko nėra. Priimkite failą ar hunk skiltyje „Pakeitimai“ arba naudokite git add skydelyje: git dar nesekamą failą galima įtraukti tik ten.",
   "commit.on": ", šakoje {branch}",
   "commit.onNoBranch": ", be šakos",
   "commit.as": ", kaip {author}",
@@ -8100,7 +8100,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.thatWasNotRecorded": "Tai neįrašyta: {reason}",
   "findings.shortenedByTervin": "Sutrumpino Tervin: {cut}.",
   "findings.listedUnderItsFileTervin":
-    "Nurodyta po savo failu: Tervin negalėjo jo priskirti šios Task užduoties pakeitimams, kai šalutinė programa jį įvardijo.",
+    "Nurodyta po savo failu: Tervin negalėjo jo priskirti šios Task užduoties pakeitimams, kai pagalbinė programa jį įvardijo.",
   "findings.readItsOwnDiffSo": "{reviewer} skaitė savo diff, todėl tai nepriskiriama čia nubraižytam.",
   "findings.orItsHunkIsOver": ", arba jo hunk didesnis nei 64 KiB",
   "findings.listedUnderItsFileThat":
@@ -8153,7 +8153,7 @@ export const LINES: LanguageFile["LINES"] = {
   "overlap.notRead": "Neperskaityta: {checkout}. {why}",
   "overlap.andBy": "; ir",
   "overlap.changedBy": "Pakeitė {changedIn}.",
-  "overlap.open": "Atverti {taskKey}",
+  "overlap.open": "Atidaryti {taskKey}",
   "pullRequest.githubMergedPullRequestThe":
     "{key}: GitHub sujungė pull request #{number}. Worktree ir šaka paliekami.",
   "pullRequest.sendsToGithubCom": "Siunčia į github.com {repo}.",
@@ -8410,7 +8410,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.tervinHoldsNoCheckpointOf":
     "Tervin neturi šios Thread gijos komandų checkpoint. Jie daromi tik agentui, turinčiam savo repozitorijos kopiją, ir dingsta ją pašalinus.",
   "runs.you": "Jūs",
-  "runs.sidecarTervinStarted": "{name} (Tervin paleista šalutinė programa)",
+  "runs.sidecarTervinStarted": "{name} (Tervin paleista pagalbinė programa)",
   "runs.extensionsProgram": "{id} (plėtinio programa)",
   "runs.notKnown": "nežinoma",
   "runs.anActorThisBuildCannot": "vykdytojas, kurio ši versija negali perskaityti",
@@ -8725,7 +8725,7 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.tervinCouldNotReadWhat":
     "Tervin nepavyko perskaityti, kokia yra jo macOS integracija, todėl čia niekas neišvardyta. Tai nieko nesako apie tai, kurios dalys veikia. {unread}",
   "macos.readingWhatThisBuildDoes": "Skaitoma, ką ši versija daro macOS…",
-  "macos.openAppearance": "Atverti „Išvaizdą“",
+  "macos.openAppearance": "Atidaryti „Išvaizdą“",
   "macos.requireAFingerprint": "Reikalauti piršto atspaudo",
   "macos.thisMacReportsItCannot": "šis Mac praneša, kad negali paprašyti piršto atspaudo",
   "macos.notifyMe": "Pranešti man",
@@ -8892,7 +8892,7 @@ export const LINES: LanguageFile["LINES"] = {
   "terminal.readingTerminalsToml": "Skaitomas terminals.toml…",
   "terminal.noDefaultNewPanesOpen": "Numatytojo nėra: nauji skydeliai atveria jūsų prisijungimo shell.",
   "terminal.useForNewPanes": "Naudoti {name} naujiems skydeliams",
-  "terminal.open": "Atverti",
+  "terminal.open": "Atidaryti",
   "terminal.edit": "Redaguoti",
   "terminal.delete": "Ištrinti",
   "terminal.theme": "tema {themeId}",
@@ -8946,7 +8946,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keyboard": "Klaviatūra",
   "settings.shellIntegration": "Shell integracija",
   "settings.hosts": "Serveriai",
-  "settings.sidecars": "Šalutinės programos",
+  "settings.sidecars": "Pagalbinės programos",
   "settings.extensions": "Plėtiniai",
   "settings.ledger": "Ledger",
   "settings.about": "Apie",
