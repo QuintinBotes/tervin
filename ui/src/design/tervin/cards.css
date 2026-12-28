@@ -64,6 +64,33 @@
     text-decoration: underline;
   }
 
+  /* A letter the other machine has not answered yet (#1009). Underlined, so the mark is not a
+     colour. Opaque: the cursor and a grey suggestion are under it. */
+  .typing-guess,
+  .typing-guess-ground,
+  .typing-guess-cursor {
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    white-space: pre;
+    color: var(--terminal-foreground);
+  }
+
+  .typing-guess,
+  .typing-guess-ground {
+    background: var(--terminal);
+  }
+
+  .typing-guess {
+    border-bottom: 1px dashed currentColor;
+  }
+
+  .typing-guess-cursor {
+    border-left: 2px solid currentColor;
+  }
+
   .block-card-header[data-closed] {
     border-radius: 8px;
   }

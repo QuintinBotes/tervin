@@ -43,6 +43,13 @@ marked superseded. Each entry below says what a person who used one of them does
   the pane for 10 minutes, or the time you choose. The pane says so, and it goes on when you go there or type. Off by
   default. Never while it works, waits for an answer or runs a command, and it goes on if Tervin quits or crashes.
 
+### Typed letters appear at once on a slow link
+
+- In a pane that `ssh` took to another machine, what you type is drawn before that machine answers. It is underlined until
+  the machine has shown it, and goes away if it was wrong or never comes.
+- Nothing is drawn until the machine has shown a letter you typed since the last Return, so not at a password question. On a
+  fast link and in full-screen programs nothing changes. Settings, Appearance turns it off.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

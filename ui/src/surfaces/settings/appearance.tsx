@@ -464,6 +464,13 @@ export function AppearanceSection() {
           hint={t("settings.scrollOnInput.hint")}
         />
         <SwitchRow
+          on={a.guessTyping}
+          onChange={(guessTyping) => s.setAppearance({ guessTyping })}
+          label={t("settings.guessTyping")}
+          hint={t("settings.guessTyping.hint")}
+          testId="guess-typing"
+        />
+        <SwitchRow
           on={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label={t("settings.label.visualBell")}

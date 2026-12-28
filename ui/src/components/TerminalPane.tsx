@@ -227,6 +227,7 @@ import { PromptColours, type PromptContext } from "../terminal/promptcolours";
 import { aliasOffer, aliasesIn, EXPAND_KEY, NO_ALIASES, type Aliases } from "../terminal/aliasoffer";
 import { TypedMenu, type PromptLine } from "../terminal/typedmenu";
 import { GridCover } from "../terminal/gridcover";
+import { GuessLayer } from "../terminal/guesslayer";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom, selectedText } from "../terminal/HistoryColumn";
 import { keepMouse, mouseKept } from "../terminal/mousereport";
@@ -237,7 +238,7 @@ import { FarShellPanel } from "../terminal/FarShellPanel";
 import { PicturePanel, placePicture, type HeldPicture } from "../terminal/PicturePanel";
 import { handOver } from "../lib/attach";
 import { clipboardImage } from "../lib/images";
-import { farShellReason, isFarBlock, useFarShell } from "../terminal/farshell";
+import { farShellReason, isFarBlock, reachesHost, useFarShell } from "../terminal/farshell";
 import { Button } from "./ui/button";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -650,6 +651,8 @@ interface Handles {
   typedMenu: TypedMenu;
   /** What is drawn over a key or a password, where that is asked for (#981). */
   cover: GridCover;
+  /** Typed letters another machine has not answered yet (#1009). */
+  guesses: GuessLayer;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -3844,6 +3847,15 @@ function mayAskShell(paneId: string): boolean {
   return appearance.shellSuggestions && !!pane && !pane.remote && !pane.tmuxCc;
 }
 
+/** Whether typed letters may be drawn before they are answered: only with the shell elsewhere (#1009). */
+function guessesWanted(paneId: string): boolean {
+  const { appearance, panes } = useWorkspace.getState();
+  const pane = panes[paneId];
+  const handles = handlesByPane.get(paneId);
+  if (!appearance.guessTyping || !pane || pane.secureInput || !handles || handles.takingBack) return false;
+  return !!pane.remote || reachesHost(handles.backendPaneId);
+}
+
 /** The suggestion to draw after the cursor, and the line it was made for, or null. */
 function suggestionFor(paneId: string, handles: Handles, term: Terminal): Handles["suggestion"] {
   const line = suggestibleLine(paneId, handles, term);
@@ -4630,6 +4642,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         tab,
         typedMenu,
         cover: new GridCover(term),
+        guesses: new GuessLayer(term, () => guessesWanted(paneId)),
         selectionFrom: null,
         prompt: null,
         blockOpenedOnPrompt: null,
@@ -6188,6 +6201,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // The line at this prompt has been handed over; what the row holds now may be a program's.
       if (handles.prompt && /[\r\n]/.test(data)) handles.prompt.entered = true;
       if (handles.prompt && typed) handles.prompt.typed = true;
+      if (byUser) handles.guesses.typed(data);
       const bytes = new TextEncoder().encode(data);
       // Kept for the session that is on its way back. Not fanned out yet either: this may
       // be a password, and the answer is what says so.
@@ -7043,6 +7057,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       // Nothing is drawn while the pane is moving, so nothing answers a key.
       handles.suggestion = null;
       handles.typedMenu.hide();
+      handles.guesses.drop();
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
@@ -7083,6 +7098,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
       handles.disposed = true;
       handles.colours.dispose();
       handles.cover.dispose();
+      handles.guesses.dispose();
       unsavedOutput.delete(paneId);
       withdrawOffer();
       // The cards and the path spans go with the pane and not with the mount. A pane that

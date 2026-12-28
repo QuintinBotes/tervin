@@ -1348,6 +1348,11 @@ export interface Appearance {
    */
   scrollOnInput: boolean;
   /**
+   * Draw typed letters before a machine reached by `ssh` answers, where it answers slowly (#1009);
+   * see `terminal/guesses`. On: it draws nothing on a fast link, or before an echo was seen.
+   */
+  guessTyping: boolean;
+  /**
    * Keep a list of what was copied or pasted through Tervin, for the ⇧⌘H picker.
    *
    * On by default, and the disclosure rather than the switch is what makes that
@@ -1723,6 +1728,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   blocksEnabled: true,
   scrollback: 10_000,
   scrollOnInput: true,
+  guessTyping: true,
   pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,

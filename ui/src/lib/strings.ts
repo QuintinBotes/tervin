@@ -3972,6 +3972,9 @@ export const STRINGS = {
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
   "settings.editorVim.hint":
     "In the panel that opens from the file tree. Escape leaves a mode, and in normal mode it closes the panel and keeps your edit. :w is Save.",
+  "settings.guessTyping": "Show what you type at once on a slow link",
+  "settings.guessTyping.hint":
+    "In a pane whose shell is on another machine. Letters are underlined until it has shown them. Drawn only once it was seen to show what you type, so not at a password question, and not on a fast link.",
   "settings.scrollOnInput.hint":
     "A keystroke returns the viewport to the live end; output never drags the view along.",
   "settings.translucency.refused":
