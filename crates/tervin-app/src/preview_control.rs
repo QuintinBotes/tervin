@@ -199,6 +199,10 @@ pub enum Said {
     /// A page in a pane was taken off the screen. Lines are read in order, so nothing it was told
     /// before that is still to come.
     Off { mark: u64 },
+    /// The sites that have something in the profile this window keeps (#1038).
+    Sites { sites: Vec<String> },
+    /// The person pressed Forget everything in that window's bar, twice.
+    ForgetAll,
 }
 
 /// What Tervin says above a page in a pane. Nothing in it is the page's own words.

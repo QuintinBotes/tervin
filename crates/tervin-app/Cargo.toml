@@ -149,7 +149,7 @@ tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
 wry = { version = "0.57.4", default-features = false, features = ["os-webview"] }
 # The view's own delegates, proxy and content rules, which wry has no way to set. wry's
 # crate already, at wry's version: this names the edge.
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
 objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
@@ -158,7 +158,7 @@ objc2 = "0.6.4"
 # `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
 # as command objects whose arguments are a dictionary, and both classes were already in
 # the linked Foundation — this names them, it does not add a framework.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSCalendar", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSLocale", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAppleEventDescriptor", "NSArray", "NSBundle", "NSCalendar", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSHTTPCookie", "NSLocale", "NSPropertyList", "NSScriptCommand", "NSSet", "NSString", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLSession", "NSDate", "NSRunLoop", "NSGeometry"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. `NSAlert` is spec 046's refused database,

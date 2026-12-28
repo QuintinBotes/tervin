@@ -2,7 +2,7 @@
 
 **Feature Branch**: `designs-1228` (cut from `origin/v3-p4-models` at `d7773235`)
 **Created**: 2026-12-28
-**Status**: Draft for the owner. A security design; nothing is built.
+**Status**: The owner accepted every recommended answer on 2026-12-28. T001 worked (`seen.md`); how it is built is in `plan.md`.
 **Input**: issue #1038. It builds on the internet window (#940, `specs/browser-internet-940/plan.md`) and on
 `specs/044-agent-driven-browser/security-design.md`, whose rules stand except where this file says otherwise.
 

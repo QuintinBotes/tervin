@@ -51,10 +51,12 @@ use wry::{DragDropEvent, WebViewBuilderExtMacos, WebViewExtMacOS};
 
 use crate::preview::{
     bar, internet_place, internet_refusal, internet_title, may_navigate, on_the_internet,
-    on_this_machine, place, refusal, title, Reach, Site,
+    on_this_machine, place, refusal, title, Reach, Site, KEEPS_SIGN_INS, NOTHING_KEPT,
 };
 use crate::preview_control::{self as control, Message, Observer, PageBar, PaneAct, Reply, Said};
 use crate::preview_guard::{self, Guard, Internet, Lets};
+use crate::preview_keeps::{Keeping, Outcome};
+use crate::profile_seal::Seal;
 
 /// The first frame. Wide enough for a desktop layout's first breakpoint (1024) with a
 /// scrollbar, and short enough to sit on a 13-inch screen beside the Dock.
@@ -63,6 +65,9 @@ const FIRST_SIZE: (f64, f64) = (1100.0, 760.0);
 /// The height of Tervin's own bar above the page, in points: one line of the system's text
 /// and a button, as a window's toolbar is.
 const BAR_HEIGHT: f64 = 32.0;
+
+/// What the bar of a window that keeps sign-ins says.
+const KEEPS: &str = "Keeps sign-ins. No agent can use this window.";
 
 /// How long WebKit may take to compile a handful of rules.
 const RULES_WAIT: Duration = Duration::from_secs(10);
@@ -130,6 +135,12 @@ enum Told {
     ChannelEnded,
     /// The person pressed Stop in the bar.
     StopPressed,
+    /// The person pressed Forget everything in the bar of a window that keeps sign-ins.
+    ForgetPressed,
+    /// A page finished loading.
+    Loaded,
+    /// What the store holds, taken out of it to be sealed.
+    Taken(Outcome),
     /// The page's panel has the keyboard, or has let it go.
     Keys(bool),
     /// ⌘L or, where true, ⌘W in a page that is in a pane.
@@ -403,6 +414,7 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.tell(Told::Loaded);
             #[cfg(debug_assertions)]
             {
                 rehearsal::press(_view);
@@ -453,6 +465,12 @@ define_class!(
         #[unsafe(method(stopDriving:))]
         fn stop_pressed(&self, _sender: Option<&NSObject>) {
             self.tell(Told::StopPressed);
+        }
+
+        /// The same for Forget everything.
+        #[unsafe(method(forgetAll:))]
+        fn forget_pressed(&self, _sender: Option<&NSObject>) {
+            self.tell(Told::ForgetPressed);
         }
 
         /// What the rules refused, which the page sees only as a load that failed. WebKit's
@@ -562,7 +580,7 @@ pub(crate) fn every_preview_guarded() -> bool {
     macos_major().is_some_and(|major| major >= GUARDED_FROM)
 }
 
-fn macos_major() -> Option<u32> {
+pub(crate) fn macos_major() -> Option<u32> {
     let mut text = [0u8; 32];
     let mut length = text.len();
     let read = unsafe {
@@ -752,7 +770,25 @@ struct Ready {
     guarded: bool,
     /// Only a preview the main app opened has one, and not in a pane, which no agent drives.
     bar: Option<Bar>,
+    /// A window that keeps sign-ins, which has a bar too.
+    keeping: Option<Keeping>,
 }
+
+/// What a bar's button says, what it calls, and how wide it is.
+type Press = (&'static str, Sel, f64);
+
+fn stop() -> Press {
+    ("Stop", sel!(stopDriving:), 84.0)
+}
+/// Wide enough for the second press's words.
+const FORGET: &str = "Forget everything";
+fn forget() -> Press {
+    (FORGET, sel!(forgetAll:), 250.0)
+}
+const FORGET_AGAIN: &str = "Press again to forget everything";
+
+/// How long the second press of [`FORGET`] may take. A press that long after is a new first one.
+const PRESS_AGAIN: Duration = Duration::from_secs(5);
 
 /// Tervin's own bar above the page (spec 044 FR-011): who is driving it, and Stop. Views
 /// of the window's, outside the web view's frame, so the page can neither draw over them
@@ -765,7 +801,12 @@ struct Bar {
 impl Bar {
     /// A label and a button along the top of the window's content view, kept there as it
     /// is resized. The page's view was made below them.
-    fn put(window: &tao::window::Window, target: &Delegate) -> Result<Bar, String> {
+    fn put(
+        window: &tao::window::Window,
+        target: &Delegate,
+        words: &str,
+        (press, action, wide): Press,
+    ) -> Result<Bar, String> {
         use tao::platform::macos::WindowExtMacOS;
         let class = |name: &CStr| AnyClass::get(name).ok_or("AppKit has no such view");
         unsafe {
@@ -776,12 +817,13 @@ impl Bar {
             }
             let whole: NSRect = msg_send![content, bounds];
             let top = whole.size.height - BAR_HEIGHT;
-            let said: *mut AnyObject = msg_send![class(c"NSTextField")?, labelWithString: &*NSString::from_str(&bar(None))];
+            let said: *mut AnyObject =
+                msg_send![class(c"NSTextField")?, labelWithString: &*NSString::from_str(words)];
             let stop: *mut AnyObject = msg_send![
                 class(c"NSButton")?,
-                buttonWithTitle: ns_string!("Stop"),
+                buttonWithTitle: &*NSString::from_str(press),
                 target: target,
-                action: sel!(stopDriving:)
+                action: action
             ];
             if said.is_null() || stop.is_null() {
                 return Err("could not make the bar".to_string());
@@ -790,11 +832,10 @@ impl Bar {
             const WIDE: usize = 2;
             const FROM_RIGHT: usize = 1;
             const FROM_TOP: usize = 8;
-            let () = msg_send![said, setFrame: NSRect::new(NSPoint::new(12.0, top + 7.0), NSSize::new(whole.size.width - 120.0, 18.0))];
+            let () = msg_send![said, setFrame: NSRect::new(NSPoint::new(12.0, top + 7.0), NSSize::new(whole.size.width - wide - 36.0, 18.0))];
             let () = msg_send![said, setAutoresizingMask: WIDE | FROM_TOP];
-            let () = msg_send![stop, setFrame: NSRect::new(NSPoint::new(whole.size.width - 96.0, top + 3.0), NSSize::new(84.0, 26.0))];
+            let () = msg_send![stop, setFrame: NSRect::new(NSPoint::new(whole.size.width - wide - 12.0, top + 3.0), NSSize::new(wide, 26.0))];
             let () = msg_send![stop, setAutoresizingMask: FROM_RIGHT | FROM_TOP];
-            let () = msg_send![stop, setHidden: true];
             let () = msg_send![content, addSubview: said];
             let () = msg_send![content, addSubview: stop];
             Ok(Bar { said, stop })
@@ -806,6 +847,10 @@ impl Bar {
             let () = msg_send![self.said, setStringValue: &*NSString::from_str(words)];
             let () = msg_send![self.stop, setHidden: !stop];
         }
+    }
+
+    fn name_button(&self, words: &str) {
+        let () = unsafe { msg_send![self.stop, setTitle: &*NSString::from_str(words)] };
     }
 }
 
@@ -825,14 +870,22 @@ fn did_not_come(domain: &str, code: isize) -> bool {
     domain == "NSURLErrorDomain" && code != CANCELLED
 }
 
-fn title_of(reach: &Reach, shown: &Url, refused: Option<&str>, guarded: bool) -> String {
+/// `kept` is what the title says an internet window keeps.
+fn title_of(
+    reach: &Reach,
+    shown: &Url,
+    refused: Option<&str>,
+    guarded: bool,
+    kept: &str,
+) -> String {
     match reach {
         Reach::Local(_) => title(shown, refused, guarded),
-        Reach::Internet => internet_title(shown, refused),
+        Reach::Internet => internet_title(shown, refused, kept),
     }
 }
 
-/// `steered` where the app can ask for what is on the page, `pane` where it draws it in one.
+/// `steered` where the app can ask for what is on the page, `pane` where it draws it in one,
+/// `kept` where the window keeps sign-ins: the profile, open, and what is in it.
 fn prepare(
     event_loop: &EventLoop<Told>,
     url: &Url,
@@ -840,8 +893,9 @@ fn prepare(
     tell: EventLoopProxy<Told>,
     steered: bool,
     pane: bool,
+    kept: Option<(Seal, Vec<u8>)>,
 ) -> Result<Ready, String> {
-    let with_bar = steered && !pane;
+    let with_bar = (steered && !pane) || kept.is_some();
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
     let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
@@ -879,12 +933,19 @@ fn prepare(
     }
     #[cfg(debug_assertions)]
     rehearsal::pretend_camera(&preferences);
+    let keeping = kept
+        .map(|(seal, plain)| Keeping::start(seal, &plain, &store))
+        .transpose()?;
+    let says = match keeping {
+        Some(_) => KEEPS_SIGN_INS,
+        None => NOTHING_KEPT,
+    };
 
     let window = if pane {
         Frame::Pane(PagePanel::new(tell.clone(), mtm))
     } else {
         let window = tao::window::WindowBuilder::new()
-            .with_title(title_of(&reach, url, None, guarded))
+            .with_title(title_of(&reach, url, None, guarded, says))
             .with_inner_size(tao::dpi::LogicalSize::new(FIRST_SIZE.0, FIRST_SIZE.1))
             .with_visible(false)
             .build(event_loop)
@@ -973,7 +1034,14 @@ fn prepare(
     }
     put_menu(on_the_internet, pane, mtm);
     let bar = match &window {
-        Frame::Window(window) if with_bar => Some(Bar::put(window, &delegate)?),
+        Frame::Window(window) if keeping.is_some() => {
+            Some(Bar::put(window, &delegate, KEEPS, forget())?)
+        }
+        Frame::Window(window) if with_bar => {
+            let put = Bar::put(window, &delegate, &bar(None), stop())?;
+            put.say(&bar(None), false);
+            Some(put)
+        }
         _ => None,
     };
     Ok(Ready {
@@ -982,6 +1050,7 @@ fn prepare(
         _delegate: delegate,
         guarded,
         bar,
+        keeping,
     })
 }
 
@@ -1721,7 +1790,17 @@ fn stay_quick() {
 /// when the app opened it. An internet window says on it that it opened, or why not, and
 /// then closes it: it is never read, so nothing can be asked of the page. In a pane (#1029) the
 /// channel stays, since the page has to be told where to be, and that is all it is read for.
-pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> i32 {
+///
+/// With `keeps` it is the internet window that keeps sign-ins (spec 059), and `Some(true)` makes
+/// the profile first. Its channel stays as well, and nothing it is told there does anything: it
+/// says on it what Settings shows, and closes when Tervin has.
+pub fn show(
+    url: Url,
+    reach: Reach,
+    control: Option<UnixStream>,
+    pane: bool,
+    keeps: Option<bool>,
+) -> i32 {
     #[cfg_attr(
         not(debug_assertions),
         allow(unused_mut, reason = "only a rehearsal changes it")
@@ -1740,24 +1819,31 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
     let steered = control
         .as_ref()
         .filter(|_| matches!(reach, Reach::Local(_)));
-    let opened = prepare(
-        &event_loop,
-        &url,
-        reach.clone(),
-        tell.clone(),
-        steered.is_some(),
-        pane,
-    )
-    .and_then(|ready| {
-        if let Some(channel) = control.as_ref().filter(|_| steered.is_some() || pane) {
-            listen(channel, tell.clone(), reach == Reach::Internet)?;
-        }
-        ready
-            .view
-            .load_url(url.as_str())
-            .map_err(|e| format!("could not open the page: {e}"))?;
-        Ok(ready)
-    });
+    // First: with no profile to keep things in there is no window.
+    let kept = keeps.map(Seal::open).transpose();
+    let opened = kept
+        .and_then(|kept| {
+            prepare(
+                &event_loop,
+                &url,
+                reach.clone(),
+                tell.clone(),
+                steered.is_some(),
+                pane,
+                kept,
+            )
+        })
+        .and_then(|ready| {
+            let listened = steered.is_some() || pane || keeps.is_some();
+            if let Some(channel) = control.as_ref().filter(|_| listened) {
+                listen(channel, tell.clone(), reach == Reach::Internet)?;
+            }
+            ready
+                .view
+                .load_url(url.as_str())
+                .map_err(|e| format!("could not open the page: {e}"))?;
+            Ok(ready)
+        });
     let mut channel = control;
     let ready = match opened {
         Ok(ready) => ready,
@@ -1773,7 +1859,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
         window.set_visible(true);
     }
     say(&mut channel, &Said::Ready);
-    if reach == Reach::Internet && !pane {
+    if reach == Reach::Internet && !pane && keeps.is_none() {
         channel = None;
     }
 
@@ -1796,8 +1882,36 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
         ..PageBar::default()
     };
     let mut told_shows = None;
+    // What the title says is kept, and until when a second press of Forget everything counts.
+    let mut kept = match &ready.keeping {
+        Some(_) => KEEPS_SIGN_INS.to_string(),
+        None => NOTHING_KEPT.to_string(),
+    };
+    let mut forgetting: Option<Instant> = None;
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = until.map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
+        if let Some(keeping) = &ready.keeping {
+            if matches!(event, Event::LoopDestroyed) {
+                // Every way the window goes comes past here, but for its process being ended.
+                keeping.keep_last();
+                return;
+            }
+            let tell = tell.clone();
+            keeping.look(move |taken| drop(tell.send_event(Told::Taken(taken))));
+            if forgetting.is_some_and(|until| Instant::now() >= until) {
+                forgetting = None;
+                if let Some(bar) = &ready.bar {
+                    bar.name_button(FORGET);
+                }
+            }
+        }
+        // A pane has the first of these, and a window that keeps sign-ins the others.
+        let wake = [
+            until,
+            forgetting,
+            ready.keeping.as_ref().and_then(Keeping::due),
+        ];
+        *control_flow =
+            (wake.into_iter().flatten().min()).map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
         if let Frame::Pane(panel) = &ready.window {
             if until.is_some_and(|until| Instant::now() >= until) {
                 until = None;
@@ -1859,7 +1973,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
                             Reach::Local(_) => place(&shown),
                             Reach::Internet => internet_place(&shown),
                         };
-                        let title = title_of(&reach, &shown, None, ready.guarded);
+                        let title = title_of(&reach, &shown, None, ready.guarded, &kept);
                         ready.window.set_title(&title);
                     }
                 }
@@ -1871,7 +1985,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
                     shows.note = Some("the page could not be reached".to_string());
                 }
                 if reach == Reach::Internet && !unproven {
-                    let title = title_of(&reach, &shown, None, ready.guarded);
+                    let title = title_of(&reach, &shown, None, ready.guarded, &kept);
                     ready
                         .window
                         .set_title(&format!("{title} · the page could not be reached"));
@@ -1887,7 +2001,7 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
                     (Told::Refused(to), Reach::Internet) => internet_refusal(&to),
                     _ => return,
                 };
-                let title = title_of(&reach, &shown, Some(&refused), ready.guarded);
+                let title = title_of(&reach, &shown, Some(&refused), ready.guarded, &kept);
                 ready.window.set_title(&title);
                 shows.note = Some(format!("refused: {refused}"));
                 // Once each: a page asks for what it is refused again and again. Where an
@@ -2007,6 +2121,60 @@ pub fn show(url: Url, reach: Reach, control: Option<UnixStream>, pane: bool) -> 
                     say(&mut channel, &Said::StoppedHere { session });
                     *control_flow = ControlFlow::Exit;
                 }
+            }
+            Event::UserEvent(Told::Loaded) => {
+                if let Some(keeping) = &ready.keeping {
+                    keeping.loaded();
+                    if let Some(due) = keeping.due() {
+                        *control_flow = ControlFlow::WaitUntil(due);
+                    }
+                    #[cfg(debug_assertions)]
+                    if let Some(bar) = &ready.bar {
+                        rehearsal::press_forget(bar.stop);
+                        rehearsal::lose_the_network(keeping);
+                    }
+                }
+            }
+            Event::UserEvent(Told::Taken(taken)) => {
+                let Some(keeping) = &ready.keeping else {
+                    return;
+                };
+                let words = match keeping.keep(taken) {
+                    Ok(sites) => {
+                        say(&mut channel, &Said::Sites { sites });
+                        kept = KEEPS_SIGN_INS.to_string();
+                        KEEPS.to_string()
+                    }
+                    Err(why) => {
+                        kept = format!("new sign-ins are not kept: {why}");
+                        format!("New sign-ins are not kept: {why}")
+                    }
+                };
+                if let Some(bar) = &ready.bar {
+                    bar.say(&words, true);
+                }
+                let title = title_of(&reach, &shown, None, ready.guarded, &kept);
+                ready.window.set_title(&title);
+            }
+            // Twice, because it cannot be undone. Tervin does it, and ends this process first.
+            Event::UserEvent(Told::ForgetPressed) => {
+                if forgetting.take().is_none() {
+                    let until = Instant::now() + PRESS_AGAIN;
+                    forgetting = Some(until);
+                    *control_flow = ControlFlow::WaitUntil(until);
+                    if let Some(bar) = &ready.bar {
+                        bar.name_button(FORGET_AGAIN);
+                    }
+                    return;
+                }
+                if let Some(bar) = &ready.bar {
+                    bar.say("Forgetting everything", false);
+                }
+                say(&mut channel, &Said::ForgetAll);
+            }
+            // Nothing else could end this one either, and it seals what it has as it goes.
+            Event::UserEvent(Told::ChannelEnded) if ready.keeping.is_some() => {
+                *control_flow = ControlFlow::Exit;
             }
             // Its pane went with Tervin, and nothing would ever take it off the screen again.
             Event::UserEvent(Told::ChannelEnded) if pane => *control_flow = ControlFlow::Exit,
@@ -2194,6 +2362,22 @@ mod rehearsal {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// For `forget`, press the bar's button twice, as a person does.
+    pub fn press_forget(button: *mut AnyObject) {
+        if named().as_deref() == Some("forget") {
+            for _ in 0..2 {
+                let () = unsafe { msg_send![button, performClick: None::<&NSObject>] };
+            }
+        }
+    }
+
+    /// For `no network`, as WebKit's network process crashing with the page open.
+    pub fn lose_the_network(keeping: &Keeping) {
+        if named().as_deref() == Some("no network") {
+            keeping.lose_the_network();
         }
     }
 

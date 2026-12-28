@@ -2305,6 +2305,40 @@ export const STRINGS = {
   "webpage.cut": "cut: the page is longer than Tervin attaches",
   "webpage.text": "The text of the page",
   "webpage.close": "Close",
+  // The window that keeps sign-ins (#1038).
+  "keptSignIns.palette": "Open a web page and stay signed in",
+  "keptSignIns.palette.ask":
+    "Enter a site's https address. Return opens it in the window that keeps your sign-ins: Tervin lets no agent open, read or drive it.",
+  "keptSignIns.label": "Keep your sign-ins?",
+  "keptSignIns.problem": "The window that keeps sign-ins did not open",
+  "keptSignIns.what":
+    "What is kept: cookies that have an end date, and what sites store in the page. A site that keeps its sign-in another way asks you again each time.",
+  "keptSignIns.where":
+    "Where: one encrypted file on this Mac, whose key is in your Keychain. Nothing is taken from Safari or another browser.",
+  "keptSignIns.agents": "Agents cannot use this window, and Tervin does not tell them that it is there.",
+  "keptSignIns.programs":
+    "An agent is also a program running as you. What keeps such a program out of the key is macOS's own question, which is not a wall: if a program asks for “Tervin browser profile” and you did not just open this window, answer Deny.",
+  "keptSignIns.not":
+    "Signing in with Google does not work here, nor do passkeys, pop-ups and downloads. After 30 days without use Tervin deletes what is kept.",
+  "keptSignIns.make": "Make the profile",
+  "keptSignIns.cancel": "Cancel",
+  "keptSignIns.close": "Close",
+  "keptSignIns.forget": "Forget everything",
+  "keptSignIns.settings": "The window that keeps sign-ins",
+  "keptSignIns.settings.hint":
+    "Opened from the command palette, Open a web page and stay signed in. Cookies with an end date and what sites store in the page are in one encrypted file, whose key is in your Keychain. Agents cannot use the window.",
+  "keptSignIns.settings.kept": "Kept on this Mac",
+  "keptSignIns.settings.none": "Nothing is kept.",
+  "keptSignIns.settings.broken": "The key is in your Keychain and its file is gone, so nothing can be opened.",
+  "keptSignIns.settings.last": "Last used {when}. Deleted after 30 days without use.",
+  "keptSignIns.settings.sites": "Sites with something kept: {sites}",
+  "keptSignIns.settings.noSites": "The window is open. No site has anything kept yet.",
+  "keptSignIns.settings.closed": "Which sites are in it is inside the encrypted file, so it is listed only while the window is open.",
+  "keptSignIns.settings.sure": "This closes the window and signs you out of every site in it. It cannot be undone.",
+  "keptSignIns.settings.yes": "Forget",
+  "keptSignIns.settings.keep": "Keep",
+  "settings.nav.browser": "Browser",
+  "settings.section.browser": "Whether an internet window keeps your sign-ins, and forgetting them.",
   "agentsmd.ask": "Ask for a first AGENTS.md",
   "agentsmd.exists": "This project already has an AGENTS.md at its root, so nothing was put in the composer.",
   "agentsmd.note": "Puts a request in the composer. You read it and send it.",

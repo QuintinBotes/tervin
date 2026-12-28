@@ -126,6 +126,7 @@ import { FOLDER_COLOURS, folderName } from "../lib/foldercolours";
 import { muteProject, showPastNotices, useNoticeMutes } from "../lib/noticemutes";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
+import { openSignedIn } from "./KeptSignIns";
 import { askForAgentsMd } from "./ProjectInstructions";
 import { paneWriteRefusal, sendToWindow, writeToPane } from "./TerminalPane";
 import { useOtherWindows, windowName } from "./otherwindows";
@@ -574,6 +575,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   const windows = useOtherWindows(true);
 
   const mutes = useNoticeMutes((m) => m.projects);
+  const [keepsSignIns, setKeepsSignIns] = useState(false);
+  useEffect(() => {
+    api.browserProfileStatus().then((status) => setKeepsSignIns(status.unavailable === null), () => {});
+  }, []);
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
     /**
@@ -691,6 +696,22 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         },
       },
     });
+
+    // Offered once the host has said that this Mac can (#1038). Settings, Browser says why not.
+    if (keepsSignIns) {
+      out.push({
+        id: "internet.signedIn",
+        label: t("keptSignIns.palette"),
+        category: "Show",
+        typedOnly: true,
+        run: () => {},
+        ask: {
+          prompt: t("keptSignIns.palette.ask"),
+          placeholder: "example.com",
+          answered: (address) => void openSignedIn(address),
+        },
+      });
+    }
 
     // The same two, in a pane of this window (#1029).
     out.push({
@@ -1991,7 +2012,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes]);
+  }, [s, keymap, onNewPane, branches, commits, saved, variableSets, settingsSets, windows, mutes, keepsSignIns]);
 
   const grouped = useMemo(() => {
     // Derived here rather than held, so the boost follows the workspace instead of

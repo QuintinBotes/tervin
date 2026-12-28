@@ -18,7 +18,8 @@
 //! An *internet* window is the other kind (security design D1, step B): public `https`
 //! names only and nothing on this machine. Only Tervin's own window opens one, on the
 //! person's press, over a channel that closes once the window is up, so no agent can open,
-//! list, read or act on it.
+//! list, read or act on it. One of these may keep sign-ins, sealed (spec 059): that is asked for
+//! on the same channel, so its arguments are those of any other.
 
 use tauri::Url;
 
@@ -213,10 +214,14 @@ pub fn internet_place(shown: &Url) -> String {
     }
 }
 
-/// An internet window's title: Tervin's words and the host.
-pub fn internet_title(shown: &Url, refused: Option<&str>) -> String {
+/// What an internet window's title says of one that keeps nothing, and of one that does.
+pub const NOTHING_KEPT: &str = "nothing is kept";
+pub const KEEPS_SIGN_INS: &str = "keeps sign-ins";
+
+/// An internet window's title: Tervin's words and the host, and what it `kept`.
+pub fn internet_title(shown: &Url, refused: Option<&str>, kept: &str) -> String {
     let host = internet_place(shown);
-    let mut title = format!("{host} · Tervin internet window · nothing is kept");
+    let mut title = format!("{host} · Tervin internet window · {kept}");
     if let Some(refused) = refused {
         title.push_str(&format!(" · refused: {refused}"));
     }
@@ -372,9 +377,26 @@ fn same_tervin(parent: &std::path::Path, own: &std::path::Path) -> bool {
 /// How long the app may take to say which address, which it writes as it starts this.
 const ADDRESS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Before the address on the channel: open the profile, or make it first.
+pub(crate) const KEEP: &str = "keep";
+pub(crate) const MAKE: &str = "make";
+
+/// Which profile the first line asks for, `Some(true)` to make it, and the address.
+fn kept_and_address(line: &str) -> (Option<bool>, &str) {
+    match line.split_once(' ') {
+        Some((KEEP, address)) => (Some(false), address),
+        Some((MAKE, address)) => (Some(true), address),
+        _ => (None, line),
+    }
+}
+
+/// What an internet window is opened with: its address, the app's channel, whether it is in a
+/// pane, and [`kept_and_address`]'s answer.
+type Internet = (Url, std::os::unix::net::UnixStream, bool, Option<bool>);
+
 /// `tervin preview internet --control-fd <n>`, which only the app runs. The address comes
 /// over the channel: every program of the person's can read a process's arguments.
-fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream, bool), String> {
+fn run_internet(typed: &[String]) -> Result<Internet, String> {
     use std::io::BufRead;
     let only_tervin = || {
         "an internet window is opened from Tervin's own window, by a press there. Nothing \
@@ -405,7 +427,11 @@ fn run_internet(typed: &[String]) -> Result<(Url, std::os::unix::net::UnixStream
     let line = read().map_err(|e| format!("could not read the address: {e}"))?;
     // In a pane the channel stays, and one that is quiet has not closed.
     (channel.set_read_timeout(None)).map_err(|e| format!("could not use the channel: {e}"))?;
-    Ok((internet_address(&line)?, channel, pane))
+    let (keeps, address) = kept_and_address(&line);
+    if pane && keeps.is_some() {
+        return Err("a page in a pane keeps no sign-ins".to_string());
+    }
+    Ok((internet_address(address)?, channel, pane, keeps))
 }
 
 /// `tervin preview open <address>`. Answers before the app starts, for `ctl`'s reason
@@ -418,7 +444,9 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if let Some((verb, typed)) = rest.split_first() {
         if verb == crate::cli::VERB_PREVIEW_INTERNET {
             return Some(match run_internet(typed) {
-                Ok((url, channel, pane)) => show(url, Reach::Internet, Some(channel), pane),
+                Ok((url, channel, pane, keeps)) => {
+                    show(url, Reach::Internet, Some(channel), pane, keeps)
+                }
                 Err(problem) => {
                     eprintln!("tervin preview: {problem}");
                     crate::cli::EXIT_FAILED
@@ -437,7 +465,7 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     });
     match opened {
         Some(Ok((url, sites, control, pane))) => {
-            Some(show(url, Reach::Local(sites), control, pane))
+            Some(show(url, Reach::Local(sites), control, pane, None))
         }
         Some(Err(problem)) => {
             eprintln!("tervin preview: {problem}");
@@ -456,6 +484,7 @@ fn show(
     _reach: Reach,
     _control: Option<std::os::unix::net::UnixStream>,
     _pane: bool,
+    _keeps: Option<bool>,
 ) -> i32 {
     eprintln!("tervin preview: built for macOS only so far.");
     crate::cli::EXIT_FAILED
@@ -578,7 +607,8 @@ mod tests {
 
     #[test]
     fn an_internet_title_shows_the_end_of_the_host_in_punycode_and_no_path() {
-        let title = |typed: &str| internet_title(&internet_address(typed).unwrap(), None);
+        let title =
+            |typed: &str| internet_title(&internet_address(typed).unwrap(), None, NOTHING_KEPT);
         assert_eq!(
             title("https://example.com/reset?code=1234"),
             "example.com · Tervin internet window · nothing is kept"
@@ -595,6 +625,27 @@ mod tests {
             internet_refusal("http://example.com/x?secret"),
             "example.com was asked for without https"
         );
+    }
+
+    #[test]
+    fn a_window_that_keeps_sign_ins_says_so_in_words() {
+        let shown = internet_address("https://example.com/").unwrap();
+        assert_eq!(
+            internet_title(&shown, None, KEEPS_SIGN_INS),
+            "example.com · Tervin internet window · keeps sign-ins"
+        );
+    }
+
+    #[test]
+    fn a_profile_is_asked_for_before_the_address_and_by_no_address() {
+        let of = |line| kept_and_address(line);
+        assert_eq!(of("https://a.test/\n"), (None, "https://a.test/\n"));
+        assert_eq!(of("keep https://a.test/"), (Some(false), "https://a.test/"));
+        assert_eq!(of("make https://a.test/"), (Some(true), "https://a.test/"));
+        // The app sends an address as it read it, in which a space is always written `%20`.
+        let typed = internet_address("a.test/keep it").unwrap();
+        assert_eq!(of(typed.as_str()), (None, "https://a.test/keep%20it"));
+        assert!(internet_address("keep a.test").is_err());
     }
 
     #[test]
@@ -670,7 +721,10 @@ mod tests {
     }
 
     /// Every file the preview's process is made of, and the ones that start and steer it.
-    const PREVIEW_FILES: [(&str, &str); 5] = [
+    const PREVIEW_FILES: [(&str, &str); 8] = [
+        ("preview_keeps.rs", include_str!("preview_keeps.rs")),
+        ("profile_seal.rs", include_str!("profile_seal.rs")),
+        ("browser_profile.rs", include_str!("browser_profile.rs")),
         ("preview.rs", include_str!("preview.rs")),
         ("preview_window.rs", include_str!("preview_window.rs")),
         ("preview_guard.rs", include_str!("preview_guard.rs")),
@@ -711,6 +765,10 @@ mod tests {
                 "cookies.binarycookies",
                 "datastoreforidentifier",
             ] {
+                // The one of the window's own store, which is in memory and starts empty.
+                if (name, word) == ("preview_keeps.rs", "httpcookiestore") {
+                    continue;
+                }
                 assert!(!code.contains(word), "{name} names {word}");
             }
         }

@@ -5358,6 +5358,23 @@ export const previewOpen = (address: string) =>
 /** The person's own window on an internet site. It answers nothing to list, read or drive (#940). */
 export const internetOpen = (address: string) => invoke<void>("internet_open", { address });
 
+/** The window that keeps sign-ins (#1038), as `browser_profile.rs` answers. */
+export interface BrowserProfileStatus {
+  /** Why this Mac cannot keep sign-ins, or null where it can. */
+  unavailable: string | null;
+  /** Something is kept, whether or not it can be opened. */
+  there: boolean;
+  last_used_ms: number | null;
+  open: boolean;
+  /** Only while `open`. */
+  sites: string[];
+}
+export const browserProfileStatus = () => invoke<BrowserProfileStatus>("browser_profile_status");
+/** `make` is the person's Make the profile. Waits for Touch ID and the Keychain. */
+export const browserProfileOpen = (address: string, make: boolean) =>
+  invoke<void>("browser_profile_open", { address, make });
+export const browserProfileForget = () => invoke<void>("browser_profile_forget");
+
 export const driveList = () => invoke<PreviewRow[]>("drive_list");
 
 export const driveGrant = (previewId: number, threadId: string) =>

@@ -58,6 +58,7 @@ import { ExtensionsSection } from "./extensions";
 import { AppearanceSection } from "./appearance";
 import { GhosttySection } from "./ghostty";
 import { BoardRulesSection } from "./boardrules";
+import { BrowserSection } from "./browser";
 import { ChangesSection } from "./changes";
 import { OtherTerminalsSection } from "./otherterminals";
 import { SettingsSetsSection } from "./settingssets";
@@ -157,6 +158,8 @@ function GroupBody({ id }: { id: string }) {
           <HostDisconnectSection />
         </>
       );
+    case "browser":
+      return <BrowserSection />;
     case "ledger":
       return <LedgerSection />;
     case "sidecars":

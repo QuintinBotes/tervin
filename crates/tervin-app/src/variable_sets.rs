@@ -359,9 +359,9 @@ const SETS: Login = Login("Tervin variable set");
 mod login {
     use objc2_core_foundation::{CFBoolean, CFData, CFDictionary, CFRetained, CFString, CFType};
     use objc2_security::{
-        errSecItemNotFound, errSecSuccess, errSecUserCanceled, kSecAttrAccount, kSecAttrService,
-        kSecClass, kSecClassGenericPassword, kSecReturnData, kSecValueData, SecItemAdd,
-        SecItemCopyMatching, SecItemDelete, SecItemUpdate,
+        errSecDuplicateItem, errSecItemNotFound, errSecSuccess, errSecUserCanceled,
+        kSecAttrAccount, kSecAttrService, kSecClass, kSecClassGenericPassword, kSecReturnData,
+        kSecValueData, SecItemAdd, SecItemCopyMatching, SecItemDelete, SecItemUpdate,
     };
 
     fn dictionary(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFString, CFType>> {
@@ -394,6 +394,34 @@ mod login {
             s if s == errSecSuccess => Ok(()),
             s if s == errSecUserCanceled => Err("You answered no to macOS.".into()),
             s => Err(format!("The Keychain answered with error {s}.")),
+        }
+    }
+
+    impl super::Login {
+        /// Put a new item in, and never change one: an item another program made keeps that
+        /// program's right to read it.
+        pub(crate) fn add(&self, account: &str, value: &str) -> Result<(), String> {
+            let data = CFData::from_bytes(value.as_bytes());
+            // SAFETY: a constant, as above.
+            let value: (&CFString, &CFType) = (unsafe { kSecValueData }, data.as_ref());
+            // SAFETY: as in `put`.
+            match with(self.0, account, &[value], |item| unsafe {
+                SecItemAdd(item, std::ptr::null_mut())
+            }) {
+                s if s == errSecDuplicateItem => Err("The Keychain has one already.".into()),
+                s => said(s),
+            }
+        }
+
+        /// Whether there is one. Its value is not asked for, so macOS asks the person nothing.
+        pub(crate) fn has(&self, account: &str) -> Result<bool, String> {
+            // SAFETY: as in `put`, and a null result asks for nothing back.
+            match with(self.0, account, &[], |item| unsafe {
+                SecItemCopyMatching(item, std::ptr::null_mut())
+            }) {
+                s if s == errSecItemNotFound => Ok(false),
+                s => said(s).map(|()| true),
+            }
         }
     }
 
@@ -448,6 +476,13 @@ mod login {
                 s => said(s),
             }
         }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl Login {
+    pub(crate) fn has(&self, _: &str) -> std::result::Result<bool, String> {
+        Ok(false)
     }
 }
 

@@ -2376,6 +2376,8 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.savedPromptsOpen ||
     state.webPageOpen ||
+    // Its Return makes or cancels a profile of sign-ins.
+    state.keptSignIns !== null ||
     state.hostText !== null ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
@@ -2708,6 +2710,8 @@ interface WorkspaceState {
   savedCommandsOpen: boolean;
   savedPromptsOpen: boolean;
   webPageOpen: boolean;
+  /** The question about the window that keeps sign-ins (#1038), or why it did not open. */
+  keptSignIns: { address: string; problem: string | null } | null;
   /** A file or a diff read on a host (spec 057), over the window as a local file is. In memory only. */
   hostText: { session: string; host: string; title: string; answer: api.HostReadAnswer; line: number | null } | null;
   /**
@@ -6220,6 +6224,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   savedCommandsOpen: false,
   savedPromptsOpen: false,
   webPageOpen: false,
+  keptSignIns: null,
   hostText: null,
   workspaceDirOpen: false,
   workflowsOpen: false,

@@ -1564,6 +1564,11 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "A switch and a choice that always holds this Mac's own language; languages left out are counted in a sentence.",
   },
+  "surfaces/settings/browser.tsx": {
+    sites: false,
+    because: "One row that says Nothing is kept, and a line for the sites that says No site has anything kept yet.",
+  },
+  "components/KeptSignIns.tsx": { sites: false, because: "A question in sentences, or one reason and its buttons. It lists nothing." },
   "surfaces/settings/hidesecrets.tsx": { sites: false, because: "A switch and a text field; with no pattern the field is empty." },
   "surfaces/settings/hostdisconnect.tsx": {
     sites: false,

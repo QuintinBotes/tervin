@@ -29,6 +29,7 @@ pub mod argument_choices;
 pub mod assistant;
 pub mod attach;
 pub mod block_watch;
+pub mod browser_profile;
 pub mod checkpoints;
 pub mod circuit_breaker;
 pub mod clarify;
@@ -105,7 +106,11 @@ pub mod preview;
 pub mod preview_control;
 pub mod preview_guard;
 #[cfg(target_os = "macos")]
+mod preview_keeps;
+#[cfg(target_os = "macos")]
 mod preview_window;
+#[cfg(target_os = "macos")]
+mod profile_seal;
 pub mod project_rules;
 pub mod proofmesh;
 pub mod proofmesh_watch;
@@ -1235,6 +1240,7 @@ pub fn run() -> anyhow::Result<()> {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             commands::drive_sweep(&state);
+            browser_profile::sweep(&state);
             assistant::sweep(&state);
         });
     }
@@ -1776,6 +1782,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_interrupt,
             commands::preview_open,
             commands::internet_open,
+            browser_profile::browser_profile_status,
+            browser_profile::browser_profile_open,
+            browser_profile::browser_profile_forget,
             commands::drive_list,
             commands::drive_grant,
             commands::drive_stop,

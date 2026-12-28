@@ -8219,11 +8219,30 @@ fn by_token(phase: &str) -> (String, String, Option<String>) {
 /// An internet window is the person's alone (#940). The socket is asked in every way it has.
 #[test]
 fn an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window() {
+    told_nothing_of(
+        |previews| previews.open_internet("example.com/private").unwrap(),
+        "https://example.com/private",
+    );
+}
+
+/// Nor of the one that keeps sign-ins (#1038).
+#[test]
+fn an_agent_that_asks_for_a_read_is_never_told_of_a_window_that_keeps_sign_ins() {
+    told_nothing_of(
+        |previews| {
+            let opened = previews.open_profile("example.com/private", false, Box::new(|| {}));
+            opened.unwrap()
+        },
+        "keep https://example.com/private",
+    );
+}
+
+fn told_nothing_of(open: impl Fn(&tervin_app::drive::Previews) -> u32, sent: &str) {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
     let mut b = ws.serve_browsing("thr_internet");
     let mine = b.previews.list();
-    let pid = b.previews.open_internet("example.com/private").unwrap();
+    let pid = open(&b.previews);
 
     let mut heard = Vec::new();
     for read in ["list", "screenshot", "snapshot", "console"] {
@@ -8259,7 +8278,7 @@ fn an_agent_that_asks_for_a_read_is_never_told_of_an_internet_window() {
     }
     // The stand-in logs every line either window is sent: the internet one had its address.
     let internet: Vec<_> = told.iter().filter(|l| l.contains("example.com")).collect();
-    assert_eq!(internet, ["https://example.com/private"], "{told:?}");
+    assert_eq!(internet, [sent], "{told:?}");
     for row in ws.state.store.recent_audit(1000).unwrap() {
         let kept = format!("{} {}", row.action, row.detail.as_deref().unwrap_or(""));
         assert!(!kept.contains("/private"), "{kept}");

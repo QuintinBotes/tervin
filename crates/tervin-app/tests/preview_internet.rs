@@ -22,6 +22,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
+use tervin_app::browser_profile::rehearsal as profile;
 use tervin_app::drive::Previews;
 use tervin_app::preview_control::Message;
 
@@ -172,15 +173,19 @@ impl Sites {
 
     /// Open an internet window as the app does, where `names` are the only ones there are.
     fn open(&self, authority: &Authority, names: &str, address: &str) -> (Previews, Window) {
-        std::env::set_var("TERVIN_PREVIEW_REHEARSAL", "behind");
-        std::env::set_var("TERVIN_PREVIEW_PRETEND", format!("{} {names}", self.port));
-        std::env::set_var("TERVIN_PREVIEW_ROOT", authority.at("root.der"));
-        let previews = Previews::new(
-            PathBuf::from(env!("CARGO_BIN_EXE_tervin")),
-            Arc::new(|r| panic!("an internet window was recorded: {r:?}")),
-        );
+        let previews = self.previews(authority, names, "behind");
         let pid = previews.open_internet(address).expect("the window opened");
         (previews, Window(pid))
+    }
+
+    fn previews(&self, authority: &Authority, names: &str, rehearsal: &str) -> Previews {
+        std::env::set_var("TERVIN_PREVIEW_REHEARSAL", rehearsal);
+        std::env::set_var("TERVIN_PREVIEW_PRETEND", format!("{} {names}", self.port));
+        std::env::set_var("TERVIN_PREVIEW_ROOT", authority.at("root.der"));
+        Previews::new(
+            PathBuf::from(env!("CARGO_BIN_EXE_tervin")),
+            Arc::new(|r| panic!("an internet window was recorded: {r:?}")),
+        )
     }
 }
 
@@ -824,4 +829,292 @@ fn no_agent_can_open_list_read_or_act_on_an_internet_window() {
     assert!(ps.contains("preview internet"), "{ps}");
     assert!(!ps.contains("docs.test") && !ps.contains("s3cret"), "{ps}");
     drop(window);
+}
+
+/// A profile of a test's own, in a folder and a Keychain item that go with the test. The key is in
+/// the login Keychain for real, under this folder's name.
+struct Kept(tempfile::TempDir);
+
+/// What the page of these tests does: says what it finds, then puts two things there to be kept, one
+/// that is not, and one more after the load was over.
+const KEEPER: &str = r#"<!doctype html><script>
+const said = (what, how) => fetch('/said/' + what + '/' + how);
+said('found', [document.cookie.split('; ').sort().join('&'), localStorage.kept, 'x'].join('|'));
+document.cookie = 'kept=CookieToKeep1038; max-age=9999; secure; samesite=strict';
+document.cookie = 'session=CookieNotToKeep1038; secure';
+localStorage.kept = 'StoredToKeep1038';
+setTimeout(() => {
+  document.cookie = 'late=LateCookie1038; max-age=9999; secure';
+  said('late', 'set');
+}, 2500);
+</script>"#;
+
+impl Kept {
+    /// `None` where this Mac cannot keep anything, or its Keychain takes nothing without asking.
+    fn new() -> Option<Kept> {
+        let version = sysctl("kern.osproductversion");
+        if version.split('.').next()?.parse::<u32>().ok()? < 26 {
+            eprintln!("skipped: macOS {version} hands out nothing a site stored");
+            return None;
+        }
+        let kept = Kept(tempfile::tempdir().unwrap());
+        std::env::set_var("TERVIN_PREVIEW_PROFILE", kept.0.path());
+        std::env::set_var("TERVIN_PREVIEW_TOUCH_ID", "yes");
+        Some(kept)
+    }
+
+    fn file(&self) -> Vec<u8> {
+        std::fs::read(profile::file(self.0.path())).unwrap()
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        // Its window may still be going, and holds the lock until it has.
+        for _ in 0..100 {
+            if profile::forget_at(self.0.path()).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::env::remove_var("TERVIN_PREVIEW_PROFILE");
+        std::env::remove_var("TERVIN_PREVIEW_TOUCH_ID");
+    }
+}
+
+fn keeper_sites(authority: &Authority) -> Sites {
+    let certificates = [("docs.test".to_string(), authority.site("docs.test", None))];
+    Sites::serving(certificates.into(), KEEPER.to_string())
+}
+
+/// Open the profile's window, wait for the page to say what it `found`, and answer that.
+fn found(
+    sites: &Sites,
+    previews: &Previews,
+    make: bool,
+    forget_all: Box<dyn FnOnce() + Send>,
+) -> (Window, String) {
+    sites.asked.lock().unwrap().clear();
+    let opened = previews.open_profile("docs.test", make, forget_all);
+    let window = Window(opened.expect("the window opened"));
+    let line = || {
+        let said = sites.asked().into_iter();
+        said.filter_map(|l| l.strip_prefix("docs.test /said/found/").map(String::from))
+            .next()
+    };
+    wait_for("the page saying what it found", 40, || line().is_some());
+    (window, line().unwrap())
+}
+
+const NOTHING_FOUND: &str = "||x";
+const EARLY: &str = "kept=CookieToKeep1038|StoredToKeep1038|x";
+const ALL: &str = "kept=CookieToKeep1038&late=LateCookie1038|StoredToKeep1038|x";
+
+#[test]
+fn a_sealed_profile_brings_back_a_cookie_and_local_storage_in_a_new_process() {
+    let _alone = alone();
+    let Some(kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let open = || sites.previews(&authority, "docs.test=1.1.1.1", "behind");
+
+    let previews = open();
+    let (window, first) = found(&sites, &previews, true, Box::new(|| {}));
+    assert_eq!(first, NOTHING_FOUND);
+    // Sealed at the finished load, and the sites said to Tervin.
+    wait_for("the first seal", 20, || {
+        previews.profile_sites() == Some(vec!["docs.test".to_string()])
+    });
+    wait_for("the cookie after the load", 20, || {
+        sites.was_asked("docs.test /said/late/set")
+    });
+    // Tervin goes, and the window with it: it seals what came after the load as it does.
+    drop(previews);
+    wait_for("the window going", 20, || !window.runs());
+
+    let previews = open();
+    let (second, back) = found(&sites, &previews, false, Box::new(|| {}));
+    assert_ne!(second.0, window.0);
+    assert_eq!(back, ALL);
+
+    // One at a time, in this Tervin and in another, and the other opens without it neither.
+    for other in [&previews, &open()] {
+        let why = other
+            .open_profile("docs.test", false, Box::new(|| {}))
+            .unwrap_err();
+        assert!(why.contains("open already"), "{why}");
+    }
+    previews.end_profile().unwrap();
+    wait_for("the window ending", 20, || {
+        previews.profile_sites().is_none()
+    });
+
+    // And once it is forgotten the site knows nobody.
+    profile::forget_at(kept.0.path()).unwrap();
+    assert!(!profile::there(kept.0.path()));
+    let (_window, after) = found(&sites, &previews, true, Box::new(|| {}));
+    assert_eq!(after, NOTHING_FOUND);
+    previews.end_profile().unwrap();
+}
+
+#[test]
+fn the_profile_file_holds_no_cookie_a_reader_could_find() {
+    use std::os::unix::fs::PermissionsExt;
+    let _alone = alone();
+    let Some(kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let previews = sites.previews(&authority, "docs.test=1.1.1.1", "behind");
+    let (_window, _) = found(&sites, &previews, true, Box::new(|| {}));
+    let empty = kept.file().len();
+    wait_for("the first seal", 20, || {
+        previews
+            .profile_sites()
+            .is_some_and(|sites| !sites.is_empty())
+    });
+    let sealed = kept.file();
+    assert!(sealed.len() > empty);
+    for word in ["1038", "docs", "kept", "cookie", "Cookie", "bplist"] {
+        for word in [
+            word.as_bytes().to_vec(),
+            word.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+        ] {
+            assert!(!sealed.windows(word.len()).any(|w| w == word), "{word:?}");
+        }
+    }
+    let file = profile::file(kept.0.path());
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&file), mode(file.parent().unwrap())), (0o600, 0o700));
+    previews.end_profile().unwrap();
+}
+
+#[test]
+fn a_window_that_keeps_sign_ins_seals_on_command_q_and_never_an_empty_store_over_a_full_one() {
+    let _alone = alone();
+    let Some(_kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let open = |how| sites.previews(&authority, "docs.test=1.1.1.1", how);
+
+    // Pressed as the page finishes loading.
+    let previews = open("⌘q");
+    let (window, _) = found(&sites, &previews, true, Box::new(|| {}));
+    wait_for("⌘Q closing it", 20, || !window.runs());
+    wait_for("Tervin seeing it go", 5, || {
+        previews.profile_sites().is_none()
+    });
+
+    // WebKit's network process, which holds the cookies in memory, is lost.
+    let previews = open("no network");
+    let (window, back) = found(&sites, &previews, false, Box::new(|| {}));
+    assert_eq!(back, EARLY);
+    std::thread::sleep(Duration::from_secs(4));
+    drop(previews);
+    wait_for("the window going", 20, || !window.runs());
+
+    let previews = open("behind");
+    let (_window, back) = found(&sites, &previews, false, Box::new(|| {}));
+    assert_eq!(back, EARLY);
+    previews.end_profile().unwrap();
+}
+
+#[test]
+fn forget_everything_in_the_windows_bar_ends_it_and_leaves_nothing() {
+    let _alone = alone();
+    let Some(kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let previews = Arc::new(sites.previews(&authority, "docs.test=1.1.1.1", "forget"));
+    // As `browser_profile::forget` does it, which needs the whole app.
+    let (ends, at) = (Arc::clone(&previews), kept.0.path().to_path_buf());
+    let forget_all = move || {
+        ends.end_profile().unwrap();
+        profile::forget_at(&at).unwrap();
+    };
+    let (window, _) = found(&sites, &previews, true, Box::new(forget_all));
+    wait_for("the window ending", 20, || !window.runs());
+    wait_for("the key and the file going", 20, || {
+        !profile::there(kept.0.path())
+    });
+}
+
+#[test]
+fn a_refused_touch_id_opens_no_window() {
+    let _alone = alone();
+    let Some(kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let previews = sites.previews(&authority, "docs.test=1.1.1.1", "behind");
+    std::env::set_var("TERVIN_PREVIEW_TOUCH_ID", "no");
+    let why = previews
+        .open_profile("docs.test", true, Box::new(|| {}))
+        .unwrap_err();
+    assert!(why.contains("Touch ID"), "{why}");
+    assert_eq!(sites.asked(), Vec::<String>::new());
+    assert!(!profile::there(kept.0.path()));
+}
+
+#[test]
+fn no_agent_can_open_list_read_or_act_on_a_window_that_keeps_sign_ins() {
+    let _alone = alone();
+    let tervin = env!("CARGO_BIN_EXE_tervin");
+    let refused = |mut command: Command| {
+        let out = command.output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{command:?} opened a window");
+        assert!(
+            said.contains("opened from Tervin's own window"),
+            "{command:?}: {said}"
+        );
+    };
+    for line in [
+        &["internet", "keep"][..],
+        &["internet", "keep", "https://docs.test/"],
+    ] {
+        let mut typed = Command::new(tervin);
+        typed.arg("preview").args(line);
+        refused(typed);
+    }
+    let forge = Path::new("/usr/bin/perl");
+    if forge.exists() {
+        let mut forged = Command::new(forge);
+        forged.arg("-e").arg(
+            "use Socket; $^F = 99; socketpair(my $a, my $b, AF_UNIX, SOCK_STREAM, 0) or die; \
+             syswrite($a, \"keep https://docs.test/\\n\"); \
+             exit(system($ARGV[0], 'preview', 'internet', '--control-fd', fileno($b)) >> 8)",
+        );
+        forged.arg(tervin);
+        refused(forged);
+    }
+
+    let Some(_kept) = Kept::new() else { return };
+    let authority = Authority::new();
+    let sites = keeper_sites(&authority);
+    let previews = sites.previews(&authority, "docs.test=1.1.1.1", "behind");
+    let (window, _) = found(&sites, &previews, true, Box::new(|| {}));
+    assert!(previews.list().is_empty(), "{:?}", previews.list());
+    for id in 0..5 {
+        for read in [
+            Message::Screenshot,
+            Message::Snapshot,
+            Message::Console,
+            Message::Document,
+        ] {
+            let answer = previews.read(id, read).map(|_| ()).unwrap_err();
+            assert_eq!(answer, "That preview is not open.");
+        }
+        assert!(previews.act(id, None, Message::Console).is_err());
+        assert!(previews.grant_session(id, "a1", "Claude").is_err());
+    }
+    assert!(previews.driven_by("a1").is_none());
+    // Its arguments are any internet window's, so not even that it keeps something is in them.
+    let ps = Command::new("/bin/ps")
+        .args(["-ww", "-o", "command=", "-p", &window.0.to_string()])
+        .output()
+        .unwrap();
+    let ps = String::from_utf8_lossy(&ps.stdout).into_owned();
+    let words: Vec<_> = ps.split_whitespace().skip(1).collect();
+    assert_eq!(words[..3], ["preview", "internet", "--control-fd"], "{ps}");
+    assert_eq!(words.len(), 4, "{ps}");
+    previews.end_profile().unwrap();
 }
