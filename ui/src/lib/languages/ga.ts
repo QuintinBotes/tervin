@@ -6437,6 +6437,282 @@ export const LINES: LanguageFile["LINES"] = {
   "threadPanel.tools": "Uirlisí",
   "threadPanel.edits": "Eagarthóireachtaí",
   "threadPanel.gate": "Geata",
+  "threadPanel.cost": "Costas",
+  "threadRecord.inProgress": "ar siúl",
+  "threadRecord.toDo": "le déanamh",
+  "tmuxSessions.detach": "Dícheangail",
+  "tmuxSessions.cancel": "Cealaigh",
+  "tmuxSessions.attachAsTabs": "Ceangail mar chluaisíní",
+  "triggers.newTrigger": "Truicear nua",
+  "triggers.yourTriggersCouldNotBe": "Níorbh fhéidir do thruicir a léamh: {unavailable}",
+  "triggers.readingYourTriggers": "Ag léamh do thruicear…",
+  "triggers.tervinStoresUpToTriggers":
+    "Stórálann Tervin suas le {maxStored} truicear agus tá {n} ar an liosta seo cheana. Níor cuireadh rud ar bith leis.",
+  "triggers.theLastSaveIsStill":
+    "Tá an Sábháil deireanach á stóráil fós. Brúigh Sábháil arís a luaithe a bheidh.",
+  "triggers.nothingWasSaved": "Níor sábháladh rud ar bith. {blank}",
+  "triggers.nothingWasSaved2": "Níor sábháladh rud ar bith. {reason}",
+  "triggers.nothingWasSaved3": "Níor sábháladh rud ar bith. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Sábháilte. {n, plural, one {# truicear} two {# thruicear} few {# thruicear} many {# dtruicear} other {# truicear}} ag meaitseáil aschuir anois.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Taispeánann an liosta anois a gcuid siúd agus d'athruithe os a gcionn; seiceáil é, ansin Sábháil.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} ag meaitseáil aschuir anois, as {n} atá stóráilte anseo agus {n2} sa tionscadal seo. Tiomsaítear suas le {maxEnabled} truicear atá curtha ar siúl ag an am; stóráiltear suas le {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Tá {enabled} díobh seo curtha ar siúl agus tiomsaítear {maxEnabled} ag an am. Má shábhálann tú an liosta seo, fágtar an chuid eile ainmnithe agus gan rud ar bith á mheaitseáil acu.",
+  "triggers.youHaveNoTriggers": "Níl truicear ar bith agat.",
+  "triggers.addATrigger": "Cuir truicear leis",
+  "triggers.belowWritesAPatternAnd":
+    "thíos, scríobhann sé patrún agus rud ar bith eile: ní ritheann rud ar bith agus ní sheoltar rud ar bith go n-iarrann gníomh é.",
+  "triggers.save": "Sábháil",
+  "triggers.changesHereAreNotSaved":
+    "Ní shábháiltear na hathruithe anseo, agus níl rud ar bith á mheaitseáil acu go sábháiltear iad.",
+  "triggers.isSwitchedOn": "Tá {name} curtha ar siúl",
+  "triggers.close": "Dún",
+  "triggers.edit": "Eagar",
+  "triggers.remove": "Bain",
+  "triggers.tervinCouldNotPutThis":
+    "Níorbh fhéidir le Tervin an patrún seo a chur faoi bhráid an innill: {reason}",
+  "triggers.editing": "“{name}” á chur in eagar",
+  "triggers.name": "Ainm",
+  "triggers.patternMatchedOneLineAt":
+    "Patrún. Meaitseáiltear líne amháin ag an am, agus seichimh éalaithe bainte cheana, mar sin",
+  "triggers.and": "agus",
+  "triggers.areTheEndsOfThe": "foircinn na líne iad.",
+  "triggers.sampleOutputPasteWhatA":
+    "Aschur samplach. Greamaigh a chlóbhuail pána: scanann an t-inneall a ritheann pána an téacs seo, gan phána, gan chomhad agus gan phróiseas taobh thiar de.",
+  "triggers.whatAMatchDoesChosen":
+    "Cad a dhéanann meaitseáil, roghnaithe anseo. Meaitseálann truicear nach n-iarrann aon chuid de go ciúin.",
+  "triggers.saySoInTheNotice": "Abair é sin sa ráille fógraí",
+  "triggers.oneLineNamingThisTrigger":
+    "Líne amháin a ainmníonn an truicear seo agus an líne a mheaitseáil sé, comhairthe suas seachas arís agus arís fad atá sé ag meaitseáil.",
+  "triggers.noteTheMatchOnThe": "Breac an mheaitseáil ar an mBlock",
+  "triggers.writesTheMatchedLineOnto":
+    "Scríobhann sé an líne mheaitseáilte ar an mBlock inar rith an t-ordú. Teastaíonn Block uaidh: pána gan chomhtháthú blaoisce, nó ceann a osclaíodh díreach ar mheaisín eile, meaitseáiltear é agus níl rud ar bith ann le nóta a scríobh air.",
+  "triggers.noOpenPaneIsForming":
+    "Níl pána oscailte ar bith ag déanamh Blocks faoi láthair, mar sin níl áit ar bith ag nóta le tuirlingt.",
+  "triggers.runACommand": "Rith ordú",
+  "triggers.waitsForTheMatchedCommand":
+    "Fanann sé go gcríochnaíonn an t-ordú meaitseáilte, ansin cuireann sé faoi bhráid Tervin Rules é mar aisteoir gan mhaoirseacht: ní chlóscríobhtar ag an leid é ach amháin má cheadaíonn riail nó duine é. Ní thosaíonn truicear a bhfuil rud á rith aige cheana arís é, agus diúltaítear de réir ainm do mheaitseáil i bpána gan teorainneacha ordaithe.",
+  "triggers.startAThreadAboutThe": "Tosaigh Thread faoin meaitseáil",
+  "triggers.waitsForTheMatchedCommand2":
+    "Fanann sé go gcríochnaíonn an t-ordú meaitseáilte, ansin tosaíonn sé Thread amháin le do leid agus aschur an ordaithe sin ceangailte leis.",
+  "triggers.attachTheOutputOfThe": "Ceangail aschur an ordaithe a mheaitseáil",
+  "triggers.theOnlyThingOnThis":
+    "An t-aon rud ar an leathanach seo a sheolann rud ar bith den mheaisín seo, agus an t-aon toiliú atá ann dó. Gan é ní thosaítear Thread ar bith.",
+  "triggers.thisTriggerAlsoAsksTo": "Iarrann an truicear seo freisin {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Greamaigh aschur thuas chun a fheiceáil cé na línte de a mheaitseálann an patrún seo.",
+  "triggers.thePatternCompiledAndMatched":
+    "Tiomsaíodh an patrún agus níor mheaitseáil sé líne ar bith den sampla seo, rud is freagra difriúil é ó phatrún nárbh fhéidir a thiomsú.",
+  "triggers.matchingLines":
+    "{n, plural, one {# líne a mheaitseálann} two {# líne a mheaitseálann} few {# líne a mheaitseálann} many {# líne a mheaitseálann} other {# líne a mheaitseálann}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Is iad na huimhreacha na huimhreacha a chuireann Block ar línte, ag comhaireamh ón gcéad líne d'aschur.",
+  "triggers.lineCutToWhatThe": "líne gearrtha go dtí a léann an scanóir",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Aimsíodh {suppressed} meaitseáil eile agus níor liostaíodh iad. Patrún a shroicheann é sin i sampla greamaithe, sroicheann sé é in aghaidh fíoraschuir freisin.",
+  "triggers.onlyTheHeadOfThis":
+    "Níor scanadh ach ceann an tsampla seo. Tá an chuid eile níos faide ná mar a thástálann Tervin in aon iarracht amháin, mar sin ní dhéantar aon éileamh faoi ar an dá thaobh.",
+  "triggers.thisProjectHasNoCommitted": "Níl truicir thiomanta ag an tionscadal seo. Is é atá iontu",
+  "triggers.inTheRepositoryWhichTervin": "sa stór, a léann Tervin agus nach scríobhann sé riamh ann.",
+  "triggers.openTheProjectDirectory": "Oscail comhadlann an tionscadail",
+  "triggers.showsWhereItGoes": "taispeánann sé cá dtéann sí.",
+  "triggers.offInTheFile": "múchta sa chomhad",
+  "triggers.runs": "Ritheann: {command}",
+  "triggers.startsAThread": "Tosaíonn sé Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(aschur an ordaithe mheaitseáilte ceangailte)",
+  "triggers.noOutputAttachedSoNothing": "(gan aschur ceangailte, mar sin ní thosaíonn rud ar bith)",
+  "triggers.asksToRunACommand":
+    "Iarrann “{name}” ordú a rith agus tá a líne ordaithe folamh. Brúnn líne ordaithe fholamh Return ag leid cibé pána a mheaitseáil.",
+  "triggers.asksToStartAThread":
+    "Iarrann “{name}” Thread a thosú agus tá a leid folamh. Is é an leid an méid iomlán a sheolfaí.",
+  "triggers.theNoteOnTheBlock": "an nóta ar an mBlock",
+  "triggers.theOutputItAttachesTo": "an t-aschur a cheanglaíonn sé le Thread",
+  "triggers.thePromptItWouldType": "an leid ag a gclóscríobhfadh sé a ordú",
+  "triggers.noOpenPaneIsForming2":
+    "Níl pána oscailte ar bith ag déanamh Blocks, mar sin {n, plural, one {níl rud ar bith ag} two {níl rud ar bith ag} few {níl rud ar bith ag} many {níl rud ar bith ag} other {níl rud ar bith ag}} {what} le greamú de. Tuairiscítear meaitseáil fós.",
+  "universalSearch.anyTime": "Am ar bith",
+  "universalSearch.pastDay": "Lá anuas",
+  "universalSearch.pastWeek": "Seachtain anuas",
+  "universalSearch.pastMonth": "Mí anuas",
+  "universalSearch.and": "{controls} agus {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Níorbh fhéidir {n, plural, one {an scagaire} two {na scagairí} few {na scagairí} many {na scagairí} other {na scagairí}} {named} a thógáil: {reasons} {n, plural, one {Tá sé} two {Tá siad} few {Tá siad} many {Tá siad} other {Tá siad}} ar iarraidh anseo mar gur theip ar léamh, ní mar nach bhfuil rud ar bith ann le roghnú.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Ní mheaitseálann aon Block “{query}”. Teastaíonn comhtháthú blaoisce ó Blocks: rith ordú i dteirminéal agus is féidir a théacs, a aschur agus a chód scoir a chuardach anseo.",
+  "universalSearch.prompts": "Leideanna",
+  "universalSearch.noPromptOrReplyMatches":
+    "Ní mheaitseálann aon leid ná freagra “{query}”. Fágtar réasúnaíocht gníomhaire amach as an innéacs d'aon ghnó, mar sin ní féidir frása nach raibh ach ansin a aimsiú.",
+  "universalSearch.files": "Comhaid",
+  "universalSearch.noFileMatchesTheIndex":
+    "Ní mheaitseálann aon chomhad “{query}”. Siúlann an t-innéacs an tionscadal oscailte agus géilleann sé do .gitignore, mar sin ní chuardaítear comhad lasmuigh d'fhréamh an tionscadail, ná ceann a ndéanann git neamhaird de.",
+  "universalSearch.commits": "Tiomantais",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Ní mheaitseálann aon tiomantas “{query}”. Cuardaítear ábhair, ainmneacha údar agus tús sha, thar stair le déanaí an stóir seo.",
+  "universalSearch.sessions": "Seisiúin",
+  "universalSearch.noSessionMatches": "Ní mheaitseálann aon seisiún “{query}”.",
+  "universalSearch.branch": "Brainse",
+  "universalSearch.agent": "Gníomhaire",
+  "universalSearch.host": "Óstach",
+  "universalSearch.tag": "Clib",
+  "universalSearch.thereIsNoFocusedPane": "Níl pána faoi fhócas ann chun “{command}” a chur ann.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Níl a fhios ag an tógáil seo cad a chuardaíonn an fhoinse “{source}”, mar sin ní féidir leis a rá cad a mheaitseálfadh anseo. Tá an t-óstach níos nuaí ná an comhéadan seo.",
+  "universalSearch.typeToSearchWhatThe":
+    "Clóscríobh chun cuardach a dhéanamh ar a bhfuil na pánaí oscailte a choinneáil, na horduithe a rith tú, leideanna agus freagraí gach Thread, ainmneacha agus téacs na gcomhad sa tionscadal seo, agus tiomantais an stóir seo.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Níor cuardaíodh Blocks, leideanna, ainmneacha comhad ná tiomantais.",
+  "universalSearch.enterTypesACommandAt":
+    "Clóscríobhann Enter ordú ag leid an phána faoi fhócas. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce. Osclaíonn leid a Thread; osclaíonn líne scrollback an pána ina bhfuil sí, agus osclaíonn líne comhaid an comhad ansin.",
+  "universalSearch.searching": "Ag cuardach…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Ní thaispeántar ach a rith Thread {agent}. Níl Thread ag ordú a chlóscríobh tú i ngnáthphána, mar sin níl sé anseo fiú má mheaitseálann sé.",
+  "universalSearch.thereIsNoTableBehind":
+    "Níl tábla ar bith taobh thiar díobh seo, mar sin ní hé an freagra céanna é agus “níor mheaitseáil rud ar bith”.",
+  "universalSearch.undrawn":
+    "Thuairiscigh an fhoinse seo {n, plural, one {# mheaitseáil} two {# mheaitseáil} few {# mheaitseáil} many {# meaitseáil} other {# meaitseáil}} agus níorbh fhéidir leis an tógáil seo {n, plural, one {í} two {iad} few {iad} many {iad} other {iad}} a tharraingt.",
+  "universalSearch.notSearched": "gan chuardach",
+  "universalSearch.matches":
+    "{n, plural, one {# mheaitseáil} two {# mheaitseáil} few {# mheaitseáil} many {# meaitseáil} other {# meaitseáil}}",
+  "universalSearch.soFar": "{counted} go dtí seo",
+  "universalSearch.theMostAskedFor": "{counted} · an líon is mó a iarradh",
+  "universalSearch.aPaneThatHasClosed": "pána atá dúnta",
+  "universalSearch.and2": "{set} agus {last}",
+  "universalSearch.open": "oscailte",
+  "webPage.webPage": "leathanach gréasáin: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Teirminéal ar dtús. Ritheann gníomhairí taobh le do bhlaosc, agus coinníonn Tervin taifead ar a ndearna gach ceann díobh.",
+  "welcome.whereAgentsAreStarted": "Áit a dtosaítear gníomhairí",
+  "welcome.from": "Ó",
+  "welcome.agents": "Gníomhairí",
+  "welcome.n3OrACardOn": "(⌘3) nó cárta ar",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Ritheann gníomhaire a thosaítear ansin faoi Tervin Rules, ina worktree git féin mura roghnaíonn tú comhadlann an tionscadail.",
+  "welcome.anAgentYouTypeInto": "Gníomhaire a chlóscríobhann tú isteach i bpána tú féin, amhail",
+  "welcome.isRecordedAsAThread":
+    ", taifeadtar é mar Thread ach ní chuirtear geata air: feiceann Tervin a ndéanann sé agus ní féidir leis é a stopadh.",
+  "welcome.whatObservedMeans": "Cad is brí le “breathnaithe”",
+  "welcome.tervinSawTheActionAnd":
+    "Chonaic Tervin an gníomh agus níorbh fhéidir leis é a stopadh. San áit a bhfanann runtime le freagra Tervin, deir an comhéadan faofa nó diúltaithe; san áit nach bhfanann, deir sé breathnaithe, riamh faofa.",
+  "welcome.offUntilYouTurnThem": "Múchta go gcuireann tú ar siúl iad",
+  "welcome.externalControl": "Rialú seachtrach:",
+  "welcome.andApplescriptSettingsBridge": "agus AppleScript (Socruithe › Droichead)",
+  "welcome.andProjectFilesOverMcp":
+    ", agus comhaid tionscadail thar MCP, gach ceann lena lasc féin (Socruithe › Droichead)",
+  "welcome.touchIdInFrontOf": "Touch ID os comhair faomhadh Ard agus Criticiúil",
+  "welcome.bannersRaisedByAProgram": "Meirgí a ardaíonn clár i bpána (Socruithe › Fógraí)",
+  "welcome.tokenUseCostMachineLoad":
+    "Úsáid comharthaí, costas, ualach an mheaisín, leaganacha uirlisí, agus timpeallacht Python, leagan Node agus comhthéacs Kubernetes gach pána (Socruithe › Léamha)",
+  "welcome.nothingLeavesThisMachineThat": "Ní fhágann rud ar bith an meaisín seo nár cheangail tú.",
+  "workflows.isNotInAnExtension":
+    "Níl {path} in síneadh atá in úsáid a thuilleadh. Léadh an liosta seo díreach anois.",
+  "workflows.isNotInThisProjects":
+    "Níl {path} in .tervin/ an tionscadail seo a thuilleadh. Léadh an liosta seo díreach anois.",
+  "workflows.wroteBytesTo": "Scríobhadh {bytes} beart chuig {path}.",
+  "workflows.thereIsNoPaneTo": "Níl pána ar bith ann le sreabhadh oibre a rith ann.",
+  "workflows.workflows": "Sreafaí oibre",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ in {projectRoot}",
+  "workflows.close": "Dún",
+  "workflows.readingThisProjectsWorkflows": "Ag léamh sreafaí oibre an tionscadail seo…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Níl sreafaí oibre ag an tionscadal seo. Is comhad YAML é ceann a thiomnaíonn tú chuig",
+  "workflows.tervinReadsThatDirectoryAnd":
+    ". Léann Tervin an chomhadlann sin agus ní scríobhann sé riamh inti.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Athraíodh .tervin/ an tionscadail seo ó cumasaíodh é, mar sin ní féidir rud ar bith ann a thosú go mbeidh sé léite arís.",
+  "workflows.thisProjectsTervinIsNot":
+    "Níl .tervin/ an tionscadail seo cumasaithe, mar sin ní féidir rud ar bith ann a thosú go mbeidh na línte ordaithe léite.",
+  "workflows.openProjectDirectory": "Oscail comhadlann an tionscadail",
+  "workflows.discoveryStoppedAtItsCap":
+    "Stop an fionnachtain ag a theorainn, mar sin is cuid é seo de a bhfuil ann seachas é ar fad.",
+  "workflows.aWorkflowRunsInThe":
+    "Ritheann sreabhadh oibre sa phána faoi fhócas, céim amháin ag an am. Téann gach céim trí Tervin Rules ar dtús, agus stopann an rith ag an gcéad cheann nach n-éiríonn leis. Scríobhann Easpórtáil an comhad san áit a dhíríonn tú air ar an meaisín seo.",
+  "workflows.warpFormatOneCommand": "Formáid Warp · ordú amháin",
+  "workflows.steps": "{n, plural, one {# chéim} two {# chéim} few {# chéim} many {# gcéim} other {# céim}}",
+  "workflows.toFill": "{n} le líonadh",
+  "workflows.exportToAFile": "Easpórtáil chuig comhad",
+  "workflows.foundNotEnabledItsCommand":
+    "Aimsithe · gan chumasú. Ní féidir a línte ordaithe a ullmhú go gcumasaítear .tervin/ an tionscadail seo.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} dearbhaithe faoi arguments: agus gan ordú ar bith á n-úsáid.",
+  "workflows.keysThisBuildDoesNot": "Eochracha nach ngníomhaíonn an tógáil seo orthu: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Cuirtear luachanna in ionad mar atá scríofa agus ní chuirtear comharthaí athfhriotail orthu don bhlaosc. Is iad na horduithe féin an chéad scáileán eile, sula seoltar aon cheann díobh.",
+  "workflows.back": "Ar ais",
+  "workflows.showTheCommands": "Taispeáin na horduithe",
+  "workflows.warpFormatOneCommandWhich": "Formáid Warp: ordú amháin, a éiríonn leis nó nach n-éiríonn.",
+  "workflows.stepsInThisOrderThe":
+    "{n} céim, san ord seo. Stopann an rith ag an gcéad cheann nach n-éiríonn leis.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} gan líonadh isteach. Fanann siad sna horduithe, mar sin teipeann ar chéim ag an leid seachas rith le hargóint ar iarraidh.",
+  "workflows.hasNotFinishedTervinFollows":
+    "Níor chríochnaigh “{name}”. Leanann Tervin seicheamh amháin ag an am, mar sin ní féidir an ceann seo a thosú go mbeidh an ceann sin thart.",
+  "workflows.theFocusedPaneHasNo":
+    "Níl blaosc ag rith sa phána faoi fhócas, mar sin níl rud ar bith ann le seicheamh a sheoladh chuige.",
+  "workflows.eachStepIsPutTo":
+    "Cuirtear gach céim faoi bhráid Tervin Rules, clóscríobhtar ag leid an phána faoi fhócas í, agus seoltar í. Stopann an rith ag an gcéad chéim nach n-éiríonn léi.",
+  "workflows.nothingWillBeSubmittedWhile": "Ní sheolfar rud ar bith fad atá seicheamh eile ar siúl fós.",
+  "workflows.thisPaneCannotReportWhat":
+    "Ní féidir leis an bpána seo a thuairisciú cad a rinne céim, mar sin ní sheolfar rud ar bith chuige.",
+  "workflows.hasNotFinished": "Níor chríochnaigh “{name}”.",
+  "workflows.thisPaneCannotReportWhat2": "Ní féidir leis an bpána seo a thuairisciú cad a rinne céim.",
+  "workflows.run": "Rith",
+  "workflows.exit": "{status} · scoir {exitCode}",
+  "workflows.inFlight": "ar bun",
+  "workflows.notSubmitted": "gan seoladh",
+  "workflows.waitingItsTurn": "ag fanacht lena sheal",
+  "workflows.everyStepThatRanLeft":
+    "D'fhág gach céim a rith Block sa phána seo, lena aschur agus a chód scoir.",
+  "workflows.cancellingStopsTheNextStep":
+    "Má chealaíonn tú, ní sheoltar an chéad chéim eile. Ní mharaítear céim atá ag rith sa phána cheana.",
+  "workflows.backToWorkflows": "Ar ais go dtí na sreafaí oibre",
+  "workflows.cancel": "Cealaigh",
+  "workspaceDirectory.readingThisProjectsTervinDirectory":
+    "Ag léamh chomhadlann .tervin/ an tionscadail seo…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Níl comhadlann .tervin/ ag an tionscadal seo. Is gnáthchomhadlann í ceann a thiomnaítear chuig an stór, ina bhfuil sreafaí oibre, leabhair nótaí, orduithe sábháilte agus cumraíochtaí lainseála a fhaigheann gach duine a oibríonn ar an stór.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Tá comhadlann .tervin/ ag an tionscadal seo agus níl rud ar bith inti fós. Is comhaid a thiomnaíonn tú chuici iad sreafaí oibre agus truicir; scríobhtar leabhair nótaí trí",
+  "workspaceDirectory.newNotebook": "Leabhar nótaí nua",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "ar phainéal na Leabhar Nótaí. Léann Tervin an chomhadlann seo agus ní scríobhann sé riamh inti.",
+  "workspaceDirectory.noProject": "gan tionscadal",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Tá carachtair ann lasmuigh den ASCII inphriontáilte; d'fhéadfadh ord na tarraingthe a bheith difriúil ón ord clóscríofa.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Tá carachtair ann lasmuigh den ASCII inphriontáilte; d'fhéadfadh ord na tarraingthe a bheith difriúil ón ord ina n-úsáidtear an chonair.",
+  "workspaceDirectory.itsCodePointsInOrder": "A chódphointí, in ord",
+  "workspaceDirectory.pane": "pána",
+  "workspaceDirectory.writtenAs": "Scríofa mar",
+  "workspaceDirectory.opensIn": "Osclaíonn in",
+  "workspaceDirectory.waitingForTheHostTo": "Ag fanacht leis an óstach a rá cá dtéann an chomhadlann seo.",
+  "workspaceDirectory.theRepository": "an stór",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Réitíodh laistigh de {root} ag an tseiceáil dheireanach sula dtosaíonn an bhlaosc, is é sin an fhuinneog seo ag fiafraí den óstach arís nuair a bhrúitear Oscail. Ní sheiceáiltear arís comhadlann a bogadh, a cuireadh ina háit nó a baineadh tar éis na seiceála sin.",
+  "workspaceDirectory.theRootOf": "fréamh {root}",
+  "workspaceDirectory.theRepositoryRoot": "fréamh an stóir",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Níor réitíodh ag an tseiceáil sin, mar sin tosaítear an pána seo ag {root} ina ionad, conair nach seiceáiltear arís ach oiread tar éis seiceáil Oscail.",
+  "workspaceDirectory.notTyped": "Gan clóscríobh",
+  "workspaceDirectory.runs": "Ritheann",
+  "workspaceDirectory.typedNotRun": "Clóscríofa, gan rith",
+  "workspaceDirectory.aCommandWithACode":
+    "Ní ritear ordú a bhfuil cód-phointe ann atá tarraingthe mar U+XXXX. Tairgtear ina theirminéal é, leis an gcarachtar féin.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Clóscríobhtar gach cód-phointe atá tarraingthe mar U+XXXX anseo mar an carachtar féin.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Fágtha ar lár ón gcomhad: {dropped}. Ní féidir le leagan amach tiomanta a roghnú cad a ritheann ná cad leis a ritheann sé, mar sin osclaítear an pána seo mar bhlaosc logála isteach.",
+  "workspaceDirectory.theNewWorktree": "an worktree nua",
+  "workspaceDirectory.theFolderYouChose": "an fillteán a roghnaigh tú",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Diúltaíodh an leagan amach a léamh:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Diúltaíodh fiafraí cá dtéann a chomhadlanna:",
+  "workspaceDirectory.nothingWasOpened": "Níor osclaíodh rud ar bith.",
+  "workspaceDirectory.theLayoutFileChanged": "d'athraigh an comhad leagain amach",
+  "workspaceDirectory.theRepositoryRootChanged": "d'athraigh fréamh an stóir",
 };
 
 export const READ: LanguageFile["READ"] = {};
