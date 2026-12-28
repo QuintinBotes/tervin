@@ -7259,6 +7259,267 @@ export const LINES: LanguageFile["LINES"] = {
     "Forespørselen om tillatelse kom tilbake som «{result}», som ikke er et svar denne utgaven kan handle på.",
   "store.terminalFirst": "Terminalen først",
   "store.terminalInspectorClosed": "Terminal, inspektøren lukket",
+  "store.missionControl": "Mission Control",
+  "store.agentsNoInspectorBesideIt": "Agenter, ingen inspektør ved siden av",
+  "store.reviewDesk": "Review-pulten",
+  "store.reviewInspectorOpen": "Review, inspektøren åpen",
+  "store.debugBench": "Feilsøkingsbenken",
+  "store.diagnosticsInspectorOpen": "Diagnostikk, inspektøren åpen",
+  "store.panesInTabs": "paneler i {tabs} faner",
+  "store.broadcast": "Kringkasting · {total} {panes}",
+  "store.oneShellHasExited": "ett shell er avsluttet",
+  "store.shellsHaveExited": "{exited} shell er avsluttet",
+  "store.oneHasNoSessionYet": "ett har ingen økt ennå",
+  "store.haveNoSessionYet": "{starting} har ingen økt ennå",
+  "store.oneHasLostItsSupervisor": "ett har mistet tilsynet sitt",
+  "store.haveLostTheirSupervisor": "{lost} har mistet tilsynet sitt",
+  "store.broadcastOf": "Kringkasting · {reachable} av {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Kringkasting er på: det du skriver i et panel den dekker, går til alle panelene den dekker på én gang. Ingenting stopper det, og en innliming du bekrefter én gang, sendes til alle. Nye paneler blir ikke med; slå det av og på igjen for å ta dem med.",
+  "store.broadcastIsHoldingAPane":
+    "Kringkasting holder igjen: et panel den dekker, leser inndata det ikke viser (en passordprompt), så ingenting du skriver når de andre. Den gjenopptas når den prompten er besvart.",
+  "store.aShell": "et shell",
+  "store.n1PaneRunningAnAgent": "1 panel som kjører en agent, ble utelatt: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} paneler som kjører en agent, ble utelatt: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 panel på den alternative skjermen ble utelatt: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} paneler på den alternative skjermen ble utelatt: {fullScreen}.",
+  "store.thisMachine": "denne maskinen",
+  "store.theWindowIsTooNarrow":
+    "Vinduet er for smalt til å sette inspektøren ved siden av terminalen uten å ta terminalen under 80 kolonner. Gjør vinduet bredere, så kommer inspektøren tilbake hvis den var åpen.",
+  "store.theAgentsSurfaceIsThe":
+    "Flaten Agenter er Threaden, så inspektøren har ingenting å tilføye ved siden av den. Den åpnes på alle andre flater.",
+  "store.sWorktreeIsNotOn":
+    "Worktreet til {title}, {worktree}, finnes ikke lenger på disk, så ingen terminal ble åpnet der. {reason}",
+  "store.nothingToDetachThisPane": "Ingenting å løsne: dette panelet er det eneste i fanen.",
+  "store.broadcastNeedsASecondPane":
+    "Kringkasting krever et panel til i denne fanen: den dekker panelene som er åpne når du slår den på, og paneler som åpnes etterpå, blir ikke med.",
+  "store.broadcastWasNotSwitchedOn":
+    "Kringkasting ble ikke slått på: den trenger minst to paneler den ikke utelater, og denne fanen har {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Det du skriver i dette panelet, når bare det.",
+  "store.focusOneAndChooseIn": "Gi fokus til ett og velg «{add}» i paletten for å legge det til.",
+  "store.moreWereAlsoRefused": "{n} til ble også avvist.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# egen palett} other {# egne paletter}} lastet inn. Avvist: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} til ble også hentet frem.",
+  "store.theStoredWindowThemeIs":
+    "Det lagrede vinduestemaet {jSON} er ikke et denne utgaven har, så vinduet er mørkt. Velg et tema i Innstillinger → Utseende.",
+  "store.theStoredTerminalPaletteIs":
+    "Den lagrede terminalpaletten {jSON} er ikke installert her, så panelene tegnes i {findPalette}. Velg en i Innstillinger → Utseende for å erstatte den.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin kunne ikke lese hvilket bakgrunnsarbeid den har gjort i denne økten, så Deck lister ingenting av det. {reason}",
+  "store.aProgramOnAskedTo":
+    "Et program på {where} ba om å skrive {bytes} byte til utklippstavlen. Skriving til utklippstavlen er satt til Avslå, så ingenting ble skrevet.",
+  "store.aProgramOnWroteTo":
+    "Et program på {where} skrev til utklippstavlen. Du tillater alltid denne verten; Innstillinger → Tervin Rules opphever det.",
+  "store.aProgramOnAskedTo2":
+    "Et program på {where} ba om å skrive {bytes} byte til utklippstavlen. Du tillater denne verten, men systemet avviste skrivingen, så utklippstavlen er uendret. Vinduet må ha fokus for at en skriving skal gå gjennom.",
+  "store.theClipboardWriteFromWas":
+    "Skriving til utklippstavlen fra {host} var tillatt, men systemet avviste den, så utklippstavlen er uendret. En webvisning kan ikke skrive til den mens vinduet ikke har fokus.",
+  "store.thereIsNoTerminalProfile": "Det finnes ingen terminalprofil med navnet {id}.",
+  "store.couldNotBeRead": "{name} kunne ikke leses: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} er lagret som en oppstartskonfigurasjon og er ikke lenger en. Glem den og lagre oppstillingen på nytt.",
+  "store.aLaunchConfigurationNeedsA": "En oppstartskonfigurasjon trenger et navn.",
+  "store.thereIsNothingHereThat":
+    "Det er ingenting her som kan åpnes igjen, så det er ingenting å lagre. Et panel som kjører en agent, kan ikke startes på nytt; Threaden ligger i Historikk.",
+  "store.describesNoPaneThatCan": "«{name}» beskriver ingen panel som kan åpnes, så ingenting ble åpnet.",
+  "store.tervinCouldNotReadIts":
+    "Tervin kunne ikke lese de ventende forespørslene om tillatelse, så en som venter, vises kanskje ikke på skjermen, og en som er besvart et annet sted, vises kanskje fortsatt. {reason}",
+  "store.backTo": "Tilbake til {title}",
+  "store.thePane": "panelet",
+  "store.backTo2": "Tilbake til {panes}",
+  "store.theSessionEndedBeforeA":
+    "Økten avsluttet før en tilbakeholdt prompt kunne sendes. Den beholdes over meldingsboksen: «{summarise}»",
+  "store.theSessionEndedBeforeHeld":
+    "Økten avsluttet før {n} tilbakeholdte prompter kunne sendes. De beholdes over meldingsboksen.",
+  "store.sendingAHeldPromptFailed": "Sending av en tilbakeholdt prompt mislyktes: {unsent} («{summarise}»)",
+  "store.hasNoWindowsToAttach": "«{session}» har ingen vinduer å koble til, så ingenting ble åpnet.",
+  "store.aTmuxSession": "en tmux-økt",
+  "store.tmuxAddedAWindowTo":
+    "tmux la til et vindu i {session}, som ikke vises her. Koble fra og til igjen for å se det som en fane.",
+  "store.tmuxControlModeEnded": "tmux-kontrollmodus er avsluttet",
+  "store.controlModeToEnded": "Kontrollmodus til {session} er avsluttet. {ended}",
+  "store.files": "{n, plural, one {# fil} other {# filer}}",
+  "store.commands": "{n, plural, one {# kommando} other {# kommandoer}}",
+  "store.openProjectDirectoryInThe": "Åpne «Prosjektmappen» i kommandopaletten for å lese den.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Den # triggeren} other {De # triggerne}} matcher allerede utdataene i dette prosjektet, noe som ikke kjører noe; det aktivering dekker der, er kommandoene de kjører og Threadene de starter.",
+  "store.itsPolicyYamlHas1":
+    "policy.yaml har 1 regel som avslår eller spør, og den venter ikke på at denne mappen aktiveres. Innstillinger, Godkjenninger sier om den gjelder.",
+  "store.itsPolicyYamlHasRules":
+    "policy.yaml har {restricting} regler som avslår eller spør, og de venter ikke på at denne mappen aktiveres. Innstillinger, Godkjenninger sier hvilke som gjelder.",
+  "store.theRestOfTheDirectory": "{rules} Resten av mappen er ikke aktivert før den er lest på nytt.",
+  "store.nothingFromItIsEnabled": "Ingenting fra den er aktivert før den er lest på nytt.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} har en committet .tervin/-mappe som er endret siden du aktiverte den: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Resten av mappen er ikke aktivert, og ingenting har kjørt.",
+  "store.nothingInItIsEnabled": "Ingenting i den er aktivert, og ingenting har kjørt.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} har en committet .tervin/-mappe: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Prosjektroten er nå {root}; {kept}, og flyttingen gjelder den neste Threaden som startes.",
+  "store.aFew": "noen få",
+  "tasklist.inProgress": "pågår",
+  "tasklist.toDo": "ikke startet",
+  "tasklist.withNoStateGiven": "uten oppgitt status",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` er verken `folder` eller `worktree`",
+  "templates.questionsIsNotAList": "`questions` er ikke en liste med høyst {mAXQUESTIONS}",
+  "templates.question": "spørsmål {index} {why}",
+  "templates.isNotAQuestion": "er ikke et spørsmål",
+  "templates.hasNoUsableName": "har ikke noe brukbart `name`",
+  "templates.hasTheNameOfAn": "har navnet til et tidligere",
+  "templates.hasAKindTervinDoes": "har en `kind` Tervin ikke kjenner",
+  "templates.hasAChoicesCommandWhich": "har en `choices_command`, som et spørsmål i et oppsett ikke kan ha",
+  "templates.hasAThatIsNot": "har en `{key}` som ikke er ren tekst",
+  "templates.hasChoicesThatAreNot": "har `choices` som ikke er en liste med ren tekst",
+  "templates.didNotSayWhatIt": "{silent} sa ikke hva den inneholder.",
+  "templates.aLayoutHoldsAtMost":
+    "Et oppsett rommer høyst {mAXLAYOUTWINDOWS} vinduer, så det ble ikke lagret.",
+  "templates.thisLayoutsSoItWas": "Dette oppsettet sin {problem}, så det ble ikke lagret.",
+  "terminalimage.thePictureIsDamagedAnd": "Bildet er skadet og kan ikke tegnes.",
+  "terminalimage.thisWindowCouldNotDraw": "Dette vinduet kunne ikke tegne bildet.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin kan se hva denne Threaden gjør, men kan ikke stoppe det, så dette er en oppføring og ikke en gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Gatene til SCF avgjør denne kjøringen. Besvar en i SCF, eller fra Board, SCF, Godkjenninger; styr den i SCF.",
+  "threadstate.structured": "Strukturert",
+  "threadstate.enhancedCli": "Utvidet CLI",
+  "threadstate.genericTerminal": "Generisk terminal",
+  "threadstate.answers": "svarer",
+  "threadstate.cannotAct": "kan ikke handle",
+  "toastverbs.view": "Vis",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Revisjonslogg",
+  "toastverbs.refusedRecordedInTheAudit": "Avvist. Registrert i revisjonsloggen.",
+  "toastverbs.verdictRequestedOn": "Vurdering etterspurt på {title}",
+  "triggers.notEnabled": "ikke aktivert",
+  "triggers.projectDirectoryShowsWhatIs": "Prosjektmappen viser hva som ligger der og hva aktivering dekker.",
+  "triggers.enabledForFilesThatHave": "aktivert for filer som er endret siden",
+  "triggers.enabledButForOtherFiles": "aktivert, men for andre filer enn dem denne triggeren ble lest fra",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin laster de aktiverte av seg selv innen noen sekunder.",
+  "triggers.runACommand2": "kjøre en kommando",
+  "triggers.runCommands": "kjøre {run} kommandoer",
+  "triggers.startAThread": "starte en Thread",
+  "triggers.startThreads": "starte {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "Triggeren «{triggerName}» matchet, og den kommer fra .tervin/-mappen i dette prosjektet, som er {because}. Den ba om å {asked}. Tervin gjorde det ikke.",
+  "triggers.noOtherTriggerRunsA":
+    "Ingen annen trigger kjører en kommando i det panelet i stedet før kommandoen den matchet i, er ferdig.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Triggeren «{triggerName}» matchet igjen mens den fortsatt ventet på at kommandoen den matchet i, skulle bli ferdig, så `{first}` ble ikke sendt inn to ganger. Det kjøres én kommando for kommandoen som matchet, ikke én for hver linje i den.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Triggeren «{triggerName}» matchet igjen mens kommandoen den kjørte sist, fortsatt kjørte, så `{first}` ble ikke kjørt en gang til.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Triggeren «{triggerName}» matchet igjen innen {round} sekunder etter sin egen kjøring, så `{first}` ble ikke kjørt på nytt. Det er dette som hindrer en trigger i å reagere på utdataene fra kommandoen den kjørte.",
+  "triggers.triggerMatchedInAPane":
+    "Triggeren «{triggerName}» matchet i et panel som ikke lenger er åpent, så `{first}` ble ikke kjørt.",
+  "triggers.triggerMatchedAndThatPane":
+    "Triggeren «{triggerName}» matchet, og det panelet er holdt av til en trigger i prosjektets .tervin/ der kommandoen ble holdt tilbake, til kommandoen den matchet i, er ferdig, så `{first}` ble ikke sendt inn i stedet.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Triggeren «{triggerName}» matchet, og Tervin kjører allerede noe ved prompten i det panelet, så `{first}` ble ikke sendt inn.",
+  "triggers.triggerMatchedAndThePane":
+    "Triggeren «{triggerName}» matchet, og panelet den matchet i, rapporterte ingen kommandogrense: et panel inne i `ssh`, eller et der shellet ikke har Tervin-integrasjon. Tervin kan ikke se om det panelet står ved en prompt, så `{first}` ble ikke skrevet inn i det.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Triggeren «{triggerName}» ventet {round} minutter og så ikke kommandoen den matchet i, nå en prompt, så `{first}` ble ikke sendt inn. Tervin skriver kommandoen til en trigger ved en prompt og ingen andre steder.",
+  "triggers.triggerCouldNotWatchFor":
+    "Triggeren «{triggerName}» kunne ikke følge med på at kommandoen den matchet i, ble ferdig, så `{first}` ble ikke sendt inn: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Triggeren «{triggerName}» matchet i et panel som ble lukket før kommandoen den matchet i, var ferdig, så `{first}` ble ikke kjørt.",
+  "triggers.triggerWaitedForTheCommand":
+    "Triggeren «{triggerName}» ventet på at kommandoen den matchet i, skulle bli ferdig, og da kjørte Tervin noe annet ved prompten i det panelet, så `{first}` ble ikke sendt inn.",
+  "triggers.triggerCouldNotBeRun":
+    "Triggeren «{triggerName}» kunne ikke kjøres: {reason} Om `{first}` nådde panelet, er ikke kjent.",
+  "triggers.triggerAsksToStartA":
+    "Triggeren «{triggerName}» ber om å starte en Thread og ber ikke om å legge ved utdataene den matchet, så ingenting ble startet og ingenting forlot denne maskinen. Den handlingen legger ved utdataene fra kommandoen den matchet i, og det gjør den bare for en trigger som sier det.",
+  "triggers.triggerAsksToStartA2":
+    "Triggeren «{triggerName}» ber om å starte en Thread med utdataene fra den matchede kommandoen vedlagt, og panelet den matchet i, rapporterte ingen kommandogrense: et panel inne i `ssh`, eller et der shellet ikke har Tervin-integrasjon. Det finnes ingen lagrede utdata å legge ved, så ingen Thread ble startet.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Triggeren «{triggerName}» matchet igjen mens den allerede ventet på at kommandoen den matchet i, skulle bli ferdig. Det startes én Thread for den kommandoen, ikke én for hver linje som matchet.",
+  "triggers.triggerStartedAThreadLess":
+    "Triggeren «{triggerName}» startet en Thread for mindre enn {round} sekunder siden, så den startet ikke en ny for denne kommandoen. Det er dette som hindrer en sløyfe av feilende kommandoer i å bli en agent for hver av dem.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Triggeren «{triggerName}» ventet {round} minutter og så ikke kommandoen den matchet i, bli ferdig, så ingen Thread ble startet og ingenting ble sendt.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Triggeren «{triggerName}» kunne ikke følge med på at kommandoen den matchet i, ble ferdig, så ingen Thread ble startet: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Triggeren «{triggerName}» kunne ikke lese utdataene fra `{command}`, så ingen Thread ble startet: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Triggeren «{triggerName}» startet en Thread med utdataene fra `{command}` vedlagt.",
+  "triggers.triggerCouldNotStartA":
+    "Triggeren «{triggerName}» kunne ikke starte en Thread for `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Triggeren «{name}» har matchet {n} linjer. Den siste: {line}",
+  "triggers.markTheMatchedLine": "merke den matchede linjen",
+  "triggers.saySoInTheNotice2": "si det i meldingsraden",
+  "triggers.noteTheMatchOnThe2": "notere treffet på Blocken",
+  "triggers.runACommand3": "kjøre en kommando",
+  "triggers.startAThread2": "starte en Thread",
+  "triggers.notPerformed": "{highlight} (ikke utført)",
+  "triggers.withTheOutputAttached": "{startThread} med utdataene vedlagt",
+  "triggers.notStartedNoOutputAttached": "{startThread} (ikke startet: ingen utdata vedlagt)",
+  "triggers.nothingThisTriggerMatchesIn": "ingenting: denne triggeren matcher i stillhet",
+  "triggers.whenOutputMatches": "når utdata matcher /{pattern}/ · {trigger}",
+  "triggers.waiting": "venter",
+  "triggers.aCommandThisTriggerAsked":
+    "En kommando denne triggeren ba om å få kjøre, venter på en avgjørelse. Ingenting sendes inn før den er besvart, og å svare på den er ikke noe en trigger kan gjøre selv.",
+  "triggers.off": "av",
+  "triggers.theCommittedFileSwitchedThis": "Den committede filen slo av denne triggeren.",
+  "triggers.notRunning": "kjører ikke",
+  "triggers.inForce": "gjelder",
+  "triggers.commandsItRuns": "{n, plural, one {# kommando} other {# kommandoer}} den kjører",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} den starter",
+  "triggers.withheldThisProjectsTervinIs":
+    "Holdt tilbake: {held}. .tervin/-mappen i dette prosjektet er godkjent, og denne triggeren ble lest fra andre filer enn de godkjente, som Tervin laster av seg selv innen noen sekunder. Mønsteret matcher nå, noe som ikke kjører noe.",
+  "triggers.offUntilThisProjectsTervin":
+    "Av til dette prosjektets .tervin/ er godkjent{again}: {held}. Mønsteret matcher nå, noe som ikke kjører noe.",
+  "viewport.linesBelow": "{n, plural, one {# linje} other {# linjer}} nedenfor",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Meldinger",
+  "toastHost.dismiss": "Lukk",
+  "agents.answerTo": "Svar på: {question}",
+  "agents.howThisWasSettled": "Slik ble dette avgjort",
+  "agents.resolve": "Avgjør",
+  "agents.nothingIsWaitingOnYou": "Ingenting venter på deg.",
+  "agents.readingTheThreadsThisProject": "Leser Threadene dette prosjektet har kjørt.",
+  "agents.theThreadsThisProjectHas":
+    "Threadene dette prosjektet har kjørt, kunne ikke leses, så denne tomme listen er ikke noe antall for dem.",
+  "agents.noAgentThreadsYet": "Ingen agent-Threads ennå.",
+  "previews.previews": "forhåndsvisninger",
+  "previews.isDrivingThisPage": "{name} styrer denne siden",
+  "previews.noAgentIsDrivingThis": "Ingen agent styrer denne siden",
+  "previews.lastAction": "Siste handling: {last}",
+  "previews.stopDrivingAndCloseThis": "Slutt å styre og lukk denne forhåndsvisningen",
+  "previews.stop": "Stopp",
+  "previews.letAnAgentDrive": "La en agent styre",
+  "agents.you": "Du",
+  "agents.observed": "{label} · observert",
+  "agents.approved": "Godkjent.",
+  "agents.startAgentAbove": "Start agent ovenfor",
+  "agents.startsOne": "starter en.",
+  "agents.historyUnderMoreInThe": "Historikk, under Mer i sidestolpen,",
+  "agents.holdsThemUnderDecisions": "holder dem under Avgjørelser.",
+  "agents.agents": "Agenter",
+  "phases.circuitBreaker": "{state}, sikringsbryter",
+  "phases.sinceCircuitBreaker": "{state} siden {day}{at}, sikringsbryter",
+  "phases.circuitBreakerSessionOpenCb": "sikringsbryterøkt åpen; `cb` kunne ikke spørres",
+  "board.board": "Board",
+  "board.newTask": "Ny Task",
+  "board.theBoardCouldNotBe": "Board kunne ikke leses",
+  "board.readTheBoardAgain": "Les Board på nytt",
+  "board.nothingOnTheBoardYet": "Ingenting på Board ennå.",
+  "board.openSpecs": "Åpne Specs",
+  "board.aTaskIsOnePiece":
+    "En Task er ett stykke delegert arbeid: en spec noen har skrevet, en Role, og en branch den kjører på. Specs er filene under .tervin/specs/ i dette prosjektet, og spec-kit sine under specs/. Godkjenner du en plan eller importerer en tasks.md under Specs, opprettes Taskene her, og Ny Task ovenfor oppretter en.",
+  "board.deleteThisTask": "Slette denne Tasken?",
+  "board.goesWithItsTransitionsIts":
+    "{key} fjernes, med overgangene, vurderingene og eventuell gate-forespørsel som står på den. Radene i Ledger er forseglet og blir liggende. Ingenting her kan angres.",
+  "board.goesWithItsAcceptanceCriteria":
+    "{key} fjernes, med sine {criteria} akseptansekriterier, overgangene, vurderingene og eventuell gate-forespørsel som står på den. Radene i Ledger er forseglet og blir liggende. Ingenting her kan angres.",
+  "board.archiveKeepsTheCardAnd":
+    "Arkivering beholder kortet og alt det har registrert, og tar det av Board.",
+  "board.keepIt": "Behold den",
+  "board.delete": "Slett",
 };
 
 export const READ: LanguageFile["READ"] = {};
