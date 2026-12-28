@@ -6389,6 +6389,216 @@ export const LINES: LanguageFile["LINES"] = {
   "welcome.board": "Boardu",
   "welcome.n2AnAgentStartedThere":
     "(⌘2). Tam zagnan agent teče pod Tervin Rules, v lastnem delovnem drevesu git, razen če izberete projektno mapo.",
+  "welcome.anAgentYouTypeInto": "Agent, ki ga sami vtipkate v podokno, kot je",
+  "welcome.isRecordedAsAThread":
+    ", se zabeleži kot Thread, vendar ni za zaporo: Tervin vidi, kaj počne, in ga ne more ustaviti.",
+  "welcome.whatObservedMeans": "Kaj pomeni »opaženo«",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin je dejanje videl in ga ni mogel ustaviti. Kjer izvajalno okolje čaka na Tervinov odgovor, vmesnik reče odobreno ali zavrnjeno; kjer ne čaka, reče opaženo, nikoli odobreno.",
+  "welcome.offUntilYouTurnThem": "Izklopljeno, dokler ne vklopite",
+  "welcome.externalControl": "Zunanje upravljanje:",
+  "welcome.andApplescriptSettingsBridge": "in AppleScript (Nastavitve › Most)",
+  "welcome.andProjectFilesOverMcp":
+    ", in projektne datoteke prek MCP, vsako s svojim stikalom (Nastavitve › Most)",
+  "welcome.touchIdInFrontOf": "Touch ID pred odobritvami High in Critical",
+  "welcome.bannersRaisedByAProgram": "Obvestila, ki jih sproži program v podoknu (Nastavitve › Obvestila)",
+  "welcome.tokenUseCostMachineLoad":
+    "Poraba žetonov, strošek, obremenitev računalnika, različice orodij ter Python okolje, različica Node in kontekst Kubernetes vsakega podokna (Nastavitve › Odčitki)",
+  "welcome.nothingLeavesThisMachineThat": "S tega računalnika ne gre nič, česar niste pripeli.",
+  "workflows.isNotInAnExtension":
+    "{path} ni več v nobeni razširitvi v uporabi. Ta seznam je bil pravkar prebran.",
+  "workflows.isNotInThisProjects":
+    "{path} ni več v mapi .tervin/ tega projekta. Ta seznam je bil pravkar prebran.",
+  "workflows.wroteBytesTo": "V {path} zapisano bajtov: {bytes}.",
+  "workflows.thereIsNoPaneTo": "Ni podokna, v katerem bi pognali potek dela.",
+  "workflows.workflows": "Poteki dela",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ v {projectRoot}",
+  "workflows.close": "Zapri",
+  "workflows.readingThisProjectsWorkflows": "Berem poteke dela tega projekta…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Ta projekt nima potekov dela. To je datoteka YAML, ki jo commitate v",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin to mapo bere in vanjo nikoli ne piše.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Mapa .tervin/ tega projekta se je spremenila, odkar je bila omogočena, zato iz nje ni mogoče nič zagnati, dokler ni znova prebrana.",
+  "workflows.thisProjectsTervinIsNot":
+    "Mapa .tervin/ tega projekta ni omogočena, zato iz nje ni mogoče nič zagnati, dokler ukazne vrstice niso prebrane.",
+  "workflows.openProjectDirectory": "Odpri projektno mapo",
+  "workflows.discoveryStoppedAtItsCap":
+    "Odkrivanje se je ustavilo pri svoji omejitvi, zato je to le del tega, kar je tam, in ne vse.",
+  "workflows.aWorkflowRunsInThe":
+    "Potek dela teče v podoknu v fokusu, korak za korakom. Vsak korak gre najprej skozi Tervin Rules, zagon pa se ustavi pri prvem, ki ne uspe. Izvoz zapiše datoteko na tem računalniku tja, kamor pokažete.",
+  "workflows.warpFormatOneCommand": "Oblika Warp · en ukaz",
+  "workflows.steps": "{n, plural, one {# korak} two {# koraka} few {# koraki} other {# korakov}}",
+  "workflows.toFill": "za izpolniti: {n}",
+  "workflows.exportToAFile": "Izvozi v datoteko",
+  "workflows.foundNotEnabledItsCommand":
+    "Najden · ni omogočen. Njegovih ukaznih vrstic ni mogoče pripraviti, dokler mapa .tervin/ tega projekta ni omogočena.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} navedeno pod arguments:, ne uporablja pa ga noben ukaz.",
+  "workflows.keysThisBuildDoesNot": "Ključi, na katere ta različica ne ukrepa: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Vrednosti se vstavijo, kot so zapisane, in niso v narekovajih za lupino. Naslednji zaslon so ukazi sami, preden se kateri od njih pošlje.",
+  "workflows.back": "Nazaj",
+  "workflows.showTheCommands": "Pokaži ukaze",
+  "workflows.warpFormatOneCommandWhich": "Oblika Warp: en ukaz, ki uspe ali ne.",
+  "workflows.stepsInThisOrderThe": "Korakov: {n}, v tem vrstnem redu. Zagon se ustavi pri prvem, ki ne uspe.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} ni izpolnjeno. Ostane v ukazih, zato korak spodleti na pozivu, namesto da bi tekel z manjkajočim argumentom.",
+  "workflows.hasNotFinishedTervinFollows":
+    "»{name}« se ni končal. Tervin sledi enemu zaporedju hkrati, zato tega ni mogoče začeti, dokler oni ne konča.",
+  "workflows.theFocusedPaneHasNo":
+    "V podoknu v fokusu ne teče nobena lupina, zato ni komu poslati zaporedja.",
+  "workflows.eachStepIsPutTo":
+    "Vsak korak preveri Tervin Rules, se vtipka v poziv podokna v fokusu in pošlje. Zagon se ustavi pri prvem koraku, ki ne uspe.",
+  "workflows.nothingWillBeSubmittedWhile": "Nič ne bo poslano, dokler teče drugo zaporedje.",
+  "workflows.thisPaneCannotReportWhat":
+    "To podokno ne more sporočiti, kaj je korak naredil, zato se vanj nič ne pošlje.",
+  "workflows.hasNotFinished": "»{name}« se ni končal.",
+  "workflows.thisPaneCannotReportWhat2": "To podokno ne more sporočiti, kaj je korak naredil.",
+  "workflows.run": "Poženi",
+  "workflows.exit": "{status} · izhod {exitCode}",
+  "workflows.inFlight": "v teku",
+  "workflows.notSubmitted": "ni poslano",
+  "workflows.waitingItsTurn": "čaka na vrsto",
+  "workflows.everyStepThatRanLeft":
+    "Vsak korak, ki je tekel, je v tem podoknu pustil Block z izpisom in izhodno kodo.",
+  "workflows.cancellingStopsTheNextStep":
+    "Preklic ustavi pošiljanje naslednjega koraka. Korak, ki v podoknu že teče, se ne ubije.",
+  "workflows.backToWorkflows": "Nazaj na poteke dela",
+  "workflows.cancel": "Prekliči",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Berem mapo .tervin/ tega projekta…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Ta projekt nima mape .tervin/. To je navadna mapa, commitana v repozitorij, s poteki dela, beležnicami, shranjenimi ukazi in zagonskimi nastavitvami, ki jih dobi vsak, ki dela na repozitoriju.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Ta projekt ima mapo .tervin/, v njej pa še ni ničesar. Poteki dela in sprožilci so datoteke, ki jih vanjo commitate; beležnice zapiše",
+  "workspaceDirectory.newNotebook": "Nova beležnica",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "na plošči Beležnice. Tervin to mapo bere in vanjo nikoli ne piše.",
+  "workspaceDirectory.noProject": "brez projekta",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Vsebuje znake zunaj natisljivega ASCII; narisani vrstni red se lahko razlikuje od vtipkanega.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Vsebuje znake zunaj natisljivega ASCII; narisani vrstni red se lahko razlikuje od vrstnega reda, v katerem se pot uporabi.",
+  "workspaceDirectory.itsCodePointsInOrder": "Njene kodne točke po vrsti",
+  "workspaceDirectory.pane": "podokno",
+  "workspaceDirectory.writtenAs": "Zapisano kot",
+  "workspaceDirectory.opensIn": "Odpre se v",
+  "workspaceDirectory.waitingForTheHostTo": "Čakam, da gostitelj pove, kam ta mapa vodi.",
+  "workspaceDirectory.theRepository": "repozitorij",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Ob zadnjem preverjanju pred zagonom lupine se je razrešilo znotraj {root}; to je, ko to okno ob pritisku na Odpri znova vpraša gostitelja. Mapa, premaknjena, zamenjana ali odstranjena po tem preverjanju, se ne preveri znova.",
+  "workspaceDirectory.theRootOf": "koren {root}",
+  "workspaceDirectory.theRepositoryRoot": "koren repozitorija",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Pri tem preverjanju se ni razrešilo, zato se to podokno začne v {root}, poti, ki se po preverjanju ob Odpri prav tako ne preveri znova.",
+  "workspaceDirectory.notTyped": "Ni vtipkano",
+  "workspaceDirectory.runs": "Se požene",
+  "workspaceDirectory.typedNotRun": "Vtipkano, ne pognano",
+  "workspaceDirectory.aCommandWithACode":
+    "Ukaz s kodno točko, narisano kot U+XXXX, se ne požene. Ponujen je v svojem terminalu, z znakom samim.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Vsaka kodna točka, tu narisana kot U+XXXX, se vtipka kot sam znak.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Opuščeno iz datoteke: {dropped}. Commitana postavitev ne sme izbirati, kaj teče in s čim teče, zato se to podokno odpre kot prijavna lupina.",
+  "workspaceDirectory.theNewWorktree": "novem delovnem drevesu",
+  "workspaceDirectory.theFolderYouChose": "mapi, ki ste jo izbrali",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Branje postavitve je bilo zavrnjeno:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead": "Vprašanje, kam vodijo njene mape, je bilo zavrnjeno:",
+  "workspaceDirectory.nothingWasOpened": "Nič ni bilo odprto.",
+  "workspaceDirectory.theLayoutFileChanged": "datoteka postavitve se je spremenila",
+  "workspaceDirectory.theRepositoryRootChanged": "koren repozitorija se je spremenil",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "cilj ene od map se je spremenil",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Nič ni bilo odprto: odkar je bil ta pregled narisan, se je spremenil projekt ali to, kamor vodijo odgovori. Spodaj se vpraša znova.",
+  "workspaceDirectory.nothingWasOpened2": "Nič ni bilo odprto:",
+  "workspaceDirectory.theProjectChangedFrom": "Projekt se je spremenil iz",
+  "workspaceDirectory.changedTo": "v",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "odkar je bil ta pregled narisan, zato ni bilo nič odprto. Pregled spodaj se prebere znova za projekt, v katerem je okno.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "medtem ko je Odpri preverjal, zato ni bilo nič odprto. Pregled spodaj se prebere znova za projekt, v katerem je okno.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Nič ni bilo odprto: odkar je bil ta pregled narisan, se je zgodilo tole: {changed}. Pregled spodaj se prebere znova iz tega, kar je tam zdaj.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Pregled commitane postavitve",
+  "workspaceDirectory.layout": "Postavitev",
+  "workspaceDirectory.repositoryRoot": "Koren repozitorija",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Berem postavitev in sprašujem gostitelja, kam vodijo njene mape…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Odpri znova vpraša gostitelja in te odpre le, če se zgoraj ni nič spremenilo. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Odpri znova vpraša gostitelja in ta podokna odpre le, če se zgoraj ni nič spremenilo. Ukazi se vtipkajo in čakajo na Return.",
+  "workspaceDirectory.askingTheHostAgain": "Znova sprašujem gostitelja…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Gostitelj ni povedal, kam vodi vsaka mapa, zato se nič ne more odpreti.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Odgovora sta imenovala različna korena repozitorija, zato se nič ne more odpreti.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Nič v tej postavitvi se ne more odpreti.",
+  "workspaceDirectory.back": "Nazaj",
+  "workspaceDirectory.open": "Odpri",
+  "panehead.pane": "podokno {ordinal}",
+  "panehead.paneName": "Ime podokna",
+  "command.esc": "esc",
+  "dialog.close": "Zapri",
+  "sidebar.toggleSidebar": "Preklopi stransko vrstico",
+  "contrast.aaLarge": "AA veliko",
+  "contrast.belowAaLarge": "pod AA veliko",
+  "ground.dark": "Temno",
+  "ground.light": "Svetlo",
+  "board.noAgent": "Brez agenta",
+  "board.assignAgent": "Dodeli agenta",
+  "board.anAgentIsOnThis": "Na tem Tasku je agent v Threadu, ki ga to okno nima.",
+  "board.taskActions": "Dejanja Taska",
+  "board.role": "Role: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Poveži znova",
+  "board.fetchBranch": "Pridobi vejo",
+  "board.checksRunning": "Preverjanja tečejo",
+  "board.stoppedAt": "Ustavljeno pri {stoppedAt}",
+  "board.sendBack": "Vrni nazaj",
+  "board.runChecksAgain": "Znova poženi preverjanja",
+  "board.openReview": "Odpri Review",
+  "board.openTerminal": "Odpri terminal",
+  "chart.noDataYetThisSeries": "Še ni podatkov. Ta niz se začne, ko ga sporoči izvajalno okolje.",
+  "codeMap.noCargoTomlPackageJson":
+    "V korenu tega projekta ni Cargo.toml, package.json, pnpm-workspace.yaml ali graphify-out/graph.json. To so datoteke, iz katerih se prebere zemljevid, Tervin pa sam ne razčlenjuje izvorne kode, zato brez ene od njih ni česa narisati.",
+  "codeMap.noMapReadYetNothing":
+    "Še ni prebran noben zemljevid. Nič ni bilo prebrano ali pognano: vsak vir zgoraj pove, kaj naredi pritisk nanj.",
+  "diagnostics.diagnostics": "Diagnostika",
+  "diffView.saveLine": "Shrani vrstico",
+  "diffView.saveLines": "Shrani vrstice",
+  "diffView.removeLine": "Odstrani vrstico",
+  "diffView.removeLines": "Odstrani vrstice",
+  "diffView.cancel": "Prekliči",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return shrani, Escape vrne. Uredi do sem na drugi vrstici odpre vrstice do nje.",
+  "diffView.commentOnLine": "Komentar na vrstico {n} ({side})",
+  "diffView.whatYouTyped": "Kar ste vtipkali",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} se je spremenila, odkar ste to odprli. Nič ni bilo shranjeno. To ste vtipkali:",
+  "diffView.discardIt": "Zavrzi",
+  "diffView.editLinesTo": "Uredi vrstice od {min} do {max}",
+  "diffView.editLine": "Uredi vrstico {n}",
+  "diffView.editToHere": "Uredi do sem",
+  "diffView.edit": "Uredi",
+  "graph.running": "V teku",
+  "graph.waiting": "Čaka",
+  "graph.noPackagesOnThisMap": "Na tem zemljevidu ni paketov",
+  "graph.noAgentsRunning": "Noben agent ne teče",
+  "graph.threads": "Thready",
+  "graph.recordedHandoffs": "{laid} {view}, zabeleženih predaj: {laid2}",
+  "history.history": "Zgodovina",
+  "history.aboutTheseResults": "O teh zadetkih",
+  "history.slowestHere": "Najpočasnejši tukaj",
+  "history.searchRunsOverCommandText": "Iščite po zagonih po besedilu ukaza",
+  "history.and": "in",
+  "history.outputAShellsHistoryHolds":
+    "izpisu. Zgodovina lupine hrani le, kar ste vtipkali, zato je zastavico, ki je pred pol leta popravila gradnjo, mogoče najti tukaj in nikjer drugje.",
+  "lanes.arenaLanes": "Steze arene",
+  "lanes.picked": "Izbrana",
+  "literal.codePoint": "kodna točka {code}",
+  "picker.filterModels": "Filtriraj modele",
+  "previewGrantSheet.letAnAgentDriveThis": "Dovoli agentu, da upravlja ta predogled",
 };
 
 export const READ: LanguageFile["READ"] = {};
