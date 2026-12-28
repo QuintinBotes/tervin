@@ -8450,6 +8450,284 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.threadLivenessCoversThisWindow":
     "La vitalità dei Thread copre solo questa finestra; un Thread sotto un demone che questa finestra non ha mai avviato non è osservato qui.",
   "verdict.squashIntoAsReviewLast": "Squash in {landsOn}, come Review l'ha letto l'ultima volta",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash nel branch del progetto, che viene nominato qui una volta letta la modifica del Task",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Le impostazioni di squash, merge o rebase per progetto non sono ancora realizzate.",
+  "verdict.theCommitMessageUsesThe":
+    "Il messaggio di commit usa la chiave del Task, il titolo e l'attribuzione disponibile; modificarlo qui non è ancora realizzato.",
+  "verdict.theLanesConvergedEveryOne":
+    "Le corsie sono confluite: tutte quelle eseguite hanno committato lo stesso contenuto",
+  "verdict.taskAwaitingVerdict": "Task in attesa di verdetto",
+  "verdict.chooseATask": "Scegli un Task",
+  "verdict.tasksInReview": "Task in revisione",
+  "verdict.noGateWasRecordedFor": "Per questo Task non è stato registrato alcun gate",
+  "verdict.sendBack": "Rimanda indietro",
+  "verdict.reject": "Rifiuta",
+  "runs.theRunsCouldNotBe": "Non è stato possibile leggere i run",
+  "runs.readRunsAgain": "Rileggi i run",
+  "runs.noRunsMatchThisPage": "Nessun run corrisponde a questa pagina",
+  "runs.showNewestRuns": "Mostra i run più recenti",
+  "runs.newTabInTheCommand": "Nuova scheda nella palette dei comandi",
+  "runs.opensAShellItsFinished": "apre una shell; i suoi comandi finiti compaiono qui.",
+  "runs.theTraceCouldNotBe": "Non è stato possibile leggere la traccia",
+  "runs.readTraceAgain": "Rileggi la traccia",
+  "runCheckpoints.passed": "{passed} superati",
+  "runCheckpoints.failed": "{failed} falliti",
+  "runCheckpoints.theSameFilesAsThe": "Gli stessi file del commit estratto",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Invariato dal checkpoint precedente",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} dal checkpoint precedente",
+  "runCheckpoints.checkpointsOnRun": "Checkpoint su run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Lettura dei checkpoint.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Ancora nessun checkpoint. Ne viene fatto uno dopo ogni comando che finisce nella copia del repo di questo Thread.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin non tiene alcun checkpoint dei comandi di questo Thread. Vengono fatti solo per un agente con una copia del repo propria, e spariscono quando quella copia viene rimossa.",
+  "runs.you": "tu",
+  "runs.sidecarTervinStarted": "{name} (sidecar avviato da Tervin)",
+  "runs.extensionsProgram": "{id} (programma dell'estensione)",
+  "runs.notKnown": "non noto",
+  "runs.anActorThisBuildCannot": "un attore che questa versione non può leggere",
+  "runs.notObserved": "non osservato",
+  "runs.rowsCheckedEverySealAgreed": "{checked} righe controllate; ogni sigillo concordava.",
+  "runs.firstBrokenSealRowRun":
+    "Primo sigillo rotto: riga {atSeq}, Run {runId}; {checked} righe controllate. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Impossibile leggere la riga {atSeq}, Run {runId}; {checked} righe controllate. {detail}",
+  "runs.theEndDoesNotMatch": "La fine non corrisponde: {detail}; {checked} righe controllate.",
+  "runs.sealCannotDecideAtRow":
+    "Il sigillo non può decidere alla riga {atSeq}, Run {runId}; {checked} righe controllate. {detail}",
+  "runs.theTraceCouldNotBe2": "Non è stato possibile copiare la traccia: {reason}",
+  "runs.theChainCouldNotBe": "Non è stato possibile controllare la catena: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "I run registrano cosa è successo; gli eventi del Thread mostrano cosa è stato osservato.",
+  "runs.thisPageReachedItsLimit":
+    "; questa pagina ha raggiunto il suo limite, quindi potrebbero restarne altre",
+  "runs.rowsReadNewestFirst": "{n} righe lette, dalla più recente{runs}.",
+  "runs.traceCopiedAsMarkdown": "Traccia copiata come Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Gli appunti hanno rifiutato la traccia.",
+  "runs.copiedAsAnUnsignedIn":
+    "Copiata come dichiarazione in-toto non firmata. Questa non è una firma: chiunque possa riscrivere l'intero file può riscrivere la catena con esso.",
+  "runs.theClipboardRefusedTheStatement": "Gli appunti hanno rifiutato la dichiarazione.",
+  "settings.typeACommandLineTo": "Digita una riga di comando da provare prima.",
+  "about.theAgentNativeTerminalWorkspace": "Il workspace terminale nativo per agenti.",
+  "about.version": "Versione {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Il database del workspace, i Block, gli eventi e il registro di audit sono memorizzati in locale.",
+  "about.noTelemetryNoCloudSync": "Nessuna telemetria. Nessuna sincronizzazione cloud. Nessun account.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin stesso raggiunge la rete solo nei punti che SECURITY.md elenca, ciascuno con ciò che porta. Un agente che esegui è un programma separato e si collega al proprio provider. Per ogni server MCP HTTP che abiliti, Tervin dà a un agente ACP compatibile l'URL e gli header, compreso l'eventuale bearer token. L'agente si collega al server.",
+  "agents.tervinDidNotFindThe":
+    "Tervin non ha trovato {displayName}. La nota qui sotto dice come installarlo.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin ha trovato {displayName} pronto per l'avvio. La scoperta non esegue alcun turno, quindi non è la prova che funzioni.",
+  "agents.tervinFoundAndItIs":
+    "Tervin ha trovato {displayName}, e non è pronto. La nota qui sotto dice perché.",
+  "agents.duplicateId": "id duplicato: {shadowedProfileNote}",
+  "agents.sharedAccount": "account condiviso",
+  "agents.aVariableShownAs": "Una variabile mostrata come",
+  "agents.isReadFromTheEnvironment":
+    "viene letta dall'ambiente in cui Tervin è stato avviato; Tervin non ne memorizza il valore. Se lì non è impostata, il Thread non parte e dice quale manca.",
+  "agents.profilesLiveIn": "I profili stanno in",
+  "agents.theTervinConfigDirectory": "la cartella di configurazione di Tervin",
+  "agents.andAnEditThatDoes":
+    ", e una modifica che non si analizza viene segnalata lasciando in uso i profili caricati.",
+  "agents.mcpServersForAcpAgents": "I server MCP per gli agenti ACP stanno in",
+  "agents.readByEachSessionAs": ", letto da ogni sessione all'avvio.",
+  "agents.addProfile": "Aggiungi profilo",
+  "agents.lookingForInstalledAgents": "Ricerca degli agenti installati…",
+  "agents.tervinGates": "Gate di Tervin",
+  "agents.observed2": "Osservato",
+  "agents.theListsBelowAreThings":
+    "Gli elenchi qui sotto sono cose successe, e un runtime senza nessuna delle due è assente anziché mostrato come zero.",
+  "agents.supportedWhereARuntimeSupports":
+    "Supportato dove un runtime lo supporta, e richiesto da nessuna parte: il gate di permesso, il piano e gli eventi degli strumenti propri di Tervin non viaggiano su MCP.",
+  "agents.channelRelay": "Inoltro del canale {level}: {channelRelay}",
+  "agents.servers": "{n} server",
+  "agents.n1ToolInTheSession": "1 strumento nella sessione",
+  "agents.toolsInTheSession": "{tools} strumenti nella sessione",
+  "agents.mcpServersForAcpAgents2": "I server MCP per gli agenti ACP si configurano in",
+  "agents.whichEachSessionReadsAs":
+    ", che ogni sessione legge all'avvio; un server compare qui sopra una volta che una sessione lo ha riportato.",
+  "agents.notSupported": "non supportato",
+  "agents.askingTheHostWhetherThe": "Chiedo all'host se il server MCP è attivo…",
+  "agents.add": "Aggiungi",
+  "agents.asAnMcpServerIn":
+    "come server MCP nella configurazione del tuo agente. Nulla è in ascolto finché un agente non lo avvia: nessun socket e nessuna porta, solo lo stdin e lo stdout di quel processo.",
+  "agents.askingTheHostWhetherProject": "Chiedo all'host se le note di progetto vengono servite…",
+  "agents.askingTheHostWhetherPassages": "Chiedo all'host se vengono serviti passaggi di file di progetto…",
+  "agents.askingTheHostWhetherExternal": "Chiedo all'host se il controllo esterno è attivo…",
+  "agents.noSocketIsBoundSo":
+    "Nessun socket è in ascolto, quindi tervin ctl non ha nulla a cui collegarsi. I due verbi AppleScript rispondono ancora ai programmi che la scelta qui sotto ammette. Disattiva questo per chiuderli, o spegni e riaccendi per riprovare il socket.",
+  "agents.messages": "{n} messaggi",
+  "agents.mostRecent": "Più recente, {row}",
+  "agents.hideMessage": "Nascondi messaggio",
+  "agents.showMessage": "Mostra messaggio",
+  "agents.noMessageBodyWasKept": "Nessun corpo del messaggio è stato conservato",
+  "agents.partsOfThisMessageWere":
+    "Parti di questo messaggio sono state rimosse prima che venisse memorizzato. Ciò che segue non è, per intero, ciò che il runtime ha inviato.",
+  "agents.reading": "Lettura…",
+  "agents.nothingIsStoredUnderThis":
+    "Nulla è memorizzato sotto il puntatore di questo evento. O l'adattatore non ne ha conservato il corpo, o la conservazione lo ha già rimosso.",
+  "agents.checking": "Controllo…",
+  "agents.add2": "Aggiungi",
+  "agents.theEndpointIsBeingChecked": "L'endpoint è in fase di controllo.",
+  "agents.aNameAndAnAddress": "Servono un nome e un indirizzo.",
+  "agents.theNameAndAddressAre": "Il nome e l'indirizzo vengono scritti in agents.toml, con",
+  "agents.addedIfYouLeaveIt":
+    "aggiunto se lo ometti, così l'endpoint sopravvive a un riavvio. Il terzo campo è il nome di una variabile d'ambiente, non una chiave: il suo valore viene letto dall'ambiente in cui Tervin è stato avviato e non viene mai scritto su disco. Se non è impostata, la riga Locale sotto Provider di modelli lo dice e la nomina.",
+  "agents.added": "Aggiunto {displayName}{discovery}.",
+  "agents.adding": "Aggiunta…",
+  "agents.theAgentIsBeingAdded": "L'agente è in fase di aggiunta.",
+  "agents.aNameAndACommand": "Servono un nome e un comando.",
+  "appearance.block": "Blocco",
+  "appearance.underline": "Sottolineatura",
+  "appearance.bar": "Barra",
+  "appearance.full16ColourTerminalPalettes":
+    "Sono incluse {n} palette complete da 16 colori per il terminale, più quelle che scrivi. Il tema qui sopra non le cambia.",
+  "appearance.weakest1": "la più debole {ratio}:1",
+  "appearance.newPalette": "Nuova palette",
+  "appearance.edit": "Modifica {name}",
+  "appearance.toChangeAPaletteYou": "Per cambiare una palette che hai scritto, prima applicala.",
+  "appearance.startsFromTheAppliedPalette":
+    "Parte dalla palette applicata; importa un file di palette dall'interno dell'editor.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Se i quattro glifi dopo le frecce appaiono come riquadri, il font selezionato non è un Nerd Font.",
+  "appearance.sizePx": "Dimensione · {fontSize}px",
+  "appearance.lineHeight": "Altezza riga · {lineHeight}",
+  "appearance.dimInactivePanes": "Attenua riquadri inattivi · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "I riquadri senza tastiera sfumano verso lo sfondo del terminale, fermandosi al {round}% così che il segno di una campanella sul bordo resti visibile.",
+  "appearance.scrollbackLines": "Scrollback · {scrollback} righe",
+  "appearance.rowsEachPaneKeepsIn":
+    "Righe che ogni riquadro tiene in memoria per la sua durata. Trova e Cerca ovunque le leggono tutte.",
+  "appearance.measuredByGraphemeCluster": "Misurato per grapheme cluster",
+  "appearance.measuredOneCharacterAtA": "Misurato un carattere alla volta",
+  "appearance.drawsAFlagASkin":
+    "Disegna una bandiera, un tono della pelle o una famiglia ZWJ come un solo carattere largo due celle.",
+  "appearance.commandColours": "Colori dei comandi",
+  "appearance.colourTheCommandAsYou": "Colora il comando mentre lo digiti",
+  "appearance.inZshAndBashUnless":
+    "In zsh e bash, a meno che la tua shell non colori già la riga. In zsh un programma inesistente ha una sottolineatura punteggiata; dove Tervin non può saperlo, non viene disegnato nulla. Nulla viene inviato alla shell.",
+  "appearance.onForInterfaceText": "Attivo per il testo dell'interfaccia",
+  "appearance.off": "Disattivato",
+  "appearance.onInTheTerminalGrid": "Attivo nella griglia del terminale",
+  "appearance.offInTheTerminalGrid": "Disattivato nella griglia del terminale",
+  "appearance.joinsAndTheLikeIn":
+    "Unisce => != e simili nei riquadri, dove il font li disegna come un solo glifo.",
+  "appearance.reopeningTheLastSession": "Riapertura dell'ultima sessione",
+  "appearance.startingWithOneEmptyPane": "Avvio con un riquadro vuoto",
+  "appearance.inMemoryOnlyNeverOn":
+    "Solo in memoria, mai su disco, al massimo {pASTEHISTORYCAP} voci e svuotata nel momento in cui lo disattivi. Non è la cronologia degli appunti di sistema: Tervin non può leggerla.",
+  "appearance.keepingTheLast": "Si conservano gli ultimi {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Non si conserva nulla",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Il movimento segue Impostazioni di Sistema → Accessibilità → Schermo → Riduci movimento. L'animazione propria di un programma nel terminale non è toccata: Tervin non ne modifica l'output.",
+  "appearance.tabs": "Schede",
+  "appearance.newTerminal": "Nuovo terminale",
+  "appearance.newTab": "Nuova scheda",
+  "appearance.newPane": "Nuovo riquadro",
+  "appearance.newWindow": "Nuova finestra",
+  "appearance.fileExplorer": "Esploratore dei file",
+  "appearance.left": "a sinistra",
+  "appearance.right": "a destra",
+  "appearance.clickingAFileOpensIt": "Fare clic su un file lo apre in un pannello.",
+  "appearance.copyPath": "Copia percorso",
+  "appearance.besideTheNameTypesThe":
+    "accanto al nome digita il percorso tra virgolette per la shell al prompt del riquadro attivo, senza Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "La registrazione del ripiego è stata cancellata, ma il renderer è ancora fissato a {renderer}. Scegli Automatico qui sotto per permettere a Tervin di riprovare WebGL.",
+  "appearance.tryTheFastRendererAgain": "Riprova il renderer veloce",
+  "appearance.use": "Usa",
+  "appearance.untilTheyHaveBeenOut": "finché non sono fuori dalla vista da un minuto",
+  "appearance.rendererPinnedToPanesOpened":
+    "Renderer fissato a {renderer}. I riquadri aperti da ora lo usano; quelli già aperti conservano il renderer che hanno agganciato{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin non ha potuto leggere le regole della Board di questo progetto, quindi non ne elenca alcuna. {unread}",
+  "boardrules.noBoardRulesInThis": "Nessuna regola della Board in questo progetto",
+  "boardrules.addRule": "Aggiungi regola",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Scegli i due stati qui sotto; Aggiungi regola salva quella coppia, attivata.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Quando un Task passa in",
+  "boardrules.moveItTo": "spostalo in",
+  "boardrules.moveItTo2": "Spostalo in",
+  "checks.checkName": "Controllo {n}, nome",
+  "checks.checkCommand": "Controllo {n}, comando",
+  "checks.runCheckEarlier": "Esegui il controllo {n} prima",
+  "checks.runEarlier": "Esegui prima",
+  "checks.removeCheck": "Rimuovi controllo {n}",
+  "checks.remove": "Rimuovi",
+  "checks.addCheck": "Aggiungi controllo",
+  "checks.saveChecks": "Salva controlli",
+  "fromotherterminals.on": "{name} su {keys}",
+  "hostdisconnect.wait": "Attendi",
+  "hostdisconnect.pauseTheRun": "Metti in pausa il run",
+  "hostdisconnect.whileNoOneIsAttached": "Quando nessuno è collegato a un run su {alias}",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Ferma l'agente con SIGSTOP quando l'ultimo client si scollega e lo riprende al collegamento; una richiesta in corso può andare persa. Un coperchio chiuso conta solo quando l'host se ne accorge: ore, forse.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin lì non imposta nulla: dove la CLI dell'agente chiede, il suo prompt aspetta nel riquadro finché non ti ricolleghi. Le sue impostazioni sull'host, che Tervin non legge, possono consentirgli di agire senza chiedere.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Una policy permanente solo di negazione sull'host non è realizzata: richiede un progetto rivisto. Sarebbe un secondo valutatore di regole su una macchina che Tervin non controlla.",
+  "integrations.gaveNoAnswer": "non ha dato risposta",
+  "isolation.worktree": "Worktree",
+  "isolation.container": "Contenitore",
+  "isolation.savingTheImagesIdIs": "Salvataggio: l'id dell'immagine viene letto da docker.",
+  "isolation.checkingShortContainersStartAnd":
+    "Controllo: contenitori brevi partono e vengono rimossi, entro 75 secondi.",
+  "isolation.noTerminalPaneIsOpen": "Nessun riquadro di terminale è aperto in cui digitare la riga di build.",
+  "isolation.theFocusedPaneIsOn":
+    "Il riquadro attivo è su un'altra macchina, e il file di questo progetto non è lì.",
+  "isolation.thisProjectsPathHoldsA":
+    "Il percorso di questo progetto contiene una virgoletta o una barra rovesciata, che le shell quotano in modo diverso, quindi non viene digitata alcuna riga.",
+  "isolation.theFocusedPaneHasNo": "Il riquadro attivo non ha una shell in cui digitare.",
+  "isolation.readingDockerNoContainerIs": "Lettura di docker. Non viene avviato alcun contenitore.",
+  "isolation.defaultTier": "Livello predefinito",
+  "isolation.containerImage": "Immagine del contenitore",
+  "isolation.imageTag": "Tag dell'immagine",
+  "isolation.mounts": "Mount",
+  "isolation.dockerAndRunsc": "docker e runsc",
+  "isolation.save": "Salva",
+  "isolation.savedForThisProjectIn": "Salvato per questo progetto in isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Il progetto aperto non è ancora noto, quindi non c'è dove salvare.",
+  "isolation.checkTheImage": "Controlla l'immagine",
+  "isolation.runsTheChosenProfilesAgent":
+    "Esegue l'agente del profilo scelto con --version, poi un contenitore di osservazione, ciascuno con i flag di un avvio. Non viene scaricato nulla.",
+  "isolation.profileToCheck": "Profilo da controllare",
+  "isolation.selectAProfile": "Seleziona un profilo",
+  "isolation.profiles": "Profili",
+  "isolation.selectAProfileToCheck": "Seleziona un profilo per controllare il suo agente nell'immagine.",
+  "isolation.check": "Controlla",
+  "isolation.saveRecordsYourConsentTo":
+    "Salva registra il tuo consenso esattamente al testo qui sotto, SHA-256 {digest}, e fissa l'immagine {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Il file proprio di questo progetto, SHA-256 {digest}. Leggilo, compilalo, poi usalo. Compila immagine digita la riga docker nel tuo terminale e non preme Return.",
+  "isolation.buildImage": "Compila immagine",
+  "isolation.useThisFile": "Usa questo file",
+  "isolation.theTextOfTervinDockerfile": "Il testo di .tervin/Dockerfile",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Comandi che hai impedito a Tervin di suggerire, in ogni progetto.",
+  "keyboard.commandsNotSuggested": "Comandi non suggeriti",
+  "keyboard.suggestAgain": "Suggerisci di nuovo {command}",
+  "keyboard.suggestAgain2": "Suggerisci di nuovo",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Entrambi i tasti Option inviano Meta, quindi ⌥B torna indietro di una parola nella shell.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Option sinistro invia Meta; Option destro digita il carattere che il tuo layout vi mette.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Option destro invia Meta; Option sinistro digita il carattere che il tuo layout vi mette.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option digita il carattere che il tuo layout vi mette; nessun tasto invia Meta.",
+  "keyboard.pressTheChordForThe": "Premi la combinazione per la scorciatoia globale. Escape annulla.",
+  "keyboard.pressTheChordForThe2": "Premi la combinazione per il terminale rapido. Escape annulla.",
+  "keyboard.isAlsoHereAChord":
+    "{chord} è anche {shadowed} qui. Una combinazione tenuta dal sistema operativo viene consegnata a Tervin come scorciatoia ovunque venga premuta, quindi quell'associazione smette di risponderle.",
+  "keyboard.theHostCouldNotBe": "Non è stato possibile interrogare l'host: {unreadable}",
+  "keyboard.readingTheSetting": "Lettura dell'impostazione…",
+  "keyboard.notSet": "Non impostata",
+  "keyboard.isStoredAndThisBuild":
+    "{accelerator} è memorizzata e questa versione non può leggerla. Cancellala, o registra un'altra combinazione.",
 };
 
 export const READ: LanguageFile["READ"] = {};
