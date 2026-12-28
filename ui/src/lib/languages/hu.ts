@@ -7844,6 +7844,533 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.draft": ", piszkozat",
   "branchPull.thisBranchHasAPull": "Ennek a branchnek van pull requestje: {state}{existing}, ide: {base}.",
   "branchPull.repository": "Repository",
+  "branchPull.from": "Innen",
+  "branchPull.atAsThisCloneLast": "{from} itt: {head}, ahogy ez a klón utoljára látta az originen",
+  "branchPull.into": "Ide",
+  "branchPull.holds": "Tartalma",
+  "branchPull.thisCloneHasNotSeen":
+    "Ez a klón nem látta a(z) {into} branchet az originen, ezért nem tudja megmondani, mely commitok.",
+  "branchPull.thatDoesNotHave": "{count}, amely a(z) {into} branchen nincs meg",
+  "branchPull.olderOnesToo": "{n} régebbi is.",
+  "branchPull.onHereAreNotOn":
+    "{commits} itt a(z) {from} branchen {n, plural, one {nincs} other {nincsenek}} fent az originen, ezért {n, plural, one {nincs benne} other {nincsenek benne}} ebben.{push}",
+  "branchPull.openingThePullRequest": "A pull request megnyitása",
+  "branchPull.createPullRequest": "Pull request létrehozása",
+  "branchPull.ghDidNotSayWhich": "A gh nem mondta meg, melyik pull requestet nyitotta meg.",
+  "branchPull.opened": "Megnyitva: {url}.{made}",
+  "breaker.showTheSessionOf": "{title} munkamenetének megmutatása",
+  "breaker.theSessionInWhichHas":
+    "A(z) {root} munkamenete, amelyben nincs nem commitolt módosítás, amit át lehetne nézni.",
+  "breaker.backToTheCheckoutOn": "Vissza a képernyőn lévő checkouthoz",
+  "breaker.circuitBreaker": "megszakító, {state}: {words}.",
+  "breaker.observedInBlock": "megfigyelve a(z) {seen} Blockban",
+  "breaker.recordedByCircuitBreakerAs": "a megszakító egy ember döntéseként rögzítette",
+  "breaker.reportedByTheAgent": "az agent jelentette",
+  "breaker.circuitBreakersSessionCouldNot": "A megszakító munkamenetét nem sikerült beolvasni: {problem}",
+  "breaker.aCircuitBreakerSessionIs":
+    "Itt nyitva van egy megszakító-munkamenet, és nem olvasható be: {reason}",
+  "breaker.noCircuitBreakerSessionIn": "Ebben a worktree-ben nincs megszakító-munkamenet.",
+  "breaker.aStateGitCouldNot": "olyan állapot, amelyet a git nem tudott megnevezni",
+  "breaker.verificationAtTreeAt": "Ellenőrzés a(z) {measured} fánál, a fa most: {treeNow}.",
+  "breaker.noVerificationIsRecorded": "Nincs rögzített ellenőrzés.",
+  "breaker.readAt": "Beolvasva: {at}.",
+  "breaker.staleVerificationAtTreeAt": "Elavult: ellenőrzés a(z) {measured} fánál, a fa most: {treeNow}.",
+  "breaker.cbCheckStop": "cb check-stop: {words}.",
+  "breaker.nothingNamed": "nincs megnevezve semmi",
+  "breaker.blames": "hibáztatja: {blames}",
+  "breaker.cites": "idézi: {cites}",
+  "breaker.citesNothing": "semmit nem idéz",
+  "breaker.verdict": "ítélet: {verdict}",
+  "breaker.claimReportedByTheAgent": "az agent jelentette állítás; a tudomásulvételt a megszakító rögzítette",
+  "breaker.acknowledge": "{id} tudomásulvétele",
+  "breaker.for": "ehhez: {hypothesis}",
+  "breaker.notClassified": "nincs besorolva",
+  "breaker.exit": "{id}{hypothesis}: {command}; kilépés {exit}; {classification}",
+  "breaker.noEvidenceGiven": "nincs megadott bizonyíték",
+  "breaker.notRecorded": "nincs rögzítve",
+  "breaker.interrupt": "Megszakítás",
+  "breaker.end": "Befejezés",
+  "breaker.endClosesThisSessionAnd":
+    "A Befejezés bezárja ezt a munkamenetet, és a megszakító nem tartja tovább az itteni agenteket egy fázishoz.",
+  "changes.noAgentReportedChangingThis":
+    "Egyik agent sem jelentette, hogy megváltoztatta volna ezt a fájlt. Az agent saját repopéldányában vagy egy shell-parancsból végzett módosítások itt nem hagynak nyomot. A Tervin nem találgat szerzőt.",
+  "changes.authoredByInThread": "{uncommitted}. Szerzője: {runtimeName} a(z) {threadId} Threadben.",
+  "changes.alsoChangedByInThread": "Módosította még: {runtimeName} a(z) {threadId} Threadben.",
+  "changes.thisIsYourProjectDirectory":
+    "Ez a projektmappád, nem egy agentnek adott repopéldány, ezért nem írta Thread, amelynek küldeni lehetne.",
+  "changes.noThreadIsRecordedFor":
+    "Ehhez a változáskészlethez nincs rögzítve Thread, ezért nincs kinek küldeni.",
+  "changes.theThreadThatWroteThis": "A változáskészletet író Thread nem fut ebben az ablakban.",
+  "changes.tervinObservesThisThreadIn":
+    "A Tervin ezt a Threadet egy panelben figyeli meg, és nem tud neki küldeni.",
+  "changes.ofWereNotSaved":
+    "A(z) {path} fájlból {what} {n, plural, one {nincs} other {nincsenek}} elmentve. {failed}",
+  "changes.theDiffCouldNotBe": "A diffet nem sikerült beolvasni.",
+  "changes.tryAgain": "Próbáld újra",
+  "changes.readingChanges": "Módosítások beolvasása.",
+  "changes.yourProjectDirectory": "A projektmappád",
+  "changes.theDiffHasNotAnswered": "a diff még nem válaszolt",
+  "changes.noUncommittedChangesInYour": "A projektmappádban nincsenek nem commitolt módosítások.",
+  "changes.editingFilesFillsThisList":
+    "a fájlok szerkesztése tölti fel ezt a listát; a Tervin soha nem commitol a nevedben",
+  "changes.sendBackCarriesCommentsFrom":
+    "A Visszaküldés a megjegyzéssel együtt {n, plural, one {# megjegyzést} other {# megjegyzést}} is visz az alábbi tálcáról, mindegyiket a hunkjával.",
+  "changes.copiesOfTheRepoFrom":
+    "{n, plural, one {# korábbi munkamenetből származó repopéldány még a lemezen van, és a Tervin itt nem olvassa.} other {# korábbi munkamenetből származó repopéldány még a lemezen van, és a Tervin itt nem olvassa őket.}} Törölj egyet a git worktree remove paranccsal.",
+  "changes.changed": "· {uncommitted} megváltozott",
+  "changes.moreGitWorktreeListPrints": "További {n}; a git worktree list mindet kiírja.",
+  "changes.showingTheOpenProjectThe":
+    "A megnyitott projekt, {project} látszik. A fókuszban lévő panel itt van: {paneCwd}, azon kívül. Nyisd meg azt projektként az átnézéséhez.",
+  "changes.allInYourProjectDirectory":
+    "Mind a projektmappádban, nem egy agent által szerkesztett repopéldányban.",
+  "changes.allInsideTheAgentsOwn": "Mind az agent saját repopéldányán belül.",
+  "changes.commitGraph": "Commitgráf",
+  "changes.stashes": "Stashek",
+  "changes.launchpad": "Launchpad",
+  "changes.rebase": "Rebase",
+  "changes.checkpoints": "Ellenőrzőpontok",
+  "comments.sentButCouldNotBe":
+    "Elküldve, de {what} nem távolítható el a Taskról, és újra meg fog jelenni: {list}",
+  "comments.sentCommentsToAt":
+    "{n, plural, one {# megjegyzés} other {# megjegyzés}} elküldve ide: {to}, ekkor: {at}.",
+  "comments.theSendFailedTheComments": "A küldés sikertelen: {reason} A megjegyzések itt megmaradnak.",
+  "comments.theCommentWasNotKept": "A megjegyzés nem maradt meg: {reason}",
+  "comments.theCommentWasNotRemoved": "A megjegyzés nem lett eltávolítva: {reason}",
+  "comments.sending": "Küldés",
+  "comments.everyCommentHereWasWritten":
+    "Itt minden megjegyzés egy korábbi diffhez készült. Vegyél be egyet az elküldéséhez.",
+  "comments.readingTheCommentsKeptOn": "A Taskon tartott megjegyzések beolvasása.",
+  "comments.sendBackCarriesThemWith": "A Visszaküldés viszi őket a megjegyzésével.",
+  "comments.commentsAreKeptOnThe": "A megjegyzések a Taskon maradnak, amíg el nem küldik őket.{threadId}",
+  "comments.theCommentsKeptOnThis": "A Taskon tartott megjegyzéseket nem sikerült beolvasni: {unread}",
+  "comments.commentsAreHeldInThis":
+    "{typeof}A megjegyzések ebben az ablakban maradnak, amíg el nem hagyod a Review-t vagy projektet nem váltasz. A Taskon nem mentődnek el.",
+  "comments.commentOn": "Megjegyzés ehhez: {draft}",
+  "comments.writtenAgainstAnEarlierDiff":
+    "Egy korábbi diffhez írva: az a hunk, amelyen volt, megváltozott vagy eltűnt. Csak bevéve küldődik el.",
+  "comments.sendCommentsTo": "{n, plural, one {# megjegyzés} other {# megjegyzés}} küldése ide: {to}",
+  "comments.sendComments": "Megjegyzések küldése",
+  "commit.readingWhatIsStaged": "A stage-elt módosítások beolvasása.",
+  "commit.nothingIsStagedAcceptA":
+    "Semmi nincs stage-elve. Fogadj el egy fájlt vagy hunkot a Módosítások alatt, vagy használd a git add parancsot egy panelben: a git által még nem követett fájlt csak ott lehet hozzáadni.",
+  "commit.on": ", itt: {branch}",
+  "commit.onNoBranch": ", branch nélkül",
+  "commit.as": ", mint {author}",
+  "commit.thisIsWhatTheCommit":
+    "Ezt viszi a commit{branch}{author}. A nem stage-elt módosítások maradnak, ahogy vannak.",
+  "commit.noBranch": "nincs branch",
+  "commit.committing": "Commitolás",
+  "commit.commit": "Commit",
+  "commit.gitIsRunningWithYour":
+    "A git fut, a saját hookjaiddal és aláírásoddal. A Tervin 10 perc után leállítja.",
+  "commit.committedNothingWasPushed": "Commitolva: {commit}. Semmi nem lett pusholva.{made}",
+  "commit.readingWhereThisBranchGoes": "Annak beolvasása, hová megy ez a branch.",
+  "commit.isFetchedFromAnotherAddress":
+    "A(z) {remote} más címről van lekérve, mint ahová ez megy, ezért ez a klón nem tudja megmondani, mi van ott. {n, plural, one {# itteni commit} other {# itteni commit}} nincs fent azon, amelyikről lekér.",
+  "commit.thisCloneHasNotSeen":
+    "Ez a klón nem látta a(z) {branch} branchet a(z) {remote} remote-on, ezért a push létrehozza, hacsak azóta nincs ott. {count}",
+  "commit.thisAddsToLastSeen": "Ez hozzátesz ehhez: {to}, amelyet utoljára itt látott: {known}. {count}",
+  "commit.remote": "Remote",
+  "commit.branch": "Branch",
+  "commit.at": "{branch} itt: {head}",
+  "commit.upstream": "Upstream",
+  "commit.noneYetThePushSets": "még nincs; a push erre állítja: {to}",
+  "commit.whichThisDoesNotPush": "{upstream}, ide ez nem pushol",
+  "commit.olderOnesGoToo": "{n} régebbi is megy.",
+  "commit.pushing": "Pusholás",
+  "commit.pushTo": "Push ide: {to}",
+  "commit.gitIsRunningWithYour2": "A git fut, a saját hookjaiddal. A Tervin 10 perc után leállítja.",
+  "commit.pushedAtTo": "{branch} pusholva itt: {head}, ide: {to}.{pushed}",
+  "commit.chooseABranchOrType": "Válassz branchet, vagy írj be egy branchet, címkét vagy commitot.",
+  "commit.readingWhatChangedSince": "Annak beolvasása, mi változott {against} óta.",
+  "commit.noFileCommittedHereDiffers":
+    "Egy itt commitolt fájl sem tér el attól, ahol levált innen: {against}.",
+  "commit.whatWasCommittedHereSince":
+    "Amit itt commitoltak, mióta levált innen: {against}, itt: {base}. A nem commitolt munka nincs benne.",
+  "conflicts.andMore": "{list} és még {n}",
+  "conflicts.isMarkedResolved": "{path} megoldottnak jelölve.",
+  "conflicts.writtenStillHasSomethingTo": "Kiírva. A(z) {path} fájlban még van megoldandó.",
+  "conflicts.takeAllOf": "Mind átvétele innen: {kind}",
+  "conflicts.deleteItAsDid": "Törlés, ahogy {kind} tette",
+  "conflicts.takesAllOfFrom": "a teljes {path} fájlt innen veszi: {kind}",
+  "conflicts.deletes": "törli: {path}",
+  "conflicts.thisTheOtherSidesChanges":
+    "Ez {exists}. A másik oldal változtatásai és az eddig megoldottak elvesznek.",
+  "conflicts.markResolvedAsItIs": "Megjelölés megoldottként, ahogy van",
+  "conflicts.thisTakesAsItIs": "Ez úgy veszi a(z) {path} fájlt, ahogy most a lemezen van.",
+  "conflicts.thisFileIsNotText": "Ez a fájl nem szöveg, ezért egészben oldható meg.",
+  "conflicts.blockOf": "{block}. blokk, összesen {n}",
+  "conflicts.ours": "A miénk",
+  "conflicts.bothStartedFrom": "Mindkettő innen indult",
+  "conflicts.theirs": "Az övék",
+  "conflicts.takeOurs": "Miénk átvétele",
+  "conflicts.takeTheirs": "Övék átvétele",
+  "conflicts.takeBoth": "Mindkettő átvétele",
+  "conflicts.edit": "Szerkesztés",
+  "conflicts.whatHoldsInPlaceOf": "Ami a(z) {path} fájlban a(z) {block}. blokk helyén van",
+  "conflicts.conflict": "Konfliktus",
+  "conflicts.in": "{label} itt: {checkout}",
+  "conflicts.noMergeOrRebaseIs":
+    "Itt nincs folyamatban merge vagy rebase, ezért nincs mit folytatni: ha minden fájl meg van oldva, commitolj a szokásos módon.",
+  "conflicts.tervinDoesNotFinishThis":
+    "Ezt a Tervin nem fejezi be: folytasd vagy szakítsd meg a gittel egy panelben.",
+  "conflicts.nothingIsLeftToResolve": "Nincs már megoldandó.",
+  "conflicts.inARebaseOursIs":
+    "Rebase-nél a miénk az, amire a commitok újra rájátszódnak, az övék pedig az éppen rájátszott commit.",
+  "conflicts.oursIsWhatWasHere": "A miénk az, ami itt volt, az övék pedig az, ami bejött.",
+  "conflicts.continueThe": "{word} folytatása",
+  "conflicts.gitGoesOnWithThe":
+    "A git folytatja a(z) {word} műveletet, és commitolja, amit itt megoldottál, az általa előkészített üzenettel.",
+  "conflicts.itThenRuns": "Ezután ezt futtatja: {runs}",
+  "conflicts.theWentOn": "A(z) {word} folytatódott.",
+  "conflicts.abortThe": "{word} megszakítása",
+  "conflicts.thisPutsBackToBefore":
+    "Ez visszaállítja a(z) {checkout} checkoutot a(z) {word} előtti állapotra. Minden megoldás elvész",
+  "conflicts.andSoIsAnythingUncommitted": ", és a(z) {lost} helyen minden nem commitolt is.",
+  "conflicts.theWasAborted": "A(z) {word} megszakítva.",
+  "conflicts.whatYouTypedForWhich":
+    "Amit a(z) {path} fájlba gépeltél, amely azóta megváltozott. Másold ki, ha használni akarod.",
+  "conflicts.conflictsCouldNotBeRead": "A konfliktusokat nem sikerült beolvasni: {problem}",
+  "conflicts.readingConflicts": "Konfliktusok beolvasása.",
+  "conflicts.noConflictInAnyCheckout": "Egyik, a git által beolvasható checkoutban sincs konfliktus.",
+  "conflicts.noConflictInAnyCheckout2":
+    "Egyik checkoutban sincs konfliktus, és nincs folyamatban merge vagy rebase.",
+  "conflicts.notRead": "Nem olvasva: {checkout}. {why}",
+  "findings.theDiffHasChangedSince": "A diff megváltozott az átnézés óta.",
+  "findings.on": "{at}, {date}",
+  "findings.theReviewersCouldNotBe": "A reviewereket nem sikerült beolvasni: {reason}",
+  "findings.theFindingsKeptOnThis": "A Taskon tartott észrevételeket nem sikerült beolvasni: {reason}",
+  "findings.itDidNotRun": "Nem futott le: {reason}",
+  "findings.theProcessEndedOnSignal": "A folyamat a(z) {signal} jelzésre véget ért.",
+  "findings.theProcessHadAlreadyExited": "A folyamat már kilépett ({code}); amit elindított, még futhat.",
+  "findings.theProcessWasNotSeen": "A folyamat véget érését nem figyelte meg; lehet, hogy még fut.",
+  "findings.stoppedNothingItPrintedWas": "Leállítva. Semmit nem olvasott be abból, amit kiírt. {a}",
+  "findings.itsOutputPassed1Mib":
+    "A kimenete meghaladta az 1 MiB-ot, ezért a Tervin leállította, és semmit nem olvasott be. {a}",
+  "findings.itsOutputCouldNotBe":
+    "A kimenetét nem sikerült beolvasni, ezért a Tervin leállította, és semmit nem olvasott be. {a}",
+  "findings.endedBySignalNoFinding": "A(z) {signal} jelzés fejezte be. Nem születik belőle észrevétel.",
+  "findings.exitNoFindingIsDrawn": "kilépés {code}. Részleges kimenetből nem születik észrevétel.",
+  "findings.itClosedItsInputAfter":
+    "Bezárta a bemenetét, miután a(z) {textEncoder} bájtból {bytes} bájt beíródott, ezért nem születik belőle észrevétel.",
+  "findings.itsLastErrorOutput": "Az utolsó hibakimenete: {stderrTail}",
+  "findings.itsFindingsAreKeptOn":
+    "Az észrevételei azon a Taskon maradnak, amelyik a futásakor ezt a változáskészletet tartotta, és az már nem tartja.",
+  "findings.notTheFindingsShape": "Nem észrevétel-alakú: {reason}",
+  "findings.thatWasNotRecorded": "Ez nem lett rögzítve: {reason}",
+  "findings.shortenedByTervin": "A Tervin lerövidítette: {cut}.",
+  "findings.listedUnderItsFileTervin":
+    "A fájlja alatt felsorolva: a Tervin nem tudta elhelyezni a Task módosításain, amikor a sidecar megnevezte.",
+  "findings.readItsOwnDiffSo":
+    "A(z) {reviewer} a saját diffjét olvasta, ezért ez nincs elhelyezve az itt kirajzolton.",
+  "findings.orItsHunkIsOver": ", vagy a hunkja 64 KiB felett van",
+  "findings.listedUnderItsFileThat":
+    "A fájlja alatt felsorolva: ez a sor nincs benne az általa átnézett diffben{held}.",
+  "findings.theHunkItIsOn": "Az a hunk, amelyen van, megváltozott az átnézés óta.",
+  "findings.candidateTheReviewersClaimNot": "Jelölt: a reviewer állítása, nem ellenőrzött",
+  "findings.verifiedObservedInBlock": "Ellenőrizve: megfigyelve a(z) {judgedBy} Blockban,",
+  "findings.anUnrecordedTime": "nem rögzített időpont",
+  "findings.at": "{judgedBy} itt: {judgedAt}",
+  "findings.perItRead": "{reviewer} szerint ezt olvasta: {head}.",
+  "findings.moreFindingsWereNotDrawn": "További {n} észrevétel nem rajzolódott ki.",
+  "findings.reviewWith": "Átnézés ezzel: {name}",
+  "findings.wasNotRead": "A(z) {file} nem lett beolvasva: {problem}",
+  "findings.sendsThisDiffFilesTo":
+    "Elküldi ezt a diffet ({n, plural, one {# fájl} other {# fájl}}) ennek: {program}. Az a program továbbküldheti máshová.",
+  "findings.theProjectDirectory": "a projekt mappája",
+  "findings.theChangeAgainstHeadStaged":
+    "A HEAD-hez képesti változás, a stage-elt és nem stage-elt együtt, pontosan úgy, ahogy el lesz küldve:",
+  "findings.itIsHandedTheseArguments":
+    "Ezeket az argumentumokat kapja, a standard bemenetén ezt a diffet, a fenti mappát, a HOME változódat és a PATH=/usr/bin:/bin:/usr/sbin:/sbin értéket. A te nevedben fut, olvashatja a fájljaidat, maga is elérheti a hálózatot, és nincs időkorlátja. A Leállítás a Tervin által indított folyamatot fejezi be, nem azt, amelyet az a háttérben indít.",
+  "findings.perRun": "{name} szerint, futás: {id}",
+  "findings.stopping": "Leállítás",
+  "findings.runningFor": "Fut ennyi ideje: {elapsed}",
+  "findings.perRun2": "{reviewer} szerint, futás: {id}",
+  "gitHistory.noTervinRecordForThis": "ehhez a commithoz nincs Tervin-feljegyzés",
+  "gitHistory.whoseRoleIsNow": ", amelynek szerepe most {roleName}",
+  "gitHistory.byPerTheCommitMessage": "{taskKey}{role}, {runtimeId} által, a commit üzenete szerint",
+  "gitHistory.latestRunOf": "A(z) {taskKey} utolsó futása",
+  "gitHistory.theHistoryCouldNotBe": "Az előzményeket nem sikerült beolvasni: {problem}",
+  "gitHistory.readingTheHistory": "Az előzmények beolvasása.",
+  "gitHistory.thereIsNoCommitHere": "Itt még nincs commit.",
+  "gitHistory.theNewestCommitsGitLog": "A legújabb {n} commit. A többit a git log mutatja.",
+  "gitHistory.isAtOlderThanThese": "A(z) {checkout} itt áll: {sha}, régebbi ezeknél.",
+  "gitHistory.nameAFileByIts": "Nevezz meg egy fájlt a repositorybeli útvonalával.",
+  "gitHistory.reading": "{path} beolvasása.",
+  "gitHistory.isNotText": "A(z) {path} nem szöveg.",
+  "gitHistory.isEmpty": "A(z) {path} üres.",
+  "gitHistory.onlyItsFirst5000": "Csak az első 5000 sora olvasódik be.",
+  "gitHistory.asLastCommittedHereA":
+    "A(z) {path} az itteni utolsó commit szerint; az azóta módosított sor nincs megjelölve.{found}",
+  "overlap.whoseSessionCanContinue": "amelynek a munkamenete folytatódhat",
+  "overlap.notObservedRunningInThis": "ebben az ablakban nem figyelte meg futni",
+  "overlap.overlapCouldNotBeRead": "Az átfedést nem sikerült beolvasni: {problem}",
+  "overlap.readingWhichFilesChanged": "Annak beolvasása, mely fájlok változtak.",
+  "overlap.noFileIsChangedIn": "Egy fájl sem változott egynél több élő checkoutban.",
+  "overlap.noFileIsChangedIn2":
+    "Egy fájl sem változott egynél több, a git által {at} időpontban beolvasható checkoutban.",
+  "overlap.changedInMoreThanOne":
+    "Egynél több élő checkoutban változott, a git szerint ekkor: {at}. Amelyik másodikként mergel, annak be kell vennie az elsőt.",
+  "overlap.notRead": "Nem olvasva: {checkout}. {why}",
+  "overlap.andBy": "; és",
+  "overlap.changedBy": "Módosította: {changedIn}.",
+  "overlap.open": "{taskKey} megnyitása",
+  "pullRequest.githubMergedPullRequestThe":
+    "{key}: a GitHub mergelte a(z) #{number} pull requestet. A worktree és a branch megmarad.",
+  "pullRequest.sendsToGithubCom": "Ide küld: github.com {repo}.",
+  "pullRequest.originIsAPathOn": "Az origin ezen a gépen lévő útvonal, {path}, nem gazdagép.",
+  "pullRequest.originIsWhichIsNot": "Az origin {url}, ami nem github.com.",
+  "pullRequest.thisRepositoryHasNoOrigin": "Ennek a repositorynak nincs origin remote-ja.",
+  "pullRequest.took": ", ennyi ideig tartott: {ms}",
+  "pullRequest.startedBeforeThisRead": ", {ms} ezzel a beolvasás előtt indult",
+  "pullRequest.aDeletedAccount": "egy törölt fiók",
+  "pullRequest.opened": "Megnyitva: {url}.",
+  "pullRequest.githubTookTheMergeAnd":
+    "A GitHub elfogadta a merge-et, és még nem jelenti mergelteknek. A Frissítés újraolvassa.",
+  "pullRequest.noThreadIsRecordedFor": "Ehhez a Taskhoz nincs rögzítve Thread, ezért nincs kinek küldeni.",
+  "pullRequest.thisTasksThreadIsNot": "Ennek a Tasknak a Threadje nem fut ebben az ablakban.",
+  "pullRequest.tervinObservesThisThreadIn":
+    "A Tervin ezt a Threadet egy panelben figyeli meg, és nem tud neki küldeni.",
+  "pullRequest.sending": "Küldés",
+  "pullRequest.anotherActionIsRunning": "Egy másik művelet fut",
+  "pullRequest.tickAFailedCheckOr":
+    "Pipálj be egy sikertelen ellenőrzést vagy egy review-szálat az elküldéséhez",
+  "pullRequest.readingTheLog": "A napló beolvasása",
+  "pullRequest.sentItemsToTheAgent":
+    "{n, plural, one {# elem} other {# elem}} elküldve az agentnek ekkor: {at}.",
+  "pullRequest.openingThePullRequest": "A pull request megnyitása",
+  "pullRequest.merging": "Mergelés",
+  "pullRequest.recordingTheVerdict": "Az ítélet rögzítése",
+  "pullRequest.readingThePullRequest": "A pull request beolvasása",
+  "pullRequest.originWasAtWhenThis":
+    "Az origin/{branch} a klón utolsó látásakor itt állt: {pushedHead}, az itteni branch pedig itt áll: {localHead}.",
+  "pullRequest.thisCloneHasNotSeen": "Ez a klón nem látta a(z) {branch} branchet az originen.",
+  "pullRequest.pushItUnderCommitAnd":
+    "{view} Pushold a Commit és push alatt, ennek a Tasknak a repopéldányában, vagy a git push -u origin {branch} paranccsal.",
+  "pullRequest.thePullRequestCouldNot": "A pull requestet nem sikerült beolvasni",
+  "pullRequest.theBranchIsOnOrigin":
+    "A branch fent van az originen, és nem sikerült kiolvasni, van-e nyitott pull requestje",
+  "pullRequest.theTasksBranchCouldNot": "A Task branchét nem sikerült beolvasni",
+  "pullRequest.theBranchThePullRequest":
+    "Azt a branchet, amelybe a pull request mergel, nem sikerült beolvasni",
+  "pullRequest.pullRequestIsOpenApprove":
+    "A(z) #{number} pull request nyitva van. A Jóváhagyás a(z) {short} commiton rögzíti az ítéletet, és a branchhez nem nyúl; a Merge lent van, ha az a commit jóváhagyott.",
+  "pullRequest.uncommittedChangesInTheWorktree":
+    "A worktree nem commitolt módosításai nem részei annak a commitnak. Az Elutasítás és a Visszaküldés nyitva hagyja a pull requestet a GitHubon.",
+  "pullRequest.githubMergedPullRequestApprove":
+    "A GitHub mergelte a(z) #{number} pull requestet. A Jóváhagyás Késznek jelöli a Taskot, és itt semmit nem mergel; a worktree és a branch megmarad.",
+  "pullRequest.theBranchHereIsAt":
+    "Az itteni branch itt áll: {localHead}, ami nem a(z) {head}, a GitHub által mergelt commit.",
+  "pullRequest.refreshPullRequest": "Pull request frissítése",
+  "pullRequest.readThroughGhAt": "gh-val beolvasva ekkor: {at}.",
+  "pullRequest.whenItLastAnsweredPull":
+    "Amikor utoljára válaszolt, a(z) #{number} pull request {state} volt: {url}",
+  "pullRequest.draft": ", piszkozat",
+  "pullRequest.intoAt": "{state}{draft}, ide: {base}, itt: {head}. {url}",
+  "pullRequest.githubReportsNoChecks": "A GitHub nem jelent ellenőrzést.",
+  "pullRequest.send": "{check} elküldése",
+  "pullRequest.readingTheLog2": "A napló beolvasása.",
+  "pullRequest.itsNameAndLinkAre": "{missing} A neve és a linkje küldődik el.",
+  "pullRequest.moreReviewThreadsWereNot": "További {threadsUnread} review-szál nem lett beolvasva.",
+  "pullRequest.githubReportsNoReviewThreads": "A GitHub nem jelent review-szálat.",
+  "pullRequest.noAuthor": "Nincs szerző",
+  "pullRequest.on": "{said}, ekkor: {t}, {t2}",
+  "pullRequest.moreCommentsWereNotRead": "További {commentsUnread} hozzászólás nem lett beolvasva.",
+  "pullRequest.sendTheThreadOn": "A(z) {t} szál elküldése",
+  "pullRequest.sendTickedToTheAgent": "A bepipáltak küldése az agentnek",
+  "pullRequest.composingTheDraft": "A piszkozat összeállítása",
+  "pullRequest.runsThisWithTheTitle": "Ezt futtatja, a fenti címmel és szöveggel:",
+  "pullRequest.draftThePullRequestTo":
+    "Készíttess piszkozatot a pull requestről, hogy elolvashasd a létrehozás előtt.",
+  "pullRequest.mergeIsNotOffered": "A Merge nem érhető el. {reason}",
+  "reach.anUnnamedCommit": "egy névtelen commit",
+  "reach.dependentsAreNeitherChangedNor":
+    "{n, plural, one {# függő elem} other {# függő elem}} sem nem változott, sem nincs tesztelve a(z) {total} közül, amelyek {m, plural, one {a # megváltozott szimbólumhoz} other {a # megváltozott szimbólumhoz}} tartoznak, a Proofmesh szerint a(z) {snapshot} pillanatképnél ({commit}).",
+  "reach.askingProofmesh": "Proofmesh megkérdezése…",
+  "reach.checkWhatThisChangeReaches": "Ennek a változásnak a hatóköre (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "A Proofmesh nem tudott válaszolni: {problem}",
+  "reach.commits": "{base}..{head} commitok.",
+  "reach.uncommittedWorkHereIsNot":
+    "Az itteni nem commitolt munka nincs lefedve: a Proofmesh commitokat olvas, ezért akkor ellenőrzi, amikor az agent commitol.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), amely megváltozott; sem nem változott, sem nincs tesztelve. Alapja: {basis}.",
+  "reach.moreNotListed": "További {n} nincs felsorolva.",
+  "reach.proofmeshFoundNoTestThat": "A Proofmesh nem talált olyan tesztet, amely elérné ezt a változást.",
+  "reach.testsThatReachThisChange": "Ezt a változást elérő tesztek a Proofmesh szerint: {tests}.",
+  "reach.theListMayMissTests": "A listából hiányozhatnak tesztek: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Nincs áttekintőlap, és semmi nem küldődött el: {reason}",
+  "reviewVoice.itDidNotRun": "Nem futott le: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout":
+    "A Tervinnek nincs válasza erre az átnézésre, és lehet, hogy lefutott: {reason}",
+  "reviewVoice.stopDidNotReachThe": "A Leállítás nem jutott el az átnézéshez.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} A review-voice tárolójában.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "A review-voice nem adott számot a(z) {runId} futásról. {out}",
+  "reviewVoice.readingTheCommits": "A commitok beolvasása…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Commitok átnézése a Review Voice-szal",
+  "reviewVoice.reviewAgainstWithReviewVoice":
+    "A(z) {head} átnézése a(z) {base} ellenében review-voice {version} verzióval",
+  "reviewVoice.withTheConfigurationIn": "a(z) {claudeConfigDir} konfigurációjával",
+  "reviewVoice.sendsTheDiffOfThe":
+    "A(z) {mergeBase} és {head} közötti commitok diffjét ({length}) elküldi a Claude-nak, a Claude Code-on keresztül itt: {claude}{sheet}. Annak a fióknak számlázzák, amelyikbe be van jelentkezve, és ezt a Tervin nem ellenőrizte.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Az agentjei olvashatják annak a commitnak bármely fájlját és mindent, amit a review-voice az átnézés mappájába tesz: a módosított fájlokat a változás előtti állapotban, mindegyiken az utolsó tíz commitot, hogy ki írta a commitokat, a változásról szóló jelentéseit és a konfigurációját az alapcommitnál, a reviewerneveket és parancsokat is. Amit olvasnak, az is a Claude-hoz megy.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "A(z) {store} korábbi átnézéseinek részletei is mehetnek vele: a tieid, és bármelyek, amelyeket mások vagy más repositorykban a review-voice oda szinkronizált. Az átnézés ott rögzül, {repository} alatt.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "A nem commitolt módosításokat nem nézi át. Semmi nem kerül fel a GitHubra, és a repository saját parancsait nem futtatja. Az agentjei a review-voice korlátai alatt futnak, nem a Tervin Rules alatt.",
+  "reviewVoice.reviewVoiceLeftOutA": "A review-voice kihagyott egy konvenciódokumentumot: {line}",
+  "reviewVoice.reviewingAgainst": "A(z) {head} átnézése a(z) {base} ellenében, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version}: {short} a(z) {base} ellenében",
+  "reviewVoice.reviewVoiceLeftNoDiff":
+    "A review-voice nem hagyott diffet, amelyet az áttekintőlapéval össze lehetne vetni.",
+  "reviewVoice.theDiffReviewVoiceTook":
+    "A review-voice által vett diff nem az, amelyet az áttekintőlap mutatott.",
+  "reviewVoice.heldBack": "Visszatartva, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "{runId} futás a review-voice tárolójában.",
+  "reviewVoice.thereIsNoReportTo": "Nincs kirajzolható jelentés. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "{stoppedAfterSecs} mp után leállítva, ezért ez nem teljes átnézés.",
+  "reviewVoice.onASignal": "jelzésre",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "A review-voice kilépett ({exit}), ezért ez nem befejezett átnézés. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "A review-voice nem vetett fel észrevételt",
+  "reviewVoice.raised": "{n} felvetve",
+  "reviewVoice.heldBack2": ", {n} visszatartva",
+  "rewrite.yourProjectDirectory": "A projektmappád",
+  "rewrite.readingTheStashes": "A stashek beolvasása.",
+  "rewrite.thereIsNoStashIn": "Ebben a repositoryban nincs stash.",
+  "rewrite.stashesBelongToTheWhole":
+    "A stashek az egész repositoryhoz tartoznak, bármelyik checkoutban készültek.",
+  "rewrite.apply": "Alkalmazás",
+  "rewrite.appliedToAndKept": "Alkalmazva ide: {where}, és megtartva.",
+  "rewrite.pop": "Pop",
+  "rewrite.appliedToAndTakenOff":
+    "Alkalmazva ide: {where}, és levéve a listáról. A git stash store {sha} visszateszi.",
+  "rewrite.drop": "Eldobás",
+  "rewrite.thisTakesOffTheList": "Ez leveszi a „{subject}” elemet a listáról alkalmazás nélkül.",
+  "rewrite.droppedUntilGitCleansUp": "Eldobva. Amíg a git takarít, a git stash store {sha} visszateszi.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe": "Válaszd ki, kinek a repopéldányát rebase-eld a projektmappádra.",
+  "rewrite.readingTheCommits": "A commitok beolvasása.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} other {# commit}} a(z) {branch} branchről, a legrégebbi először, erre: {target}, ahol a projektmappád áll.",
+  "rewrite.thisCopyOfTheRepo":
+    "Ez a repopéldány vagy a projektmappád elmozdult, mióta ezek a commitok beolvasásra kerültek. Frissíts az újraolvasáshoz.",
+  "rewrite.runTheRebase": "Rebase futtatása",
+  "rewrite.andLeavesOut": "és kihagyja: {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "A Tervin minden új üzenetet előbb a gitben tárol; a parancs az azonosítójával nevezi meg.",
+  "rewrite.thisRewritesRunItWhen":
+    "Ez átírja a(z) {branch} branchet{dropped}. Akkor futtasd, amikor egy agent sem dolgozik ebben a repopéldányban. A git branch <name> {headSha} visszahozza, amit lecserélt.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle":
+    "A rebase félúton megállt. Old meg a Konfliktusok alatt. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "A rebase félúton megállt.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Rebase kész. A git branch <name> {before} visszahozza, amit lecserélt.",
+  "rewrite.chooseWhoseCopyOfThe2": "Válaszd ki, kinek a repopéldánya ellenőrzőpontjait lásd.",
+  "rewrite.readingTheCheckpoints": "Az ellenőrzőpontok beolvasása.",
+  "rewrite.noCheckpointYetOneIs":
+    "Még nincs ellenőrzőpont. Egy készül minden agentnek küldött prompt előtt, és minden itt befejeződő parancs után.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Minden agentnek küldött prompt előtt és minden itt befejeződött parancs után készült, a legújabb először. A git által figyelmen kívül hagyott fájlok és az ezen belül klónozott repositoryk nincsenek bennük, és a visszaállítás nem nyúl hozzájuk. Visszaállítás előtt állítsd le az agentet.",
+  "rewrite.restore": "Visszaállítás",
+  "rewrite.thisPutsTheFilesIn":
+    "Ez visszaállítja a repopéldány fájljait az ittenire. A commitok maradnak. A Tervin előbb ellenőrzőpontot készít a mostani fájlokról, így semmi nem vész el.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Visszaállítva. A(z) {before} ellenőrzőpont a korábbi fájlokat tartalmazza, és a visszaállítása visszateszi őket.",
+  "verdict.currentRole": "{roleName} (jelenlegi szerep)",
+  "verdict.noRole": "Nincs szerep",
+  "verdict.runtimeNotRecorded": "a runtime nincs rögzítve",
+  "verdict.runtimeLastRecorded": "{runtimeName} (utoljára rögzített runtime)",
+  "verdict.testsReportedInTheOutput":
+    ", a(z) {testsCommand} kimenetében jelentett tesztek: {passed} sikeres, {failed} sikertelen",
+  "verdict.noTestRunObserved": ", nem figyelt meg tesztfutást",
+  "verdict.on": "{role} itt: {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "A módosítását nem sikerült beolvasni",
+  "verdict.changedSinceTheBase": "{files} változott az alaphoz képest",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} a projekt mappáján kívül, amelyet a jóváhagyás is mergel",
+  "verdict.notCommittedWhichAnApproval": "{uncommitted} nincs commitolva, ezt a jóváhagyás nem mergeli",
+  "verdict.testsReportedInTheOutput2":
+    "A(z) {testsCommand} kimenetében jelentett tesztek: {passed} sikeres, {failed} sikertelen",
+  "verdict.noTestRunObserved2": "Nem figyelt meg tesztfutást",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} A függőben lévő ítéletek nem frissíthetők: {reason}",
+  "verdict.approve": "Jóváhagyás",
+  "verdict.approveAndMerge": "Jóváhagyás és merge",
+  "verdict.pickedOnTheVerdictIs": "{title} kiválasztva itt: {key}. Az ítélet az ő munkájáról szól.",
+  "verdict.recordingTheVerdict": "Az ítélet rögzítése",
+  "verdict.waitingForGithub": "Várakozás a GitHubra",
+  "verdict.readingPendingVerdicts": "Függőben lévő ítéletek beolvasása",
+  "verdict.chooseTheTaskThisVerdict": "Válaszd ki, melyik Taskra vonatkozik ez az ítélet",
+  "verdict.pickALaneFirst": "Előbb válassz sávot",
+  "verdict.thePickedLanesBranchCould": "A kiválasztott sáv branchét nem sikerült beolvasni",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Rendezd a befejezetlen indítást a Jóváhagyás és merge előtt",
+  "verdict.writeANoteBeforeSend": "Írj megjegyzést a Visszaküldés vagy az Elutasítás előtt",
+  "verdict.writeTheReasonForApproving": "Írd a megjegyzésbe, miért hagyod jóvá az Unknot ellenében",
+  "verdict.approvedAtNothingIsMerged": "{key}: jóváhagyva itt: {head}. Semmi nem lett mergelve.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Jóváhagyva. A GitHub már mergelte; a worktree és a branch megmarad.",
+  "verdict.approvedAndSquashMergedThe": "Jóváhagyva és squash-mergelve; a worktree és a branch törölve.",
+  "verdict.approvedNoWorktreeToDelete": "Jóváhagyva. Nincs törlendő worktree, és nem történt merge.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Elutasítva és visszavonva; a worktree-k archiválásig megmaradnak.",
+  "verdict.sentBackToInProgress": "Visszaküldve Folyamatban állapotba, a megjegyzés a következő prompt.",
+  "verdict.sentBackToReadyFor":
+    "Visszaküldve „Kész az agentnek” állapotba a csatolt megjegyzéssel. Ebben az ablakban nincs megszólítható Thread.",
+  "verdict.itsCardSaysWhatBecame": "A kártyája megmondja, mi lett a többi sávval.",
+  "verdict.pickTheLaneThisVerdict":
+    "Válaszd ki, melyik sávra vonatkozik ez az ítélet. A munkája a Taské lesz, és a választás egyszer történik.",
+  "verdict.rejectNeedsNoPickIt":
+    "Az Elutasításhoz nem kell választás: minden sávot leállít, és a worktree-ket a Task archiválásáig megtartja.",
+  "verdict.anyVerdictStopsTheOther":
+    "Bármely ítélet leállítja a többi sávot. A Jóváhagyás ezután eltávolítja a worktree-jüket, ahol nincs nem commitolt módosítás, és a brancheiket megtartja. A git által figyelmen kívül hagyott fájlok a worktree-vel együtt mennek.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Rendezd a befejezetlen indítást a Jóváhagyás és merge előtt; a branch vagy a worktree feljegyzése hiányzik.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Worktree: {worktree}. Az Elutasítás archiválásig megtartja; a Jóváhagyás és merge a merge sikere után törli a branchével együtt.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Nincs törlendő worktree. A Jóváhagyás merge nélkül rögzíti az ítéletet.",
+  "verdict.or": "{approveLabel} vagy",
+  "verdict.aRunningThreadWasObserved":
+    "Az utolsó frissítéskor egy futó Threadet figyelt meg ebben az ablakban. A Visszaküldés a megjegyzés elküldése előtt újra ellenőriz; {github}Az Elutasítás megállásra kéri.",
+  "verdict.noThreadToPromptWas":
+    "Az utolsó frissítéskor nem figyelt meg megszólítható Threadet ebben az ablakban. A Visszaküldés újra ellenőriz, és ha egy sem fut, a megjegyzést a „Kész az agentnek” állapothoz csatolja.",
+  "verdict.threadLivenessCoversThisWindow":
+    "A Thread élő volta csak erre az ablakra terjed ki; egy olyan daemonhoz tartozó Thread, amelyet ez az ablak nem indított, itt nem megfigyelt.",
+  "verdict.squashIntoAsReviewLast": "Squash ide: {landsOn}, ahogy a Review utoljára beolvasta",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash a projekt branchébe, amelyet itt nevez meg, ha a Task módosítását beolvasta",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. A projektenkénti squash-, merge- vagy rebase-beállítás még nem készült el.",
+  "verdict.theCommitMessageUsesThe":
+    "A commit üzenete a Task kulcsát, címét és a rendelkezésre álló megjelölést használja; itt szerkeszteni még nem lehet.",
+  "verdict.theLanesConvergedEveryOne":
+    "A sávok egybeértek: minden lefutott sáv ugyanazt a tartalmat commitolta",
+  "verdict.taskAwaitingVerdict": "Ítéletre váró Task",
+  "verdict.chooseATask": "Válassz Taskot",
+  "verdict.tasksInReview": "Átnézés alatti Taskok",
+  "verdict.noGateWasRecordedFor": "Ehhez a Taskhoz nem rögzült kapu",
+  "verdict.sendBack": "Visszaküldés",
+  "verdict.reject": "Elutasítás",
+  "runs.theRunsCouldNotBe": "A futásokat nem sikerült beolvasni",
+  "runs.readRunsAgain": "Futások újraolvasása",
+  "runs.noRunsMatchThisPage": "Egy futás sem egyezik ezen az oldalon",
+  "runs.showNewestRuns": "Legújabb futások megmutatása",
+  "runs.newTabInTheCommand": "Új lap a parancspalettában",
+  "runs.opensAShellItsFinished": "megnyit egy shellt; a befejezett parancsai itt jelennek meg.",
+  "runs.theTraceCouldNotBe": "A nyomvonalat nem sikerült beolvasni",
+  "runs.readTraceAgain": "Nyomvonal újraolvasása",
+  "runCheckpoints.passed": "{passed} sikeres",
+  "runCheckpoints.failed": "{failed} sikertelen",
+  "runCheckpoints.theSameFilesAsThe": "Ugyanazok a fájlok, mint a kicsekkolt commitban",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nem változott az előző ellenőrzőpont óta",
+  "runCheckpoints.sinceTheCheckpointBefore": "{changed} az előző ellenőrzőpont óta",
+  "runCheckpoints.checkpointsOnRun": "Ellenőrzőpontok itt: run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Az ellenőrzőpontok beolvasása.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Még nincs ellenőrzőpont. Egy készül minden parancs után, amely ennek a Threadnek a repopéldányában befejeződik.",
 };
 
 export const READ: LanguageFile["READ"] = {};
