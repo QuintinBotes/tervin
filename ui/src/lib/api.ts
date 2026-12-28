@@ -7058,7 +7058,7 @@ export const tmuxCcAttach = (
 /** What a tab drawn from tmux can ask of it. The two that end something say so in their name. */
 export type TmuxCcAct =
   | { do: "newWindow" | "splitRight" | "splitDown" | "killPane" | "zoom" | "unzoom" | "breakPane" }
-  | { do: "killWindow"; window: string }
+  | { do: "killWindow"; window: string; panes: string[] }
   | { do: "swap" | "movePane"; withPane: string }
   | { do: "moveWindow"; window: string; beside: string; after: boolean };
 

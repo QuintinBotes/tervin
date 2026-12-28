@@ -51,6 +51,9 @@ it("text_stops_getting_smaller_and_a_pane_with_no_size_yet_is_left_alone", () =>
   const small = pane(100, 60);
   small.draw(300, 100);
   expect(small.term.options.fontSize).toBe(4);
+  // The largest window tmux makes, which is 100 million cells.
+  small.draw(10_000, 10_000);
+  expect([small.term.cols, small.term.rows]).toEqual([1000, 500]);
   const none = pane(0, 0);
   expect(none.draw(70, 15)).toBeNull();
   expect(none.term.cols).toBe(80);

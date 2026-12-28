@@ -296,8 +296,36 @@ describe("what is pressed runs in tmux", () => {
     endPane(useWorkspace, "pane_1");
     await vi.waitFor(() => expect(get().panes["pane_1"]).toBeUndefined());
     endTab(useWorkspace, tab("@1").id);
-    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow", window: "@1" });
+    expect(run).toHaveBeenLastCalledWith("pane_2", { do: "killWindow", window: "@1", panes: ["pane_2"] });
     await vi.waitFor(() => expect(tab("@1")).toBeUndefined());
+  });
+
+  it("a_pane_that_came_to_a_tab_while_it_was_closed_keeps_the_tab", async () => {
+    get().attachTmuxAsTabs(session(two));
+    run.mockImplementationOnce(async () => {
+      tell({ "@0": { layout: row([26, 26, 26], leaf(0), leaf(1), leaf(2)) } });
+      return null;
+    });
+    endTab(useWorkspace, tab("@0").id);
+    const sent = { do: "killWindow", window: "@0", panes: ["pane_0", "pane_1"] };
+    expect(run).toHaveBeenLastCalledWith("pane_0", sent);
+    await vi.waitFor(() => expect(get().panes["pane_1"]).toBeUndefined());
+    expect(listPanes(tab("@0").root!)).toEqual(["pane_2"]);
+  });
+
+  it("a_tab_that_is_unpinned_or_leaves_a_group_stands_in_tmuxs_order_again", () => {
+    get().attachTmuxAsTabs(session({ "@0": { layout: leaf(0) }, "@1": { layout: leaf(1) }, "@2": { layout: leaf(2) } }));
+    const stand = () => get().tabs.flatMap((one) => one.tmuxCc?.window ?? []);
+    get().setTabsPinned([tab("@2").id], true);
+    expect(stand()).toEqual(["@2", "@0", "@1"]);
+    get().setTabsPinned([tab("@2").id], false);
+    expect(stand()).toEqual(["@0", "@1", "@2"]);
+    get().setTabGroup(tab("@0").id, "g");
+    get().setTabGroup(tab("@2").id, "g");
+    expect(stand()).toEqual(["@0", "@2", "@1"]);
+    get().setTabGroup(tab("@2").id, "");
+    get().setTabGroup(tab("@0").id, "");
+    expect(stand()).toEqual(["@0", "@1", "@2"]);
   });
 
   it("a_pane_tmux_moves_to_another_window_leaves_the_broadcast_and_takes_no_question_with_it", () => {

@@ -52,10 +52,11 @@ pub enum Act {
     SplitDown,
     /// Ends what runs in the pane.
     KillPane,
-    /// Ends what runs in every pane of the window. Named by the question that was answered: the
-    /// pane it was pressed in may have moved to another window since.
+    /// Ends what runs in these panes of the window. Both are named by the question that was answered:
+    /// a pane may have left the window since, or come to it.
     KillWindow {
         window: String,
+        panes: Vec<String>,
     },
     Zoom,
     Unzoom,
@@ -649,6 +650,12 @@ impl Follow {
                 .map(|r| r.tmux_pane.clone())
                 .ok_or_else(gone)
         };
+        // tmux finds a pane or a window by its bare name on the whole server, and in whichever session
+        // was used last where it is in two. Named in full, it is found here or not at all.
+        let session = || -> Result<String, ControlError> {
+            let id = conn.control.command("display-message -p '#{session_id}'")?;
+            Ok(tmux_id('$', id.text().trim()).ok_or_else(gone)?.to_string())
+        };
         let command = match act {
             Act::NewWindow => {
                 // `new-window` takes no pane, so its directory is asked of the pane first.
@@ -660,27 +667,44 @@ impl Follow {
                     .text()
                     .into_owned();
                 format!(
-                    "new-window -a -t {window} -P -F '#{{pane_id}}' -c {}",
+                    "new-window -a -t '{}:{window}' -P -F '#{{pane_id}}' -c {}",
+                    session()?,
                     tmux_quote(&path)
                 )
             }
             Act::SplitRight => format!("split-window -h -t {tmux_pane} {made}"),
             Act::SplitDown => format!("split-window -v -t {tmux_pane} {made}"),
             Act::KillPane => format!("kill-pane -t {tmux_pane}"),
-            Act::KillWindow { window } => {
+            // Pane by pane, and not `kill-window`, which would end one that came to it unseen.
+            Act::KillWindow { window, panes } => {
                 known(window)?;
-                format!("kill-window -t {window}")
-            }
-            // `resize-pane -Z` turns it over, so tmux is asked which way it stands. Not `if-shell`,
-            // which tmux answers twice where it runs something, and answers are counted.
-            Act::Zoom | Act::Unzoom => {
-                let zoomed = conn.control.command(&format!(
-                    "display-message -p -t {tmux_pane} '#{{window_zoomed_flag}}'"
-                ))?;
-                if (zoomed.text().trim() == "1") == (*act == Act::Zoom) {
-                    return Ok(None);
+                let session = session()?;
+                let mut done = Err(gone());
+                for pane in panes.iter().filter_map(|pane| pane_of(pane).ok()) {
+                    let me = Arc::clone(self);
+                    let command = format!("kill-pane -t '{session}:{window}.{pane}'");
+                    let killed = conn
+                        .control
+                        .command_first(&command, move |_| me.forget(&[pane]));
+                    if done.is_err() {
+                        done = killed.map(|_| None);
+                    }
                 }
-                format!("resize-pane -Z -t {tmux_pane}")
+                return done;
+            }
+            // `resize-pane -Z` turns it over, so tmux looks which way it stands first. The pane is
+            // compared too: for one that is gone tmux would answer for the window in front.
+            Act::Zoom | Act::Unzoom => {
+                let already = if *act == Act::Zoom { "1" } else { "0" };
+                conn.control.command_if(
+                    tmux_pane,
+                    &format!(
+                        "#{{&&:#{{==:#{{pane_id}},{tmux_pane}}},#{{==:#{{window_zoomed_flag}},{already}}}}}"
+                    ),
+                    "display-message -p \"\"",
+                    &format!("resize-pane -Z -t {tmux_pane}"),
+                )?;
+                return Ok(None);
             }
             Act::Swap { with_pane } => {
                 format!("swap-pane -d -s {tmux_pane} -t {}", pane_of(with_pane)?)
@@ -705,10 +729,19 @@ impl Follow {
                 format!("move-window {stay}{side} -s '{session}:{window}' -t '{session}:{beside}'")
             }
             Act::MovePane { with_pane } => {
-                format!("join-pane -d -h -s {tmux_pane} -t {}", pane_of(with_pane)?)
+                let beside = pane_of(with_pane)?;
+                let there = self.window_of(&beside).ok_or_else(gone)?;
+                let session = session()?;
+                format!(
+                    "join-pane -d -h -s '{session}:{window}.{tmux_pane}' -t '{session}:{there}.{beside}'"
+                )
             }
             Act::BreakPane => {
-                format!("break-pane -d -a -s {tmux_pane} -t {window} -P -F '#{{pane_id}}'")
+                let session = session()?;
+                format!(
+                    "break-pane -d -a -s '{session}:{window}.{tmux_pane}' -t '{session}:{window}' \
+                     -P -F '#{{pane_id}}'"
+                )
             }
         };
 
@@ -716,11 +749,6 @@ impl Follow {
         // session's end, which would otherwise say of a pane just ended here that it runs on.
         let ended: Vec<String> = match act {
             Act::KillPane => vec![tmux_pane.to_string()],
-            Act::KillWindow { window } => lock(&self.panes)
-                .iter()
-                .filter(|(_, b)| &b.window == window)
-                .map(|(id, _)| id.clone())
-                .collect(),
             _ => Vec::new(),
         };
         let me = Arc::clone(self);

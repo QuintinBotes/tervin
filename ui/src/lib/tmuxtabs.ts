@@ -102,8 +102,16 @@ export function endTab(store: Store, tabId: string): void {
   const tab = s.tabs.find((one) => one.id === tabId);
   const pane = tab?.root ? listPanes(tab.root).find((id) => followed(s, id)) : undefined;
   if (!pane) return s.closeTab(tabId);
-  void run(store, pane, { do: "killWindow", window: tab!.tmuxCc!.window }).then((done) => {
-    if (done) store.getState().closeTab(tabId);
+  // What the person was asked about. A pane that comes to the window meanwhile keeps its tab.
+  const panes = listPanes(tab!.root!);
+  void run(store, pane, { do: "killWindow", window: tab!.tmuxCc!.window, panes }).then((done) => {
+    if (!done) return;
+    const now = store.getState();
+    const root = now.tabs.find((one) => one.id === tabId)?.root;
+    if (root && listPanes(root).some((id) => !panes.includes(id))) {
+      const gone = panes.filter((id) => listPanes(root).includes(id));
+      gone.forEach((id) => store.getState().removePane(id));
+    } else now.closeTab(tabId);
   });
 }
 
@@ -186,6 +194,10 @@ function inTmuxOrder(tabs: Tab[], connectionId: string): Tab[] {
     return mine.splice(mine.findIndex((one) => runOf(one) === runOf(tab)), 1)[0]!;
   });
 }
+
+/** Every session's tabs in tmux's order. */
+const allInTmuxOrder = (tabs: Tab[]): Tab[] =>
+  [...new Set(tabs.flatMap((tab) => tab.tmuxCc?.connectionId ?? []))].reduce(inTmuxOrder, tabs);
 
 /** What tmux has to be asked for `strip` to become `wants`, where `ids` are what is moved. */
 function windowMoves(s: State, wants: Tab[], ids: string[]): { pane: string; act: api.TmuxCcAct }[] {
@@ -344,8 +356,7 @@ export function routeToTmux(store: Store): void {
       store.setState((now) => {
         const tabs = pinnedFirst([...now.tabs].sort((a, b) => place(a) - place(b)));
         // tmux's last word on the order, which is not yet this one where its answer came first.
-        const ours = new Set(tabs.flatMap((tab) => tab.tmuxCc?.connectionId ?? []));
-        return { tabs: [...ours].reduce(inTmuxOrder, tabs) };
+        return { tabs: allInTmuxOrder(tabs) };
       });
     })();
     return true;
@@ -411,6 +422,15 @@ export function routeToTmux(store: Store): void {
       if (from < 0 || !moved([tabId], toIndex > from ? toIndex + 1 : toIndex)) {
         own.moveTab(tabId, toIndex);
       }
+    },
+    // tmux says nothing of a pin or a group, so its order is taken again among the tabs each leaves.
+    setTabsPinned: (...to) => {
+      own.setTabsPinned(...to);
+      store.setState((s) => ({ tabs: allInTmuxOrder(s.tabs) }));
+    },
+    setTabGroup: (...to) => {
+      own.setTabGroup(...to);
+      store.setState((s) => ({ tabs: allInTmuxOrder(s.tabs) }));
     },
     moveTabs: (tabIds, gap) => void (moved(tabIds, gap) || own.moveTabs(tabIds, gap)),
     movePaneToTab: (paneId, tabId) => {

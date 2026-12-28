@@ -623,13 +623,18 @@ fn a_terminal_that_was_there_first_is_never_made_smaller() {
 }
 
 #[test]
-fn an_answer_goes_to_its_own_question_while_a_pane_is_zoomed() {
+fn an_answer_goes_to_its_own_question_while_a_pane_is_zoomed_and_hooks_run() {
     let Some(server) = Server::with("a") else {
         return;
     };
     let window = Window::attach(server.spec("a"));
     window.act("%0", Act::SplitRight);
     window.stands("the split", |now| now.panes.len() == 2);
+    // What a hook runs is answered to this client too.
+    for on in ["list-clients", "list-panes", "resize-pane"] {
+        let hook = format!("after-{on}");
+        server.tmux(&["set-hook", "-g", &hook, "display-message -p hook"]);
+    }
     let done = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -648,6 +653,65 @@ fn an_answer_goes_to_its_own_question_while_a_pane_is_zoomed() {
         }
         done.store(true, std::sync::atomic::Ordering::Relaxed);
     });
+    server.tmux(&["split-window", "-d", "-t", "%0", "/bin/sh"]);
+    window.stands("the tab still kept in step", |now| now.panes.len() == 3);
+}
+
+#[test]
+fn a_zoom_asked_twice_at_once_is_a_zoom() {
+    let Some(server) = Server::with("z") else {
+        return;
+    };
+    let window = Window::attach(server.spec("z"));
+    window.act("%0", Act::SplitRight);
+    window.stands("the split", |now| now.panes.len() == 2);
+    let ask = |act: &Act, zoomed: &str| {
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| window.act("%0", act.clone()));
+            }
+        });
+        let flag = ["display-message", "-p", "-t", "%0", "#{window_zoomed_flag}"];
+        assert_eq!(server.tmux(&flag), zoomed);
+    };
+    for _ in 0..10 {
+        ask(&Act::Zoom, "1");
+        ask(&Act::Unzoom, "0");
+    }
+    // Nothing is said to have been zoomed for a pane that has gone.
+    window.act("%0", Act::Zoom);
+    let gone = window.pane("%1").pane_id;
+    server.tmux(&["kill-pane", "-t", "%1"]);
+    assert!(window.cc.act(&gone, &Act::Zoom).is_err());
+}
+
+/// A window can be in two sessions, and tmux takes a bare name to mean the one used last.
+#[test]
+fn a_pane_moved_out_of_a_window_two_sessions_have_stays_in_this_one() {
+    let Some(server) = Server::with("mine") else {
+        return;
+    };
+    let window = Window::attach(server.spec("mine"));
+    window.act("%0", Act::SplitRight);
+    window.stands("the split", |now| now.panes.len() == 2);
+    server.tmux(&["new-session", "-d", "-s", "other", "/bin/sh"]);
+    server.tmux(&["link-window", "-s", "mine:0", "-t", "other:5"]);
+    let other = Terminal::attach(&server, "other", 90, 20, &[]);
+    other.0.write(b" ").unwrap();
+    window.act("%1", Act::BreakPane);
+    window.stands("a tab of its own", |now| now.windows.len() == 2);
+
+    // And one that left the session is no place to move a pane to.
+    window.act("%0", Act::NewWindow);
+    window.stands("a third", |now| now.windows.len() == 3);
+    let there = window.pane("%1").pane_id;
+    server.tmux(&["join-pane", "-d", "-s", "%1", "-t", "other:0"]);
+    let _ = window.cc.act(
+        &window.attached.panes[0].pane_id,
+        &Act::MovePane { with_pane: there },
+    );
+    let mine = server.tmux(&["list-panes", "-s", "-t", "mine", "-F", "#{pane_id}"]);
+    assert!(mine.lines().any(|pane| pane == "%0"), "{mine}");
 }
 
 #[test]
@@ -748,14 +812,28 @@ fn what_is_pressed_in_a_tmux_tab_runs_in_tmux() {
     window.stands("the panes changed windows", |now| id(now, "%0") == asked);
     server.tmux(&["swap-pane", "-d", "-s", &tab, "-t", "%0"]);
     window.stands("and back", |now| id(now, &tab) == asked);
-    server.tmux(&["split-window", "-d", "-t", &tab, "/bin/sh"]);
+    let made = ["-P", "-F", "#{pane_id}", "/bin/sh"];
+    let second = server.tmux(&[&["split-window", "-d", "-t", &tab], &made[..]].concat());
     window.stands("a second pane there", |now| now.panes.len() == 3);
+    let panes = [&tab, &second].map(|pane| window.pane(pane).pane_id);
+    // One of the two has left since the question, and one that nobody was asked about has come.
     server.tmux(&["swap-pane", "-d", "-s", &tab, "-t", "%0"]);
-    window.act(&tab, Act::KillWindow { window: asked });
+    let close = Act::KillWindow {
+        window: asked,
+        panes: panes.to_vec(),
+    };
+    window.act(&tab, close);
+    window.stands("what was asked about is ended", |now| now.panes.len() == 2);
+    let left = server.tmux(&["list-panes", "-s", "-t", "p", "-F", "#{pane_id}"]);
+    let mut left: Vec<&str> = left.lines().collect();
+    left.sort_unstable();
+    assert_eq!(left, ["%0", tab.as_str()]);
+    window.act("%0", Act::KillPane);
     let now = window.stands("the tab is dropped", |now| now.windows.len() == 1);
     assert_eq!(drawn_as(&now, 0), tab);
     let gone = Act::KillWindow {
         window: "@99".to_string(),
+        panes: Vec::new(),
     };
     let pane = window.pane(&tab).pane_id;
     assert!(window.cc.act(&pane, &gone).is_err());

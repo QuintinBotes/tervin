@@ -3034,9 +3034,10 @@ size, only the size is stated. In control mode a stated size caps the window for
 `Follow::share` sets tmux's `ignore-size` on Tervin's own client while a terminal shows the session (#1005): that terminal keeps
 its size, `CcWindow::held` carries it, and `ui/src/terminal/heldgrid.ts` draws each pane at tmux's grid while the pane goes on
 telling the grid it has room for. The flag must go where the only other clients are in other sessions, because tmux then
-counts nobody for this one. Another control client is not given way to; both windows say they share. The tabs stand in tmux's order among the places
+counts nobody for this one; a terminal that joins at that moment is shrunk until tmux has told Tervin of it. The flag is the client's and not a
+window's, so a terminal that shows one linked window of the session decides for all of them. Another control client is not given way to; both windows say they share. The tabs stand in tmux's order among the places
 they hold in the strip; tmux tells nobody of a swap, so a subscription to the list of windows asks for it. In the window `ui/src/lib/tmuxtabs.ts` draws the session and puts New tab, split,
-zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, and
+zoom, swap, close, moving a tab and moving a pane to another tab in front of the store's own actions, as `tmux_cc_run`. Only the kill acts end a process, the one for a tab ends the panes it was asked about and not one that came since, and
 only the close question's answer sends them: `pty_close`, which an unmounted pane sends, hides the pane on that
 connection and kills nothing. A Task's run and a kept shell are not followed and keep what is described above.
 

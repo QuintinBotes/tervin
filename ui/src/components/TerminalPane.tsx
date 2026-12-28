@@ -510,6 +510,8 @@ interface Handles {
   fit: FitAddon;
   /** The grid tmux holds this pane at, the text size it would have, and what it has room for. */
   held: { grid: Grid; fontSize: number; room: Grid | null } | null;
+  /** tmux let go of the size, and has not been told since what this pane has room for. */
+  letGo?: boolean;
   /**
    * This pane's finished commands, released out of the grid into cards at each prompt mark
    * (spec 049). Fed from the OSC 133 handler and the pairing below; `HistoryColumn` draws it.
@@ -1053,6 +1055,12 @@ function safeFit(handles: Handles, host: HTMLElement): boolean {
       return true;
     }
     handles.fit.fit();
+    const target = handles.letGo ? writableBackendId(handles) : null;
+    if (target) {
+      // Said even where the fit changed nothing: tmux was last told another size.
+      handles.letGo = false;
+      void api.ptyResize(target, handles.term.cols, handles.term.rows);
+    }
     return true;
   } catch {
     return false;
@@ -2582,10 +2590,12 @@ export function hostLostBanner(lost: string): string {
   return `\r\n${paneNote(lost)}\x1b[?25l`;
 }
 
-/** The character grid a pane is drawn at right now, or null when it has no terminal. */
+/** The character grid a pane has room for right now, or null when it has no terminal. */
 export function paneGrid(paneId: string): { cols: number; rows: number } | null {
   const handles = handlesByPane.get(paneId);
-  return handles ? { cols: handles.term.cols, rows: handles.term.rows } : null;
+  if (!handles) return null;
+  const { cols, rows } = handles.held?.room ?? handles.term;
+  return { cols, rows };
 }
 
 /** What is written above a replay the pane asked for after losing its supervisor. */
@@ -7058,6 +7068,7 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const host = hostRef.current;
     if (!handles || !host || (!held && !handles.held)) return;
     handles.held = held && { grid: held, fontSize, room: handles.held?.room ?? null };
+    handles.letGo = !held;
     if (!held) handles.term.options.fontSize = fontSize;
     safeFit(handles, host);
   }, [paneId, held, fontSize]);

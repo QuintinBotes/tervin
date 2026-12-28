@@ -154,6 +154,9 @@ pub struct Reply {
     pub body: Vec<u8>,
     /// Whether the envelope closed with `%error` rather than `%end`.
     pub error: bool,
+    /// Whether it answers a line this client wrote. A command a hook runs answers here too, as does
+    /// the attach itself.
+    pub asked: bool,
 }
 
 impl Reply {
@@ -238,10 +241,10 @@ pub fn decode_output(data: &[u8]) -> Vec<u8> {
 /// The stateful line parser: `%begin`/`%end`/`%error` envelopes and notifications.
 #[derive(Debug, Default)]
 pub struct Parser {
-    /// The open envelope, when inside one: its number and the body so far, each line with its
-    /// `\n`. One buffer and not a list of lines, so an empty line costs a byte and
+    /// The open envelope, when inside one: its number, [`Reply::asked`] and the body so far, each
+    /// line with its `\n`. One buffer and not a list of lines, so an empty line costs a byte and
     /// [`REPLY_LIMIT`] bounds the memory as well as the text.
-    reply: Option<(u64, Vec<u8>)>,
+    reply: Option<(u64, bool, Vec<u8>)>,
 }
 
 impl Parser {
@@ -251,12 +254,12 @@ impl Parser {
 
     /// Bytes of the open reply held so far.
     fn held(&self) -> usize {
-        self.reply.as_ref().map_or(0, |(_, body)| body.len())
+        self.reply.as_ref().map_or(0, |(_, _, body)| body.len())
     }
 
     /// Feed one line, without its trailing newline.
     pub fn feed(&mut self, line: &[u8]) -> Option<Parsed> {
-        if let Some((number, mut body)) = self.reply.take() {
+        if let Some((number, asked, mut body)) = self.reply.take() {
             // Inside an envelope only the matching `%end`/`%error` closes it; every
             // other line is body. Matching on the command number is what keeps a
             // captured pane that happens to contain the text `%end` from truncating
@@ -268,23 +271,21 @@ impl Parser {
                     number,
                     body,
                     error: closing,
+                    asked,
                 }));
             }
             body.extend_from_slice(line);
             body.push(b'\n');
-            self.reply = Some((number, body));
+            self.reply = Some((number, asked, body));
             return None;
         }
 
         if let Some(rest) = line.strip_prefix(b"%begin ") {
             // `%begin <timestamp> <number> <flags>`.
             let text = String::from_utf8_lossy(rest);
-            let number = text
-                .split_whitespace()
-                .nth(1)
-                .and_then(|n| n.parse::<u64>().ok())
-                .unwrap_or(0);
-            self.reply = Some((number, Vec::new()));
+            let mut words = text.split_whitespace().skip(1);
+            let number = words.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            self.reply = Some((number, words.next() != Some("0"), Vec::new()));
             return None;
         }
 
@@ -786,7 +787,7 @@ impl ControlMode {
         cmd: &str,
         first: impl FnOnce(&Reply) + Send + 'static,
     ) -> Result<Reply, ControlError> {
-        let (send, recv) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
+        let (send, recv) = mpsc::sync_channel(1);
         let id = self.dispatch(
             cmd,
             Box::new(move |reply| {
@@ -796,6 +797,43 @@ impl ControlMode {
                 let _ = send.send(reply);
             }),
         )?;
+        self.answer(id, &recv)
+    }
+
+    /// Run `then` where `condition` holds for `target`, and `other` where it does not: tmux decides
+    /// and acts in one step, so nothing comes between. Each of the two is one command, with no
+    /// single quote in it. The answer is that command's.
+    ///
+    /// tmux answers the `if-shell` and then what it ran, hence two replies to one line.
+    pub fn command_if(
+        &self,
+        target: &str,
+        condition: &str,
+        then: &str,
+        other: &str,
+    ) -> Result<Reply, ControlError> {
+        let (send, recv) = mpsc::sync_channel(1);
+        let line = format!("if-shell -F -t {target} '{condition}' '{then}' '{other}'");
+        let id = self.dispatch_all(
+            vec![
+                (line, Box::new(|_| {})),
+                (
+                    String::new(),
+                    Box::new(move |reply| {
+                        let _ = send.send(reply);
+                    }),
+                ),
+            ],
+            false,
+        )?;
+        self.answer(id, &recv)
+    }
+
+    fn answer(
+        &self,
+        id: u64,
+        recv: &mpsc::Receiver<Result<Reply, ControlError>>,
+    ) -> Result<Reply, ControlError> {
         match recv.recv_timeout(COMMAND_TIMEOUT) {
             Ok(result) => result,
             Err(_) if self.withdraw(id) => Err(ControlError::NotSent),
@@ -856,7 +894,9 @@ impl ControlMode {
         self.dispatch_all(vec![(cmd.to_string(), on_reply)], false)
     }
 
-    /// Queue `commands`, all or none. Never blocks, and `Ok` means queued rather than written.
+    /// Queue `commands`, all or none. Never blocks, and `Ok` means queued rather than written. An
+    /// empty command writes nothing (tmux detaches on an empty line) and is one more answer to the
+    /// line before it.
     fn dispatch_all(
         &self,
         commands: Vec<(String, PendingReply)>,
@@ -871,7 +911,11 @@ impl ControlMode {
             ));
         }
         let (lines, replies): (Vec<String>, Vec<PendingReply>) = commands.into_iter().unzip();
-        let lines: String = lines.into_iter().map(|line| line + "\n").collect();
+        let lines: String = lines
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .map(|line| line + "\n")
+            .collect();
 
         let (queue, wake) = &*self.outgoing;
         let mut queue = lock(queue);
@@ -1026,6 +1070,7 @@ fn read_stream(
     let mut line = Vec::new();
     let mut exit_seen = false;
     let mut over = None;
+    let mut attached = false;
 
     loop {
         line.clear();
@@ -1048,7 +1093,10 @@ fn read_stream(
             line.pop();
         }
         match parser.feed(&line) {
+            // What a hook ran, which answers no question of ours.
+            Some(Parsed::Reply(reply)) if attached && !reply.asked => {}
             Some(Parsed::Reply(reply)) => {
+                attached = true;
                 // Out of the queue before it runs: a reply's handler may send a command.
                 let waiting = lock(&outgoing.0).pending.pop_front();
                 if let Some(on_reply) = waiting {
@@ -1693,6 +1741,7 @@ exec cat > read"#,
                 number: 42,
                 body: b"%end 1700000000 41 0\nreal line".to_vec(),
                 error: false,
+                asked: false,
             }))
         );
     }
@@ -1700,15 +1749,16 @@ exec cat > read"#,
     #[test]
     fn an_error_envelope_is_a_reply_that_says_so() {
         let mut parser = Parser::new();
-        assert_eq!(parser.feed(b"%begin 1700000000 7 0"), None);
+        assert_eq!(parser.feed(b"%begin 1700000000 7 1"), None);
         assert_eq!(parser.feed(b"no sessions"), None);
-        let parsed = parser.feed(b"%error 1700000000 7 0");
+        let parsed = parser.feed(b"%error 1700000000 7 1");
         assert_eq!(
             parsed,
             Some(Parsed::Reply(Reply {
                 number: 7,
                 body: b"no sessions".to_vec(),
                 error: true,
+                asked: true,
             }))
         );
     }

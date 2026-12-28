@@ -328,7 +328,8 @@ marked superseded. Each entry below says what a person who used one of them does
   group keep their places, which tmux does not have.
 - Move a pane to another tab of the session, or to a tab of its own, and what runs in it keeps running. What tmux
   refuses stays where it was, and Tervin says why.
-- A terminal attached to the same session keeps its size: Tervin no longer shrinks it. While it is attached the panes here have its size, in
+- A terminal attached to the same session keeps its size: Tervin no longer shrinks it, except for a moment when it joins while
+  another tmux client is attached to another session. While it is attached the panes here have its size, in
   smaller text where that is larger, and each pane's header says so. That needs tmux 3.2 or later.
 - Each pane opens with the last 9,900 lines above its screen, its cursor in place, and `vim` or `htop` still
   taking the mouse.

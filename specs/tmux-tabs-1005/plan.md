@@ -10,6 +10,7 @@ Observed on tmux 3.8a, on a private socket, with a control client and a second c
   and its panes on that line.
 - `move-window -d` of the session's current window makes another one current. Without `-d` it stays current.
 - `if-shell` that runs something answers twice, and Tervin matches answers to commands by count. Zoom used it.
+- A command a hook runs is answered to the client too, with flag 0 on its `%begin` where the client's own have 1.
 - A size stated per window by a control client (`refresh-client -C @0:90x20`) caps that window for every client, under each of `latest`,
   `largest`, `smallest` and `manual`. A 150x50 terminal beside it got 90x20.
 - `refresh-client -f ignore-size` (tmux 3.2) lifts that: the window takes the terminal's size. The flagged client counts again
@@ -19,8 +20,10 @@ Observed on tmux 3.8a, on a private socket, with a control client and a second c
 
 ## The choice
 
-1. **A terminal attached to the same windows decides their size.** Tervin never shrinks it, also not for a moment: the flag is on before
-   Tervin states its first size, and while Tervin is alone. It goes only where other clients are attached and none of them is a terminal
+1. **A terminal attached to the same windows decides their size.** One that is there first is never shrunk: the flag is on before
+   Tervin states its first size, and while Tervin is alone, for the terminal that comes next. (After the review: where a client of another session is
+   attached, the flag has to be off, so a terminal that then comes to these windows is shrunk until tmux has told Tervin of it. And the flag is the
+   client's: a terminal that shows only a linked one of the session's windows takes the size of all of them.) It goes only where other clients are attached and none of them is a terminal
    that shows these windows. A client attached `ignore-size` or read-only is not given way to, since it asked for that.
 2. **Tervin then draws tmux's grid.** Before, a pane was drawn at its own grid with a program writing for another. The pane
    goes on telling the grid it has room for, for when tmux lets go. A larger grid is drawn in smaller text. The pane's header says it.
@@ -34,7 +37,7 @@ Observed on tmux 3.8a, on a private socket, with a control client and a second c
 
 ## Protected surface: IPC
 
-`tmux_cc_run` takes three more acts, in the same closed enum: `moveWindow { window, beside, after }`, `movePane { withPane }`
+`killWindow` also names the panes the person was asked about, and ends those and no other (after the review). `tmux_cc_run` takes three more acts, in the same closed enum: `moveWindow { window, beside, after }`, `movePane { withPane }`
 and `breakPane`. Every window is looked up in the listing and every pane in this connection's routes before tmux is given it. No command is added.
 `tmuxcc://event` `arranged` and the answer of `tmux_cc_attach` gain `held` and `shared` on a window.
 
