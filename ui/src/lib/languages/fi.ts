@@ -6251,6 +6251,327 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.ofTheseAreSwitchedOn":
     "Näistä {enabled} on päällä, ja {maxEnabled} käännetään kerrallaan. Tämän luettelon tallentaminen jättää loput nimetyiksi eivätkä ne osu mihinkään.",
   "triggers.youHaveNoTriggers": "Sinulla ei ole liipaisimia.",
+  "triggers.addATrigger": "Lisää liipaisin",
+  "triggers.belowWritesAPatternAnd":
+    "alla kirjoittaa vain kuvion eikä muuta: mitään ei ajeta eikä mitään lähetetä ennen kuin jokin toiminto pyytää sitä.",
+  "triggers.save": "Tallenna",
+  "triggers.changesHereAreNotSaved":
+    "Tässä tehtyjä muutoksia ei ole tallennettu, eivätkä ne osu mihinkään ennen kuin ne tallennetaan.",
+  "triggers.isSwitchedOn": "{name} on päällä",
+  "triggers.close": "Sulje",
+  "triggers.edit": "Muokkaa",
+  "triggers.remove": "Poista",
+  "triggers.tervinCouldNotPutThis": "Tervin ei voinut antaa tätä kuviota moottorille: {reason}",
+  "triggers.editing": "Muokataan: ”{name}”",
+  "triggers.name": "Nimi",
+  "triggers.patternMatchedOneLineAt":
+    "Kuvio. Verrataan yhteen riviin kerrallaan, ohjaussekvenssit valmiiksi poistettuina, joten",
+  "triggers.and": "ja",
+  "triggers.areTheEndsOfThe": "ovat rivin alku ja loppu.",
+  "triggers.sampleOutputPasteWhatA":
+    "Esimerkkituloste. Liitä, mitä paneeli tulosti: tämän tekstin lukee sama moottori, jota paneeli ajaa, ilman paneelia, tiedostoa tai prosessia sen takana.",
+  "triggers.whatAMatchDoesChosen":
+    "Mitä osuma tekee, valitaan tässä. Liipaisin, joka ei pyydä mitään näistä, osuu hiljaa.",
+  "triggers.saySoInTheNotice": "Kerro siitä ilmoituspalkissa",
+  "triggers.oneLineNamingThisTrigger":
+    "Yksi rivi, joka nimeää tämän liipaisimen ja sen osuman rivin; osumien jatkuessa laskuri kasvaa eikä riviä toisteta.",
+  "triggers.noteTheMatchOnThe": "Merkitse osuma Blockiin",
+  "triggers.writesTheMatchedLineOnto":
+    "Kirjoittaa osuneen rivin siihen Blockiin, jossa komento ajettiin. Se tarvitsee Blockin: paneeli, jossa ei ole shell-integraatiota tai joka avattiin suoraan toiselle koneelle, saa osuman, mutta sillä ei ole mitään, mihin kirjoittaa huomautus.",
+  "triggers.noOpenPaneIsForming":
+    "Yksikään avoin paneeli ei muodosta juuri nyt Blockeja, joten huomautukselle ei ole paikkaa.",
+  "triggers.runACommand": "Aja komento",
+  "triggers.waitsForTheMatchedCommand":
+    "Odottaa, että osunut komento päättyy, ja vie sen sitten Tervin Rulesin arvioitavaksi valvomattomana toimijana: se kirjoitetaan kehotteeseen vain, jos sääntö tai ihminen sallii sen. Liipaisin, joka jo ajaa jotakin, ei käynnistä sitä uudelleen, ja osuma paneelissa, jossa komentojen rajoja ei ole, torjutaan nimeltä.",
+  "triggers.startAThreadAboutThe": "Aloita Thread osumasta",
+  "triggers.waitsForTheMatchedCommand2":
+    "Odottaa, että osunut komento päättyy, ja aloittaa sitten yhden Threadin, johon on liitetty kehotteesi ja kyseisen komennon tuloste.",
+  "triggers.attachTheOutputOfThe": "Liitä osuneen komennon tuloste",
+  "triggers.theOnlyThingOnThis":
+    "Ainoa asia tällä sivulla, joka lähettää mitään pois tältä koneelta, ja ainoa sille annettu suostumus. Ilman sitä Threadia ei aloiteta lainkaan.",
+  "triggers.thisTriggerAlsoAsksTo": "Tämä liipaisin pyytää myös: {kept}.",
+  "triggers.pasteOutputAboveToSee": "Liitä tuloste yllä nähdäksesi, mihin sen riveihin tämä kuvio osuu.",
+  "triggers.thePatternCompiledAndMatched":
+    "Kuvio kääntyi eikä osunut yhteenkään tämän esimerkin riviin, mikä on eri vastaus kuin kuvio, jota ei voitu kääntää.",
+  "triggers.matchingLines": "{n, plural, one {# osuva rivi} other {# osuvaa riviä}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numerot ovat samoja, joita Block käyttää, laskettuna tulosteen ensimmäisestä rivistä.",
+  "triggers.lineCutToWhatThe": "rivi katkaistu siihen, minkä skanneri lukee",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Löytyi {suppressed} muuta osumaa, joita ei luetella. Kuvio, joka yltää tähän liitetyssä esimerkissä, yltää siihen myös oikeassa tulosteessa.",
+  "triggers.onlyTheHeadOfThis":
+    "Vain tämän esimerkin alku skannattiin. Loppu on pidempi kuin mitä Tervin testaa kerralla, joten siitä ei väitetä mitään suuntaan eikä toiseen.",
+  "triggers.thisProjectHasNoCommitted": "Tässä projektissa ei ole commitoituja liipaisimia. Ne ovat",
+  "triggers.inTheRepositoryWhichTervin": "repositoriossa, jota Tervin lukee eikä koskaan kirjoita.",
+  "triggers.openTheProjectDirectory": "Avaa projektihakemisto",
+  "triggers.showsWhereItGoes": "näyttää, minne se menee.",
+  "triggers.offInTheFile": "pois päältä tiedostossa",
+  "triggers.runs": "Ajaa: {command}",
+  "triggers.startsAThread": "Aloittaa Threadin: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(osuneen komennon tuloste liitetty)",
+  "triggers.noOutputAttachedSoNothing": "(tulostetta ei liitetty, joten mitään ei aloiteta)",
+  "triggers.asksToRunACommand":
+    "”{name}” pyytää saada ajaa komennon, ja sen komentorivi on tyhjä. Tyhjä komentorivi painaa Returnia sen paneelin kehotteessa, johon osuma tuli.",
+  "triggers.asksToStartAThread":
+    "”{name}” pyytää saada aloittaa Threadin, ja sen kehote on tyhjä. Kehote on kaikki, mitä lähetettäisiin.",
+  "triggers.theNoteOnTheBlock": "Blockiin kirjattava huomautus",
+  "triggers.theOutputItAttachesTo": "Threadiin liitettävä tuloste",
+  "triggers.thePromptItWouldType": "kehote, johon se kirjoittaisi komentonsa",
+  "triggers.noOpenPaneIsForming2":
+    "Yksikään avoin paneeli ei muodosta Blockeja, joten {what}: {n, plural, one {sillä} other {niillä}} ei ole, mihin kiinnittyä. Osuma ilmoitetaan silti.",
+  "universalSearch.anyTime": "Milloin tahansa",
+  "universalSearch.pastDay": "Viime vuorokausi",
+  "universalSearch.pastWeek": "Viime viikko",
+  "universalSearch.pastMonth": "Viime kuukausi",
+  "universalSearch.and": "{controls} ja {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Suodatinta} other {Suodattimia}} {named} ei voitu muodostaa: {reasons} {n, plural, one {Se puuttuu} other {Ne puuttuvat}} tästä, koska lukeminen epäonnistui, ei siksi, ettei valittavaa olisi.",
+  "universalSearch.blocks": "Blockit",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Mikään Block ei vastaa hakua ”{query}”. Blockit tarvitsevat shell-integraation: aja komento terminaalissa, niin sen tekstiä, tulostetta ja poistumiskoodia voi hakea täällä.",
+  "universalSearch.prompts": "Kehotteet",
+  "universalSearch.noPromptOrReplyMatches":
+    "Mikään kehote tai vastaus ei vastaa hakua ”{query}”. Agentin päättely on tarkoituksella jätetty pois indeksistä, joten vain siinä esiintynyttä ilmausta ei voi löytää.",
+  "universalSearch.files": "Tiedostot",
+  "universalSearch.noFileMatchesTheIndex":
+    "Mikään tiedosto ei vastaa hakua ”{query}”. Indeksi käy läpi avoimen projektin ja noudattaa .gitignorea, joten projektin juuren ulkopuolista tai gitin ohittamaa tiedostoa ei haeta.",
+  "universalSearch.commits": "Commitit",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Mikään commit ei vastaa hakua ”{query}”. Haku kattaa otsikot, tekijöiden nimet ja sha-tunnisteen alun tämän repositorion viimeaikaisesta historiasta.",
+  "universalSearch.sessions": "Istunnot",
+  "universalSearch.noSessionMatches": "Mikään istunto ei vastaa hakua ”{query}”.",
+  "universalSearch.branch": "Haara",
+  "universalSearch.agent": "Agentti",
+  "universalSearch.host": "Isäntä",
+  "universalSearch.tag": "Tagi",
+  "universalSearch.thereIsNoFocusedPane":
+    "Kohdistettua paneelia, johon komennon ”{command}” voisi laittaa, ei ole.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Tämä versio ei tiedä, mistä lähde ”{source}” hakee, joten se ei voi sanoa, mikä tässä vastaisi. Isäntäprosessi on uudempi kuin tämä käyttöliittymä.",
+  "universalSearch.typeToSearchWhatThe":
+    "Kirjoita hakeaksesi siitä, mitä avoimissa paneeleissa on, ajamistasi komennoista, jokaisen Threadin kehotteista ja vastauksista, tämän projektin tiedostojen nimistä ja tekstistä sekä tämän repositorion commiteista.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blockeja, kehotteita, tiedostonimiä ja committeja ei haettu.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter kirjoittaa komennon kohdistetun paneelin kehotteeseen. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät. Kehote avaa Threadinsa; vierityshistorian rivi avaa paneelin, jossa se on, ja tiedoston rivi avaa tiedoston siitä kohdasta.",
+  "universalSearch.searching": "Haetaan…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Vain se, mitä agentin {agent} Threadit ajoivat. Tavallisessa paneelissa itse kirjoittamallasi komennolla ei ole Threadia, joten se ei ole tässä, vaikka se vastaisi hakua.",
+  "universalSearch.thereIsNoTableBehind":
+    "Näiden takana ei ole taulukkoa, joten tämä ei ole sama vastaus kuin ”mikään ei vastannut”.",
+  "universalSearch.undrawn":
+    "Tämä lähde ilmoitti {n, plural, one {# osuman} other {# osumaa}}, eikä tämä versio voinut piirtää {n, plural, one {sitä} other {niitä}}.",
+  "universalSearch.notSearched": "ei haettu",
+  "universalSearch.matches": "{n, plural, one {# osuma} other {# osumaa}}",
+  "universalSearch.soFar": "{counted} tähän mennessä",
+  "universalSearch.theMostAskedFor": "{counted} · enimmäismäärä, jota pyydettiin",
+  "universalSearch.aPaneThatHasClosed": "suljettu paneeli",
+  "universalSearch.and2": "{set} ja {last}",
+  "universalSearch.open": "avaa",
+  "webPage.webPage": "verkkosivu: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Terminaali ensin. Agentit ajavat shellisi rinnalla, ja Tervin pitää kirjaa siitä, mitä kukin niistä teki.",
+  "welcome.whereAgentsAreStarted": "Mistä agentit käynnistetään",
+  "welcome.from": "Näistä:",
+  "welcome.agents": "Agentit",
+  "welcome.n3OrACardOn": "(⌘3) tai kortti näkymässä",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Sieltä käynnistetty agentti ajaa Tervin Rulesin alaisena omassa git-worktreessaan, ellet valitse projektihakemistoa.",
+  "welcome.anAgentYouTypeInto": "Paneeliin itse kirjoittamasi agentti, kuten",
+  "welcome.isRecordedAsAThread":
+    ", tallennetaan Threadina, mutta sitä ei portiteta: Tervin näkee, mitä se tekee, eikä voi pysäyttää sitä.",
+  "welcome.whatObservedMeans": "Mitä ”havaittu” tarkoittaa",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin näki toiminnon eikä voinut pysäyttää sitä. Kun runtime odottaa Tervinin vastausta, käyttöliittymä sanoo hyväksytty tai kielletty; kun se ei odota, se sanoo havaittu, ei koskaan hyväksytty.",
+  "welcome.offUntilYouTurnThem": "Pois päältä, kunnes kytket ne",
+  "welcome.externalControl": "Ulkoinen ohjaus:",
+  "welcome.andApplescriptSettingsBridge": "ja AppleScript (Asetukset › Silta)",
+  "welcome.andProjectFilesOverMcp":
+    "sekä projektitiedostot MCP:n kautta, kukin omalla kytkimellään (Asetukset › Silta)",
+  "welcome.touchIdInFrontOf": "Touch ID tasojen High ja Critical hyväksyntöjen edessä",
+  "welcome.bannersRaisedByAProgram": "Paneelin ohjelman nostamat ilmoituskuplat (Asetukset › Ilmoitukset)",
+  "welcome.tokenUseCostMachineLoad":
+    "Tokenien käyttö, kustannus, koneen kuormitus, työkalujen versiot sekä kunkin paneelin Python-ympäristö, Node-versio ja Kubernetes-konteksti (Asetukset › Lukemat)",
+  "welcome.nothingLeavesThisMachineThat": "Tältä koneelta ei lähde mitään, mitä et ole liittänyt.",
+  "workflows.isNotInAnExtension":
+    "{path} ei ole enää käytössä olevassa laajennuksessa. Tämä luettelo luettiin juuri nyt.",
+  "workflows.isNotInThisProjects":
+    "{path} ei ole enää tämän projektin .tervin/-hakemistossa. Tämä luettelo luettiin juuri nyt.",
+  "workflows.wroteBytesTo": "Kirjoitettiin {bytes} tavua, kohde {path}.",
+  "workflows.thereIsNoPaneTo": "Paneelia, jossa työnkulun voisi ajaa, ei ole.",
+  "workflows.workflows": "Työnkulut",
+  "workflows.tervinWorkflowsIn": ".tervin/workflows/ hakemistossa {projectRoot}",
+  "workflows.close": "Sulje",
+  "workflows.readingThisProjectsWorkflows": "Luetaan tämän projektin työnkulkuja…",
+  "workflows.thisProjectHasNoWorkflows":
+    "Tässä projektissa ei ole työnkulkuja. Sellainen on YAML-tiedosto, jonka commitoit hakemistoon",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin lukee sitä hakemistoa eikä koskaan kirjoita siihen.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Tämän projektin .tervin/ on muuttunut sen jälkeen, kun se otettiin käyttöön, joten mitään siinä olevaa ei voi käynnistää ennen kuin se on luettu uudelleen.",
+  "workflows.thisProjectsTervinIsNot":
+    "Tämän projektin .tervin/ ei ole käytössä, joten mitään siinä olevaa ei voi käynnistää ennen kuin komentorivit on luettu.",
+  "workflows.openProjectDirectory": "Avaa projektihakemisto",
+  "workflows.discoveryStoppedAtItsCap":
+    "Haku pysähtyi ylärajaansa, joten tässä on vain osa siitä, mitä siellä on.",
+  "workflows.aWorkflowRunsInThe":
+    "Työnkulku ajaa kohdistetussa paneelissa yhden vaiheen kerrallaan. Jokainen vaihe kulkee ensin Tervin Rulesin kautta, ja run pysähtyy ensimmäiseen, joka ei onnistu. Vienti kirjoittaa tiedoston tällä koneella sinne, minne osoitat.",
+  "workflows.warpFormatOneCommand": "Warp-muoto · yksi komento",
+  "workflows.steps": "{n, plural, one {# vaihe} other {# vaihetta}}",
+  "workflows.toFill": "{n} täytettävää",
+  "workflows.exportToAFile": "Vie tiedostoon",
+  "workflows.foundNotEnabledItsCommand":
+    "Löydetty · ei käytössä. Sen komentorivejä ei voi valmistella ennen kuin tämän projektin .tervin/ on otettu käyttöön.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments}: määritetty kohdassa arguments:, eikä yksikään komento käytä.",
+  "workflows.keysThisBuildDoesNot": "Avaimet, joiden mukaan tämä versio ei toimi: {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Arvot sijoitetaan sellaisinaan, eikä niitä lainata shellille. Seuraavalla näytöllä ovat itse komennot ennen kuin yhtäkään lähetetään.",
+  "workflows.back": "Takaisin",
+  "workflows.showTheCommands": "Näytä komennot",
+  "workflows.warpFormatOneCommandWhich": "Warp-muoto: yksi komento, joka joko onnistuu tai ei onnistu.",
+  "workflows.stepsInThisOrderThe":
+    "{n} vaihetta tässä järjestyksessä. Run pysähtyy ensimmäiseen, joka ei onnistu.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} jäi täyttämättä. Ne jäävät komentoihin, joten vaihe epäonnistuu kehotteessa sen sijaan, että se ajettaisiin argumentin puuttuessa.",
+  "workflows.hasNotFinishedTervinFollows":
+    "”{name}” ei ole päättynyt. Tervin seuraa yhtä sarjaa kerrallaan, joten tätä ei voi aloittaa ennen kuin se on ohi.",
+  "workflows.theFocusedPaneHasNo":
+    "Kohdistetussa paneelissa ei ole käynnissä shelliä, joten sarjaa ei voi lähettää mihinkään.",
+  "workflows.eachStepIsPutTo":
+    "Kukin vaihe viedään Tervin Rulesin arvioitavaksi, kirjoitetaan kohdistetun paneelin kehotteeseen ja lähetetään. Run pysähtyy ensimmäiseen vaiheeseen, joka ei onnistu.",
+  "workflows.nothingWillBeSubmittedWhile":
+    "Mitään ei lähetetä niin kauan kuin toinen sarja on vielä käynnissä.",
+  "workflows.thisPaneCannotReportWhat":
+    "Tämä paneeli ei voi ilmoittaa, mitä vaihe teki, joten siihen ei lähetetä mitään.",
+  "workflows.hasNotFinished": "”{name}” ei ole päättynyt.",
+  "workflows.thisPaneCannotReportWhat2": "Tämä paneeli ei voi ilmoittaa, mitä vaihe teki.",
+  "workflows.run": "Aja",
+  "workflows.exit": "{status} · poistumiskoodi {exitCode}",
+  "workflows.inFlight": "matkalla",
+  "workflows.notSubmitted": "ei lähetetty",
+  "workflows.waitingItsTurn": "odottaa vuoroaan",
+  "workflows.everyStepThatRanLeft":
+    "Jokainen ajettu vaihe jätti tähän paneeliin Blockin tulosteineen ja poistumiskoodeineen.",
+  "workflows.cancellingStopsTheNextStep":
+    "Peruuttaminen estää seuraavan vaiheen lähettämisen. Paneelissa jo ajossa olevaa vaihetta ei tapeta.",
+  "workflows.backToWorkflows": "Takaisin työnkulkuihin",
+  "workflows.cancel": "Peruuta",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Luetaan tämän projektin .tervin/-hakemistoa…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Tässä projektissa ei ole .tervin/-hakemistoa. Sellainen on tavallinen, repositorioon commitoitu hakemisto, jossa on työnkulkuja, muistikirjoja, tallennettuja komentoja ja käynnistysmäärityksiä, jotka jokainen repositorion parissa työskentelevä saa.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Tässä projektissa on .tervin/-hakemisto, eikä siinä ole vielä mitään. Työnkulut ja liipaisimet ovat tiedostoja, jotka commitoit siihen; muistikirjat kirjoittaa toiminto",
+  "workspaceDirectory.newNotebook": "Uusi muistikirja",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "Muistikirjat-paneelissa. Tervin lukee tätä hakemistoa eikä koskaan kirjoita siihen.",
+  "workspaceDirectory.noProject": "ei projektia",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Sisältää tulostettavan ASCII-alueen ulkopuolisia merkkejä; piirretty järjestys voi erota kirjoitetusta.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Sisältää tulostettavan ASCII-alueen ulkopuolisia merkkejä; piirretty järjestys voi erota järjestyksestä, jossa polkua käytetään.",
+  "workspaceDirectory.itsCodePointsInOrder": "Sen koodipisteet järjestyksessä",
+  "workspaceDirectory.pane": "paneeli",
+  "workspaceDirectory.writtenAs": "Kirjoitettuna",
+  "workspaceDirectory.opensIn": "Avautuu hakemistoon",
+  "workspaceDirectory.waitingForTheHostTo":
+    "Odotetaan, että isäntäprosessi kertoo, minne tämä hakemisto johtaa.",
+  "workspaceDirectory.theRepository": "repositorio",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Selvitetty kohteen {root} sisäpuolelle viimeisessä tarkistuksessa ennen shellin käynnistystä, eli kun tämä ikkuna kysyy isäntäprosessilta uudelleen, kun Avaa painetaan. Tarkistuksen jälkeen siirrettyä, korvattua tai poistettua hakemistoa ei tarkisteta uudelleen.",
+  "workspaceDirectory.theRootOf": "kohteen {root} juuri",
+  "workspaceDirectory.theRepositoryRoot": "repositorion juuri",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Ei selvinnyt siinä tarkistuksessa, joten tämä paneeli käynnistetään sen sijaan kohteessa {root}, eikä sitäkään polkua tarkisteta uudelleen Avaa-painikkeen tarkistuksen jälkeen.",
+  "workspaceDirectory.notTyped": "Ei kirjoiteta",
+  "workspaceDirectory.runs": "Ajaa",
+  "workspaceDirectory.typedNotRun": "Kirjoitetaan, ei ajeta",
+  "workspaceDirectory.aCommandWithACode":
+    "Komentoa, jossa on muodossa U+XXXX piirretty koodipiste, ei ajeta. Se tarjotaan terminaalissaan itse merkin kanssa.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Jokainen tässä muodossa U+XXXX piirretty koodipiste kirjoitetaan itse merkkinä.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Pudotettu tiedostosta: {dropped}. Commitoitu asettelu ei saa valita, mitä ajetaan tai millä, joten tämä paneeli avautuu kirjautumisshellinä.",
+  "workspaceDirectory.theNewWorktree": "uusi worktree",
+  "workspaceDirectory.theFolderYouChose": "valitsemasi kansio",
+  "workspaceDirectory.readingTheLayoutWasRefused": "Asettelun lukeminen torjuttiin:",
+  "workspaceDirectory.askingWhereItsDirectoriesLead":
+    "Kysely siitä, minne sen hakemistot johtavat, torjuttiin:",
+  "workspaceDirectory.nothingWasOpened": "Mitään ei avattu.",
+  "workspaceDirectory.theLayoutFileChanged": "asettelutiedosto muuttui",
+  "workspaceDirectory.theRepositoryRootChanged": "repositorion juuri muuttui",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "hakemiston kohde muuttui",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Mitään ei avattu: tämän tarkistusnäkymän piirtämisen jälkeen projekti tai se, mihin vastaukset johtavat, muuttui. Sitä kysytään alla uudelleen.",
+  "workspaceDirectory.nothingWasOpened2": "Mitään ei avattu:",
+  "workspaceDirectory.theProjectChangedFrom": "Projekti vaihtui kohteesta",
+  "workspaceDirectory.changedTo": "kohteeseen",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "tämän tarkistusnäkymän piirtämisen jälkeen, joten mitään ei avattu. Alla oleva tarkistus luetaan uudelleen projektille, jossa ikkuna on.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "sillä aikaa, kun Avaa tarkisti, joten mitään ei avattu. Alla oleva tarkistus luetaan uudelleen projektille, jossa ikkuna on.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Mitään ei avattu: tämän tarkistusnäkymän piirtämisen jälkeen {changed}. Alla oleva tarkistus luetaan uudelleen siitä, mitä siellä nyt on.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Commitoidun asettelun tarkistus",
+  "workspaceDirectory.layout": "Asettelu",
+  "workspaceDirectory.repositoryRoot": "Repositorion juuri",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Luetaan asettelua ja kysytään isäntäprosessilta, minne sen hakemistot johtavat…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Avaa kysyy isäntäprosessilta uudelleen ja avaa nämä vain, jos mikään yllä ei ole muuttunut. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Avaa kysyy isäntäprosessilta uudelleen ja avaa nämä paneelit vain, jos mikään yllä ei ole muuttunut. Komennot kirjoitetaan ja ne odottavat Returnia.",
+  "workspaceDirectory.askingTheHostAgain": "Kysytään isäntäprosessilta uudelleen…",
+  "workspaceDirectory.theHostDidNotSay":
+    "Isäntäprosessi ei kertonut, minne jokainen hakemisto johtaa, joten mitään ei voi avata.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Kaksi vastausta nimesivät eri repositorion juuren, joten mitään ei voi avata.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Mitään tässä asettelussa ei voi avata.",
+  "workspaceDirectory.back": "Takaisin",
+  "workspaceDirectory.open": "Avaa",
+  "panehead.pane": "paneeli {ordinal}",
+  "panehead.paneName": "Paneelin nimi",
+  "command.esc": "esc",
+  "dialog.close": "Sulje",
+  "sidebar.toggleSidebar": "Näytä tai piilota sivupalkki",
+  "contrast.aaLarge": "AA, suuri teksti",
+  "contrast.belowAaLarge": "alle AA:n, suuri teksti",
+  "ground.dark": "Tumma",
+  "ground.light": "Vaalea",
+  "board.noAgent": "Ei agenttia",
+  "board.assignAgent": "Määritä agentti",
+  "board.anAgentIsOnThis": "Tätä Taskia työstää agentti Threadissa, jota tällä ikkunalla ei ole.",
+  "board.taskActions": "Taskin toiminnot",
+  "board.role": "Rooli: {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Yhdistä uudelleen",
+  "board.fetchBranch": "Hae haara",
+  "board.checksRunning": "Tarkistukset käynnissä",
+  "board.stoppedAt": "Pysähtyi kohtaan {stoppedAt}",
+  "board.sendBack": "Palauta",
+  "board.runChecksAgain": "Aja tarkistukset uudelleen",
+  "board.openReview": "Avaa Review",
+  "board.openTerminal": "Avaa terminaali",
+  "chart.noDataYetThisSeries": "Ei vielä dataa. Tämä sarja alkaa, kun runtime ilmoittaa sen.",
+  "codeMap.noCargoTomlPackageJson":
+    "Tämän projektin juuressa ei ole tiedostoa Cargo.toml, package.json, pnpm-workspace.yaml tai graphify-out/graph.json. Kartta luetaan niistä tiedostoista, eikä Tervin itse jäsennä lähdekoodia, joten ilman niitä piirrettävää ei ole.",
+  "codeMap.noMapReadYetNothing":
+    "Karttaa ei ole vielä luettu. Mitään ei ole luettu eikä ajettu: kunkin lähteen kohdalla yllä lukee, mitä sen painaminen tekee.",
+  "diagnostics.diagnostics": "Diagnostiikka",
+  "diffView.saveLine": "Tallenna rivi",
+  "diffView.saveLines": "Tallenna rivit",
+  "diffView.removeLine": "Poista rivi",
+  "diffView.removeLines": "Poista rivit",
+  "diffView.cancel": "Peruuta",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return tallentaa, Escape palauttaa. Muokkaa tähän asti toisella rivillä avaa rivit siihen saakka.",
+  "diffView.commentOnLine": "Kommentoi: {side}, rivi {n}",
+  "diffView.whatYouTyped": "Mitä kirjoitit",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} muuttui sen jälkeen, kun avasit tämän. Mitään ei tallennettu. Kirjoitit tämän:",
+  "diffView.discardIt": "Hylkää",
+  "diffView.editLinesTo": "Muokkaa rivejä {min}–{max}",
+  "diffView.editLine": "Muokkaa riviä {n}",
 };
 
 export const READ: LanguageFile["READ"] = {};
