@@ -7147,6 +7147,218 @@ export const LINES: LanguageFile["LINES"] = {
   "layouts.theTerminalProfileIsNo":
     "Terminalskega profila {profileId} ni več v terminals.toml, zato se {titles} v »{name}« odprejo brez njegove teme in pisave. Na to, kar poganjajo, to ne vpliva: ukaz, mapa in okolje so bili shranjeni s konfiguracijo.",
   "layouts.and": "{quoted} in {quoted2}",
+  "layouts.aControlCharacterWhichA": "nadzorni znak, ki ga urejevalnik vrstice bere kot tipko",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "znak za dvosmerno oblikovanje, ki spremeni vrstni red, v katerem je ukaz narisan",
+  "layouts.aLineOrParagraphSeparator":
+    "ločilo vrstic ali odstavkov, ki ga lahko pogled nariše kot konec vrstice",
+  "layouts.aLoneSurrogateHalfOf": "osamljen nadomestni znak, polovico znaka, ki bi bil vtipkan kot U+FFFD",
+  "layouts.notTypedItHoldsThe": "Ni vtipkano: vsebuje {named}. Podokno se odpre brez česarkoli vtipkanega.",
+  "layouts.tab": "Zavihek {index},",
+  "layouts.theRepositoryRoot": "koren repozitorija",
+  "layouts.thisLayoutIsNotValid": "Ta postavitev ni veljaven JSON, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutDoesNotName":
+    "Ta postavitev ne imenuje različice postavitve, ki jo ta različica bere, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutsSoNothingIn": "V tej postavitvi: {problem}, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutHasNoList": "Ta postavitev nima seznama podoken, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Ta postavitev določa več kot {mAXCOMMITTEDPANES} podoken ({n}), zato se nič v njej ne odpre: pregled našteje vsako podokno in tako dolgega seznama nihče ne bere.",
+  "layouts.paneOfThisLayoutHas": "Podokno {index} te postavitve nima ID-ja, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutDefinesThePane": "Ta postavitev določa podokno",
+  "layouts.moreThanOnceSoNothing":
+    "več kot enkrat, zato se nič v njej ne odpre: pregled ne bi mogel povedati, katera določitev bi obveljala.",
+  "layouts.thisLayoutHasNoList2": "Ta postavitev nima seznama zavihkov, zato se nič v njej ne odpre.",
+  "layouts.tabOfThisLayoutHas":
+    "Zavihek {index} te postavitve nima drevesa, ki bi se ga dalo razčleniti, zato se nič v njej ne odpre.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "Drevesa te postavitve vsebujejo več kot {mAXCOMMITTEDNODES} vozlišč, zato se nič v njej ne odpre.",
+  "layouts.tabSTreeIsNested":
+    "Drevo zavihka {index} je ugnezdeno več kot {mAXCOMMITTEDDEPTH} ravni globoko, zato se nič v tej postavitvi ne odpre.",
+  "layouts.thisTabHoldsNoOther": "Ta zavihek nima nobenega drugega podokna, zato se ne odpre.",
+  "layouts.names": "imenuje",
+  "layouts.andAnother": "; in",
+  "layouts.which": ", ki",
+  "layouts.holds": "ima",
+  "layouts.aPaneOpensInOne": ". Podokno se odpre le v enem zavihku, zato se odpre tam.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", česar ta postavitev ne določa, zato je ta del njenega drevesa izpuščen.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "nima podokna, zato se ne odpre.",
+  "layouts.opensInAnotherWindowNumber": "se odpre v drugem oknu, številka {number} te postavitve.",
+  "layouts.putsPanesBehindOneAnother":
+    "postavi podokna enega za drugim v eni razdelitvi, zato ob odprtju ni videti vsakega tu navedenega.",
+  "layouts.hasASplitWhoseWritten":
+    "ima razdelitev, katere zapisani deleži niso po eno pozitivno število za vsak del, ki ga vsebuje, zato je ta razdelitev razporejena v enake deleže.",
+  "layouts.hasATitleHoldingA":
+    "ima naslov s kodno točko, tu narisano kot ubežno zaporedje, zato se odpre z naslovom Shell.",
+  "layouts.thePane": "Podokno",
+  "layouts.isDefinedAndNoTab": "je določeno in noben zavihek ga ne imenuje, zato se ne odpre.",
+  "layouts.andItsCommandIsTyped": ", njegov ukaz pa se tam vtipka.",
+  "layouts.climbsOutOfTheRepository": "pleza iz repozitorija, zato se to podokno odpre v {place},",
+  "layouts.thisPaneOpensAt": "To podokno se odpre v {place},",
+  "layouts.itsNameOrTitleHolds":
+    "Njegovo ime ali naslov vsebuje kodno točko, tu narisano kot ubežno zaporedje, zato se odpre z imenom Shell, namesto da bi to preneslo v glavo in trak zavihkov.",
+  "layouts.noTabInThisLayout":
+    "Noben zavihek v tej postavitvi nima podokna, ki bi se lahko odprlo, zato se nič ne odpre.",
+  "linediff.theseTwoDifferOverLines":
+    "Ti dve se razlikujeta v {n} vrsticah na eni strani in {n2} na drugi, kar je več, kot Tervin poravna. Obe različici sta spodaj, neporavnani. Zapisano ni bilo nič.",
+  "links.open": "Odpri {what}",
+  "links.composeTo": "Napiši na {what}",
+  "links.openAtLine": "Odpri {what} pri vrstici {what2}",
+  "links.openAt": "Odpri {what} pri {what2}:{what3}",
+  "links.openAtLine2": "Odpri {path} pri vrstici {what}",
+  "links.openHttpLocalhost": "Odpri http://localhost:{port}",
+  "links.searchFor": "Išči {what}",
+  "links.openIssue": "Odpri zadevo {what}",
+  "links.showCommit": "Pokaži commit {text}",
+  "links.commitHash": "hash commita",
+  "links.emailAddress": "e-poštni naslov",
+  "links.issueReference": "sklic na zadevo",
+  "links.stackFrame": "okvir sklada",
+  "links.thisPasteContainsLinesWithout":
+    "To lepljenje vsebuje {lines} vrstic. Brez oklepajskega lepljenja lupina vsako požene, ko prispe.",
+  "links.thisPasteIsCharacters": "To lepljenje ima {length} znakov.",
+  "markdown.thisLinkHasNoDestination": "Ta povezava nima cilja.",
+  "markdown.thisLinksDestinationContainsControl": "Cilj te povezave vsebuje nadzorne znake.",
+  "markdown.thisLinkStartsWithAnd": "Ta povezava se začne z // in imenuje gostitelja in ne poti.",
+  "markdown.isNotASchemeTervin": "{name}: ni shema, ki bi jo Tervin odpiral.",
+  "overlap.youInYourProjectDirectory": "vi, v svoji projektni mapi",
+  "overlap.anAgent": "agent",
+  "overlap.on": "{by} na {taskKey}",
+  "overlap.yourProjectDirectory": "Vaša projektna mapa",
+  "overlap.anAgentsCopy": "Kopija agenta",
+  "overlap.on2": "{who} na {runtimeName}",
+  "overlap.yourProjectDirectory2": "vaša projektna mapa",
+  "overlap.theCopyOfTheRepo": "kopija repozitorija, v kateri dela {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# datoteko} two {# datoteki} few {# datoteke} other {# datotek}} je spremenil tudi {who}",
+  "panes.sideBySide": "drug ob drugem",
+  "panes.stacked": "zloženo",
+  "panes.grid": "mreža",
+  "panes.columnsThatScroll": "stolpci, ki se drsajo",
+  "panes.mainAndStack": "glavno in kup",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin je ta Thread zagnal v {path}, izvajalno okolje pa sporoča, da dela v {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "To se ne ujema, zato Tervin ne pove, v katerih datotekah pristanejo njegove spremembe.",
+  "placement.notWhereItStarted": "ne tam, kjer je začel",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Ureja neposredno projektno mapo. Drug Thread, ki ureja iste datoteke, bo v konfliktu.",
+  "placement.sharedTree": "deljeno drevo",
+  "placement.tervinCutThisThreadA":
+    "Tervin je temu Threadu ustvaril delovno drevo na {branch}, izvajalno okolje pa sporoča, da dela v {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "To se ne ujema, zato Tervin ne trdi, da so spremembe tega Threada ločene od vašega drevesa.",
+  "placement.notInItsWorktree": "ni v svojem delovnem drevesu",
+  "placement.workingInItsOwnWorktree":
+    "Dela v lastnem delovnem drevesu na {branch}. Necommitane spremembe se ob zaustavitvi Threada obdržijo.",
+  "placement.itWasCheckedOutAt": "Izpisano je bilo pri HEAD, zato dela, ki ga niste commitali, v njem ni.",
+  "renderer.rendererPinnedToInSettings": "Upodabljalnik je v nastavitvah pripet na {forced}.",
+  "renderer.thePreviousRunStoppedResponding":
+    "Prejšnji zagon se je med uporabo upodabljalnika {attempted} nehal odzivati, zato je Tervin preklopil na {next}. Nastavitve → Videz lahko pripnejo upodabljalnik.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice je bil ustavljen po {stoppedAfterSecs} s; ali je spremenil svojo shrambo, ni znano.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice je končal signal.",
+  "reviewvoice.reviewVoiceExited": "review-voice se je končal z {exit}.",
+  "runrecord.neverRunFromTervin": "Nikoli pognano iz Tervina",
+  "runrecord.atStepOf": "pri koraku {what} od {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Zavrnjeno, preden je bilo karkoli poslano",
+  "runrecord.failedExit": "Ni uspelo{where}, izhod {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Čakanje ustavljeno{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Zavrnjeno{where}: več ukaznih vrstic",
+  "runrecord.paneStoppedReporting": "Podokno je nehalo sporočati{where} · {took}",
+  "scrollback.scrollbackViMode": "Zgodovina izpisa v načinu vi",
+  "scrollback.lineOf": "vrstica {line} od {total}",
+  "scrollback.selectingLines": "izbiranje vrstic",
+  "scrollback.pending": "čaka: {pending}",
+  "session.tabsSplitsEachPanesDirectory":
+    "Zavihki, razdelitve, mapa vsakega podokna in njegov nedavni izpis se vrnejo ob zagonu.",
+  "session.recentOutputIsSavedUnencrypted":
+    "Nedavni izpis je shranjen nešifriran, vsakih 30 sekund, dokler podokno izpisuje, v isti lokalni bazi kot Blocki, in zastara po istem obdobju hrambe. Če to izklopite, se izbriše in pove se, ali je uspelo.",
+  "session.aPaneWhoseSessionThe":
+    "Podokno, katerega sejo nadzornik še drži, se vrne s tekočo sejo, pod vrstico, ki pravi, da je seja nad njo živa; podokno, ki ga ne more vrniti, pod starim izpisom zažene svežo lupino, pod vrstico, ki pravi, da nič nad njo ne teče. Vsako podokno pove, katero od obojega je.",
+  "session.theProcessesDoNotThey":
+    "Procesi se ne; končali so se s programom, zato vsako podokno pod starim izpisom zažene svežo lupino in to pove.",
+  "severity.refused": "Zavrnjeno",
+  "severity.error": "Napaka",
+  "severity.warning": "Opozorilo",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin ni povedal, za katero mapo je bilo o tem koraku odločeno. Začnite ga znova.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {# korak po njem ni bil poslan} two {# koraka po njem nista bila poslana} few {# koraki po njem niso bili poslani} other {# korakov po njem ni bilo poslanih}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# korak je tekel in je uspel} two {# koraka sta tekla in oba uspela} few {# koraki so tekli in vsak je uspel} other {# korakov je teklo in vsak je uspel}}.",
+  "steprunner.wasNotStarted": "{name} se ni začel. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} se je ustavil pred {where}: {reason} Zanj ni bilo nič poslano.{rest}",
+  "steprunner.stoppedAt": "{name} se je ustavil pri {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} je nehal čakati pri {where}: Block zanj ni prispel v {n, plural, one {# minuti} two {# minutah} few {# minutah} other {# minutah}}. Morda v podoknu še teče. Nič ni bilo ubito in nič več ni bilo poslano.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} se je ustavil pri {where}: `{command}` se je končal v tem podoknu in ga ta zagon ni poslal, zato to, kar podokno dela, ni več to zaporedje.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} se je ustavil pred {where}: to {n, plural, one {je # ukazna vrstica} two {sta # ukazni vrstici} few {so # ukazne vrstice} other {je # ukaznih vrstic}}, program v tem podoknu pa ni vklopil oklepajskega lepljenja, zato bi prispele kot {n, plural, one {# ločen ukaz} two {# ločena ukaza} few {# ločeni ukazi} other {# ločenih ukazov}} in ne kot en korak. Zanj ni bilo nič poslano.{rest}",
+  "steprunner.stoppedAt2": "{name} se je ustavil pri {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} je bil preklican pri {where}. Nič za njim ni bilo poslano; kar že teče v podoknu, še teče.{rest}",
+  "steprunner.exit": "{status} · izhod {exitCode}",
+  "steprunner.beingChecked": "v preverjanju",
+  "steprunner.waitingForPermission": "čaka na dovoljenje",
+  "steprunner.waitingItsTurn": "čaka na vrsto",
+  "steprunner.notSubmitted": "ni poslano",
+  "steprunner.theSequence": "zaporedje",
+  "steprunner.stepOf": "korak {what} od {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "čaka na dovoljenje za",
+  "steprunner.finishedAt": "končano pri",
+  "steprunner.itFailed": "ni uspelo.",
+  "steprunner.itExited": "končal se je z {exitCode}.",
+  "steprunner.itWasInterrupted": "bil je prekinjen.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin ni mogel ugotoviti, ali je uspelo, zato se je zaporedje tam ustavilo.",
+  "steprunner.thisPaneHasNoShell": "V tem podoknu ne teče nobena lupina, zato ni komu poslati zaporedja.",
+  "steprunner.aSequenceStopsOnThe":
+    "Zaporedje se ustavi pri prvem koraku, ki ne uspe, to podokno pa ne more sporočiti, kaj je korak naredil. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} vsebuje nadzorni znak {control}, na katerega terminal odgovori kot na tipko in ga ne vtipka kot besedilo, zato ne bi prispel kot en naveden ukaz.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} vsebuje {unseen}, ki tam, kjer je korak naveden, ni narisan kot sam znak, zato pognano ne bi bila prikazana vrstica.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} {n, plural, one {je # ukazna vrstica} two {sta # ukazni vrstici} few {so # ukazne vrstice} other {je # ukaznih vrstic}}, Tervin pa korak pošlje kot eno vrstico: vsak njihov prelom bi bil Return ali pa bi ga urejevalnik, ki ga Tervin ne vidi, prebral kot tipke. Poženite ga ročno ali razdelite na korake.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} je prazen, zato bi njegov Return pognal, kar koli je vtipkano v pozivu.",
+  "steprunner.thisSequenceHasNoSteps": "To zaporedje nima korakov.",
+  "steprunner.stepOf2": "Korak {what} od {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin nima več načina, da bi pisal v to podokno.",
+  "steprunner.theSequenceEndedBeforeThis":
+    "Zaporedje »{name}« se je končalo, preden je bilo na to odgovorjeno.",
+  "steprunner.tervinRulesCouldNotBe": "Tervin Rules o tem koraku ni bilo mogoče vprašati: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "Zahteva za dovoljenje je bila zavrnjena.",
+  "steprunner.thisStepWasEditedTimes": "Ta korak je bil urejen {mAXEDITSPERSTEP}-krat, ne da bi bil odobren.",
+  "steprunner.theEditedCommand": "Urejeni ukaz",
+  "steprunner.thePermissionRequestCameBack":
+    "Zahteva za dovoljenje se je vrnila kot »{result}«, kar ni odgovor, na katerega bi ta različica lahko ukrepala.",
+  "store.terminalFirst": "Najprej terminal",
+  "store.terminalInspectorClosed": "Terminal, inšpektor zaprt",
+  "store.missionControl": "Nadzorni center",
+  "store.agentsNoInspectorBesideIt": "Agenti, brez inšpektorja ob njih",
+  "store.reviewDesk": "Pregledovalna miza",
+  "store.reviewInspectorOpen": "Review, inšpektor odprt",
+  "store.debugBench": "Delovna miza za razhroščevanje",
+  "store.diagnosticsInspectorOpen": "Diagnostika, inšpektor odprt",
+  "store.panesInTabs": "podokna v {tabs} zavihkih",
+  "store.broadcast": "Oddajanje · {total} {panes}",
+  "store.oneShellHasExited": "ena lupina se je končala",
+  "store.shellsHaveExited": "končanih lupin: {exited}",
+  "store.oneHasNoSessionYet": "ena še nima seje",
+  "store.haveNoSessionYet": "še brez seje: {starting}",
+  "store.oneHasLostItsSupervisor": "ena je izgubila nadzornika",
+  "store.haveLostTheirSupervisor": "izgubljen nadzornik: {lost}",
+  "store.broadcastOf": "Oddajanje · {reachable} od {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "Oddajanje je vklopljeno: kar vtipkate v podokno, ki ga zajema, gre hkrati v vsako podokno, ki ga zajema. Nič tega ne zapira, lepljenje, ki ga enkrat potrdite, pa se pošlje vsem. Nova podokna se ne pridružijo; izklopite in znova vklopite, da jih vključite.",
+  "store.broadcastIsHoldingAPane":
+    "Oddajanje zadržuje: podokno, ki ga zajema, bere vnos, ki ga ne izpisuje (poziv za geslo), zato nič, kar vtipkate, ne doseže drugih. Nadaljuje se, ko je na poziv odgovorjeno.",
+  "store.aShell": "lupina",
+  "store.n1PaneRunningAnAgent": "izpuščeno je bilo 1 podokno z agentom: {agents}.",
 };
 
 export const READ: LanguageFile["READ"] = {};
