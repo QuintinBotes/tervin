@@ -37,6 +37,11 @@ pub struct CopyPlan {
     pub make: Option<String>,
     pub argv: Vec<String>,
     pub notes: Vec<String>,
+    /// Every name a folder's copy brings, folders with a closing slash. Empty for anything else,
+    /// whose name is in the line.
+    pub names: Vec<String>,
+    /// What is in that folder and stays there, because the person said it may.
+    pub left_out: Vec<String>,
 }
 
 /// Compose the copy, or say why there is none. Looks at this Mac's disk and at nothing else.
@@ -50,16 +55,7 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
     } = request;
     // A `:` or an `@` in it would make `scp` read another host than the one shown.
     crate::tmux_control::host_argv(alias, None, &[]).map_err(|why| why.to_string())?;
-    if [local, remote, name]
-        .iter()
-        .any(|s| s.chars().any(char::is_control))
-    {
-        return Err(
-            "A path here holds a line break or another control character, which cannot be typed \
-             at a prompt safely."
-                .to_string(),
-        );
-    }
+    no_control(&[local, remote, name])?;
     let local = on_this_mac(local, home)?;
     let mut argv = vec!["scp".to_string(), "-s".to_string()];
     match way {
@@ -86,44 +82,15 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
                 make: None,
                 argv,
                 notes,
+                names: Vec::new(),
+                left_out: Vec::new(),
             })
         }
         CopyWay::FromHost => {
             let source = remote.trim_end_matches('/');
-            if source.is_empty() {
-                return Err(format!("Say which file on {alias} to copy."));
-            }
-            if !local.is_dir() {
-                return Err(format!("{} is not a folder on this Mac.", local.display()));
-            }
+            let folder = new_folder(&local, alias, source, name)?;
             let file = source.rsplit('/').next().unwrap_or_default();
-            let name = match name.as_str() {
-                "" => format!("{file} from {alias}"),
-                given => given.to_string(),
-            };
-            if [file, &name]
-                .iter()
-                .any(|n| matches!(*n, "" | "." | ".." | "~"))
-                || name.contains('/')
-            {
-                return Err(
-                    "Give a file there and a plain name for the new folder here.".to_string(),
-                );
-            }
-            let folder = local.join(name);
-            // `symlink_metadata`, so a link that leads nowhere counts: mkdir refuses that too.
-            match std::fs::symlink_metadata(&folder) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{} could not be looked at: {e}", folder.display())),
-                Ok(_) => {
-                    return Err(format!(
-                        "{} already exists. Give the new folder another name.",
-                        folder.display()
-                    ))
-                }
-            }
-            // No `-r`. Two names in a folder there that differ only in capitals would become one
-            // file on most Macs' disks, and scp says nothing of it.
+            // No `-r`: a folder's names are looked at first, in `copy_folder.rs`.
             argv.push(format!("{alias}:{}", literal(source)));
             argv.push(folder.join(file).display().to_string());
             Ok(CopyPlan {
@@ -133,17 +100,68 @@ pub fn plan(request: &CopyRequest, home: Option<&Path>) -> Result<CopyPlan, Stri
                     "The file goes into a new folder, so nothing on this Mac is replaced. If that \
                      name is taken when you press Return, nothing is copied."
                         .to_string(),
-                    "One file at a time: scp refuses a folder here and leaves the new one empty."
-                        .to_string(),
+                    "This is for one file. For a folder, choose a folder above.".to_string(),
                 ],
+                names: Vec::new(),
+                left_out: Vec::new(),
             })
         }
     }
 }
 
+pub(crate) fn no_control(paths: &[&String]) -> Result<(), String> {
+    match paths.iter().any(|s| s.chars().any(char::is_control)) {
+        true => Err(
+            "A path here holds a line break or another control character, which cannot be typed \
+             at a prompt safely."
+                .to_string(),
+        ),
+        false => Ok(()),
+    }
+}
+
+/// The folder in `local` that a copy of `source` from `alias` goes into, which is not there yet.
+pub(crate) fn new_folder(
+    local: &Path,
+    alias: &str,
+    source: &str,
+    name: &str,
+) -> Result<PathBuf, String> {
+    if source.is_empty() {
+        return Err(format!("Say what on {alias} to copy."));
+    }
+    if !local.is_dir() {
+        return Err(format!("{} is not a folder on this Mac.", local.display()));
+    }
+    let file = source.rsplit('/').next().unwrap_or_default();
+    let name = match name {
+        "" => format!("{file} from {alias}"),
+        given => given.to_string(),
+    };
+    if [file, &name]
+        .iter()
+        .any(|n| matches!(*n, "" | "." | ".." | "~"))
+        || name.contains('/')
+    {
+        return Err(
+            "Give a name to copy there and a plain name for the new folder here.".to_string(),
+        );
+    }
+    let folder = local.join(name);
+    // `symlink_metadata`, so a link that leads nowhere counts: mkdir refuses that too.
+    match std::fs::symlink_metadata(&folder) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(folder),
+        Err(e) => Err(format!("{} could not be looked at: {e}", folder.display())),
+        Ok(_) => Err(format!(
+            "{} already exists. Give the new folder another name.",
+            folder.display()
+        )),
+    }
+}
+
 /// An absolute path without a closing slash: absolute, so neither a leading dash nor a colon in a
 /// name can be read as an option or a host.
-fn on_this_mac(typed: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+pub(crate) fn on_this_mac(typed: &str, home: Option<&Path>) -> Result<PathBuf, String> {
     let path = match (typed.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))

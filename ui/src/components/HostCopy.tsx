@@ -1,5 +1,6 @@
 /**
- * Copy a file or a folder to a host, or a file from it, with the person's own `scp` (#1012).
+ * Copy a file or a folder to a host or from it, with the person's own `scp` (#1012), or `sftp` for a
+ * whole folder from it (#1026), whose names the host is asked for first.
  *
  * The line is shown whole and Tervin never runs it. The press opens a pane with the line waiting
  * for its prompt, as a saved layout's command waits, and the Return is the person's: `scp` then
@@ -27,7 +28,10 @@ export function HostCopySheet({
   onOpened: () => void;
 }) {
   const [asked, setAsked] = useState<api.CopyRequest>({ alias, way: "from_host", local: "~/Downloads", remote: "", name: "" });
-  const [shown, setShown] = useState<{ line: string; notes: string[] } | null>(null);
+  const [whole, setWhole] = useState(false);
+  const [leaveOut, setLeaveOut] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [shown, setShown] = useState<{ line: string; plan: api.CopyPlan } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // An answer about fields that have changed since is an answer about another copy.
   const turn = useRef(0);
@@ -38,16 +42,18 @@ export function HostCopySheet({
     setAsked((was) => ({ ...was, ...next }));
     setShown(null);
     setProblem(null);
+    setAsking(false);
   }
 
   /** The line for what is asked now, drawn. Null where there is none or the fields moved on. */
   async function compose(): Promise<string | null> {
     const mine = ++turn.current;
+    setAsking(whole);
     try {
-      const plan = await api.hostCopyPlan(asked);
+      const plan = await (whole ? api.hostCopyFolder(asked, leaveOut) : api.hostCopyPlan(asked));
       if (mine !== turn.current) return null;
       const line = copyLine(plan.argv, useWorkspace.getState().environment?.shell, plan.make);
-      setShown(line === null ? null : { line, notes: plan.notes });
+      setShown(line === null ? null : { line, plan });
       setProblem(line === null ? t("hostCopy.shell") : null);
       return line;
     } catch (e) {
@@ -56,13 +62,16 @@ export function HostCopySheet({
         setProblem(describeError(e));
       }
       return null;
+    } finally {
+      if (mine === turn.current) setAsking(false);
     }
   }
 
   async function open() {
     const read = shown?.line;
-    // Asked again: a file may have been made on this Mac since the line was drawn.
-    const line = await compose();
+    // Asked again: a file may have been made on this Mac since the line was drawn. Not for a folder,
+    // which brings the names that were read here; its line refuses a name that is taken.
+    const line = whole ? read : await compose();
     if (!line || line !== read) return;
     const s = useWorkspace.getState();
     s.addPane({
@@ -100,17 +109,29 @@ export function HostCopySheet({
     >
       <span className="text-sm font-medium">{t("hostCopy.sheet", { host: alias })}</span>
       <div className="flex flex-wrap gap-2">
-        {(["from_host", "to_host"] as const).map((way) => (
-          <Button
-            key={way}
-            size="xs"
-            variant={asked.way === way ? "secondary" : "outline"}
-            aria-pressed={asked.way === way}
-            onClick={() => change({ way, local: way === "from_host" ? "~/Downloads" : "" })}
-          >
-            {t(way === "from_host" ? "hostCopy.from" : "hostCopy.to", { host: alias })}
-          </Button>
-        ))}
+        {(
+          [
+            ["hostCopy.from", "from_host", false],
+            ["hostCopy.folder", "from_host", true],
+            ["hostCopy.to", "to_host", false],
+          ] as const
+        ).map(([label, way, folder]) => {
+          const on = asked.way === way && whole === folder;
+          return (
+            <Button
+              key={label}
+              size="xs"
+              variant={on ? "secondary" : "outline"}
+              aria-pressed={on}
+              onClick={() => {
+                setWhole(folder);
+                change({ way, local: way === "from_host" ? "~/Downloads" : "" });
+              }}
+            >
+              {t(label, { host: alias })}
+            </Button>
+          );
+        })}
       </div>
       <form
         className="flex min-w-0 flex-col gap-2"
@@ -120,7 +141,7 @@ export function HostCopySheet({
         }}
       >
         <label className={FIELD}>
-          {t(down ? "hostCopy.remote.from" : "hostCopy.remote.to", { host: alias })}
+          {t(whole ? "hostCopy.remote.folder" : down ? "hostCopy.remote.from" : "hostCopy.remote.to", { host: alias })}
           <Input value={asked.remote} autoFocus onChange={(e) => change({ remote: e.target.value })} />
         </label>
         <div className="flex min-w-0 items-end gap-2">
@@ -142,6 +163,24 @@ export function HostCopySheet({
             {t("hostCopy.name")}
             <Input value={asked.name} onChange={(e) => change({ name: e.target.value })} />
           </label>
+        )}
+        {whole && (
+          <>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={leaveOut}
+                onChange={(e) => {
+                  setLeaveOut(e.target.checked);
+                  change({});
+                }}
+              />
+              {t("hostCopy.leaveOut")}
+            </label>
+            <p className="text-pretty text-muted-foreground" role="status">
+              {t(asking ? "hostCopy.asking" : "hostCopy.asks", { host: alias })}
+            </p>
+          </>
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
@@ -165,17 +204,32 @@ export function HostCopySheet({
           >
             {shown.line}
           </pre>
-          {shown.notes.map((note) => (
+          {shown.plan.notes.map((note) => (
             <p key={note} className="text-pretty [overflow-wrap:anywhere]">
               {note}
             </p>
           ))}
+          <Names title={t("hostCopy.names", { n: shown.plan.names.length })} names={shown.plan.names} />
+          <Names title={t("hostCopy.leftOut", { n: shown.plan.left_out.length })} names={shown.plan.left_out} />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <span className="min-w-0 flex-1 text-pretty text-muted-foreground">{t("hostCopy.agree")}</span>
             <Button onClick={() => void open()}>{t("hostCopy.press")}</Button>
           </div>
         </>
       )}
+    </section>
+  );
+}
+
+/** Every one of them, as one text: a row each would be twenty thousand elements. */
+function Names({ title, names }: { title: string; names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-1">
+      <span className="font-medium">{title}</span>
+      <pre className="max-h-40 overflow-auto rounded-md border p-2 font-mono whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+        {names.join("\n")}
+      </pre>
     </section>
   );
 }

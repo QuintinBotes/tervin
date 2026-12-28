@@ -21,6 +21,12 @@ marked superseded. Each entry below says what a person who used one of them does
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
 
+### Copy a whole folder from a host
+
+- Connections, Copy files: "Folder from" brings a folder with everything in it. Tervin first asks the host for the names,
+  shows them all, and refuses when two would become one file on this Mac, naming them.
+- Links are refused unless you choose to leave them out. It goes into a new folder, so nothing here is replaced.
+
 ### Model endpoints
 
 - A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.

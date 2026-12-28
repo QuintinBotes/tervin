@@ -61,6 +61,7 @@ features! {
     SshPane "SSH and mosh panes",
     SshForward "SSH forwards",
     HostTmux "tmux on a host",
+    HostNames "Names in a host's folder",
     HostWork "Tasks and shells on a host",
     Orbit "Orbit",
     Partner "Partner runs",

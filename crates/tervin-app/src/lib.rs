@@ -2052,6 +2052,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
             hosts::host_copy_plan,
+            hosts::host_copy_folder,
             hosts::tailscale_machines,
             commands::ssh_key_status,
             commands::ssh_forward_start,

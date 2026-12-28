@@ -7284,9 +7284,21 @@ export interface CopyRequest {
   name: string;
 }
 
-/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
-export const hostCopyPlan = (request: CopyRequest) =>
-  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
+/** A copy as words, the folder to make first, and for a whole folder every name it brings and leaves. */
+export interface CopyPlan {
+  make: string | null;
+  argv: string[];
+  notes: string[];
+  names: string[];
+  left_out: string[];
+}
+
+/** The `scp` command that makes a copy. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) => invoke<CopyPlan>("host_copy_plan", { request });
+
+/** The `sftp` command for a whole folder (#1026). Asks the host for its names, and copies nothing. */
+export const hostCopyFolder = (request: CopyRequest, leaveOut: boolean) =>
+  invoke<CopyPlan>("host_copy_folder", { request, leaveOut });
 
 /** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
 export interface TailscaleMachine {

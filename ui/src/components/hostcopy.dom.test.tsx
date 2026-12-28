@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 it("shows the whole command, and a press leaves it waiting in a new pane of this Mac's own shell", async () => {
-  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, notes: ["scp does not ask."] });
+  const plan = vi.spyOn(api, "hostCopyPlan").mockResolvedValue({ make: MAKE, argv: ARGV, notes: ["scp does not ask."], names: [], left_out: [] });
   const write = vi.spyOn(api, "ptyWrite");
   const opened = vi.fn();
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={opened} />);
@@ -54,7 +54,7 @@ it("shows the whole command, and a press leaves it waiting in a new pane of this
 
 it("opens nothing when the new folder's name was taken after the command was shown", async () => {
   vi.spyOn(api, "hostCopyPlan")
-    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, notes: [] })
+    .mockResolvedValueOnce({ make: MAKE, argv: ARGV, notes: [], names: [], left_out: [] })
     .mockRejectedValueOnce({ code: "copy", message: "/x already exists" });
   render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
   fireEvent.click(screen.getByText("Show the command"));
@@ -62,6 +62,32 @@ it("opens nothing when the new folder's name was taken after the command was sho
   expect((await screen.findByRole("alert")).textContent).toContain("already exists");
   expect(panes()).toEqual([]);
   expect(screen.queryByTestId("host-copy-line")).toBeNull();
+});
+
+it("a folder's names are asked for on a press, drawn whole, and the line opened is the one that was read", async () => {
+  const argv = ["sftp", "-o", "BatchMode=no", "-b", "/tmp/list.sftp", "prod"];
+  const folder = vi
+    .spyOn(api, "hostCopyFolder")
+    .mockRejectedValueOnce({ code: "copy", message: "Report.txt and report.txt" })
+    .mockResolvedValue({ make: MAKE, argv, notes: [], names: ["sub/", "sub/one"], left_out: ["link"] });
+  render(<HostCopySheet alias="prod" onClose={() => {}} onOpened={() => {}} />);
+  fireEvent.click(screen.getByText("Folder from prod"));
+  fireEvent.change(screen.getByLabelText(/Folder on prod/), { target: { value: "site" } });
+  expect(folder).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Show the command"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Report.txt and report.txt");
+  expect(screen.queryByText("Open a pane with it")).toBeNull();
+
+  fireEvent.click(screen.getByLabelText(/Leave out links/));
+  fireEvent.click(screen.getByText("Show the command"));
+  expect((await screen.findByRole("region", { name: "2 names to copy" })).textContent).toContain("sub/one");
+  expect(screen.getByRole("region", { name: "One name left out" }).textContent).toContain("link");
+  expect(folder.mock.calls.map(([, leaveOut]) => leaveOut)).toEqual([false, true]);
+  fireEvent.click(screen.getByText("Open a pane with it"));
+  await waitFor(() => expect(panes()).toHaveLength(1));
+  // Not asked again: another reading could be another list than the one on screen.
+  expect(folder).toHaveBeenCalledTimes(2);
+  expect(panes()[0]?.pendingCommand).toBe(`/bin/mkdir '${MAKE}' && sftp -o 'BatchMode=no' -b /tmp/list.sftp prod`);
 });
 
 it("a_line_reads_back_as_the_same_words_in_a_real_shell_or_is_not_written", () => {

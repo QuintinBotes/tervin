@@ -500,7 +500,18 @@ const OUTBOUND: &[Site] = &[
                   `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
                   nothing of Tervin's to send. Then control-mode commands and the bytes typed \
                   into that session's panes. `host_command` is the same spawn for a caller's \
-                  own words under the same rules; `remote.rs` is its one caller.",
+                  own words under the same rules; `remote.rs` and `copy_folder.rs` are its callers.",
+    },
+    Site {
+        path: "crates/session-manager/src/copy_folder.rs",
+        logs: Logs::Under(Feature::HostNames),
+        constructs: &["host_command("],
+        reaches: "the host behind one alias from the person's ssh config, once per press of Show \
+                  the command for a folder from it in Connections (#1026), through \
+                  `tmux_control::host_command` on a connection of its own with every forwarding \
+                  off. The copy itself is the person's own Return on an `sftp` line.",
+        carries: "a fixed line that changes into a folder and lists names with `find`, and on \
+                  standard input that folder's path as the person typed it. The names come back.",
     },
     Site {
         path: "crates/tervin-app/src/remote.rs",

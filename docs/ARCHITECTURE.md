@@ -3271,6 +3271,13 @@ a pattern to `scp`, so `a[1].txt` is escaped. `scp` cannot refuse a name
 that is taken, so a file from a host goes into a folder the same line makes first, and `mkdir` can. There is no `-r` on that
 way: names that differ only in capitals would become one file here.
 
+`session-manager/src/copy_folder.rs` brings a whole folder (#1026). It reads the names on a press, with one fixed `find` line
+whose folder comes in on standard input, and makes each of them, empty, in a hidden folder on the disk they will go to: that disk
+knows which names it calls one, and a table of its rules here would be a second answer. The line is then `sftp -b` with a `get`
+for each name and not `scp -r`, which reads the folder again: a name added in between could replace another, and what
+arrived would still be the very names that were read. The list is bytes, not text, because `sftp` splits words at bytes that are
+inside a letter.
+
 `session-manager/src/tailscale.rs` lists the machines on a tailnet from one read, `tailscale status --json`, on a press. A
 name from another machine becomes an argument of `ssh`, so one that is not plainly a host name or an address is counted and
 not offered. Signed out, stopped and not installed are each a sentence and never an empty list.
