@@ -898,6 +898,388 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.again": "Lees sy lêers",
   "extensions.again.label": "Lees die lêers van {id} weer",
   "extensions.remove": "Verwyder",
+  "extensions.remove.label": "Verwyder {id}",
+  "extensions.installed": "{id} is geïnstalleer.",
+  "extensions.removed":
+    "{id} is verwyder. Tervin het sy kopie geskrap, die ouer weergawe as dit een gehou het, en enige private gids wat dit daarvoor gemaak het, en niks anders nie.",
+  "extensions.bytes": "{n, plural, one {# greep} other {# grepe}}",
+  "extensions.adds.manifest": "Benoem die uitbreiding.",
+  "extensions.adds.program": "Die program wat dit laat loop.",
+  "extensions.adds.palette": "Terminaalpalet:",
+  "extensions.adds.workflow": "{n, plural, one {Workflow met # opdrag:} other {Workflow met # opdragte:}}",
+  "extensions.adds.commands": "{n, plural, one {# gestoorde opdrag.} other {# gestoorde opdragte.}}",
+  "extensions.adds.nothing": "Voeg niks by nie. Dit word saam met die res gekopieer.",
+  "extensions.sheet.title": "Installeer {id} {version}?",
+  "extensions.sheet.adds": "Wat dit byvoeg",
+  "extensions.sheet.program": "Sy program",
+  "extensions.sheet.noProgram": "Sy manifes noem geen program nie.",
+  "extensions.sheet.files": "Sy lêers",
+  "extensions.sheet.off": "Jy het {id} afgeskakel. Dit bly af totdat jy dit aanskakel.",
+  "extensions.file.hash": "SHA-256 {hash}",
+  "extensions.sheet.what":
+    "{n, plural, one {Dit is die # lêer} other {Dit is al # lêers}} in die gids. Tervin kopieer hulle, en niemand het hulle vir jou nagegaan nie. As een van die kopieë later verander, hou Tervin op om die uitbreiding te gebruik en vra jou weer.",
+  "extensions.sheet.from": "Van {address} by commit {commit}.",
+  "extensions.sheet.whatGit":
+    "{n, plural, one {Dit is die # lêer} other {Dit is al # lêers}} by daardie commit. Tervin kopieer hulle, en niemand het hulle vir jou nagegaan nie. As een van die kopieë later verander, hou Tervin op om die uitbreiding te gebruik en vra jou weer.",
+  "extensions.sheet.replaces":
+    "Jy het reeds {id}, en daardie kopie word nie gebruik nie, dus vergelyk Tervin nie hierdie lêers daarmee nie. Om dit te installeer, vervang dit.",
+  "extensions.sheet.digest": "SHA-256 oor elke naam, elke greep en watter lêers laat loop kan word: {digest}",
+  "extensions.sheet.install": "Installeer",
+  "extensions.sheet.cancel": "Kanselleer",
+  "extensions.sheet.listed":
+    "Gelys deur die katalogus by {address}. Die lêers stem ooreen met die katalogus se hashes. Niemand het die kode vir jou nagegaan nie.",
+  "extensions.revoked":
+    "Die katalogus by {by} het hierdie lêers herroep, soos Tervin dit op {when} gelees het. Die rede wat dit gee:",
+  "extensions.revoked.on": "Jy het dit weer aangeskakel.",
+  "extensions.turnOn": "Skakel weer aan",
+  "extensions.turnOn.label": "Skakel {id} weer aan",
+  "extensions.turnedOn":
+    "{id} is weer aangeskakel. 'n Nuwe rede van 'n katalogus skakel dit weer af. Sy program, as dit een het, is nie begin nie.",
+  "catalogues.title": "Katalogusse",
+  "catalogues.about":
+    "'n Katalogus is 'n getekende lys uitbreidings wat iemand in 'n openbare Git-repository hou. Tervin kom met geen een nie. Dit kontak 'n adres slegs wanneer jy 'n knoppie hier druk, dus bereik wat 'n katalogus herroep jou eers wanneer jy dit weer lees.",
+  "catalogues.loading": "Lees tans watter katalogusse jy bygevoeg het.",
+  "catalogues.none": "Geen katalogus is gelys nie.",
+  "catalogues.unread": "Tervin kon nie lees watter katalogusse jy bygevoeg het nie.",
+  "catalogues.address": "Katalogusadres",
+  "catalogues.look": "Lees 'n katalogus om dit by te voeg",
+  "catalogues.read": "Lees weer",
+  "catalogues.read.label": "Lees {address} weer",
+  "catalogues.read.when":
+    "Laas gelees op {when}. Sy lys is nommer {number}, met {n, plural, one {# uitbreiding} other {# uitbreidings}}.",
+  "catalogues.stopped": "Die lees op {when} is gestop, en wat voorheen gelees is, word gehou.",
+  "catalogues.key": "Geteken met {key}",
+  "catalogues.search": "Soek in name en beskrywings",
+  "catalogues.listed":
+    "Gelys beteken nie nagegaan nie: 'n katalogus sê waar 'n uitbreiding se lêers is, en niemand het die kode vir jou nagegaan nie. Die lys sê nie wat 'n program laat loop nie; die bladsy wat jy voor 'n installasie sien, sê dit.",
+  "catalogues.found": "{n, plural, one {# uitbreiding.} other {# uitbreidings.}}",
+  "catalogues.found.first": "Die eerste {n} word geteken.",
+  "catalogues.more": "Teken nog {n}",
+  "catalogues.entry.from": "Van {repository}, gelys deur {address}",
+  "catalogues.install": "Installeer",
+  "catalogues.install.label": "Installeer {id} {version} vanaf {address}",
+  "catalogues.sheet.title": "Voeg hierdie katalogus by?",
+  "catalogues.sheet.key": "Die lys is geteken met die sleutel wat hierdie vingerafdruk het:",
+  "catalogues.sheet.means":
+    "Vergelyk dit met dié wat sy onderhouer elders publiseer. Tervin weet nie wie se sleutel dit is nie. Van nou af stop dit 'n lees wat 'n ander sleutel vind.",
+  "catalogues.sheet.lists":
+    "Die lys is nommer {number}, met {n, plural, one {# uitbreiding} other {# uitbreidings}}.",
+  "catalogues.sheet.add": "Voeg by",
+  "extensions.from": "van {id}",
+  "extensions.planChanged":
+    "Die lêers van {id} het verander nadat hierdie reëls gelys is. Niks is laat loop nie. Dit is nou sy reëls.",
+  "extensions.notice":
+    "Die uitbreiding {id} word nie gebruik nie. {why} Instellings, Gevorderd, Uitbreidings het dit.",
+  "sidecars.unread": "Tervin kon nie hierdie projek se sidecars lees nie: {why}",
+  "sidecars.none": "{project} verklaar geen sidecars nie.",
+  "sidecars.held": "Tervin Rules het gevra oor die begin van {name}. Antwoord dit op die goedkeuringsblad.",
+  "sidecars.cwd": "Loop in {cwd}",
+  "sidecars.file": "{path}, 'n lêer in hierdie repository, SHA-256 {sha}…",
+  "sidecars.start": "Begin",
+  "sidecars.stop": "Stop",
+  "sidecars.log": "Log",
+  "sidecars.log.whose": "{name} se eie woorde, soos dit hulle gedruk het:",
+  "sidecars.log.none": "Tervin het dit nie begin nie.",
+  "contributions.title": "Van sidecars",
+  "contributions.none": "Geen sidecar het iets bygedra nie.",
+  "contributions.from": "Van sidecar {name}",
+  "contributions.badge": "Van sidecar {name}, oor {target}",
+  "contributions.extension.title": "Wat dit wys",
+  "contributions.extension.from": "Van die uitbreiding {name}",
+  "contributions.extension.badge": "Van die uitbreiding {name}, oor {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, as 'n waarskuwing: {text}",
+  "contributions.more": "Nog {n} in Instellings, Sidecars",
+  "contributions.answer": "Beantwoord {name} se vraag: {title}",
+  "form.asks": "{name} vra",
+  "form.no_password": "Moenie 'n wagwoord hier tik nie. Dit gaan aan {name}.",
+  "form.send": "Stuur aan {name}",
+  "form.decline": "Wys af",
+  "form.choose": "Nie gekies nie",
+  "form.required": "{label} het 'n antwoord nodig voordat dit gestuur kan word.",
+  "form.requiredMark": "(het 'n antwoord nodig)",
+  "form.whole": "{label} neem 'n heelgetal.",
+  "form.number": "{label} neem 'n getal.",
+  "workspace.entry.panes": " · {n, plural, one {# paneel} other {# panele}}",
+  "workspace.tag.notRunning": "loop nie",
+  "workspace.tag.notRunning.why": "Hierdie trigger loop nie, dus pas dit by niks nie.",
+  "workspace.tag.offInFile": "af in die lêer",
+  "workspace.tag.offInFile.why": "Die gecommitte lêer het hierdie trigger afgeskakel. Dit pas by niks nie.",
+  "workspace.tag.outputAttached": "uitvoer aangeheg",
+  "workspace.tag.outputAttached.why":
+    "Hierdie trigger vra dat die uitvoer van die opdrag waarin dit gepas het, saam met daardie prompt gestuur word.",
+  "workspace.tag.noOutputAttached": "geen uitvoer aangeheg nie",
+  "workspace.tag.noOutputAttached.why":
+    "Dit het nie gevra om die gepaste opdrag se uitvoer aan te heg nie, en daardie aksie doen niks daarsonder nie.",
+  "workspace.tag.enabled": "geaktiveer",
+  "workspace.tag.enabled.why": "Gedek deur die antwoord wat hieronder aangeteken is.",
+  "workspace.tag.notEnabled": "nie geaktiveer nie",
+  "workspace.tag.notEnabled.why":
+    "Tervin het dit gevind en is nie gesê dat dit gebruik mag word nie. Die trigger pas steeds; hierdie aksie gebeur nie.",
+  "workspace.tag.found": "gevind · nie geaktiveer nie",
+  "workspace.tag.found.why": "Tervin het hierdie lêer gevind en is nie gesê dat dit gebruik mag word nie.",
+  "workspace.tag.matchingNow": "pas nou",
+  "workspace.tag.matchingNow.why":
+    "Saamgestel toe die projek oopgemaak is en pas by hierdie projek se uitvoer. Wat die antwoord hieronder besluit, is per aksie.",
+  "workspace.tag.unreadable": "kon nie gelees word nie",
+  "workspace.tag.unreadable.why":
+    "Tervin kon nie hierdie lêer lees nie, dus is hier niks om te aktiveer nie.",
+  "workspace.action.runs": "Laat loop",
+  "workspace.action.startsThread": "Begin 'n Thread",
+  "workspace.action.highlight": "Merk die reël",
+  "workspace.action.notify": "Sê so",
+  "workspace.action.capture": "Noteer dit op die Block",
+  "workspace.active.highlight":
+    "Nie uitgevoer nie: niks in hierdie weergawe merk 'n reël binne 'n paneel nie. Die merk wat 'n treffer laat, is die nota op sy Block.",
+  "workspace.active.notify":
+    "Reeds aktief: een reël in jou kennisgewingstrook met hierdie trigger se naam uit hierdie lêer. Dit laat niks loop nie en stuur niks nie.",
+  "workspace.active.capture": "Reeds aktief: dit laat niks loop nie en stuur niks nie.",
+  "workspace.reach.notebook.prose": "Slegs prosa: hierdie notebook het geen opdragselle nie.",
+  "workspace.reach.notebook.cells": "Opdragselle, een op 'n slag vanuit die Notebooks-paneel laat loop.",
+  "workspace.reach.savedCommands":
+    "Hier gelys, en nie aangeneem nie: Gestoorde opdragte bied dié aan wat jy op hierdie masjien gestoor het. Aktivering voeg hierdie nie daarby nie.",
+  "workspace.reach.layout":
+    "Word slegs van hier af oopgemaak, deur Review: dit lys elke paneel se gids en opdrag, en laat alles val wat die lêer noem om te laat loop, voordat enigiets oopgaan, en niks gaan oop totdat jy daar Maak oop druk nie. Om dit te lees, moet hierdie gids geaktiveer wees. Verbindings → Beginkonfigurasies bied slegs dié aan wat op hierdie masjien gestoor is.",
+  "workspace.layout.review": "Review",
+  "workspace.reach.sidecars":
+    "Programme wat hierdie projek Tervin vra om aan die loop te hou. Aktivering begin geeneen daarvan nie: elkeen begin slegs wanneer jy Begin in Instellings, Gevorderd, Sidecars druk, met eksterne beheer aan, en sy opdragreël gaan steeds na Tervin Rules. Wat 'n sidecar oor die netwerk stuur, is sy eie, en Tervin hou dit nie dop nie.",
+  "workspace.reach.routing":
+    "Reëls wat voorstel na watter agent 'n Task gaan. Aktivering laat die reëls wat aan is, die agent vóór joune kies, uit jou eie profiele; 'n reël noem 'n runtime en niks anders nie, en laat niks loop nie.",
+  "workspace.reach.policy":
+    "Nie gedek deur die aktivering van hierdie gids nie. Instellings, Goedkeurings sê watter van hierdie reëls geld, en is waar 'n reël wat toelaat, goedgekeur word.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# daarvan laat toe, en geld} other {# daarvan laat toe, en geld}} slegs terwyl jy hierdie lêer se presiese grepe daar goedgekeur het.",
+  "workspace.routing.keywords": "wanneer die Task sê",
+  "workspace.routing.categories": "of vir die kategorie",
+  "workspace.routing.off.why": "Die gecommitte lêer het hierdie reël afgeskakel. Dit kies niks nie.",
+  "workspace.routing.always": "nooit uit sy eie nie: geen sleutelwoord of kategorie nie",
+  "workspace.decision.rules": "{lines} en {n, plural, one {# roeteringsreël} other {# roeteringsreëls}}",
+  "workspace.reach.triggers":
+    "Hierdie pas nou by hierdie projek se uitvoer. Aktivering dek slegs die twee aksies wat die paneel verlaat: om 'n opdrag te laat loop, en om 'n Thread te begin met die gepaste opdrag se uitvoer aangeheg. 'n Opdrag wat 'n trigger laat loop, gaan steeds na Tervin Rules, soos een wat jy getik het.",
+  "workspace.stale":
+    "Hierdie lêers het verander sedert jy hulle op {when} geaktiveer het, dus dek daardie antwoord nie meer wat hierbo is nie. Niks van hier af loop of begin totdat dit weer gelees is nie.",
+  "workspace.stale.matching":
+    " Sy {n, plural, one {# trigger pas} other {# triggers pas}} steeds by hierdie projek se uitvoer, wat niks laat loop nie.",
+  "workspace.unattended.lead": "Wat aktivering sonder jou begin: ",
+  "workspace.unattended.runs": "{n, plural, one {# opdrag} other {# opdragte}} wat 'n trigger hier laat loop",
+  "workspace.unattended.threads": "{n, plural, one {# Thread} other {# Threads}} wat 'n trigger hier begin",
+  "workspace.unattended.and": ", en ",
+  "workspace.unattended.rules":
+    ". 'n Trigger gaan af wanneer 'n patroon by hierdie projek se uitvoer pas, met niemand teenwoordig nie. 'n Opdrag wat dit laat loop, word soos enige ander aan Tervin Rules voorgelê: hulle stop wat 'n reël noem en wat die klassifiseerder riskant noem, en laat die res toe sonder om te vra.",
+  "workspace.unattended.output":
+    " 'n Thread wat ook vra om die gepaste opdrag se uitvoer aan te heg, stuur daardie uitvoer aan watter agent dit ook al laat loop; dit is die een ding in hierdie gids wat hierdie masjien verlaat.",
+  "workspace.decision.lines": "hierdie {n, plural, one {# opdragreël} other {# opdragreëls}}",
+  "workspace.decision.above": "wat hierbo is",
+  "workspace.decision.notPolicy": "{lines}, nie policy.yaml nie",
+  "workspace.decision.given":
+    "Geaktiveer op {when}, vir presies {lines}. Enige verandering aan enige daarvan vra weer.",
+  "workspace.decision.pending":
+    "Aktivering teken aan dat jy {lines} gelees het. 'n Workflow, 'n notebook-sel en 'n beginkonfigurasie word steeds met die hand begin, en elke stap daarvan gaan na Tervin Rules; 'n verandering aan enige van hierdie lêers vra weer eerder as om hierdie antwoord te erf.",
+  "workspace.decision.withdraw": "Trek terug",
+  "workspace.decision.enable": "Aktiveer vir hierdie projek",
+  "keymap.scope.global": "Oral",
+  "keymap.scope.global.hint":
+    "Geld waar die sleutelbord ook al is, ook binne 'n paneel. 'n Kombinasie hier bereik nooit die terminaal nie.",
+  "keymap.scope.terminal": "In 'n terminaalpaneel",
+  "keymap.scope.terminal.hint":
+    "Word voor die globale bindings gepas terwyl 'n paneel fokus het, dus oorskadu 'n binding hier 'n globale een van dieselfde vorm eerder as om daarmee te bots.",
+  "keymap.scope.overlay": "Terwyl 'n oorleg oop is",
+  "keymap.scope.overlay.hint":
+    "Die palet, soek, Instellings en die res. Hulle hou reeds die sleutelbord, dus is Escape hier 'n binding en 'n kaal letter steeds nie.",
+  "keymap.scope.composer": "In 'n agent se boodskapveld",
+  "keymap.scope.composer.hint": "Die promptblokkie op die Agents-oppervlak.",
+  "keymap.scope.approval": "In 'n paneel wat 'n goedkeuring teken",
+  "keymap.scope.approval.hint":
+    "'n Paneel wie se agent wag op 'n versoek wat Tervin nog kan stop. Die terminaal se toetse werk ook hier. Slegs 'n weiering is gebind: om toe te laat, verg 'n druk op die kaart.",
+  "keymap.none.searchNext":
+    "Niks voer dit uit nie. Deur treffers te stap, bestaan slegs binne die soekoorleg, op Enter en ⇧Enter.",
+  "keymap.none.searchPrev": "Niks voer dit uit nie. ⇧Enter stap terug binne die soekoorleg.",
+  "keymap.none.agentMode":
+    "Niks voer dit uit nie, en daar is geen agentmodus om deur te wissel nie: 'n Thread loop onder 'n agentprofiel, wat ⇧⌘P oopmaak.",
+  "keymap.component.composerSend":
+    "Word deur die Thread se boodskapveld self hanteer; om dit hier te herbind, skuif dit nie. ⌘⏎ en ⌃⏎ stuur albei.",
+  "keymap.component.agentInterrupt":
+    "Word deur die Thread se boodskapveld self hanteer; om dit hier te herbind, skuif dit nie. Escape onderbreek die beurt slegs in die inheemse prompt-redigeermodus, en slegs waar die runtime sê 'n beurt kan onderbreek word; in vim- en emacs-modus doen ⌘. dit.",
+  "keymap.component.composerRoute":
+    "Word deur die Thread se boodskapveld self hanteer; om dit hier te herbind, skuif dit nie. ⌘I en ⌃I ruil albei die roete om, en die Agent | Terminaal-kontrole op die boodskapveld is dieselfde skakelaar as 'n klik.",
+  "keymap.sendText.empty": "Daar is niks om te stuur nie. Skryf die teks, escapes ingesluit.",
+  "keymap.sendText.controlChar":
+    "Die teks bevat 'n letterlike beheerkarakter, wat die binding se etiket nie kan wys nie. Skryf dit eerder as \\r, \\n, \\t of \\xHH.",
+  "keymap.tabGoto.hint": "Die tab se posisie op die strook, getel vanaf 1.",
+  "keymap.tabGoto.refusal": "Die argument is 'n tabposisie: 'n heelgetal, getel vanaf 1.",
+  "keymap.hotkey.modifierOnly":
+    "Dit is 'n wysigertoets op sy eie, wat die begin van 'n kombinasie is en nie een nie.",
+  "keymap.hotkey.noModifier":
+    "'n Globale sneltoets sonder 'n wysigertoets word deur die bedryfstelsel vir elke toepassing gehou, dus sou die toets ophou om uit te kom by waarin jy ook al tik. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin kan nie daardie toets vir die bedryfstelsel benoem nie. Gebruik 'n letter, 'n syfer, 'n funksietoets, 'n pyltjie of 'n leestekentoets.",
+  "keymap.advice.apple": "Voeg Command, Control of Option by.",
+  "keymap.advice.other": "Voeg Control of Alt by.",
+  "keymap.terminal.tab": "Tab voltooi 'n woord in zsh en fish.",
+  "keymap.terminal.escape": "Escape is 'n toetsaanslag waarvan vim en readline afhang.",
+  "keymap.terminal.enter": "Enter laat die opdrag loop.",
+  "keymap.terminal.backspace": "Backspace wysig die opdragreël.",
+  "disclosure.note.guided": "Een sin in gewone taal onder 'n opdrag, en geen tweede een nie.",
+  "disclosure.note.standard": "Die verstek. Verduidelikings waar 'n oppervlak een het om te gee.",
+  "disclosure.note.expert":
+    "Geen verduidelikende teks nie, en geen bevestiging wat nie vir veiligheid nodig is nie. Veiligheidsbevestigings bly: geen vlak in Tervin verwyder een nie.",
+  "disclosure.readsToday":
+    "Een oppervlak lees die vlak: in Guided dra 'n Block een sin onder die opdrag waar Tervin se klassifiseerder een het, en geen waar dit nie het nie. Niks anders verander nog nie. Expert verwyder geen teks nie, en geen vlak verwyder 'n veiligheidsbevestiging nie.",
+  "ledger.unread":
+    "Die ledger kon nie gelees word nie: hierdie venster kon nie vra nie, wat niks sê oor wat geloop het nie. {detail}",
+  "ledger.reading": "Lees tans die ledger…",
+  "ledger.actor.you": "Jy, by 'n prompt op hierdie masjien.",
+  "ledger.actor.agent": "'n Agentbeurt. Die runtime het homself {id} genoem.",
+  "ledger.actor.trigger": "'n Trigger wat jy gekonfigureer het, met die naam {name}.",
+  "ledger.actor.external":
+    "Iets buite Tervin wat homself {tool} genoem het. 'n Sok kan nie bewys wie daaraan gekoppel het nie.",
+  "ledger.actor.sidecar":
+    "Die sidecar {name} uit hierdie projek se .tervin/, wat Tervin begin het: die versoek het die nonce gedra wat Tervin aan hom gegee het. 'n Proses wat as jy loop en die sidecar se omgewing lees, sou dieselfde nonce hê.",
+  "ledger.actor.extension":
+    "Die program van die uitbreiding {id}, wat jy gevra het om te begin. Tervin Rules het daaroor besluit, en Tervin keer nie wat die program op sy eie doen nie.",
+  "ledger.actor.unresolved":
+    "Tervin kon nie sê wie dit laat loop het nie. Dit het in 'n paneel geloop wat vir 'n Thread oopgemaak is, en geen versending wat Tervin gesien het, is daaraan gekoppel nie.",
+  "ledger.actor.unreadable":
+    "'n Akteur wat hierdie weergawe nie kan lees nie. Wie dit laat loop het, is nie hier bekend nie.",
+  "ledger.gate.unreadable":
+    "'n Gate wat hierdie weergawe nie kan lees nie. Niks hier sê of dit dit kon gestop het nie.",
+  "ledger.gate.held": "Tervin het dit teruggehou voordat dit geloop het en vir 'n antwoord gewag.",
+  "ledger.gate.observed":
+    "Tervin het dit gesien en kon dit nie stop nie. Dit is aangeteken, nie goedgekeur nie.",
+  "ledger.gate.ungated":
+    "Geen reël het hieroor gevra nie, dus het niks dit teruggehou nie. Dit is nie dieselfde as om dit toe te laat nie.",
+  "ledger.column.stoppable":
+    "Of Tervin dit teruggehou het voordat dit geloop het, of dit net sien verbygaan het.",
+  "ledger.when.unrecorded": "Tervin het nie aangeteken wanneer dit begin het nie.",
+  "ledger.filter.notYou": "Agente, triggers en enigiets buite Tervin.",
+  "ledger.filter.couldntStop": "Tervin het dit sien verbygaan en kon dit nie verhoed het nie.",
+  "ledger.filter.stopped": "Geweier voordat dit geloop het, of halfpad gestop.",
+  "ledger.controls.label": "Vernou die ledger",
+  "ledger.search.label": "Vernou die ledger volgens teks",
+  "ledger.search.placeholder": "vernou volgens opdrag, wie dit laat loop het, of gids",
+  "ledger.count": "{shown} van {loaded} gewys · nuutste eerste",
+  "ledger.count.paged":
+    "{shown} van {loaded} gewys · nuutste eerste · die nuutste {limit}, so ver as wat hierdie lys reik",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Maak Tervin se rekord oop van die agentsessie waaronder hierdie run geliasseer is: sy prompts, wat dit verander het, en wat geweier is.",
+  "ledger.thread.gone":
+    "Daardie Thread is nie meer in hierdie werkruimte nie. Behoud snoei agentgeskiedenis, en 'n ledger-ry leef langer as wat dit noem.",
+  "ledger.back": "Terug na die Ledger",
+  "ledger.seal.check": "Kontroleer die seël",
+  "ledger.seal.checking": "Kontroleer tans…",
+  "ledger.seal.checkRunning": "die deurloop is aan die gang",
+  "ledger.seal.export": "Voer die ledger uit",
+  "ledger.seal.exportRefused":
+    "Geen roete voer die ledger as geheel uit nie; een spoor kan in Runs gekopieer word, as Markdown of 'n ongetekende in-toto-verklaring.",
+  "ledger.seal.state.checking": "seël word gekontroleer",
+  "ledger.seal.detail.checking": "loop tans deur elke ry",
+  "ledger.seal.why.checking": "Niks is geverifieer totdat die deurloop klaar is nie.",
+  "ledger.seal.state.unchecked": "seël nie gekontroleer nie",
+  "ledger.seal.detail.unchecked": "niks het dit deurgeloop nie",
+  "ledger.seal.why.unchecked":
+    "Niks het hierdie lêer in hierdie venster geverifieer nie. 'n Ongekontroleerde seël is nie 'n heel een nie.",
+  "ledger.seal.state.intact": "seël gekontroleer",
+  "ledger.seal.detail.empty": "die ledger is leeg",
+  "ledger.seal.detail.walked": "{n, plural, one {# ry deurgeloop} other {# rye deurgeloop}}",
+  "ledger.seal.why.intact": "Elke ry se seël stem ooreen met die ry daarvoor.",
+  "ledger.seal.state.broken": "seël gebreek",
+  "ledger.seal.detail.broken": "ry {seq} stem nie ooreen nie",
+  "ledger.seal.why.broken": "Een ry pas nie by sy eie seël nie.",
+  "ledger.seal.state.unsealable": "seël onbeslisbaar",
+  "ledger.seal.detail.unsealable": "ry {seq} kan nie verseël word nie",
+  "ledger.seal.why.unsealable":
+    "Een ry bevat die greep waarmee die seël velde skei, dus kan niks sê of dit verander is nie.",
+  "ledger.seal.state.unreadable": "seël onleesbaar",
+  "ledger.seal.detail.unreadable": "ry {seq} kan nie gelees word nie",
+  "ledger.seal.why.unreadable":
+    "Een ry bevat 'n gate, uitkoms of akteur wat hierdie weergawe nie kan lees nie, dus kan sy seël nie hier gekontroleer word nie.",
+  "ledger.unreadable": "onleesbaar",
+  "ledger.seal.state.endMismatch": "einde stem nie ooreen nie",
+  "ledger.seal.detail.endMismatch": "die laaste ry is nie die aangetekende einde nie",
+  "ledger.seal.why.endMismatch":
+    "Elke ry wat teenwoordig is, stem ooreen met die een daarvoor, en die ledger se rekord van sy laaste ry ontbreek of noem 'n ander einde.",
+  "ledger.endMismatch.empty": "Die einde stem nie ooreen nie: {detail}.",
+  "ledger.endMismatch":
+    "Die einde stem nie ooreen nie: {detail}. {n, plural, one {Die # ry wat teenwoordig is, verifieer.} other {Die # rye wat teenwoordig is, verifieer.}}",
+  "ledger.intact.empty": "Geen rye is teenwoordig nie. 'n Leë ledger is heel.",
+  "ledger.intact.walked":
+    "{n, plural, one {# run deurgeloop. Sy seël stem ooreen.} other {Al # runs deurgeloop. Elke seël stem ooreen met die ry daarvoor.}}",
+  "ledger.row.seal": "Ry {seq}, seël {hash}",
+  "ledger.intact.head":
+    "Die laaste ry wat deurgeloop is, is ry {seq}, seël {hash}. Rye wat saam met die ledger se rekord van sy einde van die einde afgesny is, kon nie van hier af uitgeken word nie.",
+  "ledger.broken":
+    "Ry {seq} stem nie ooreen nie: {detail} {n, plural, one {Die # ry daarvoor verifieer.} other {Die # rye daarvoor verifieer.}}",
+  "ledger.unsealable":
+    "Ry {seq} kan nie verseël word nie: {detail} {n, plural, one {Die # ry daarvoor verifieer.} other {Die # rye daarvoor verifieer.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Wat die ouditlog van hierdie weiering sê. Die seël dek dit nie.",
+  "ledger.row.does":
+    "Tik dit by die gefokusde paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld.",
+  "ledger.fill.noPane": "Geen paneel het fokus nie, dus is daar nêrens om die opdrag te sit nie.",
+  "ledger.fill.noShell":
+    "Die gefokusde paneel het geen shell wat hierdie venster kan bereik nie, dus is niks getik nie.",
+  "ledger.nomatch.lead": "Geen run pas daarby nie.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Die een ry wat hierdie venster gelaai het, is dit nie.} other {Geeneen van die # rye wat hierdie venster gelaai het, is dit nie.}}",
+  "ledger.nomatch.clear": "Vee die soektog en filters uit",
+  "history.list.commands": "Geskiedenis",
+  "history.list.prompts": "Prompts",
+  "history.controls.label": "Soek en vernou geskiedenis",
+  "history.count.noMatches": "Geen treffers nie",
+  "history.count.nothingCaptured": "Nog niks vasgelê nie",
+  "history.count.blocks": "{n, plural, one {# Block} other {# Blocks}}",
+  "history.count.shownOf": "{shown} van {matched} Blocks",
+  "history.count.running": "{n} loop",
+  "history.count.searches": "soek in opdragteks, uitvoer en notas",
+  "history.count.capped":
+    "die nuutste {n} treffers; die navraag stop daar, dus kan daar ouer treffers verby hulle wees",
+  "history.filter.all": "Alles",
+  "history.filter.all.hint":
+    "Elke opdrag wat hierdie navraag teruggegee het, met geen skyfie wat dit vernou nie",
+  "history.filter.failed": "Misluk",
+  "history.filter.failed.hint": "Slegs opdragte wat met 'n ander kode as nul afgesluit of foute gelewer het",
+  "history.filter.slow": "Stadig",
+  "history.filter.slow.hint":
+    "Slegs opdragte wat 'n sekonde of meer geneem het, wat is waar die duur op die ry ophou om millisekondes te wees",
+  "history.filter.noted": "Met nota",
+  "history.filter.noted.hint": "Slegs opdragte waarop jy 'n nota geskryf het",
+  "history.filter.bookmarked": "Geboekmerk",
+  "history.filter.bookmarked.hint": "Die opdragte wat jy doelbewus gehou het",
+  "history.filter.thisProject": "Hierdie projek",
+  "history.filter.thisProject.hint": "Slegs opdragte wat in die oop projek geloop het",
+  "history.filter.tag": "Wys slegs Blocks met die etiket {name}",
+  "history.filter.host": "Host",
+  "history.filter.host.hint":
+    "Slegs opdragte wat op een masjien aangeteken is. 'n Block wie se host nooit gerapporteer is nie, word as onbekend gelys en kan nie hier gekies word nie.",
+  "history.filter.host.all": "Alle hosts",
+  "history.search.placeholder": "Soek in opdragte, uitvoer en notas",
+  "history.search.label": "Soek in geskiedenis",
+  "history.stat.blocks": "Blocks",
+  "history.stat.failures": "Mislukkings",
+  "history.stat.withTests": "Met testresultate",
+  "history.stat.outputStored": "Uitvoer gestoor",
+  "history.stat.truncated": "Afgekap",
+  "history.stat.truncated.hint":
+    "Uitvoer was groter as die inlynperk en is na skyf geskryf. Om 'n ry uit te vou, haal alles.",
+  "history.notes":
+    "Notas word ook deursoek. Maak 'n Block oop en skryf een, en die woorde wat jy kies, vind dit later, selfs wanneer niks in die uitvoer hulle bevat nie.",
+  "history.about.show": "Wys wat hierdie resultate saam beloop",
+  "history.about.hide": "Versteek wat hierdie resultate saam beloop",
+  "history.group.today": "Vandag",
+  "history.group.yesterday": "Gister",
+  "history.group.noProject": "geen projek aangeteken nie",
+  "history.group.why":
+    "Een paneel, op een branch, op een dag. 'n Opdrag wat elders, of ná middernag, geloop het, begin die volgende groep.",
+  "history.view.commands": "Opdragte",
+  "history.view.commands.hint": "Elke opdrag wat jy laat loop het, deursoekbaar volgens sy uitvoer",
+  "history.view.prompts": "Prompts",
+  "history.view.prompts.hint": "Alles wat jy 'n agent gevra het, en wat dit geantwoord het",
+  "history.detail.narrow": "Die venster is te smal vir die inspekteur, dus gaan 'n ry in die lys oop.",
+  "history.detail.closed": "Die inspekteur is toe, dus gaan 'n ry in die lys oop.",
+  "history.detail.request": "Die inspekteur hou 'n toestemmingsversoek, dus gaan 'n ry in die lys oop.",
+  "block.noCommand": "(geen opdrag aangeteken nie)",
+  "block.noExitStatus": "geen afsluitstatus gerapporteer nie",
 };
 
 export const READ: LanguageFile["READ"] = {};
