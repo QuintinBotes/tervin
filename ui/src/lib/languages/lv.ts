@@ -1569,6 +1569,316 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.composer.sends": "lai nosūtītu",
   "thread.composer.interrupts": "lai pārtrauktu",
   "thread.attachments.clear": "Notīrīt",
+  "thread.attachments.lead":
+    "{n, plural, zero {# pielikumu iet līdzi šai uzvednei} one {# pielikums iet līdzi šai uzvednei} other {# pielikumi iet līdzi šai uzvednei}}",
+  "thread.attachments.remove": "Noņemt",
+  "thread.held":
+    "{n, plural, zero {Tur Tervin. Nosūta pēc kārtas, pa vienai gājienā, sākot, kad šis gājiens beidzas. Gaida: #.} one {Tur Tervin. Nosūta, kad šis gājiens beidzas. Gaida: #.} other {Tur Tervin. Nosūta pēc kārtas, pa vienai gājienā, sākot, kad šis gājiens beidzas. Gaida: #.}}",
+  "thread.held.attachments": "{n, plural, zero {# pielikumu} one {# pielikums} other {# pielikumi}}",
+  "thread.held.cancel": "Atcelt",
+  "thread.held.cancel.why": "Atmest šo uzvedni. Nekas netika nosūtīts, tāpēc nekas netiek pārtraukts.",
+  "thread.held.stopped":
+    "Tur Tervin. Pirmo nenosūtīja, un nekas šeit netiek sūtīts, līdz to nosūtāt vēlreiz vai atceļat.",
+  "thread.held.unsent": "Nosūtīšana neizdevās: {reason}",
+  "thread.held.ended": "Sesija beidzās, pirms to varēja nosūtīt.",
+  "thread.held.again": "Nosūtīt vēlreiz",
+  "thread.held.drop.why": "Noņemt šo uzvedni un tai pievienoto.",
+  "thread.send.type": "Ierakstīt rūtī",
+  "thread.send.working": "Strādā…",
+  "thread.send.hold": "Paturēt",
+  "thread.send.send": "Nosūtīt",
+  "thread.send.start": "Sākt Thread",
+  "thread.send.stop": "Apturēt",
+  "threads.column.label": "Thread",
+  "threads.feedLost": "Šis logs nesaņem Thread atjauninājumus, tāpēc tā rādītais var būt novecojis.",
+  "threads.feedLost.reload": "Pārlādēt",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Mērīts starp diviem pēdējiem lietojuma momentuzņēmumiem, ko nosūtīja šis izpildlaiks. Nevis visas run vidējais.",
+  "threads.deadline.open": "gaida jūsu atbildi",
+  "threads.deadline.open.why": "Aģents gaida tik ilgi, cik jums vajag.",
+  "threads.deadline.hook": "aiztur apmēram {n} sekundes",
+  "threads.deadline.hook.why":
+    "Claude Code hook: aiztur apmēram {n} sekundes, tad rīka izsaukumu aizliedz. Pieprasījums paliek šeit, un jūsu atbilde joprojām tiek pierakstīta.",
+  "threads.deadline.passed": "netika atbildēts laikā",
+  "threads.kebab.pause": "Pauzēt",
+  "threads.kebab.kill": "Nogalināt",
+  "threads.kebab.cleanup": "Sakopt worktree",
+  "threads.kebab.bundle": "Kopēt konteksta paketi",
+  "threads.kebab.window": "Atvērt jaunā logā",
+  "threads.kebab.split": "Atvērt sadalījumā",
+  "threads.kebab.resume": "Atsākt",
+  "threads.kept.back":
+    "{n, plural, zero {# aģentu turpināja} one {# aģents turpināja} other {# aģenti turpināja}} darbu, kamēr Tervin bija aizvērts. Uz to, ko {n, plural, zero {viņi} one {viņš} other {viņi}} pa to laiku jautāja, netika atbildēts, un tas tiek jautāts tagad.",
+  "threads.kept.unread":
+    "Tervin nevarēja meklēt aģentus, kas turēti darbībā, kamēr tas bija aizvērts, tāpēc kāds var vēl darboties: {reason}",
+  "threads.resume.offer":
+    "„Atsākt” tā izvēlnē palaiž to vēlreiz ar tā izpildlaika paša atsākšanu, tur, kur tas darbojās, ar pierakstīto profilu, režīmu, Role un tokenu ierobežojumu. Tervin tam nesūta uzvedni, un Tervin neturpina gājienu, kurā tas bija.",
+  "threads.resume.unrecorded":
+    "Tervin nav pieraksta, kā šis Thread tika palaists, tāpēc nevar to atsākt: tas tika sākts, pirms Tervin to paturēja, redzēts rūtī, palaists konteinerā vai apturēts.",
+  "threads.resume.noSession": "{runtime} neziņoja šī Thread sesijas id, tāpēc nav ko atsākt.",
+  "threads.resume.done":
+    "Tervin atkal palaida „{title}” ar tā saglabāto sesijas id un nenosūtīja tam uzvedni. Vai tā izpildlaiks sesiju pārņēma atpakaļ, redzēs, kad tas atbildēs.",
+  "threads.kebab.fork": "Atzarot jaunā worktree",
+  "threads.fork.ask":
+    "Atzarot? Jauns Thread saņem sarunas kopiju un savu worktree, kas izveidots pēdējā komitā šeit. Nekomitētās izmaiņas netiek pārnestas. Uzvedne netiek nosūtīta, un Tervin šajā Thread neko nemaina.",
+  "threads.fork.confirm": "Atzarot",
+  "threads.fork.done":
+    "Palaists „{title}” atzarojums savā worktree. Nekomitētās izmaiņas netika pārnestas, un uzvedne netika nosūtīta.",
+  "threads.fork.from": "Atzarots no „{title}”",
+  "threads.fork.fromForgotten": "Atzarots no Thread, ko šis logs neuzskaita",
+  "threads.fork.off": "Atzarošana ir izslēgta: {why}",
+  "threads.fork.busy": "notiek gājiens. Atzarojiet šo Thread, kad tas beidzas.",
+  "threads.fork.task":
+    "šis Thread strādā pie Task, un vienu Task vienlaikus tur viens aģents. Kopējiet konteksta paketi un ielīmējiet to jaunā Thread.",
+  "threads.fork.unrecorded":
+    "Tervin nav pieraksta par sarunu, ko tas varētu nokopēt šim Thread. Kopējiet konteksta paketi un ielīmējiet to jaunā Thread.",
+  "threads.fork.unseen":
+    "Tervin nav redzējis, ka šis izpildlaiks nokopētu sarunu. Kopējiet konteksta paketi un ielīmējiet to jaunā Thread.",
+  "threads.kebab.compact": "Saīsināt sarunu",
+  "threads.compact.ask":
+    "Prasīt aģentam to saīsināt? Tas aizstāj atmiņā esošā agrāko daļu ar paša rakstītu kopsavilkumu. Detaļas var pazust, šeit to nevar atsaukt, un tas tērē tokenus. Šī laika līnija paliek pilna.",
+  "threads.compact.confirm": "Saīsināt",
+  "threads.compact.off": "Saīsināšana ir izslēgta: {why}",
+  "threads.compact.busy": "notiek gājiens. Saīsiniet sarunu, kad tas beidzas.",
+  "threads.compact.none": "Tervin netur šī Thread sesiju, kam prasīt.",
+  "threads.compact.unseen": "Tervin nezina, kā šis izpildlaiks to varētu izdarīt.",
+  "threads.kebab.reason.record":
+    "Tervin netur šī Thread sesiju, tāpēc nav ko pauzēt vai izbeigt. Tervin arī nav komandas, kas atvērtu Thread otru logu.",
+  "threads.kebab.reason.window":
+    "Tervin nav komandas, kas atvērtu Thread otru logu, tāpēc „Atvērt jaunā logā” pagaidām neko nedara.",
+  "threads.pause.none": "Kad tika nospiests „Pauzēt”, gājiens vairs nenotika, tāpēc nekas netika pauzēts.",
+  "threads.kebab.reason.idle":
+    "Gājiens nenotiek, tāpēc nav ko pauzēt. Tervin arī nav komandas, kas atvērtu Thread otru logu.",
+  "threads.kebab.reason.both":
+    "Šis izpildlaiks nav ziņojis, ka gājienu var pārtraukt, un Tervin nav komandas, kas atvērtu Thread otru logu.",
+  "threads.bundle.copied":
+    "Instruktāža ir starpliktuvē. Nekas netika nosūtīts: ielīmējiet to tur, kur gribat, lai to izlasa.",
+  "threads.bundle.refused":
+    "Instruktāža tika izveidota, un starpliktuve to atteica, tāpēc nekas netika nokopēts.",
+  "thread.model.label": "Modelis",
+  "thread.model.why": "Ar kuru modeli Thread sākas.{scope}",
+  "thread.effort.label": "Piepūle",
+  "thread.effort.why": "Cik daudz spriešanas tērēt.{scope}",
+  "thread.effort.perModel":
+    "Šis izpildlaiks publicē spriešanas līmeņus katram modelim. Izvēlieties modeli, lai redzētu, kurus tas pieņem.",
+  "thread.startMode.label": "Sākuma režīms",
+  "thread.startMode.why": "Kurā režīmā Thread sākas.{scope}",
+  "thread.startMode.default": "Sākuma režīms: noklusējuma",
+  "thread.nextThread": "nākamais Thread",
+  "thread.nextThread.why": "Tie stājas spēkā, kad sākas nākamais Thread",
+  "thread.cwd.pinned.why": "Piesprausts. Nākamais Thread sākas šeit.",
+  "thread.cwd.following.why": "Seko fokusētajai rūtij. Noklikšķiniet, lai ierakstītu citu direktoriju.",
+  "thread.cwd.pinnedPrefix": "piesprausts · ",
+  "thread.cwd.unpin": "atspraust",
+  "thread.cwd.unpin.why": "Atkal sekot fokusētajai rūtij",
+  "thread.cwd.label": "Nākamā Thread direktorija",
+  "thread.destination.running": "Šī uzvedne aiziet Thread, kas strādā mapē {cwd}.",
+  "thread.destination.runningUnknown":
+    "Šī uzvedne aiziet darbojošamies Thread, kas nav ziņojis, kurā direktorijā strādā.",
+  "thread.destination.projectRoot":
+    "Nākamais Thread ir vērsts uz projekta sakni. Tervin vēl nav nolasījis, kura direktorija tā ir.",
+  "thread.destination.shared": "Nākamais Thread ir vērsts uz {cwd} un rediģē pašu šo direktoriju.",
+  "thread.destination.own":
+    "Nākamais Thread ir vērsts uz {cwd}. Vai tas rediģē šo direktoriju vai savu kopiju, tiek pateikts, kad tas sākas.",
+  "thread.destination.addressed":
+    "{handle} uzrunā Thread „{name}”. Šī uzvedne aiziet tur, nevis atlasītajam Thread, un Tervin pārslēdzas uz to.",
+  "thread.mention.lead": "Uzrunāt darbojošos Thread",
+  "thread.mention.label": "Darbojošies Thread",
+  "thread.subagent.noun": "apakšaģents",
+  "thread.subagent.tools": "{n, plural, zero {# rīku} one {# rīks} other {# rīki}}",
+  "thread.subagent.tokens": "{n, plural, zero {# tokenu} one {# tokens} other {# tokeni}}",
+  "thread.subagent.tokensK": "{n}k tokenu",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Režīms",
+  "thread.mode.unnamed": "Režīms",
+  "thread.mode.busy": "Gaida, lai aģents pieņem jauno režīmu.",
+  "thread.mode.noProcess":
+    "Nav darbojoša procesa, kam iestatīt režīmu. Izvēlne blakus šai iestata režīmu, kurā sākas nākamais Thread.",
+  "thread.mode.why": "Kā šis aģents rīkojas ar atļaujām",
+  "thread.mode.inert": "nav darbojoša procesa, kam to iestatīt",
+  "thread.mode.refused": "{modes} netiek piedāvāti",
+  "thread.mode.refused.why":
+    "Tervin nepiedāvā režīmu, kas uzreiz izslēdz visas atļauju pārbaudes, jo produkts, kas saka, ka jūsu darbības ir pārskatāmas, nevar arī iedot vienu klikšķi, kas pārstāj tās pārskatīt.",
+  "thread.end": "Beigt Thread",
+  "thread.end.why": "Aizvērt šo sesiju un izlemt, kas notiek ar tās worktree",
+  "thread.end.confirm": "Beigt? Nekomitētais darbs tā worktree tiek paturēts.",
+  "thread.end.ending": "Beidz…",
+  "thread.end.cancel": "Atcelt",
+  "thread.worktree.none": "Thread beigts. Tam nebija sava worktree, tāpēc nekas netika noņemts.",
+  "thread.worktree.removed": "Thread beigts. Tā worktree bija tīrs, tāpēc {path} un zars {branch} ir prom.",
+  "thread.worktree.branchKept":
+    "Thread beigts. {path} tika noņemts; zars {branch} tika paturēts, jo git to nedzēsa ({reason}).",
+  "thread.worktree.kept": "Thread beigts. Tā worktree {path} tika paturēts neskarts zarā {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread beigts. Tā worktree {path} tika paturēts neskarts zarā {branch} ar {n, plural, zero {# nekomitētiem failiem} one {# nekomitētu failu} other {# nekomitētiem failiem}}: {reason}",
+  "thread.refusedBy.rules": "apturēja Tervin Rules",
+  "thread.refusedBy.role": "atteikts pēc lomas, ar kuru tas strādāja",
+  "thread.refusedBy.runtime": "atteica izpildlaiks, kas pie tā strādāja",
+  "thread.refusedBy.unattributed": "apturēja vārti, ko instruktāža nenosauca",
+  "thread.briefing.chip": "instruktāža",
+  "thread.briefing.chip.why":
+    "Zemāk esošais teksts ir instruktāža, izveidota no cita Thread pieraksta. Nekas vēl nav kopīgots.",
+  "thread.briefing.source": "No „{title}” · {origin}",
+  "thread.briefing.source.why": "Ņemts no Thread „{title}”, kas darbojās ar {origin}.",
+  "thread.briefing.hop": ", kas to dabūja no {who}",
+  "thread.briefing.edited": "rediģēts",
+  "thread.briefing.edited.why":
+    "Instruktāža mainīta, kopš tā tika sagatavota. Viss, ko šī josla saka, ir par pierakstu, no kura tā veidota, un tas nav mainījies.",
+  "thread.briefing.summary":
+    "Tā {summary}, pārkopēts no paša šī Thread pieraksta, nevis apkopots. Nekas vēl nav kopīgots.",
+  "thread.briefing.tests": "Testu palaidieni: {observed} novēroja Tervin, {reported}, kā aģents tos ziņoja.",
+  "thread.briefing.testsForeign":
+    "Testu palaidieni: {observed} novēroja Tervin, {reported}, kā aģents tos ziņoja, {foreign} palaidis cits rīks un tie nesti tā paketē.",
+  "thread.briefing.refusals":
+    "{n, plural, zero {# darbību apturēja, un tās ceļo kopā ar instruktāžu:} one {# darbību apturēja, un tā ceļo kopā ar instruktāžu:} other {# darbības apturēja, un tās ceļo kopā ar instruktāžu:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, zero {# darbību atteica, un tās ceļo kopā ar instruktāžu:} one {# darbību atteica, un tā ceļo kopā ar instruktāžu:} other {# darbības atteica, un tās ceļo kopā ar instruktāžu:}}",
+  "thread.briefing.refusalTo": ", {who} pirms šī Thread",
+  "thread.briefing.undrawn": "vēl {n}, uzskaitīti zemāk instruktāžā.",
+  "thread.briefing.notPredictive":
+    "Nekas no tā nenozīmē, ka nākamo aģentu arī apturēs; instruktāža prasa tam tās neatkārtot, nepajautājot jums.",
+  "thread.briefing.omissions": "Nav iekļauts: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, zero {# atteikumi} one {# atteikums} other {# atteikumi}} tajā nāca no {who}, pirms šī Thread.",
+  "thread.briefing.carriedAgents": "{n} aģenti, kas to turēja agrāk",
+  "thread.handoff": "Nodot",
+  "thread.handoff.preparing": "Gatavo…",
+  "thread.handoff.why":
+    "Atvērt šī Thread pierakstu kā paketi citam aģentam, ko izlasīt, rediģēt un nosūtīt. Nekas netiek nosūtīts, līdz nospiežat „Nosūtīt” vai „Palaist”.",
+  "thread.hook.failed": "neizdevās (izejas kods {code})",
+  "thread.hook.failedWith": "neizdevās (izejas kods {code}): {message}",
+  "thread.hook.times": "{n} reizes",
+  "thread.hook.ran":
+    "{n, plural, zero {Pabeigti # hook palaidieni} one {Pabeigts # hook palaidiens} other {Pabeigti # hook palaidieni}}",
+  "thread.hook.events": "Tervin hook",
+  "thread.hook.event.fired": "nostrādāja",
+  "thread.hook.event.registered": "reģistrēts, vēl nav izmantots",
+  "thread.hook.blocked": "{n} bloķēja darbību",
+  "thread.diagnostics.undrawn":
+    "{n, plural, zero {vēl # problēmu ziņoja šis izpildlaiks.} one {vēl # problēmu ziņoja šis izpildlaiks.} other {vēl # problēmas ziņoja šis izpildlaiks.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, zero {# citu rindu no šī izpildlaika} one {# cita rinda no šī izpildlaika} other {# citas rindas no šī izpildlaika}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Tas notika {n} reizes pēc kārtas. Parādītais laika zīmogs ir pirmajam.",
+  "thread.event.receipt.unedited": "pakete, ko Tervin izveidoja un nodeva nerediģētu",
+  "handoff.title": "Nodot",
+  "handoff.text": "Pakete, tieši kā tā tiks nosūtīta",
+  "handoff.target": "Nosūtīt",
+  "handoff.target.launch": "Jaunam Thread ar {name}",
+  "handoff.target.thread": "{title}, kas jau darbojas",
+  "handoff.ask": "Uzdevums nākamajam",
+  "handoff.askBlank": "Uzrakstiet vienu norādījumu nākamajam aģentam.",
+  "handoff.leftOut": "Izlaistais: katrs savā rindā, aiz jebkura soļa, ko Tervin atrada vēl procesā",
+  "handoff.preparing": "Gatavo paketi vēlreiz ar jūsu izmaiņām.",
+  "handoff.rebuildFailed": "Paketē nav jūsu izmaiņu, tāpēc to nevar nosūtīt.",
+  "handoff.prepareAgain": "Sagatavot vēlreiz",
+  "handoff.lockedByEdit": "Teksts ir rediģēts, tāpēc uzdevumu un izlaisto mainiet pašā tekstā.",
+  "handoff.launch": "Palaist",
+  "handoff.send": "Nosūtīt",
+  "handoff.cancel": "Atcelt",
+  "handoff.close": "Aizvērt",
+  "handoff.sendingTo": "Sūta: {where}",
+  "handoff.destinationGone":
+    "Jūsu izvēlētais Thread vairs nepieņem uzvednes. Izvēlieties vēlreiz, kur to sūtīt.",
+  "handoff.prepareSuperseded":
+    "Pakete no {title} bija gatava pēc tam, kad bija atvērts cits nodošanas logs, tāpēc tā netika parādīta virs tā. Nospiediet „Nodot” uz {title} vēlreiz, lai to atvērtu.",
+  "handoff.sendingNote": "Sūta. Šī loga aizvēršana neaptur sūtīšanu; atbilde parādīsies kā paziņojums.",
+  "handoff.sending": "Sūtīšana vēl nav atgriezusies.",
+  "handoff.empty": "Lauks ir tukšs, tāpēc nav ko sūtīt. Aizveriet to, lai paketi nenosūtītu.",
+  "handoff.usedUp":
+    "Šī pakete ir izlietota. Aizveriet to un nospiediet „Nodot” vēlreiz, lai sagatavotu jaunu.",
+  "handoff.noDestination":
+    "Nav konfigurēts neviens aģenta profils, un neviens darbojošs Thread nevar pieņemt uzvedni.",
+  "handoff.estimate": "apmēram {n} no 2000 tokeniem",
+  "handoff.estimate.cut": "apmēram {n} no 2000 tokeniem; apgriezts: {cuts}",
+  "handoff.over":
+    "pārsniedz griestus apmēram par {n} tokeniem; atteikumi, testi, pārnestā vēsture, izlaistais un uzdevums nākamajam nekad netiek apgriezti",
+  "handoff.newThread": "jaunu Thread",
+  "handoff.thatThread": "šo Thread",
+  "handoff.sent.unedited": "Pakete nodota: {where}, nerediģēta. Vai to izlasīja, ir aģenta ziņā pateikt.",
+  "handoff.sent.edited":
+    "Pakete nodota: {where}, rediģēta pirms nosūtīšanas. Vai to izlasīja, ir aģenta ziņā pateikt.",
+  "handoff.sent.queued": "Pakete ielikta rindā: {where}. Tervin nevar apstiprināt, ka tā pienāca.",
+  "thread.event.receipt.edited": "pakete, ko Tervin izveidoja, rediģēta pirms nosūtīšanas",
+  "thread.event.risk.why": "Kāpēc tas tika atzīmēts",
+  "thread.event.observed": "Tervin šo darbību novēroja, bet nevarēja to novērst.",
+  "thread.attachment.selection": "atlase · rakstzīmes: {n}",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind} attēls",
+  "staged.selection": "Atlasītā termināļa izvade",
+  "staged.secrets":
+    "{n, plural, zero {# vērtību šajā tekstā izskatās} one {# vērtība šajā tekstā izskatās} other {# vērtības šajā tekstā izskatās}} pēc atslēgas, tokena vai paroles. Tā tiek nosūtīta, kā ir. Tervin atrod tikai formas, ko tas pazīst.",
+  "staged.path":
+    "Tiek nosūtīts tikai faila ceļš, un aģents to atver pats, ja var. Thread ar savu projekta kopiju saņem faila ceļu tur.",
+  "staged.picture": "Attēls tiek nosūtīts viss, ar visu, kas tajā salasāms.",
+  "picture.alt": "Attēls, {size}",
+  "picture.kind": "Tervin pievieno PNG vai JPEG, un šis attēls nav ne viens, ne otrs.",
+  "picture.large": "Attēls ir lielāks par {most} MB.",
+  "picture.refused": "Šim aģentam attēls netiek nosūtīts: {reason}",
+  "picture.unknown": "Tervin nezina, vai šis aģents pieņem attēlus, tāpēc tam nevienu nesūta.",
+  "picture.pathInstead": "Tā vietā tika ierakstīts ceļš.",
+  "picture.terminal":
+    "Termināļa maršruts ieraksta tekstu uzvednē. Lai pievienotu attēlu, izvēlieties Aģents.",
+  "picture.noPane": "Šajā rūtī nedarbojas čaula, tāpēc nekas netika ierakstīts.",
+  "picture.unseen":
+    "Attēls ir fails šajā Mac. Ja šīs rūts programma darbojas citā datorā, tā šo ceļu nevar atvērt.",
+  "picture.title": "Kopēt šo attēlu uz {alias}?",
+  "picture.to": "Resursdators",
+  "picture.hostKeys": "Resursdatora atslēga",
+  "picture.file": "Jauns fails",
+  "picture.size": "Izmērs",
+  "picture.runs": "Izpildās tur",
+  "picture.host.known":
+    "Šī rūts devās uz savu resursdatoru ar ssh un nosaukumu {alias}, un augstāk esošais resursdators ir tas, ko jūsu ssh konfigurācija no šī nosaukuma izveido tagad. Ja konfigurācija kopš tā laika mainījusies, tas ir cits dators. Tervin arī neredz, vai programma darbojas tālāk, trešajā datorā vai konteinerā.",
+  "picture.then":
+    "Pēc tam ceļš tiek ierakstīts šajā rūtī. Return netiek nosūtīts; darbojas jūsu čaulas taustiņu piesaistes.",
+  "picture.left": "Šī rūts vairs nav šajā resursdatorā, tāpēc nekas netika ierakstīts.",
+  "picture.damaged": "Attēls ir bojāts un to nevar uzzīmēt, tāpēc tas netiek nosūtīts.",
+  "picture.moved":
+    "Kamēr attēls tika nolasīts, jūs pārgājāt uz citu Thread, tāpēc tas netika pievienots. Pievienojiet to vēlreiz.",
+  "picture.copy": "Kopēt uz {alias}",
+  "picture.copying": "Kopē uz {alias}. Tam ir dotas divas minūtes.",
+  "picture.copied": "Attēls ir datorā {alias}, ceļā {path}.",
+  "thread.slash.lead":
+    "{agent} ziņotās komandas. Izvēloties kādu, tiek aizpildīts lauks; nekas netiek nosūtīts.",
+  "thread.slash.label": "Aģenta paša komandas",
+  "thread.slash.more": "vēl {n}. Turpiniet rakstīt, lai tās sašaurinātu.",
+  "thread.slash.unfit": "{n} nav uzskaitītas: nosaukums slēpj rakstzīmi vai atstarpi.",
+  "thread.at.lead": "Pievienot. Tekstu un tā izmēru redzat, pirms to nosūtāt.",
+  "thread.at.label": "Komandas, sarunas, komiti un darbplūsmas",
+  "thread.at.commands": "komandas",
+  "thread.at.conversations": "sarunas",
+  "thread.at.commits": "komiti",
+  "thread.at.workflows": "darbplūsmas",
+  "thread.at.older": "Komandas, kuru sākumu šis logs neredzēja, ir Vēsturē.",
+  "thread.at.reading": "Nolasa",
+  "thread.at.unread": "Nevarēja nolasīt ({kind}): {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Rādīt tieši to tekstu, kas tiks nosūtīts",
+  "thread.tasks.line": "Aģenta uzdevumu saraksts, ziņots {at}: {count}.",
+  "thread.tasks.ended": "Aģents tagad nestrādā, tāpēc šo sarakstu neatjaunina.",
+  "thread.tasks.prompted": "Nav atjaunināts kopš jūsu pēdējās uzvednes.",
+  "thread.tasks.unstated": "bez stāvokļa",
+  "thread.export.copy": "Kopēt kā Markdown",
+  "thread.export.save": "Saglabāt kā Markdown",
+  "thread.export.why":
+    "Tas, ko Tervin pierakstīja par šo sarunu. Izlaiž spriešanu, to, ko atgrieza komandas un rīki, un pievienoto tekstu; pirmās rindas to pasaka.",
+  "thread.export.copied": "Nokopēti {n} baiti. Pirmās rindas pasaka, kas izlaists.",
+  "thread.export.saved": "{path} ierakstīti {n} baiti. Pirmās rindas pasaka, kas izlaists.",
+  "thread.export.refused": "Starpliktuve atteica tekstu, tāpēc nekas netika nokopēts.",
+  "thread.export.failed": "Sarunu nevarēja eksportēt: {reason}",
+  "thread.observed.chip": "rūtī",
+  "thread.observed.chip.why": "Šo sesiju Tervin nepalaida",
+  "thread.observed.line":
+    "{agent} darbojas termināļa rūtī. Tervin pieraksta, kas notiek, bet nevar nosūtīt uzvedni vai atbildēt uz atļaujas pieprasījumu sesijai, ko nepalaida. Rakstiet pašā rūtī.",
+  "thread.observed.show": "Rādīt rūti",
+  "thread.observed.show.why":
+    "Fokusē šo rūti un parāda termināli. Josla tur piedāvā ceļu atpakaļ uz šo Thread.",
+  "debug.title": "Tiešraides notikumu plūsma",
+  "debug.jump": "Pāriet uz beigām",
+  "debug.jump.label": "Pāriet uz beigām, {behind}",
 };
 
 export const READ: LanguageFile["READ"] = {};
