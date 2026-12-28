@@ -6174,6 +6174,221 @@ export const LINES: LanguageFile["LINES"] = {
     "Če v lupini vklopite oklepajsko lepljenje, tega vprašanja ne bo več.",
   "terminalPane.cancel": "Prekliči",
   "terminalPane.confirmOpeningAPathOutside": "Potrdite odpiranje poti zunaj projekta",
+  "terminalPane.openAPathOutsideThe": "Odprem pot zunaj projekta?",
+  "terminalPane.opensInTheEditorYou": "Odpre se v urejevalniku, ki ste ga izbrali v Nastavitvah.",
+  "terminalPane.opensWithYourDefaultApplication": "Odpre se z vašim privzetim programom za to datoteko.",
+  "terminalPane.open": "Odpri",
+  "themeEditor.defaultTextInTheWell": "Privzeto besedilo v vdolbini",
+  "themeEditor.cursor": "Kazalec",
+  "themeEditor.copy": "{name} kopija",
+  "themeEditor.thisIsNotAPalette": "To še ni paleta.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Shranjena paleta že ima ID {id} in shranjevanje te bi jo zamenjalo. Tej dajte lasten ID ali odprite tisto paleto in jo uredite.",
+  "themeEditor.writtenTo": "Zapisano v {path}",
+  "themeEditor.theColoursOf": "barve palete {name}",
+  "themeEditor.into": "v {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Naloženo {editing} iz {picked}{editing2}. Nič ni shranjeno, dokler ne shranite.",
+  "themeEditor.editing": "Urejanje {name}",
+  "themeEditor.newPaletteFrom": "Nova paleta iz {name}",
+  "themeEditor.cancel": "Prekliči",
+  "themeEditor.saveChanges": "Shrani spremembe",
+  "themeEditor.saveAndApply": "Shrani in uporabi",
+  "themeEditor.name": "Ime",
+  "themeEditor.id": "ID",
+  "themeEditor.drawnFor": "Narisana za",
+  "themeEditor.aDarkBackground": "Temno ozadje",
+  "themeEditor.aLightBackground": "Svetlo ozadje",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Pove, ob čem so bili ti odtenki izbrani. Paleta, narisana za svetlo stran, se na temnem terminalu slabo bere.",
+  "themeEditor.note": "Opomba",
+  "themeEditor.oneLineOnWhatThis": "Ena vrstica o tem, čemu je ta paleta namenjena. Prikaže se v izbirniku.",
+  "themeEditor.exportToAFile": "Izvozi v datoteko",
+  "themeEditor.importFromAFile": "Uvozi iz datoteke…",
+  "themeEditor.deleteConfirm": "Izbriši {name} · potrdi",
+  "themeEditor.keepIt": "Obdrži jo",
+  "themeEditor.deletePalette": "Izbriši paleto",
+  "themeEditor.previewTerminal": "Predogled · terminal {name}",
+  "themeEditor.oneColourIsNotA": "Ena barva še ni šestnajstiška vrednost, zato je to zadnja cela paleta.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrasta ni mogoče meriti, dokler ni vsaka barva šestnajstiška vrednost.",
+  "themeEditor.whatTheWellIsRead": "skozi kaj se bere vdolbina, pri čemer je WCAG AA {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "lasten izpis programa, neberljiv pod {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "Opozorilo, ne zapora: paleta se v vsakem primeru shrani.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi črna je točno vdolbina, zato program, ki z njo zapolni blok, ne nariše ničesar",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · izmerjeno na terminalu {name2}, ki je v veljavi",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} mest palete na terminalu {name} · najšibkejše {name2} pri {ratio} · {n2} pod WCAG AA, kar je za svetla in zatemnjena mesta običajno",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi črna · {ratio} · polnilo in ne barva besedila, zato je izmerjena in zgoraj ni šteta",
+  "themeEditor.swatch": "vzorec {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Noben Thread ni odprt. V polju spodaj opišite nalogo in jo pošljite z",
+  "threadPanel.theSendButton": "gumbom Pošlji",
+  "threadPanel.nothingHasHappenedOnThis": "Na tem Threadu se še ni nič zgodilo.",
+  "threadPanel.typesThisAtTheFocused":
+    "To vtipka v poziv podokna v fokusu. Return se z njim ne pošlje; veljajo bližnjice vaše lupine.",
+  "threadPanel.plan": "Načrt",
+  "threadPanel.resume": "Nadaljuj",
+  "threadPanel.tools": "Orodja",
+  "threadPanel.edits": "Spremembe",
+  "threadPanel.gate": "Zapora",
+  "threadPanel.cost": "Strošek",
+  "threadRecord.inProgress": "v teku",
+  "threadRecord.toDo": "za narediti",
+  "tmuxSessions.detach": "Odpni",
+  "tmuxSessions.cancel": "Prekliči",
+  "tmuxSessions.attachAsTabs": "Pripni kot zavihke",
+  "triggers.newTrigger": "Nov sprožilec",
+  "triggers.yourTriggersCouldNotBe": "Vaših sprožilcev ni bilo mogoče prebrati: {unavailable}",
+  "triggers.readingYourTriggers": "Berem vaše sprožilce…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin shrani do {maxStored} sprožilcev in ta seznam jih že ima {n}. Nič ni bilo dodano.",
+  "triggers.theLastSaveIsStill":
+    "Zadnje shranjevanje se še zapisuje. Ko bo končano, znova pritisnite Shrani.",
+  "triggers.nothingWasSaved": "Nič ni bilo shranjeno. {blank}",
+  "triggers.nothingWasSaved2": "Nič ni bilo shranjeno. {reason}",
+  "triggers.nothingWasSaved3": "Nič ni bilo shranjeno. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Shranjeno. {n, plural, one {# sprožilec se zdaj ujema} two {# sprožilca se zdaj ujemata} few {# sprožilci se zdaj ujemajo} other {# sprožilcev se zdaj ujema}} z izpisom.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Seznam zdaj kaže njihove z vašimi spremembami čeznje; preglejte ga in nato Shrani.",
+  "triggers.matchingOutputNowOfStored":
+    "z izpisom se zdaj ujema {inForce}, od {n} shranjenih tukaj in {n2} v tem projektu. Hkrati se prevede do {maxEnabled} vklopljenih sprožilcev; shrani jih do {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "vklopljenih je {enabled}, hkrati pa se jih prevede {maxEnabled}. Če ta seznam shranite, ostali ostanejo imenovani in se ne ujemajo z ničimer.",
+  "triggers.youHaveNoTriggers": "Nimate sprožilcev.",
+  "triggers.addATrigger": "Dodaj sprožilec",
+  "triggers.belowWritesAPatternAnd":
+    "spodaj zapiše vzorec in nič drugega: nič ne teče in nič se ne pošlje, dokler tega ne zahteva dejanje.",
+  "triggers.save": "Shrani",
+  "triggers.changesHereAreNotSaved":
+    "Spremembe tukaj niso shranjene in se ne ujemajo z ničimer, dokler niso.",
+  "triggers.isSwitchedOn": "{name} je vklopljen",
+  "triggers.close": "Zapri",
+  "triggers.edit": "Uredi",
+  "triggers.remove": "Odstrani",
+  "triggers.tervinCouldNotPutThis": "Tervin tega vzorca ni mogel dati pogonu: {reason}",
+  "triggers.editing": "Urejanje »{name}«",
+  "triggers.name": "Ime",
+  "triggers.patternMatchedOneLineAt":
+    "Vzorec. Ujema se z eno vrstico naenkrat, ubežna zaporedja so že odstranjena, zato",
+  "triggers.and": "in",
+  "triggers.areTheEndsOfThe": "konca vrstice.",
+  "triggers.sampleOutputPasteWhatA":
+    "Vzorčni izpis. Prilepite, kar je izpisalo podokno: to besedilo pregleda pogon, ki ga poganja podokno, brez podokna, datoteke in procesa za njim.",
+  "triggers.whatAMatchDoesChosen":
+    "Kaj naredi ujemanje, izbrano tukaj. Sprožilec, ki ne zahteva ničesar od tega, se ujema tiho.",
+  "triggers.saySoInTheNotice": "Sporoči to v traku obvestil",
+  "triggers.oneLineNamingThisTrigger":
+    "Ena vrstica z imenom tega sprožilca in vrstico, s katero se je ujel, šteta naprej in ne ponovljena, dokler se še ujema.",
+  "triggers.noteTheMatchOnThe": "Zabeleži ujemanje na Blocku",
+  "triggers.writesTheMatchedLineOnto":
+    "Zapiše ujeto vrstico na Block, v katerem je ukaz tekel. Potrebuje Block: podokno brez integracije z lupino ali odprto naravnost na drug računalnik se ujame in nima kam zapisati opombe.",
+  "triggers.noOpenPaneIsForming":
+    "Nobeno odprto podokno ta hip ne tvori Blockov, zato opomba nima kam pristati.",
+  "triggers.runACommand": "Poženi ukaz",
+  "triggers.waitsForTheMatchedCommand":
+    "Počaka, da se ujeti ukaz konča, nato ga da v presojo Tervin Rules kot nenadzorovanemu izvajalcu: vtipka se v poziv le, če to dovoli pravilo ali oseba. Sprožilec, ki že nekaj poganja, tega ne začne znova, ujemanje v podoknu brez meja ukazov pa je zavrnjeno po imenu.",
+  "triggers.startAThreadAboutThe": "Začni Thread o ujemanju",
+  "triggers.waitsForTheMatchedCommand2":
+    "Počaka, da se ujeti ukaz konča, nato začne en Thread z vašim pozivom in pripetim izpisom tega ukaza.",
+  "triggers.attachTheOutputOfThe": "Pripni izpis ukaza, ki se je ujel",
+  "triggers.theOnlyThingOnThis":
+    "Edina stvar na tej strani, ki kaj pošlje s tega računalnika, in edino soglasje zanjo. Brez njega se noben Thread sploh ne začne.",
+  "triggers.thisTriggerAlsoAsksTo": "Ta sprožilec zahteva tudi {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Zgoraj prilepite izpis, da vidite, s katerimi vrsticami se vzorec ujema.",
+  "triggers.thePatternCompiledAndMatched":
+    "Vzorec se je prevedel in se ni ujel z nobeno vrstico tega vzorca, kar je drugačen odgovor kot vzorec, ki ga ni bilo mogoče prevesti.",
+  "triggers.matchingLines":
+    "{n, plural, one {# ujemajoča se vrstica} two {# ujemajoči se vrstici} few {# ujemajoče se vrstice} other {# ujemajočih se vrstic}}",
+  "triggers.theNumbersAreTheOnes": ". Številke so tiste, kot jih šteje Block, od prve vrstice izpisa.",
+  "triggers.lineCutToWhatThe": "vrstica, odrezana na to, kar bere pregledovalnik",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Najdenih in nenavedenih je bilo še {suppressed} ujemanj. Vzorec, ki v prilepljenem vzorcu doseže to število, ga doseže tudi na pravem izpisu.",
+  "triggers.onlyTheHeadOfThis":
+    "Pregledan je bil le začetek tega vzorca. Ostalo je daljše, kot Tervin preizkusi naenkrat, zato o njem ni povedano nič.",
+  "triggers.thisProjectHasNoCommitted": "Ta projekt nima commitanih sprožilcev. So",
+  "triggers.inTheRepositoryWhichTervin": "v repozitoriju, ki ga Tervin bere in vanj nikoli ne piše.",
+  "triggers.openTheProjectDirectory": "Odpri projektno mapo",
+  "triggers.showsWhereItGoes": "pokaže, kam to gre.",
+  "triggers.offInTheFile": "v datoteki izklopljen",
+  "triggers.runs": "Zažene: {command}",
+  "triggers.startsAThread": "Začne Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(pripet izpis ujetega ukaza)",
+  "triggers.noOutputAttachedSoNothing": "(izpis ni pripet, zato se nič ne začne)",
+  "triggers.asksToRunACommand":
+    "»{name}« zahteva zagon ukaza, njegova ukazna vrstica pa je prazna. Prazna ukazna vrstica pritisne Return na pozivu podokna, ki se je ujelo.",
+  "triggers.asksToStartAThread":
+    "»{name}« zahteva začetek Threada, njegov poziv pa je prazen. Poziv je vse, kar bi bilo poslano.",
+  "triggers.theNoteOnTheBlock": "opomba na Blocku",
+  "triggers.theOutputItAttachesTo": "izpis, ki ga pripne Threadu",
+  "triggers.thePromptItWouldType": "poziv, na katerem bi vtipkal svoj ukaz",
+  "triggers.noOpenPaneIsForming2":
+    "Nobeno odprto podokno ne tvori Blockov, zato {what} {n, plural, one {nima} two {nimata} few {nimajo} other {nimajo}} na kaj se pritrditi. Ujemanje je še vedno sporočeno.",
+  "universalSearch.anyTime": "Kadar koli",
+  "universalSearch.pastDay": "Pretekli dan",
+  "universalSearch.pastWeek": "Pretekli teden",
+  "universalSearch.pastMonth": "Pretekli mesec",
+  "universalSearch.and": "{controls} in {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Filtra} two {Filtrov} few {Filtrov} other {Filtrov}} {named} ni bilo mogoče sestaviti: {reasons} {n, plural, one {Manjka} two {Manjkata} few {Manjkajo} other {Manjkajo}} tukaj, ker branje ni uspelo, in ne zato, ker ne bi bilo česa izbrati.",
+  "universalSearch.blocks": "Blocki",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Noben Block se ne ujema z »{query}«. Blocki potrebujejo integracijo z lupino: poženite ukaz v terminalu in njegovo besedilo, izpis in izhodno kodo lahko iščete tukaj.",
+  "universalSearch.prompts": "Pozivi",
+  "universalSearch.noPromptOrReplyMatches":
+    "Noben poziv ali odgovor se ne ujema z »{query}«. Razmišljanje agenta je namenoma izpuščeno iz indeksa, zato besedne zveze, ki se je pojavila le tam, ni mogoče najti.",
+  "universalSearch.files": "Datoteke",
+  "universalSearch.noFileMatchesTheIndex":
+    "Nobena datoteka se ne ujema z »{query}«. Indeks preišče odprti projekt in upošteva .gitignore, zato datoteka zunaj korena projekta ali ena, ki jo git prezre, ni preiskana.",
+  "universalSearch.commits": "Commiti",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Noben commit se ne ujema z »{query}«. Iščejo se zadeve, imena avtorjev in začetek sha v nedavni zgodovini tega repozitorija.",
+  "universalSearch.sessions": "Seje",
+  "universalSearch.noSessionMatches": "Nobena seja se ne ujema z »{query}«.",
+  "universalSearch.branch": "Veja",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Gostitelj",
+  "universalSearch.tag": "Oznaka",
+  "universalSearch.thereIsNoFocusedPane": "Ni podokna v fokusu, v katero bi dali »{command}«.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ta različica ne ve, kaj preišče vir »{source}«, zato ne more povedati, kaj bi se tu ujemalo. Gostitelj je novejši od tega vmesnika.",
+  "universalSearch.typeToSearchWhatThe":
+    "Tipkajte za iskanje po tem, kar držijo odprta podokna, ukazih, ki ste jih pognali, pozivih in odgovorih vsakega Threada, imenih in besedilu datotek v tem projektu ter commitih tega repozitorija.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocki, pozivi, imena datotek in commiti niso bili preiskani.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter vtipka ukaz v poziv podokna v fokusu. Return se z njim ne pošlje; veljajo bližnjice vaše lupine. Poziv odpre svoj Thread; vrstica zgodovine izpisa odpre podokno, v katerem je, vrstica datoteke pa odpre datoteko na tem mestu.",
+  "universalSearch.searching": "Iščem…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Samo, kar so pognali Thready agenta {agent}. Ukaz, ki ste ga vtipkali v navadnem podoknu, nima Threada, zato ga tu ni, tudi če se ujema.",
+  "universalSearch.thereIsNoTableBehind":
+    "Za temi ni tabele, zato to ni isti odgovor kot »nič se ni ujemalo«.",
+  "universalSearch.undrawn":
+    "Ta vir je sporočil {n, plural, one {# zadetek} two {# zadetka} few {# zadetke} other {# zadetkov}} in ta različica {n, plural, one {ga ni mogla} two {ju ni mogla} few {jih ni mogla} other {jih ni mogla}} narisati.",
+  "universalSearch.notSearched": "ni preiskano",
+  "universalSearch.matches":
+    "{n, plural, one {# zadetek} two {# zadetka} few {# zadetki} other {# zadetkov}}",
+  "universalSearch.soFar": "doslej {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · največ, kar se zahteva",
+  "universalSearch.aPaneThatHasClosed": "podokno, ki je bilo zaprto",
+  "universalSearch.and2": "{set} in {last}",
+  "universalSearch.open": "odpri",
+  "webPage.webPage": "spletna stran: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Najprej terminal. Agenti tečejo ob vaši lupini, Tervin pa beleži, kaj je vsak od njih naredil.",
+  "welcome.whereAgentsAreStarted": "Kje se zaženejo agenti",
+  "welcome.from": "Iz",
+  "welcome.agents": "Agentov",
+  "welcome.n3OrACardOn": "(⌘3) ali s kartico na",
+  "welcome.board": "Boardu",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Tam zagnan agent teče pod Tervin Rules, v lastnem delovnem drevesu git, razen če izberete projektno mapo.",
 };
 
 export const READ: LanguageFile["READ"] = {};
