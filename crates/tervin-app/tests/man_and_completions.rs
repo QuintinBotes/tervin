@@ -591,7 +591,7 @@ fn the_fish_completion_is_a_file_a_real_fish_sources_and_registers() {
 /// added without the sentence moving is a document that has fallen a verb behind.
 #[test]
 fn the_agents_guide_counts_the_ctl_verbs_the_table_declares() {
-    const WORDS: [&str; 44] = [
+    const WORDS: [&str; 48] = [
         "zero",
         "one",
         "two",
