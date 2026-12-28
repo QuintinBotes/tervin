@@ -1075,15 +1075,44 @@ impl GitService {
             None => "HEAD".to_string(),
         };
         let mut args = DIFF.to_vec();
-        args.extend(["--numstat", "--no-renames", "-z", &since, "--"]);
-        let mut counted = self.run_bytes(root, &args, &[root])?;
+        args.extend(["--raw", "--no-renames", "-z", &since, "--"]);
+        let mut listed = self.run_bytes(root, &args, &[root])?;
         // What is staged and then undone on disk is in neither the files nor a commit.
         args.insert(1, "--cached");
-        counted.extend(self.run_bytes(root, &args, &[root])?);
-        // `added TAB removed TAB path`.
-        let changed = utf8_records(&counted)?
+        listed.extend(self.run_bytes(root, &args, &[root])?);
+        // `:mode mode id id status`, then the path. Only a file git gives no new id for, in the
+        // same mode, may be one that was touched and not changed. That takes its content, and the
+        // rest is told from ids alone, which a partial clone always has.
+        let listed = utf8_records(&listed)?;
+        let (unsure, sure): (Vec<_>, Vec<_>) = listed.chunks_exact(2).partition(|entry| {
+            let about: Vec<&str> = entry[0].trim_start_matches(':').split(' ').collect();
+            matches!(about[..], [was, is, _, id, "M"]
+                if was == is && was != "160000" && id.bytes().all(|b| b == b'0'))
+        });
+        let mut changed: std::collections::BTreeSet<&str> =
+            sure.into_iter().map(|entry| entry[1]).collect();
+        let unsure: Vec<&str> = unsure
             .into_iter()
-            .filter_map(|entry| entry.splitn(3, '\t').nth(2));
+            .map(|entry| entry[1])
+            .filter(|path| !changed.contains(path))
+            .collect();
+        let top = self.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+        let mut counted = Vec::new();
+        // As many names as fit a command line, each of 1,024 bytes at most on macOS.
+        for some in unsure.chunks(500) {
+            let mut args = DIFF.to_vec();
+            args.extend(["--numstat", "--no-renames", "-z", &since, "--"]);
+            args.extend(some);
+            let mut contained = contained(&top, &args, &[root], GIT_LIMIT)?;
+            literal_paths(&mut contained.command);
+            counted.extend(self.answer(&top, &args, contained, None, GIT_LIMIT)?);
+        }
+        // `added TAB removed TAB path`.
+        changed.extend(
+            utf8_records(&counted)?
+                .into_iter()
+                .filter_map(|entry| entry.splitn(3, '\t').nth(2)),
+        );
         let raw = self.run_bytes(
             root,
             &[
@@ -2040,7 +2069,8 @@ impl GitService {
             return Ok(());
         }
         let mut args = vec!["ls-files", "-u", "-z", "--"];
-        args.extend(paths.iter().map(String::as_str));
+        // Without the slash, as they are added below.
+        args.extend(paths.iter().map(|path| path.trim_end_matches('/')));
         let unmerged = self.run_exact(root, &args)?;
         // `mode id stage TAB path`, once for each side.
         let unmerged: std::collections::BTreeSet<&str> = utf8_records(&unmerged)?
@@ -2090,6 +2120,10 @@ impl GitService {
     }
 
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        // `reset` with no path is the whole index.
+        if paths.is_empty() {
+            return Ok(());
+        }
         // `restore` reads HEAD, which is not there before the first commit; `reset` does without.
         let mut args = match self.head_commit(root) {
             Some(_) => vec!["restore", "--staged", "--"],
@@ -2799,6 +2833,9 @@ mod tests {
             stages.contains(&("b.txt", StageState::Unstaged)),
             "{stages:?}"
         );
+        // `status` names a repository inside this one with a slash, and it may be a file since.
+        assert!(svc().stage(repo.path(), &["a.txt/".to_string()]).is_err());
+        assert_ne!(repo.read_git(&["ls-files", "-u"]), "");
         svc().stage(repo.path(), &drawn[..1]).unwrap();
     }
 
@@ -2813,6 +2850,8 @@ mod tests {
         repo.git(&["add", "."]);
         repo.write("sub/b.txt", "two\n");
         let staged = ["a[1].txt".to_string(), "sub/b.txt".to_string()];
+        svc().unstage(repo.path(), &[]).unwrap();
+        assert_eq!(repo.read_git(&["ls-files"]), "a[1].txt\nsub/b.txt");
         svc().unstage(repo.path(), &staged[..1]).unwrap();
         assert_eq!(repo.read_git(&["ls-files"]), "sub/b.txt");
         svc().unstage(repo.path(), &staged).unwrap();
@@ -5853,6 +5892,9 @@ mod tests {
             "the clone already holds the blob, so nothing would fetch"
         );
         std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
+        // That it changed is told from ids, with neither commit's content here.
+        let changed = svc().changed_paths(&clone, Some("HEAD~1"));
+        assert_eq!(changed.unwrap(), ["a.txt"]);
 
         let answer = svc().diff(&clone, DiffMode::Unstaged, "");
 
