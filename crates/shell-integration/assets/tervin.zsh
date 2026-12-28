@@ -435,6 +435,14 @@ if [[ "$PS1" != *"133;B"* ]]; then
   PS1="${PS1}"$'%{\033]133;B\007%}'
 fi
 
+# With "agent teams" on, Tervin names one directory here, holding a `claude` that runs yours with
+# Tervin's stand-in for tmux (#1027). In front of your own PATH, so after your startup files, and
+# unset, so a shell on another machine or in a container is handed neither.
+if [ -n "${TERVIN_AGENT_TEAMS:-}" ]; then
+  PATH="$TERVIN_AGENT_TEAMS:$PATH"
+  unset TERVIN_AGENT_TEAMS
+fi
+
 # Emit an initial cwd and prompt mark so the first Block is complete even if the
 # shell was already at a prompt when integration loaded.
 __tervin_report_cwd

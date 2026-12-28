@@ -1934,7 +1934,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: forty-three verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-four verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -2009,7 +2009,7 @@ tervin ctl contribute '{"kind":"status","text":"indexing","done":412,"unit":"fil
 tervin ctl read-form <form-id>
 ```
 
-`contribute` and `read-form` are **unstable: may change without notice**. Both take the nonce
+`contribute`, `read-form` and `agent-team` are **unstable: may change without notice**. The first two take the nonce
 from `TERVIN_SIDECAR_TOKEN`. A sidecar can offer a status, badge, row, form or finding. A badge whose `target` is a
 pane's id is drawn in that pane's header, and one whose `target` is a Task's id or key on its card on Board, as is a row
 with a Task as its `target`; the rest is in Settings. A badge, and a row on a Task, cannot use words such as "approved",
@@ -2426,6 +2426,30 @@ line and mean the verb beside them, with its rules and its limits:
 `-t` takes a pane id from `list-panes`, and a window is named by a pane in it. `list-panes` and
 `list-windows` are Tervin's own and print JSON, the second of Tervin's windows, where tmux's are tabs. Any other tmux word or flag is refused by name, with why, rather than
 passed over: `resize-pane`, `split-window -t` and `wait-for` among them.
+
+### Claude's agent teams as splits
+
+Claude Code can show an agent team's members in tmux splits. With **Open Claude's agent teams as
+splits** on (Settings, Bridge; off by default, and it needs external control on), a `claude` you start
+at the prompt of a new pane finds a `tmux` of Tervin's, and the members open as Tervin's splits beside it.
+Claude must be set to use panes: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 claude --teammate-mode auto`.
+
+You approve each member's start once, in Tervin, whatever your rules allow; a rule can refuse it. A lead
+may have four such panes open, reaches no pane it did not open, and never takes your keyboard. Any
+`tmux` call that is not the team's runs your own `tmux`. Nothing else in the pane sees a difference:
+`tmux`, vim and your prompt find no `TMUX`, and inside a tmux of your own Claude uses that one.
+
+**Observed: partly.** It was tested with a program that makes the calls Claude Code is known to make, and
+no real team has been seen here. What it does less than tmux:
+
+- Splits are `split-pane`'s, so only in a folder inside the open project or your home, and no other.
+- Splits are halves, and Claude's calls to arrange, resize or colour panes are accepted and do nothing.
+- Closing a member's pane is refused while something still runs in it, unless a rule of yours allows it.
+- A pane that runs `claude` with no shell, a nushell or PowerShell pane, `claude` by its full path, and a
+  shell whose own tools rewrite PATH at each prompt do not get it. The team then stays in Claude's window.
+- Inside what it takes for tmux, Claude draws no images, and its notifications may not reach Tervin.
+
+`tervin ctl agent-team`, which that `tmux` runs, is unstable: do not script against it.
 
 ### Notices
 

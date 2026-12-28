@@ -275,6 +275,7 @@ const KEPT_OUT: &[&str] = &[
     "bridge",
     "ctl",
     "external_control",
+    "agent_teams",
     "consent",
     "projects",
     "clipboard",

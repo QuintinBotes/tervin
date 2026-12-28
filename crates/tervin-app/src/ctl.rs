@@ -143,6 +143,8 @@ pub mod parity;
 pub mod screen;
 pub mod screen_wait;
 pub mod splits;
+pub mod stand_in;
+pub mod teams;
 mod tmux_words;
 pub mod watch;
 pub mod windows;
@@ -746,6 +748,8 @@ pub struct CtlDeps {
     /// The pane the caller's own process lineage was traced to, set the same way. The one answer
     /// to "which pane is asking": an id a request states is never read as it.
     pub caller_pane: Option<String>,
+    /// Whether this is an agent team's request (#1027), which its own switch ends as well.
+    pub team: bool,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -833,8 +837,11 @@ pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program t
 
 impl CtlDeps {
     /// Why nothing may be done for a request now, as the end of a sentence: external control was
-    /// switched off while it was being answered.
+    /// switched off while it was being answered, or, for an agent team's, its own switch was.
     pub(crate) fn off(&self) -> Option<String> {
+        if self.team && !teams::is_enabled(&self.store) {
+            return Some("opening agent teams as splits was switched off".to_string());
+        }
         self.stopped
             .load(Ordering::Acquire)
             .then(|| "external control was switched off".to_string())
@@ -920,6 +927,7 @@ impl CtlDeps {
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             caller_pane: None,
+            team: false,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
@@ -1399,6 +1407,8 @@ enum Request {
     Contribute(Map<String, Value>),
     // The same, so a text, a submit or a pane id in one is refused by name rather than ignored.
     SplitPane(Map<String, Value>),
+    /// Tervin's stand-in for `tmux`, for an agent team (#1027).
+    AgentTeam(Map<String, Value>),
     ReadForm(Map<String, Value>),
 }
 
@@ -1566,6 +1576,8 @@ pub struct CtlStatus {
     pub socket: Option<String>,
     /// Who the surface answers, read back from the stored row: `spawned` or `same-user`.
     pub mode: &'static str,
+    /// Whether Claude Code may open its agent teams' members as splits, through this surface.
+    pub agent_teams: teams::TeamsStatus,
 }
 
 /// The status as the running process knows it.
@@ -1580,6 +1592,7 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
         listening: socket.is_some(),
         socket,
         mode: Mode::read(&state.store).word(),
+        agent_teams: teams::status(&state.store),
     }
 }
 
@@ -2152,6 +2165,7 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
         Request::SplitPane(fields) => splits::split(deps, &fields),
+        Request::AgentTeam(fields) => teams::answer(deps, fields),
         Request::ListThreads => list_threads(deps),
         Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
         Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
@@ -3065,6 +3079,40 @@ pub(crate) fn no_terminal(deps: &CtlDeps, pane_id: &str) -> String {
 }
 
 fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    if submit {
+        return submit_as(
+            deps,
+            pane_id,
+            text,
+            tool,
+            tervin_core::Answering::Policy,
+            "",
+        );
+    }
+    typed(deps, pane_id, text, tool, None)
+}
+
+/// `send-text --submit`, answered as `answering` says: under `HumanOnce` the person decides each
+/// one, whatever a rule allows, and a rule that denies still denies. `note` is added to what the
+/// approval says will happen.
+fn submit_as(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    answering: tervin_core::Answering,
+    note: &str,
+) -> Value {
+    typed(deps, pane_id, text, tool, Some((answering, note)))
+}
+
+fn typed(
+    deps: &CtlDeps,
+    pane_id: &str,
+    text: &str,
+    tool: &str,
+    submit: Option<(tervin_core::Answering, &str)>,
+) -> Value {
     let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
         return refused_unread(deps, tool, text, no_terminal(deps, pane_id));
     };
@@ -3072,14 +3120,14 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // prompt is putting words at the user's cursor, which is worth a record whether
     // or not a return follows.
     let ctx = deps.context(tool, pane.cwd.as_str());
-    if let Some(reason) = refusal(deps, Some(pane_id), text, submit) {
+    if let Some(reason) = refusal(deps, Some(pane_id), text, submit.is_some()) {
         audit(deps, &ctx.actor, text, "denied", &reason);
         return error(reason);
     }
 
-    if !submit {
+    let Some((answering, note)) = submit else {
         return fill(deps, &ctx, pane_id, text);
-    }
+    };
 
     // Before the rules, so nobody is asked about a line that could run anywhere (#922).
     let pane = placed(deps, pane);
@@ -3111,13 +3159,14 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
         text
     };
 
-    let (decision, held) = ask::evaluate(
+    let (decision, held) = ask::evaluate_as(
         deps,
         &ctx,
         effective,
         rules_engine::ActionKind::Command,
         None,
-        Some(ask::where_it_runs(&pane)),
+        Some(format!("{}{note}", ask::where_it_runs(&pane))),
+        answering,
     );
     match decision {
         Decision::Allow { reason, .. } => {
@@ -4624,6 +4673,7 @@ mod tests {
             )),
             origin: None,
             caller_pane: None,
+            team: false,
         };
         (deps, calls)
     }

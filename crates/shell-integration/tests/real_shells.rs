@@ -1746,6 +1746,39 @@ fn posix_and_fish_probes() -> Vec<Probe> {
     probes
 }
 
+/// After the startup files, which set PATH outright, and gone from what the shell hands on (#1027).
+#[test]
+fn the_folder_for_agent_teams_is_first_on_path_and_the_variable_naming_it_is_gone() {
+    for probe in posix_and_fish_probes() {
+        for (named, want) in [
+            ("/for agents/bin", "[/for agents/bin] []"),
+            ("", "[/usr/bin] []"),
+        ] {
+            let (rc, set) = match probe.shell {
+                Shell::Fish => ("fish/config.fish", "set -gx PATH /usr/bin /bin\n"),
+                Shell::Bash => (".bash_profile", "PS1='$ '\nPATH=/usr/bin:/bin\n"),
+                _ => (".zshrc", "PROMPT='%# '\nPATH=/usr/bin:/bin\n"),
+            };
+            std::fs::write(probe._config.0.join(rc), set).unwrap();
+            let mut env = probe.env.clone();
+            env.push(("TERVIN_AGENT_TEAMS", named.to_string()));
+            let observed = observe_with_env(
+                probe.shell,
+                &probe.program,
+                probe.args,
+                r#"/bin/sh -c 'echo "[${PATH%%:*}] [$TERVIN_AGENT_TEAMS]"'"#,
+                &env,
+            );
+            assert!(
+                observed.text.contains(want),
+                "{}: {}",
+                probe.program.display(),
+                observed.text
+            );
+        }
+    }
+}
+
 /// `text` as an expression `shell` evaluates to exactly those bytes, typed in printable ASCII.
 ///
 /// A control byte typed raw through the PTY is read by the line editor before the shell

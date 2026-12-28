@@ -3742,6 +3742,7 @@ export const STRINGS = {
   "settings.lookAgain.found":
     "Looked again: {observed} found, {absent} not found, {unproven} could not be checked. {names}",
   "settings.label.externalControl": "External control",
+  "settings.label.agentTeams": "Open Claude's agent teams as splits",
   "settings.label.ctlMode": "Who external control answers",
   "settings.ctlMode.spawned": "Programs started in a Tervin pane",
   "settings.ctlMode.sameUser": "Any program running as you",
@@ -4139,6 +4140,10 @@ export const STRINGS = {
     "Only a program started in a Tervin pane, checked on each request, new tab and run workflow included. This is a narrowing, not a boundary: a program running as you can still type into a pane.",
   "settings.ctlMode.sameUser.why":
     "Tervin answers every program you run, anywhere on this Mac, as it did before this choice existed, new tab and run workflow included. Only a sidecar and the programs it starts can act under its name.",
+  "settings.agentTeams.why":
+    "Off by default. On, claude started at a prompt in a new pane is told it runs inside tmux and is given Tervin's stand-in for it, so each member of an agent team opens as a split, at most four. You approve each member before it starts, once each, whatever your rules allow. Any other tmux call runs your own tmux. Claude Code opens panes only with agent teams on and teammateMode set to auto in its settings. While this is on, its images, notifications and copies are wrapped for tmux and may not reach Tervin. A shell on another machine or in a container is given none of it.",
+  "settings.agentTeams.needs":
+    "External control is off, so claude keeps its team in its own window until you turn it on.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine, what each agent Thread was last doing, and check that the ledger's seals still agree. It does nothing on your machine, and there is no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.knowledge.hint":

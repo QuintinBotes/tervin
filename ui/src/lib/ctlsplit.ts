@@ -20,14 +20,14 @@ export function splitBeside(
   store: typeof useWorkspace,
   paneId: string,
   asked: NonNullable<CtlWindowAct["split"]>,
-  makePane: (cwd: string) => Pane,
+  made: Pane,
 ): boolean {
   const s = store.getState();
   const tab = s.tabs.find((each) => each.root && listPanes(each.root).includes(paneId));
   if (!tab?.root) return false;
   const panes = listPanes(tab.root);
   if (tab.tmuxCc || panes.some((id) => followed(s, id))) return false;
-  const pane: Pane = { ...makePane(asked.cwd), splitToken: asked.token };
+  const pane: Pane = { ...made, splitToken: asked.token };
   // The pane split becomes half of one, a new component: unmarked, its shell would end with it.
   for (const id of panes) beginPaneMove(id);
   const direction = asked.direction === "down" ? "column" : "row";

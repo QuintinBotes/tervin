@@ -612,6 +612,7 @@ mod scripting_dictionary {
                 )),
                 origin: None,
                 caller_pane: None,
+                team: false,
                 splits: Arc::default(),
                 stopped: Arc::default(),
             };

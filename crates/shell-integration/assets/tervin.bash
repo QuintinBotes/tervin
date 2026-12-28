@@ -567,5 +567,13 @@ fi
 # `133;C`/`133;D` pair at the start of every bash pane, naming a line the user never
 # typed. Anything armed from this file arms itself against the rest of this file.
 
+# With "agent teams" on, Tervin names one directory here, holding a `claude` that runs yours with
+# Tervin's stand-in for tmux (#1027). In front of your own PATH, so after your startup files, and
+# unset, so a shell on another machine or in a container is handed neither.
+if [ -n "${TERVIN_AGENT_TEAMS:-}" ]; then
+  PATH="$TERVIN_AGENT_TEAMS:$PATH"
+  unset TERVIN_AGENT_TEAMS
+fi
+
 __tervin_report_cwd
 __tervin_mark "133;A" 65
