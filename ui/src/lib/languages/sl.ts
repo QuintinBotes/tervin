@@ -8163,6 +8163,217 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.dependentsAreNeitherChangedNor":
     "{n, plural, one {# odvisen element ni} two {# odvisna elementa nista} few {# odvisni elementi niso} other {# odvisnih elementov ni}} niti spremenjen niti preizkušen, od skupno {total}, ki jih ima {m, plural, one {# spremenjen simbol} two {# spremenjena simbola} few {# spremenjeni simboli} other {# spremenjenih simbolov}}, po Proofmesh pri posnetku {snapshot} ({commit}).",
   "reach.askingProofmesh": "Sprašujem Proofmesh…",
+  "reach.checkWhatThisChangeReaches": "Preveri, do kod sega ta sprememba (Proofmesh)",
+  "reach.proofmeshCouldNotAnswer": "Proofmesh ni mogel odgovoriti: {problem}",
+  "reach.commits": "Commiti {base}..{head}.",
+  "reach.uncommittedWorkHereIsNot":
+    "Necommitano delo tukaj ni zajeto: Proofmesh bere commite, zato se preveri, ko agent naredi commit.",
+  "reach.whichChangedNeitherChangedNor":
+    "{name} {relation} {onName} ({onPath}:{onLine}), ki se je spremenil; ne spremenjen ne preizkušen. Podlaga: {basis}.",
+  "reach.moreNotListed": "še {n} ni navedenih.",
+  "reach.proofmeshFoundNoTestThat": "Proofmesh ni našel testa, ki bi segel do te spremembe.",
+  "reach.testsThatReachThisChange": "Testi, ki po Proofmeshu segajo do te spremembe: {tests}.",
+  "reach.theListMayMissTests": "Na seznamu testi morda manjkajo: {testsIncomplete}",
+  "reviewVoice.noSheetAndNothingWas": "Ni lista in nič ni bilo poslano: {reason}",
+  "reviewVoice.itDidNotRun": "Ni se zagnal: {reason}",
+  "reviewVoice.tervinHasNoAnswerAbout": "Tervin o tem pregledu nima odgovora in morda se je zagnal: {reason}",
+  "reviewVoice.stopDidNotReachThe": "Ustavi ni dosegel pregleda.",
+  "reviewVoice.inReviewVoicesStore": "{stdout} V shrambi review-voice.",
+  "reviewVoice.reviewVoiceGaveNoAccount": "review-voice o zagonu {runId} ni podal poročila. {out}",
+  "reviewVoice.readingTheCommits": "Berem commite…",
+  "reviewVoice.reviewCommitsWithReviewVoice": "Preglej commite z Review Voice",
+  "reviewVoice.reviewAgainstWithReviewVoice": "Preglej {head} glede na {base} z review-voice {version}",
+  "reviewVoice.withTheConfigurationIn": "z nastavitvijo v {claudeConfigDir}",
+  "reviewVoice.sendsTheDiffOfThe":
+    "Pošlje diff commitov od {mergeBase} do {head} ({length}) Claudu, prek Claude Code na {claude}{sheet}. Zaračuna se računu, v katerega je ta prijavljen, česar Tervin ni preveril.",
+  "reviewVoice.itsAgentsMayReadAny":
+    "Njegovi agenti lahko berejo katero koli datoteko tega commita in vse, kar review-voice da v mapo pregleda: spremenjene datoteke, kot so bile pred njim, zadnjih deset commitov na vsaki, kdo je commite napisal, njegova poročila o spremembi in njegovo nastavitev pri osnovnem commitu, skupaj z imeni pregledovalcev in ukazi. Kar preberejo, gre tudi Claudu.",
+  "reviewVoice.excerptsOfPastReviewsFrom":
+    "Zraven lahko gredo odlomki preteklih pregledov iz {store}: vaši in morebitni od drugih ljudi ali iz drugih repozitorijev, ki jih je review-voice tja sinhroniziral. Pregled se tam zabeleži, pod {repository}.",
+  "reviewVoice.uncommittedChangesAreNotReviewed":
+    "Necommitane spremembe se ne pregledajo. Na GitHub se nič ne objavi in ukazi repozitorija se ne poženejo. Njegovi agenti tečejo pod omejitvami review-voice, ne pod Tervin Rules.",
+  "reviewVoice.reviewVoiceLeftOutA": "review-voice je izpustil dokument z dogovori: {line}",
+  "reviewVoice.reviewingAgainst": "Pregledujem {head} glede na {base}, {floor}:{seconds}",
+  "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} na {short} glede na {base}",
+  "reviewVoice.reviewVoiceLeftNoDiff": "review-voice ni pustil diffa za primerjavo z listom.",
+  "reviewVoice.theDiffReviewVoiceTook": "Diff, ki ga je vzel review-voice, ni tisti, ki ga je pokazal list.",
+  "reviewVoice.heldBack": "Zadržano, {verdict}: {reason}",
+  "reviewVoice.runInReviewVoicesStore": "Zagon {runId} v shrambi review-voice.",
+  "reviewVoice.thereIsNoReportTo": "Ni poročila za narisati. {out}",
+  "reviewVoice.stoppedAfterSSoThese": "Ustavljeno po {stoppedAfterSecs} s, zato to ni celoten pregled.",
+  "reviewVoice.onASignal": "ob signalu",
+  "reviewVoice.reviewVoiceExitedSoThis":
+    "review-voice se je končal z {exit}, zato to ni dokončan pregled. {stderr}",
+  "reviewVoice.reviewVoiceRaisedNoFinding": "review-voice ni sprožil nobene ugotovitve",
+  "reviewVoice.raised": "sproženih: {n}",
+  "reviewVoice.heldBack2": ", zadržanih: {n}",
+  "rewrite.yourProjectDirectory": "Vaša projektna mapa",
+  "rewrite.readingTheStashes": "Berem stashe.",
+  "rewrite.thereIsNoStashIn": "V tem repozitoriju ni stasha.",
+  "rewrite.stashesBelongToTheWhole":
+    "Stashi pripadajo celotnemu repozitoriju, ne glede na to, v kateri delovni kopiji so nastali.",
+  "rewrite.apply": "Uporabi",
+  "rewrite.appliedToAndKept": "Uporabljeno v {where} in obdržano.",
+  "rewrite.pop": "Vzemi (pop)",
+  "rewrite.appliedToAndTakenOff":
+    "Uporabljeno v {where} in odstranjeno s seznama. git stash store {sha} ga vrne.",
+  "rewrite.drop": "Zavrzi",
+  "rewrite.thisTakesOffTheList": "To vzame »{subject}« s seznama, ne da bi ga uporabilo.",
+  "rewrite.droppedUntilGitCleansUp": "Zavrženo. Dokler git ne počisti, ga git stash store {sha} vrne.",
+  "rewrite.pick": "Pick",
+  "rewrite.squash": "Squash",
+  "rewrite.reword": "Reword",
+  "rewrite.drop2": "Drop",
+  "rewrite.chooseWhoseCopyOfThe":
+    "Izberite, čigavo kopijo repozitorija preložiti z rebase na vašo projektno mapo.",
+  "rewrite.readingTheCommits": "Berem commite.",
+  "rewrite.commitsOfOldestFirstOnto":
+    "{n, plural, one {# commit} two {# commita} few {# commiti} other {# commitov}} veje {branch}, najstarejši najprej, na {target}, kjer je vaša projektna mapa.",
+  "rewrite.thisCopyOfTheRepo":
+    "Ta kopija repozitorija ali vaša projektna mapa se je premaknila, odkar so bili ti commiti prebrani. Osvežite, da jih preberete znova.",
+  "rewrite.runTheRebase": "Poženi rebase",
+  "rewrite.andLeavesOut": "in izpusti {dropped}",
+  "rewrite.tervinStoresEachNewMessage":
+    "Tervin vsako novo sporočilo najprej shrani v git; ukaz ga imenuje po ID-ju.",
+  "rewrite.thisRewritesRunItWhen":
+    "To prepiše {branch}{dropped}. Poženite ga, ko v tej kopiji repozitorija ne dela noben agent. git branch <name> {headSha} vrne, kar je zamenjal.{steps}",
+  "rewrite.theRebaseStoppedPartwaySettle": "Rebase se je ustavil na pol. Uredite ga pod Konflikti. {stopped}",
+  "rewrite.theRebaseStoppedPartway": "Rebase se je ustavil na pol.",
+  "rewrite.rebasedGitBranchNameBrings":
+    "Preloženo z rebase. git branch <name> {before} vrne, kar je zamenjal.",
+  "rewrite.chooseWhoseCopyOfThe2": "Izberite, čigave kopije repozitorija si želite ogledati kontrolne točke.",
+  "rewrite.readingTheCheckpoints": "Berem kontrolne točke.",
+  "rewrite.noCheckpointYetOneIs":
+    "Še ni kontrolne točke. Ena se naredi pred vsakim pozivom agentu in po vsakem ukazu, ki se tu konča.",
+  "rewrite.takenBeforeEachPromptWent":
+    "Narejene pred vsakim pozivom agentu in po vsakem ukazu, ki se je tu končal, najnovejše najprej. Datoteke, ki jih git prezre, in repozitoriji, klonirani znotraj tega, niso v njih, obnovitev pa jih pusti pri miru. Pred obnavljanjem ustavite agenta.",
+  "rewrite.restore": "Obnovi",
+  "rewrite.thisPutsTheFilesIn":
+    "To vrne datoteke v tej kopiji repozitorija v stanje, kot so bile tukaj. Commiti ostanejo, kot so. Tervin najprej naredi kontrolno točko datotek, kot so zdaj, zato se nič ne izgubi.",
+  "rewrite.restoredCheckpointHoldsTheFiles":
+    "Obnovljeno. Kontrolna točka {before} hrani datoteke, kot so bile, in njena obnovitev jih vrne.",
+  "verdict.currentRole": "{roleName} (trenutna Role)",
+  "verdict.noRole": "Brez Role",
+  "verdict.runtimeNotRecorded": "izvajalno okolje ni zabeleženo",
+  "verdict.runtimeLastRecorded": "{runtimeName} (nazadnje zabeleženo izvajalno okolje)",
+  "verdict.testsReportedInTheOutput":
+    ", testi, sporočeni v izpisu {testsCommand}: uspešnih {passed}, spodletelih {failed}",
+  "verdict.noTestRunObserved": ", zagon testov ni opažen",
+  "verdict.on": "{role} na {runtime}{tests}",
+  "verdict.itsChangeCouldNotBe": "Njegove spremembe ni bilo mogoče prebrati",
+  "verdict.changedSinceTheBase": "od osnove spremenjeno: {files}",
+  "verdict.outsideThisProjectsDirectoryWhich":
+    "{outside} zunaj mape tega projekta, kar odobritev prav tako združi",
+  "verdict.notCommittedWhichAnApproval": "necommitanih {uncommitted}, česar odobritev ne združi",
+  "verdict.testsReportedInTheOutput2":
+    "Testi, sporočeni v izpisu {testsCommand}: uspešnih {passed}, spodletelih {failed}",
+  "verdict.noTestRunObserved2": "Zagon testov ni opažen",
+  "verdict.pendingVerdictsCouldNotBe": "{failure} Čakajočih razsodb ni bilo mogoče osvežiti: {reason}",
+  "verdict.approve": "Odobri",
+  "verdict.approveAndMerge": "Odobri in združi",
+  "verdict.pickedOnTheVerdictIs": "Na {key} je izbrana {title}. Razsodba je o njenem delu.",
+  "verdict.recordingTheVerdict": "Beležim razsodbo",
+  "verdict.waitingForGithub": "Čakam na GitHub",
+  "verdict.readingPendingVerdicts": "Berem čakajoče razsodbe",
+  "verdict.chooseTheTaskThisVerdict": "Izberite Task, na katerega se nanaša razsodba",
+  "verdict.pickALaneFirst": "Najprej izberite stezo",
+  "verdict.thePickedLanesBranchCould": "Veje izbrane steze ni bilo mogoče prebrati",
+  "verdict.reconcileTheIncompleteLaunchBefore": "Pred Odobri in združi uskladite nedokončan zagon",
+  "verdict.writeANoteBeforeSend": "Pred Vrni nazaj ali Zavrni napišite opombo",
+  "verdict.writeTheReasonForApproving": "V opombi napišite razlog za odobritev mimo Unknota",
+  "verdict.approvedAtNothingIsMerged": "{key}: odobreno pri {head}. Nič ni združeno.",
+  "verdict.approvedGithubHadAlreadyMerged":
+    "Odobreno. GitHub ga je že združil; delovno drevo in veja sta obdržana.",
+  "verdict.approvedAndSquashMergedThe": "Odobreno in združeno s squash; delovno drevo in veja sta izbrisana.",
+  "verdict.approvedNoWorktreeToDelete":
+    "Odobreno. Ni delovnega drevesa za izbris in nobena združitev ni bila izvedena.",
+  "verdict.rejectedAndCancelledAnyWorktree":
+    "Zavrnjeno in preklicano; morebitno delovno drevo je obdržano do arhiviranja.",
+  "verdict.sentBackToInProgress": "Vrnjeno v V delu, z opombo kot naslednjim pozivom.",
+  "verdict.sentBackToReadyFor":
+    "Vrnjeno v Pripravljeno za agenta s pripeto opombo. V tem oknu ni Threada za poziv.",
+  "verdict.itsCardSaysWhatBecame": "Njegova kartica pove, kaj se je zgodilo z drugimi stezami.",
+  "verdict.pickTheLaneThisVerdict":
+    "Izberite stezo, na katero se nanaša razsodba. Njeno delo postane delo Taska in izbira se naredi enkrat.",
+  "verdict.rejectNeedsNoPickIt":
+    "Zavrni ne potrebuje izbire: ustavi vsako stezo in obdrži njihova delovna drevesa, dokler Task ni arhiviran.",
+  "verdict.anyVerdictStopsTheOther":
+    "Vsaka razsodba ustavi druge steze. Odobri nato odstrani njihova delovna drevesa, kjer ni nič necommitanega, in obdrži njihove veje. Datoteke, ki jih git prezre, gredo z delovnim drevesom.",
+  "verdict.reconcileTheIncompleteLaunchBefore2":
+    "Pred Odobri in združi uskladite nedokončan zagon; manjka zapis o njegovi veji ali delovnem drevesu.",
+  "verdict.worktreeRejectKeepsItUntil":
+    "Delovno drevo: {worktree}. Zavrni ga obdrži do arhiviranja; Odobri in združi po opravljeni združitvi izbriše njega in njegovo vejo.",
+  "verdict.noWorktreeToDeleteApprove":
+    "Ni delovnega drevesa za izbris. Odobri zabeleži razsodbo brez združitve.",
+  "verdict.or": "{approveLabel} ali",
+  "verdict.aRunningThreadWasObserved":
+    "Ob zadnji osvežitvi je bil v tem oknu opažen tekoč Thread. Vrni nazaj pred pošiljanjem te opombe preveri znova; {github}Zavrni ga prosi, naj se ustavi.",
+  "verdict.noThreadToPromptWas":
+    "Ob zadnji osvežitvi v tem oknu ni bil opažen noben Thread za poziv. Vrni nazaj preveri znova in pripne opombo k Pripravljeno za agenta, če noben ne teče.",
+  "verdict.threadLivenessCoversThisWindow":
+    "Ali Thread živi, se ve samo za to okno; Thread pod nadzornikom, ki ga to okno ni nikoli zagnalo, tu ni opažen.",
+  "verdict.squashIntoAsReviewLast": "Squash v {landsOn}, kot ga je Review nazadnje prebral",
+  "verdict.squashIntoTheProjectsBranch":
+    "Squash v vejo projekta, ki je tu imenovana, ko se prebere sprememba Taska",
+  "verdict.perProjectSquashMergeOr":
+    "{landsOn}. Nastavitve squash, merge ali rebase po projektih še niso narejene.",
+  "verdict.theCommitMessageUsesThe":
+    "Sporočilo commita uporabi ključ Taska, naslov in razpoložljivo pripisovanje; urejanje tukaj še ni narejeno.",
+  "verdict.theLanesConvergedEveryOne":
+    "Steze so prišle do istega: vsaka, ki je tekla, je commitala isto vsebino",
+  "verdict.taskAwaitingVerdict": "Task čaka na razsodbo",
+  "verdict.chooseATask": "Izberite Task",
+  "verdict.tasksInReview": "Taski v Review",
+  "verdict.noGateWasRecordedFor": "Za ta Task ni bila zabeležena nobena zapora",
+  "verdict.sendBack": "Vrni nazaj",
+  "verdict.reject": "Zavrni",
+  "runs.theRunsCouldNotBe": "Zagonov ni bilo mogoče prebrati",
+  "runs.readRunsAgain": "Znova preberi zagone",
+  "runs.noRunsMatchThisPage": "Na tej strani se noben zagon ne ujema",
+  "runs.showNewestRuns": "Pokaži najnovejše zagone",
+  "runs.newTabInTheCommand": "Nov zavihek v paleti ukazov",
+  "runs.opensAShellItsFinished": "odpre lupino; njeni končani ukazi se pojavijo tukaj.",
+  "runs.theTraceCouldNotBe": "Sledi ni bilo mogoče prebrati",
+  "runs.readTraceAgain": "Znova preberi sled",
+  "runCheckpoints.passed": "uspešnih: {passed}",
+  "runCheckpoints.failed": "spodletelih: {failed}",
+  "runCheckpoints.theSameFilesAsThe": "Iste datoteke kot v izpisanem commitu",
+  "runCheckpoints.unchangedSinceTheCheckpointBefore": "Nespremenjeno od prejšnje kontrolne točke",
+  "runCheckpoints.sinceTheCheckpointBefore": "od prejšnje kontrolne točke spremenjeno: {changed}",
+  "runCheckpoints.checkpointsOnRun": "Kontrolne točke na run_{thread}",
+  "runCheckpoints.readingTheCheckpoints": "Berem kontrolne točke.",
+  "runCheckpoints.noCheckpointsYetOneIs":
+    "Še ni kontrolnih točk. Ena se naredi po vsakem ukazu, ki se konča v kopiji repozitorija tega Threada.",
+  "runCheckpoints.tervinHoldsNoCheckpointOf":
+    "Tervin nima kontrolne točke ukazov tega Threada. Naredijo se le za agenta z lastno kopijo repozitorija in gredo, ko je ta kopija odstranjena.",
+  "runs.you": "Vi",
+  "runs.sidecarTervinStarted": "{name} (spremljevalni proces, ki ga je zagnal Tervin)",
+  "runs.extensionsProgram": "{id} (program razširitve)",
+  "runs.notKnown": "ni znano",
+  "runs.anActorThisBuildCannot": "izvajalec, ki ga ta različica ne more prebrati",
+  "runs.notObserved": "ni opaženo",
+  "runs.rowsCheckedEverySealAgreed": "preverjenih vrstic: {checked}; vsak pečat se je ujemal.",
+  "runs.firstBrokenSealRowRun":
+    "Prvi pokvarjen pečat: vrstica {atSeq}, zagon {runId}; preverjenih vrstic: {checked}. {detail}",
+  "runs.cannotReadRowRunRows":
+    "Vrstice {atSeq}, zagon {runId}, ni mogoče prebrati; preverjenih vrstic: {checked}. {detail}",
+  "runs.theEndDoesNotMatch": "Konec se ne ujema: {detail}; preverjenih vrstic: {checked}.",
+  "runs.sealCannotDecideAtRow":
+    "Pečat pri vrstici {atSeq}, zagon {runId}, ne more odločiti; preverjenih vrstic: {checked}. {detail}",
+  "runs.theTraceCouldNotBe2": "Sledi ni bilo mogoče kopirati: {reason}",
+  "runs.theChainCouldNotBe": "Verige ni bilo mogoče preveriti: {reason}",
+  "runs.runsRecordWhatHappenedThread":
+    "Zagoni beležijo, kaj se je zgodilo; dogodki Threada kažejo, kaj je bilo opaženo.",
+  "runs.thisPageReachedItsLimit": "; ta stran je dosegla omejitev, zato jih je morda še več",
+  "runs.rowsReadNewestFirst": "prebranih vrstic: {n}, najnovejše najprej{runs}.",
+  "runs.traceCopiedAsMarkdown": "Sled kopirana kot Markdown.",
+  "runs.theClipboardRefusedTheTrace": "Odložišče je sled zavrnilo.",
+  "runs.copiedAsAnUnsignedIn":
+    "Kopirano kot nepodpisana izjava in-toto. To ni podpis: kdorkoli lahko prepiše celotno datoteko, lahko z njo prepiše tudi verigo.",
+  "runs.theClipboardRefusedTheStatement": "Odložišče je izjavo zavrnilo.",
+  "settings.typeACommandLineTo": "Vtipkajte ukazno vrstico, ki jo želite najprej preizkusiti.",
+  "about.theAgentNativeTerminalWorkspace": "Terminalski delovni prostor, narejen za agente.",
+  "about.version": "Različica {version}",
 };
 
 export const READ: LanguageFile["READ"] = {};
