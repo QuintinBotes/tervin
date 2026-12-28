@@ -29,7 +29,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace } from "./app.harness";
 import { leaf, serialise } from "./lib/panes";
@@ -162,5 +162,82 @@ describe("a terminal opened while the window starts", () => {
     await mountApp();
     expect(load).not.toHaveBeenCalled();
     await openThen(() => refuse(new Error("no host")));
+  });
+});
+
+describe("a last session this window cannot read", () => {
+  const s = () => useWorkspace.getState();
+  const row = (tabs: unknown, version = 1) =>
+    JSON.stringify({ version, savedAt: "", activeTabIndex: 0, panes: [{ id: "old", title: "Shell", cwd: "/yesterday" }], tabs });
+  const yesterday = [{ title: "yesterday", titlePinned: true, tree: serialise(leaf("old")), activePaneId: "old" }];
+  const said = () => s().notices.some((notice) => /could not read your last session.*is kept/.test(notice));
+
+  /** Every write of a session there is, and all that can ask for one, the debounce included. */
+  async function started() {
+    const save = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    const writes = [
+      save,
+      vi.spyOn(api, "scrollbackSave").mockResolvedValue(undefined),
+      vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0),
+    ];
+    vi.spyOn(api, "workspaceList").mockResolvedValue([]);
+    await mountApp();
+    await waitFor(() => expect(s().bootstrapped).toBe(true), { timeout: 4000 });
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await s().saveSession(() => "what it printed");
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+    });
+    return { save, writes };
+  }
+
+  it.each([
+    ["a read that fails each time", () => Promise.reject(new Error("database is locked"))],
+    ["damaged JSON", async () => '{"version":1,"tabs":[{'],
+    ["a newer version", async () => row(yesterday, 99)],
+    ["tabs that are none", async () => row([{ title: "yesterday", tree: "junk" }])],
+    ["no tabs at all in what was read", async () => '{"version":1}'],
+  ])("is_kept_and_said_and_nothing_here_writes_over_it: %s", async (_, load) => {
+    vi.spyOn(api, "workspaceLoad").mockImplementation(load);
+    const { save, writes } = await started();
+    expect(s().tabs).toHaveLength(1);
+    expect(said()).toBe(true);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+
+    // Switched off, it is deleted as any session is, and from then on this window has its own.
+    await act(async () => {
+      s().setAppearance({ restoreSession: false });
+      await s().forgetSession();
+    });
+    expect(save.mock.lastCall![2]).toBe("");
+    await act(async () => {
+      s().setAppearance({ restoreSession: true });
+      await s().saveSession(() => null);
+    });
+    expect(JSON.parse(save.mock.lastCall![2]).tabs).toHaveLength(1);
+  });
+
+  it("is_read_again_where_the_first_reads_fail_and_then_comes_back", async () => {
+    const load = vi
+      .spyOn(api, "workspaceLoad")
+      .mockRejectedValueOnce(new Error("database is locked"))
+      .mockRejectedValueOnce(new Error("database is locked"))
+      .mockResolvedValue(row(yesterday));
+    const { save } = await started();
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(s().tabs.map((tab) => tab.title)).toEqual(["yesterday"]);
+    expect(said()).toBe(false);
+    expect(save).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no row", null],
+    ["a deleted one", ""],
+    ["a window left with no tab", JSON.stringify({ version: 1, savedAt: "", tabs: [], panes: [], activeTabIndex: 0 })],
+  ])("is_not_what_nothing_saved_is: %s", async (_, saved) => {
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(saved);
+    const { save } = await started();
+    expect(said()).toBe(false);
+    expect(JSON.parse(save.mock.lastCall![2]).tabs).toHaveLength(1);
   });
 });

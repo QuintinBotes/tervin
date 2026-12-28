@@ -21,7 +21,8 @@
 
 import { act, render, type RenderResult } from "@testing-library/react";
 import App from "./App";
-import type * as api from "./lib/api";
+import { vi } from "vitest";
+import * as api from "./lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
 import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
 import { GHOSTTY_OFF } from "./lib/ghostty";
@@ -160,6 +161,7 @@ export function resetWorkspace(): void {
     agentsPanelForceClosed: false,
     graphDockOpen: false,
     handoffWindow: null,
+    sessionUnread: false,
     tabs: [],
     panes: {},
     activeTabId: null,
@@ -368,6 +370,12 @@ export async function mountApp(): Promise<RenderResult> {
   // A test sweeping its own workspace is then cascading over that workspace's sheets
   // and no others, whether it is the first mount in the file or the sixtieth.
   releaseSheetsOfTornDownTerminals();
+  // No host here has a saved session, and a read that fails is tried again and then said. A test
+  // about that read has its own.
+  if (!vi.isMockFunction(api.workspaceLoad)) {
+    const load = api.workspaceLoad;
+    vi.spyOn(api, "workspaceLoad").mockImplementation((id) => load(id).catch(() => null));
+  }
   const view = render(<App />);
   await act(async () => {
     // A 50ms ceiling, which is two orders of magnitude more than the handful of

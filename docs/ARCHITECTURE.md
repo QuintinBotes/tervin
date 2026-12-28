@@ -5148,7 +5148,8 @@ does this; quitting destroys windows without one, so every window's session surv
 (`window::session_id`, `sessionIdFor`). At launch `window::restore_others` opens every later
 window with a saved session, and each page restores its own. `scrollback_retain` keeps the union of
 every window's last list, seeded from each restored window's snapshot, so one window's save does not
-delete another's output. Switching off Reopen last session deletes every window's row.
+delete another's output. Switching off Reopen last session deletes every window's row. A window whose own row cannot
+be read, or cannot be used (damaged, or a newer version), sets `sessionUnread` and saves nothing until that row is deleted.
 
 **Shared state.** The project root is the process's: a window that moves it tells the others,
 which adopt it. The host reads "Reopen last session" itself (`window::restore_enabled`), so a window

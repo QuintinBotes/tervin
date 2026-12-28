@@ -84,6 +84,7 @@ import {
   buildSnapshot,
   conversationOf,
   fileOf,
+  holdsNoTab,
   parseSnapshot,
   planRestore,
   isWindowSessionId,
@@ -944,6 +945,21 @@ async function deleteSavedSession(): Promise<void> {
   ]);
   const refused = answers.find((answer) => answer.status === "rejected");
   if (refused) throw refused.reason;
+  useWorkspace.setState({ sessionUnread: false });
+}
+
+/** Waits before each later read of the saved session: a database another write holds is soon free. */
+const READ_SESSION_AGAIN_MS = [250, 1000];
+
+async function readSavedSession(): Promise<string | null> {
+  for (const wait of READ_SESSION_AGAIN_MS) {
+    try {
+      return await api.workspaceLoad(sessionIdFor(api.windowLabel()));
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return api.workspaceLoad(sessionIdFor(api.windowLabel()));
 }
 
 /**
@@ -3987,6 +4003,11 @@ interface WorkspaceActions {
    * state a person can reach by closing the last one, and it has to be saveable.
    */
   bootstrapped: boolean;
+  /**
+   * A last session is saved that this window could not read, so it saves none of its own over it
+   * (#1050). Until the saved one is deleted, which switching restore off does.
+   */
+  sessionUnread: boolean;
   /** Startup has decided the panes. Idempotent; nothing sets it back. */
   markBootstrapped: () => void;
   /**
@@ -6241,6 +6262,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   welcomeOpen: false,
   profileMenuOpen: false,
   bootstrapped: false,
+  sessionUnread: false,
 
   tabs: [],
   panes: {},
@@ -6651,7 +6673,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     await saveAfterDelete(async () => {
       const state = get();
       // It may have been switched off while this waited.
-      if (!state.appearance.restoreSession) return;
+      if (!state.appearance.restoreSession || state.sessionUnread) return;
       const snapshot = buildSnapshot(state, new Date().toISOString());
       try {
         await api.workspaceSave(
@@ -6947,13 +6969,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // keep the last session away, and the next save would write over it (#1050).
     if (get().bootstrapped) return false;
 
-    let snapshot;
-    try {
-      snapshot = parseSnapshot(await api.workspaceLoad(sessionIdFor(api.windowLabel())));
-    } catch {
+    const unread = () => {
+      set({ sessionUnread: true });
+      get().pushNotice(t("session.unread"));
       return false;
+    };
+    let saved;
+    try {
+      saved = await readSavedSession();
+    } catch {
+      return unread();
     }
-    if (!snapshot) return false;
+    if (holdsNoTab(saved)) return false;
+    const snapshot = parseSnapshot(saved);
+    if (!snapshot) return unread();
 
     const mayStart = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
       ? await askWhichMayStart()
@@ -6969,7 +6998,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       mayStart,
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
-    if (plan.tabs.length === 0) return false;
+    if (plan.tabs.length === 0) return unread();
 
     // `restoreKey` is what lets each pane find the output saved against the pane it
     // replaces; the ids themselves cannot be reused, since they name dead processes.

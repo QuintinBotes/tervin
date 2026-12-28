@@ -1305,6 +1305,8 @@ describe("session restore", () => {
     vi.spyOn(api, "workspaceLoad").mockRejectedValue(new Error("database is locked"));
     useWorkspace.setState({ appearance: DEFAULT_APPEARANCE, tabs: [] });
     await expect(useWorkspace.getState().restoreSession(() => stubPane())).resolves.toBe(false);
+    // This file shares one store, and a session left unread stops every save after it.
+    useWorkspace.setState({ sessionUnread: false });
   });
 });
 
