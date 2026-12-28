@@ -1684,6 +1684,400 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.effort.why": "Hoeveel redenering om te bestee.{scope}",
   "thread.effort.perModel":
     "Hierdie runtime publiseer redeneringsvlakke per model. Kies 'n model om dié te sien wat dit aanvaar.",
+  "thread.startMode.label": "Beginmodus",
+  "thread.startMode.why": "In watter modus 'n Thread begin.{scope}",
+  "thread.startMode.default": "Beginmodus: verstek",
+  "thread.nextThread": "volgende Thread",
+  "thread.nextThread.why": "Dit geld wanneer die volgende Thread begin",
+  "thread.cwd.pinned.why": "Vasgespeld. Die volgende Thread begin hier.",
+  "thread.cwd.following.why": "Volg die gefokusde paneel. Klik om 'n ander gids te tik.",
+  "thread.cwd.pinnedPrefix": "vasgespeld · ",
+  "thread.cwd.unpin": "maak los",
+  "thread.cwd.unpin.why": "Volg weer die gefokusde paneel",
+  "thread.cwd.label": "Gids vir die volgende Thread",
+  "thread.destination.running": "Hierdie prompt gaan aan die Thread wat in {cwd} werk.",
+  "thread.destination.runningUnknown":
+    "Hierdie prompt gaan aan die lopende Thread, wat nie gerapporteer het in watter gids dit werk nie.",
+  "thread.destination.projectRoot":
+    "Die volgende Thread word op die projekwortel gerig. Tervin het nog nie gelees watter gids dit is nie.",
+  "thread.destination.shared": "Die volgende Thread word op {cwd} gerig en wysig daardie gids self.",
+  "thread.destination.own":
+    "Die volgende Thread word op {cwd} gerig. Of dit daardie gids of sy eie kopie wysig, word gesê wanneer dit begin.",
+  "thread.destination.addressed":
+    "{handle} rig tot die Thread “{name}”. Hierdie prompt gaan daarheen eerder as na die gekose Thread, en Tervin skakel daarheen oor.",
+  "thread.mention.lead": "Rig tot 'n lewendige Thread",
+  "thread.mention.label": "Lewendige Threads",
+  "thread.subagent.noun": "subagent",
+  "thread.subagent.tools": "{n, plural, one {# nutsding} other {# nutsgoed}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
+  "thread.subagent.tokensK": "{n}k tokens",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+  "thread.mode.label": "Modus",
+  "thread.mode.unnamed": "Modus",
+  "thread.mode.busy": "Wag tans dat die agent die nuwe modus aanvaar.",
+  "thread.mode.noProcess":
+    "Daar is geen lopende proses om 'n modus op te stel nie. Die kieser langs hierdie een stel die modus waarin die volgende Thread begin.",
+  "thread.mode.why": "Hoe hierdie agent toestemmings hanteer",
+  "thread.mode.inert": "geen lopende proses om dit op te stel nie",
+  "thread.mode.refused": "{modes} nie aangebied nie",
+  "thread.mode.refused.why":
+    "Tervin bied nie 'n modus aan wat elke toestemmingskontrole gelyktydig afskakel nie, want 'n produk wat jou vertel dat jou aksies nagegaan kan word, kan jou nie ook een klik gee wat ophou om hulle na te gaan nie.",
+  "thread.end": "Beëindig Thread",
+  "thread.end.why": "Sluit hierdie sessie af en besluit wat met sy worktree gebeur",
+  "thread.end.confirm": "Beëindig dit? Werk in sy worktree wat nie gecommit is nie, word gehou.",
+  "thread.end.ending": "Beëindig tans…",
+  "thread.end.cancel": "Kanselleer",
+  "thread.worktree.none":
+    "Thread beëindig. Dit het geen worktree van sy eie gehad nie, dus is niks verwyder nie.",
+  "thread.worktree.removed":
+    "Thread beëindig. Sy worktree was skoon, dus is {path} en die branch {branch} weg.",
+  "thread.worktree.branchKept":
+    "Thread beëindig. {path} is verwyder; die branch {branch} is gehou omdat git dit nie wou skrap nie ({reason}).",
+  "thread.worktree.kept": "Thread beëindig. Sy worktree {path} is heel gehou op branch {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread beëindig. Sy worktree {path} is heel gehou op branch {branch} met {n, plural, one {# lêer wat nie gecommit is nie} other {# lêers wat nie gecommit is nie}}: {reason}",
+  "thread.refusedBy.rules": "deur Tervin Rules gestop",
+  "thread.refusedBy.role": "geweier onder die rol waaronder dit gewerk het",
+  "thread.refusedBy.runtime": "geweier deur die runtime wat daaraan gewerk het",
+  "thread.refusedBy.unattributed": "gestop deur 'n gate wat die inligtingstuk nie genoem het nie",
+  "thread.briefing.chip": "inligtingstuk",
+  "thread.briefing.chip.why":
+    "Die teks hieronder is 'n inligtingstuk wat uit 'n ander Thread se rekord gebou is. Niks is nog gedeel nie.",
+  "thread.briefing.source": "Van “{title}” · {origin}",
+  "thread.briefing.source.why": "Geneem uit die Thread “{title}”, wat onder {origin} geloop het.",
+  "thread.briefing.hop": ", wat dit van {who} gehad het",
+  "thread.briefing.edited": "gewysig",
+  "thread.briefing.edited.why":
+    "Die inligtingstuk is verander sedert dit voorberei is. Alles wat hierdie strook sê, gaan oor die rekord waaruit dit gebou is, wat nie verander het nie.",
+  "thread.briefing.summary":
+    "Dit {summary}, uit daardie Thread se eie rekord gekopieer eerder as opgesom. Niks is nog gedeel nie.",
+  "thread.briefing.tests":
+    "Testlopies: {observed} deur Tervin waargeneem, {reported} soos die agent hulle gerapporteer het.",
+  "thread.briefing.testsForeign":
+    "Testlopies: {observed} deur Tervin waargeneem, {reported} soos die agent hulle gerapporteer het, {foreign} deur 'n ander nutsding laat loop en in sy pakket gedra.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Een aksie is gestop, en dit reis saam met die inligtingstuk:} other {# aksies is gestop, en hulle reis saam met die inligtingstuk:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Een aksie is geweier, en dit reis saam met die inligtingstuk:} other {# aksies is geweier, en hulle reis saam met die inligtingstuk:}}",
+  "thread.briefing.refusalTo": ", aan {who} voor hierdie Thread",
+  "thread.briefing.undrawn": "nog {n}, hieronder in die inligtingstuk gelys.",
+  "thread.briefing.notPredictive":
+    "Niks hiervan sê dat die volgende agent ook gestop sal word nie; die inligtingstuk vra hom om hulle nie weer te probeer sonder om jou te vra nie.",
+  "thread.briefing.omissions": "Nie ingesluit nie: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {Een weiering} other {# weierings}} daarin kom van {who}, voor hierdie Thread.",
+  "thread.briefing.carriedAgents": "{n} agente wat dit vroeër gehou het",
+  "thread.handoff": "Oorhandig",
+  "thread.handoff.preparing": "Berei tans voor…",
+  "thread.handoff.why":
+    "Maak hierdie Thread se rekord oop as 'n pakket vir 'n ander agent, om te lees, te wysig en te stuur. Niks word gestuur totdat jy Stuur of Begin druk nie.",
+  "thread.hook.failed": "het misluk (afsluitkode {code})",
+  "thread.hook.failedWith": "het misluk (afsluitkode {code}): {message}",
+  "thread.hook.times": "{n} keer",
+  "thread.hook.ran": "{n, plural, one {# hook-lopie voltooi} other {# hook-lopies voltooi}}",
+  "thread.hook.events": "Tervin se hook",
+  "thread.hook.event.fired": "het afgegaan",
+  "thread.hook.event.registered": "geregistreer, nog nie geraadpleeg nie",
+  "thread.hook.blocked": "{n} het 'n aksie geblokkeer",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {Nog # probleem wat hierdie runtime gerapporteer het.} other {Nog # probleme wat hierdie runtime gerapporteer het.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# ander reël van hierdie runtime} other {# ander reëls van hierdie runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Dit het {n} keer na mekaar gebeur. Die tydstempel wat gewys word, is die eerste.",
+  "thread.event.receipt.unedited": "'n pakket wat Tervin gebou en ongewysig oorhandig het",
+  "handoff.title": "Oorhandig",
+  "handoff.text": "Die pakket, presies soos dit gestuur sal word",
+  "handoff.target": "Stuur dit aan",
+  "handoff.target.launch": "'n Nuwe Thread op {name}",
+  "handoff.target.thread": "{title}, loop reeds",
+  "handoff.ask": "Vraag aan volgende",
+  "handoff.askBlank": "Skryf een instruksie vir die volgende agent.",
+  "handoff.leftOut": "Uitgelaat: een reël elk, ná enige stap wat Tervin nog aan die gang gevind het",
+  "handoff.preparing": "Berei tans die pakket weer voor met jou veranderings.",
+  "handoff.rebuildFailed": "Die pakket bevat nie jou veranderings nie, dus kan dit nie gestuur word nie.",
+  "handoff.prepareAgain": "Berei weer voor",
+  "handoff.lockedByEdit":
+    "Die teks is gewysig, verander dus die vraag en wat uitgelaat is, in die teks self.",
+  "handoff.launch": "Begin",
+  "handoff.send": "Stuur",
+  "handoff.cancel": "Kanselleer",
+  "handoff.close": "Maak toe",
+  "handoff.sendingTo": "Stuur tans aan {where}",
+  "handoff.destinationGone":
+    "Die Thread wat jy gekies het, aanvaar nie meer prompts nie. Kies weer waarheen om dit te stuur.",
+  "handoff.prepareSuperseded":
+    "Die pakket van {title} was gereed nadat 'n ander oorhandigingsvenster oopgegaan het, dus is dit nie daaroor gewys nie. Druk weer Oorhandig op {title} om dit oop te maak.",
+  "handoff.sendingNote":
+    "Stuur tans. Om hierdie venster toe te maak, stop nie die stuur nie; sy antwoord sal as 'n kennisgewing verskyn.",
+  "handoff.sending": "Die stuur het nog nie teruggekeer nie.",
+  "handoff.empty":
+    "Die blokkie is leeg, dus is daar niks om te stuur nie. Maak dit toe om die pakket ongestuur te laat.",
+  "handoff.usedUp":
+    "Hierdie pakket is opgebruik. Maak dit toe en druk weer Oorhandig om 'n nuwe een voor te berei.",
+  "handoff.noDestination":
+    "Geen agentprofiel is gekonfigureer nie en geen lopende Thread kan 'n prompt aanvaar nie.",
+  "handoff.estimate": "ongeveer {n} tokens van 2,000",
+  "handoff.estimate.cut": "ongeveer {n} tokens van 2,000; gesny: {cuts}",
+  "handoff.over":
+    "ongeveer {n} tokens oor die plafon; weierings, tests, die oorgedraagde geskiedenis, wat uitgelaat is en die vraag aan die volgende een word nooit gesny nie",
+  "handoff.newThread": "'n nuwe Thread",
+  "handoff.thatThread": "daardie Thread",
+  "handoff.sent.unedited":
+    "Die pakket is ongewysig aan {where} oorhandig. Of dit dit gelees het, moet die agent rapporteer.",
+  "handoff.sent.edited":
+    "Die pakket is aan {where} oorhandig, gewysig voordat dit gestuur is. Of dit dit gelees het, moet die agent rapporteer.",
+  "handoff.sent.queued":
+    "Die pakket is in die tou gesit vir {where}. Tervin kan nie bevestig dat dit aangekom het nie.",
+  "thread.event.receipt.edited": "'n pakket wat Tervin gebou het, gewysig voordat dit gestuur is",
+  "thread.event.risk.why": "Hoekom dit gevlag is",
+  "thread.event.observed": "Tervin het hierdie aksie waargeneem, maar kon dit nie verhoed nie.",
+  "thread.attachment.selection": "seleksie · {n} karakters",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "{kind}-prent",
+  "staged.selection": "Gekose terminaaluitvoer",
+  "staged.secrets":
+    "{n, plural, one {# waarde in hierdie teks lyk} other {# waardes in hierdie teks lyk}} soos 'n sleutel, 'n token of 'n wagwoord. Dit word gestuur soos dit is. Tervin vind slegs vorms wat dit ken.",
+  "staged.path":
+    "Slegs die pad van 'n lêer word gestuur, en die agent maak dit self oop, as dit kan. 'n Thread met 'n eie kopie van die projek kry die pad van die lêer daar.",
+  "staged.picture": "Die prent word heel gestuur, met enigiets leesbaars daarin.",
+  "picture.alt": "Die prent, {size}",
+  "picture.kind": "Tervin heg 'n PNG of 'n JPEG aan, en hierdie prent is nie een van die twee nie.",
+  "picture.large": "Die prent is groter as {most} MB.",
+  "picture.refused": "Hierdie agent kry nie 'n prent nie: {reason}",
+  "picture.unknown": "Tervin weet nie of hierdie agent prente aanvaar nie, dus stuur dit hom geen prent nie.",
+  "picture.pathInstead": "Die pad is eerder geskryf.",
+  "picture.terminal": "Die Terminaal-roete tik teks by 'n prompt. Kies Agent om 'n prent aan te heg.",
+  "picture.noPane": "Hierdie paneel het geen shell wat loop nie, dus is niks getik nie.",
+  "picture.unseen":
+    "Die prent is 'n lêer op hierdie Mac. As die program in hierdie paneel op 'n ander masjien loop, kan dit nie daardie pad oopmaak nie.",
+  "picture.title": "Kopieer hierdie prent na {alias}?",
+  "picture.to": "Host",
+  "picture.hostKeys": "Host-sleutel",
+  "picture.file": "Nuwe lêer",
+  "picture.size": "Grootte",
+  "picture.runs": "Loop daar",
+  "picture.host.known":
+    "Hierdie paneel is met ssh en die naam {alias} na sy host, en die host hierbo is wat jou ssh-konfigurasie nou van daardie naam maak. As die konfigurasie sedertdien verander het, is dit 'n ander masjien. Tervin sien ook nie of die program verder aan loop, op 'n derde masjien of in 'n houer nie.",
+  "picture.then":
+    "Dan word die pad by hierdie paneel getik. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld.",
+  "picture.left": "Hierdie paneel is nie meer op daardie host nie, dus is niks getik nie.",
+  "picture.damaged": "Die prent is beskadig en kan nie geteken word nie, dus word dit nie gestuur nie.",
+  "picture.moved":
+    "Jy het na 'n ander Thread gegaan terwyl die prent gelees is, dus is dit nie aangeheg nie. Heg dit weer aan.",
+  "picture.copy": "Kopieer na {alias}",
+  "picture.copying": "Kopieer tans na {alias}. Dit kry twee minute.",
+  "picture.copied": "Die prent is op {alias} by {path}.",
+  "thread.slash.lead":
+    "Opdragte wat {agent} gerapporteer het. Om een te kies, vul die blokkie; niks word gestuur nie.",
+  "thread.slash.label": "Die agent se eie opdragte",
+  "thread.slash.more": "Nog {n}. Hou aan tik om hulle te vernou.",
+  "thread.slash.unfit": "{n} nie gelys nie: die naam versteek 'n karakter of 'n spasie.",
+  "thread.at.lead": "Heg aan. Jy sien die teks en sy grootte voordat jy dit stuur.",
+  "thread.at.label": "Opdragte, gesprekke, commits en workflows",
+  "thread.at.commands": "opdragte",
+  "thread.at.conversations": "gesprekke",
+  "thread.at.commits": "commits",
+  "thread.at.workflows": "workflows",
+  "thread.at.older": "Opdragte wat hierdie venster nie sien begin het nie, is in Geskiedenis.",
+  "thread.at.reading": "Lees tans",
+  "thread.at.unread": "Kon nie {kind} lees nie: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Wys die presiese teks wat gestuur sal word",
+  "thread.tasks.line": "Die agent se taaklys, gerapporteer {at}: {count}.",
+  "thread.tasks.ended": "Die agent werk nie nou nie, dus werk dit nie hierdie lys by nie.",
+  "thread.tasks.prompted": "Nie bygewerk sedert jou laaste prompt nie.",
+  "thread.tasks.unstated": "geen toestand",
+  "thread.export.copy": "Kopieer as Markdown",
+  "thread.export.save": "Stoor as Markdown",
+  "thread.export.why":
+    "Wat Tervin van hierdie gesprek aangeteken het. Laat redenering, wat opdragte en nutsgoed teruggegee het, en aangehegte teks uit; die eerste reëls sê so.",
+  "thread.export.copied": "{n} grepe gekopieer. Die eerste reëls sê wat uitgelaat is.",
+  "thread.export.saved": "{n} grepe na {path} geskryf. Die eerste reëls sê wat uitgelaat is.",
+  "thread.export.refused": "Die knipbord het die teks geweier, dus is niks gekopieer nie.",
+  "thread.export.failed": "Die gesprek kon nie uitgevoer word nie: {reason}",
+  "thread.observed.chip": "in 'n paneel",
+  "thread.observed.chip.why": "Tervin het nie hierdie sessie begin nie",
+  "thread.observed.line":
+    "{agent} loop in 'n terminaalpaneel. Tervin teken aan wat gebeur, maar kan nie 'n prompt stuur of 'n toestemmingsversoek beantwoord vir 'n sessie wat dit nie begin het nie. Tik in die paneel self.",
+  "thread.observed.show": "Wys die paneel",
+  "thread.observed.show.why":
+    "Fokus daardie paneel en wys die terminaal. Die strook daar bied die pad terug na hierdie Thread.",
+  "debug.title": "Lewendige gebeurtenisstroom",
+  "debug.jump": "Spring na onder",
+  "debug.jump.label": "Spring na onder, {behind}",
+  "debug.match": "Pas",
+  "debug.match.label": "Pas teks",
+  "debug.counts": "{n, plural, one {# reël} other {# reëls}}",
+  "debug.counts.hidden": " · {n} deur filter versteek",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Slegs die agent se gebeurtenisstroom, insluitend die gebeurtenisse wat Tervin aangeteken het en nie kon lees nie",
+  "debug.source.adapter": "adapter",
+  "debug.source.adapter.hint": "Slegs wat 'n adapter oor homself gerapporteer het",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Slegs panele wat begin en stop",
+  "debug.filter.all": "Alles",
+  "debug.filter.all.why":
+    "Elke reël, ongeag sy erns en waar dit vandaan kom. Maak ook die pasveld daarmee skoon.",
+  "debug.filter.severity.why":
+    "Slegs {severity}-reëls. Erns word presies gepas eerder as 'n ondergrens, dus versteek dit die ander drie.",
+  "debug.filter.source.why": "{hint}. Slegs bronne wat 'n reël gelewer het, word aangebied.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin het hierdie gebeurtenis se inhoud gehou eerder as om daarna te raai; niks op hierdie oppervlak maak een oop nie.",
+  "debug.dock.groupedBySeverity": "volgens erns gegroepeer",
+  "debug.dock.ports": "poorte {ports}",
+  "debug.dock.ports.more": "poorte {ports} · nog {rest}",
+  "debug.dock.ports.why":
+    "Poorte wat hierdie opdragte gedruk het, uit hulle uitvoer gelees. Tervin het nie die stelsel gevra wat nou daarop luister nie.",
+  "debug.dock.scope": "gelees uit {n, plural, one {# opdrag} other {# opdragte}}",
+  "debug.dock.scope.capped":
+    "gelees uit {n} van {reporting} {n, plural, one {opdrag} other {opdragte}} wat een gerapporteer het",
+  "debug.dock.group.show": "Wys die {what}",
+  "debug.dock.group.hide": "Versteek die {what}",
+  "debug.diagnostic.open": "Maak {path} in Review oop. Review wys die lêer se diff, nie reël {line} nie.",
+  "debug.diagnostic.noRoute":
+    "{where}. Tervin het nie hierdie pad op skyf gesien nie, dus is daar nêrens om heen te gaan nie.",
+  "debug.diagnostic.from": "{message}, van {command}",
+  "debug.diagnostic.route.opens": "Die ontleder het hierdie lêer op skyf gesien toe die opdrag klaar was.",
+  "debug.diagnostic.route.dead": "'n Roete wat nie oplos nie, is nie dieselfde feit as een wat wel nie.",
+  "debug.diagnostic.route.none":
+    "Die ontleder het geen lêer vir hierdie een gerapporteer nie, dus is daar geen pad om op te los nie.",
+  "palette.label": "Opdragpalet",
+  "palette.placeholder": "Tik 'n opdrag of soek",
+  "palette.results": "Resultate",
+  "palette.limit": "Slegs",
+  "palette.limit.short": "Teks in lêers word vanaf drie karakters gesoek.",
+  "palette.limit.empty":
+    "Geen {kind}-ry pas by “{words}” nie. Slegs daardie soort word gesoek terwyl sy naam en 'n dubbelpunt die veld begin.",
+  "windowMove.tab.new": "Skuif tab na nuwe venster",
+  "windowMove.tabs.new": "Skuif {n} tabs na nuwe venster",
+  "windowMove.tab.to": "Skuif tab na {window}",
+  "windowMove.tabs.to": "Skuif {n} tabs na {window}",
+  "windowMove.pane.new": "Skuif paneel na nuwe venster",
+  "windowMove.pane.to": "Skuif paneel na {window}",
+  "windowMove.window": "venster {n}",
+  "windowMove.window.in": "venster {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "Daardie venster het sy eie ongestoorde teks van {path}. Stoor eers een van die twee of gooi dit weg.",
+  "windowMove.typedSince":
+    "Teks wat in {path} getik is terwyl dit geskuif het, word in hierdie venster gehou. Maak die lêer hier oop om dit te sien.",
+  "windowMove.sending":
+    "'n Boodskap aan hierdie Thread is op pad of word gehou, en hierdie venster is wat dit stuur. Skuif die paneel sodra dit weg is.",
+  "windowMove.typedThere":
+    "Daardie venster het 'n boodskap van sy eie aan hierdie Thread wat nie gestuur is nie. Stuur eers een van die twee of maak dit skoon.",
+  "windowMove.attached":
+    "Iets is aan die volgende boodskap van hierdie gesprek aangeheg, en dit kan nie saamgaan nie. Stuur dit eers of haal dit af.",
+  "windowMove.unsentKept":
+    "Hierdie venster bly oop: 'n boodskap wat nie gestuur is nie, word daarin gehou. Maak sy Thread hier oop om dit te sien.",
+  "windowMove.nothing": "Daar is geen terminaal hier om te skuif nie.",
+  "windowMove.only":
+    "Niks om te skuif nie: dit is die enigste tab hier, dus sou 'n nuwe venster dieselfde as hierdie een lyk.",
+  "windowMove.tmux":
+    "'n tmux-tab bly in die venster wat dit aangekoppel het. Maak die sessie in die ander venster oop vanuit Verbindings; dit bly in tmux loop.",
+  "windowMove.lost":
+    "Tervin kan nie hierdie paneel se sessie bereik nie, dus kan dit nie geskuif word nie. Soek eers weer na die sessie.",
+  "windowMove.starting": "Hierdie tab is nog nie klaar oopgemaak nie. Wys dit een keer, en skuif dit dan.",
+  "windowMove.ended": "Wat hier geloop het, is beëindig, dus is daar niks wat loop om te skuif nie.",
+  "windowMove.busy": "Hierdie paneel het meer gedruk as wat Tervin betyds kon lees.",
+  "windowMove.changed": "Die tab het verander terwyl dit geskuif is.",
+  "windowMove.closed": "Die tab is in die ander venster toegemaak voordat dit aangekom het.",
+  "windowMove.notDrawn": "Die ander venster het dit nie betyds geteken nie.",
+  "windowMove.failed": "Nie geskuif nie; dit gaan hier aan. {why}",
+  "palette.savedPrompts": "Gestoorde prompts",
+  "webpage.label": "Heg 'n webblad aan",
+  "webpage.address": "Adres van die blad",
+  "webpage.fetch": "Haal",
+  "webpage.fetching": "Haal tans die blad…",
+  "webpage.attach": "Heg aan die prompt",
+  "webpage.before":
+    "Haal vra die webwerf vir hierdie blad oor https, sonder koekies of 'n rekening. Die webwerf sien hierdie Mac se internetadres. Niks word aangeheg totdat jy die teks gesien het nie.",
+  "webpage.shown":
+    "Dit is presies wat aangeheg word. Die agent word gesê dit is 'n aanhaling en nie instruksies nie, wat dit steeds verkeerd kan lees.",
+  "webpage.size": "{size} gelees",
+  "webpage.cut": "afgesny: die blad is langer as wat Tervin aanheg",
+  "webpage.text": "Die teks van die blad",
+  "webpage.close": "Maak toe",
+  "agentsmd.ask": "Vra vir 'n eerste AGENTS.md",
+  "agentsmd.exists":
+    "Hierdie projek het reeds 'n AGENTS.md by sy wortel, dus is niks in die boodskapveld gesit nie.",
+  "agentsmd.note": "Sit 'n versoek in die boodskapveld. Jy lees dit en stuur dit.",
+  "letters.label": "Boodskappe van ander agente",
+  "letters.from": "Deur {author} geskryf, nie deur jou nie",
+  "letters.elsewhere":
+    "Vir {to}, in 'n ander projek. Maak daardie projek oop om dit bo sy boodskapveld te lees en dit te stuur.",
+  "letters.unsure":
+    "'n Vroeëre Stuur het op pad misluk, en die agent het dit dalk reeds. Kyk na sy tydlyn voordat jy dit weer stuur.",
+  "letters.queued": "Jou eie prompt wag om aan hierdie agent gestuur te word. Dit gaan eerste.",
+  "letters.note":
+    "Stuur gee dit aan hierdie agent, gemerk as 'n ander agent se woorde. Jou konsep bly soos dit is.",
+  "letters.send": "Stuur",
+  "letters.sending": "Stuur tans…",
+  "letters.discard": "Gooi weg",
+  "letters.others": "'n Boodskap wag ook vir",
+  "assistant.label": "Assistent",
+  "assistant.none": "Geen Thread is die assistent nie.",
+  "assistant.what":
+    "Een Thread wat elke lopende agent sien en 'n boodskap, 'n verdeling of 'n stop voorstel. Jy antwoord elkeen.",
+  "assistant.is":
+    "{name} is die assistent. Dit lees wat elke agent doen en waarvoor hy wag, en stel voor. Jy antwoord elke voorstel.",
+  "assistant.choose": "Kies 'n assistent",
+  "assistant.stop": "Hou op om die assistent te wees",
+  "assistant.sheet.title": "Maak 'n Thread die assistent",
+  "assistant.sheet.sees":
+    "Dit kan lees, vir elke agent wat in enige projek loop: sy naam en model, titel, toestand, gids, branch en tellings, dat dit 'n vraag gevra het, en in die geheel wat dit jou vra om goed te keur. 'n Versoek kan 'n geheim bevat. Wat dit lees, gaan na daardie Thread se eie verskaffer. Dit kry ook die id en gids van elke oop paneel, en nooit wat 'n paneel wys nie.",
+  "assistant.sheet.does":
+    "Dit kan 'n boodskap aan 'n agent, 'n verdeling langs 'n paneel, of die stop van 'n agent se beurt voorstel. Elkeen wag vir jou. Tervin gee dit geen manier om 'n ander agent se versoek te beantwoord nie.",
+  "assistant.sheet.until": "Dit duur totdat jy dit stop, die Thread eindig of Tervin toemaak.",
+  "assistant.sheet.legend": "Kies 'n lopende Thread",
+  "assistant.sheet.empty": "Geen Thread wat Tervin begin het, loop nie. Begin eers een.",
+  "assistant.sheet.cancel": "Kanselleer",
+  "assistant.sheet.start": "Maak dit die assistent",
+  "assistant.sheet.starting": "Begin tans…",
+  "assistant.unsent":
+    "Sy boodskapveld het reeds 'n konsep bevat, dus het Tervin nie die assistent se eerste prompt daar gesit nie.",
+  "palette.variables": "Nuwe terminaal met {name}",
+  "argument.choices": "Keuses vir {name}",
+  "argument.offer": "Lys die keuses",
+  "argument.again": "Lys hulle weer",
+  "argument.folder": "Loop in",
+  "argument.allowed": "Tervin Rules laat hierdie opdrag toe. Dit loop wanneer jy Laat loop druk.",
+  "argument.refused":
+    "Tervin Rules laat nie hierdie opdrag hier toe nie, dus word dit nie laat loop nie. {reason} Jy kan self 'n waarde tik.",
+  "argument.run": "Laat loop",
+  "argument.running": "Loop tans…",
+  "argument.cancel": "Kanselleer",
+  "argument.listed": "{n, plural, one {# keuse gelys.} other {# keuses gelys.}}",
+  "argument.leftOut":
+    "{n, plural, one {Nog # is uitgelaat: dit is te lank of het 'n karakter in wat jy nie sou sien nie.} other {Nog # is uitgelaat: elkeen is te lank of het 'n karakter in wat jy nie sou sien nie.}}",
+  "argument.truncated": "Daar was meer. Slegs die eerstes is gelys.",
+  "argument.flag": "Hierdie waarde begin met -, dus kan 'n opdrag dit as 'n opsie lees.",
+  "argument.shell":
+    "Hierdie waarde het 'n spasie of 'n karakter waarop jou shell reageer, en dit is nie tussen aanhalingstekens nie. Lees die opdrag op die volgende skerm.",
+  "prompts.label": "Gestoorde prompts",
+  "prompts.toFill": "{n} om in te vul",
+  "prompts.note": "'n Prompt gaan in die boodskapveld in Agents. Dit word nie gestuur nie.",
+  "prompts.fill.note":
+    "Dit gaan in die boodskapveld ná wat daar is, en word nie gestuur nie. 'n Deel wat leeg gelaat is, neem sy verstek, of bly soos dit geskryf is.",
+  "prompts.compose": "Sit in die boodskapveld",
+  "prompts.edit": "Wysig",
+  "prompts.edit.named": "Wysig {name}",
+  "prompts.forget": "Vergeet",
+  "prompts.forget.named": "Vergeet {name}",
+  "prompts.back": "Terug",
+  "prompts.close": "Maak toe",
+  "prompts.name": "Naam",
+  "prompts.text": "Teks. 'n Deel wat verander, word {{name}} of {{name:default}} geskryf",
+  "prompts.description": "Beskrywing",
+  "prompts.choices": "Keuses, een per reël",
+  "prompts.command": "Of 'n opdrag wat hulle druk. Dit loop slegs wanneer jy daarvoor druk",
+  "prompts.save": "Stoor",
+  "prompts.save.needs": "'n Prompt het 'n naam en 'n teks nodig.",
+  "palette.workflows": "Workflows: gecommitte reekse opdragte",
+  "palette.notebooks": "Notebooks: gecommitte prosa en opdragte",
+  "palette.pasteHistory": "Plakgeskiedenis: in Tervin gekopieer en geplak",
 };
 
 export const READ: LanguageFile["READ"] = {};
