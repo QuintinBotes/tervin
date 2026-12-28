@@ -12,6 +12,19 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Read files, Git and text on a host
+
+- With a shell that stays on a host in focus, press "Read files on" that host in the Files column. Tervin shows every script it
+  can send there, and after you agree the column shows that machine's folder, what changed in Git, and a search.
+- Read only, one connection for each press, and nothing is installed or stored: what comes back is in memory until the pane goes.
+- Long files, large folders and large answers are cut off, and it says so. If the connection drops, nothing half-read is shown.
+- Git status on this Mac no longer misreads a changed file whose name starts with a space, or with `R` or `C`, digits and a
+  space. "Stage all" could name another file.
+- It needs Git 2.15 or newer there, and says so. A repository with a split index is not read, because Git writes to it at every read.
+- The machine a sheet names is now the one a command goes to, also where your ssh config has a `Match sessiontype`.
+- Not yet: Review itself, a plain `ssh` pane, a Task on a host, and that project's `.tervin/`. No host other than this Mac over
+  loopback has been tried.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

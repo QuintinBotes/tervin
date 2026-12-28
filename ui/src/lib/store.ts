@@ -2308,6 +2308,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.savedPromptsOpen ||
     state.webPageOpen ||
+    state.hostText !== null ||
     state.workspaceDirOpen ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
@@ -2639,6 +2640,8 @@ interface WorkspaceState {
   savedCommandsOpen: boolean;
   savedPromptsOpen: boolean;
   webPageOpen: boolean;
+  /** A file or a diff read on a host (spec 057), over the window as a local file is. In memory only. */
+  hostText: { session: string; host: string; title: string; answer: api.HostReadAnswer; line: number | null } | null;
   /**
    * The panel listing this project's committed `.tervin/` directory.
    *
@@ -6104,6 +6107,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   savedCommandsOpen: false,
   savedPromptsOpen: false,
   webPageOpen: false,
+  hostText: null,
   workspaceDirOpen: false,
   workflowsOpen: false,
   workflowFocus: null,

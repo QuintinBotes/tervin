@@ -1376,6 +1376,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One line above a surface that shows this Mac, and nothing where the focused pane is this Mac's.",
   },
+  "components/HostProject.tsx": {
+    sites: false,
+    because: "What a host answered, under a line that says so; a folder, a status or a search with nothing in it has a sentence of its own.",
+  },
+  "components/HostText.tsx": {
+    sites: false,
+    because: "One file or one diff a host answered with; an empty one has a sentence of its own.",
+  },
   "components/HostCopy.tsx": {
     sites: false,
     because: "a form for one copy to or from one host, and it lists nothing",

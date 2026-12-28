@@ -6,7 +6,7 @@
  * rather than hidden behind a changed-file count.
  */
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import * as api from "../lib/api";
 import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
 import { MARKER_COLUMN, PathLabel } from "../lib/pathlabel";
+import { Literal } from "@/design/tervin/Literal";
 
 export function GitPanel() {
   const s = useWorkspace();
@@ -34,6 +35,62 @@ export function GitPanel() {
     );
   }
 
+  return (
+    <div className="tv flex min-h-0 min-w-0 flex-col bg-background text-foreground">
+      <HostNote of="git" />
+      <RepositoryState
+        git={git}
+        actions={(label, files) => (
+          <>
+            {label === "Unstaged" && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() =>
+                  void api
+                    .gitStage(files.map((f) => f.path))
+                    // Read again either way: a stage that failed part way staged some.
+                    .catch((e) => s.pushNotice(describeError(e)))
+                    .finally(() => s.refreshGit())
+                }
+              >
+                Stage all
+              </Button>
+            )}
+            {label === "Staged" && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() =>
+                  void api
+                    .gitUnstage(files.map((f) => f.path))
+                    .then(() => s.refreshGit())
+                    .catch((e) => s.pushNotice(describeError(e)))
+                }
+              >
+                Unstage all
+              </Button>
+            )}
+          </>
+        )}
+      />
+      <div className="px-4 py-3 text-xs text-muted-foreground">
+        Tervin never commits on your behalf. Review shows exactly what changed, and
+        commits and pushes it when you press.
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A repository as git reports it, this Mac's or a host's (spec 057). `onOpen` makes each file a
+ * button, and its name is then somebody else's text: every character that draws nothing is named.
+ */
+export function RepositoryState({ git, actions, onOpen }: {
+  git: api.RepoStatus;
+  actions?: (label: string, files: api.FileStatus[]) => ReactNode;
+  onOpen?: (file: api.FileStatus, group: string) => void;
+}) {
   const groups: [string, api.FileStatus[]][] = [
     ["Conflicted", git.files.filter((f) => f.stage === "conflicted")],
     ["Staged", git.files.filter((f) => f.stage === "staged" || f.stage === "both")],
@@ -42,8 +99,7 @@ export function GitPanel() {
   ];
 
   return (
-    <div className="tv flex min-h-0 min-w-0 flex-col bg-background text-foreground">
-      <HostNote of="git" />
+    <>
       {/* The panel inset, so the branch, the group headers and the paths under them all
           start on the same edge as the `Repository` label in the header above. */}
       <div className="border-b px-4 py-3">
@@ -82,35 +138,7 @@ export function GitPanel() {
               <span className="min-h-0 min-w-0 flex-1">
                 {label} · {files.length}
               </span>
-              {label === "Unstaged" && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() =>
-                    void api
-                      .gitStage(files.map((f) => f.path))
-                      // Read again either way: a stage that failed part way staged some.
-                      .catch((e) => s.pushNotice(describeError(e)))
-                      .finally(() => s.refreshGit())
-                  }
-                >
-                  Stage all
-                </Button>
-              )}
-              {label === "Staged" && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() =>
-                    void api
-                      .gitUnstage(files.map((f) => f.path))
-                      .then(() => s.refreshGit())
-                      .catch((e) => s.pushNotice(describeError(e)))
-                  }
-                >
-                  Unstage all
-                </Button>
-              )}
+              {actions?.(label, files)}
             </div>
             {files.map((f) => {
               const kind = f.worktree_change ?? f.index_change ?? "modified";
@@ -126,7 +154,12 @@ export function GitPanel() {
                   <span className="flex-none text-xs text-muted-foreground tabular-nums" style={{ width: MARKER_COLUMN }} title={kind}>
                     {markerFor(kind)}
                   </span>
-                  {f.original_path ? (
+                  {onOpen ? (
+                    <button type="button" className="min-w-0 flex-1 cursor-pointer text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline"
+                      onClick={() => onOpen(f, label)}>
+                      <Literal text={f.original_path ? `${f.original_path} → ${f.path}` : f.path} />
+                    </button>
+                  ) : f.original_path ? (
                     // A rename is two paths and one statement, so it is not split: the
                     // arrow is what carries the meaning.
                     <span className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap">
@@ -141,11 +174,6 @@ export function GitPanel() {
           </div>
         ),
       )}
-
-      <div className="px-4 py-3 text-xs text-muted-foreground">
-        Tervin never commits on your behalf. Review shows exactly what changed, and
-        commits and pushes it when you press.
-      </div>
-    </div>
+    </>
   );
 }

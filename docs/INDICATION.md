@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 144 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 146 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 114 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`. The `disabled` figure alone was re-taken for spec 048 phase 2, which
@@ -87,7 +87,7 @@ complete is worse than one that says so: the store-action count and the
 `disabled={…}` count move with the tree. The rest move when a sweep re-runs.
 
 **Only one of the two did.** `indication.dom.test.tsx` holds the `disabled={…}` count to
-the tree, and it is current: 144 expressions and 143 controls, all of them accounted for in
+the tree, and it is current: 146 expressions and 145 controls, all of them accounted for in
 §5, which puts the controls a component disables on one condition into a single row.
 Nothing holds the store-action count, and this re-sweep found 33 asynchronous actions
 where the document said 27 over a table of 24. §2 names the nine it has no row for rather
@@ -302,8 +302,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-144 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 144 are below: 143 controls and, as in §1's `.catch` count, one comment
+146 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 146 are below: 145 controls and, as in §1's `.catch` count, one comment
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -422,6 +422,7 @@ settles it, and nobody has done that hover.
 | `ScfResult` · Ask SCF, Close | a request to SCF is on its way | the label changes to "Sending to SCF…", and Close waits for SCF's answer so it is not missed. Send to SCF and Give it back are not drawn meanwhile. Two expressions | added by #328 |
 | `settings/integrations.tsx` · SCF Save | the URL and variable name are being saved | the label changes to "Saving…". One expression | added by spec 042 (#143) |
 | `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | the button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
+| `HostProject` · an entry of a folder on a host, a search hit there | it is a pipe, a device or a link to nothing, or its name is not UTF-8, so no request could name it | "not a file Tervin can read", drawn on the row. `aria-disabled` and not `disabled`, so the row is still reached and read | spec 057 slice 2: two expressions |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` · `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled`, which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded. The inheritance is made explicit rather than a new state |
 | `ConnectionsPanel` · check | that host is being probed, or a connection is opening | the label becomes "checking…" for the first; §4 for the second, which is the condition every other control in the row is dim on and which used to arrive through the button this one sat inside | present |

@@ -516,6 +516,9 @@ const OUTBOUND: &[Site] = &[
                   on that kind of connection, once per press of Ask on such a row. And for \
                   `remote/picture.rs` (#979), on that kind of connection, to the host a pane's \
                   own `ssh` went to, once per press of Copy on the sheet for a pasted picture. \
+                  And for `remote/read.rs` (spec 057), on that kind of connection, to a kept \
+                  shell's host, once per press on a folder, a file, a change or a search, \
+                  only after a sheet showed every script it can send. \
                   `locate(\"ssh\")` is `ssh -G <alias>`, which reads that config and opens \
                   no connection, for the host key `ssh-keygen -F` then reads from this \
                   machine's known-hosts files.",
@@ -532,7 +535,9 @@ const OUTBOUND: &[Site] = &[
                   showed, holding the folder and session name; then, and at Reconnect, the \
                   control-mode attach; at End, `tmux kill-session` on that name. At Ask, \
                   `tmux list-sessions`. For a pasted picture: the script its sheet showed, and \
-                  on standard input that one PNG or JPEG, of at most 20 MB. \
+                  on standard input that one PNG or JPEG, of at most 20 MB. For a read: one of the six \
+                  scripts of `remote/read.rs`, with the shell's folder and the path or words \
+                  pressed or typed, each as one quoted word. \
                   Before every connection after a launch or an Open, the host keys held here \
                   are compared with those recorded, which is local. \
                   No key, no environment variable, no other file from this machine.",

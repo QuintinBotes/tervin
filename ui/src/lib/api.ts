@@ -7522,6 +7522,66 @@ export const remoteShellEnd = (session: string) => invoke<string>("remote_shell_
 export const remoteShellForget = (session: string) =>
   invoke<void>("remote_shell_forget", { session });
 
+/** Mirrors `remote::read::ReadSheet`: everything a read of a kept shell's folder can send. */
+export interface HostReadSheet {
+  session: string;
+  alias: string;
+  folder: string;
+  resolved: string;
+  hostKeys: string[];
+  commandLine: string;
+  options: string;
+  start: string;
+  reads: { what: string; script: string }[];
+  crosses: string[];
+}
+
+/** One read there. A path is relative to the shell's folder, and a diff's to the repository's top. */
+export type HostAsk =
+  | { kind: "folder"; path: string }
+  | { kind: "file"; path: string }
+  | { kind: "status" }
+  | { kind: "diff"; path: string; from: string | null; staged: boolean }
+  | { kind: "text"; words: string }
+  | { kind: "names"; words: string };
+
+export interface HostEntry {
+  name: string;
+  is_dir: boolean;
+  symlink: boolean;
+  opens: boolean;
+}
+
+export interface HostHit {
+  path: string;
+  opens: boolean;
+  line: number | null;
+  text: string | null;
+}
+
+export type HostFound =
+  | { kind: "folder"; entries: HostEntry[] }
+  | { kind: "file"; text: string }
+  | { kind: "status"; status: RepoStatus; prefix: string }
+  | { kind: "diff"; files: FileDiff[] }
+  | { kind: "hits"; hits: HostHit[] };
+
+/** That machine's report. `notes` says what is missing from it. */
+export interface HostReadAnswer {
+  found: HostFound;
+  notes: string[];
+  at: string;
+}
+
+/** The sheet, and the name of the yes it was given since Tervin started, if any. Reaches no host. */
+export const remoteReadSheet = (session: string) =>
+  invoke<[HostReadSheet, string | null]>("remote_read_sheet", { session });
+/** The name of the yes, which each read sends back. */
+export const remoteReadAgree = (shown: HostReadSheet) => invoke<string>("remote_read_agree", { shown });
+/** One press, one connection. */
+export const remoteRead = (session: string, agreement: string, ask: HostAsk) =>
+  invoke<HostReadAnswer>("remote_read", { session, agreement, ask });
+
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
 

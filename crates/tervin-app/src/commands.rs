@@ -91,7 +91,9 @@
 //!   checkouts too, or absent for the project, which must still be the `project` the window drew.
 //!
 //! [`remote_shell_preview`] and [`remote_shell_open`] take a `folder` that is the host's: it is
-//! written into the script the person reads and never opened here.
+//! written into the script the person reads and never opened here. The path in a [`remote_read`]'s
+//! `ask` is the host's too: one quoted word in a script `crate::remote::read` holds, relative to that
+//! shell's folder, with no `..`.
 //!
 //! [`checkpoint_blocks`] takes no path: its `thread_id` names a store under Tervin's data
 //! directory, and an id that is not plain letters, digits, `-` and `_` names none.
@@ -2633,6 +2635,7 @@ pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: Stri
 
 // ============================================================ a shell kept on a host
 
+use crate::remote::read;
 use crate::remote::shell::{self, Kept, Sheet};
 
 /// Where a control-mode connection says what it did: a window renamed, a split made, the stream
@@ -2719,6 +2722,44 @@ pub async fn remote_shell_end(state: State<'_, Arc<AppState>>, session: String) 
 pub async fn remote_shell_forget(state: State<'_, Arc<AppState>>, session: String) -> Result<()> {
     let state = state.inner().clone();
     blocking(move || shell::forget(&state.store, &session)).await
+}
+
+/// Everything a read of a kept shell's folder can send its host (spec 057, `remote/read.rs`), and
+/// the name of the yes it was given, where it was. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_sheet(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+) -> Result<(read::ReadSheet, Option<String>)> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let sheet = read::sheet(&state.store, &session, &shell::ssh())?;
+        let agreed = read::agreed(&sheet);
+        Ok((sheet, agreed))
+    })
+    .await
+}
+
+/// The person agreed to the reads a sheet showed. Connects to nothing.
+#[tauri::command]
+pub async fn remote_read_agree(
+    state: State<'_, Arc<AppState>>,
+    shown: read::ReadSheet,
+) -> Result<String> {
+    let state = state.inner().clone();
+    blocking(move || read::agree(&state.store, shown, &shell::ssh())).await
+}
+
+/// One read from a kept shell's host: one press, one connection.
+#[tauri::command]
+pub async fn remote_read(
+    state: State<'_, Arc<AppState>>,
+    session: String,
+    agreement: String,
+    ask: read::Ask,
+) -> Result<read::Answer> {
+    let state = state.inner().clone();
+    blocking(move || read::read(&state.store, &session, &agreement, &ask, &shell::ssh())).await
 }
 
 // ============================================================ blocks
