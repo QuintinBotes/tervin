@@ -6758,6 +6758,7 @@ impl Team {
                 let cwd = cwd.display().to_string();
                 let place = self.ws.state.ctl_splits.opened(&token, pane.as_str(), &cwd);
                 place.expect("its place was held");
+                self.ws.state.ctl_splits.started(&token, true);
                 self.opened.push((pane, out));
             }
             for request in self.ws.state.rules.pending_requests() {
@@ -6984,6 +6985,23 @@ fn another_pane_cannot_reach_a_teams_panes_and_the_verb_is_refused_while_the_set
     assert_eq!(splits(&team.handed).len(), before);
 }
 
+/// The switch ends what was asked while it was on: an approval given afterwards starts nothing.
+#[test]
+fn a_start_approved_after_the_setting_was_switched_off_is_not_sent() {
+    let _lock = one_at_a_time();
+    let mut team = Team::new(ONE_MEMBER);
+    let state = Arc::clone(&team.ws.state);
+    let Some((_, log)) = team.run(&|_| {
+        tervin_app::commands::set_agent_teams(&state, false).unwrap();
+        true
+    }) else {
+        return;
+    };
+    assert!(log.contains("was switched off"), "{log}");
+    assert!(log.contains("start=1"), "{log}");
+    assert!(!team.ws.home().join("ran").exists());
+}
+
 /// Everything that is not a team's call, with the real tmux on a server of this test's own:
 /// `TMUX_TMPDIR` names its home, so no default server is reached either.
 #[test]
@@ -7005,6 +7023,12 @@ t show-environment -g TMUX
 t kill-server; echo "end=$?"
 tmux list-sessions; echo "default=$?"
 tmux -V
+# What Tervin reads as flags of its own, and bytes that are no text, are only words here.
+echo kept > "$HOME/notes"; t new-session -d -s two 'sleep 60'
+t send-keys -t two -l -- --tervin-daemon "$HOME/notes"; echo "flag=$?"; cat "$HOME/notes"
+t set-buffer -- "$(printf 'x\377')"; echo "bytes=$?"; t kill-server
+HOME=/var/empty tmux -V
+TMUX= tmux kill-pane -t %9100001; echo "unset=$?"
 PATH=/usr/bin:/bin:"${PATH%%:*}" ; tmux new-session -d; echo "absent=$?"
 "##,
     );
@@ -7020,10 +7044,17 @@ PATH=/usr/bin:/bin:"${PATH%%:*}" ; tmux new-session -d; echo "absent=$?"
         "unknown variable: TMUX",
         "end=0",
         "default=1",
+        "flag=0\nkept\nbytes=0",
+        "unset=1",
         "tmux: command not found\nabsent=127",
     ] {
         assert!(log.contains(line), "no {line} in:\n{log}");
     }
+    assert_eq!(
+        log.matches("\ntmux ").count(),
+        2,
+        "with another HOME too: {log}"
+    );
     assert!(splits(&team.handed).is_empty());
 }
 

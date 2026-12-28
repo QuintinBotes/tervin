@@ -745,6 +745,8 @@ pub struct CtlDeps {
     /// The pane the caller's own process lineage was traced to, set the same way. The one answer
     /// to "which pane is asking": an id a request states is never read as it.
     pub caller_pane: Option<String>,
+    /// Whether this is an agent team's request (#1027), which its own switch ends as well.
+    pub team: bool,
     /// Where an allowed `launch-task` goes. Launches nothing until [`CtlDeps::launching`] gives
     /// it the window's app, which a launched Thread is registered with.
     pub launch_task: TaskLauncher,
@@ -832,8 +834,11 @@ pub const DEAD_NONCE: &str = "This nonce is not one Tervin handed to a program t
 
 impl CtlDeps {
     /// Why nothing may be done for a request now, as the end of a sentence: external control was
-    /// switched off while it was being answered.
+    /// switched off while it was being answered, or, for an agent team's, its own switch was.
     pub(crate) fn off(&self) -> Option<String> {
+        if self.team && !teams::is_enabled(&self.store) {
+            return Some("opening agent teams as splits was switched off".to_string());
+        }
         self.stopped
             .load(Ordering::Acquire)
             .then(|| "external control was switched off".to_string())
@@ -917,6 +922,7 @@ impl CtlDeps {
             pane_children: Arc::new(move || children.terminals.pane_children()),
             origin: None,
             caller_pane: None,
+            team: false,
             launch_task: Arc::new(|_, _, _| Launched::NotStarted("no_window".to_string())),
             previews: Arc::clone(&state.previews),
             driver: {
@@ -3466,10 +3472,6 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
     if first != crate::cli::WORD_CTL {
         return None;
     }
-    // Before anything reads a flag of its own: every word after it is tmux's.
-    if rest.first().map(String::as_str) == Some(crate::cli::VERB_AGENT_TEAM) {
-        return Some(stand_in::run(&rest[1..]));
-    }
     let (rest, key) = match keyed(rest) {
         Ok(split) => split,
         Err(problem) => return Some(refused(&problem)),
@@ -4642,6 +4644,7 @@ mod tests {
             )),
             origin: None,
             caller_pane: None,
+            team: false,
         };
         (deps, calls)
     }

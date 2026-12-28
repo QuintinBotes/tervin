@@ -233,9 +233,12 @@ pub(super) fn carry_out(
             act: WindowAct::SplitPane { down, cwd, token },
             ..
         } => {
+            // An agent team's pane is reached by the pane whose program asked, not the one split.
+            let owner = deps.caller_pane.as_deref().filter(|_| deps.team);
+            let team = owner.map(|owner| (token.as_str(), owner));
             let token = deps
                 .splits
-                .reserve(pane_id, token, || super::splits::open_panes(deps))
+                .reserve(pane_id, team, || super::splits::open_panes(deps))
                 .map_err(anyhow::Error::msg)?;
             let act = WindowAct::SplitPane {
                 down: *down,

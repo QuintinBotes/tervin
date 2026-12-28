@@ -198,6 +198,11 @@ const LIMITS: &[(&str, &str)] = &[
          the page wrote comes back labelled as the page's.",
     ),
     (
+        "agent-team",
+        "For Claude Code's agent teams, and refused unless the person switched that on in \
+         Settings, Bridge.",
+    ),
+    (
         "launch-task",
         "Only where a rule the person wrote with match: control allows launch-task <task>, \
          in the open project; never put to the person. The launch is the Launch dialog's with \

@@ -49,7 +49,8 @@ make the approval unreadable). No real team was run, so the capability is `Parti
    typed at the prompt see nothing. It adds nothing when `TMUX` is set already (a real tmux inside the
    pane), when the setting has since been switched off, or when external control is not listening:
    then Claude keeps its members in its own window, as today. The directory is handed to the shell in
-   `TERVIN_AGENT_TEAMS`, which the hook takes and unsets, so ssh, a container and tmux get neither.
+   `TERVIN_AGENT_TEAMS`, which the hook takes and unsets, so ssh and a container get neither. A
+   tmux started at the prompt inherits the folder with PATH, and the `claude` in it adds nothing there.
 2. **The stand-in** is `tervin ctl agent-team <tmux's words>`. Its own pane numbers start at 9,100,000 and its
    session is `tervin-agent-team`, so none can be a pane of a real server. Answered from Tervin:
    `split-window`, `respawn-pane`, `kill-pane`, `select-pane -T`, `list-panes`, `display-message -p`,
@@ -59,8 +60,9 @@ make the approval unreadable). No real team was run, so the capability is `Parti
    a pane word with no target or an empty one (`respawn-pane -k -t ""` after a failed split): inside tmux
    that means the caller's own pane, and a real server would take the pane the person used last. **Everything else** replaces the process
    with the person's `tmux`, `TMUX` and `TMUX_PANE` unset and both directories off PATH, or answers 127.
-3. **The socket verb `agent-team`** with five acts. The caller is its process lineage, as `split-pane`'s
-   is, and reaches only panes it made through this verb.
+3. **The socket verb `agent-team`** with six acts. The caller is its process lineage, as `split-pane`'s
+   is, and reaches only panes it made through this verb, also where those count for another pane's cap.
+   Switching the setting off ends what is still waiting for an answer.
    - split: `split-pane` itself (rules, audit, folder check, cap of four, no focus), beside the
      caller's pane or beside one it made.
    - opened: which number the pane got.
@@ -86,6 +88,10 @@ does not unwrap; the lead's own `tmux load-buffer` goes to the person's server. 
 answered with the documented variable. Programs Claude starts inherit `TMUX` too.
 
 ## Less than tmux
+
+A `kill-pane` inside a command string handed to the real server (`if-shell`, `run-shell`, `source-file`) is
+not looked for: it is that server's, as it is today. A line that begins with `new-session` is passed on
+whole. A name in a `-F` format that Tervin has no value for is refused.
 
 A member opens only inside the open project or the home folder, which is `split-pane`'s rule.
 Splits are halves, not 70/30. The pane keeps its shell after the member ends, unless the command

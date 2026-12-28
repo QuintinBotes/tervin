@@ -506,7 +506,7 @@ pub async fn pty_spawn(
     }
 
     // Only for a shell whose hook puts it in front of PATH and takes the variable away (#1027).
-    if integration_active {
+    if integration_active && matches!(shell, Some(Shell::Zsh | Shell::Bash | Shell::Fish)) {
         config
             .env
             .extend(crate::ctl::stand_in::for_a_pane(&state.store));
@@ -584,6 +584,9 @@ pub async fn pty_spawn(
     } else {
         state.terminals.spawn(config, sink)
     };
+    if let Some(token) = &request.split_token {
+        state.ctl_splits.started(token, opened.is_ok());
+    }
     let not_kept = opened.map_err(|e| {
         // Nothing runs in it, and quitting would ask about it (#976).
         state.forget_pane(&pane_id);
@@ -14930,14 +14933,8 @@ pub async fn agent_teams_set(
 
 /// [`agent_teams_set`] without a window, for the tests.
 pub fn set_agent_teams(state: &Arc<AppState>, enabled: bool) -> Result<crate::ctl::CtlStatus> {
-    let written = if enabled {
-        crate::ctl::stand_in::write()
-    } else {
-        crate::ctl::stand_in::take_away()
-    };
-    written.map_err(|e| CommandError::new("agent_teams", e))?;
-    let word = if enabled { "on" } else { "off" };
-    state.store.kv_set(crate::ctl::teams::KEY, word)?;
+    crate::ctl::stand_in::switch(&state.store, enabled)
+        .map_err(|e| CommandError::new("agent_teams", e))?;
     Ok(crate::ctl::status(state))
 }
 

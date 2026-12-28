@@ -94,6 +94,11 @@ enum Op {
 }
 
 pub(super) fn answer(deps: &CtlDeps, mut fields: Map<String, Value>) -> Value {
+    // So a start waiting for the person ends with this switch as well as with external control's.
+    let deps = &CtlDeps {
+        team: true,
+        ..deps.clone()
+    };
     // The client's own, for how long it waits.
     fields.remove("timeout_s");
     let refuse = |why: String| refused_unread(deps, TOOL, VERB, why);
@@ -230,6 +235,10 @@ fn start(deps: &CtlDeps, caller: &str, number: u32, pane_id: &str, command: &str
     };
     while waiting() && Instant::now() < until {
         std::thread::sleep(STEP);
+    }
+    if let Some(why) = deps.off() {
+        deps.splits.release_start(caller, number);
+        return refused_unread(deps, TOOL, command, format!("{why}. Nothing was sent."));
     }
     let reply = super::submit_as(deps, pane_id, command, TOOL, Answering::HumanOnce, STARTS);
     // `submitted: null` is a line that may have run, and is not sent a second time.
