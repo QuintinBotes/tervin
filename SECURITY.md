@@ -878,10 +878,20 @@ not what the line held. A key pressed between the answer and the command, millis
 mode that takes every key, such as a search; then the command is left as text in that search, and does not run. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
 gets the keys below.
 
+**A submitted line is read with the aliases its own pane has now, not the ones Tervin read at launch** (#1043,
+`a_deny_answers_for_what_an_alias_changed_in_the_pane_runs_now`). In zsh the shell says them again as its line is emptied, and a line
+that would now read otherwise is not sent (`an_approved_line_an_alias_has_changed_since_is_not_sent`). What a name runs cannot always be read: a function, an alias in a place Tervin
+does not put its text in, a name the shell works out as the line runs, and any name in bash, fish, Nushell and PowerShell, or in a zsh an older Tervin
+started, whose hooks do not say theirs. Such a line is put to you each
+time with that sentence, no allow rule and no earlier approval answers it, and a rule that denies still does
+(`a_line_with_a_function_in_it_is_put_to_the_person_whatever_a_rule_allows`). A program that a name on your PATH starts is not looked
+into, and neither is a hook or a key binding your shell runs beside the line. Workflow steps and triggers still read the aliases of launch.
+
 **A third key in zsh, `ESC[7375~`, puts an alias's text in the place of its name** (#1008), when you press the offer. The widget
 reads your shell's own alias, changes the line and never accepts it
 (`the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing`). For the offer the hook writes your aliases, names and values, and the
-names of your functions into the pane's output as a signed mark when they change, as it does each command line. So a key in an alias passes through the
+names of your functions, your global aliases and your suffix aliases into the pane's output as a signed mark when they change and when
+Tervin empties a line, as it does each command line. So a key in an alias passes through the
 pane's stream, unseen. A binding of yours on that key, in any keymap, is kept and turns the offer off; one that something makes
 after the prompt was drawn is not seen, and would get the key (the two older keys have the same limit). Tervin keeps the list in memory only, and covers a secret where it draws one with that setting on.
 

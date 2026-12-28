@@ -183,7 +183,7 @@ impl ShellAliases {
 
     /// Expand one segment's leading command word.
     fn expand_segment(&self, segment: &str, applied: &mut Vec<AppliedAlias>) -> String {
-        let leading_ws = segment.len() - segment.trim_start().len();
+        let leading_ws = segment.len() - segment.trim_ascii_start().len();
         let (prefix, body) = segment.split_at(leading_ws);
         if body.is_empty() {
             return segment.to_string();
@@ -217,6 +217,96 @@ impl ShellAliases {
         }
 
         format!("{prefix}{current}")
+    }
+
+    /// The names a zsh pane says it answers for itself, from its whole `7373;aliases=` mark
+    /// (`__tervin_say_names`): what that shell has now, and not what a shell had when Tervin asked.
+    ///
+    /// `None` where the mark does not say them all: one with nothing in it stands for a list too
+    /// long to send, and an older hook does not say `other=`, the aliases that are not of a
+    /// command word.
+    pub fn reported(mark: &str) -> Option<Self> {
+        use base64::Engine;
+        let read = |text: &str| {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(text);
+            String::from_utf8(bytes.ok()?).ok()
+        };
+        let mut fields = mark.strip_prefix("7373;aliases=")?.split(';');
+        let names = read(fields.next()?).filter(|names| !names.is_empty())?;
+        let other = read(fields.find_map(|field| field.strip_prefix("other="))?)?;
+        let mut out = Self {
+            shell: Some(Shell::Zsh),
+            enumerated: true,
+            ..Default::default()
+        };
+        let mut names = names.split('\0');
+        while let (Some(name), Some(value)) = (names.next(), names.next()) {
+            if value.is_empty() {
+                out.functions.insert(name.to_string());
+            } else {
+                out.aliases.insert(name.to_string(), value.to_string());
+            }
+        }
+        for name in other.split('\0').filter(|name| !name.is_empty()) {
+            out.global_aliases.insert(name.to_string(), String::new());
+        }
+        Some(out)
+    }
+
+    /// Why [`Self::expand_command_line`] does not say all of what a shell with these names runs
+    /// for `command`, as a sentence, or `None` where it does.
+    ///
+    /// It errs towards a sentence: a quoted alias, which no shell expands, gets one.
+    pub fn unread_in(&self, command: &str) -> Option<String> {
+        let expansion = self.expand_command_line(command);
+        let words = words(&expansion.expanded);
+        let suffixed = |word: &str| {
+            word.rsplit_once('.')
+                .is_some_and(|(_, end)| self.global_aliases.contains_key(&format!("*.{end}")))
+        };
+        // An alias whose text ends in a blank has the next word looked up as well.
+        let on = expansion
+            .applied
+            .iter()
+            .any(|a| a.expansion.ends_with(char::is_whitespace));
+        for word in &words {
+            let name = word.text.as_str();
+            let alias = self.aliases.contains_key(name) && {
+                // `ls` in what `ls='ls -G'` put there is not looked up again.
+                let own = |a: &&AppliedAlias| {
+                    a.name == name && command_word(&a.expansion).1.as_deref() == Some(name)
+                };
+                let put = expansion.applied.iter().filter(own).count();
+                let seen = words.iter().filter(|w| w.command && w.text == name);
+                (word.command && seen.count() > put) || (on && !word.command)
+            };
+            if alias || self.global_aliases.contains_key(name) || (word.command && suffixed(name)) {
+                return Some(format!(
+                    "`{name}` is an alias in this pane in a place Tervin does not put its text \
+                     in, so all of what this line runs is not known."
+                ));
+            }
+            // The report leaves out the functions whose name begins with `_`.
+            if word.command && (self.functions.contains(name) || name.starts_with('_')) {
+                return Some(format!(
+                    "`{name}` is a shell function in this pane, or an alias Tervin was not given \
+                     the text of, so what this line runs is not known."
+                ));
+            }
+        }
+        // `$x` or `{f,a}`, which could come to the name of any of its functions.
+        let made = |w: &&Word| {
+            w.command
+                && w.text.len() > 1
+                && w.text.contains(['$', '{'])
+                && !w.text.contains(['/', '='])
+        };
+        words.iter().find(made).map(|word| {
+            format!(
+                "The shell works out `{}` as the line runs, so what this line runs is not known.",
+                word.text
+            )
+        })
     }
 
     /// Whether a name is a shell function, whose effects Tervin cannot inspect.
@@ -402,7 +492,7 @@ fn command_word(segment: &str) -> (usize, Option<String>) {
 
     loop {
         // Skip whitespace.
-        while offset < bytes.len() && (bytes[offset] as char).is_whitespace() {
+        while offset < bytes.len() && bytes[offset].is_ascii_whitespace() {
             offset += 1;
         }
         if offset >= bytes.len() {
@@ -411,7 +501,8 @@ fn command_word(segment: &str) -> (usize, Option<String>) {
 
         let start = offset;
         let mut end = offset;
-        while end < bytes.len() && !(bytes[end] as char).is_whitespace() {
+        // A blank as a shell has it: the last byte of `à` is another alphabet's no-break space.
+        while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
             end += 1;
         }
         let token = &segment[start..end];
@@ -433,6 +524,109 @@ fn command_word(segment: &str) -> (usize, Option<String>) {
 
         return (start, Some(token.to_string()));
     }
+}
+
+/// One word of a line with its quotes taken off, and whether a shell could look it up as a command.
+struct Word {
+    text: String,
+    command: bool,
+}
+
+/// Words after which the next can be a command's too, wherever they stand.
+const BEFORE_A_COMMAND: [&str; 17] = [
+    "if",
+    "then",
+    "elif",
+    "else",
+    "do",
+    "while",
+    "until",
+    "!",
+    "{",
+    "}",
+    "]]",
+    "always",
+    "time",
+    "coproc",
+    "nocorrect",
+    "noglob",
+    "-",
+];
+
+/// Every word of `line`, for [`ShellAliases::unread_in`], which wants none missed and can stand a
+/// word taken for a command's that is not one.
+fn words(line: &str) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut word: Option<String> = None;
+    let (mut command, mut target, mut anywhere) = (true, false, false);
+    // What ends the string being read, and whether a backslash in it escapes.
+    let mut quote: Option<(char, bool)> = None;
+    let mut dollar = false;
+    let mut chars = line.chars().peekable();
+    loop {
+        let c = chars.next();
+        let after_dollar = std::mem::replace(&mut dollar, c == Some('$'));
+        match (c, quote) {
+            (Some(c), Some((end, escapes))) => {
+                if c == end {
+                    quote = None;
+                } else if c == '\\' && escapes {
+                    word.get_or_insert_default().extend(chars.next());
+                } else {
+                    // What is run from inside a string has quotes of its own, not followed here.
+                    anywhere |=
+                        end == '"' && (c == '`' || (c == '$' && chars.peek() == Some(&'(')));
+                    word.get_or_insert_default().push(c);
+                }
+                continue;
+            }
+            (Some('\\'), None) => {
+                word.get_or_insert_default().extend(chars.next());
+                continue;
+            }
+            (Some(c @ ('\'' | '"')), None) => {
+                quote = Some((c, c == '"' || after_dollar));
+                word.get_or_insert_default();
+                continue;
+            }
+            (Some(c), None) if !c.is_ascii_whitespace() && !";|&()`<>".contains(c) => {
+                word.get_or_insert_default().push(c);
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(text) = word.take() {
+            // The words of these are commands, or hold them.
+            anywhere |= command && matches!(text.as_str(), "eval" | "repeat");
+            let goes_on = target || text.contains('=') || text.bytes().all(|b| b.is_ascii_digit());
+            let next = BEFORE_A_COMMAND.contains(&text.as_str()) || (command && goes_on);
+            out.push(Word {
+                command: command && !target,
+                text,
+            });
+            command = next;
+            target = false;
+        }
+        match c {
+            None => break,
+            Some('<' | '>') => target = true,
+            Some(c) if c.is_ascii_whitespace() => {}
+            // `>&2` and `>|file` are one redirection, and `<(` is a command.
+            Some('&' | '|') if target => {}
+            Some(_) => (command, target) = (true, false),
+        }
+    }
+    if anywhere {
+        // A string holding a command is one word here, so its own words are looked at too.
+        for text in line.split(|c: char| c.is_whitespace() || ";|&()`<>'\"\\$".contains(c)) {
+            out.push(Word {
+                text: text.to_string(),
+                command: true,
+            });
+        }
+        out.iter_mut().for_each(|word| word.command = true);
+    }
+    out
 }
 
 /// Byte ranges of each command segment, split on shell separators.
@@ -478,6 +672,8 @@ fn segment_spans(command: &str) -> Vec<(usize, usize)> {
             None
         };
         let sep_len = match (c, two) {
+            // `2>&1` and `>|file` are redirections and end no command.
+            (b'&' | b'|', _) if i > 0 && matches!(bytes[i - 1], b'>' | b'<') => 0,
             (b'&', Some((b'&', b'&'))) => 2,
             (b'|', Some((b'|', b'|'))) => 2,
             (b';', _) | (b'\n', _) | (b'|', _) | (b'&', _) => 1,
@@ -772,6 +968,94 @@ mod tests {
         for (name, value) in &loaded.aliases {
             assert!(!name.is_empty(), "an alias with no name");
             assert_ne!(name, value, "an alias that expands to itself: {name}");
+        }
+    }
+
+    #[test]
+    fn what_a_pane_reports_is_read_whole_or_not_at_all() {
+        use base64::Engine;
+        let b64 = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
+        let (names, other) = (b64("deploy\0\0gs\0git status\0k\0"), b64("G\0*.md"));
+        let said = ShellAliases::reported(&format!("7373;aliases={names};other={other};sig=1.2.3"))
+            .unwrap();
+        assert!(said.is_function("deploy") && said.is_function("k"));
+        assert_eq!(said.aliases["gs"], "git status");
+        assert!(said.global_aliases.contains_key("*.md"));
+        // An older hook, and a list too long to send.
+        assert!(ShellAliases::reported(&format!("7373;aliases={names};sig=1.2.3")).is_none());
+        assert!(ShellAliases::reported("7373;aliases=;other=;sig=1.2.3").is_none());
+    }
+
+    #[test]
+    fn a_line_is_unread_wherever_a_name_of_the_shells_own_could_run() {
+        let mut names = zsh_aliases(&[
+            ("job", "printf original"),
+            ("ls", "ls -G"),
+            ("both", "true; job"),
+            ("sudo", "sudo "),
+            ("1", "cd -1"),
+        ]);
+        names.functions.insert("f".into());
+        for name in ["G", "*.md"] {
+            names.global_aliases.insert(name.into(), String::new());
+        }
+        for read in [
+            "job",
+            "job; job",
+            "A=1 job",
+            "ls",
+            "ls job f",
+            "git status 2>&1",
+            "echo a >f",
+            "printf 'f; job\\n'",
+            "make test && ls -la | head",
+            "cat notes.md",
+            "echo '$(f)'",
+        ] {
+            assert_eq!(names.unread_in(read), None, "{read}");
+        }
+        for unread in [
+            "f",
+            "f a",
+            "true && f",
+            "true;f",
+            "(f)",
+            "$(f)",
+            "echo `f`",
+            "echo \"$(f)\"",
+            "echo \"$(echo \"a\"; f)\"",
+            "(job)",
+            "job>out",
+            "'job'",
+            "{ f; }",
+            "! f",
+            "time f",
+            "if true; then f; fi",
+            "[[ a ]] && f",
+            "if [[ a ]] { f }",
+            ">out f",
+            "2>&1 f",
+            "A='x y' f",
+            "eval f",
+            "repeat 3 f",
+            "noglob f",
+            "cat <(f)",
+            "echo $'\\''; f",
+            "_g",
+            "$x a",
+            "{f,a}",
+            "both",
+            "sudo job",
+            "ls; (ls)",
+            "echo a G",
+            "./notes.md",
+            "a=(b) f",
+        ] {
+            assert!(names.unread_in(unread).is_some(), "{unread}");
+        }
+        // A no-break space is part of a name to a shell, and the last byte of `à` looks like one.
+        for same in ["git status 2>&1", "job\u{a0}x", "voilà x"] {
+            assert_eq!(names.expand_command_line(same).expanded, same);
         }
     }
 }

@@ -2629,6 +2629,7 @@ impl AppState {
                 clear_key: pane.builder.line_clearing().0.map(str::to_string),
                 cleared: pane.builder.line_clearing().1,
                 taken: pane.builder.line_taken().map(str::to_string),
+                names: pane.builder.names(),
             })
             .collect()
     }

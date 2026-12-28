@@ -416,6 +416,8 @@ pub struct BlockBuilder {
     clear_key: Option<String>,
     /// See [`BlockBuilder::line_taken`].
     taken: Option<String>,
+    /// See [`BlockBuilder::names`].
+    names: Option<std::sync::Arc<str>>,
     cleared: u64,
     cwd: String,
     /// Whether the shell has reported `cwd` since its last prompt began.
@@ -536,6 +538,7 @@ impl BlockBuilder {
             may_be_inside: false,
             clear_key: None,
             taken: None,
+            names: None,
             cleared: 0,
             cwd,
             told_cwd: false,
@@ -809,6 +812,12 @@ impl BlockBuilder {
         self.taken.as_deref()
     }
 
+    /// The aliases and functions the pane's own shell last said it has, as its whole signed
+    /// `7373;aliases=` mark (#1043). `None` where it never said.
+    pub fn names(&self) -> Option<std::sync::Arc<str>> {
+        self.names.clone()
+    }
+
     /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
     ///
     /// shortcut: one typed ahead, before the prompt that reads it is drawn, is not counted;
@@ -870,6 +879,10 @@ impl BlockBuilder {
         // will be governed by. Mid-chunk transitions are handled by the offsets
         // below.
         self.alternate_screen = chunk.alternate_screen;
+        let mut said = chunk.signed_marks.iter().rev();
+        if let Some(names) = said.find(|mark| mark.starts_with("7373;aliases=")) {
+            self.names = Some(names.as_str().into());
+        }
         // Where what the shell inside this pane's own printed begins.
         let mut far_from = 0;
 

@@ -171,7 +171,12 @@ __tervin_clear() {
   builtin zle .kill-buffer
   REGION_ACTIVE=0
   builtin zle -K main
-  [[ -n "$BUFFER" ]] || __tervin_mark "7373;clear=done" 77
+  [[ -z "$BUFFER" ]] || return 0
+  # Its names as they are now, before a line that was read with the last ones is put here (#1043).
+  # Every time: a Tervin that started after this shell has not heard them.
+  __tervin_name_table
+  __tervin_say_names
+  __tervin_mark "7373;clear=done" 77
 }
 
 typeset -gH +x __tervin_line="" __tervin_token="" __tervin_histchars="" __tervin_finishing=""
@@ -257,7 +262,7 @@ __tervin_expand() {
   emulate -L zsh
   [[ "$CONTEXT" == start ]] || return 0
   __tervin_name_table
-  if [[ "$__tervin_table" != "$__tervin_names_said" ]]; then
+  if [[ "$__tervin_table;$__tervin_other" != "$__tervin_names_said" ]]; then
     __tervin_say_names
     return 0
   fi
@@ -295,8 +300,9 @@ __tervin_bind_expand() {
 
 # What this shell answers for itself, name and value in turn with a NUL between: its functions with
 # no value, less those whose name begins with `_`, and its aliases, with one only where the key can
-# type it. Not the global ones, which stand for any word of a line. Empty where it would not fit in
-# one mark: Tervin reads 64 KB, in base64.
+# type it. The global ones, which stand for any word of a line, and the suffix ones, as `*.txt`, go in
+# `__tervin_other`, by name only. Empty where it would not fit in one mark: Tervin reads 64 KB, in
+# base64.
 __tervin_name_table() {
   emulate -L zsh
   local __tervin_nul=$'\0'
@@ -306,12 +312,18 @@ __tervin_name_table() {
   __tervin_names=("${(@)__tervin_names/%/$__tervin_nul$__tervin_nul}")
   __tervin_table="${(j::)__tervin_names}"
   [[ "$__tervin_aliases_on" != yes ]] || __tervin_table+="${(pj:\0:)${(@kv)aliases}}"
+  __tervin_names=()
+  [[ -z "$__tervin_aliases_on" ]] || __tervin_names=(${(k)galiases} "*."${(k)^saliases})
+  __tervin_other="${(pj:\0:)__tervin_names}"
+  # A NUL in one of them would make the rest read as other names.
+  [[ "${(kj::)functions}${(kvj::)aliases}${(kj::)galiases}${(kj::)saliases}" != *$__tervin_nul* ]] ||
+    __tervin_table="" __tervin_other=""
   local LC_ALL=C
-  (( ${#__tervin_table} <= 45000 )) || __tervin_table=""
+  (( ${#__tervin_table} + ${#__tervin_other} <= 45000 )) || __tervin_table="" __tervin_other=""
 }
 
 # Tell Tervin those names, when they are not what it was told.
-typeset -gH +x __tervin_table="" __tervin_names_said="" __tervin_aliases_on=""
+typeset -gH +x __tervin_table="" __tervin_other="" __tervin_names_said="" __tervin_aliases_on=""
 __tervin_report_names() {
   if [[ ! -o aliases ]]; then
     __tervin_aliases_on=""
@@ -321,11 +333,11 @@ __tervin_report_names() {
     __tervin_aliases_on=keys
   fi
   __tervin_name_table
-  [[ "$__tervin_table" == "$__tervin_names_said" ]] || __tervin_say_names
+  [[ "$__tervin_table;$__tervin_other" == "$__tervin_names_said" ]] || __tervin_say_names
 }
 __tervin_say_names() {
-  __tervin_names_said="$__tervin_table"
-  __tervin_mark "7373;aliases=$(__tervin_b64 "$__tervin_table")" 77
+  __tervin_names_said="$__tervin_table;$__tervin_other"
+  __tervin_mark "7373;aliases=$(__tervin_b64 "$__tervin_table");other=$(__tervin_b64 "$__tervin_other")" 77
 }
 
 # Bind the keys for those two, and say at every prompt whether they are in place: a plugin can throw

@@ -2090,6 +2090,10 @@ seconds at most. A submit Tervin never answers, or whose shell did not say that 
 have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
 
+**The rules read the line with the pane's own aliases.** zsh tells Tervin the ones it has. Where what a name runs cannot be read, the
+line is put to you each time, whatever a rule allows, and the request says why: a shell function, an alias in an unusual place, and
+every line in bash, fish, Nushell and PowerShell, which do not tell Tervin their names. `try-command` with a pane answers the same.
+
 ### A command that needs your approval is put to you
 
 When Tervin Rules hold a submitted command, `send-text --submit` no longer refuses it. It

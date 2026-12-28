@@ -2805,6 +2805,7 @@ flags on it unsettled, and a value in small letters is taken for the value itsel
 
 **An alias is offered from what the pane's own shell said, and that shell expands it** (#1008). The zsh hook
 says its aliases, and its functions' names with nothing they stand for, in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
+`ctl::reading` reads a submitted line with the same list (#1043), for which the hook also names the global and suffix aliases in `other=`.
 The snapshot of `aliases.rs` is another shell's, taken at launch, and is not used. A press sends `ESC[7375~`,
 a key of the hook's, and no text: an erase is the line editor's to interpret. `ui/src/terminal/aliasoffer.ts`
 leaves out an alias whose text would not run the same once typed, `ls='ls -G'` among them. It is under

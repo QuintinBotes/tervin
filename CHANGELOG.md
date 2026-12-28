@@ -32,6 +32,10 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### External control and agent profiles, made stricter
 
+- A line a tool submits is read with the aliases its pane has now, in zsh. Before, an alias you had changed in the pane was read as it was
+  when Tervin started, so a rule could answer for one line while another ran.
+- Where Tervin cannot know what a line runs, you are asked each time and told why, whatever a rule allows: a line that runs a shell
+  function, and **every line a tool submits in bash, fish, Nushell or PowerShell**, which do not tell Tervin their names. A deny still denies.
 - A word of a message that spells one of Tervin's own hidden flags is only a word: `tervin ctl send-text … -- --tervin-daemon notes.txt`
   started a daemon and deleted the file.
 - Saving an agent profile no longer writes over an edit of `agents.toml` that Tervin has not read yet, or a change made in another
