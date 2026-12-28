@@ -819,9 +819,10 @@ gets the keys below.
 
 **A third key in zsh, `ESC[7375~`, puts an alias's text in the place of its name** (#1008), when you press the offer. The widget
 reads your shell's own alias, changes the line and never accepts it
-(`the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing`). For the offer the hook writes your aliases, names and values,
-into the pane's output as a signed mark when they change, as it does each command line. So a key in an alias passes through the
-pane's stream, unseen; Tervin keeps the list in memory only, and covers a secret where it draws one with that setting on.
+(`the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing`). For the offer the hook writes your aliases, names and values, and the
+names of your functions into the pane's output as a signed mark when they change, as it does each command line. So a key in an alias passes through the
+pane's stream, unseen. A binding of yours on that key, in any keymap, is kept and turns the offer off; one that something makes
+after the prompt was drawn is not seen, and would get the key (the two older keys have the same limit). Tervin keeps the list in memory only, and covers a secret where it draws one with that setting on.
 
 **In zsh and bash the command is not typed either, so what runs is the decided line or nothing** (#942). A second key of Tervin's
 own (`ESC[7374~` in zsh; `^X^]` in bash) reads the command from the terminal itself, checks its length, puts it on the empty line and

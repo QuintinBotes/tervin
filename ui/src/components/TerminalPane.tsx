@@ -729,6 +729,8 @@ interface Handles {
   signedMarks: Map<string, number>;
   /** The aliases this pane's shell last said it has (#1008). None until it has. */
   aliases: Aliases;
+  /** The prompt an alias's key was last sent at, so that the shell's refusal can be said. */
+  expandedAt?: Handles["prompt"];
   /**
    * Ask a supervisor for this pane's session again.
    *
@@ -3743,15 +3745,32 @@ export function aliasAt(paneId: string, line: string): ReturnType<typeof aliasOf
   if (!pane || pane.remote || pane.tmuxCc || pane.secureInput) return null;
   if (state.broadcast?.paneIds.includes(paneId)) return null;
   if (!atItsPrompt(handles) || handles.takingBack || currentLine(paneId) !== line) return null;
+  // With the cursor in the first word, the line up to it ends in part of that word.
+  if (!/\S\s/.test(line) && /^\S/.test(afterCursor(handles.term))) return null;
   return aliasOffer(line, handles.aliases);
 }
 
 /** What this pane's shell last said its aliases are. */
 export const paneAliases = (paneId: string): Aliases => handlesByPane.get(paneId)?.aliases ?? NO_ALIASES;
 
-/** Have the shell put the alias's text in its place, with no Return. False where it is not offered. */
-export function expandAlias(paneId: string, line: string): boolean {
-  return aliasAt(paneId, line) !== null && submitToPane(paneId, EXPAND_KEY);
+/** Whether a shell that says where its prompt is reads a line there, so that what is typed is that line. */
+export function paneAtItsPrompt(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!handles?.prompt || handles.disposed || handles.takingBack || handles.markedCommandOpen) return false;
+  // At a set-up shell on another machine too: nothing is read there, and typing is as sure.
+  return !handles.prompt.entered && handles.term.buffer.active.type === "normal";
+}
+
+/**
+ * Have the shell put the alias's text in its place, with no Return. False where what was shown is not
+ * what the line starts with any more. The shell looks once more, and says so where it is another now.
+ */
+export function expandAlias(paneId: string, line: string, shown: { name: string; expansion: string }): boolean {
+  const now = aliasAt(paneId, line);
+  if (now?.name !== shown.name || now.expansion !== shown.expansion) return false;
+  const handles = handlesByPane.get(paneId)!;
+  handles.expandedAt = handles.prompt;
+  return submitToPane(paneId, EXPAND_KEY);
 }
 
 /**
@@ -4457,7 +4476,9 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
         term,
         () => promptLine(paneId, "typing"),
         (text) => typeAtPrompt(paneId, text),
-        (line) => void expandAlias(paneId, line),
+        (line, alias) => {
+          if (!expandAlias(paneId, line, alias)) useWorkspace.getState().pushNotice(t("aliasOffer.gone"));
+        },
       );
       term.attachCustomKeyEventHandler((event) => {
         trackOption(optionHeld, event);
@@ -6664,6 +6685,11 @@ export function TerminalPane({ paneId, active, shown = true, onFocus, onAsking }
     const aliasHandler = term.parser.registerOscHandler(7373, (data) => {
       if (!handles.disposed && takeSignedMark(handles, `7373;${data}`)) {
         handles.aliases = aliasesIn(data) ?? handles.aliases;
+        // Said at the prompt it was pressed at, not before the next: another is in place of it.
+        if (handles.expandedAt === handles.prompt && atItsPrompt(handles)) {
+          useWorkspace.getState().pushNotice(t("aliasOffer.gone"));
+        }
+        handles.expandedAt = null;
       }
       return false;
     });

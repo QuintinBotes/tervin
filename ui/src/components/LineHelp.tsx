@@ -34,7 +34,7 @@ export function AliasOffer({ paneId, line, onDone }: { paneId: string; line: str
         // The menu answers Return on its panel, for the row that is marked there.
         onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}
         onClick={() => {
-          if (expandAlias(paneId, line)) onDone();
+          if (expandAlias(paneId, line, alias)) onDone();
           else useWorkspace.getState().pushNotice(t("aliasOffer.gone"));
         }}
       >
@@ -71,6 +71,10 @@ export function OptionLines({
   const masked = useMasked();
   const asked = asFarAsItsOptions(line);
   const [read, setRead] = useState<Read | null>(null);
+  // One question where the line ends in an option: the menu's own. Otherwise its answer is nothing to
+  // this one, and coming in must not ask, and run the program, a second time.
+  const same = asked === line;
+  const menus = same ? answer : null;
 
   useEffect(() => {
     if (asked === null) return;
@@ -79,8 +83,7 @@ export function OptionLines({
       // Asked first so that a shell is not started for an answer the switch forbids. The host
       // reads the switch again.
       if ((await api.settingsGet(api.HELP_PARSING_KEY)) !== "true") return { kind: "off" };
-      // One question where the line ends in an option: the menu's own.
-      if (asked === line) return answer && { kind: "read", answer };
+      if (same) return menus && { kind: "read", answer: menus };
       return { kind: "read", answer: await api.shellComplete(asked, cwd, false) };
     };
     find()
@@ -89,13 +92,16 @@ export function OptionLines({
     return () => {
       cancelled = true;
     };
-  }, [asked, line, cwd, answer]);
+  }, [asked, same, cwd, menus]);
 
   if (asked === null || read === null) return null;
   const options = read.kind === "read" ? read.answer.options : [];
   const program = read.kind === "read" ? read.answer.help_program : null;
-  // The host looks in the names a new shell has. One given in this pane since is only here.
-  const renamed = paneAliases(paneId).has(asked.trim().split(/\s/)[0]!);
+  // The host looks in the names a new shell has. One given in this pane since is only here, and only
+  // zsh says them. The hook leaves out a function whose name begins with `_`.
+  const names = paneAliases(paneId);
+  const name = asked.trim().split(/\s/)[0]!;
+  const renamed = names.has(name) || name.startsWith("_");
   const typed = asked.split(/\s+/).filter((word) => /^-./.test(word));
   return (
     <div
@@ -114,7 +120,7 @@ export function OptionLines({
       ))}
       <span className="text-muted-foreground">
         {options.length > 0 && program !== null
-          ? t("optionHelp.source", { program })
+          ? `${t("optionHelp.source", { program })}${names.size === 0 ? ` ${t("optionHelp.unsaid")}` : ""}`
           : t("optionHelp.noneFor", { options: masked(typed.join(" ")) })}
         {read.kind === "off" && ` ${t("optionHelp.off")}`}
         {read.kind === "read" && program === null && ` ${t("optionHelp.notRun")}`}

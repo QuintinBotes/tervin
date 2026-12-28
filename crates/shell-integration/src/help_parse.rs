@@ -556,7 +556,7 @@ pub(crate) fn description_below(lines: &[&str], at: usize, indent: usize) -> Opt
     (indent_of(next) > indent).then(|| body.to_string())
 }
 
-pub(crate) fn indent_of(line: &str) -> usize {
+fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 

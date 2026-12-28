@@ -2599,18 +2599,60 @@ fn a_zsh_says_its_aliases_again_only_when_they_changed() {
 
     live.run("true");
     assert_eq!(alias_reports(&live).len(), reports.len(), "said twice");
-    // A function is no alias, and one taken away is not named again.
-    live.run("f1008() { :; }; unalias ll1008");
+    // A function is named and has nothing to offer, and what is taken away is not named again.
+    live.run("f1008() { :; }; _g1008() { :; }; unalias ll1008");
     let last = alias_reports(&live).pop().unwrap();
-    assert!(!last.contains_key("ll1008") && !last.contains_key("f1008"));
+    assert!(!last.contains_key("ll1008") && !last.contains_key("_g1008"));
+    assert_eq!(last["f1008"], "");
+    live.run("setopt no_aliases; alias ll1008='ls -l'");
+    let last = alias_reports(&live).pop().unwrap();
+    assert!(!last.contains_key("ll1008"), "aliases are off");
+}
 
-    // Where aliases are off, or the key is somebody else's, there is nothing to offer.
-    for off in ["setopt no_aliases", "bindkey '^[[7375~' beep"] {
-        let mut live = injected_zsh().unwrap();
+/// From the review of #1008: `visual` stands over the keymaps the key is bound in, and a binding of
+/// the person's there ran the line. Theirs is kept, the name is said with nothing to offer, and the
+/// two keys a command is sent with are as good as they were.
+#[test]
+fn an_expand_key_the_person_has_bound_offers_nothing_and_costs_no_other_key() {
+    for theirs in [
+        "bindkey '^[[7375~' beep",
+        "bindkey -M visual '^[[7375~' accept-line",
+        "bindkey '^[[7375~x' beep",
+    ] {
+        let Some(mut live) = injected_zsh() else {
+            return;
+        };
         live.run("alias ll1008='ls -l'");
-        live.run(off);
-        assert!(alias_reports(&live).pop().unwrap().is_empty(), "{off}");
+        assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "ls -l");
+        let from = live.raw.len();
+        live.run(theirs);
+        assert_eq!(
+            alias_reports(&live).pop().unwrap()["ll1008"],
+            "",
+            "{theirs}"
+        );
+        let after = String::from_utf8_lossy(&live.raw[from..]).into_owned();
+        assert!(after.contains("7373;clear=zsh-takes"), "{theirs}: {after}");
     }
+}
+
+/// From the review of #1008: an alias changed after the prompt was reported. The line stays, and what
+/// the alias is now is said, so that Tervin can say why nothing happened.
+#[test]
+fn the_expand_key_says_an_alias_that_changed_since_the_prompt_and_leaves_the_line() {
+    let Some(mut live) = injected_zsh() else {
+        return;
+    };
+    live.run(
+        "alias ll1008='print OLD'; zle-line-init() { alias ll1008='print NEW' }; zle -N zle-line-init",
+    );
+    assert_eq!(alias_reports(&live).pop().unwrap()["ll1008"], "print OLD");
+    live.session.write(b"ll1008\x1b[7375~").unwrap();
+    let after = live.run("").to_vec();
+    assert_eq!(recorded(&after).1, ["ll1008"]);
+    assert!(alias_reports(&live)
+        .iter()
+        .any(|names| names.get("ll1008").is_some_and(|is| is == "print NEW")));
 }
 
 #[test]

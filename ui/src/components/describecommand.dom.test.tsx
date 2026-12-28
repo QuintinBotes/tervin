@@ -26,9 +26,12 @@ function discovery(id: string, name: string, tier: string, available = true) {
   } as unknown as api.Discovery;
 }
 
+let atPrompt = true;
 const writes = vi.fn((_pane: string, _text: string) => "written" as const);
 
 beforeEach(() => {
+  atPrompt = true;
+  vi.spyOn(pane, "paneAtItsPrompt").mockImplementation(() => atPrompt);
   vi.spyOn(pane, "writeToPane").mockImplementation(writes);
   // Discovery is read again on open; here it answers with what the store already holds.
   useWorkspace.setState({ refreshAgents: async () => {} });
@@ -167,6 +170,8 @@ describe("Describing a command", () => {
 
   it.each([
     ["a_full_screen_program", () => publishAltScreen("p", true), "full-screen program"],
+    // `less -X` keeps the ordinary screen, and zsh's `read -sk` hides its question from the terminal.
+    ["a_program_that_shows_neither", () => void (atPrompt = false), "sees no prompt"],
     ["a_password_question", () => useWorkspace.setState({ panes: { p: { id: "p", secureInput: true } } as never }), "does not echo"],
   ])("types_nothing_into_%s_and_leaves_the_line_to_copy", async (_name, begin, says) => {
     vi.spyOn(api, "proposeCommandLine").mockResolvedValue("du -sh *");
@@ -179,7 +184,10 @@ describe("Describing a command", () => {
     expect(byTestId("describe-command-held")).toBeNull();
 
     act(begin);
-    expect(byTestId("describe-command-held")?.textContent).toContain(says);
+    // Before the sheet has looked again, the press does.
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    expect(writes).not.toHaveBeenCalled();
+    await waitFor(() => expect(byTestId("describe-command-held")?.textContent).toContain(says));
     expect(byTestId("describe-command-fill")).toHaveProperty("disabled", true);
     fireEvent.keyDown(input, { key: "Enter", metaKey: true });
     expect(writes).not.toHaveBeenCalled();

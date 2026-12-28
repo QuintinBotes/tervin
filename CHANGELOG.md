@@ -67,7 +67,8 @@ marked superseded. Each entry below says what a person who used one of them does
   An alias that would run differently once typed, such as `ls='ls -G'`, is not offered.
 - ⌘E shows each option on the line with its line from the program's own `--help`, or says there is none. It runs a program only
   under the switch and the rules that were there: never one whose options your shell completes.
-- Describe a command no longer types into a full-screen program or a password question. It says so, and you can copy the line.
+- Describe a command types only at a prompt your shell says it is at: no longer into a full-screen program, a pager or a password
+  question. Anywhere else, a shell without Tervin's integration among them, it says so and you can copy the line.
 
 ### Completions on Tab, or while you type
 

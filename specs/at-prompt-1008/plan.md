@@ -24,7 +24,15 @@ Two protected surfaces change: the zsh hook and the answer of one IPC command.
 - `ESC[7375~` runs `__tervin_expand`: the widget puts the first word's alias in its place, if the
   aliases are still what was said, and accepts nothing. Tervin sends no text and no erase, because
   what an erase takes is the line editor's (`writeToPane`).
-- Bound and checked with the two keys there are: a binding of the person's on it makes all three `no`.
+- Bound and checked on its own, in every keymap zsh has: a binding of the person's on it takes away the
+  offer and leaves the two older keys as they were (changed after the review).
+- The same mark names the shell's functions with nothing they stand for, so that a program's help is not
+  read for a function of that name (added after the review).
+
+## Describe a command types only at a prompt
+
+The pane's shell must have said it is at one. A pager on the ordinary screen and `read -sk` show no other
+sign (changed after the review). In a pane with no integration the line is there to copy.
 
 ## Not done
 

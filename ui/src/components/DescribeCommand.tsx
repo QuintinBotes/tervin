@@ -8,8 +8,9 @@
  * same words could run something on its own.
  *
  * The line comes back to be read here, and "Fill the prompt" types it through
- * `writeToPane`: no Return, so it is never run. Not into a full-screen program, which reads every
- * letter as a key of its own, and not into a password question (#1008): then the line is here to copy.
+ * `writeToPane`: no Return, so it is never run. Only at a prompt the shell says it is at (#1008): a
+ * pager reads every letter as a key of its own, one that keeps the ordinary screen too, and a question
+ * for a password can look like no question at all. Anywhere else the line is here to copy.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,7 +21,7 @@ import { t } from "../lib/strings";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput } from "./ui/command";
 import { Shortcut } from "./Shortcut";
-import { paneUsesAltScreen, paneWriteRefusal, useAltScreen, writeToPane } from "./TerminalPane";
+import { paneAtItsPrompt, paneWriteRefusal, useAltScreen, writeToPane } from "./TerminalPane";
 
 type Answer =
   | { kind: "idle" }
@@ -44,7 +45,21 @@ export function DescribeCommand() {
   const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
   const fullScreen = useAltScreen(paneId);
   const secret = Boolean(paneId && s.panes[paneId]?.secureInput);
-  const held = secret ? t("describe.password") : fullScreen ? t("describe.fullScreen") : null;
+  // Looked at again and again, because a prompt is not state React has.
+  const [ready, setReady] = useState(true);
+  useEffect(() => {
+    const look = () => setReady(paneId === null || paneAtItsPrompt(paneId));
+    look();
+    const timer = setInterval(look, 250);
+    return () => clearInterval(timer);
+  }, [paneId]);
+  const held = secret
+    ? t("describe.password")
+    : fullScreen
+      ? t("describe.fullScreen")
+      : ready
+        ? null
+        : t("describe.noPrompt");
 
   const close = useCallback(() => s.setDescribeCommand(false), [s]);
   // The endpoints that answered discovery: a model endpoint is the conversational tier.
@@ -84,7 +99,7 @@ export function DescribeCommand() {
 
   function fill(line: string) {
     // Asked again now: a program can have taken the screen, or asked, since this was drawn.
-    if (held || (paneId && (paneUsesAltScreen(paneId) || useWorkspace.getState().panes[paneId]?.secureInput))) {
+    if (held || (paneId && (!paneAtItsPrompt(paneId) || useWorkspace.getState().panes[paneId]?.secureInput))) {
       s.pushNotice(held ?? t("describe.taken"));
       return;
     }

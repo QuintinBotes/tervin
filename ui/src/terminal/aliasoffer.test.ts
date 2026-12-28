@@ -27,6 +27,9 @@ describe("an alias at the start of a line (#1008)", () => {
   it.each([
     ["its own name, which the shell would expand once more", { a: "a -G" }],
     ["its own name later on", { a: "true; a -G" }],
+    ["its own name beside a redirection", { a: "a>&1 PREFIX" }],
+    ["its own name in quotes", { a: "eval 'a'" }],
+    ["a blank at the end of another", { a: "b", b: "sudo " }],
     ["its own name by way of another", { a: "b x", b: "a y" }],
     ["a blank at the end, after which the next word is an alias too", { a: "sudo " }],
     ["a history reference", { a: "echo !!" }],

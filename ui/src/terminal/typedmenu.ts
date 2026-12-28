@@ -75,7 +75,7 @@ export class TypedMenu {
     private readonly term: Terminal,
     private readonly read: () => PromptLine | null,
     private readonly type: (text: string) => void,
-    private readonly expand: (line: string) => void,
+    private readonly expand: (line: string, alias: { name: string; expansion: string }) => void,
   ) {
     // Drawn again at the new cell size by the render a resize brings.
     term.onResize(() => this.hide());
@@ -151,11 +151,11 @@ export class TypedMenu {
   }
 
   private choose(row: number): void {
-    const { line, rows } = this.drawn!;
-    if (row === rows.length) {
+    const { line, rows, alias } = this.drawn!;
+    if (alias && row === rows.length) {
       this.behind = line;
       this.hide();
-      this.expand(line);
+      this.expand(line, alias);
       return;
     }
     const rest = rows[row]!.value.slice(line.length - line.lastIndexOf(" ") - 1);

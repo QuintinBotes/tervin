@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import type { ShellEnvironment } from "../lib/api";
@@ -18,7 +18,7 @@ import { runAction } from "../App";
 import { HOLD_MS } from "../terminal/heldtab";
 import { CompletionMenu } from "./CompletionMenu";
 import { asFarAsItsOptions } from "./LineHelp";
-import { TerminalPane, aliasAt, currentLine, paneObservability, pasteIntoPane, writeToPane } from "./TerminalPane";
+import { TerminalPane, aliasAt, currentLine, paneAtItsPrompt, paneObservability, pasteIntoPane, writeToPane } from "./TerminalPane";
 import { fromItsShell } from "../signedmarks.harness";
 
 const PANE = "pane_suggest";
@@ -584,6 +584,45 @@ describe("what the line starts with is an alias for (#1008)", () => {
     expect(aliasAt(PANE, "ll /tmp/")).toBeNull();
   });
 
+  it("is_not_offered_with_the_cursor_inside_the_word", async () => {
+    await at("ll", { l: "print SHORT", ll: "print LONG" });
+    output("\x1b[D");
+    await waitFor(() => expect(currentLine(PANE)).toBe("l"));
+    expect(aliasAt(PANE, "l")).toBeNull();
+  });
+
+  it("says_so_where_the_shell_has_another_alias_by_then", async () => {
+    await at("ll");
+    const pushNotice = vi.fn();
+    useWorkspace.setState({ pushNotice } as never);
+    const view = render(<CompletionMenu subject={{ paneId: PANE, line: "ll", cwd: "/fixture" }} />);
+    const button = view.baseElement.querySelector('[data-testid="alias-offer"] button')!;
+    // Told at another time, it is not what was shown, and nothing is sent.
+    output(says({ ll: "print NEW" }));
+    await waitFor(() => expect(aliasAt(PANE, "ll")?.expansion).toBe("print NEW"));
+    clearSent();
+    fireEvent.click(button);
+    expect(sent()).toBe("");
+    expect(pushNotice).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    // Told in answer to the key.
+    render(<CompletionMenu subject={{ paneId: PANE, line: "ll", cwd: "/fixture" }} />);
+    fireEvent.click(document.querySelector('[data-testid="alias-offer"] button')!);
+    expect(sent()).toBe(KEY);
+    output(says({ ll: "print NEWER" }));
+    await waitFor(() => expect(pushNotice).toHaveBeenCalledTimes(2));
+  });
+
+  it("is_at_its_prompt_only_until_a_command_runs", async () => {
+    await openPane();
+    expect(paneAtItsPrompt(PANE)).toBe(false);
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(paneAtItsPrompt(PANE)).toBe(true));
+    output(`less -X file${COMMAND_START}`);
+    await waitFor(() => expect(paneAtItsPrompt(PANE)).toBe(false));
+  });
+
   it("follows_the_shell_when_an_alias_changes_and_believes_no_other_program", async () => {
     await at("");
     // Bytes the host did not say were signed.
@@ -634,6 +673,32 @@ describe("each option on the line (#1008)", () => {
     await waitFor(() => expect(lines()).toHaveLength(2));
     expect(asks()).toContainEqual(["tool -x -q", "/fixture", false]);
     expect(strip()).toContain("after a quote or an operator");
+  });
+
+  it("asks_once_whichever_answer_comes_first", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    let whole!: (answer: api.ShellCompletions) => void;
+    vi.mocked(api.shellComplete).mockImplementation((line) =>
+      line === "tool -x -q" ? Promise.resolve(help) : new Promise((resolve) => (whole = resolve)),
+    );
+    open("tool -x -q file");
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    await act(async () => whole(completions(["file"])));
+    await wait(50);
+    expect(asks()).toHaveLength(2);
+  });
+
+  it("says_nothing_of_a_function_the_pane_has_and_says_when_it_cannot_know", async () => {
+    rows[api.HELP_PARSING_KEY] = "true";
+    vi.mocked(api.shellComplete).mockResolvedValue(help);
+    open("tool -x -q");
+    await waitFor(() => expect(strip()).toContain("does not say its functions"));
+    cleanup();
+    await openPane();
+    output(`\x1b]7373;aliases=${btoa("tool\0\0")};sig=1.2.3\x07${PROMPT}${PROMPT_END}`);
+    await waitFor(() => expect(paneAtItsPrompt(PANE)).toBe(true));
+    open("tool -x -q");
+    await waitFor(() => expect(lines()).toEqual([["-x", "no help found"], ["-q", "no help found"]]));
   });
 
   it("runs_and_asks_nothing_more_with_the_switch_off", async () => {

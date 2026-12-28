@@ -4363,21 +4363,25 @@ export const STRINGS = {
   "typedCompletions.keysMarked": "↵ types it with no Return, esc to close",
   "typedCompletions.count": "{count} in all",
   "typedCompletions.quoting": "{count} more need quoting",
+  "describe.noPrompt":
+    "Tervin sees no prompt in the focused pane: a program may be reading there, or its shell does not say where its prompt is. Tervin does not type the line there. Copy it instead.",
   "describe.fullScreen":
     "A full-screen program is using the focused pane and would read the line as its own keys, so Tervin does not type it there. Copy it instead.",
   "describe.password":
     "The focused pane is reading input it does not echo, such as a password, so Tervin does not type there. Copy the line instead.",
   "describe.taken":
-    "A program in the focused pane has just taken the screen or asked for a password, so nothing was typed.",
+    "The focused pane is not at a prompt any more, so nothing was typed.",
   "describe.copy": "Copy",
   "describe.copied": "Copied the line.",
   "describe.notCopied": "The line could not be copied.",
   "aliasOffer.row": "is an alias for {expansion}",
   "aliasOffer.sentence": "{name} is an alias for",
   "aliasOffer.type": "Put it in the line",
-  "aliasOffer.gone": "That line is not at the prompt any more, so nothing was changed.",
+  "aliasOffer.gone": "The line or the alias is not what was shown any more, so nothing was changed.",
   "optionHelp.name": "Options on this line",
   "optionHelp.source": "In the words of {program} --help",
+  "optionHelp.unsaid":
+    "This pane's shell does not say its functions and aliases, so one made here under that name is not seen.",
   "optionHelp.none": "no help found",
   "optionHelp.noneFor": "No help found for {options}.",
   "optionHelp.off":

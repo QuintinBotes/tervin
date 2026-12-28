@@ -2682,10 +2682,11 @@ says where either may ask. `a_tab_sent_on_late_completes_the_word_in_a_real_zsh`
 reads the help text the rules above allowed, for the options already typed, and starts nothing itself.
 ⌘E's menu asks about the line as far as its last option, so a program whose options the shell completes
 is not run for this either, and the menu says so. The reader stops being sure at the first word it cannot
-place: `docker --help` has a `-v`, and `docker run -v` is another. `ui/src/components/LineHelp.tsx` draws it.
+place: `docker --help` has a `-v`, and `docker run -v` is another. A line it cannot read leaves the
+flags on it unsettled, and a value in small letters is taken for the value itself (`--format=json`). `ui/src/components/LineHelp.tsx` draws it.
 
 **An alias is offered from what the pane's own shell said, and that shell expands it** (#1008). The zsh hook
-says its aliases in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
+says its aliases, and its functions' names with nothing they stand for, in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
 The snapshot of `aliases.rs` is another shell's, taken at launch, and is not used. A press sends `ESC[7375~`,
 a key of the hook's, and no text: an erase is the line editor's to interpret. `ui/src/terminal/aliasoffer.ts`
 leaves out an alias whose text would not run the same once typed, `ls='ls -G'` among them. It is under
