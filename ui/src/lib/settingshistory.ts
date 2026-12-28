@@ -63,7 +63,7 @@ export const SETTINGS_HISTORY_CAP = 50;
 export const ONE_ADJUSTMENT_MS = 2_000;
 
 /**
- * Appearance fields with no history. The first three are `settings.toml`'s own refusals. The
+ * Appearance fields with no history. The first four are `settings.toml`'s own refusals. The
  * explorer is opened and closed by a chord all day, and would push out every real change. The
  * patterns are a list, and a pattern can hold the value it is there to cover.
  */
@@ -150,8 +150,8 @@ export const READOUT_NAMES: Record<keyof ReadoutSwitches, StringKey> = {
   kube: "settings.readout.kube",
 };
 
-/** The chords that answer an agent or change what it may do: `settings.toml` refuses them too. */
-const GUARDED_CHORDS = ["agent.approve", "agent.mode"];
+/** The chords that answer an agent or change what it may do, and the one that opens the microphone: `settings.toml` refuses them too. */
+const GUARDED_CHORDS = ["agent.approve", "agent.mode", "dictation.toggle"];
 
 export interface OrdinarySettings {
   appearance: Appearance;
