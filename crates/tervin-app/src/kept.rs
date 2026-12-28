@@ -124,9 +124,12 @@ pub struct Kept {
     pub at: Option<String>,
     /// Whether this Tervin could show it: false for one a supervisor of another version holds.
     pub showable: bool,
-    /// A shell with nothing in front of it, for a terminal no window has shown yet.
-    /// shortcut: a pane whose own program is a shell script looks the same, because arguments are
-    /// never read. It goes on after a quit, so nothing is lost by not asking about it.
+    /// A shell is in front, and not something it runs.
+    #[serde(skip)]
+    pub at_shell: bool,
+    /// The same, with nothing else in its group: all that says a terminal no window shows is idle.
+    /// shortcut: a pane whose own program is a shell script that runs nothing but the shell's own
+    /// words looks the same, because arguments are never read. It goes on after a quit.
     #[serde(skip)]
     pub idle: bool,
 }
@@ -140,8 +143,10 @@ impl Kept {
     fn of(held: Held, showable: bool) -> Self {
         let doing = held.child.as_ref().map(process::doing).unwrap_or_default();
         let shell = |name: &String| SHELLS.contains(&name.trim_start_matches('-'));
+        let at_shell = doing.itself && doing.program.as_ref().is_some_and(shell);
         Self {
-            idle: doing.itself && doing.program.as_ref().is_some_and(shell),
+            at_shell,
+            idle: at_shell && doing.alone,
             pane_id: held.pane_id.to_string(),
             // Any program names itself and any folder is named by whoever made it.
             program: doing.program.map(|name| clean_to(&name, 40)),

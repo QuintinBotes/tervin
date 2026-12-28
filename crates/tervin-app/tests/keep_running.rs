@@ -504,6 +504,8 @@ fn a_terminal_opened_while_the_question_is_up_is_asked_about_and_not_ended_unnam
     assert!(!kept::list(&sandbox.socket).unwrap().is_empty());
 }
 
+// Which program is in front is read on macOS only; elsewhere every kept terminal is asked about.
+#[cfg(target_os = "macos")]
 #[test]
 fn quitting_and_ending_the_terminals_ends_the_ones_named_and_no_other() {
     use tervin_app::quit::{agreed, end_terminals, question, running, Answer};

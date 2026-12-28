@@ -61,6 +61,8 @@ pub enum Refusal {
     /// The pane is on a machine Tervin cannot name, so nobody can have allowed it.
     UnknownHost,
     HostNotAllowed,
+    /// The pane's shell reports no command that asked, so a reply could reach another program.
+    NoCommand,
     /// The sequence named a selection that is not one of OSC 52's.
     BadRequest,
     NoText,
@@ -79,16 +81,32 @@ pub struct Board {
     pub text: String,
 }
 
-/// One question, as it was asked.
+/// What a program printed, and where it stood as it did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asked {
+pub struct Request {
     pub pane: PaneId,
     pub host: String,
     pub selection: String,
-    /// The command it was asked under, or `None` in a pane whose shell reports none.
     pub block: Option<BlockId>,
+}
+
+/// One question, as it was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub from: Request,
     pub change: isize,
     pub bytes: usize,
+    /// A yes after this is no answer, whenever the question is taken away.
+    pub until: Instant,
+}
+
+/// What holds a slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Slot {
+    Looking,
+    /// The host may not ask, and the person may let it.
+    Offer,
+    Question(Asked),
 }
 
 /// The questions open now, and the panes that have to be quiet.
@@ -98,8 +116,7 @@ pub struct Reads(Mutex<Table>);
 #[derive(Default)]
 struct Table {
     next: u64,
-    /// `None` while the request is still being looked at.
-    open: HashMap<u64, (PaneId, Option<Asked>)>,
+    open: HashMap<u64, (PaneId, Slot)>,
     quiet: HashMap<PaneId, Instant>,
 }
 
@@ -114,13 +131,13 @@ impl Reads {
         }
         table.next += 1;
         let id = table.next;
-        table.open.insert(id, (pane.clone(), None));
+        table.open.insert(id, (pane.clone(), Slot::Looking));
         Some(id)
     }
 
-    fn put(&self, id: u64, asked: Asked) {
+    fn put(&self, id: u64, now: Slot) {
         if let Some((_, slot)) = self.0.lock().open.get_mut(&id) {
-            *slot = Some(asked);
+            *slot = now;
         }
     }
 
@@ -131,20 +148,19 @@ impl Reads {
 
     /// Close a question, and keep its pane quiet from now. Whoever gets `Some` is the only one
     /// who may act on it, so a yes and a time-out never both happen.
-    pub fn end(&self, id: u64, quiet: Duration, now: Instant) -> Option<Asked> {
+    fn end(&self, id: u64, quiet: Duration, now: Instant) -> Option<Slot> {
         let mut table = self.0.lock();
-        let (pane, asked) = table.open.remove(&id)?;
+        let (pane, slot) = table.open.remove(&id)?;
         table.quiet.insert(pane, now + quiet);
-        asked
+        Some(slot)
     }
 }
 
 /// What a pane is now, as far as handing it the clipboard goes.
 struct Standing {
     host: String,
+    /// `None` at a prompt, where a reply would be typed at the shell.
     block: Option<BlockId>,
-    /// The shell reports its commands and none is open, so a reply would be typed at its prompt.
-    at_prompt: bool,
     window: String,
 }
 
@@ -154,11 +170,9 @@ fn standing(state: &AppState, pane: &PaneId) -> Option<Standing> {
     if pane.exited || pane.supervisor_lost.is_some() {
         return None;
     }
-    let block = pane.builder.open_block_id();
     Some(Standing {
         host: pane.builder.host().to_string(),
-        at_prompt: block.is_none() && pane.builder.reports_commands(),
-        block,
+        block: pane.builder.command_id(),
         window: pane.window.clone(),
     })
 }
@@ -189,120 +203,127 @@ fn selection_is_known(selection: &str) -> bool {
             .all(|b| matches!(b, b'c' | b'p' | b'q' | b's' | b'0'..=b'7'))
 }
 
-/// Whether to put `pane`'s request to the person, and as what question.
+/// Whether the program that asked is, as far as Tervin can see, still the one that would read.
+fn still_there(state: &AppState, from: &Request) -> bool {
+    from.block.is_some()
+        && standing(state, &from.pane)
+            .is_some_and(|now| now.host == from.host && now.block == from.block)
+}
+
+/// Whether to put `from` to the person, and as what question.
 pub fn ask(
     state: &AppState,
-    pane: &PaneId,
-    host: &str,
-    selection: &str,
-    in_front: impl FnOnce(&str) -> bool,
+    from: &Request,
+    in_front: impl Fn(&str) -> bool,
     board: impl FnOnce() -> Option<Board>,
 ) -> std::result::Result<Asked, Refusal> {
-    let now = standing(state, pane).ok_or(Refusal::ProgramGone)?;
-    if !crate::window::is_workspace(&now.window) || state.tmux_cc.holds(pane.as_str()) {
+    let now = standing(state, &from.pane).ok_or(Refusal::ProgramGone)?;
+    if !crate::window::is_workspace(&now.window) || state.tmux_cc.holds(from.pane.as_str()) {
         return Err(Refusal::NoPlaceToAsk);
     }
     if !in_front(&now.window) {
         return Err(Refusal::NotInFront);
     }
-    may_ask(state, host)?;
-    if now.host != host || now.at_prompt {
-        return Err(Refusal::ProgramGone);
+    if from.block.is_none() {
+        return Err(Refusal::NoCommand);
     }
-    if !selection_is_known(selection) {
+    may_ask(state, &from.host)?;
+    if !selection_is_known(&from.selection) {
         return Err(Refusal::BadRequest);
     }
     // Last, so a request refused for anything above is no reason to look at the clipboard.
-    let board = board()
-        .filter(|b| !b.text.is_empty())
-        .ok_or(Refusal::NoText)?;
+    let board = board().filter(|b| !b.text.is_empty());
+    let board = board.ok_or(Refusal::NoText)?;
     if board.text.len() > MOST_BYTES {
         return Err(Refusal::TooLarge);
     }
+    // Again, because the clipboard's owner can take its time.
+    if !in_front(&now.window) {
+        return Err(Refusal::NotInFront);
+    }
+    if !still_there(state, from) {
+        return Err(Refusal::ProgramGone);
+    }
     Ok(Asked {
-        pane: pane.clone(),
-        host: host.to_string(),
-        selection: selection.to_string(),
-        block: now.block,
+        from: from.clone(),
         change: board.change,
         bytes: board.text.len(),
+        until: Instant::now() + OPEN_FOR,
     })
 }
 
-/// Whether the program that asked is, as far as Tervin can see, still the one that would read.
-fn still_there(state: &AppState, asked: &Asked) -> bool {
-    standing(state, &asked.pane)
-        .is_some_and(|now| now.host == asked.host && now.block == asked.block && !now.at_prompt)
-}
-
 /// The person said yes: write the clipboard to the pane, if it is all still what they said yes to.
+///
+/// Everything is read after the clipboard, which another application can be slow to give, and
+/// with nothing else written to a pane in between. What stays open is the terminal's own queue: a
+/// program that ends without reading leaves what was sent to it for the next reader, as it does
+/// with a paste.
 pub fn hand_over(
     state: &AppState,
     asked: &Asked,
     board: impl FnOnce() -> Option<Board>,
 ) -> std::result::Result<(), Refusal> {
-    may_ask(state, &asked.host)?;
+    let from = &asked.from;
     let board = board().ok_or(Refusal::NoText)?;
     if board.change != asked.change || board.text.len() != asked.bytes {
         return Err(Refusal::ClipboardChanged);
     }
-    let selection = if asked.selection.is_empty() {
+    let selection = if from.selection.is_empty() {
         "c"
     } else {
-        &asked.selection
+        &from.selection
     };
     let text = base64::engine::general_purpose::STANDARD.encode(board.text);
     let reply = format!("\x1b]52;{selection};{text}\x1b\\");
-    // After the clipboard, which another application can be slow to give.
-    if !still_there(state, asked) {
+
+    let _order = state.pane_order();
+    if Instant::now() > asked.until {
+        return Err(Refusal::TimedOut);
+    }
+    may_ask(state, &from.host)?;
+    // On its way to another window, what the pane is was read from older output (#980).
+    if state.moves.is_held(&from.pane) || !still_there(state, from) {
         return Err(Refusal::ProgramGone);
     }
     state
         .terminals
-        .write(&asked.pane, reply.as_bytes())
+        .write(&from.pane, reply.as_bytes())
         .map_err(|_| Refusal::ProgramGone)
 }
 
-/// A program in `pane` asked. Called from the pane's own output, which it never holds up.
-pub fn requested(
-    state: &Arc<AppState>,
-    app: &tauri::AppHandle,
-    pane: PaneId,
-    host: String,
-    selection: String,
-) {
-    let Some(id) = state.clipboard_reads.begin(&pane, Instant::now()) else {
+/// A program asked. Called from the pane's own output, which it never holds up.
+pub fn requested(state: &Arc<AppState>, app: &tauri::AppHandle, from: Request) {
+    let Some(id) = state.clipboard_reads.begin(&from.pane, Instant::now()) else {
         return;
     };
     let (state, app) = (Arc::clone(state), app.clone());
     std::thread::spawn(move || {
         let reads = &state.clipboard_reads;
-        let refused = |window: &str, why: Refusal| {
-            let _ = app.emit_to(
-                window,
-                REFUSED_EVENT,
-                serde_json::json!({ "paneId": pane.as_str(), "host": host, "reason": why }),
-            );
+        let (pane, host) = (from.pane.as_str(), &from.host);
+        let refused = |why: Refusal| {
+            let said = serde_json::json!({ "paneId": pane, "host": host, "reason": why });
+            let window = crate::window::owner_of(&state, &from.pane);
+            let _ = app.emit_to(window, REFUSED_EVENT, said);
         };
         let in_front = |label: &str| {
             let window = app.get_webview_window(label);
             window.is_some_and(|w| w.is_focused().unwrap_or(false))
         };
-        let asked = match ask(&state, &pane, &host, &selection, in_front, board) {
-            Ok(asked) => asked,
+        // An offer holds the slot as a question does, so one is as rare as the other.
+        let (slot, bytes) = match ask(&state, &from, in_front, board) {
+            Ok(asked) => (Slot::Question(asked.clone()), Some(asked.bytes)),
+            Err(Refusal::HostNotAllowed) => (Slot::Offer, None),
             Err(why) => {
                 reads.end(id, QUIET_AFTER_OWN, Instant::now());
-                return refused(&crate::window::owner_of(&state, &pane), why);
+                return refused(why);
             }
         };
-        let window = crate::window::owner_of(&state, &pane);
-        reads.put(id, asked.clone());
+        reads.put(id, slot);
+        let said = serde_json::json!({ "id": id, "paneId": pane, "host": host, "bytes": bytes });
         let _ = app.emit_to(
-            window.as_str(),
+            crate::window::owner_of(&state, &from.pane),
             ASKED_EVENT,
-            serde_json::json!({
-                "id": id, "paneId": pane.as_str(), "host": host, "bytes": asked.bytes,
-            }),
+            said,
         );
         let until = Instant::now() + OPEN_FOR;
         let why = loop {
@@ -310,7 +331,7 @@ pub fn requested(
             if !reads.waits(id) {
                 return;
             }
-            if !still_there(&state, &asked) {
+            if !still_there(&state, &from) {
                 break Refusal::ProgramGone;
             }
             if Instant::now() >= until {
@@ -323,7 +344,7 @@ pub fn requested(
         };
         if reads.end(id, quiet, Instant::now()).is_some() {
             let _ = app.emit(ENDED_EVENT, serde_json::json!({ "id": id }));
-            refused(&crate::window::owner_of(&state, &pane), why);
+            refused(why);
         }
     });
 }
@@ -359,13 +380,16 @@ pub fn answer(
     } else {
         QUIET_AFTER_NO
     };
-    let asked = state.clipboard_reads.end(id, quiet, Instant::now());
-    if !allow {
-        return Ok(());
-    }
-    let asked = asked.ok_or(Refusal::ProgramGone)?;
+    let slot = state.clipboard_reads.end(id, quiet, Instant::now());
+    let asked = match slot {
+        _ if !allow => return Ok(()),
+        // The page has put the host on the list, and there is nothing to hand over yet.
+        Some(Slot::Offer) => return Ok(()),
+        Some(Slot::Question(asked)) => asked,
+        Some(Slot::Looking) | None => return Err(Refusal::ProgramGone),
+    };
     // Only the window the pane is in: any other was never shown this question.
-    if standing(state, &asked.pane).is_none_or(|now| now.window != from) {
+    if standing(state, &asked.from.pane).is_none_or(|now| now.window != from) {
         return Err(Refusal::ProgramGone);
     }
     hand_over(state, &asked, board)
@@ -379,6 +403,7 @@ fn sentence(why: Refusal) -> &'static str {
         Refusal::HostNotAllowed | Refusal::UnknownHost => {
             "That host may not ask any more, so nothing was handed over."
         }
+        Refusal::TimedOut => "The question was too old, so nothing was handed over.",
         Refusal::NoText => "The clipboard holds no text now, so nothing was handed over.",
         _ => "The program that asked has gone, so nothing was handed over.",
     }
@@ -390,13 +415,14 @@ fn board() -> Option<Board> {
     use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
     objc2::rc::autoreleasepool(|_| {
         let general = NSPasteboard::generalPasteboard();
-        // Before the text, so a copy made in between is seen as a change and not as this one.
-        let change = general.changeCount();
-        // SAFETY: an `extern` constant of AppKit's, which is loaded.
-        let text = general.stringForType(unsafe { NSPasteboardTypeString })?;
-        Some(Board {
-            change,
-            text: text.to_string(),
+        // The count on both sides of the text, or a copy made in between would be handed over as
+        // the one that was asked about. Three goes, for an application that copies twice.
+        (0..3).find_map(|_| {
+            let change = general.changeCount();
+            // SAFETY: an `extern` constant of AppKit's, which is loaded.
+            let text = general.stringForType(unsafe { NSPasteboardTypeString })?;
+            let text = text.to_string();
+            (general.changeCount() == change).then_some(Board { change, text })
         })
     })
 }
@@ -442,16 +468,9 @@ mod tests {
         let reads = Reads::default();
         let pane = PaneId::new();
         let id = reads.begin(&pane, Instant::now()).unwrap();
-        let asked = Asked {
-            pane,
-            host: LOCAL_HOST.into(),
-            selection: "c".into(),
-            block: None,
-            change: 1,
-            bytes: 1,
-        };
-        reads.put(id, asked.clone());
-        assert_eq!(reads.end(id, QUIET_AFTER_NO, Instant::now()), Some(asked));
+        reads.put(id, Slot::Offer);
+        let ended = reads.end(id, QUIET_AFTER_NO, Instant::now());
+        assert_eq!(ended, Some(Slot::Offer));
         assert_eq!(reads.end(id, QUIET_AFTER_NO, Instant::now()), None);
     }
 

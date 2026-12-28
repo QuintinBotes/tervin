@@ -429,6 +429,18 @@ describe("the switch", () => {
     expect(stored()).toEqual({ ghosttyConfig: true });
   });
 
+  it("a_background_edited_in_the_file_tells_programs_the_other_way_round", async () => {
+    rows.appearance = JSON.stringify({ ghosttyConfig: true });
+    const theme = (ground: string) => [{ name: "Both", lines: ["palette = 1=#ff5555", `background = ${ground}`] }];
+    answer = config(["theme = Both"], theme("#000000"));
+    await s().loadAppearance();
+    expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([true, {}]);
+    // The same palette id, so only its colours say that anything moved.
+    answer = config(["theme = Both"], theme("#ffffff"));
+    await s().readGhostty();
+    expect(vi.mocked(api.colorSchemeSet).mock.lastCall).toEqual([false, {}]);
+  });
+
   it("another_setting_made_before_there_was_a_config_does_not_answer_the_switch", async () => {
     rows.firstRun = "false";
     const later = answer;

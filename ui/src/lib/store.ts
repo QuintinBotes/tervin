@@ -1142,9 +1142,10 @@ export interface ClipboardRead {
   /** The *store's* pane id. */
   paneId: string;
   host: string;
-  /** The host's number for the question, or null where the row offers to let its host ask. */
-  question: number | null;
-  bytes: number;
+  /** The host's number for the question. */
+  question: number;
+  /** The size, or null where the row offers to let its host ask. */
+  bytes: number | null;
 }
 
 /**
@@ -5281,7 +5282,30 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
 function reportColorScheme(): void {
-  void api.colorSchemeSet(programsSeeDark(useWorkspace.getState())).catch(() => {});
+  const s = useWorkspace.getState();
+  reported = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  void api.colorSchemeSet(reported.dark, reported.own).catch(() => {});
+}
+
+/** What the host was last told. Compared with this and not with the store a moment ago: the palette
+ *  registry can have changed before the store does. */
+let reported: { dark: boolean; own: Record<string, boolean> } | null = null;
+
+function reportSchemeIfMoved(): void {
+  const s = useWorkspace.getState();
+  const now = { dark: programsSeeDark(s), own: panesSeeDark(s) };
+  if (JSON.stringify(now) !== JSON.stringify(reported)) reportColorScheme();
+}
+
+/** The panes whose terminal profile names a palette, which can bring a background the other way round. */
+function panesSeeDark(s: WorkspaceState): Record<string, boolean> {
+  const own: Record<string, boolean> = {};
+  for (const pane of Object.values(s.panes)) {
+    if (!pane.themeId || !pane.backendId) continue;
+    const { background } = findPalette(paneAppearance(s.appearance, s.systemAppearance, pane).paletteId);
+    own[pane.backendId] = background ? groundIsDark(background) : terminalIsDark(s.appearance, s.systemAppearance);
+  }
+  return own;
 }
 
 /** The workspace palette's own background where it brings one, else the theme's terminal. */
@@ -8114,7 +8138,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Appended after the others with any earlier version of itself removed, so editing a
     // palette keeps its place in the picker rather than moving it to the end.
     const before = get().customPalettes;
-    const sawDark = programsSeeDark(get());
     const next = before.map((p) => (p.id === palette.id ? palette : p));
     if (!next.some((p) => p.id === palette.id)) next.push(palette);
 
@@ -8131,7 +8154,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
     // A palette that brings a background can go from dark to light in one edit, and a DEC 2031
     // subscriber has been told which it is.
-    if (programsSeeDark(get()) !== sawDark) reportColorScheme();
+    reportSchemeIfMoved();
     return null;
   },
 
@@ -8969,22 +8992,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       clipboardReads: [...s.clipboardReads, { id: `read-${id}`, paneId, host, question: id, bytes }],
     })),
 
-  noteClipboardReadRefused: (paneId, { host, reason }) => {
-    if (reason === "host-not-allowed") {
-      set((s) =>
-        // One offer per pane, and the first stays: the name is the far side's own word, and one
-        // that changed under the pointer would be allowed in place of the one that was read.
-        s.clipboardReads.some((r) => r.paneId === paneId && r.question === null)
-          ? {}
-          : {
-              clipboardReads: [
-                ...s.clipboardReads,
-                { id: crypto.randomUUID(), paneId, host, question: null, bytes: 0 },
-              ],
-            },
-      );
-      return;
-    }
+  noteClipboardReadRefused: (paneId, { reason }) => {
     const at = paneWords(get(), paneId);
     if (at) get().pushNotice(t("clipboardRead.refused", { at, why: t(`clipboardRead.why.${reason}`) }));
   },
@@ -8993,21 +9001,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const read = get().clipboardReads.find((r) => r.id === id);
     if (!read) return;
     set((s) => ({ clipboardReads: s.clipboardReads.filter((r) => r.id !== id) }));
-    if (read.question !== null) {
-      void api.clipboardReadAnswer(read.question, yes).catch((e) => get().pushNotice(describeError(e)));
-      return;
-    }
-    if (!yes) return;
-    set((s) => ({ clipboardReadHosts: [...new Set([...s.clipboardReadHosts, read.host])] }));
-    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, put: [read.host] } }).catch((e) =>
-      get().pushNotice(describeError(e)),
+    void api.clipboardReadAnswer(read.question, yes).catch((e) => get().pushNotice(describeError(e)));
+    if (!yes || read.bytes !== null) return;
+    // Shown once it is stored: the host asks the stored row, so a list ahead of it would be untrue.
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, put: [read.host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: [...new Set([...s.clipboardReadHosts, read.host])] })),
+      (e) => get().pushNotice(describeError(e)),
     );
   },
 
   forgetClipboardReadHost: (host) => {
-    set((s) => ({ clipboardReadHosts: s.clipboardReadHosts.filter((h) => h !== host) }));
-    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, drop: [host] } }).catch((e) =>
-      get().pushNotice(describeError(e)),
+    void changeRow(CLIPBOARD_READ_HOSTS_KEY, { list: { by: null, drop: [host] } }).then(
+      () => set((s) => ({ clipboardReadHosts: s.clipboardReadHosts.filter((h) => h !== host) })),
+      (e) => get().pushNotice(describeError(e)),
     );
   },
 
@@ -10457,6 +10463,12 @@ function followFocusChanges(
 
 useWorkspace.subscribe(followFocusChanges);
 
+// A pane with a palette of its own started, moved here or went.
+useWorkspace.subscribe((s, before) => {
+  if (s.panes === before.panes) return;
+  if (JSON.stringify(panesSeeDark(s)) !== JSON.stringify(reported?.own ?? {})) reportColorScheme();
+});
+
 /** The backend id of the pane the keyboard is in, for the host: null while no pane has it. */
 export function paneLookedAt(s: WorkspaceState): string | null {
   return s.surface === "terminal" ? (focusedPane(s)?.backendId ?? null) : null;
@@ -10471,10 +10483,9 @@ function withGhostty(own: Appearance, ghostty: GhosttyState): Pick<WorkspaceStat
 const ghosttyHost: GhosttyHost = {
   get: () => useWorkspace.getState(),
   set: (own, ghostty) => {
-    const before = programsSeeDark(useWorkspace.getState());
     useWorkspace.setState(withGhostty(own, ghostty));
     // A Ghostty theme brings a background, which can be light where the one before was dark.
-    if (programsSeeDark(useWorkspace.getState()) !== before) reportColorScheme();
+    reportSchemeIfMoved();
   },
   defaults: DEFAULT_APPEARANCE,
   stored: async () => JSON.parse((await api.settingsGet(APPEARANCE_KEY)) ?? "{}") as Record<string, unknown>,

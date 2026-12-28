@@ -574,6 +574,23 @@ describe("the spec files a project holds", () => {
     );
   });
 
+  it("a_spec_put_back_to_its_old_text_while_it_saves_is_still_named_as_unsaved", async () => {
+    // Quitting asks about what the host was told (#1025), and here the file gets the other text.
+    const told: string[][] = [];
+    vi.spyOn(api, "unsavedFilesSet").mockImplementation(async (paths) => void told.push(paths));
+    vi.spyOn(api, "specSave").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "specRead").mockResolvedValue(detail());
+    const { container } = await mount([summary()]);
+    fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    await waitFor(() => expect(container.querySelector('[data-testid="spec-document"]')).not.toBeNull());
+    const box = container.querySelector('[data-testid="spec-document"]') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Revised.\n" } });
+    fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
+    fireEvent.change(box, { target: { value: detail().text } });
+    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    expect(told.at(-1)).toEqual(["/proj/.tervin/specs/work-model.md"]);
+  });
+
   it("offers_no_save_while_the_box_still_holds_what_the_file_holds", async () => {
     // A control that is live over a file that already matches is a control that claims a
     // write is outstanding when none is. Dim with the reason beside it, rather than dim

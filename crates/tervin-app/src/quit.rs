@@ -32,6 +32,8 @@ pub struct Running {
     pub unseen: usize,
     /// Panes whose supervisor this window lost. Whether they run is not known.
     pub lost: usize,
+    /// Panes of a tmux session shown here. tmux keeps them; what runs in them is not known.
+    pub tmux: usize,
     /// Files with an edit in a window that is not in them yet.
     pub unsaved: Vec<String>,
 }
@@ -61,7 +63,7 @@ pub enum Answer {
 pub fn question(running: &Running) -> Option<Question> {
     let mut parts = Vec::new();
     if !running.unsaved.is_empty() {
-        parts.push(listed(
+        parts.push(all_listed(
             "Quitting loses unsaved changes in:",
             &running.unsaved,
         ));
@@ -79,6 +81,13 @@ pub fn question(running: &Running) -> Option<Question> {
         n => parts.push(format!(
             "Quitting ends {n} panes without shell integration or on another machine. Tervin \
              cannot see whether anything runs in them."
+        )),
+    }
+    match running.tmux {
+        0 => {}
+        1 => parts.push("1 pane of tmux is shown here, and tmux keeps it.".to_string()),
+        n => parts.push(format!(
+            "{n} panes of tmux are shown here, and tmux keeps them."
         )),
     }
     match running.lost {
@@ -172,6 +181,7 @@ pub fn running(state: &AppState) -> Running {
         let place = state.pane_place(id);
         place.map_or((u32::MAX, 0), |p| (p.tab, p.pane))
     });
+    let here = state.terminals.children_here();
     let mut shown = Vec::new();
     for (id, busy, judged) in panes {
         let command = busy.then(|| {
@@ -185,17 +195,14 @@ pub fn running(state: &AppState) -> Running {
         };
         // tmux keeps its own panes; closing them here only lets go.
         if state.tmux_cc.holds(id.as_str()) {
-            let name = command.unwrap_or_else(|| "a tmux pane".to_string());
-            found.goes_on.push(placed(name));
+            found.goes_on.extend(command.map(placed));
         } else if state.terminals.keeps(&id) {
-            let ended = |kept: &Vec<crate::kept::Kept>| {
-                !kept.iter().any(|kept| kept.pane_id == id.as_str())
-            };
-            found.terminals_busy |= (busy || !judged) && !listed.as_ref().is_ok_and(ended);
             match &listed {
                 Ok(kept) => {
                     // Gone from the list is ended, whatever this window last heard.
                     if let Some(kept) = kept.iter().find(|kept| kept.pane_id == id.as_str()) {
+                        // Both have to say so: PowerShell's hook names a command once it ended.
+                        found.terminals_busy |= busy || !judged || !kept.at_shell;
                         let name = command.unwrap_or_else(|| kept.name());
                         found.terminals.push(placed(name));
                         found.terminal_ids.push(id.clone());
@@ -212,6 +219,8 @@ pub fn running(state: &AppState) -> Running {
             found.ends.push(placed(command));
         } else if !judged {
             found.unseen += 1;
+        } else if let Some(program) = in_front_of_the_shell(&here, &id) {
+            found.ends.push(placed(line(&program)));
         }
     }
     match listed {
@@ -232,26 +241,14 @@ pub fn running(state: &AppState) -> Running {
         }
     }
 
+    found.tmux = state.tmux_cc.shown();
+
     // Two windows can hold an edit of one file.
-    let mut unsaved: Vec<String> = state
-        .unsaved_files
-        .lock()
-        .values()
-        .flatten()
-        .map(|path| {
-            // The folder too, because half of a project's files can be called `mod.rs`.
-            let path = std::path::Path::new(path);
-            let folder = path.parent().and_then(std::path::Path::file_name);
-            let short = folder
-                .into_iter()
-                .chain(path.file_name())
-                .collect::<std::path::PathBuf>();
-            line(&short.to_string_lossy())
-        })
-        .collect();
-    unsaved.sort();
-    unsaved.dedup();
-    found.unsaved = unsaved;
+    let paths: std::collections::BTreeSet<String> = {
+        let windows = state.unsaved_files.lock();
+        windows.values().flatten().cloned().collect()
+    };
+    found.unsaved = unsaved_names(&paths);
 
     let agents: Vec<_> = state
         .threads
@@ -282,6 +279,33 @@ pub fn running(state: &AppState) -> Running {
     found.ends.extend(crate::gates::running_names());
     found.ends.extend(crate::review_voice_run::running_names());
     found
+}
+
+/// What a pane's own shell has in front of it, where its hook says it is at a prompt.
+fn in_front_of_the_shell(here: &[crate::peer::PaneChild], id: &PaneId) -> Option<String> {
+    let (_, child) = here.iter().find(|(pane, _)| pane == id.as_str())?;
+    let doing = terminal_core::process::doing(child.as_ref()?);
+    doing.program.filter(|_| !doing.itself)
+}
+
+/// Each file by its folder and name, and by its whole path where two would read the same.
+fn unsaved_names(paths: &std::collections::BTreeSet<String>) -> Vec<String> {
+    let short = |path: &String| {
+        let path = std::path::Path::new(path);
+        let folder = path.parent().and_then(std::path::Path::file_name);
+        let parts = folder.into_iter().chain(path.file_name());
+        parts.collect::<std::path::PathBuf>()
+    };
+    let named = paths.iter().map(|path| {
+        let twice = paths.iter().filter(|one| short(one) == short(path)).count() > 1;
+        let name = if twice {
+            path.clone()
+        } else {
+            short(path).to_string_lossy().into_owned()
+        };
+        crate::macos::notify::program::clean_to(&name, 200)
+    });
+    named.collect()
 }
 
 /// The terminals the person said end too.
@@ -539,6 +563,18 @@ mod tests {
             ..Running::default()
         });
         assert!(lost.expect("a question").text.contains("lost sight of 1"));
+    }
+
+    #[test]
+    fn two_unsaved_files_that_end_the_same_are_two_names() {
+        let named = |paths: &[&str]| {
+            let paths = paths.iter().map(|path| path.to_string()).collect();
+            unsaved_names(&paths)
+        };
+        assert_eq!(
+            named(&["/a/src/lib.rs", "/b/src/lib.rs", "/b/src/main.rs"]),
+            ["/a/src/lib.rs", "/b/src/lib.rs", "src/main.rs"]
+        );
     }
 
     #[test]

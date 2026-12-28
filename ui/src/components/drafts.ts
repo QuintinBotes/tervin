@@ -59,6 +59,7 @@ export function holdUnsaved(path: string): () => void {
   };
 }
 
+const AGAIN_MS = 1000;
 let telling = false;
 
 /** The whole list, once for everything that changes in one go: a rename is a set and a delete. */
@@ -67,7 +68,8 @@ function tellHost(): void {
   telling = true;
   queueMicrotask(() => {
     telling = false;
-    void unsavedFilesSet([...unsavedFiles(), ...HELD.values()]).catch(() => {});
+    // Again until it is heard: quitting would otherwise lose the edit without a word.
+    void unsavedFilesSet([...unsavedFiles(), ...HELD.values()]).catch(() => setTimeout(tellHost, AGAIN_MS));
   });
 }
 // A page that was reloaded holds nothing, whatever the one before it said.

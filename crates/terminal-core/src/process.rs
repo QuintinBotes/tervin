@@ -50,6 +50,9 @@ pub struct Doing {
     pub cwd: Option<String>,
     /// Whether the program in front is the child itself, and not something it runs.
     pub itself: bool,
+    /// Whether nothing else is in the child's own group. A shell gives each command of a person's
+    /// a group; what a script runs is in the script's.
+    pub alone: bool,
 }
 
 /// What `child`'s terminal is doing, or nothing when that process is gone or its id was reused.
@@ -74,7 +77,20 @@ pub fn doing(child: &ChildProcess) -> Doing {
         program,
         cwd: paths.and_then(|paths| text(paths.pvi_cdir.vip_path.as_flattened())),
         itself: front == child.pid,
+        alone: alone_in_group(child.pid),
     }
+}
+
+/// Whether `leader` is all there is of the group it leads. False where the kernel would not say.
+#[cfg(target_os = "macos")]
+fn alone_in_group(leader: u32) -> bool {
+    let mut pids = [0 as libc::pid_t; 2];
+    let size = std::mem::size_of_val(&pids) as libc::c_int;
+    let Ok(group) = libc::pid_t::try_from(leader) else {
+        return false;
+    };
+    // SAFETY: the buffer holds the `size` bytes the call may write, and it answers how many ids.
+    unsafe { libc::proc_listpgrppids(group, pids.as_mut_ptr().cast(), size) == 1 }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -159,6 +175,31 @@ mod tests {
         assert_eq!(Some(me.process), read(std::process::id()));
         assert_eq!(me.parent, std::os::unix::process::parent_id());
         assert!(!me.traced);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_script_that_runs_something_is_not_alone_in_its_group() {
+        use std::os::unix::process::CommandExt;
+        let start = |script: &str| {
+            std::process::Command::new("/bin/sh")
+                .args(["-c", script])
+                .stdin(std::process::Stdio::piped())
+                .process_group(0)
+                .spawn()
+                .unwrap()
+        };
+        // `read` is the shell's own, and `; :` keeps it from becoming the sleep.
+        let mut waits = start("read line; :");
+        let mut runs = start("sleep 30; :");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let alone = (alone_in_group(waits.id()), alone_in_group(runs.id()));
+        for child in [&mut waits, &mut runs] {
+            // SAFETY: a signal to the group this test made.
+            unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+            child.wait().unwrap();
+        }
+        assert_eq!(alone, (true, false));
     }
 
     #[test]

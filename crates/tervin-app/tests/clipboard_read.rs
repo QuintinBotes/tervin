@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use block_engine::BlockBuilder;
 use terminal_core::{PtyConfig, PtyEvent};
-use tervin_app::clipboard_read::{ask, hand_over, Asked, Board, Refusal, HOSTS_KEY};
+use tervin_app::clipboard_read::{ask, hand_over, Asked, Board, Refusal, Request, HOSTS_KEY};
 use tervin_app::state::{AppState, PaneState};
 use tervin_core::{PaneId, SessionId};
 
@@ -79,6 +79,7 @@ impl Pane {
             output,
         };
         assert!(pane.prints(b"asked", PATIENCE), "the program never asked");
+        pane.reports(RUN);
         pane
     }
 
@@ -106,17 +107,24 @@ impl Pane {
         panes.get_mut(&self.id).unwrap().builder.consume(&chunk);
     }
 
+    fn request(&self, host: &str) -> Request {
+        Request {
+            pane: self.id.clone(),
+            host: host.into(),
+            selection: "c".into(),
+            block: self.state.panes.read()[&self.id].builder.command_id(),
+        }
+    }
+
     fn asks(&self, host: &str) -> Result<Asked, Refusal> {
-        ask(
-            &self.state,
-            &self.id,
-            host,
-            "c",
-            |_| true,
-            holds("s3cret", 7),
-        )
+        let board = holds("s3cret", 7);
+        ask(&self.state, &self.request(host), |_| true, board)
     }
 }
+
+/// `vim` starts, as a shell's own hook says it.
+const RUN: &[u8] = b"\x1b]133;A\x07\x1b]7373;cmd=dmlt\x07\x1b]133;C\x07";
+const END: &[u8] = b"\x1b]133;D;0\x07\x1b]133;A\x07";
 
 impl Drop for Pane {
     fn drop(&mut self) {
@@ -166,11 +174,22 @@ fn nobody_is_asked_while_the_window_is_not_in_front_and_the_clipboard_is_not_rea
     let pane = Pane::open();
     let refused = ask(
         &pane.state,
-        &pane.id,
-        "local",
-        "c",
+        &pane.request("local"),
         |_| false,
         || panic!("the clipboard was read for a request nobody sees"),
+    );
+    assert_eq!(refused, Err(Refusal::NotInFront));
+
+    // Nor in one the person left while the clipboard was read.
+    let front = std::cell::Cell::new(true);
+    let refused = ask(
+        &pane.state,
+        &pane.request("local"),
+        |_| front.get(),
+        || {
+            front.set(false);
+            holds("s3cret", 7)()
+        },
     );
     assert_eq!(refused, Err(Refusal::NotInFront));
 }
@@ -196,9 +215,11 @@ fn a_program_on_a_host_may_not_ask_until_that_host_is_allowed_and_a_write_grant_
         .asks("build-7")
         .expect("it may ask, and is still asked about");
 
-    // Taken back while the question was open.
-    store.kv_set(HOSTS_KEY, "[]").unwrap();
-    let late = hand_over(&pane.state, &asked, holds("s3cret", 7));
+    // Taken back after the yes, while another application was slow to give the clipboard.
+    let late = hand_over(&pane.state, &asked, || {
+        store.kv_set(HOSTS_KEY, "[]").unwrap();
+        holds("s3cret", 7)()
+    });
     assert_eq!(late, Err(Refusal::HostNotAllowed));
 }
 
@@ -206,21 +227,22 @@ fn a_program_on_a_host_may_not_ask_until_that_host_is_allowed_and_a_write_grant_
 fn a_yes_is_about_the_clipboard_and_the_command_that_were_asked_about() {
     let _guard = one_at_a_time();
     let pane = Pane::open();
-    // `vim`, as a shell's own hook sends it.
-    let run = b"\x1b]133;A\x07\x1b]7373;cmd=dmlt\x07\x1b]133;C\x07";
-    pane.reports(run);
     let asked = pane.asks("local").expect("a question");
-    assert!(asked.block.is_some());
 
     let other = hand_over(&pane.state, &asked, holds("another", 8));
     assert_eq!(other, Err(Refusal::ClipboardChanged));
+    let mut old = asked.clone();
+    old.until = Instant::now();
+    let late = hand_over(&pane.state, &old, holds("s3cret", 7));
+    assert_eq!(late, Err(Refusal::TimedOut));
 
     // It ended, and the next command would have read the reply.
-    pane.reports(b"\x1b]133;D;0\x07\x1b]133;A\x07");
+    pane.reports(END);
     let at_prompt = hand_over(&pane.state, &asked, holds("s3cret", 7));
     assert_eq!(at_prompt, Err(Refusal::ProgramGone));
-    assert_eq!(pane.asks("local"), Err(Refusal::ProgramGone));
-    pane.reports(run);
+    // Nor is a prompt, or a shell that reports no command, a program that can be told apart.
+    assert_eq!(pane.asks("local"), Err(Refusal::NoCommand));
+    pane.reports(RUN);
     let next = hand_over(&pane.state, &asked, holds("s3cret", 7));
     assert_eq!(next, Err(Refusal::ProgramGone));
     assert!(!pane.prints(b"czNjcmV0", Duration::from_millis(400)));
@@ -230,7 +252,7 @@ fn a_yes_is_about_the_clipboard_and_the_command_that_were_asked_about() {
 fn a_pane_of_the_quick_terminal_and_a_clipboard_with_too_much_or_nothing_are_refused() {
     let _guard = one_at_a_time();
     let pane = Pane::open();
-    let with = |board: Option<Board>| ask(&pane.state, &pane.id, "local", "c", |_| true, || board);
+    let with = |board| ask(&pane.state, &pane.request("local"), |_| true, || board);
     assert_eq!(with(None), Err(Refusal::NoText));
     assert_eq!(with(holds("", 1)()), Err(Refusal::NoText));
     let long = "x".repeat(256 * 1024 + 1);

@@ -85,6 +85,9 @@ pub enum BlockEvent {
         pane_id: PaneId,
         host: String,
         selection: String,
+        /// The command it was asked under, read as the request was: the next one can begin in
+        /// the same chunk, and must not get the answer.
+        block_id: Option<BlockId>,
     },
     /// An agent running inside the pane reported its own lifecycle.
     ///
@@ -856,6 +859,12 @@ impl BlockBuilder {
         outer.or(self.current.as_ref()).map(|f| f.block.id.clone())
     }
 
+    /// The command that runs now, as the innermost shell that reports one names it. Unlike
+    /// [`Self::open_block_id`], never the one that led to a shell which has the prompt.
+    pub fn command_id(&self) -> Option<BlockId> {
+        self.current.as_ref().map(|f| f.block.id.clone())
+    }
+
     /// Consume one coalesced chunk of terminal output.
     pub fn consume(&mut self, chunk: &PtyChunk) -> Vec<BlockEvent> {
         self.consume_with_marks(chunk).1
@@ -1317,6 +1326,7 @@ impl BlockBuilder {
             ShellSignal::ClipboardReadRequested { selection } => {
                 events.push(BlockEvent::ClipboardReadRequested {
                     pane_id: self.pane_id.clone(),
+                    block_id: self.command_id(),
                     host: self.host().to_string(),
                     selection: selection.clone(),
                 });
@@ -2419,6 +2429,32 @@ mod tests {
             e,
             BlockEvent::ClipboardRequested { host, .. } if host == "local"
         )));
+    }
+
+    #[test]
+    fn a_clipboard_read_is_the_command_s_that_asked_and_not_the_next_one_s() {
+        let (mut b, pane) = builder();
+        let run = |name: &str| format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(name));
+        let all = format!(
+            "{}\x1b]52;c;?\x07\x1b]133;D;0\x07\x1b]133;A\x07{}",
+            run("first"),
+            run("second")
+        );
+        let events = b.consume(&chunk(&pane, all.as_bytes()));
+        let started: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::Started(block) => Some(block.id.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(started.len(), 2);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardReadRequested { block_id, .. }
+                if block_id.as_ref() == Some(&started[0])
+        )));
+        assert_eq!(b.command_id().as_ref(), Some(&started[1]));
     }
 
     #[test]

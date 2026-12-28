@@ -291,10 +291,12 @@ export function useSpecs(): SpecsView {
    * check draws the file as it is now and keeps the edit over it.
    */
   const draftBase = useRef<string | null>(null);
-  // Quitting names it (#1025).
-  const unsaved = draft !== null && detail && draft !== detail.text ? detail.summary.slug : null;
-  useEffect(() => (unsaved === null ? undefined : holdUnsaved(`.tervin/specs/${unsaved}.md`)), [unsaved]);
   const [busy, setBusy] = useState(false);
+  // Quitting names it (#1025). While a save runs too: text put back to what the file held is not
+  // what it holds once the save lands.
+  const unsaved = draft !== null && detail && (busy || draft !== detail.text) ? detail.summary : null;
+  const unsavedAt = unsaved && `${unsaved.project_root}/.tervin/specs/${unsaved.slug}.md`;
+  useEffect(() => (unsavedAt ? holdUnsaved(unsavedAt) : undefined), [unsavedAt]);
   const [refusal, setRefusal] = useState<string | null>(null);
   /**
    * The plans this window has filed, as `<spec id>:<plan id>`.

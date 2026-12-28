@@ -23,15 +23,16 @@ marked superseded. Each entry below says what a person who used one of them does
 
 - When a program in a pane asks to read the clipboard (OSC 52), as an editor does to paste, Tervin now asks you each time. It names
   the pane, the machine and the size, and hands nothing over without your yes. Before, it always refused.
-- It refuses at once while the window is not in front. A program on another machine may not ask until you let its host, in the
+- It refuses at once while the window is not in front, and in a pane without shell integration. A program on another machine may not ask until you let its host, in the
   row that says it was refused; Settings, Tervin Rules lists those hosts. That is apart from who may write the clipboard.
-- After you refuse, that pane cannot ask again for a minute.
+- A question goes after 30 seconds, or when the command ends. After you refuse, that pane cannot ask again for a minute.
 
 ### Quitting asks only when something runs
 
 - With only idle terminals open, Tervin quits at once. They go on, as before, unless you switched that off.
 - It still asks when a command or an agent runs, and when it cannot tell: a pane without shell integration, on another
-  machine, in tmux, or one it lost sight of. "Quit and End Terminals" is in that question; Settings, Shell ends idle ones.
+  machine, in tmux, or one it lost sight of. A script that starts no program of its own, in a kept terminal no window has
+  shown since Tervin started, is not seen. "Quit and End Terminals" is in that question; Settings, Shell ends idle ones.
 - It now also asks, and names them, when a file, a notebook or a spec has changes you have not saved. Before, those were lost.
 
 ### A list of what Tervin sent

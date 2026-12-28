@@ -13,7 +13,6 @@ export function ClipboardReadRow({ read }: { read: ClipboardRead }) {
   const at = useWorkspace((s) => paneWords(s, read.paneId)) ?? "";
   const answer = useWorkspace((s) => s.answerClipboardRead);
   const where = describeHost(read.host);
-  const asks = read.question !== null;
   return (
     <div
       data-testid="clipboard-read"
@@ -22,17 +21,17 @@ export function ClipboardReadRow({ read }: { read: ClipboardRead }) {
       <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
       <span className="flex min-w-60 flex-1 flex-col gap-1 text-pretty">
         <span>
-          {asks
+          {read.bytes !== null
             ? t("clipboardRead.ask", { at, where, bytes: read.bytes })
             : t("clipboardRead.offer", { at, where })}
         </span>
         {read.host === "local" && <span className="text-muted-foreground">{t("app.remote.noHost")}</span>}
       </span>
       <Button variant="outline" size="sm" data-testid="clipboard-read-no" onClick={() => answer(read.id, false)}>
-        {asks ? t("clipboardRead.refuse") : t("clipboardRead.keepRefusing")}
+        {read.bytes !== null ? t("clipboardRead.refuse") : t("clipboardRead.keepRefusing")}
       </Button>
       <Button variant="outline" size="sm" data-testid="clipboard-read-yes" onClick={() => answer(read.id, true)}>
-        {asks ? t("clipboardRead.handOver") : t("clipboardRead.mayAsk")}
+        {read.bytes !== null ? t("clipboardRead.handOver") : t("clipboardRead.mayAsk")}
       </Button>
     </div>
   );

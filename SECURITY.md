@@ -717,15 +717,17 @@ rule you wrote for every project speaks everywhere, as before.
 **A program may ask to read the clipboard, and gets it only after your yes** (#1025). Any program in a pane can
 print OSC 52's question. The host decides in `clipboard_read.rs`: the window is told the pane, the
 machine and the size, never the text, and sends back a yes or a no. It is refused at once while the pane's own window
-is not in front, in the quick terminal, in a pane tmux holds, on a machine Tervin cannot name, and on another host until you let
+is not in front, where the pane's shell reports no command that asked, in the quick terminal, in a pane tmux holds, on a machine Tervin cannot name, and on another host until you let
 that host ask, which is a list of its own: a host that may write is not on it, and one that is on it is
 still asked about every time (`a_program_on_a_host_may_not_ask_until_that_host_is_allowed_and_a_write_grant_is_not_that`).
-There is one question per pane and three in all, a no is quiet for a minute, and what is dropped in that time is not said
+There is one question or offer to let a host ask per pane and three in all, a no is quiet for a minute, and what is dropped in that time is not said
 (`a_program_that_asks_in_a_loop_gets_one_question`). A yes counts for 30 seconds, for the clipboard and the command
 it was asked about: another copy, the command's end or a pane gone to another machine hands nothing over
 (`a_yes_is_about_the_clipboard_and_the_command_that_were_asked_about`). What it does not do: the machine is the one
 the far shell named or, where nothing was said, this one, so an `ssh` that a script started counts as this machine, and
-the question says so. In a pane whose shell reports no commands Tervin cannot see that the program ended. A program that
+the question says so. Tervin knows a command and not its processes: several programs in one script, or in an `ssh`
+whose far shell reports nothing, are one command. The reply goes through the terminal's own queue, so a program that ends without
+reading it leaves it for the next one, as with a paste. A program that
 leaves echo on prints what it gets, which is then in the pane's output and its Block. Tervin reads the
 clipboard to know its size before you answer, which macOS can see.
 

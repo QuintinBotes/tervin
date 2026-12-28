@@ -519,7 +519,8 @@ assumed and what was not a question are stored nowhere: `spec_grills` reads the 
 
 `tervin-app/src/clipboard_read.rs` (#1025) decides an OSC 52 read. The text stays in the host: the page gets a
 size and a number, and answers the number. A slot is taken before a thread, so a program in a loop costs
-one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count.
+one lock, and a yes is checked again against the pane, its command, its host and the clipboard's change count,
+under the lock the pane's other writes take. The command is the innermost one open where the sequence stood in the output.
 
 `tervin-app/src/clarify.rs` (spec 032 US4) asks an agent what a spec-kit feature leaves open, and reads
 its last message with the Grill's reader. It has no Task (`clarify::TASK`, the one place that is chosen),
@@ -4754,7 +4755,7 @@ second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate cla
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
 A log out, restart or shut down is never asked about, and neither is an `e2e` build.
 It asks only when something runs or cannot be judged (#1025). Idle is what a shell on this machine said of
-itself, or, for a kept terminal no window has shown, that the shell is the program in front. Unsaved edits are
+itself, and for a kept terminal the supervisor must also see the shell in front, because a hook can be late. Unsaved edits are
 the window's (`components/drafts.ts`), which sends their paths and not their text (`unsaved_files`).
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window

@@ -653,6 +653,7 @@ export const STRINGS = {
   "clipboardRead.why.not-in-front": "this window was not in front.",
   "clipboardRead.why.no-place-to-ask": "Tervin cannot ask about a pane that tmux holds or the quick terminal.",
   "clipboardRead.why.unknown-host": "it is on a machine Tervin cannot name.",
+  "clipboardRead.why.no-command": "its shell does not tell Tervin which command asked.",
   "clipboardRead.why.bad-request": "it named a clipboard that does not exist.",
   "clipboardRead.why.no-text": "the clipboard holds no text.",
   "clipboardRead.why.too-large": "the text is larger than 256 KB.",

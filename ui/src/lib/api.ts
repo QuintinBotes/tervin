@@ -1466,7 +1466,8 @@ export interface ClipboardReadAsked {
   id: number;
   paneId: string;
   host: string;
-  bytes: number;
+  /** Null where the host may not ask yet, and the person may let it. */
+  bytes: number | null;
 }
 
 /** `clipboard://read-refused`: nothing was handed over, and why. `Refusal` in `clipboard_read.rs`. */
@@ -1477,7 +1478,7 @@ export interface ClipboardReadRefusal {
     | "not-in-front"
     | "no-place-to-ask"
     | "unknown-host"
-    | "host-not-allowed"
+    | "no-command"
     | "bad-request"
     | "no-text"
     | "too-large"
@@ -5878,9 +5879,10 @@ export const scrollbackLoad = (paneKey: string, program: string | null) =>
  *
  * Programs that enabled DEC mode 2031 are sent a report when this changes, and any
  * program asking `CSI ? 996 n` is answered with it. Returns how many panes were told.
+ * `own` is this window's panes with a palette of their own, by the backend's id.
  */
-export const colorSchemeSet = (dark: boolean) =>
-  invoke<number>("color_scheme_set", { dark });
+export const colorSchemeSet = (dark: boolean, own: Record<string, boolean>) =>
+  invoke<number>("color_scheme_set", { dark, own });
 
 /** What the operating system is set to. */
 export type SystemAppearance = "light" | "dark";

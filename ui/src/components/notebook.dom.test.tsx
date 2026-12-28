@@ -823,6 +823,8 @@ describe("notebooks", () => {
   });
 
   it("cancel_during_a_save_goes_back_to_what_is_being_written", async () => {
+    const told: string[][] = [];
+    vi.spyOn(api, "unsavedFilesSet").mockImplementation(async (paths) => void told.push(paths));
     files.set("notebooks/a.md", oneCell("A", "make one"));
     const { getByTestId, findByTestId, queryByTestId } = await open();
     fireEvent.click(await findByTestId("notebook-row"));
@@ -834,7 +836,10 @@ describe("notebooks", () => {
     fireEvent.change(getByTestId("notebook-command-input"), { target: { value: "make three" } });
     fireEvent.click(getByTestId("notebook-cancel-edit"));
     expect(getByTestId("notebook-command").textContent).toBe("make two");
+    // The file does not hold it yet, so quitting now has to ask (#1025).
+    await vi.waitFor(() => expect(told.at(-1)).toEqual(["notebooks/a.md"]));
     await save.answer();
+    await vi.waitFor(() => expect(told.at(-1)).toEqual([]));
 
     expect(getByTestId("notebook-command").textContent).toBe("make two");
     expect(document.body.textContent).not.toContain("· unsaved");
