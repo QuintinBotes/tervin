@@ -7336,6 +7336,316 @@ export const LINES: LanguageFile["LINES"] = {
   "markdown.isNotASchemeTervin": "{name}: non è uno schema che Tervin apre.",
   "overlap.youInYourProjectDirectory": "tu, nella cartella del tuo progetto",
   "overlap.anAgent": "un agente",
+  "overlap.on": "{by} su {taskKey}",
+  "overlap.yourProjectDirectory": "La cartella del tuo progetto",
+  "overlap.anAgentsCopy": "La copia di un agente",
+  "overlap.on2": "{who} su {runtimeName}",
+  "overlap.yourProjectDirectory2": "la cartella del tuo progetto",
+  "overlap.theCopyOfTheRepo": "la copia del repo in cui lavora {checkout}",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# file modificato anche da} other {# file modificati anche da}} {who}",
+  "panes.sideBySide": "affiancati",
+  "panes.stacked": "impilati",
+  "panes.grid": "griglia",
+  "panes.columnsThatScroll": "colonne che scorrono",
+  "panes.mainAndStack": "principale e pila",
+  "placement.tervinStartedThisThreadIn":
+    "Tervin ha avviato questo Thread in {path}, e il runtime riporta invece di lavorare in {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Le due cose non concordano, quindi Tervin non dice in quali file finiscono le sue modifiche.",
+  "placement.notWhereItStarted": "non dove è partito",
+  "placement.editingTheProjectDirectoryDirectly":
+    "Modifica direttamente la cartella del progetto. Un altro Thread che modifica gli stessi file andrà in conflitto.",
+  "placement.sharedTree": "albero condiviso",
+  "placement.tervinCutThisThreadA":
+    "Tervin ha creato per questo Thread un worktree su {branch}, e il runtime riporta invece di lavorare in {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Le due cose non concordano, quindi Tervin non afferma che le modifiche di questo Thread siano isolate dal tuo albero.",
+  "placement.notInItsWorktree": "non nel suo worktree",
+  "placement.workingInItsOwnWorktree":
+    "Lavora nel proprio worktree su {branch}. Le modifiche non committate vengono conservate quando questo Thread si ferma.",
+  "placement.itWasCheckedOutAt":
+    "È stato estratto a HEAD, quindi il lavoro che non hai committato non vi è incluso.",
+  "renderer.rendererPinnedToInSettings": "Renderer fissato a {forced} nelle impostazioni.",
+  "renderer.thePreviousRunStoppedResponding":
+    "L'esecuzione precedente ha smesso di rispondere usando il renderer {attempted}, quindi Tervin è passato a {next}. Impostazioni → Aspetto permette di fissare un renderer.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "review-voice è stato fermato dopo {stoppedAfterSecs} s; non si sa se abbia modificato il suo archivio.",
+  "reviewvoice.reviewVoiceWasEndedBy": "review-voice è stato terminato da un segnale.",
+  "reviewvoice.reviewVoiceExited": "review-voice è uscito con {exit}.",
+  "runrecord.neverRunFromTervin": "Mai eseguito da Tervin",
+  "runrecord.atStepOf": "al passo {what} di {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Rifiutato prima che venisse inviato qualcosa",
+  "runrecord.failedExit": "Non riuscito{where}, codice di uscita {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Attesa interrotta{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Rifiutato{where}: più righe di comando",
+  "runrecord.paneStoppedReporting": "Il riquadro ha smesso di riferire{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback in modalità vi",
+  "scrollback.lineOf": "riga {line} di {total}",
+  "scrollback.selectingLines": "selezione di righe",
+  "scrollback.pending": "{pending} in attesa",
+  "session.tabsSplitsEachPanesDirectory":
+    "Schede, divisioni, la cartella di ogni riquadro e il suo output recente tornano all'avvio.",
+  "session.recentOutputIsSavedUnencrypted":
+    "L'output recente viene salvato non cifrato, ogni 30 secondi mentre un riquadro stampa, nello stesso database locale dei Block, e scade con la stessa finestra di conservazione. Disattivandolo lo si elimina e si dice se ha funzionato.",
+  "session.aPaneWhoseSessionThe":
+    "Un riquadro la cui sessione è ancora tenuta dal demone torna in esecuzione, sotto una riga che dice che la sessione sopra è viva; un riquadro che non può restituire avvia una shell nuova sotto il vecchio output, sotto la riga che dice che nulla sopra è in esecuzione. Ogni riquadro dice quale dei due è.",
+  "session.theProcessesDoNotThey":
+    "I processi no; sono usciti con l'app, quindi ogni riquadro avvia una shell nuova sotto il vecchio output, e lo dice.",
+  "severity.refused": "Rifiutato",
+  "severity.error": "Errore",
+  "severity.warning": "Avviso",
+  "steprunner.tervinDidNotSayWhich":
+    "Tervin non ha detto per quale cartella fosse deciso questo passo. Riavvialo.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {Il # passo successivo non è stato inviato} other {I # passi successivi non sono stati inviati}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# passo eseguito} other {# passi eseguiti}}, e tutti sono riusciti.",
+  "steprunner.wasNotStarted": "{name} non è stato avviato. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} si è fermato prima di {where}: {reason} Per esso non è stato inviato nulla.{rest}",
+  "steprunner.stoppedAt": "{name} si è fermato a {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} ha smesso di aspettare a {where}: entro {n, plural, one {# minuto} other {# minuti}} non è arrivato alcun Block. Potrebbe essere ancora in esecuzione nel riquadro. Nulla è stato interrotto, e nient'altro è stato inviato.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} si è fermato a {where}: `{command}` è finito in questo riquadro e il run non l'aveva inviato, quindi ciò che il riquadro sta facendo non è più questa sequenza.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} si è fermato prima di {where}: è di {n, plural, one {# riga di comando} other {# righe di comando}}, e il programma in questo riquadro non ha attivato il bracketed paste, quindi arriverebbero come {n, plural, one {# comando separato} other {# comandi separati}} anziché come un solo passo. Per esso non è stato inviato nulla.{rest}",
+  "steprunner.stoppedAt2": "{name} si è fermato a {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} è stato annullato a {where}. Nulla di successivo è stato inviato; ciò che era già in esecuzione nel riquadro continua.{rest}",
+  "steprunner.exit": "{status} · uscita {exitCode}",
+  "steprunner.beingChecked": "in verifica",
+  "steprunner.waitingForPermission": "in attesa del permesso",
+  "steprunner.waitingItsTurn": "in attesa del suo turno",
+  "steprunner.notSubmitted": "non inviato",
+  "steprunner.theSequence": "la sequenza",
+  "steprunner.stepOf": "passo {what} di {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "in attesa del permesso per",
+  "steprunner.finishedAt": "finito a",
+  "steprunner.itFailed": "non è riuscito.",
+  "steprunner.itExited": "è uscito con {exitCode}.",
+  "steprunner.itWasInterrupted": "è stato interrotto.",
+  "steprunner.tervinCouldNotTellWhether":
+    "Tervin non ha potuto dire se sia riuscito, quindi la sequenza si è fermata lì.",
+  "steprunner.thisPaneHasNoShell":
+    "Questo riquadro non ha una shell in esecuzione, quindi non c'è nulla a cui inviare una sequenza.",
+  "steprunner.aSequenceStopsOnThe":
+    "Una sequenza si ferma al primo passo che non riesce, e questo riquadro non può riferire cosa abbia fatto un passo. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} contiene il carattere di controllo {control}, su cui un terminale agisce come su un tasto anziché digitarlo come testo, quindi non arriverebbe come l'unico comando elencato.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} contiene {unseen}, che non è disegnato come se stesso dove il passo è elencato, quindi ciò che è stato eseguito non sarebbe la riga mostrata.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} è di {n, plural, one {# riga di comando} other {# righe di comando}}, e Tervin invia un passo come una riga sola: ogni a capo sarebbe un Return, o verrebbe letto come tasto da un editor che Tervin non può vedere. Eseguilo a mano, o dividilo in passi.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} è vuoto, quindi il suo Return eseguirebbe qualunque cosa sia digitata al prompt.",
+  "steprunner.thisSequenceHasNoSteps": "Questa sequenza non ha passi.",
+  "steprunner.stepOf2": "Passo {what} di {n}",
+  "steprunner.tervinHasNoWayTo": "Tervin non ha più modo di scrivere in questo riquadro.",
+  "steprunner.theSequenceEndedBeforeThis":
+    "La sequenza “{name}” è terminata prima che a questo venisse data risposta.",
+  "steprunner.tervinRulesCouldNotBe":
+    "Non è stato possibile interrogare Tervin Rules su questo passo: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "La richiesta di permesso è stata negata.",
+  "steprunner.thisStepWasEditedTimes":
+    "Questo passo è stato modificato {mAXEDITSPERSTEP} volte senza essere approvato.",
+  "steprunner.theEditedCommand": "Il comando modificato",
+  "steprunner.thePermissionRequestCameBack":
+    "La richiesta di permesso è tornata come “{result}”, che non è una risposta su cui questa versione possa agire.",
+  "store.terminalFirst": "Prima il terminale",
+  "store.terminalInspectorClosed": "Terminale, ispettore chiuso",
+  "store.missionControl": "Centro di controllo",
+  "store.agentsNoInspectorBesideIt": "Agenti, senza ispettore accanto",
+  "store.reviewDesk": "Banco di revisione",
+  "store.reviewInspectorOpen": "Review, ispettore aperto",
+  "store.debugBench": "Banco di debug",
+  "store.diagnosticsInspectorOpen": "Diagnostica, ispettore aperto",
+  "store.panesInTabs": "riquadri in {tabs} schede",
+  "store.broadcast": "Trasmissione · {total} {panes}",
+  "store.oneShellHasExited": "una shell è uscita",
+  "store.shellsHaveExited": "{exited} shell sono uscite",
+  "store.oneHasNoSessionYet": "uno non ha ancora una sessione",
+  "store.haveNoSessionYet": "{starting} non hanno ancora una sessione",
+  "store.oneHasLostItsSupervisor": "uno ha perso il suo supervisore",
+  "store.haveLostTheirSupervisor": "{lost} hanno perso il loro supervisore",
+  "store.broadcastOf": "Trasmissione · {reachable} di {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "La trasmissione è attiva: ciò che digiti in un riquadro che copre va a tutti i riquadri che copre insieme. Nulla la trattiene, e un incollato confermato una volta viene inviato a tutti. I nuovi riquadri non si aggiungono; spegnila e riaccendila per includerli.",
+  "store.broadcastIsHoldingAPane":
+    "La trasmissione è in attesa: un riquadro che copre sta leggendo un input che non mostra (una richiesta di password), quindi nulla di ciò che digiti arriva agli altri. Riprende quando quella richiesta ha avuto risposta.",
+  "store.aShell": "una shell",
+  "store.n1PaneRunningAnAgent": "1 riquadro che esegue un agente è stato escluso: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} riquadri che eseguono un agente sono stati esclusi: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 riquadro sullo schermo alternativo è stato escluso: {fullScreen}.",
+  "store.panesOnTheAlternateScreen":
+    "{n} riquadri sullo schermo alternativo sono stati esclusi: {fullScreen}.",
+  "store.thisMachine": "questa macchina",
+  "store.theWindowIsTooNarrow":
+    "La finestra è troppo stretta per mettere l'ispettore accanto al terminale senza portarlo sotto le 80 colonne. Allarga la finestra e l'ispettore torna se era aperto.",
+  "store.theAgentsSurfaceIsThe":
+    "La superficie Agenti è il Thread, quindi l'ispettore non ha nulla da aggiungere accanto. Si apre su ogni altra superficie.",
+  "store.sWorktreeIsNotOn":
+    "Il worktree di {title}, {worktree}, non è più sul disco, quindi lì non è stato aperto alcun terminale. {reason}",
+  "store.nothingToDetachThisPane": "Nulla da staccare: questo riquadro è l'unico nella sua scheda.",
+  "store.broadcastNeedsASecondPane":
+    "La trasmissione richiede un secondo riquadro in questa scheda: copre i riquadri aperti quando la accendi, e quelli aperti dopo non si aggiungono.",
+  "store.broadcastWasNotSwitchedOn":
+    "La trasmissione non è stata attivata: richiede almeno due riquadri che non escluda, e questa scheda ne ha {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Ciò che digiti in questo riquadro arriva solo a lui.",
+  "store.focusOneAndChooseIn": "Attivane uno e scegli “{add}” nella palette per aggiungerlo.",
+  "store.moreWereAlsoRefused": "Ne sono stati rifiutati altri {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# palette personalizzata caricata} other {# palette personalizzate caricate}}. Rifiutate: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "Ne sono stati portati avanti altri {n}.",
+  "store.theStoredWindowThemeIs":
+    "Il tema della finestra memorizzato {jSON} non è tra quelli di questa versione, quindi la finestra è scura. Scegli un tema in Impostazioni → Aspetto.",
+  "store.theStoredTerminalPaletteIs":
+    "La palette del terminale memorizzata {jSON} non è installata qui, quindi i riquadri sono disegnati con {findPalette}. Scegline una in Impostazioni → Aspetto per sostituirla.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin non ha potuto leggere quale lavoro in background ha svolto in questa sessione, quindi il Deck non ne elenca alcuno. {reason}",
+  "store.aProgramOnAskedTo":
+    "Un programma su {where} ha chiesto di scrivere {bytes} byte negli appunti. Le scritture negli appunti sono impostate su Nega, quindi non è stato scritto nulla.",
+  "store.aProgramOnWroteTo":
+    "Un programma su {where} ha scritto negli appunti. Consenti sempre questo host; Impostazioni → Tervin Rules lo annulla.",
+  "store.aProgramOnAskedTo2":
+    "Un programma su {where} ha chiesto di scrivere {bytes} byte negli appunti. Consenti questo host, ma il sistema ha rifiutato la scrittura, quindi gli appunti sono invariati. La finestra deve avere il focus perché una scrittura vada a buon fine.",
+  "store.theClipboardWriteFromWas":
+    "La scrittura negli appunti da {host} è stata consentita, ma il sistema l'ha rifiutata, quindi gli appunti sono invariati. Una webview non può scriverci mentre la sua finestra non ha il focus.",
+  "store.thereIsNoTerminalProfile": "Non c'è un profilo del terminale chiamato {id}.",
+  "store.couldNotBeRead": "Non è stato possibile leggere {name}: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} è memorizzata come configurazione di avvio e non lo è più. Dimenticala e salva di nuovo la disposizione.",
+  "store.aLaunchConfigurationNeedsA": "Una configurazione di avvio ha bisogno di un nome.",
+  "store.thereIsNothingHereThat":
+    "Qui non c'è nulla che si possa riaprire, quindi non c'è nulla da salvare. Un riquadro che esegue un agente non è riavviabile; il suo Thread è in Cronologia.",
+  "store.describesNoPaneThatCan":
+    "“{name}” non descrive alcun riquadro che si possa aprire, quindi non è stato aperto nulla.",
+  "store.tervinCouldNotReadIts":
+    "Tervin non ha potuto leggere le sue richieste di permesso in sospeso, quindi una in attesa potrebbe non essere sullo schermo, e una risposta altrove potrebbe esserci ancora. {reason}",
+  "store.backTo": "Torna a {title}",
+  "store.thePane": "il riquadro",
+  "store.backTo2": "Torna a {panes}",
+  "store.theSessionEndedBeforeA":
+    "La sessione è terminata prima che un prompt trattenuto potesse essere inviato. È conservato sopra la casella del messaggio: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "La sessione è terminata prima che {n} prompt trattenuti potessero essere inviati. Sono conservati sopra la casella del messaggio.",
+  "store.sendingAHeldPromptFailed": "L'invio di un prompt trattenuto è fallito: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach":
+    "“{session}” non ha finestre a cui collegarsi, quindi non è stato aperto nulla.",
+  "store.aTmuxSession": "una sessione tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux ha aggiunto una finestra a {session}, non mostrata qui. Scollegati e ricollegati per vederla come scheda.",
+  "store.tmuxControlModeEnded": "Modalità di controllo di tmux terminata",
+  "store.controlModeToEnded": "La modalità di controllo di {session} è terminata. {ended}",
+  "store.files": "{n, plural, one {# file} other {# file}}",
+  "store.commands": "{n, plural, one {# comando} other {# comandi}}",
+  "store.openProjectDirectoryInThe": "Apri “Cartella del progetto” nella palette dei comandi per leggerla.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Il suo # trigger è già in ascolto} other {I suoi # trigger sono già in ascolto}} sull'output di questo progetto, il che non esegue nulla; ciò che l'abilitazione copre lì sono i comandi che eseguono e i Thread che avviano.",
+  "store.itsPolicyYamlHas1":
+    "Il suo policy.yaml ha 1 regola che nega o chiede, che non aspetta che questa cartella sia abilitata. Impostazioni, Approvazioni dice se è in vigore.",
+  "store.itsPolicyYamlHasRules":
+    "Il suo policy.yaml ha {restricting} regole che negano o chiedono, che non aspettano che questa cartella sia abilitata. Impostazioni, Approvazioni dice quali sono in vigore.",
+  "store.theRestOfTheDirectory": "{rules} Il resto della cartella non è abilitato finché non viene riletto.",
+  "store.nothingFromItIsEnabled": "Nulla di essa è abilitato finché non viene riletto.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} ha una cartella .tervin/ committata che è cambiata da quando l'hai abilitata: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2":
+    "{rules} Il resto della cartella non è abilitato, e nulla è stato eseguito.",
+  "store.nothingInItIsEnabled": "Nulla al suo interno è abilitato, e nulla è stato eseguito.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} ha una cartella .tervin/ committata: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "La radice del progetto ora è {root}; {kept}, e lo spostamento vale per il prossimo Thread avviato.",
+  "store.aFew": "alcuni",
+  "tasklist.inProgress": "in corso",
+  "tasklist.toDo": "da fare",
+  "tasklist.withNoStateGiven": "senza stato indicato",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` non è né `folder` né `worktree`",
+  "templates.questionsIsNotAList": "`questions` non è un elenco di al massimo {mAXQUESTIONS}",
+  "templates.question": "la domanda {index} {why}",
+  "templates.isNotAQuestion": "non è una domanda",
+  "templates.hasNoUsableName": "non ha un `name` utilizzabile",
+  "templates.hasTheNameOfAn": "ha il nome di una precedente",
+  "templates.hasAKindTervinDoes": "ha un `kind` che Tervin non conosce",
+  "templates.hasAChoicesCommandWhich": "ha un `choices_command`, che la domanda di un layout non può avere",
+  "templates.hasAThatIsNot": "ha un `{key}` che non è testo semplice",
+  "templates.hasChoicesThatAreNot": "ha `choices` che non sono un elenco di testo semplice",
+  "templates.didNotSayWhatIt": "{silent} non ha detto cosa contiene.",
+  "templates.aLayoutHoldsAtMost":
+    "Un layout contiene al massimo {mAXLAYOUTWINDOWS} finestre, quindi non è stato salvato.",
+  "templates.thisLayoutsSoItWas": "In questo layout {problem}, quindi non è stato salvato.",
+  "terminalimage.thePictureIsDamagedAnd": "L'immagine è danneggiata e non si può disegnare.",
+  "terminalimage.thisWindowCouldNotDraw": "Questa finestra non è riuscita a disegnare l'immagine.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin può vedere cosa fa questo Thread ma non può fermarlo, quindi questa è una registrazione e non un gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "I gate di SCF decidono questo run. Rispondi a uno in SCF, o da Board, SCF, Approvazioni; guidalo in SCF.",
+  "threadstate.structured": "Strutturato",
+  "threadstate.enhancedCli": "CLI potenziata",
+  "threadstate.genericTerminal": "Terminale generico",
+  "threadstate.answers": "Risponde",
+  "threadstate.cannotAct": "non può agire",
+  "toastverbs.view": "Mostra",
+  "toastverbs.review": "Rivedi",
+  "toastverbs.terminal": "Terminale",
+  "toastverbs.auditLog": "Registro di audit",
+  "toastverbs.refusedRecordedInTheAudit": "Rifiutato. Registrato nel registro di audit.",
+  "toastverbs.verdictRequestedOn": "Verdetto richiesto su {title}",
+  "triggers.notEnabled": "non abilitati",
+  "triggers.projectDirectoryShowsWhatIs":
+    "Cartella del progetto mostra cosa c'è lì e cosa copre l'abilitazione.",
+  "triggers.enabledForFilesThatHave": "abilitati per file che da allora sono cambiati",
+  "triggers.enabledButForOtherFiles":
+    "abilitati, ma per file diversi da quelli da cui è stato letto questo trigger",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin carica da sé quelli abilitati entro pochi secondi.",
+  "triggers.runACommand2": "eseguire un comando",
+  "triggers.runCommands": "eseguire {run} comandi",
+  "triggers.startAThread": "avviare un Thread",
+  "triggers.startThreads": "avviare {startThread} Thread",
+  "triggers.triggerMatchedAndItComes":
+    "Il trigger “{triggerName}” ha corrisposto, e viene dalla cartella .tervin/ di questo progetto, che è {because}. Ha chiesto di {asked}. Tervin non l'ha fatto.",
+  "triggers.noOtherTriggerRunsA":
+    "Nessun altro trigger esegue al suo posto un comando in quel riquadro finché il comando in cui ha corrisposto non finisce.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Il trigger “{triggerName}” ha corrisposto di nuovo mentre ancora attendeva che il comando in cui aveva corrisposto finisse, quindi `{first}` non è stato inviato due volte. Viene eseguito un comando per il comando che ha corrisposto, non uno per ogni sua riga.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Il trigger “{triggerName}” ha corrisposto di nuovo mentre il comando eseguito l'ultima volta era ancora in esecuzione, quindi `{first}` non è stato eseguito una seconda volta.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Il trigger “{triggerName}” ha corrisposto di nuovo entro {round} secondi dalla propria esecuzione, quindi `{first}` non è stato eseguito di nuovo. È ciò che impedisce a un trigger di scattare sull'output del comando che ha eseguito.",
+  "triggers.triggerMatchedInAPane":
+    "Il trigger “{triggerName}” ha corrisposto in un riquadro non più aperto, quindi `{first}` non è stato eseguito.",
+  "triggers.triggerMatchedAndThatPane":
+    "Il trigger “{triggerName}” ha corrisposto, e quel riquadro è riservato a un trigger di .tervin/ di questo progetto il cui comando è stato trattenuto, finché il comando in cui ha corrisposto non finisce, quindi `{first}` non è stato inviato al suo posto.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Il trigger “{triggerName}” ha corrisposto, e Tervin sta già eseguendo qualcosa al prompt di quel riquadro, quindi `{first}` non è stato inviato.",
+  "triggers.triggerMatchedAndThePane":
+    "Il trigger “{triggerName}” ha corrisposto, e il riquadro in cui ha corrisposto non ha riportato alcun confine di comando: un riquadro dentro `ssh`, o la cui shell non ha integrazione Tervin. Tervin non può dire se quel riquadro sia a un prompt, quindi `{first}` non vi è stato digitato.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Il trigger “{triggerName}” ha aspettato {round} minuti e non ha visto il comando in cui ha corrisposto arrivare a un prompt, quindi `{first}` non è stato inviato. Tervin digita il comando di un trigger a un prompt e in nessun altro posto.",
+  "triggers.triggerCouldNotWatchFor":
+    "Il trigger “{triggerName}” non ha potuto attendere che il comando in cui ha corrisposto finisse, quindi `{first}` non è stato inviato: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Il trigger “{triggerName}” ha corrisposto in un riquadro chiuso prima che il comando in cui ha corrisposto finisse, quindi `{first}` non è stato eseguito.",
+  "triggers.triggerWaitedForTheCommand":
+    "Il trigger “{triggerName}” ha atteso che il comando in cui ha corrisposto finisse, e a quel punto Tervin stava eseguendo altro al prompt di quel riquadro, quindi `{first}` non è stato inviato.",
+  "triggers.triggerCouldNotBeRun":
+    "Non è stato possibile eseguire il trigger “{triggerName}”: {reason} Non si sa se `{first}` sia arrivato al riquadro.",
+  "triggers.triggerAsksToStartA":
+    "Il trigger “{triggerName}” chiede di avviare un Thread e non chiede di allegare l'output che ha corrisposto, quindi non è partito nulla e nulla è uscito da questa macchina. Quell'azione allega l'output del comando in cui ha corrisposto, e lo fa solo per un trigger che lo dice.",
+  "triggers.triggerAsksToStartA2":
+    "Il trigger “{triggerName}” chiede di avviare un Thread con l'output del comando allegato, e il riquadro in cui ha corrisposto non ha riportato alcun confine di comando: un riquadro dentro `ssh`, o la cui shell non ha integrazione Tervin. Non c'è output memorizzato da allegare, quindi non è stato avviato alcun Thread.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Il trigger “{triggerName}” ha corrisposto di nuovo mentre già attendeva che il comando in cui aveva corrisposto finisse. Viene avviato un Thread per quel comando, non uno per ogni riga che ha corrisposto.",
+  "triggers.triggerStartedAThreadLess":
+    "Il trigger “{triggerName}” ha avviato un Thread meno di {round} secondi fa, quindi non ne ha avviato un altro per questo comando. È ciò che impedisce a un ciclo di comandi falliti di diventare un agente per ognuno.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Il trigger “{triggerName}” ha aspettato {round} minuti e non ha visto finire il comando in cui ha corrisposto, quindi non è stato avviato alcun Thread e non è stato inviato nulla.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Il trigger “{triggerName}” non ha potuto attendere che il comando in cui ha corrisposto finisse, quindi non è stato avviato alcun Thread: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Il trigger “{triggerName}” non ha potuto leggere l'output di `{command}`, quindi non è stato avviato alcun Thread: {reason}",
 };
 
 export const READ: LanguageFile["READ"] = {};
