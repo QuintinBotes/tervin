@@ -6422,6 +6422,220 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.readingThisProjectsWorkflows": "Lecture des workflows de ce projet…",
   "workflows.thisProjectHasNoWorkflows":
     "Ce projet n’a aucun workflow. Un workflow est un fichier YAML que vous commitez dans",
+  "workflows.tervinReadsThatDirectoryAnd": ". Tervin lit ce répertoire et ne l’écrit jamais.",
+  "workflows.thisProjectsTervinHasChanged":
+    "Le .tervin/ de ce projet a changé depuis son activation, rien de ce qu’il contient ne peut donc être démarré tant qu’il n’a pas été relu.",
+  "workflows.thisProjectsTervinIsNot":
+    "Le .tervin/ de ce projet n’est pas activé, rien de ce qu’il contient ne peut donc être démarré tant que les lignes de commande n’ont pas été lues.",
+  "workflows.openProjectDirectory": "Ouvrir le répertoire du projet",
+  "workflows.discoveryStoppedAtItsCap":
+    "La découverte s’est arrêtée à son plafond, ceci n’est donc qu’une partie de ce qui s’y trouve et non sa totalité.",
+  "workflows.aWorkflowRunsInThe":
+    "Un workflow s’exécute dans le volet qui a le focus, une étape à la fois. Chaque étape passe d’abord par Tervin Rules, et le run s’arrête à la première qui ne réussit pas. L’export écrit le fichier à l’endroit que vous indiquez sur cette machine.",
+  "workflows.warpFormatOneCommand": "Format Warp · une commande",
+  "workflows.steps": "{n, plural, one {# étape} other {# étapes}}",
+  "workflows.toFill": "{n} à remplir",
+  "workflows.exportToAFile": "Exporter vers un fichier",
+  "workflows.foundNotEnabledItsCommand":
+    "Trouvé · non activé. Ses lignes de commande ne peuvent pas être préparées tant que le .tervin/ de ce projet n’est pas activé.",
+  "workflows.declaredUnderArgumentsAndUsed":
+    "{unusedArguments} déclaré sous arguments: et utilisé par aucune commande.",
+  "workflows.keysThisBuildDoesNot": "Clés sur lesquelles cette version n’agit pas : {unrecognised}",
+  "workflows.valuesAreSubstitutedAsWritten":
+    "Les valeurs sont substituées telles qu’écrites et ne sont pas mises entre guillemets pour le shell. L’écran suivant montre les commandes elles-mêmes, avant qu’aucune ne soit envoyée.",
+  "workflows.back": "Retour",
+  "workflows.showTheCommands": "Montrer les commandes",
+  "workflows.warpFormatOneCommandWhich": "Format Warp : une commande, qui réussit ou non.",
+  "workflows.stepsInThisOrderThe":
+    "{n} étapes, dans cet ordre. Le run s’arrête à la première qui ne réussit pas.",
+  "workflows.notFilledInTheyStay":
+    "{unfilled} non rempli. Ils restent dans les commandes, une étape échoue donc à l’invite au lieu de s’exécuter avec un argument manquant.",
+  "workflows.hasNotFinishedTervinFollows":
+    "« {name} » n’est pas terminé. Tervin suit une séquence à la fois, celle-ci ne peut donc pas démarrer tant que l’autre n’est pas finie.",
+  "workflows.theFocusedPaneHasNo":
+    "Aucun shell n’est en cours dans le volet qui a le focus, il n’y a donc rien à quoi envoyer une séquence.",
+  "workflows.eachStepIsPutTo":
+    "Chaque étape est soumise à Tervin Rules, tapée à l’invite du volet qui a le focus, et envoyée. Le run s’arrête à la première étape qui ne réussit pas.",
+  "workflows.nothingWillBeSubmittedWhile":
+    "Rien ne sera envoyé tant qu’une autre séquence est encore en cours.",
+  "workflows.thisPaneCannotReportWhat":
+    "Ce volet ne peut pas rapporter ce qu’une étape a fait, rien ne lui sera donc envoyé.",
+  "workflows.hasNotFinished": "« {name} » n’est pas terminé.",
+  "workflows.thisPaneCannotReportWhat2": "Ce volet ne peut pas rapporter ce qu’une étape a fait.",
+  "workflows.run": "Exécuter",
+  "workflows.exit": "{status} · code de sortie {exitCode}",
+  "workflows.inFlight": "en cours",
+  "workflows.notSubmitted": "non envoyée",
+  "workflows.waitingItsTurn": "attend son tour",
+  "workflows.everyStepThatRanLeft":
+    "Chaque étape exécutée a laissé un Block dans ce volet, avec sa sortie et son code de sortie.",
+  "workflows.cancellingStopsTheNextStep":
+    "Annuler empêche l’envoi de l’étape suivante. Une étape déjà en cours dans le volet n’est pas tuée.",
+  "workflows.backToWorkflows": "Retour aux workflows",
+  "workflows.cancel": "Annuler",
+  "workspaceDirectory.readingThisProjectsTervinDirectory": "Lecture du répertoire .tervin/ de ce projet…",
+  "workspaceDirectory.thisProjectHasNoTervin":
+    "Ce projet n’a aucun répertoire .tervin/. C’est un répertoire ordinaire commité dans le dépôt, contenant des workflows, des notebooks, des commandes enregistrées et des configurations de lancement que reçoit quiconque travaille sur le dépôt.",
+  "workspaceDirectory.thisProjectHasATervin":
+    "Ce projet a un répertoire .tervin/ et rien dedans pour l’instant. Les workflows et les déclencheurs sont des fichiers que vous y commitez ; les notebooks sont écrits par",
+  "workspaceDirectory.newNotebook": "Nouveau notebook",
+  "workspaceDirectory.onTheNotebooksPanelTervin":
+    "dans le panneau Notebooks. Tervin lit ce répertoire et ne l’écrit jamais.",
+  "workspaceDirectory.noProject": "aucun projet",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii":
+    "Contient des caractères hors de l’ASCII imprimable ; l’ordre dessiné peut différer de l’ordre tapé.",
+  "workspaceDirectory.holdsCharactersOutsidePrintableAscii2":
+    "Contient des caractères hors de l’ASCII imprimable ; l’ordre dessiné peut différer de l’ordre dans lequel le chemin est utilisé.",
+  "workspaceDirectory.itsCodePointsInOrder": "Ses points de code, dans l’ordre",
+  "workspaceDirectory.pane": "volet",
+  "workspaceDirectory.writtenAs": "Écrit comme",
+  "workspaceDirectory.opensIn": "S’ouvre dans",
+  "workspaceDirectory.waitingForTheHostTo": "En attente que l’hôte dise où mène ce répertoire.",
+  "workspaceDirectory.theRepository": "le dépôt",
+  "workspaceDirectory.resolvedInsideAtTheLast":
+    "Résolu à l’intérieur de {root} lors de la dernière vérification avant le démarrage du shell, qui est cette fenêtre demandant de nouveau à l’hôte quand on appuie sur Ouvrir. Un répertoire déplacé, remplacé ou retiré après cette vérification n’est pas revérifié.",
+  "workspaceDirectory.theRootOf": "la racine de {root}",
+  "workspaceDirectory.theRepositoryRoot": "la racine du dépôt",
+  "workspaceDirectory.notResolvedAtThatCheck":
+    "Non résolu à cette vérification, ce volet démarre donc à {root}, un chemin lui aussi non revérifié après la vérification faite par Ouvrir.",
+  "workspaceDirectory.notTyped": "Non tapé",
+  "workspaceDirectory.runs": "Exécute",
+  "workspaceDirectory.typedNotRun": "Tapé, non exécuté",
+  "workspaceDirectory.aCommandWithACode":
+    "Une commande avec un point de code dessiné comme U+XXXX n’est pas exécutée. Elle est proposée dans son terminal, avec le caractère lui-même.",
+  "workspaceDirectory.eachCodePointDrawnAs":
+    "Chaque point de code dessiné ici comme U+XXXX est tapé comme le caractère lui-même.",
+  "workspaceDirectory.droppedFromTheFileA":
+    "Abandonné du fichier : {dropped}. Une disposition commitée ne peut pas choisir ce qui s’exécute ni avec quoi, ce volet s’ouvre donc comme un shell de connexion.",
+  "workspaceDirectory.theNewWorktree": "le nouveau worktree",
+  "workspaceDirectory.theFolderYouChose": "le dossier que vous avez choisi",
+  "workspaceDirectory.readingTheLayoutWasRefused": "La lecture de la disposition a été refusée :",
+  "workspaceDirectory.askingWhereItsDirectoriesLead":
+    "La demande de savoir où mènent ses répertoires a été refusée :",
+  "workspaceDirectory.nothingWasOpened": "Rien n’a été ouvert.",
+  "workspaceDirectory.theLayoutFileChanged": "le fichier de disposition a changé",
+  "workspaceDirectory.theRepositoryRootChanged": "la racine du dépôt a changé",
+  "workspaceDirectory.whereADirectoryLeadsChanged": "l’endroit où mène un répertoire a changé",
+  "workspaceDirectory.nothingWasOpenedSinceThis":
+    "Rien n’a été ouvert : depuis que cette relecture a été dessinée, le projet ou ce à quoi mènent les réponses a changé. La question est reposée ci-dessous.",
+  "workspaceDirectory.nothingWasOpened2": "Rien n’a été ouvert :",
+  "workspaceDirectory.theProjectChangedFrom": "Le projet est passé de",
+  "workspaceDirectory.sinceThisReviewWasDrawn":
+    "depuis que cette relecture a été dessinée, rien n’a donc été ouvert. La relecture ci-dessous est relue pour le projet dans lequel se trouve la fenêtre.",
+  "workspaceDirectory.whileOpenWasCheckingSo":
+    "pendant qu’Ouvrir vérifiait, rien n’a donc été ouvert. La relecture ci-dessous est relue pour le projet dans lequel se trouve la fenêtre.",
+  "workspaceDirectory.nothingWasOpenedSinceThis2":
+    "Rien n’a été ouvert : depuis que cette relecture a été dessinée, {changed}. La relecture ci-dessous est refaite à partir de ce qui s’y trouve maintenant.",
+  "workspaceDirectory.reviewOfACommittedLayout": "Relecture d’une disposition commitée",
+  "workspaceDirectory.layout": "Disposition",
+  "workspaceDirectory.repositoryRoot": "Racine du dépôt",
+  "workspaceDirectory.readingTheLayoutAndAsking":
+    "Lecture de la disposition et demande à l’hôte d’où mènent ses répertoires…",
+  "workspaceDirectory.openAsksTheHostAgain":
+    "Ouvrir demande de nouveau à l’hôte et n’ouvre ceux-ci que si rien ci-dessus n’a changé. {count}",
+  "workspaceDirectory.openAsksTheHostAgain2":
+    "Ouvrir demande de nouveau à l’hôte et n’ouvre ces volets que si rien ci-dessus n’a changé. Les commandes sont tapées et attendent Return.",
+  "workspaceDirectory.askingTheHostAgain": "Nouvelle demande à l’hôte…",
+  "workspaceDirectory.theHostDidNotSay":
+    "L’hôte n’a pas dit où mène chaque répertoire, rien ne peut donc s’ouvrir.",
+  "workspaceDirectory.theTwoAnswersNamedDifferent":
+    "Les deux réponses nommaient des racines de dépôt différentes, rien ne peut donc s’ouvrir.",
+  "workspaceDirectory.nothingInThisLayoutCan": "Rien dans cette disposition ne peut s’ouvrir.",
+  "workspaceDirectory.back": "Retour",
+  "workspaceDirectory.open": "Ouvrir",
+  "panehead.pane": "volet {ordinal}",
+  "panehead.paneName": "Nom du volet",
+  "command.esc": "esc",
+  "dialog.close": "Fermer",
+  "sidebar.toggleSidebar": "Afficher ou masquer la barre latérale",
+  "contrast.aaLarge": "AA grand texte",
+  "contrast.belowAaLarge": "sous AA grand texte",
+  "ground.dark": "Sombre",
+  "ground.light": "Clair",
+  "board.noAgent": "Aucun agent",
+  "board.assignAgent": "Assigner un agent",
+  "board.anAgentIsOnThis": "Un agent est sur cette Task dans un Thread que cette fenêtre ne détient pas.",
+  "board.taskActions": "Actions de la Task",
+  "board.role": "Role : {name}",
+  "board.spec": "Spec",
+  "board.reconnect": "Reconnecter",
+  "board.fetchBranch": "Récupérer la branche",
+  "board.checksRunning": "Vérifications en cours",
+  "board.stoppedAt": "Arrêté à {stoppedAt}",
+  "board.sendBack": "Renvoyer",
+  "board.runChecksAgain": "Relancer les vérifications",
+  "board.openReview": "Ouvrir Review",
+  "board.openTerminal": "Ouvrir le terminal",
+  "chart.noDataYetThisSeries":
+    "Aucune donnée pour l’instant. Cette série commence dès qu’un runtime la rapporte.",
+  "codeMap.noCargoTomlPackageJson":
+    "Aucun Cargo.toml, package.json, pnpm-workspace.yaml ni graphify-out/graph.json à la racine de ce projet. Ce sont les fichiers à partir desquels une carte est lue, et Tervin n’analyse lui-même aucun code source, sans l’un d’eux il n’y a donc rien à dessiner.",
+  "codeMap.noMapReadYetNothing":
+    "Aucune carte lue pour l’instant. Rien n’a été lu ni exécuté : chaque source ci-dessus dit ce que fait l’appui dessus.",
+  "diagnostics.diagnostics": "Diagnostic",
+  "diffView.saveLine": "Enregistrer la ligne",
+  "diffView.saveLines": "Enregistrer les lignes",
+  "diffView.removeLine": "Retirer la ligne",
+  "diffView.removeLines": "Retirer les lignes",
+  "diffView.cancel": "Annuler",
+  "diffView.returnSavesEscapeGivesBack":
+    "⌘Return enregistre, Escape rend. Modifier jusqu’ici, sur une autre ligne, ouvre les lignes jusqu’à elle.",
+  "diffView.commentOnLine": "Commenter la ligne {n} ({side})",
+  "diffView.whatYouTyped": "Ce que vous avez tapé",
+  "diffView.changedSinceYouOpenedThis":
+    "{name} a changé depuis que vous l’avez ouvert. Rien n’a été enregistré. Voici ce que vous avez tapé :",
+  "diffView.discardIt": "L’abandonner",
+  "diffView.editLinesTo": "Modifier les lignes {min} à {max}",
+  "diffView.editLine": "Modifier la ligne {n}",
+  "diffView.editToHere": "Modifier jusqu’ici",
+  "diffView.edit": "Modifier",
+  "graph.running": "En cours",
+  "graph.waiting": "En attente",
+  "graph.noPackagesOnThisMap": "Aucun paquet sur cette carte",
+  "graph.noAgentsRunning": "Aucun agent en cours",
+  "graph.threads": "Threads",
+  "graph.recordedHandoffs": "{laid} {view}, {laid2} passages de main enregistrés",
+  "history.history": "Historique",
+  "history.aboutTheseResults": "À propos de ces résultats",
+  "history.slowestHere": "Les plus lents ici",
+  "history.searchRunsOverCommandText": "Chercher dans les runs par texte de commande",
+  "history.and": "et",
+  "history.outputAShellsHistoryHolds":
+    "sortie. L’historique d’un shell ne contient que ce que vous avez tapé, l’option qui a réparé un build il y a six mois se trouve donc ici et nulle part ailleurs.",
+  "lanes.arenaLanes": "Voies d’arène",
+  "lanes.picked": "Choisie",
+  "literal.codePoint": "point de code {code}",
+  "picker.filterModels": "Filtrer les modèles",
+  "previewGrantSheet.letAnAgentDriveThis": "Laisser un agent piloter cet aperçu",
+  "previewGrantSheet.startOpensANewWindow":
+    "Démarrer ouvre une nouvelle fenêtre sur cette page pour le Thread que vous choisissez. Elle ne garde rien et n’est connectée nulle part. L’agent peut cliquer, taper et aller vers d’autres pages à",
+  "previewGrantSheet.thePageCanSendWhat":
+    ". La page peut envoyer ce que l’agent tape à cette adresse. Arrêter ici ou dans la barre de cette fenêtre met fin à la session et la ferme.",
+  "previewGrantSheet.chooseARunningThread": "Choisissez un Thread en cours",
+  "previewGrantSheet.noThreadIsRunning": "Aucun Thread n’est en cours.",
+  "previewGrantSheet.refuse": "Refuser",
+  "previewGrantSheet.starting": "Démarrage…",
+  "previewGrantSheet.start": "Démarrer",
+  "review.changeSet": "Ensemble de changements",
+  "review.per": "Selon {reviewer}, {where}{severity} : {text} {cut}{state}.",
+  "review.changeSets": "Ensembles de changements",
+  "review.confirm": "Confirmer",
+  "review.blame": "Blame",
+  "review.fromReviewers": "Des relecteurs",
+  "review.arguments": "Arguments",
+  "review.in": "Dans {cwd}",
+  "review.filesSent": "Fichiers envoyés",
+  "review.run": "Exécuter",
+  "review.cancel": "Annuler",
+  "review.stop": "Arrêter",
+  "review.failingCase": "Cas en échec : {failingCase}",
+  "review.evidence": "Preuves : {evidence}",
+  "review.verify": "Vérifier",
+  "review.fillAPaneWithThe": "Remplir un volet avec le cas en échec",
+  "review.commentWithIt": "Commenter avec",
+  "review.drop": "Écarter",
+  "review.comments": "Commentaires",
+  "review.writeTheCommentFirst": "Écrivez d’abord le commentaire",
 };
 
 export const READ: LanguageFile["READ"] = {};
