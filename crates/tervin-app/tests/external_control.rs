@@ -395,6 +395,32 @@ fn the_ctl_socket_does_not_exist_until_the_setting_turns_it_on() {
     );
 }
 
+/// Listening while the switch reads as off would answer programs the person thinks are shut out.
+#[test]
+fn a_switch_on_that_could_not_be_stored_leaves_nothing_listening() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let refuse_writes = |sql: &str| {
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .and_then(|c| c.execute_batch(sql))
+            .expect("a trigger");
+    };
+    refuse_writes(
+        "CREATE TRIGGER full BEFORE INSERT ON kv WHEN NEW.value = 'on'
+         BEGIN SELECT RAISE(ABORT, 'no room'); END",
+    );
+
+    assert!(ctl::apply(&ws.state, ws.deps(), true).is_err());
+    assert!(!ctl::is_enabled(&ws.state.store));
+    assert!(!ctl::status(&ws.state).listening);
+    assert!(UnixStream::connect(ctl::socket_path()).is_err());
+
+    // And the next press, once there is room, works.
+    refuse_writes("DROP TRIGGER full");
+    let status = ctl::apply(&ws.state, ws.deps(), true).expect("could not enable");
+    assert!(status.listening);
+}
+
 /// The mode bits of a path, with the file type stripped off.
 fn mode_of(path: &std::path::Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;

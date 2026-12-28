@@ -1790,12 +1790,20 @@ pub fn is_enabled(store: &Store) -> bool {
 /// pressed the switch will see.
 pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Result<CtlStatus> {
     if enabled {
+        // Held over the write as well, so switching off cannot come between the two.
         let mut slot = state.ctl.lock();
-        if slot.is_none() {
+        let started = slot.is_none();
+        if started {
             *slot = Some(CtlServer::start(socket_path(), deps)?);
         }
+        if let Err(e) = state.store.kv_set(CTL_KEY, "on") {
+            // Left listening, it would answer programs while the switch reads as off.
+            if let Some(server) = slot.take_if(|_| started) {
+                server.stop();
+            }
+            return Err(e.into());
+        }
         drop(slot);
-        state.store.kv_set(CTL_KEY, "on")?;
     } else {
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
