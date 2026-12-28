@@ -6944,6 +6944,572 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.closePane": "Fechar painel",
   "keymap.focusNextPane": "Focar o painel seguinte",
   "keymap.focusPreviousPane": "Focar o painel anterior",
+  "keymap.focusPaneLeft": "Focar o painel à esquerda",
+  "keymap.focusPaneRight": "Focar o painel à direita",
+  "keymap.focusPaneUp": "Focar o painel acima",
+  "keymap.focusPaneDown": "Focar o painel abaixo",
+  "keymap.moveDividerLeft": "Mover o divisor para a esquerda",
+  "keymap.moveDividerRight": "Mover o divisor para a direita",
+  "keymap.moveDividerUp": "Mover o divisor para cima",
+  "keymap.moveDividerDown": "Mover o divisor para baixo",
+  "keymap.undoLayoutChange": "Desfazer alteração da disposição",
+  "keymap.redoLayoutChange": "Refazer alteração da disposição",
+  "keymap.evenOutPanes": "Igualar painéis",
+  "keymap.focusWaitingPane": "Focar o painel à espera",
+  "keymap.swapPaneWithNext": "Trocar o painel com o seguinte",
+  "keymap.movePaneLeft": "Mover painel para a esquerda",
+  "keymap.movePaneRight": "Mover painel para a direita",
+  "keymap.movePaneUp": "Mover painel para cima",
+  "keymap.movePaneDown": "Mover painel para baixo",
+  "keymap.duplicatePane": "Duplicar painel",
+  "keymap.reopenClosedTabOrPane": "Reabrir separador ou painel fechado",
+  "keymap.detachPaneToNewTab": "Destacar painel para um novo separador",
+  "keymap.floatPaneOrPutBack": "Flutuar painel, ou repor",
+  "keymap.dockPaneLeft": "Ancorar painel à esquerda",
+  "keymap.dockPaneRight": "Ancorar painel à direita",
+  "keymap.dockPaneBottom": "Ancorar painel em baixo",
+  "keymap.focusFloatingOrDocked": "Focar o flutuante ou o ancorado",
+  "keymap.newSpace": "Novo espaço",
+  "keymap.nextSpace": "Espaço seguinte",
+  "keymap.previousSpace": "Espaço anterior",
+  "keymap.newTabInThisSplit": "Novo separador nesta divisão",
+  "keymap.joinAnotherSplitsTabs": "Juntar os separadores de outra divisão",
+  "keymap.leaveThisSplitsTabs": "Sair dos separadores desta divisão",
+  "keymap.movePaneToNewWindow": "Mover painel para uma nova janela",
+  "keymap.moveTabToNewWindow": "Mover separador para uma nova janela",
+  "keymap.newTab": "Novo separador",
+  "keymap.newTabInAGit": "Novo separador numa worktree Git",
+  "keymap.newTerminal": "Novo terminal",
+  "keymap.newWindow": "Nova janela",
+  "keymap.closeTab": "Fechar separador",
+  "keymap.nextTab": "Separador seguinte",
+  "keymap.previousTab": "Separador anterior",
+  "keymap.cycleTabs": "Percorrer os separadores",
+  "keymap.cycleTabsBackwards": "Percorrer os separadores ao contrário",
+  "keymap.moveTabEarlier": "Mover separador para trás",
+  "keymap.moveTabLater": "Mover separador para a frente",
+  "keymap.commandPalette": "Paleta de comandos",
+  "keymap.palettePreviousChord": "Paleta, atalho anterior",
+  "keymap.findInTerminal": "Procurar no terminal",
+  "keymap.searchEverywhere": "Pesquisar em todo o lado",
+  "keymap.savedCommands": "Comandos guardados",
+  "keymap.jumpToADirectory": "Saltar para uma pasta",
+  "keymap.commandHistory": "Histórico de comandos",
+  "keymap.describeACommand": "Descrever um comando",
+  "keymap.dictateOrStop": "Ditar, ou parar",
+  "keymap.pasteHistory": "Histórico de colagens",
+  "keymap.findNext": "Procurar o seguinte",
+  "keymap.findPrevious": "Procurar o anterior",
+  "keymap.keyboardReference": "Referência do teclado",
+  "keymap.closeOverlay": "Fechar sobreposição",
+  "keymap.pinTheAgentsPanel": "Fixar o painel Agentes",
+  "keymap.toggleFileExplorer": "Mostrar ou ocultar o explorador de ficheiros",
+  "keymap.hideOrShowTabStrip": "Ocultar ou mostrar a barra de separadores",
+  "keymap.settings": "Definições",
+  "keymap.terminalSurface": "Superfície Terminal",
+  "keymap.boardSurface": "Superfície Board",
+  "keymap.agentsSurface": "Superfície Agentes",
+  "keymap.reviewSurface": "Superfície Review",
+  "keymap.historySurface": "Superfície Histórico",
+  "keymap.graphSurface": "Superfície Graph",
+  "keymap.usageSurface": "Superfície Utilização",
+  "keymap.diagnosticsSurface": "Superfície Diagnóstico",
+  "keymap.settingsSurface": "Superfície Definições",
+  "keymap.connections": "Ligações",
+  "keymap.newThread": "Novo Thread",
+  "keymap.switchAgentProfile": "Mudar o perfil do agente",
+  "keymap.interruptTheCurrentTurn": "Interromper o turno atual",
+  "keymap.denyThisPanesRequest": "Negar o pedido deste painel",
+  "keymap.interruptFromComposer": "Interromper a partir da caixa de mensagem",
+  "keymap.cycleAgentMode": "Percorrer os modos do agente",
+  "keymap.sendToAgent": "Enviar ao agente",
+  "keymap.routeToAgentOrTerminal": "Encaminhar para o agente ou o terminal",
+  "keymap.selectAll": "Selecionar tudo",
+  "keymap.clearTerminal": "Limpar terminal",
+  "keymap.copyWithLinesJoined": "Copiar com as linhas unidas",
+  "keymap.showACoveredValue": "Mostrar um valor tapado",
+  "keymap.toggleMouseReporting": "Ativar ou desativar o envio do rato",
+  "keymap.increaseFontSize": "Aumentar o tamanho do texto",
+  "keymap.decreaseFontSize": "Diminuir o tamanho do texto",
+  "keymap.resetFontSize": "Repor o tamanho do texto",
+  "keymap.completeThisCommand": "Completar este comando",
+  "keymap.broadcastInputToThisTab": "Difundir a escrita para este separador",
+  "keymap.viModeScrollback": "Scrollback em modo vi",
+  "keymap.hintLinksPathsAndHashes": "Dicas para ligações, caminhos e hashes",
+  "keymap.takeSuggestedWord": "Aceitar a palavra sugerida",
+  "keymap.ignoreThisSuggestion": "Ignorar esta sugestão",
+  "keymap.previousBlock": "Block anterior",
+  "keymap.nextBlock": "Block seguinte",
+  "keymap.previousBookmark": "Marcador anterior",
+  "keymap.nextBookmark": "Marcador seguinte",
+  "keymap.aSpaceAtEitherEnd":
+    "Um espaço em qualquer das pontas seria invisível na etiqueta da associação. Escrever \\x20 onde se pretende um espaço na ponta, para a linha mostrar o que envia.",
+  "keymap.xNeedsTwoHexDigits": "\\x precisa de dois algarismos hexadecimais, como em \\x1b.",
+  "keymap.xIsPastTheOne":
+    "\\x{hex} está para além do intervalo de um byte que este escape abrange (00–7F). Para um ponto de código acima, escrever \\uXXXX, ou o próprio carácter.",
+  "keymap.uNeedsFourHexDigits": "\\u precisa de quatro algarismos hexadecimais, como em \\u00e9.",
+  "keymap.uIsHalfOfA":
+    "\\u{hex} é metade de um par substituto, que nenhuma sequência de bytes UTF-8 pode levar sozinha. Escrever o próprio carácter.",
+  "keymap.theTextEndsInA": "O texto acaba numa barra invertida isolada. Escrever \\\\ para uma literal.",
+  "keymap.isNotAnEscapeThis":
+    "\\{next} não é um escape que este campo leia. A lista completa: \\\\, \\r, \\n, \\t, \\xHH e \\uXXXX.",
+  "keymap.goToATabBy": "Ir para um separador pela sua posição",
+  "keymap.goToTab": "Ir para o separador {arg}",
+  "keymap.sendTextToThePane": "Enviar texto para o painel",
+  "keymap.theTextAsItWill":
+    "O texto tal como será enviado, com todos os bytes visíveis: caracteres literais mais \\\\, \\r, \\n, \\t, \\xHH (00-7F) e \\uXXXX. Nada é acrescentado, por isso uma associação que deva premir Return termina em \\r.",
+  "keymap.then": "depois {label}",
+  "keymap.movesToTheStartOf": "vai para o início da linha",
+  "keymap.interruptsTheRunningCommand": "interrompe o comando em execução",
+  "keymap.signalsEndOfFile": "assinala o fim do ficheiro",
+  "keymap.movesToTheEndOf": "vai para o fim da linha",
+  "keymap.killsToTheEndOf": "apaga até ao fim da linha",
+  "keymap.searchesHistoryBackwards": "pesquisa o histórico para trás",
+  "keymap.killsTheLine": "apaga a linha",
+  "keymap.deletesTheWordBeforeThe": "apaga a palavra antes do cursor",
+  "keymap.suspendsTheRunningCommand": "suspende o comando em execução",
+  "keymap.anOverlayIsAField": "uma sobreposição é um campo com uma lista por baixo",
+  "keymap.theComposerIsABox": "a caixa de mensagem é uma caixa onde se escreve um prompt",
+  "keymap.aChordWithNoModifier":
+    "Um atalho sem modificador é escrita normal, e {field}: a tecla responderia a esta ação em vez de chegar ao campo. {advice}",
+  "keymap.aBindingHereWouldTake": "{named} Uma associação aqui tirá-lo-ia ao terminal. {advice}",
+  "keymap.aChordWithNoModifier2":
+    "Um atalho sem modificador é escrita normal, e o terminal nunca receberia a tecla. {advice}",
+  "keymap.ctrlAtAShellPrompt":
+    "Ctrl-{chord} {taken} num prompt da shell. Associá-lo aqui tira isso ao terminal.",
+  "keymap.isNotAValidChord": "“{keys}” não é um atalho nem uma sequência de atalhos válida.",
+  "layouts.theTerminalProfileIsNo":
+    "O perfil de terminal {profileId} já não está em terminals.toml, por isso {titles} em “{name}” abrem sem o seu tema e tipo de letra. O que executam não é afetado: o comando, a pasta e o ambiente foram guardados com a configuração.",
+  "layouts.and": "{quoted} e {quoted2}",
+  "layouts.aControlCharacterWhichA": "um carácter de controlo, que um editor de linha lê como uma tecla",
+  "layouts.aBidirectionalFormattingCharacterWhich":
+    "um carácter de formatação bidirecional, que altera a ordem em que o comando é desenhado",
+  "layouts.aLineOrParagraphSeparator":
+    "um separador de linha ou de parágrafo, que uma vista pode desenhar como fim de linha",
+  "layouts.aLoneSurrogateHalfOf":
+    "um substituto isolado, metade de um carácter, que seria escrito como U+FFFD",
+  "layouts.notTypedItHoldsThe": "Não escrito: contém {named}. O painel abre sem nada escrito.",
+  "layouts.tab": "Separador {index},",
+  "layouts.theRepositoryRoot": "a raiz do repositório",
+  "layouts.thisLayoutIsNotValid": "Esta disposição não é JSON válido, por isso nada nela abre.",
+  "layouts.thisLayoutDoesNotName":
+    "Esta disposição não indica uma versão de disposição que esta build leia, por isso nada nela abre.",
+  "layouts.thisLayoutsSoNothingIn": "{problem} nesta disposição, por isso nada nela abre.",
+  "layouts.thisLayoutHasNoList": "Esta disposição não tem lista de painéis, por isso nada nela abre.",
+  "layouts.thisLayoutDefinesMoreThan":
+    "Esta disposição define mais de {mAXCOMMITTEDPANES} painéis ({n}), por isso nada nela abre: a revisão lista todos os painéis, e uma lista desse comprimento não é uma que alguém leia.",
+  "layouts.paneOfThisLayoutHas": "O painel {index} desta disposição não tem id, por isso nada nela abre.",
+  "layouts.thisLayoutDefinesThePane": "Esta disposição define o painel",
+  "layouts.moreThanOnceSoNothing":
+    "mais de uma vez, por isso nada nela abre: a revisão não poderia dizer qual definição valeria.",
+  "layouts.thisLayoutHasNoList2": "Esta disposição não tem lista de separadores, por isso nada nela abre.",
+  "layouts.tabOfThisLayoutHas":
+    "O separador {index} desta disposição não tem uma árvore que se possa analisar, por isso nada nela abre.",
+  "layouts.thisLayoutsTreesHoldMore":
+    "As árvores desta disposição têm mais de {mAXCOMMITTEDNODES} nós, por isso nada nela abre.",
+  "layouts.tabSTreeIsNested":
+    "A árvore do separador {index} tem mais de {mAXCOMMITTEDDEPTH} níveis de profundidade, por isso nada nesta disposição abre.",
+  "layouts.thisTabHoldsNoOther": "Este separador não tem nenhum outro painel, por isso não é aberto.",
+  "layouts.which": ", o qual",
+  "layouts.aPaneOpensInOne": ". Um painel abre num só separador, por isso abre aí.{notOpened}",
+  "layouts.whichThisLayoutDoesNot":
+    ", que esta disposição não define, por isso essa parte da árvore fica de fora.{notOpened}",
+  "layouts.holdsNoPaneSoIt": "não tem nenhum painel, por isso não é aberto.",
+  "layouts.opensInAnotherWindowNumber": "abre noutra janela, a número {number} desta disposição.",
+  "layouts.putsPanesBehindOneAnother":
+    "põe painéis uns atrás dos outros numa divisão, por isso nem todos os painéis aqui listados se veem quando abre.",
+  "layouts.hasASplitWhoseWritten":
+    "tem uma divisão cujas proporções escritas não são um número positivo para cada parte que contém, por isso essa divisão é disposta em partes iguais.",
+  "layouts.hasATitleHoldingA":
+    "tem um título com um ponto de código desenhado aqui como escape, por isso abre com o título Shell.",
+  "layouts.thePane": "O painel",
+  "layouts.isDefinedAndNoTab": "está definido e nenhum separador o nomeia, por isso não abre.",
+  "layouts.andItsCommandIsTyped": ", e o seu comando é escrito aí.",
+  "layouts.climbsOutOfTheRepository": "sai do repositório, por isso este painel abre em {place},",
+  "layouts.thisPaneOpensAt": "Este painel abre em {place},",
+  "layouts.itsNameOrTitleHolds":
+    "O seu nome ou título contém um ponto de código desenhado aqui como escape, por isso abre com o nome Shell, em vez de o levar para o cabeçalho e a barra de separadores.",
+  "layouts.noTabInThisLayout":
+    "Nenhum separador nesta disposição tem um painel que possa abrir, por isso nada abre.",
+  "linediff.theseTwoDifferOverLines":
+    "Estes dois diferem em {n} linhas de um lado e {n2} do outro, o que é mais do que o Tervin alinha. As duas versões estão abaixo, sem alinhar. Nada foi escrito em nenhum dos casos.",
+  "links.open": "Abrir {what}",
+  "links.composeTo": "Escrever para {what}",
+  "links.openAtLine": "Abrir {what} na linha {what2}",
+  "links.openAt": "Abrir {what} em {what2}:{what3}",
+  "links.openAtLine2": "Abrir {path} na linha {what}",
+  "links.openHttpLocalhost": "Abrir http://localhost:{port}",
+  "links.searchFor": "Pesquisar {what}",
+  "links.openIssue": "Abrir a issue {what}",
+  "links.showCommit": "Mostrar o commit {text}",
+  "links.commitHash": "hash de commit",
+  "links.emailAddress": "endereço de e-mail",
+  "links.issueReference": "referência de issue",
+  "links.stackFrame": "linha do rasto da pilha",
+  "links.thisPasteContainsLinesWithout":
+    "Esta colagem contém {lines} linhas. Sem bracketed paste, a shell executa cada uma à medida que chega.",
+  "links.thisPasteIsCharacters": "Esta colagem tem {length} caracteres.",
+  "markdown.thisLinkHasNoDestination": "Esta ligação não tem destino.",
+  "markdown.thisLinksDestinationContainsControl": "O destino desta ligação contém caracteres de controlo.",
+  "markdown.thisLinkStartsWithAnd": "Esta ligação começa por // e indica um host em vez de um caminho.",
+  "markdown.isNotASchemeTervin": "{name}: não é um esquema que o Tervin abra.",
+  "overlap.youInYourProjectDirectory": "por si, na pasta do seu projeto",
+  "overlap.anAgent": "um agente",
+  "overlap.on": "{by} em {taskKey}",
+  "overlap.yourProjectDirectory": "A pasta do seu projeto",
+  "overlap.anAgentsCopy": "A cópia de um agente",
+  "overlap.on2": "{who} no {runtimeName}",
+  "overlap.yourProjectDirectory2": "a pasta do seu projeto",
+  "overlap.theCopyOfTheRepo": "a cópia do repositório em que {checkout} trabalha",
+  "overlap.filesAlsoChangedBy":
+    "{n, plural, one {# ficheiro} other {# ficheiros}} também alterados por {who}",
+  "panes.sideBySide": "lado a lado",
+  "panes.stacked": "empilhados",
+  "panes.grid": "grelha",
+  "panes.columnsThatScroll": "colunas que deslizam",
+  "panes.mainAndStack": "principal e pilha",
+  "placement.tervinStartedThisThreadIn":
+    "O Tervin iniciou este Thread em {path}, e o runtime comunica que está a trabalhar em {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes":
+    "Os dois discordam, por isso o Tervin não diz em que ficheiros ficam as edições.",
+  "placement.notWhereItStarted": "não onde começou",
+  "placement.editingTheProjectDirectoryDirectly":
+    "A editar diretamente a pasta do projeto. Outro Thread a editar os mesmos ficheiros entrará em conflito.",
+  "placement.sharedTree": "árvore partilhada",
+  "placement.tervinCutThisThreadA":
+    "O Tervin criou para este Thread uma worktree em {branch}, e o runtime comunica que está a trabalhar em {reportedCwd}.",
+  "placement.thoseDisagreeSoTervinDoes2":
+    "Os dois discordam, por isso o Tervin não afirma que as edições deste Thread estão isoladas da sua própria árvore.",
+  "placement.notInItsWorktree": "fora da sua worktree",
+  "placement.workingInItsOwnWorktree":
+    "A trabalhar na sua própria worktree em {branch}. As alterações sem commit são mantidas quando este Thread parar.",
+  "placement.itWasCheckedOutAt": "Foi obtida no HEAD, por isso o trabalho sem commit não está lá.",
+  "renderer.rendererPinnedToInSettings": "Renderizador fixado em {forced} nas definições.",
+  "renderer.thePreviousRunStoppedResponding":
+    "A execução anterior deixou de responder ao usar o renderizador {attempted}, por isso o Tervin mudou para {next}. Definições → Aspeto permite fixar um renderizador.",
+  "reviewvoice.reviewVoiceWasStoppedAfter":
+    "O review-voice foi parado após {stoppedAfterSecs} s; não se sabe se alterou o seu armazenamento.",
+  "reviewvoice.reviewVoiceWasEndedBy": "O review-voice foi terminado por um sinal.",
+  "reviewvoice.reviewVoiceExited": "O review-voice saiu com {exit}.",
+  "runrecord.neverRunFromTervin": "Nunca executado a partir do Tervin",
+  "runrecord.atStepOf": "no passo {what} de {steps}",
+  "runrecord.refusedBeforeAnythingWasSubmitted": "Recusado antes de algo ser submetido",
+  "runrecord.failedExit": "Falhado{where}, saída {exitCode} · {took}",
+  "runrecord.stoppedWaiting": "Deixou de esperar{where} · {took}",
+  "runrecord.refusedSeveralCommandLines": "Recusado{where}: várias linhas de comandos",
+  "runrecord.paneStoppedReporting": "O painel deixou de comunicar{where} · {took}",
+  "scrollback.scrollbackViMode": "Scrollback em modo vi",
+  "scrollback.lineOf": "linha {line} de {total}",
+  "scrollback.selectingLines": "a selecionar linhas",
+  "scrollback.pending": "{pending} pendente",
+  "session.tabsSplitsEachPanesDirectory":
+    "Separadores, divisões, a pasta de cada painel e a sua saída recente voltam ao arrancar.",
+  "session.recentOutputIsSavedUnencrypted":
+    "A saída recente é guardada sem encriptação, a cada 30 segundos enquanto um painel imprime, na mesma base de dados local que os Blocks, e expira no mesmo período de retenção. Desligar isto elimina-a e diz se resultou.",
+  "session.aPaneWhoseSessionThe":
+    "Um painel cuja sessão o daemon ainda tem volta a correr, sob uma linha que diz que a sessão acima está ativa; um painel que não pode devolver inicia uma shell nova por baixo da saída antiga, sob a linha que diz que nada acima está a correr. Cada painel diz qual dos dois é.",
+  "session.theProcessesDoNotThey":
+    "Os processos não; saíram com a aplicação, por isso cada painel inicia uma shell nova por baixo da saída antiga, e di-lo.",
+  "severity.refused": "Recusado",
+  "severity.error": "Erro",
+  "severity.warning": "Aviso",
+  "steprunner.tervinDidNotSayWhich":
+    "O Tervin não disse para que pasta este passo foi decidido. Iniciar novamente.",
+  "steprunner.theStepsAfterItWere":
+    "{n, plural, one {O # passo seguinte não foi submetido} other {Os # passos seguintes não foram submetidos}}.",
+  "steprunner.stepsRanAndEachOne":
+    "{name}: {n, plural, one {# passo correu} other {# passos correram}}, e cada um teve êxito.",
+  "steprunner.wasNotStarted": "{name} não foi iniciada. {reason}",
+  "steprunner.stoppedBeforeNothingWasSubmitted":
+    "{name} parou antes de {where}: {reason} Nada foi submetido para ele.{rest}",
+  "steprunner.stoppedAt": "{name} parou em {where}: {describeFailure}{rest}",
+  "steprunner.stoppedWaitingAtNoBlock":
+    "{name} deixou de esperar em {where}: não chegou nenhum Block dele em {n, plural, one {# minuto} other {# minutos}}. Pode ainda estar a correr no painel. Nada foi morto, e nada mais foi submetido.{rest}",
+  "steprunner.stoppedAtFinishedInThis":
+    "{name} parou em {where}: `{command}` terminou neste painel e a execução não o submeteu, por isso o que o painel está a fazer já não é esta sequência.{rest}",
+  "steprunner.stoppedBeforeItIsCommand":
+    "{name} parou antes de {where}: {n, plural, one {é # linha de comandos} other {são # linhas de comandos}}, e o programa neste painel não ativou o bracketed paste, por isso chegariam como {n, plural, one {# comando separado} other {# comandos separados}} em vez de um só passo. Nada foi submetido para ele.{rest}",
+  "steprunner.stoppedAt2": "{name} parou em {where}: {reason}{rest}",
+  "steprunner.wasCancelledAtNothingAfter":
+    "{name} foi cancelada em {where}. Nada depois disso foi submetido; o que já estava a correr no painel continua a correr.{rest}",
+  "steprunner.exit": "{status} · saída {exitCode}",
+  "steprunner.beingChecked": "a ser verificado",
+  "steprunner.waitingForPermission": "à espera de permissão",
+  "steprunner.waitingItsTurn": "a aguardar a sua vez",
+  "steprunner.notSubmitted": "não submetido",
+  "steprunner.theSequence": "a sequência",
+  "steprunner.stepOf": "passo {what} de {n}, `{command}`",
+  "steprunner.waitingForPermissionFor": "à espera de permissão para",
+  "steprunner.finishedAt": "terminou em",
+  "steprunner.itFailed": "falhou.",
+  "steprunner.itExited": "saiu com {exitCode}.",
+  "steprunner.itWasInterrupted": "foi interrompido.",
+  "steprunner.tervinCouldNotTellWhether":
+    "O Tervin não conseguiu saber se teve êxito, por isso a sequência parou aí.",
+  "steprunner.thisPaneHasNoShell":
+    "Este painel não tem nenhuma shell a correr, por isso não há a que submeter uma sequência.",
+  "steprunner.aSequenceStopsOnThe":
+    "Uma sequência para no primeiro passo que não tiver êxito, e este painel não consegue comunicar o que um passo fez. {reason}",
+  "steprunner.containsTheControlCharacterWhich":
+    "{which} contém o carácter de controlo {control}, sobre o qual um terminal atua como uma tecla em vez de o escrever como texto, por isso não chegaria como o único comando listado.",
+  "steprunner.containsWhichIsNotDrawn":
+    "{which} contém {unseen}, que não é desenhado como é onde o passo é listado, por isso o que correria não seria a linha mostrada.",
+  "steprunner.isCommandLinesAndTervin":
+    "{which} tem {n, plural, one {# linha de comandos} other {# linhas de comandos}}, e o Tervin submete um passo como uma só linha: as suas mudanças de linha seriam cada uma um Return, ou seriam lidas como teclas por um editor que o Tervin não vê. Executar à mão, ou dividir em passos.",
+  "steprunner.isBlankSoItsReturn":
+    "{which} está vazio, por isso o seu Return executaria o que estiver escrito no prompt.",
+  "steprunner.thisSequenceHasNoSteps": "Esta sequência não tem passos.",
+  "steprunner.stepOf2": "Passo {what} de {n}",
+  "steprunner.tervinHasNoWayTo": "O Tervin já não tem forma de escrever neste painel.",
+  "steprunner.theSequenceEndedBeforeThis": "A sequência “{name}” terminou antes de isto ter resposta.",
+  "steprunner.tervinRulesCouldNotBe": "Não foi possível consultar as Tervin Rules sobre este passo: {reason}",
+  "steprunner.thePermissionRequestWasDenied": "O pedido de permissão foi negado.",
+  "steprunner.thisStepWasEditedTimes": "Este passo foi editado {mAXEDITSPERSTEP} vezes sem ser aprovado.",
+  "steprunner.theEditedCommand": "O comando editado",
+  "steprunner.thePermissionRequestCameBack":
+    "O pedido de permissão voltou como “{result}”, que não é uma resposta sobre a qual esta build possa agir.",
+  "store.terminalFirst": "Terminal primeiro",
+  "store.terminalInspectorClosed": "Terminal, inspetor fechado",
+  "store.missionControl": "Centro de controlo",
+  "store.agentsNoInspectorBesideIt": "Agentes, sem inspetor ao lado",
+  "store.reviewDesk": "Mesa de revisão",
+  "store.reviewInspectorOpen": "Review, inspetor aberto",
+  "store.debugBench": "Bancada de depuração",
+  "store.diagnosticsInspectorOpen": "Diagnóstico, inspetor aberto",
+  "store.panesInTabs": "painéis em {tabs} separadores",
+  "store.broadcast": "Difusão · {total} {panes}",
+  "store.oneShellHasExited": "uma shell saiu",
+  "store.shellsHaveExited": "{exited} shells saíram",
+  "store.oneHasNoSessionYet": "um ainda não tem sessão",
+  "store.haveNoSessionYet": "{starting} ainda não têm sessão",
+  "store.oneHasLostItsSupervisor": "um perdeu o supervisor",
+  "store.haveLostTheirSupervisor": "{lost} perderam o supervisor",
+  "store.broadcastOf": "Difusão · {reachable} de {total} {panes}; {why}",
+  "store.broadcastIsOnWhatYou":
+    "A difusão está ligada: o que for escrito num painel abrangido vai para todos os painéis abrangidos ao mesmo tempo. Nada a controla, e uma colagem confirmada uma vez é enviada a todos. Os painéis novos não entram; desligar e voltar a ligar para os incluir.",
+  "store.broadcastIsHoldingAPane":
+    "A difusão está retida: um painel abrangido está a ler entrada que não ecoa (um pedido de palavra-passe), por isso nada do que escrever chega aos outros. Retoma quando esse pedido for respondido.",
+  "store.aShell": "uma shell",
+  "store.n1PaneRunningAnAgent": "1 painel a executar um agente foi deixado de fora: {agents}.",
+  "store.panesRunningAnAgentWere": "{n} painéis a executar um agente foram deixados de fora: {agents}.",
+  "store.n1PaneOnTheAlternate": "1 painel no ecrã alternativo foi deixado de fora: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "{n} painéis no ecrã alternativo foram deixados de fora: {fullScreen}.",
+  "store.thisMachine": "esta máquina",
+  "store.theWindowIsTooNarrow":
+    "A janela é demasiado estreita para pôr o inspetor ao lado do terminal sem o deixar abaixo de 80 colunas. Alargar a janela e o inspetor volta se estava aberto.",
+  "store.theAgentsSurfaceIsThe":
+    "A superfície Agentes é o Thread, por isso o inspetor não tem nada a acrescentar ao lado. Abre em todas as outras superfícies.",
+  "store.sWorktreeIsNotOn":
+    "A worktree de {title}, {worktree}, já não está no disco, por isso nenhum terminal foi lá aberto. {reason}",
+  "store.nothingToDetachThisPane": "Nada a destacar: este painel é o único no seu separador.",
+  "store.broadcastNeedsASecondPane":
+    "A difusão precisa de um segundo painel neste separador: abrange os painéis abertos quando é ligada, e os painéis abertos depois não entram.",
+  "store.broadcastWasNotSwitchedOn":
+    "A difusão não foi ligada: precisa de pelo menos dois painéis que não deixe de fora, e este separador tem {n}. {leftOut}",
+  "store.whatYouTypeInThis": "O que for escrito neste painel só chega a ele.",
+  "store.focusOneAndChooseIn": "Focar um e escolher “{add}” na paleta para o adicionar.",
+  "store.moreWereAlsoRefused": "{n} também foram recusados.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {# paleta personalizada carregada} other {# paletas personalizadas carregadas}}. Recusado: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "{n} também foram trazidos para a frente.",
+  "store.theStoredWindowThemeIs":
+    "O tema de janela guardado {jSON} não é um que esta build tenha, por isso a janela está escura. Escolher um tema em Definições → Aspeto.",
+  "store.theStoredTerminalPaletteIs":
+    "A paleta de terminal guardada {jSON} não está instalada aqui, por isso os painéis são desenhados em {findPalette}. Escolher uma em Definições → Aspeto para a substituir.",
+  "store.tervinCouldNotReadWhat":
+    "O Tervin não conseguiu ler que trabalho em segundo plano fez nesta sessão, por isso o Deck não lista nenhum. {reason}",
+  "store.aProgramOnAskedTo":
+    "Um programa em {where} pediu para escrever {bytes} bytes na área de transferência. As escritas na área de transferência estão definidas como Negar, por isso nada foi escrito.",
+  "store.aProgramOnWroteTo":
+    "Um programa em {where} escreveu na área de transferência. Este host é sempre permitido por si; Definições → Tervin Rules desfaz isso.",
+  "store.aProgramOnAskedTo2":
+    "Um programa em {where} pediu para escrever {bytes} bytes na área de transferência. Este host é permitido por si, mas o sistema recusou a escrita, por isso a área de transferência não mudou. A janela tem de ter o foco para uma escrita chegar.",
+  "store.theClipboardWriteFromWas":
+    "A escrita na área de transferência vinda de {host} foi permitida, mas o sistema recusou-a, por isso a área de transferência não mudou. Uma webview não pode escrever nela enquanto a sua janela não tem o foco.",
+  "store.thereIsNoTerminalProfile": "Não há nenhum perfil de terminal chamado {id}.",
+  "store.couldNotBeRead": "Não foi possível ler {name}: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} está guardado como uma configuração de arranque e já não é uma. Esquecê-lo e guardar o arranjo novamente.",
+  "store.aLaunchConfigurationNeedsA": "Uma configuração de arranque precisa de um nome.",
+  "store.thereIsNothingHereThat":
+    "Não há aqui nada que possa ser reaberto, por isso não há nada para guardar. Um painel a executar um agente não pode ser reiniciado; o seu Thread está no Histórico.",
+  "store.describesNoPaneThatCan":
+    "“{name}” não descreve nenhum painel que possa ser aberto, por isso nada foi aberto.",
+  "store.tervinCouldNotReadIts":
+    "O Tervin não conseguiu ler os seus pedidos de permissão pendentes, por isso um que esteja à espera pode não estar no ecrã, e um respondido noutro sítio pode ainda estar. {reason}",
+  "store.backTo": "Voltar a {title}",
+  "store.thePane": "o painel",
+  "store.backTo2": "Voltar a {panes}",
+  "store.theSessionEndedBeforeA":
+    "A sessão terminou antes de um prompt retido poder ser enviado. Está guardado acima da caixa de mensagem: “{summarise}”",
+  "store.theSessionEndedBeforeHeld":
+    "A sessão terminou antes de {n} prompts retidos poderem ser enviados. Estão guardados acima da caixa de mensagem.",
+  "store.sendingAHeldPromptFailed": "O envio de um prompt retido falhou: {unsent} (“{summarise}”)",
+  "store.hasNoWindowsToAttach": "“{session}” não tem janelas a que se ligar, por isso nada foi aberto.",
+  "store.aTmuxSession": "uma sessão tmux",
+  "store.tmuxAddedAWindowTo":
+    "O tmux adicionou uma janela a {session}, não mostrada aqui. Desligar e voltar a ligar para a ver como separador.",
+  "store.tmuxControlModeEnded": "O modo de controlo do tmux terminou",
+  "store.controlModeToEnded": "O modo de controlo para {session} terminou. {ended}",
+  "store.files": "{n, plural, one {# ficheiro} other {# ficheiros}}",
+  "store.commands": "{n, plural, one {# comando} other {# comandos}}",
+  "store.openProjectDirectoryInThe": "Abrir “Pasta do projeto” na paleta de comandos para a ler.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {O seu # trigger já está} other {Os seus # triggers já estão}} a corresponder à saída deste projeto, o que nada executa; o que a ativação abrange aí são os comandos que executam e os Threads que iniciam.",
+  "store.itsPolicyYamlHas1":
+    "O seu policy.yaml tem 1 regra que nega ou pergunta, que não espera que esta pasta seja ativada. Definições, Aprovações diz se está em vigor.",
+  "store.itsPolicyYamlHasRules":
+    "O seu policy.yaml tem {restricting} regras que negam ou perguntam, que não esperam que esta pasta seja ativada. Definições, Aprovações diz quais estão em vigor.",
+  "store.theRestOfTheDirectory": "{rules} O resto da pasta não está ativado até ter sido lido novamente.",
+  "store.nothingFromItIsEnabled": "Nada dela está ativado até ter sido lido novamente.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} tem uma pasta .tervin/ com commit que mudou desde que foi ativada: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} O resto da pasta não está ativado, e nada correu.",
+  "store.nothingInItIsEnabled": "Nada nela está ativado, e nada correu.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} tem uma pasta .tervin/ com commit: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "A raiz do projeto é agora {root}; {kept}, e a mudança aplica-se ao próximo Thread iniciado.",
+  "store.aFew": "alguns",
+  "tasklist.inProgress": "em curso",
+  "tasklist.toDo": "por fazer",
+  "tasklist.withNoStateGiven": "sem estado indicado",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` não é `folder` nem `worktree`",
+  "templates.questionsIsNotAList": "`questions` não é uma lista com no máximo {mAXQUESTIONS}",
+  "templates.question": "a pergunta {index} {why}",
+  "templates.isNotAQuestion": "não é uma pergunta",
+  "templates.hasNoUsableName": "não tem um `name` utilizável",
+  "templates.hasTheNameOfAn": "tem o nome de uma anterior",
+  "templates.hasAKindTervinDoes": "tem um `kind` que o Tervin não conhece",
+  "templates.hasAChoicesCommandWhich":
+    "tem um `choices_command`, que a pergunta de uma disposição não pode ter",
+  "templates.hasAThatIsNot": "tem um `{key}` que não é texto simples",
+  "templates.hasChoicesThatAreNot": "tem `choices` que não são uma lista de texto simples",
+  "templates.didNotSayWhatIt": "{silent} não disse o que contém.",
+  "templates.aLayoutHoldsAtMost":
+    "Uma disposição tem no máximo {mAXLAYOUTWINDOWS} janelas, por isso não foi guardada.",
+  "templates.thisLayoutsSoItWas": "{problem} nesta disposição, por isso não foi guardada.",
+  "terminalimage.thePictureIsDamagedAnd": "A imagem está danificada e não pode ser desenhada.",
+  "terminalimage.thisWindowCouldNotDraw": "Esta janela não conseguiu desenhar a imagem.",
+  "threadstate.tervinCanSeeWhatThis":
+    "O Tervin vê o que este Thread faz mas não o pode parar, por isso isto é um registo e não um gate.",
+  "threadstate.scfsGatesDecideThisRun":
+    "Os gates do SCF decidem esta execução. Responder a um no SCF, ou em Board, SCF, Aprovações; orientá-lo no SCF.",
+  "threadstate.structured": "Estruturado",
+  "threadstate.enhancedCli": "CLI melhorada",
+  "threadstate.genericTerminal": "Terminal genérico",
+  "threadstate.answers": "Responde",
+  "threadstate.cannotAct": "não pode agir",
+  "toastverbs.view": "Ver",
+  "toastverbs.review": "Rever",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Registo de auditoria",
+  "toastverbs.refusedRecordedInTheAudit": "Recusado. Registado na auditoria.",
+  "toastverbs.verdictRequestedOn": "Veredicto pedido sobre {title}",
+  "triggers.notEnabled": "não ativado",
+  "triggers.projectDirectoryShowsWhatIs": "Pasta do projeto mostra o que lá está e o que a ativação abrange.",
+  "triggers.enabledForFilesThatHave": "ativado para ficheiros que entretanto mudaram",
+  "triggers.enabledButForOtherFiles":
+    "ativado, mas para outros ficheiros que não aqueles de que este trigger foi lido",
+  "triggers.tervinLoadsTheEnabledOnes": "O Tervin carrega os ativados por si só em poucos segundos.",
+  "triggers.runACommand2": "executar um comando",
+  "triggers.runCommands": "executar {run} comandos",
+  "triggers.startAThread": "iniciar um Thread",
+  "triggers.startThreads": "iniciar {startThread} Threads",
+  "triggers.triggerMatchedAndItComes":
+    "O trigger “{triggerName}” correspondeu, e vem da pasta .tervin/ deste projeto, que está {because}. Pediu para {asked}. O Tervin não o fez.",
+  "triggers.noOtherTriggerRunsA":
+    "Nenhum outro trigger executa um comando nesse painel no lugar dele até terminar o comando em que correspondeu.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "O trigger “{triggerName}” voltou a corresponder enquanto ainda esperava que terminasse o comando em que correspondeu, por isso `{first}` não foi submetido duas vezes. É executado um comando por comando correspondido, não um por cada linha dele.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "O trigger “{triggerName}” voltou a corresponder enquanto o comando que executou da última vez ainda estava a correr, por isso `{first}` não foi executado uma segunda vez.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "O trigger “{triggerName}” voltou a corresponder dentro de {round} segundos da sua própria execução, por isso `{first}` não foi executado novamente. É isto que impede um trigger de disparar com a saída do comando que executou.",
+  "triggers.triggerMatchedInAPane":
+    "O trigger “{triggerName}” correspondeu num painel que já não está aberto, por isso `{first}` não foi executado.",
+  "triggers.triggerMatchedAndThatPane":
+    "O trigger “{triggerName}” correspondeu, e esse painel está reservado para um trigger da .tervin/ deste projeto cujo comando foi retido, até terminar o comando em que correspondeu, por isso `{first}` não foi submetido no lugar dele.",
+  "triggers.triggerMatchedAndTervinIs":
+    "O trigger “{triggerName}” correspondeu, e o Tervin já está a executar algo no prompt desse painel, por isso `{first}` não foi submetido.",
+  "triggers.triggerMatchedAndThePane":
+    "O trigger “{triggerName}” correspondeu, e o painel em que correspondeu não comunicou nenhum limite de comando: um painel dentro de `ssh`, ou um cuja shell não tem integração do Tervin. O Tervin não consegue saber se esse painel está num prompt, por isso `{first}` não foi escrito nele.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "O trigger “{triggerName}” esperou {round} minutos e não viu o comando em que correspondeu chegar a um prompt, por isso `{first}` não foi submetido. O Tervin escreve o comando de um trigger num prompt e em mais lado nenhum.",
+  "triggers.triggerCouldNotWatchFor":
+    "O trigger “{triggerName}” não conseguiu aguardar que terminasse o comando em que correspondeu, por isso `{first}` não foi submetido: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "O trigger “{triggerName}” correspondeu num painel que foi fechado antes de terminar o comando em que correspondeu, por isso `{first}` não foi executado.",
+  "triggers.triggerWaitedForTheCommand":
+    "O trigger “{triggerName}” esperou que terminasse o comando em que correspondeu, e nessa altura o Tervin estava a executar outra coisa no prompt desse painel, por isso `{first}` não foi submetido.",
+  "triggers.triggerCouldNotBeRun":
+    "Não foi possível executar o trigger “{triggerName}”: {reason} Não se sabe se `{first}` chegou ao painel.",
+  "triggers.triggerAsksToStartA":
+    "O trigger “{triggerName}” pede para iniciar um Thread e não pede para anexar a saída a que correspondeu, por isso nada foi iniciado e nada saiu desta máquina. Essa ação anexa a saída do comando em que correspondeu, e só o faz para um trigger que o diga.",
+  "triggers.triggerAsksToStartA2":
+    "O trigger “{triggerName}” pede para iniciar um Thread com a saída do comando correspondido anexada, e o painel em que correspondeu não comunicou nenhum limite de comando: um painel dentro de `ssh`, ou um cuja shell não tem integração do Tervin. Não há saída guardada para anexar, por isso nenhum Thread foi iniciado.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "O trigger “{triggerName}” voltou a corresponder enquanto já esperava que terminasse o comando em que correspondeu. É iniciado um Thread para esse comando, não um por cada linha correspondida.",
+  "triggers.triggerStartedAThreadLess":
+    "O trigger “{triggerName}” iniciou um Thread há menos de {round} segundos, por isso não iniciou outro para este comando. É isto que impede um ciclo de comandos que falham de se tornar um agente para cada um.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "O trigger “{triggerName}” esperou {round} minutos e não viu terminar o comando em que correspondeu, por isso nenhum Thread foi iniciado e nada foi enviado.",
+  "triggers.triggerCouldNotWatchFor2":
+    "O trigger “{triggerName}” não conseguiu aguardar que terminasse o comando em que correspondeu, por isso nenhum Thread foi iniciado: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "O trigger “{triggerName}” não conseguiu ler a saída de `{command}`, por isso nenhum Thread foi iniciado: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "O trigger “{triggerName}” iniciou um Thread com a saída de `{command}` anexada.",
+  "triggers.triggerCouldNotStartA":
+    "O trigger “{triggerName}” não conseguiu iniciar um Thread para `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe":
+    "O trigger “{name}” correspondeu a {n} linhas. A mais recente: {line}",
+  "triggers.markTheMatchedLine": "marcar a linha correspondente",
+  "triggers.saySoInTheNotice2": "dizê-lo na barra de avisos",
+  "triggers.noteTheMatchOnThe2": "anotar a correspondência no Block",
+  "triggers.runACommand3": "executar um comando",
+  "triggers.startAThread2": "iniciar um Thread",
+  "triggers.notPerformed": "{highlight} (não executado)",
+  "triggers.withTheOutputAttached": "{startThread} com a saída anexada",
+  "triggers.notStartedNoOutputAttached": "{startThread} (não iniciado: sem saída anexada)",
+  "triggers.nothingThisTriggerMatchesIn": "nada: este trigger corresponde em silêncio",
+  "triggers.whenOutputMatches": "quando a saída corresponde a /{pattern}/ · {trigger}",
+  "triggers.waiting": "à espera",
+  "triggers.aCommandThisTriggerAsked":
+    "Um comando que este trigger pediu para executar está à espera de uma decisão. Nada é submetido até ter resposta, e respondê-lo não é algo que um trigger possa fazer por si.",
+  "triggers.off": "desligado",
+  "triggers.theCommittedFileSwitchedThis": "O ficheiro com commit desligou este trigger.",
+  "triggers.notRunning": "não está a correr",
+  "triggers.inForce": "em vigor",
+  "triggers.commandsItRuns": "{n, plural, one {# comando} other {# comandos}} que executa",
+  "triggers.threadsItStarts": "{n, plural, one {# Thread} other {# Threads}} que inicia",
+  "triggers.withheldThisProjectsTervinIs":
+    "Retido: {held}. A .tervin/ deste projeto está aprovada, e este trigger foi lido de ficheiros que não os aprovados, que o Tervin carrega por si só em poucos segundos. O padrão está a corresponder agora, o que nada executa.",
+  "triggers.offUntilThisProjectsTervin":
+    "Desligado até a .tervin/ deste projeto ser aprovada{again}: {held}. O padrão está a corresponder agora, o que nada executa.",
+  "viewport.linesBelow": "{n, plural, one {# linha} other {# linhas}} abaixo",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Avisos",
+  "toastHost.dismiss": "Dispensar",
+  "agents.answerTo": "Resposta a: {question}",
+  "agents.howThisWasSettled": "Como isto foi resolvido",
+  "agents.resolve": "Resolver",
+  "agents.nothingIsWaitingOnYou": "Nada está à sua espera.",
+  "agents.readingTheThreadsThisProject": "A ler os Threads que este projeto executou.",
+  "agents.theThreadsThisProjectHas":
+    "Não foi possível ler os Threads que este projeto executou, por isso esta lista vazia não é uma contagem deles.",
+  "agents.noAgentThreadsYet": "Ainda não há Threads de agentes.",
+  "previews.previews": "Pré-visualizações",
+  "previews.isDrivingThisPage": "{name} está a controlar esta página",
+  "previews.noAgentIsDrivingThis": "Nenhum agente está a controlar esta página",
+  "previews.lastAction": "Última ação: {last}",
+  "previews.stopDrivingAndCloseThis": "Parar o controlo e fechar esta pré-visualização",
+  "previews.stop": "Parar",
+  "previews.letAnAgentDrive": "Deixar um agente controlar",
+  "agents.you": "You",
+  "agents.observed": "{label} · observado",
+  "agents.approved": "Aprovado.",
 };
 
 export const READ: LanguageFile["READ"] = {};
