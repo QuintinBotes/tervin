@@ -2038,7 +2038,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `split.${file.path}`,
         label: t("palette.openInSplit", { path: file.path }),
         category: "File",
-        hint: "split",
+        hint: t("palette.hint.split"),
         run: () => {
           openFileInSplit(file.path.startsWith("/") ? file.path : `${root}/${file.path}`);
           return true;
@@ -2568,7 +2568,7 @@ function notebookCount(dir: api.WorkspaceDirectory): number {
 function branchHint(branch: api.Branch): string | undefined {
   const subject = branch.last_commit_subject ?? undefined;
   if (!branch.is_head) return subject;
-  return subject === undefined ? "current" : `current · ${subject}`;
+  return subject === undefined ? t("palette.hint.current") : `${t("palette.hint.current")} · ${subject}`;
 }
 
 /**

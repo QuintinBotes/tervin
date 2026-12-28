@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * What each language of the interface still needs, and the three edits its files get by
- * machine. `docs/LANGUAGES.md` says how a language is made; this is the tool it names.
+ * machine. `ui/src/lib/languages/README.md` says how a language is made; this is the tool it names.
  *
  *   node scripts/languages.mjs                  what is missing, stale and wrong, per language
  *   node scripts/languages.mjs todo <tag>       every missing or stale key with its English, as JSON
@@ -52,7 +52,7 @@ function write(tag, { lines, seen, from }) {
   const object = (record) => (ordered(record).length === 0 ? "{}" : `{\n${body(record)}}`);
   writeFileSync(
     new URL(`${tag}.ts`, DIR),
-    `// Written by scripts/languages.mjs. The words may be edited by hand; docs/LANGUAGES.md says how.\n` +
+    `// Written by scripts/languages.mjs. The words may be edited by hand; ui/src/lib/languages/README.md says how.\n` +
       `import type { LanguageFile } from "../language";\n\nexport const LINES: LanguageFile["LINES"] = ${object(lines)};\n\n` +
       `export const READ: LanguageFile["READ"] = ${object(seen)};\n`,
   );

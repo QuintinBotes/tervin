@@ -127,31 +127,31 @@ export function describeLastRun(record: LastRun | null): string {
   const where = at >= 0 ? ` ${t("runrecord.atStepOf", { what: at + 1, steps: record.steps })}` : "";
   switch (outcome.kind) {
     case "completed":
-      return `Succeeded · ${took}`;
+      return t("runrecord.succeeded", { took });
     case "refused":
       // No duration: nothing was submitted, so the elapsed time is how long it took to
       // decide not to start, which is not a fact about the sequence.
       return t("runrecord.refusedBeforeAnythingWasSubmitted");
     case "denied":
-      return `Denied${where} · ${took}`;
+      return t("runrecord.denied", { where, took });
     case "failed":
       return outcome.exitCode === null
-        ? `Failed${where} · ${took}`
+        ? t("runrecord.failed", { where, took })
         : t("runrecord.failedExit", { where, exitCode: outcome.exitCode, took });
     case "timed_out":
       // Not "failed". Nothing was killed and the step may well have finished after
       // Tervin stopped watching, which is a different thing to have to go and check.
       return t("runrecord.stoppedWaiting", { where, took });
     case "interrupted":
-      return `Interrupted${where} · ${took}`;
+      return t("runrecord.interrupted", { where, took });
     case "not_one_line":
       return t("runrecord.refusedSeveralCommandLines", { where });
     case "pane_lost":
       return t("runrecord.paneStoppedReporting", { where, took });
     case "cancelled":
-      return `Cancelled${where} · ${took}`;
+      return t("runrecord.cancelled", { where, took });
     case "not_decided":
-      return `Undecided${where} · ${took}`;
+      return t("runrecord.undecided", { where, took });
   }
 }
 

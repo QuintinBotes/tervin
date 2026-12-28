@@ -1775,8 +1775,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <span className="size-1.5 flex-none rounded-full bg-foreground" aria-hidden="true" />
           <strong className="text-[16px] font-semibold tracking-[-0.01em]">
             {pending.replaceWith
-              ? `Replace “${masked(pending.title)}” with “${pending.replaceWith.config.name}”?`
-              : `Close “${masked(pending.title)}”?`}
+              ? t("app.replaceWith", { title: masked(pending.title), name: pending.replaceWith.config.name })
+              : t("app.closeTitle", { title: masked(pending.title) })}
           </strong>
         </div>
 
@@ -2651,7 +2651,7 @@ export function TabStrip({
               : running.length === 1
                 ? t("app.stillRunning", { masked: masked(running[0]!.command) })
                 : finished
-                  ? `Finished (${finished.status}): ${masked(finished.command)}`
+                  ? t("app.finishedStatus", { status: finished.status, command: masked(finished.command) })
                   : anyExited
                     ? t("app.aPaneInThisTab")
                     : undefined;
@@ -3394,7 +3394,7 @@ export function RecordingNote() {
             {/* In its own case: a command in capitals is a different command. */}
             <span className="tracking-normal normal-case">{running}</span>{" "}{t("app.ownsTheGridNotRecording")}</>
         )
-      : "a program owns the grid: not recording"
+      : t("app.aProgramOwnsTheGrid")
     : noBlocks
       ? t("app.notFormingRuns")
       : unplaced

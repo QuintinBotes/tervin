@@ -56,7 +56,7 @@ export function IssuesSheet({
     setProblem(null);
     try {
       const sent = await api.speckitIssuesCreate(projectRoot, specId, { repo, drafts });
-      const filed = sent.created.length === 1 ? "Filed 1 issue" : t("issuesSheet.filedIssues", { n: sent.created.length });
+      const filed = sent.created.length === 1 ? t("issuesSheet.filed1") : t("issuesSheet.filedIssues", { n: sent.created.length });
       pushNotice([t("issuesSheet.on", { filed, repo }), sent.problem].filter(Boolean).join(" "));
       onClose();
     } catch (e: unknown) {

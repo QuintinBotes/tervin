@@ -347,7 +347,7 @@ export const WORKTREE_TAB: LaunchConfiguration = {
   version: SESSION_VERSION,
   savedAt: "",
   id: "worktree",
-  name: "New tab in a Git worktree",
+  get name() { return t("templates.worktreeTab"); },
   opensIn: "worktree",
   tabs: [{ title: "Shell", tree: JSON.stringify({ type: "leaf", paneId: "shell" }), activePaneId: "shell" }],
   panes: [{ id: "shell", title: "Shell", cwd: "" }],

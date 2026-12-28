@@ -24,8 +24,8 @@ export function findStatus(result: FindResult): string {
   const inPart =
     result.inPart === 0 ? "" : t("searchOverlay.searchedInPart", { result: result.inPart === 1 ? t("searchOverlay.n1LongCommand") : t("searchOverlay.longCommands", { inPart: result.inPart }) });
   if (!result.found) return t("searchOverlay.noMatch", { inPart });
-  if (result.commands === 0) return `match${inPart}`;
-  const commands = result.commands === 1 ? "in 1 command" : t("searchOverlay.inCommands", { commands: result.commands });
+  if (result.commands === 0) return t("searchOverlay.match", { inPart });
+  const commands = result.commands === 1 ? t("searchOverlay.in1Command") : t("searchOverlay.inCommands", { commands: result.commands });
   return (result.onScreen ? t("searchOverlay.andOnScreen", { commands }) : commands) + inPart;
 }
 

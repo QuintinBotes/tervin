@@ -69,7 +69,7 @@ function whoRan(actor: LedgerActor): {
     case "unresolved":
       return { name: t("ledger.notKnown"), role: null, tone: "tone-ink2", why: t("ledger.actor.unresolved") };
     case "unreadable":
-      return { name: "unreadable", role: null, tone: "tone-amber", why: t("ledger.actor.unreadable") };
+      return { name: t("ledger.unreadable"), role: null, tone: "tone-amber", why: t("ledger.actor.unreadable") };
   }
 }
 

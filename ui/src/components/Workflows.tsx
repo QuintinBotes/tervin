@@ -284,7 +284,7 @@ export function Workflows() {
       <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
         <span className="text-xs font-medium text-muted-foreground">{t("workflows.workflows")}</span>
         <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
-          {list ? t("workflows.tervinWorkflowsIn", { projectRoot: list.project_root }) : "Reading .tervin/…"}
+          {list ? t("workflows.tervinWorkflowsIn", { projectRoot: list.project_root }) : t("files.readingTervin")}
         </span>
         <Button variant="ghost" size="sm" data-testid="workflows-close" onClick={close}>{t("workflows.close")}</Button>
       </div>

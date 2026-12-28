@@ -290,7 +290,7 @@ export function useFindings({ here, tree, filesOf, propose }: {
         : files && !hunk ? t("findings.theHunkItIsOn") : null,
       state: state === "candidate" ? t("findings.candidateTheReviewersClaimNot")
         : t("findings.at", { judgedBy: judged_by?.startsWith("block ") ? t("findings.verifiedObservedInBlock", { judgedBy: judged_by.slice("block ".length) })
-          : `Verified by ${judged_by === "person" ? "you" : judged_by}`, judgedAt: judged_at ? moment(new Date(judged_at)) : t("findings.anUnrecordedTime") }),
+          : judged_by === "person" ? t("findings.verifiedByYou") : t("findings.verifiedBy", { name: String(judged_by) }), judgedAt: judged_at ? moment(new Date(judged_at)) : t("findings.anUnrecordedTime") }),
       verify: state === "candidate" ? () => judge(held, "verified") : null,
       drop: () => judge(held, "dropped"),
       // Typed at the prompt and never run. stack-partner's failing case is prose by its schema.

@@ -1278,7 +1278,7 @@ export function useBoard(scf = false): BoardView {
     offBoard:
       strays.length === 0
         ? null
-        : `${strays.length === 1 ? "One card has" : `${strays.length} cards have`} a status this board does not know (${[...new Set(strays.map((entry) => entry.task.status))].join(", ")}) and ${strays.length === 1 ? "is" : "are"} drawn in no column.`,
+        : t("board.offBoard", { n: strays.length, statuses: [...new Set(strays.map((entry) => entry.task.status))].join(", ") }),
     empty: loaded && problem === null && cards.length === 0,
     reload: () => {
       void read();

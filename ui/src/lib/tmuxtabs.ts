@@ -56,10 +56,7 @@ export function tmuxPane(
     // Said at creation, and withdrawn by the first mark of a shell Tervin gave its hook (#991).
     // For a tmux on a host, a Task's run and a kept shell no such mark ever comes.
     noBlocksReason:
-      "Commands here are not captured as Blocks: this pane's bytes arrive through tmux control " +
-      (followed && !alias
-        ? "mode, and no shell in it has reported to Tervin yet."
-        : "mode, which Tervin does not bracket."),
+      followed && !alias ? t("tmuxtabs.notReportedYet") : t("tmuxtabs.notBracketed"),
   };
 }
 

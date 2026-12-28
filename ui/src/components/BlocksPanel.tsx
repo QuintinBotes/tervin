@@ -1405,11 +1405,11 @@ export function progressLabel(progress: PaneProgressShown): string {
     case "percent":
       return `${progress.percent}%`;
     case "error":
-      return progress.percent === null ? "error" : `error · ${progress.percent}%`;
+      return progress.percent === null ? t("blocks.progress.error") : `${t("blocks.progress.error")} · ${progress.percent}%`;
     case "paused":
-      return progress.percent === null ? "paused" : `paused · ${progress.percent}%`;
+      return progress.percent === null ? t("blocks.progress.paused") : `${t("blocks.progress.paused")} · ${progress.percent}%`;
     case "indeterminate":
-      return "working";
+      return t("blocks.progress.working");
   }
 }
 

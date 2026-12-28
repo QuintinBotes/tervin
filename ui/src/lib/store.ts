@@ -10795,12 +10795,11 @@ function runningThreads(state: WorkspaceState): ThreadView[] {
  */
 function rootMovedNotice(root: string, running: ThreadView[]): string | null {
   if (running.length === 0) return null;
-  const one = running.length === 1;
   const first = running[0]?.info?.metadata?.cwd ?? null;
   const where = first && running.every((t) => t.info?.metadata?.cwd === first) ? first : null;
   const kept = where
-    ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
-    : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
+    ? t("store.keptIn", { n: running.length, where })
+    : t("store.keptStartedIn", { n: running.length });
   return t("store.theProjectRootIsNow", { root, kept });
 }
 

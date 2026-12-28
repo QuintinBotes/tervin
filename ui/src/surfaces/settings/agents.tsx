@@ -232,7 +232,7 @@ export function AgentsSection() {
                     ...Object.entries(p.env).map(([k, v]) => `${k}=${v}`),
                     // Named, never valued. There is no value to print: it is read from
                     // the environment at launch and is not written to agents.toml.
-                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<from environment>`),
+                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<${t("agents.fromEnvironment")}>`),
                     // An endpoint profile launches no process, so it has neither of the
                     // two above and its `binary` is empty. The address is what it has,
                     // and a row that read only the other two drew a blank line.
@@ -263,7 +263,7 @@ export function AgentsSection() {
           </div>
         )}
         {(agents?.profiles ?? []).some((p) => (p.secrets_from_env ?? []).length > 0) && (
-          <div className={`${NOTE} mt-2`}>{t("agents.aVariableShownAs")}{" "}<code className="font-mono">&lt;from environment&gt;</code>{" "}{t("agents.isReadFromTheEnvironment")}</div>
+          <div className={`${NOTE} mt-2`}>{t("agents.aVariableShownAs")}{" "}<code className="font-mono">&lt;{t("agents.fromEnvironment")}&gt;</code>{" "}{t("agents.isReadFromTheEnvironment")}</div>
         )}
         <div className={`${NOTE} mt-2`}>
           {/* The real path, from the backend: it differs by platform, and naming the
@@ -1279,7 +1279,7 @@ function AddAcpAgent() {
             // not say) and only one of those is the user's to fix. Repeating a flat
             // "not found on PATH" here would state an absence Tervin has not
             // established, which is the case `Located::Unproven` exists to keep open.
-            `Added. ${discovery.notes[0] ?? t("settings.acp.unconfirmed")}`,
+            t("agents.addedNote", { note: discovery.notes[0] ?? t("settings.acp.unconfirmed") }),
       );
       setName("");
       setCommand("");

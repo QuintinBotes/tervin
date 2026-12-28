@@ -880,7 +880,7 @@ export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
     // the only thing in ui/src that appends one.
     id: "terminal.sendText",
     get name() { return t("keymap.sendTextToThePane"); },
-    label: (arg) => `Send “${arg}”`,
+    label: (arg) => t("keymap.sendText", { text: arg }),
     get argHint() { return t("keymap.theTextAsItWill"); },
     refuseArg: (arg) => {
       const reading = parseSendText(arg);

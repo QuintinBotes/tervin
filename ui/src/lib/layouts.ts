@@ -714,7 +714,7 @@ export function fromCommitted(
     let opensAt: string | null = root;
     let fallback: ReviewText | null = null;
     if (cwd.startsWith("/")) {
-      fallback = atRoot([{ untrusted: cwd, ltr: true }, ` is absolute, so this pane opens at ${place}, `]);
+      fallback = atRoot([{ untrusted: cwd, ltr: true }, ` ${t("layouts.isAbsolute", { place })} `]);
     } else if (climbsOut(cwd)) {
       fallback = atRoot([
         { untrusted: cwd, ltr: true },

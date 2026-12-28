@@ -400,10 +400,10 @@ export function Notebook() {
         <span className="text-xs font-medium text-muted-foreground">{t("notebook.notebooks")}</span>
         <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
           {open
-            ? `${open.path}${open.dirty ? " · unsaved" : ""}`
+            ? `${open.path}${open.dirty ? ` · ${t("app.unsavedMark")}` : ""}`
             : list
               ? t("notebook.tervinNotebooksIn", { projectRoot: list.project_root })
-              : "Reading .tervin/…"}
+              : t("files.readingTervin")}
         </span>
         {open && (
           <Button
@@ -1046,7 +1046,7 @@ function EditView({
           <div key={i} className="flex min-w-0 flex-col gap-1">
             <div className="flex min-w-0 gap-1.5 items-baseline">
               <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
-                {segment.kind === "prose" ? "Prose · markdown" : t("notebook.commandCell")}
+                {segment.kind === "prose" ? t("notebook.prose") : t("notebook.commandCell")}
                 {segment.kind === "cell" && segment.runs.length > 0
                   ? t("notebook.runsRecorded", { n: segment.runs.length })
                   : ""}

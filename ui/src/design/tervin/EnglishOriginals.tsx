@@ -5,7 +5,7 @@
  * It finds the sentences itself. `t` keeps the English of each unread one it said, and this
  * looks for them in the text around it, so no call site says which sentences it draws and a
  * new one is covered the day it is written. In English there is nothing to find and nothing
- * is watched. A toast and a menu have no room for the line, and `docs/LANGUAGES.md` says so.
+ * is watched. A toast and a menu have no room for the line, and `ui/src/lib/languages/README.md` says so.
  */
 
 import { useEffect, useId, useRef, useState } from "react";

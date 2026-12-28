@@ -822,7 +822,7 @@ interface Answered {
 function answeredReview(drawn: Drawn, filled: api.TemplateFilled, dirs: api.DirectoryAnswers): Omit<Answered, "values"> {
   const root = filled.worktree ? t("workspaceDirectory.theNewWorktree") : filled.folder ? t("workspaceDirectory.theFolderYouChose") : t("workspaceDirectory.theRepository");
   const text = withCommands(drawn.read.text, filled.commands);
-  return { filled, root, review: fromCommitted(text, dirs.root, dirs.answers, `the root of ${root}`) };
+  return { filled, root, review: fromCommitted(text, dirs.root, dirs.answers, t("workspaceDirectory.theRootOf", { root })) };
 }
 
 /** Where the directories asked about would lead in a worktree that is not there yet. */

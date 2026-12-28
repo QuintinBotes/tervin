@@ -1126,10 +1126,7 @@ export function KeysSection() {
         (confirmingResetAll ? (
           <div className="flex min-w-0 max-w-[68ch] flex-col gap-2">
             <span>
-              Remove all {stored.length} stored{" "}
-              {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
-              defaults? Nothing puts them all back at once; Change history, in Advanced,
-              puts back one at a time.
+              {t("keyboard.removeAllStored", { n: stored.length })}
             </span>
             <div className="flex min-w-0 items-center gap-2">
               <Button
@@ -1164,7 +1161,7 @@ export function KeysSection() {
               onClick={() => setConfirmingResetAll(true)}
             >{t("keyboard.resetAllKeybindings")}</Button>
             <span className={NOTE}>
-              {stored.length} stored {stored.length === 1 ? "change" : "changes"}.
+              {t("keyboard.nStored", { n: stored.length })}
             </span>
           </div>
         ))}

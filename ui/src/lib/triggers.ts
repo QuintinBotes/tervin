@@ -645,7 +645,7 @@ async function waitForPrompt(
       // What every sentence about this run begins with. A trigger's name is written to
       // be read — `Trigger “Rust error” stopped before step 1 of 1, …` — which is why
       // `triggers_save` refuses a set with an unnamed trigger in it.
-      name: `Trigger “${fired.triggerName}”`,
+      name: t("triggers.named", { name: fired.triggerName }),
       paneId: pane.paneId,
       cwd: pane.cwd,
       // In the order they were written, and as one sequence rather than several runs:
@@ -1389,7 +1389,7 @@ function writeNotice(state: NoticeState, ports: TriggerNoticePorts): void {
 function noticeSentence(state: NoticeState): string {
   const line = matchPreview(state.text);
   return state.count === 1
-    ? `Trigger “${state.name}” matched: ${line}`
+    ? t("triggers.matched", { name: state.name, line })
     : t("triggers.triggerHasMatchedLinesThe", { name: state.name, n: state.count, line });
 }
 
@@ -1489,7 +1489,7 @@ export function triggerSentence(trigger: api.Trigger): string {
  */
 export function triggerActor(name: string): string {
   const trimmed = name.trim();
-  return trimmed === "" ? t("triggers.anUnnamedTrigger") : `trigger “${trimmed}”`;
+  return trimmed === "" ? "an unnamed trigger" : `trigger “${trimmed}”`;
 }
 
 /** Everything outside a trigger that decides what its row says about it. */

@@ -723,7 +723,7 @@ export function useSpecs(): SpecsView {
       withFeature(async (project, id) => {
         const did = await api.speckitImport(project, id);
         return [
-          did.created === 1 ? "Filed 1 Task." : t("specs.filedTasks", { created: did.created }),
+          did.created === 1 ? t("specs.filed1") : t("specs.filedTasks", { created: did.created }),
           did.already > 0 && t("specs.alreadyOnTheBoard", { already: did.already }),
           did.changed > 0 &&
             t("specs.ofThemChangedInThe", { changed: did.changed }),

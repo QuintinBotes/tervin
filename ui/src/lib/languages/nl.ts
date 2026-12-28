@@ -1,4 +1,4 @@
-// Written by scripts/languages.mjs. The words may be edited by hand; docs/LANGUAGES.md says how.
+// Written by scripts/languages.mjs. The words may be edited by hand; ui/src/lib/languages/README.md says how.
 import type { LanguageFile } from "../language";
 
 export const LINES: LanguageFile["LINES"] = {
@@ -1195,8 +1195,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.detail.unreadable": "rij {seq} is niet te lezen",
   "ledger.seal.why.unreadable":
     "Eén rij bevat een gate, uitkomst of uitvoerder die deze build niet kan lezen, dus haar zegel is hier niet te controleren.",
-  "ledger.unreadable":
-    "Rij {seq} is niet te lezen: {detail}. {n, plural, one {De # rij ervoor klopt.} other {De # rijen ervoor kloppen.}}",
+  "ledger.unreadable": "onleesbaar",
   "ledger.seal.state.endMismatch": "einde klopt niet",
   "ledger.seal.detail.endMismatch": "de laatste rij is niet het vastgelegde einde",
   "ledger.seal.why.endMismatch":
@@ -7484,7 +7483,6 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.notStartedNoOutputAttached": "{startThread} (niet gestart: geen uitvoer als bijlage)",
   "triggers.nothingThisTriggerMatchesIn": "niets: deze trigger vindt in stilte",
   "triggers.whenOutputMatches": "als uitvoer past bij /{pattern}/ · {trigger}",
-  "triggers.anUnnamedTrigger": "een trigger zonder naam",
   "triggers.waiting": "wacht",
   "triggers.aCommandThisTriggerAsked":
     "Een opdracht die deze trigger wilde uitvoeren wacht op een beslissing. Er wordt niets ingediend tot die er is, en een trigger kan haar niet zelf nemen.",
@@ -8216,7 +8214,8 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.testsReportedInTheOutput2":
     "Tests gemeld in de uitvoer van {testsCommand}: {passed} geslaagd, {failed} mislukt",
   "verdict.noTestRunObserved2": "Geen testrun waargenomen",
-  "verdict.pendingVerdictsCouldNotBe": "{failure} Openstaande oordelen konden niet vernieuwd worden: {reason}",
+  "verdict.pendingVerdictsCouldNotBe":
+    "{failure} Openstaande oordelen konden niet vernieuwd worden: {reason}",
   "verdict.approve": "Goedkeuren",
   "verdict.approveAndMerge": "Goedkeuren en mergen",
   "verdict.pickedOnTheVerdictIs": "{title} gekozen op {key}. Het oordeel gaat over dat werk.",
@@ -9227,7 +9226,6 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.pushThere": "Push vanuit de kopie van de repo die erop staat.",
   "comments.failed": "{n, plural, one {één opmerking} other {# opmerkingen}}",
   "settings.language": "Taal",
-  "settings.language.system": "Zoals deze Mac",
   "settings.language.system.now": "Zoals deze Mac, nu {name}",
   "settings.language.why":
     "Verandert meteen; wat al gezegd is houdt zijn taal. Wat een programma of een agent zegt blijft zoals zij het zeiden. Fouten en meldingen die uit Tervins eigen engine komen, de macOS-meldingen en de menubalk blijven Engels.",
@@ -9237,6 +9235,55 @@ export const LINES: LanguageFile["LINES"] = {
   "originals.show": "Engels tonen",
   "originals.hide": "Engels verbergen",
   "originals.label": "Het Engels van wat hier staat",
+  "app.replaceWith": "“{title}” vervangen door “{name}”?",
+  "app.closeTitle": "“{title}” sluiten?",
+  "app.finishedStatus": "Klaar ({status}): {command}",
+  "app.aProgramOwnsTheGrid": "een programma heeft het raster: er wordt niets opgenomen",
+  "app.unsavedMark": "niet bewaard",
+  "files.readingTervin": ".tervin/ wordt gelezen…",
+  "notebook.prose": "Tekst · markdown",
+  "blocks.progress.error": "fout",
+  "blocks.progress.paused": "gepauzeerd",
+  "blocks.progress.working": "bezig",
+  "palette.hint.split": "splitsing",
+  "palette.hint.current": "huidig",
+  "searchOverlay.match": "gevonden{inPart}",
+  "searchOverlay.in1Command": "in 1 opdracht",
+  "keymap.sendText": "“{text}” sturen",
+  "runrecord.succeeded": "Gelukt · {took}",
+  "runrecord.denied": "Geweigerd{where} · {took}",
+  "runrecord.failed": "Mislukt{where} · {took}",
+  "runrecord.interrupted": "Onderbroken{where} · {took}",
+  "runrecord.cancelled": "Geannuleerd{where} · {took}",
+  "runrecord.undecided": "Niet besloten{where} · {took}",
+  "layouts.isAbsolute": "is een absoluut pad, dus dit paneel opent in {place},",
+  "store.keptIn":
+    "{n, plural, one {een Thread die al draait in {where} houdt} other {Threads die al draaien in {where} houden}} die map",
+  "store.keptStartedIn":
+    "{n, plural, one {een Thread die al draait houdt de map waarin hij begon} other {Threads die al draaien houden de mappen waarin ze begonnen}}",
+  "tmuxtabs.notReportedYet":
+    "Opdrachten worden hier niet als Block vastgelegd: de bytes van dit paneel komen binnen via de control mode van tmux, en er heeft nog geen shell in dit paneel iets aan Tervin gemeld.",
+  "tmuxtabs.notBracketed":
+    "Opdrachten worden hier niet als Block vastgelegd: de bytes van dit paneel komen binnen via de control mode van tmux, en Tervin zet daar geen markeringen omheen.",
+  "triggers.named": "Trigger “{name}”",
+  "triggers.matched": "Trigger “{name}” vond: {line}",
+  "templates.worktreeTab": "Nieuw tabblad in een Git-worktree",
+  "terminal.filterDidNotStart": "de zoekthread is niet gestart",
+  "board.offBoard":
+    "{n, plural, one {Eén kaart heeft} other {# kaarten hebben}} een status die dit Board niet kent ({statuses}) en {n, plural, one {staat} other {staan}} in geen enkele kolom.",
+  "commit.goes": "{n, plural, one {# commit gaat} other {# commits gaan}} mee.",
+  "findings.verifiedByYou": "Nagegaan door jou",
+  "findings.verifiedBy": "Nagegaan door {name}",
+  "agents.fromEnvironment": "uit de omgeving",
+  "agents.addedNote": "Toegevoegd. {note}",
+  "keyboard.removeAllStored":
+    "Alle {n} bewaarde {n, plural, one {wijziging} other {wijzigingen}} verwijderen en teruggaan naar de standaard van Tervin? Niets zet ze in één keer terug; Wijzigingsgeschiedenis, onder Geavanceerd, zet er één tegelijk terug.",
+  "keyboard.nStored": "{n, plural, one {# bewaarde wijziging} other {# bewaarde wijzigingen}}.",
+  "issuesSheet.filed1": "1 issue aangemaakt",
+  "pullRequest.state.open": "open",
+  "pullRequest.state.closed": "gesloten",
+  "pullRequest.state.merged": "gemerged",
+  "specs.filed1": "1 Task aangemaakt.",
 };
 
 export const READ: LanguageFile["READ"] = {};

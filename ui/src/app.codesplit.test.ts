@@ -310,4 +310,34 @@ describe("the surfaces load when opened", () => {
       expect(library.includes(key) || text.includes("sequenceDiagram"), key).toBe(false);
     }
   });
+
+  it("a_translation_is_fetched_when_it_is_in_force_and_is_in_no_first_load_chunk", () => {
+    // #1039: the first chunk must not grow by a language, and an English launch fetches none.
+    const files = readdirSync(join(SRC, "lib/languages")).filter((file) => /^[a-z]{2,3}(-[A-Za-z]+)?\.ts$/.test(file));
+    expect(files).toContain("nl.ts");
+    for (const file of [...files, "safety.ts"]) {
+      const module = file.replace(/\.ts$/, "");
+      const naming = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+        .filter((from) => /\.tsx?$/.test(from) && !/\.(test|testkit)\.tsx?$/.test(from))
+        .filter((from) => new RegExp(`["'][^"']*languages/${module}["']`).test(readFileSync(join(SRC, from), "utf8")));
+      expect(naming, module).toEqual(["lib/language.ts"]);
+      const text = readFileSync(join(SRC, "lib/language.ts"), "utf8");
+      expect(dynamicImport(`./languages/${module}`).test(text), module).toBe(true);
+      expect(staticImport(`./languages/${module}`).test(text), module).toBe(false);
+    }
+
+    if (!existsSync(MANIFEST)) return;
+    const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as Record<string, { file: string; isEntry?: boolean; imports?: string[] }>;
+    const first = new Set<string>();
+    const load = (key: string) => {
+      if (first.has(key)) return;
+      first.add(key);
+      manifest[key]!.imports?.forEach(load);
+    };
+    Object.keys(manifest).filter((key) => manifest[key]!.isEntry).forEach(load);
+    expect(first.has("src/lib/languages/nl.ts")).toBe(false);
+    for (const key of first) {
+      expect(readFileSync(join(DIST, manifest[key]!.file), "utf8").includes("Verandert meteen; wat al gezegd is"), key).toBe(false);
+    }
+  });
 });

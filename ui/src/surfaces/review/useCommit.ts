@@ -101,7 +101,7 @@ export function useCommit() {
 }
 
 function count(n: number): string {
-  return `${n} ${n === 1 ? "commit goes" : "commits go"}.`;
+  return t("commit.goes", { n });
 }
 
 /** What a checkout committed since it forked from a branch, a tag or a commit (#988). */

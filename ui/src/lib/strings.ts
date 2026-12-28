@@ -15,7 +15,7 @@
  * **English is the source, and this file is the only list of keys.** A language is one file
  * under `languages/`, typed by {@link Translation}: a key that is not here does not compile,
  * and one that is missing there is said in English. `lib/language.ts` chooses the language
- * and fetches its file, so none is in the first chunk. `docs/LANGUAGES.md` is what a
+ * and fetches its file, so none is in the first chunk. `ui/src/lib/languages/README.md` is what a
  * translator reads.
  *
  * ## The flag: `UNSHORTENABLE`
@@ -37,28 +37,10 @@
  *
  * ## What is deliberately not here
  *
- * **Empty states.** Their sentences stay literal at their call sites, and that is an
- * argued constraint rather than an oversight: `empty.dom.test.tsx` finds every empty
- * state in the product by reading `<div className="empty">` out of the sources and
- * matching the prose inside it, so a site whose sentence arrives through a function call
- * would be one enumerated site where there are sixty, with nothing failing to say so.
- * `components/Surface.tsx`'s entry in that file states it outright. The catalogue is not
- * worth losing that census over.
- *
- * **Passages a test finds by path.** `prose.test.ts`'s `NOT_TO_BE_TRIMMED` and
- * `wording.test.ts`'s "no Return is sent" contracts are asserted against the file that
- * draws them. Moving one here without moving its pattern turns a check into a check of
- * nothing. Move both or move neither.
- *
- * Two more are found that way and are worth naming, because both fail *silently* rather
- * than loudly. A **`SurfaceHeader`'s `line=`** is measured by `prose.test.ts` against the
- * two-line budget, read as the literal at the call site — so `line={t("…")}` is a
- * twenty-character key measured where a sentence should have been, and the surface passes
- * a budget nothing applied to it. A **`.label`**'s text is measured by
- * `columns.test.ts` against the width of the narrowest header the product draws, by
- * reading the literal out of the element; a label behind a key is one the scan does not
- * see, and the floor on how many it finds is the only thing standing between that and a
- * measurement of nothing.
+ * Empty states, a `SurfaceHeader`'s line and a `.label` were left at their call sites until
+ * #1039, because tests read those sentences out of the source. They are here now, and those
+ * tests read the source through `aswritten.testkit.ts`, which puts each key's English back in
+ * its place before anything is measured. Two kinds stay out.
  *
  * **Anything a runtime supplies.** An agent's name for itself, a refusal's `reason` off
  * the wire, a parser's message with its line and column: those are data, and a catalogue
@@ -1286,8 +1268,7 @@ export const STRINGS = {
   "ledger.seal.detail.unreadable": "row {seq} cannot be read",
   "ledger.seal.why.unreadable":
     "One row holds a gate, outcome or actor this build cannot read, so its seal cannot be checked here.",
-  "ledger.unreadable":
-    "Row {seq} cannot be read: {detail}. {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
+  "ledger.unreadable": "unreadable",
   // Every row agrees with the one before it; the last one is not the end the ledger
   // recorded. Named as a disagreement: a cut and a rewritten record read the same (#155).
   "ledger.seal.state.endMismatch": "end does not match",
@@ -1451,9 +1432,7 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ the queue
    *
-   * "Nothing is waiting on you." and the Ledger it points at are not here. They are the
-   * queue's empty state, and `empty.dom.test.tsx` reads that sentence out of the
-   * component to census it — see "What is deliberately not here" above.
+   * Its empty state, "Nothing is waiting on you.", is `agents.nothingIsWaitingOnYou`.
    */
 
   "inbox.label": "Decisions waiting on you",
@@ -8116,7 +8095,6 @@ export const STRINGS = {
   "triggers.notStartedNoOutputAttached": "{startThread} (not started: no output attached)",
   "triggers.nothingThisTriggerMatchesIn": "nothing: this trigger matches in silence",
   "triggers.whenOutputMatches": "when output matches /{pattern}/ · {trigger}",
-  "triggers.anUnnamedTrigger": "an unnamed trigger",
   "triggers.waiting": "waiting",
   "triggers.aCommandThisTriggerAsked":
     "A command this trigger asked to run is waiting for a decision. Nothing is submitted until it is answered, and answering it is not something a trigger can do for itself.",
@@ -9984,7 +9962,6 @@ export const STRINGS = {
   "branchPull.pushThere": "Push from the copy of the repo that is on it.",
   "comments.failed": "{n, plural, one {one comment} other {# comments}}",
   "settings.language": "Language",
-  "settings.language.system": "Same as this Mac",
   "settings.language.system.now": "Same as this Mac, now {name}",
   "settings.language.why":
     "Changes at once; what was already said keeps its language. What a program or an agent says stays as they said it. Errors and notices that come from Tervin's own engine, the macOS notifications and the menu bar stay English.",
@@ -9994,6 +9971,55 @@ export const STRINGS = {
   "originals.show": "Show the English",
   "originals.hide": "Hide the English",
   "originals.label": "The English of what is said here",
+  "app.replaceWith": "Replace “{title}” with “{name}”?",
+  "app.closeTitle": "Close “{title}”?",
+  "app.finishedStatus": "Finished ({status}): {command}",
+  "app.aProgramOwnsTheGrid": "a program owns the grid: not recording",
+  "app.unsavedMark": "unsaved",
+  "files.readingTervin": "Reading .tervin/…",
+  "notebook.prose": "Prose · markdown",
+  "blocks.progress.error": "error",
+  "blocks.progress.paused": "paused",
+  "blocks.progress.working": "working",
+  "palette.hint.split": "split",
+  "palette.hint.current": "current",
+  "searchOverlay.match": "match{inPart}",
+  "searchOverlay.in1Command": "in 1 command",
+  "keymap.sendText": "Send “{text}”",
+  "runrecord.succeeded": "Succeeded · {took}",
+  "runrecord.denied": "Denied{where} · {took}",
+  "runrecord.failed": "Failed{where} · {took}",
+  "runrecord.interrupted": "Interrupted{where} · {took}",
+  "runrecord.cancelled": "Cancelled{where} · {took}",
+  "runrecord.undecided": "Undecided{where} · {took}",
+  "layouts.isAbsolute": "is absolute, so this pane opens at {place},",
+  "store.keptIn":
+    "{n, plural, one {a Thread already running in {where} keeps} other {Threads already running in {where} keep}} that directory",
+  "store.keptStartedIn":
+    "{n, plural, one {a Thread already running keeps the directory it} other {Threads already running keep the directories they}} started in",
+  "tmuxtabs.notReportedYet":
+    "Commands here are not captured as Blocks: this pane's bytes arrive through tmux control mode, and no shell in it has reported to Tervin yet.",
+  "tmuxtabs.notBracketed":
+    "Commands here are not captured as Blocks: this pane's bytes arrive through tmux control mode, which Tervin does not bracket.",
+  "triggers.named": "Trigger “{name}”",
+  "triggers.matched": "Trigger “{name}” matched: {line}",
+  "templates.worktreeTab": "New tab in a Git worktree",
+  "terminal.filterDidNotStart": "the search thread did not start",
+  "board.offBoard":
+    "{n, plural, one {One card has} other {# cards have}} a status this board does not know ({statuses}) and {n, plural, one {is} other {are}} drawn in no column.",
+  "commit.goes": "{n, plural, one {# commit goes} other {# commits go}}.",
+  "findings.verifiedByYou": "Verified by you",
+  "findings.verifiedBy": "Verified by {name}",
+  "agents.fromEnvironment": "from environment",
+  "agents.addedNote": "Added. {note}",
+  "keyboard.removeAllStored":
+    "Remove all {n} stored {n, plural, one {change} other {changes}} and go back to Tervin's defaults? Nothing puts them all back at once; Change history, in Advanced, puts back one at a time.",
+  "keyboard.nStored": "{n, plural, one {# stored change} other {# stored changes}}.",
+  "issuesSheet.filed1": "Filed 1 issue",
+  "pullRequest.state.open": "open",
+  "pullRequest.state.closed": "closed",
+  "pullRequest.state.merged": "merged",
+  "specs.filed1": "Filed 1 Task.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

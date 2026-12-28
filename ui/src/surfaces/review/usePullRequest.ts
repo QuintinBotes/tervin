@@ -62,8 +62,6 @@ function destinationLine(destination: api.PrDestination): string {
   }
 }
 
-const STATE: Record<api.PullRequestState, string> = { open: "open", closed: "closed", merged: "merged" };
-
 const failed = (check: api.PullRequestCheck) => !["pass", "skipping", "pending"].includes(check.bucket);
 const checkKey = (check: api.PullRequestCheck) => `check ${check.workflow} ${check.name} ${check.link}`;
 const checkName = (check: api.PullRequestCheck) => check.workflow ? `${check.workflow}, ${check.name}` : check.name;
@@ -296,9 +294,9 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged, orbitO
       absent: view?.absent ?? null,
       problem: held.unread ?? view?.problem ?? null,
       lastKnown: view?.problem && view.recorded
-        ? t("pullRequest.whenItLastAnsweredPull", { number: view.recorded.number, state: STATE[view.recorded.state], url: view.recorded.url }) : null,
+        ? t("pullRequest.whenItLastAnsweredPull", { number: view.recorded.number, state: t(`pullRequest.state.${view.recorded.state}`), url: view.recorded.url }) : null,
       title: pr ? `#${pr.number} ${pr.title}` : null,
-      meta: pr ? t("pullRequest.intoAt", { state: STATE[pr.state], draft: pr.draft ? t("pullRequest.draft") : "", base: pr.base, head: short(pr.head), url: pr.url }) : null,
+      meta: pr ? t("pullRequest.intoAt", { state: t(`pullRequest.state.${pr.state}`), draft: pr.draft ? t("pullRequest.draft") : "", base: pr.base, head: short(pr.head), url: pr.url }) : null,
       unpushed: pr?.state === "merged" && !view?.create ? null : unpushed,
       checksLine: pr?.state !== "open" ? null : pr.checks_problem ?? (pr.checks.length === 0 ? t("pullRequest.githubReportsNoChecks") : null),
       checks: pr?.checks.map((check) => {
