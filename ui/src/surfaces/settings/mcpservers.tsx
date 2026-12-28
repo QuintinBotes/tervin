@@ -541,27 +541,29 @@ function Registry({ onChoose }: { onChoose: (filled: api.McpFilled) => void }) {
             {t("settings.mcp.registry.head", { n: page.servers.length })} <Literal text={page.asked} />
           </p>
           {page.more && <p className={`m-0 ${NOTE}`}>{t("settings.mcp.registry.more")}</p>}
-          <div className={`${LIST} max-h-96 overflow-y-auto`}>
-            {page.servers.map((one, at) => (
-              // By place: a name is published text, and nothing makes it unique.
-              <div key={at} className="flex min-w-0 flex-col gap-1 px-3 py-2" data-testid="mcp-listed">
-                <div className="break-words">
-                  <Literal text={[one.name, one.version].filter(Boolean).join(" ")} mono={false} />
-                </div>
-                <div className={`${NOTE} break-words`}><Literal text={one.description} mono={false} /></div>
-                {one.page !== null && <div className={`${NOTE} break-words`}><Literal text={one.page} /></div>}
-                {one.ways.length === 0 && <div className={NOTE}>{t("settings.mcp.registry.noWay")}</div>}
-                {one.ways.map((way, i) => (
-                  <div key={i} className="flex min-w-0 items-start gap-2">
-                    <div className="min-w-0 flex-1 break-words"><Way form={way.form} /></div>
-                    <Press label={t("settings.mcp.useNamed", { name: one.name })} onClick={() => onChoose(way)}>
-                      {t("settings.mcp.use")}
-                    </Press>
+          {page.servers.length > 0 && (
+            <div className={`${LIST} max-h-96 overflow-y-auto`}>
+              {page.servers.map((one, at) => (
+                // By place: a name is published text, and nothing makes it unique.
+                <div key={at} className="flex min-w-0 flex-col gap-1 px-3 py-2" data-testid="mcp-listed">
+                  <div className="break-words">
+                    <Literal text={[one.name, one.version].filter(Boolean).join(" ")} mono={false} />
                   </div>
-                ))}
-              </div>
-            ))}
-          </div>
+                  <div className={`${NOTE} break-words`}><Literal text={one.description} mono={false} /></div>
+                  {one.page !== null && <div className={`${NOTE} break-words`}><Literal text={one.page} /></div>}
+                  {one.ways.length === 0 && <div className={NOTE}>{t("settings.mcp.registry.noWay")}</div>}
+                  {one.ways.map((way, i) => (
+                    <div key={i} className="flex min-w-0 items-start gap-2">
+                      <div className="min-w-0 flex-1 break-words"><Way form={way.form} /></div>
+                      <Press label={t("settings.mcp.useNamed", { name: one.name })} onClick={() => onChoose(way)}>
+                        {t("settings.mcp.use")}
+                      </Press>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
     </>

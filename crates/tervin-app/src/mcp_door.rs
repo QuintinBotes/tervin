@@ -600,7 +600,7 @@ async fn events(
 
 /// Why there is no stream: the server's own answer, or what went wrong in Tervin's words.
 pub enum Refusal {
-    Answered(Response),
+    Answered(Box<Response>),
     Said(String),
 }
 
@@ -627,7 +627,7 @@ pub async fn open_older(client: &Client, url: &Url, headers: HeaderMap) -> Resul
 
 async fn first_event(mut answer: Response, url: &Url) -> Result<Stream, Refusal> {
     if answer.status() != StatusCode::OK {
-        return Err(Refusal::Answered(answer));
+        return Err(Refusal::Answered(Box::new(answer)));
     }
     let not_one = || {
         Refusal::Said(format!(

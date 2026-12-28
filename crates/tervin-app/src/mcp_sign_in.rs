@@ -121,7 +121,7 @@ pub struct Drawn {
 enum Holding {
     /// Not read from the Keychain yet.
     Unread,
-    Held(Kept),
+    Held(Box<Kept>),
     Gone,
 }
 
@@ -457,7 +457,7 @@ impl SignIns {
             let kept = found
                 .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
                 .filter(|kept| kept.url == url);
-            *holding = kept.map_or(Holding::Gone, Holding::Held);
+            *holding = kept.map_or(Holding::Gone, |k| Holding::Held(Box::new(k)));
         }
         Ok(holding)
     }
@@ -481,7 +481,7 @@ impl SignIns {
         let entry = self.entry(url);
         let mut holding = entry.lock().await;
         let kept = match self.read(url, &mut holding).await.map_err(NoToken::Said)? {
-            Holding::Held(kept) => kept.clone(),
+            Holding::Held(kept) => Kept::clone(kept),
             _ => return Err(NoToken::Again),
         };
         let current = bearer(&kept.access).map_err(NoToken::Said)?;
@@ -504,7 +504,7 @@ impl SignIns {
                 if let Err(why) = self.put(&kept).await {
                     tracing::warn!("a renewed MCP sign-in is not in the Keychain: {why}");
                 }
-                *holding = Holding::Held(kept);
+                *holding = Holding::Held(Box::new(kept));
                 Ok(header)
             }
             Err(Exchange::Refused(_)) => Err(self.ended(url, &mut holding).await),
@@ -997,7 +997,7 @@ impl SignIns {
             let _ = self.keychain(move |k| k.forget(&url)).await;
             return Err(why);
         }
-        *holding = Holding::Held(kept);
+        *holding = Holding::Held(Box::new(kept));
         Ok(())
     }
 
@@ -1070,7 +1070,7 @@ impl SignIns {
         let entry = self.entry(url);
         let mut holding = entry.lock().await;
         let kept = match self.read(url, &mut holding).await {
-            Ok(Holding::Held(kept)) => Some(kept.clone()),
+            Ok(Holding::Held(kept)) => Some(Kept::clone(kept)),
             _ => None,
         };
         // Before the service is asked, which can take its whole time: nothing uses it from here.

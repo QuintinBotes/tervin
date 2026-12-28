@@ -1184,8 +1184,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for (text, says) in [
             (
-                r#"{"mcpServers":{"x":{"type":"sse","url":"https://a.example"}}}"#,
-                "sse",
+                r#"{"mcpServers":{"x":{"type":"websocket","url":"https://a.example"}}}"#,
+                "websocket",
             ),
             (
                 r#"{"mcpServers":{"x":{"type":"http","url":"https://a.example","command":"c"}}}"#,

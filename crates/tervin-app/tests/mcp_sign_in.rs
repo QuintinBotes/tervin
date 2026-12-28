@@ -673,7 +673,8 @@ async fn what_a_server_says_about_itself_is_not_followed_anywhere() {
     }
 
     let issued = Shared::default();
-    let changes: [(fn(&mut Value), &str); 4] = [
+    type Change = fn(&mut Value);
+    let changes: [(Change, &str); 4] = [
         (
             |a| a["code_challenge_methods_supported"] = json!(["plain"]),
             "PKCE",

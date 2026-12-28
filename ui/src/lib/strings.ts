@@ -3832,7 +3832,7 @@ export const STRINGS = {
   "settings.secretAddress.partial":
     "Tervin passes a stand-in under this name. A copy of the value elsewhere may still be found, and an agent can misuse what the secret allows. Only a Thread you start in the composer or resume may use it. Changing the profile forgets the secret.",
   "settings.mcp.hint":
-    "Tervin hands these to agents that speak ACP as a session starts, and to no others. Claude Code and Codex read their own configuration and do their own sign-in. Nothing here is started or asked until you press for it, or an agent starts.",
+    "Tervin hands these to agents that speak ACP as a session starts. Claude Code and Codex read their own configuration and do their own sign-in. Nothing is asked or opened here until you press for it.",
   "settings.mcp.none": "There are no servers in {path}.",
   "settings.mcp.kind": "Kind",
   "settings.mcp.kind.stdio": "program",

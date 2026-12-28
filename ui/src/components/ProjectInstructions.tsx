@@ -242,7 +242,7 @@ export function ProjectInstructions() {
               <span className="font-mono">{c.name}</span>
               <span className={DETAIL}>
                 from {c.source}
-                {c.conflicts && " · Tervin already has a server with this name"}
+                {c.conflicts && " · Tervin already has this name"}
               </span>
             </div>
           ))}
