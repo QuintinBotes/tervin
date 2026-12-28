@@ -2431,6 +2431,303 @@ export const LINES: LanguageFile["LINES"] = {
     "Tervin ei kirjoita muistiin, missä internetissä kävit, joten tämän sivun osoitetta ei enää ole täällä. Avaa sivu uudelleen antamalla se.",
   "pagePane.address": "Osoite",
   "pagePane.open": "Avaa",
+  "pagePane.notTerminal": "Tämä paneeli näyttää verkkosivua, ei terminaalia. Kohdista ensin terminaali.",
+  "pagePane.noFind": "Etsi toimii terminaalissa tai tiedostossa, ja tämä paneeli näyttää verkkosivua.",
+  "previews.split": "Avaa jaossa",
+  "previews.split.why": "Avaa tämä osoite uudelleen paneelissa kohdistetun vieressä. Tämä ikkuna jää.",
+  "filePane.unsaved": "Tallentamatta",
+  "filePane.kept":
+    "Polun {path} tallentamaton teksti säilytetään tässä ikkunassa, kunnes Tervin suljetaan. Tallenna se avaamalla tiedosto uudelleen.",
+  "filePane.notTerminal": "Tämä paneeli näyttää tiedostoa, ei terminaalia. Kohdista ensin terminaali.",
+  "filePane.noFind": "Tämä tiedosto ei ole avoinna editorissa, joten haettavaa ei ole.",
+  "viewer.closeAll": "{n, plural, one {Sulje} other {Sulje kaikki #}}",
+  "viewer.tabs.label": "Tässä paneelissa avoinna olevat tiedostot",
+  "viewer.tabs.close": "Sulje {name}",
+  "viewer.changed.reloaded": "Tämä tiedosto muuttui levyllä, ja paneeli latasi sen uudelleen.",
+  "viewer.changed.goneClean": "Tätä tiedostoa ei enää ole levyllä. Tässä on, mitä siinä oli.",
+  "viewer.changed.gone": "Tätä tiedostoa ei enää ole levyllä. Muokkauksesi on yhä tässä.",
+  "viewer.changed.conflict": "Tämä tiedosto muuttui levyllä, kun muokkasit sitä.",
+  "viewer.changed.counts":
+    "Levyllä {added, plural, one {# rivi} other {# riviä}} lisätty ja {removed, plural, one {# poistettu} other {# poistettu}}.",
+  "viewer.changed.reading": "Luetaan levyllä olevaa versiota…",
+  "viewer.changed.others":
+    "{n, plural, one {# muu avoin tiedosto on muuttunut} other {# muuta avointa tiedostoa on muuttunut}} levyllä: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin ei tarkkaile tätä tiedostoa, joten se ei voi kertoa, jos se muuttuu: {reason} Tallennus vertaa yhä koko tiedostoa ja kieltäytyy yhä kirjoittamasta toisen muokkauksen yli.",
+  "viewer.keepMine": "Pidä omani",
+  "viewer.keepMine.why":
+    "Säilyttää muokkauksesi ja asettaa levyllä olevan version siksi, minkä tallennus korvaisi. Mitään ei kirjoiteta ennen kuin painat Tallenna.",
+  "viewer.takeTheirs": "Ota levyltä",
+  "viewer.takeTheirs.why": "Korvaa muokkauksesi levyllä olevalla versiolla; sinulta pyydetään vahvistus",
+  "viewer.takeTheirs.ask":
+    "Otetaanko levyllä oleva versio? Muokkauksesi poistuu, eikä Tervin voi palauttaa sitä.",
+  "viewer.takeTheirs.confirm": "Ota levyltä",
+  "viewer.takeTheirs.cancel": "Pidä omani",
+  "viewer.compare": "Vertaa",
+  "viewer.compare.close": "Takaisin tiedostoon",
+  "viewer.compare.why":
+    "Näyttää muokkauksesi ja levyllä olevan version vierekkäin. Kumpaakaan ei kirjoiteta.",
+  "viewer.compare.mine": "Muokkauksesi",
+  "viewer.compare.theirs": "Levyllä",
+  "viewer.reading": "Luetaan…",
+  "viewer.mode.label": "Miten tämä tiedosto näytetään",
+  "viewer.mode.edit": "Muokkaa",
+  "viewer.mode.edit.why": "Tiedoston merkit kentässä, johon voit kirjoittaa",
+  "viewer.mode.preview": "Esikatselu",
+  "viewer.mode.preview.why": "Dokumentti, jonka nuo merkit muodostavat, tallentamaton muokkauksesi mukana",
+  "viewer.discard.ask": "Hylätäänkö tämä muokkaus? Tervin ei voi palauttaa sitä.",
+  "viewer.discard.confirm": "Hylkää",
+  "viewer.discard.cancel": "Säilytä",
+  "viewer.discard": "Hylkää muokkaus",
+  "viewer.discard.why": "Heittää tämän muokkauksen pois; sinulta pyydetään vahvistus",
+  "viewer.state.edited": "Tämä muokkaus ei ole vielä tiedostossa.",
+  "viewer.state.saved": "Tiedosto vastaa ruudulla näkyvää.",
+  "viewer.save": "Tallenna",
+  "viewer.saving": "Tallennetaan…",
+  "viewer.save.why": "Kirjoita tämä takaisin polkuun {path} siellä olevan tilalle",
+  "viewer.save.nothing": "Mitään ei ole vielä muutettu",
+  "viewer.save.unformatted": "Sitä ei muotoiltu: {why}",
+  "viewer.autosave.done": "Tallennettu itsestään.",
+  "viewer.autosave.held":
+    "Sitä ei tallenneta itsestään, koska tiedosto ei ole se, josta tämä muokkaus alkoi, tai viimeisin tallennus torjuttiin. Kokeile painamalla Tallenna.",
+  "viewer.picture.damaged": "Kuva on vioittunut tai sellaista lajia, jota tämä ikkuna ei voi piirtää.",
+  "viewer.pdf.page": "Sivu {page}/{pages}",
+  "viewer.pdf.previous": "Edellinen sivu",
+  "viewer.pdf.next": "Seuraava sivu",
+  "viewer.code.prompt": "Laita kehotteeseen",
+  "viewer.code.prompt.why":
+    "Kirjoittaa tämän kohdistetun paneelin kehotteeseen ja sulkee tämän paneelin. Returnia ei lähetetä sen mukana; shellisi näppäinsidonnat pätevät.",
+  "viewer.code.noPane": "Paneelia, johon tämän voisi kirjoittaa, ei ole.",
+  "viewer.code.password":
+    "Kohdistettu paneeli lukee syötettä, jota se ei näytä, kuten salasanaa, joten sinne ei kirjoitettu mitään.",
+  "viewer.code.noPrompt":
+    "Tervin ei näe kohdistetussa paneelissa kehotetta: siellä voi olla ohjelma lukemassa, tai sen shell ei kerro, missä kehote on. Mitään ei kirjoitettu.",
+  "viewer.code.lines":
+    "Tämä lohko on useampi kuin yksi rivi, ja shell ajaa jokaisen rivin, jonka rivinvaihto päättää, joten mitään ei kirjoitettu. Valitse haluamasi rivi ja kopioi se.",
+  "viewer.diagram.alt": "Kaavio, joka on piirretty tämän tiedoston Mermaid-tekstistä; Muokkaa näyttää sen",
+  "viewer.diagram.broken": "Ei piirretty, joten sen teksti näytetään. {why}",
+  "viewer.editable.label": "{name}, muokattava",
+  "viewer.refused.copyPath": "Kopioi polku",
+  "viewer.refused.copyPath.why": "Kopioi {path}, jotta voit avata sen muualla",
+  "viewer.find": "Etsi",
+  "viewer.vim.missing":
+    "Vim-näppäimet ovat päällä Asetuksissa eivätkä latautuneet, joten tässä editorissa niitä ei ole.",
+  "viewer.find.why": "Etsi ja korvaa tässä tiedostossa",
+  "viewer.language.none": "Pelkkä teksti",
+  "viewer.language.none.why":
+    "Tervinillä ei ole tälle tiedostotyypille kielioppia, joten sitä ei väritetä. Tiedosto on muuttumaton kummassakin tapauksessa.",
+  "viewer.language.why":
+    "Jäsennetty kielenä {name}, valittu tämän tiedoston nimen perusteella. Väri on tuo jäsennys eikä muuta tarkistettu.",
+  "viewer.footer.editor":
+    "Tallentamaton muokkaus säilytetään, kun katsot muita tiedostoja ja kun tämä paneeli on suljettu, ja se palaa tiedoston mukana. Väri on jäsennys: tiedoston nimi valitsee yhden kieliopin kiinteästä taulukosta, nimeä, jota ei ole missään kohdassa, ei väritetä, eikä Tervin tarkista, kääntyykö tiedosto. Se, mitä käyttöön ottamasi kielipalvelin sanoo, on yläpalkissa.",
+  "viewer.footer.editor.press": "Mitään ei kirjoiteta ennen kuin painat Tallenna.",
+  "viewer.footer.editor.autosave":
+    "Muokkaus kirjoitetaan sekunti sen jälkeen, kun lopetat kirjoittamisen, kun tämä tiedosto on ruudulla. Ei silloin, kun tiedosto on muuttunut levyllä.",
+  "viewer.footer.picture": "Luettu, kun se avattiin. Tiedoston muutos näkyy, kun avaat sen uudelleen.",
+  "viewer.footer.svg":
+    "Kuva, jonka tämä teksti piirtää. Yksikään siinä oleva skripti ei aja, eikä mitään sen nimeämää noudeta.",
+  "viewer.footer.pdf":
+    "Jokainen sivu piirretään kuvana. Linkkejä, huomautuksia ja lomakekenttiä ei piirretä, mikään tiedostossa ei aja, eikä sen tekstiä voi valita tässä.",
+  "viewer.footer.rendered.edit": "tallentamattomasta muokkauksestasi",
+  "viewer.footer.rendered.file": "tiedoston omasta tekstistä",
+  "viewer.footer.rendered":
+    "Renderöity {from}. HTML näytetään kirjoitettuna eikä piirrettynä, kuvat nimetään eikä noudeta, ja linkki avautuu Tervinin kautta (selaimessasi, editorissasi tai täällä) eikä koskaan tässä ikkunassa.",
+  "viewer.footer.plain":
+    "Mitään ei väritetä kielen mukaan: tiedoston kieli olisi arvaus nimen perusteella, eikä Tervin väritä arvausta.",
+  "viewer.footer.noEditor":
+    " Täällä ei ole editoria: tähän tiedostoon kirjoittaminen ei ollut mahdollista, ja syy on yllä.",
+  "viewer.noNewline": "Tiedoston lopussa ei ole rivinvaihtoa.",
+  "lsp.label": "Kielipalvelin",
+  "lsp.off":
+    "Virheet, osoitinvihjeet ja määrittelyyn siirtyminen palvelimelta {server} ovat pois päältä tässä projektissa.",
+  "lsp.absent": "Täällä ei ole virheitä, osoitinvihjeitä eikä määrittelyjä: {why}",
+  "lsp.idle": "{server} on päällä tässä projektissa eikä ole käynnissä.",
+  "lsp.starting": "{server} käynnistyy.",
+  "lsp.stopped": "{server} pysähtyi, joten mikään ei tarkista tätä tiedostoa: {why}",
+  "lsp.waiting": "{server} on käynnissä eikä ole vielä vastannut tästä tekstistä.",
+  "lsp.busy": "Se työskentelee yhä: {what}.",
+  "lsp.nothing": "{server} ei ilmoittanut tästä tekstistä mitään.",
+  "lsp.nothingYet": "{server} ei ole toistaiseksi ilmoittanut tästä tekstistä mitään.",
+  "lsp.counts":
+    "{server}: tässä tekstissä {errors, plural, one {# virhe} other {# virhettä}}, {warnings, plural, one {# varoitus} other {# varoitusta}}, {notes, plural, one {# huomautus} other {# huomautusta}}.",
+  "lsp.unnumbered": "Se ei kerro, mitä muokkausta sen ilmoitukset koskevat, joten ne voivat koskea aiempaa.",
+  "lsp.notRead": "Kielipalvelin ei ole vielä lukenut tätä tekstiä. Yritä hetken kuluttua uudelleen.",
+  "lsp.moved": "Teksti muuttui, kun kielipalvelin vastasi.",
+  "lsp.said": "{server} sanoo: {words}",
+  "lsp.refused": "{server} pyysi Terviniä: {what}. Tervin torjui.",
+  "lsp.severity.error": "Virhe",
+  "lsp.severity.warning": "Varoitus",
+  "lsp.severity.information": "Huomautus",
+  "lsp.severity.hint": "Vihje",
+  "lsp.list.show": "Näytä luettelo",
+  "lsp.list.hide": "Piilota luettelo",
+  "lsp.list.more": "{n, plural, one {# lisää ei ole listattu.} other {# lisää ei ole listattu.}}",
+  "lsp.describe": "Kuvaile",
+  "lsp.describe.why": "Mitä kielipalvelin sanoo kohdistimen kohdalla olevasta nimestä",
+  "lsp.describe.none": "Kielipalvelimella ei ole tästä kohdasta sanottavaa.",
+  "lsp.define": "Siirry määrittelyyn",
+  "lsp.define.why": "Avaa kohdan, jossa kohdistimen kohdalla oleva nimi on määritelty ({key} editorissa)",
+  "lsp.define.none": "Kielipalvelin ei löytänyt tälle kohdalle määrittelyä.",
+  "lsp.define.closed": "Ei avattu: {why}",
+  "lsp.format.none": "Tervinillä ei ole tälle tiedostotyypille kielipalvelinta.",
+  "lsp.format.notRunning": "{server} ei ole käynnissä tässä projektissa.",
+  "lsp.format.cannot": "{server} sanoo, ettei se muotoile.",
+  "lsp.format.notYet": "Tervin ei ole vielä etsinyt tämän tiedoston kielipalvelinta.",
+  "lsp.format.outside": "{server} pyysi muuttamaan rivejä, joita tässä tiedostossa ei ole.",
+  "lsp.format.large": "Muotoiltuna se olisi suurempi kuin mitä tämä paneeli tallentaa.",
+  "lsp.format.slow": "{server} ei vastannut ajoissa.",
+  "lsp.look": "Katso uudelleen",
+  "lsp.turnOn": "Ota käyttöön…",
+  "lsp.turnOff": "Kytke pois",
+  "lsp.turnOff.why": "Pysäyttää sen ja unohtaa hyväksyntäsi tälle projektille",
+  "lsp.again": "Käynnistä uudelleen",
+  "lsp.consent.what":
+    "Käynnistetäänkö {server} tälle projektille? Tervin käynnistää sen nyt ja aina, kun avaat täällä tiedoston, jonka se lukee, kunnes kytket sen pois.",
+  "lsp.consent.program": "Ohjelma",
+  "lsp.consent.real": "Joka on",
+  "lsp.consent.args": "Argumentit",
+  "lsp.consent.noArgs": "ei mitään",
+  "lsp.consent.folder": "Kansio",
+  "lsp.consent.can":
+    "Se ajetaan sinun oikeuksillasi: se voi ajaa tämän projektin koodia ja käyttää verkkoa, eikä Tervin seuraa tai pysäytä sitä. Sille annetaan täällä avaamiesi tiedostojen teksti, tallentamattomat muokkaukset mukaan lukien.",
+  "lsp.consent.yes": "Käynnistä se tälle projektille",
+  "lsp.consent.no": "Ei nyt",
+  "viewer.link.external": "Avaa {url} selaimessasi tai sille valitsemassasi sovelluksessa",
+  "viewer.link.here": "Avaa {path} täällä",
+  "viewer.link.anchor": "Siirtyy siihen kohtaan tässä dokumentissa",
+  "viewer.link.noOpener": "{url} ei voitu avata: tässä koontiversiossa ei ole avaajaa.",
+  "review.count": "{n, plural, one {# muutosjoukko} other {# muutosjoukkoa}}",
+  "review.files": "{n, plural, one {# tiedosto} other {# tiedostoa}}",
+  "review.filesChanged": "{n, plural, one {# tiedosto muuttunut} other {# tiedostoa muuttunut}}",
+  "review.position": "Tiedosto {i}/{n}",
+  "review.more": "{n, plural, one {Näytä # tiedosto lisää} other {Näytä # tiedostoa lisää}}",
+  "review.scopeWord.uncommitted": "Commitoimatta",
+  "review.refresh": "Päivitä",
+  "review.refresh.busy": "Päivitetään",
+  "review.checkout.project": "Projektihakemistosi",
+  "review.notice.noChangeInScope":
+    "Polussa {path} ei ole commitoimatonta muutosta. Review näyttää, missä on.",
+  "review.notice.worktreeGone":
+    "Tuon agentin oma repositorion kopio ei ole enää auki. Review näyttää projektihakemiston.",
+  "review.changedBy": "muuttaja {who}",
+  "review.changedBy.none": "yksikään agentti ei ilmoittanut muuttaneensa sitä",
+  "review.empty.worktree":
+    "Ei commitoimattomia muutoksia haaralla {branch}. Työtä, jonka agentti on commitoinut haaralle, ei näytetä tässä.",
+  "review.empty.committed":
+    "Ei commitoimattomia muutoksia haaralla {branch}. Se, mitä sen haara commitoi, on yllä.",
+  "review.empty.project":
+    "Yhdelläkään tässä listatulla repositorion kopiolla ei myöskään ole muutoksia. Taskin kopio ei ole tässä listassa: se näytetään, kun Task on katselmoinnissa ja valittu yllä. Tervin ei koskaan commitoi puolestasi.",
+  "review.acceptFile": "Hyväksy tiedosto",
+  "review.rejectFile": "Hylkää tiedosto",
+  "review.acceptHunk": "Hyväksy hunk",
+  "review.rejectHunk": "Hylkää hunk",
+  "review.reject.hunk.confirm":
+    "Hylätäänkö tämä polun {path} hunk? Se ei ole missään commitissa eikä indeksissä, joten Tervin ei voi palauttaa sitä.",
+  "review.acceptAll": "{n, plural, one {Hyväksy # tiedosto} other {Hyväksy kaikki # tiedostoa}}",
+  "review.rejectAll": "Hylkää kaikki",
+  "review.reject.file.confirm":
+    "Hylätäänkö polun {path} muutokset, joita ei ole hyväksytty? Ne eivät ole missään commitissa eikä indeksissä, joten Tervin ei voi palauttaa niitä.",
+  "review.reject.all.confirm":
+    "Hylätäänkö muutokset, joita ei ole hyväksytty, {n, plural, one {# tiedostossa} other {# tiedostossa}}? Ne eivät ole missään commitissa eikä indeksissä, joten Tervin ei voi palauttaa niitä.",
+  "review.reject.do": "Hylkää",
+  "review.reject.cancel": "Peruuta",
+  "review.applying": "Sovelletaan",
+  "review.applied": "{done}/{n, plural, one {# tiedosto} other {# tiedostoa}} sovellettu.",
+  "review.failed": "{path} ei sovellettu: {reason}",
+  "review.changedSince":
+    "se muuttui sen jälkeen, kun Review luki sen. Katso sitä uudelleen ennen kuin hyväksyt tai hylkäät sen.",
+  "review.nothingToAccept":
+    "Täällä ei ole hyväksyttävää: jokainen muutos on stagetettu tai on tiedostossa, jota Tervin ei voi stagettaa.",
+  "review.accepted": "Jokainen tämän tiedoston muutos on stagetettu.",
+  "review.cannot.untracked":
+    "git ei vielä seuraa tätä tiedostoa, joten Tervin ei voi stagettaa eikä hylätä sitä. Käytä shellissä git addia tai poista se siellä.",
+  "review.cannot.outside":
+    "Tervin ei tehnyt tätä repositorion kopiota, joten se ei stageta eikä hylkää siinä mitään. Käytä gitiä shellissä.",
+  "review.cannot.binary": "Tervin ei voi stagettaa eikä hylätä binääritiedostoa. Käytä gitiä shellissä.",
+  "review.cannot.unmerged":
+    "Tässä tiedostossa on yhdistämisristiriita. Ratkaise se kohdassa Ristiriidat, yllä.",
+  "review.binary": "{path} on binääritiedosto. Tervin näyttää, että se muuttui, ei miten.",
+  "review.tests": "Testit: {passed} läpäisi, {failed} epäonnistui",
+  "review.tests.skipped": ", {n} ohitettu",
+  "review.tests.from": "viimeisin tämän agentin kirjaama ajo: {command}",
+  "review.tests.show": "Näytä epäonnistunut testi",
+  "review.attribution.noMerge": "Tervin ei yhdistä näitä.",
+  "review.attribution.fileLevel":
+    "Kohdistus on tiedostotasolla: tapahtumat nimeävät muuttuneen tiedoston, eivät rivejä.",
+  "review.attribution.fileLevel.overlap":
+    "Kohdistus on tiedostotasolla: tapahtumat nimeävät muuttuneen tiedoston, eivät rivejä, joten kyse on samasta tiedostosta eikä välttämättä samasta kohdasta.",
+  "connections.forwards.idle":
+    "Käynnistä avaa yhden ssh-yhteyden, joka kuljettaa jokaisen yllä määritetyn edelleenohjauksen.",
+  "connections.shortcut.palette": "Yhteydet komentopaletissa",
+  "palette.id.fixed": "Kiinteä: se on tiedostonimi ja se, mitä työtila tallentaa.",
+  "palette.id.new": "Viennin kirjoittama tiedostonimi ja se, mitä työtila tallentaa.",
+  "settings.acp.addedRunner":
+    "Lisätty: {name}. {runner} löytyi; tämän profiilin lisääminen ei ajanut pakettia {package}.",
+  "settings.acp.replaces":
+    "Sinulla on jo profiili, jolle tämä nimi kuuluu: {name}. Lisää korvaa sen komentoineen, ympäristöineen ja asetuksineen.",
+  "settings.acp.thePackage": "sen nimeämä paketti",
+  "settings.acp.unconfirmed": "Tervin ei voinut vahvistaa, että komento toimii.",
+  "settings.binding.noChord": "Tallenna ensin yhdistelmä tai sarja: sidonnalla ei ole mitään, mistä laueta.",
+  "settings.binding.pressChord": "Paina yhdistelmää. Escape peruuttaa.",
+  "settings.binding.pressFirst": "Paina sarjan ensimmäinen yhdistelmä. Escape peruuttaa.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "Tunnistamattomat näppäimet päätyvät yhä alustalle, joten kuolleet näppäimet ja IME-syöttö toimivat yhä.",
+  "settings.composer.emacs.why": "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f: mitä shellisi tekee.",
+  "settings.composer.native": "Natiivi",
+  "settings.composer.native.note": "Yhtään sidontaa ei varata. Valitse tila, jos kätesi odottavat sellaista.",
+  "settings.composer.native.why": "Täsmälleen sama kuin jokaisessa muussa tämän järjestelmän tekstikentässä.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Escape poistuu lisäystilasta. Viestikenttä näyttää NORMAALI tai LISÄYS, koska näkymätön tilallisuus on huonompi kuin ei modaalista muokkausta lainkaan.",
+  "settings.composer.vim.why": "Normaali- ja lisäystilat sekä painoa kantavat liikkeet ja operaattorit.",
+  "settings.discovered.found": "Löytyi",
+  "settings.discovered.runnerFound": "{runner} löytyi",
+  "settings.discovered.runnerFound.why":
+    "Tervin löysi ohjelman {runner}, joka noutaa ja ajaa paketin {name}. Se ei ole tarkistanut, että se pystyy siihen.",
+  "settings.discovered.runnerAbsent.why":
+    "Tervin ei löytänyt ohjelmaa {runner}, joka noutaa ja ajaa paketin {name}. Alla oleva huomautus kertoo, mitä etsittiin.",
+  "settings.tools.runner": "{runner}, paketille {name}",
+  "settings.discovered.foundNotReady": "Löytyi, ei valmis",
+  "settings.discovered.notFound": "Ei löytynyt",
+  "settings.discovered.unproven": "Ei voitu tarkistaa",
+  "settings.discovered.checked": "Tarkistettu {time}",
+  "settings.label.announcing": "Terminaalin tuloste luetaan ääneen",
+  "settings.label.notAnnouncing": "Terminaalin tulostetta ei lueta ääneen",
+  "settings.notice.fallbackCleared":
+    "Varatilamerkintä on tyhjennetty. Tästä lähtien avattavat paneelit yrittävät WebGL:ää uudelleen; jo avoimet säilyttävät liittämänsä piirtimen.",
+  "settings.notice.pasteHistoryEmptied": "Liittämishistoria on tyhjennetty. Mitään muuta ei säilytetä.",
+  "settings.notice.rendererAutomatic":
+    "Piirtimen valinta palautettiin automaattiseksi, ja mahdollinen aiempi askel alaspäin on pyyhitty merkinnöistä.",
+  "session.unread":
+    "Tervin ei voinut lukea viimeisintä istuntoasi. Se säilytetään sellaisenaan, eikä tämän ikkunan välilehtiä tallenneta sen päälle. Jos haluat luopua siitä ja tallentaa taas, kytke Asetuksissa Avaa viimeisin istunto uudelleen pois, mikä poistaa jokaisen ikkunan tallennetun istunnon, ja sitten päälle.",
+  "settings.notice.sessionDeleted": "Tallennettu asettelu ja terminaalituloste on poistettu.",
+  "settings.notice.sessionNotDeleted":
+    "Kaikkea tallennettua asettelua ja terminaalitulostetta ei poistettu, joten osa voi olla yhä tällä Macilla. Tervin yrittää uudelleen aina, kun se olisi tallentanut. Syy: {reason}",
+  "settings.notice.reopenNotStored":
+    "Asetusta Avaa viimeisin istunto uudelleen ei voitu tallentaa, joten seuraava käynnistys voi noudattaa aiempaa asetusta. Jos se oli pois päältä, käynnistys poistaa tallennetun asettelun ja terminaalitulosteen. Yritä uudelleen kytkemällä se taas. Syy: {reason}",
+  "settings.profile.loginShell": "kirjautumisshellisi",
+  "settings.profile.needsName": "Terminaaliprofiili tarvitsee nimen. Se näkyy valitsimessa.",
+  "settings.profile.unreadable":
+    "Tervin ei voinut lukea terminaaliprofiilejasi. Syy on ilmoituspalkissa; mitään ei ole muutettu.",
+  "settings.renderer.auto": "Automaattinen",
+  "settings.renderer.auto.why": "WebGL, joka astuu itse alaspäin, jos ajo ei selviä siitä.",
+  "settings.renderer.dom.why":
+    "xterm.js:n sisäänrakennettu piirrin. Näistä hitaampi ja se, jonka polulla ei ole näytönohjainta.",
+  "settings.renderer.none": "Yksikään paneeli ei ole vielä liittänyt piirrintä, joten ilmoitettavaa ei ole.",
+  "settings.renderer.webgl.why": "Nopein, ja se, joka voi viedä ikkunan mukanaan.",
+  "settings.newTab.terminal": "Terminaali",
+  "settings.newTab.worktree": "Git-worktree",
+  "settings.newTab.gone": "poistunut asettelu",
+  "settings.newTab.why":
+    "Mitä Uusi välilehti avaa. Uusi terminaali ja +-painike avaavat aina terminaalin. Tästä listasta valittu asettelu on itse tallentamasi; sen komennot kirjoitetaan tai näytetään sinulle ensin, kuten kun avaat sen itse.",
+  "settings.folder.default": "Oletus",
+  "settings.folder.focused": "Siellä, missä työskentelet",
+  "settings.folder.project": "Avoin projekti",
+  "settings.folder.home": "Kotikansiosi",
+  "settings.folder.choose": "Valitse kansio…",
+  "settings.folder.why":
+    "Oletus on oletusterminaaliprofiilisi kansio. Ilman sellaista välilehti ja paneeli alkavat siitä, missä työskentelet, ja ikkuna avoimessa projektissa. Jos täällä valitsemasi kansio on poissa, terminaali käynnistyy avoimessa projektissa.",
 };
 
 export const READ: LanguageFile["READ"] = {};
