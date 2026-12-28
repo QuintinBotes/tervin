@@ -1280,6 +1280,410 @@ export const LINES: LanguageFile["LINES"] = {
   "history.detail.request": "Die inspekteur hou 'n toestemmingsversoek, dus gaan 'n ry in die lys oop.",
   "block.noCommand": "(geen opdrag aangeteken nie)",
   "block.noExitStatus": "geen afsluitstatus gerapporteer nie",
+  "block.noExitStatus.why": "Die runtime het die uitkoms gerapporteer, maar nie 'n afsluitstatus nie",
+  "block.truncated.shell": "uitvoer by die vasleggingsperk afgekap",
+  "block.truncated.agent": "slegs 'n uittreksel: 'n begrensde monster van die runtime, nie die volle log nie",
+  "host.unknown": "'n masjien wat Tervin nie kan benoem nie",
+  "block.host.recorded": "Aangeteken op {host}",
+  "block.host.unknown":
+    "Geen host is vir hierdie Block aangeteken nie. Tervin weet nie op watter masjien dit geloop het nie, en aanvaar nie dat dit hierdie een is nie.",
+  "gate.stoppable": "kan gestop word",
+  "gate.unstoppable": "kan nie gestop word nie",
+  "inbox.label": "Besluite wat vir jou wag",
+  "inbox.count": "{n, plural, one {# besluit wag vir jou} other {# besluite wag vir jou}}",
+  "inbox.order": "gerangskik volgens wat hulle bereik",
+  "inbox.held": "wag al {age}",
+  "inbox.gate.stoppable.why":
+    "Tervin hou hierdie aksie terug en sal dit nie laat loop totdat jy antwoord nie.",
+  "inbox.gate.unstoppable.why":
+    "Tervin het hierdie aksie gesien en kan dit nie terughou nie. Jou antwoord word daarteen aangeteken.",
+  "inbox.reach.named": "{n, plural, one {# genoemde pad, die wydste} other {# genoemde paaie, die wydste}}",
+  "inbox.reach.none": "Tervin het geen paaie hier gevind nie, dus is dit nie bekend waar dit reik nie.",
+  "inbox.reach.none.why":
+    "blast_radius lees 'n opdragreël vir die paaie wat dit noem. Hierdie versoek dra geen een wat dit kon lees nie.",
+  "inbox.observed": "Tervin kon dit nie gestop het nie; om te antwoord, teken aan wat jy besluit het.",
+  "inbox.tooLate":
+    "Die agent wag nie meer vir hierdie een nie. Jou antwoord word steeds aangeteken en skep steeds enige vergunning wat jy kies.",
+  "inbox.detail": "Besonderhede",
+  "inbox.detail.why": "Risikokategorieë, newe-effekte, elke pad wat dit noem, en wat volg.",
+  "inbox.detail.elsewhere":
+    "Die blad beantwoord die versoek wat eerste gevra is, nie hierdie een nie. Antwoord dit eerder hier.",
+  "approval.notConfirmed.reEvaluate":
+    "Die oorspronklike versoek is geweier. Slegs 'n lopende workflow, notebook of trigger kan die wysiging laat loop, en dit moet eers Tervin Rules slaag.",
+  "approval.notConfirmed.unknown":
+    "Nie meer hangend nie: iets anders het dit beantwoord. Niks is hier besluit nie.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID het dit nie bevestig nie, dus is niks besluit nie. Die aksie het nie geloop nie en die versoek wag nog. Druk weer dieselfde antwoord om weer te probeer.",
+  "approval.notConfirmed.notNow":
+    "Dit kon nie nou beantwoord word nie, dus is niks besluit nie. Die aksie het nie geloop nie en die agent wag nog. Die kennisgewing sê hoekom.",
+  "approval.notConfirmed.unavailable":
+    "Tervin kon nie vir 'n vingerafdruk vra nie, dus is niks besluit nie. Die aksie het nie geloop nie en die versoek wag nog. Instellings → macOS → Sekuriteit en stelsel sê wat hierdie Mac gerapporteer het, en as jy “Vereis 'n vingerafdruk” daar afskakel, word hulle weer in die blad beantwoord.",
+  "approval.notConfirmed.undelivered":
+    "Die agent het opgehou wag vir hierdie antwoord, dus het dit dit nie gehoor nie en niks het daarop geloop nie.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin het daardie antwoord nie aanvaar nie, dus is niks besluit nie, en die versoek wag nog.",
+  "approval.onceOnly":
+    "Hierdie agent tree direk op Tervin se antwoord op, dus kan hierdie een versoek een keer toegelaat of geweier word, en niks blywends word daarvan gemaak nie.",
+  "approval.where.inspector": "die inspekteur",
+  "approval.where.queue": "die tou",
+  "approval.risk": "{level} risiko",
+  "approval.position": "1 van {n}",
+  "approval.heading.required": "Goedkeuring vereis",
+  "approval.heading.observed": "Aksie waargeneem",
+  "approval.held": "Dit word op jou antwoord teruggehou. Om te weier, weier dit werklik.",
+  "approval.heldPast": "Dit is op jou antwoord teruggehou, en sy sperdatum is verby.",
+  "approval.observed": "Tervin kon dit nie gestop het nie, en om te antwoord ontdoen dit nie.",
+  "approval.action.label": "die reël wat sal loop",
+  "approval.action.claim": "soos dit sal loop: 'n veranderlike wys as homself, nooit sy waarde nie",
+  "approval.action.writtenOut": "Uitgeskryf, met elke onsigbare karakter benoem:",
+  "approval.external.who": "eksterne nutsding",
+  "inbox.attach.sheetOnly":
+    "'n Lees van 'n voorskou word slegs op die goedkeuringsblad aangeheg, wat die adres wys waarvan dit geneem is.",
+  "inbox.external.sheetOnly":
+    "'n Opdrag van buite word slegs op die goedkeuringsblad toegelaat, waar elke karakter daarin uitgeskryf is.",
+  "approval.external.claim":
+    "Die naam is wat die nutsding homself oor die beheersok noem; Tervin kan dit nie nagaan nie.",
+  "approval.external.onceOnly":
+    "'n Opdrag van buite loop slegs op jou antwoord hier: een keer, presies soos gewys, of glad nie. Niks blywends word daarvan gemaak nie.",
+  "approval.section.why": "Hoekom jy gevra word",
+  "approval.section.affects": "Wat dit raak",
+  "approval.section.sideEffects": "Verwagte newe-effekte",
+  "approval.section.pointed": "Waarop dit gerig is",
+  "approval.leavesWorktree": "Dit reik buite die kopie van die repo wat aan hierdie Thread gegee is.",
+  "approval.tooLate.lead": "Die agent wag nie meer vir hierdie een nie.",
+  "approval.tooLate.rest":
+    "Om te antwoord, teken steeds jou besluit aan en skep enige vergunning wat jy kies, maar kan nie die aksie stop wat reeds deurgelaat is nie.",
+  "approval.cannotStop.lead": "Tervin kan nie hierdie aksie stop nie.",
+  "approval.cannotStop.rest":
+    "Die agent se eie runtime laat dit loop en besluit sy eie toestemmings. Tervin het dit geklassifiseer en aangeteken, en kan die hele Thread stop, maar om hier te weier, stop nie hierdie een nie. Dit is nie 'n sandbox nie.",
+  "approval.matchedRule": "Reël wat gepas het: {rule}",
+  "approval.deciding": "Teken tans jou besluit aan…",
+  "approval.answerable.label": "Kan beantwoord word van",
+  "approval.answerable.window": "hierdie venster",
+  "approval.answerable.socket":
+    "hierdie venster, en tervin ctl answer, wat dit slegs kan weier (eksterne beheer is aan)",
+  "approval.refusedVia": "Geweier deur {tool}.",
+  "approval.refusedVia.audit": "Oudit",
+  "approval.defer.held":
+    "Niks is besluit nie. Die versoek bly hangend en die aksie bly geblokkeer; jy antwoord dit in {where}.",
+  "approval.defer.observed":
+    "Niks is besluit nie. Die versoek bly hangend en skuif na {where}. Tervin kon hierdie aksie in elk geval nie gestop het nie.",
+  "approval.defer.label": "Antwoord in {where}",
+  "approval.edit.why":
+    "Weier die oorspronklike reël. Slegs 'n lopende workflow, notebook of trigger kan die wysiging laat loop, en dit moet eers Tervin Rules slaag. 'n Agent se versoek kan nie gewysig word nie: sy runtime het geen manier om 'n ander opdrag te ontvang nie.",
+  "approval.edit.label": "Laat gewysigde reël loop as Tervin Rules dit toelaat",
+  "approval.allowOnce": "Laat een keer toe",
+  "approval.attachOnce": "Heg een keer aan",
+  "approval.refuseAttach": "Weier",
+  "approval.acknowledge": "Erken",
+  "approval.allowTask": "Laat toe vir hierdie taak",
+  "approval.acknowledgeTask": "Erken vir hierdie taak",
+  "approval.allowWorkspace": "Laat toe vir hierdie werkruimte",
+  "approval.acknowledgeWorkspace": "Erken vir hierdie werkruimte",
+  "approval.workspace.why": "Geld slegs vir hierdie presiese aksie, nie vir soortgelykes nie",
+  "approval.dontRun": "Moenie dit laat loop nie",
+  "approval.recordRefusal": "Teken 'n weiering aan",
+  "approval.alwaysDeny": "Weier dit altyd",
+  "approval.alwaysDeny.why":
+    "Weier dit en voeg 'n reël by wat hierdie reël van nou af weier, hoe dit ook al gespasieer is en wie ook al vra. Jy kan dit in Instellings verwyder.",
+  "approval.alwaysDeny.name": "Altyd geweier vanuit 'n goedkeuring",
+  "approval.alwaysDeny.reason": "Die gebruiker weier dit altyd.",
+  "deck.group.waiting": "Wag vir jou",
+  "deck.group.working": "Werk",
+  "deck.group.failed": "Misluk",
+  "deck.group.done": "Klaar",
+  "deck.group.idle": "Ledig of onbekend",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Wat Tervin self doen",
+  "deck.background.heading": "Agtergrond · {n}",
+  "deck.background.line": "Niks daarvan is 'n agent nie en niks daarvan wag vir jou nie.",
+  "deck.heading.reading": "Lees tans wat hierdie projek laat loop het",
+  "deck.heading.unread": "Wat hierdie projek laat loop het, kon nie gelees word nie",
+  "deck.heading.none": "Nog geen agente nie",
+  "deck.heading.waiting":
+    "{waiting} van {total, plural, one {# agent} other {# agente}} {waiting, plural, one {het} other {het}} jou nodig",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, geeneen wag vir jou nie} other {# agente, geeneen wag vir jou nie}}",
+  "deck.newThread.why": "Begin 'n Thread, en laat enige lopende een aangaan",
+  "deck.newThread.whyChord": "Begin 'n Thread, en laat enige lopende een aangaan ({chord})",
+  "deck.forgetAll": "Vee geskiedenis uit",
+  "deck.forgetAll.why": "Vergeet elke aangetekende Thread. Blocks word nie geraak nie.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Vergeet # aangetekende Thread? Sy tydlyn gaan; die Blocks wat dit opgelewer het, bly.} other {Vergeet # aangetekende Threads? Hulle tydlyne gaan; die Blocks wat hulle opgelewer het, bly.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Vergeet elke aangetekende Thread, {n} of meer? Hulle tydlyne gaan; die Blocks wat hulle opgelewer het, bly.",
+  "deck.forgetAll.do": "Vergeet hulle",
+  "deck.forgetAll.cancel": "Kanselleer",
+  "deck.filter.placeholder": "Filtreer volgens titel, runtime of gids",
+  "deck.filter.label": "Filtreer Threads",
+  "deck.filter.count": "{shown} van {total}",
+  "deck.filter.clear": "Maak skoon",
+  "deck.filter.clear.why": "Wys elke Thread weer",
+  "deck.decisions": "{n, plural, one {# besluit} other {# besluite}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# besluit} other {# besluite}} oor {threads, plural, one {# wagtende Thread} other {# wagtende Threads}}, insluitend enige wat aan geen Thread behoort nie",
+  "deck.rename": "Hernoem",
+  "deck.rename.label": "Hernoem {title}",
+  "deck.rename.why": "Gee “{title}” 'n naam van jou eie",
+  "deck.title.why": "{title}\nDubbelklik om te hernoem",
+  "deck.age.why": "Sedert hierdie Thread se laaste gebeurtenis",
+  "deck.interrupted": "het nie die herbegin oorleef nie · was {doing}",
+  "deck.interrupted.why":
+    "Hierdie Thread het nie die herbegin oorleef nie. Die agent het geloop as 'n kind van die venster wat toegemaak het, dus was daar niks oor om weer aan te koppel nie. Dit was {doing}{where}.",
+  "deck.interrupted.in": " in {cwd}",
+  "deck.providerGated": "deur verskaffer beheer",
+  "deck.gate.why": "Tervin hou hierdie Thread se aksies terug en wag vir 'n antwoord voordat hulle loop.",
+  "deck.cost.why": "Wat hierdie runtime tot dusver gerapporteer het dat dit bestee is.",
+  "deck.cost.none": "nie gerapporteer nie",
+  "deck.cost.none.why":
+    "Geen kostemomentopname het aangekom nie. 'n Runtime wat nie sy beurte prys nie, stuur geen een nie, en 'n gestoorde Thread het geen gebeurtenisse totdat dit oopgemaak word nie.",
+  "deck.plan": "Plan",
+  "deck.plan.why": "Maak hierdie Thread se plan oop",
+  "deck.forget": "Vergeet",
+  "deck.forget.why": "Vergeet “{title}”: die tydlyn gaan, sy Blocks bly",
+  "agents.role.none": "geen rol nie",
+  "agents.role.why":
+    "Die Role wat gegee is aan die Task wat hierdie Thread begin het, soos dit by die begin was.",
+  "agents.role.level.why":
+    "Die Role waaronder hierdie Thread begin is, en sy toestemmingsvlak, wat by die begin vasgemaak is. Die vlak is strenger as jou reëls, nooit losser nie, en dek die aksies waaroor hierdie agent Tervin vra.",
+  "agents.role.none.why":
+    "Hierdie Thread is nie vanuit 'n Task met 'n Role begin nie, dus word geeneen genoem nie. 'n Profiel noem 'n konfigurasie en 'n runtime-id 'n program, en geeneen is 'n Role nie.",
+  "agents.spec.none": "geen spec nie",
+  "agents.spec.none.why":
+    "Niks in hierdie weergawe skryf 'n spec nie, dus het geen Thread een om na te skakel nie. Die Specs-oppervlak vul dit in fase 3 in.",
+  "agents.duration.why":
+    "Tussen die eerste ding wat hierdie Thread gesien is doen en die laaste. 'n Lopende Thread se laaste ding is nie klaar nie, dus tel dit op.",
+  "agents.duration.none.why":
+    "Niks is op hierdie Thread waargeneem nie, dus is daar nie twee ente om tussen te meet nie. 'n Thread wat uit die databasis teruggelees is, het geen gebeurtenisse totdat dit oopgemaak word nie.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Houer",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Gedeel",
+  "agents.absent": "nie aangeteken nie",
+  "agents.isolation.none.why":
+    "Tervin het nie hierdie Thread geplaas nie, dus is waar sy wysigings beland nie iets wat Tervin sien besluit het nie.",
+  "agents.kebab.terminal": "Maak in Terminal oop",
+  "agents.timeline.close": "Alle agente",
+  "agents.timeline.close.why":
+    "Wys weer elke agent. “{title}” bly loop, bly gekies, en die boodskapveld hieronder stuur steeds daaraan.",
+  "agents.inbox.way": "Jou antwoorde word in Geskiedenis aangeteken.",
+  "agents.start": "Begin agent",
+  "agents.group.waiting": "Wag vir jou",
+  "agents.group.running": "Loop",
+  "agents.group.finished": "Klaar",
+  "agents.flagged": "Gevlag omdat {reason}",
+  "agents.openTerminal": "Maak in terminaal oop",
+  "agents.openPane": "Maak sy paneel oop",
+  "agents.answerTerminal": "Antwoord in terminaal",
+  "agents.open": "Maak oop",
+  "agents.stop": "Stop",
+  "agents.running.for": "loop al {span}",
+  "agents.pinned.label": "Agente, langs die terminaal vasgespeld",
+  "agents.pinned.title": "Agente",
+  "agents.pinned.word": "Vasgespeld",
+  "agents.pinned.close": "Maak die vasgespelde Agents-paneel toe",
+  "agents.pinned.narrow":
+    "Die Agents-paneel is vasgespeld en word nie geteken nie: daarlangs sou die terminaal minder as 80 kolomme hê. Maak die venster wyer om dit te sien.",
+  "agents.pinned.none": "Nog geen agent-Threads nie.",
+  "agents.stop.why": "Stop die beurt wat aan die gang is. Die sessie bly oop.",
+  "agents.reviewChanges": "Review veranderings",
+  "agents.reviewChanges.why": "Tervin het hierdie agent 'n worktree van sy eie gegee; Review lees dit.",
+  "agents.terminal": "Maak terminaal oop",
+  "agents.terminal.why":
+    "'n Shell van jou eie in hierdie agent se worktree. Wat jy daar laat loop, is joune en word nie teen die agent getel nie.",
+  "agents.outside": "Nie deur Tervin begin nie",
+  "agents.outside.note":
+    "Tervin kan hierdie agent se opdragte sien, maar kan hulle nie onderbreek of stop nie.",
+  "agents.observedAt": "waargeneem {time}",
+  "agents.question.absent":
+    "Tervin hou geen oop vraag van hierdie agent nie, dus kan dit nie die antwoorde hier teken nie. As dit vra, is die vraag in sy terminaal.",
+  "agents.question.mayEnd": "Totdat jy aan 'n vraag begin, mag {agent} dit onbeantwoord beëindig.",
+  "agents.question.pickSeveral": "Meer as een kan gekies word, en dan saam gestuur word.",
+  "agents.question.send": "Stuur antwoord",
+  "agents.question.sent": "Gekies: {answer}. {agent} het dit nog nie bevestig nie.",
+  "agents.question.together": "Vrae wat saam gevra is, word saam beantwoord sodra elkeen 'n antwoord het.",
+  "agents.question.timedOut": "tyd verstreke, onbeantwoord",
+  "agents.approval.elsewhere":
+    "Tervin hou nie hierdie versoek terug nie, dus kan dit nie hier beantwoord word nie. Die agent vra in sy terminaal.",
+  "agents.review.elsewhere": "Die agent het vir 'n review gevra. Sy terminaal sê waarvan.",
+  "agents.rebuild": "Herbou indeks",
+  "agents.rebuild.why":
+    "Loop weer deur die projek. Die ry wat dit hieronder byvoeg, sê wat die deurloop gevind het, of hoekom dit gestop het.",
+  "thread.profile.shadowed":
+    "Twee profiele is onder die id \"{id}\" gestoor, en alles wat 'n profiel oplos, neem die eerste, dus kan hierdie ry nie gekies of begin word nie. Gee een 'n ander id.",
+  "thread.profile.shadowedIn":
+    "Twee profiele is onder die id \"{id}\" gestoor, en alles wat 'n profiel oplos, neem die eerste, dus kan hierdie ry nie gekies of begin word nie. Gee een 'n ander id in {path}.",
+  "thread.fill.multiline":
+    "Die teks is verskeie reëls, en 'n paneel laat elke reël loop wat deur 'n nuwe reël beëindig word, dus is niks ingevul nie en niks het geloop nie. Stuur dit eerder aan 'n agent: ⌘I ruil die roete om.",
+  "thread.fill.noPane": "Geen paneel het fokus nie, dus is daar nêrens om in te vul nie.",
+  "thread.fill.noShell":
+    "Die gefokusde paneel het geen shell wat hierdie venster kan bereik nie, dus is niks ingevul nie.",
+  "thread.turnLimit.unstated":
+    "Hierdie runtime rapporteer dat 'n beurt reeds aan die gang is. Dit het nie gesê hoekom 'n tweede een geweier word nie.",
+  "thread.turnLimit.held":
+    "{reason} Tervin hou jou volgende prompt en stuur dit wanneer hierdie beurt eindig.",
+  "thread.held.overCap":
+    "Tervin kon nie {count, plural, one {# gebeurtenis} other {# gebeurtenisse}} hou wat vir “{title}” aangekom het voordat hierdie venster die Thread geregistreer het nie. Sy tydlyn hier ontbreek hulle.",
+  "thread.held.evicted":
+    "Gebeurtenisse het aangekom vir meer as {max} Threads wat hierdie venster nog nie geregistreer het nie, en die oudste een is weggegooi om plek te maak. Daardie Thread se tydlyn hier ontbreek hulle.",
+  "thread.return.why": "Gaan terug na die oppervlak, die Thread en die paneel waarvandaan jy gekom het.",
+  "thread.interrupt": "Onderbreek",
+  "thread.interrupt.why": "Stop die beurt wat aan die gang is. Die sessie bly oop en kan nog 'n prompt kry.",
+  "thread.interrupt.failed": "Die beurt is nie onderbreek nie, dus loop dit nog: {reason}",
+  "thread.route.line": "Roete: {rule} · {runtime} · profiel {profile}",
+  "thread.route.good": "Goed",
+  "thread.route.wrongAgent": "Verkeerde agent",
+  "thread.route.failed": "Misluk",
+  "thread.route.rateFailed": "Die gradering is nie gestoor nie: {reason}",
+  "thread.none": "Geen Thread loop nie",
+  "thread.timeline.label": "Thread-tydlyn",
+  "thread.earlier.count.one": "1 vroeëre gebeurtenis word nie gewys nie.",
+  "thread.earlier.count": "{n} vroeëre gebeurtenisse word nie gewys nie.",
+  "thread.earlier.show": "Wys vroeëre gebeurtenisse",
+  "thread.earlier.asking": "Lees tans vroeëre gebeurtenisse",
+  "thread.earlier.none": "Daar is geen vroeëre gebeurtenisse nie.",
+  "thread.earlier.unreadable.one": "1 gestoorde gebeurtenis kon nie gelees word nie.",
+  "thread.earlier.unreadable": "{n} gestoorde gebeurtenisse kon nie gelees word nie.",
+  "thread.perms.tervin": "Tervin Rules beheer hierdie Thread met 'n gate",
+  "thread.perms.provider": "Verskaffer se eie goedkeurings",
+  "thread.protocol.acp": "Praat ACP v{version}, soos die agent geantwoord het toe hierdie sessie begin het.",
+  "thread.route.label": "Stuur aan",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminaal",
+  "thread.route.agent.why": "Stuur die teks as 'n prompt aan die agent. ⌘I ruil die roete om.",
+  "thread.route.terminal.why":
+    "Tik die teks by die gefokusde paneel se prompt. Geen Return word saam daarmee gestuur nie; jou shell se sleutelbindings geld. ⌘I ruil die roete om.",
+  "thread.profile.label": "Agentprofiel",
+  "thread.profile.why": "Watter agent en rekening om te gebruik",
+  "thread.profile.shadowedTag": " · tweede profiel onder hierdie id",
+  "thread.profile.sensitive": "Hierdie profiel gebruik 'n werk- of gedeelde rekening",
+  "thread.profile.badge": "{badge}-rekening",
+  "thread.profile.badge.shared": "gedeel",
+  "thread.profile.none": "Geen agentprofiel gekonfigureer nie",
+  "thread.share": "Deel die projekgids",
+  "thread.share.why":
+    "'n Thread kry by verstek 'n git-worktree van sy eie, wat agente uit mekaar se lêers hou. Deel rig dit op die gids waarin jy werk, waar werk wat nie gecommit is nie, lê.",
+  "thread.appliesToNext": " Geld vir die volgende Thread, nie die een wat loop nie.",
+  "thread.vim.why": "Escape vir normale modus, i om in te voeg",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "INSERT",
+  "thread.reasoning.show": "Wys redenering",
+  "thread.reasoning.hide": "Versteek redenering",
+  "thread.reasoning.why": "Redenering word by verstek ingevou gehou",
+  "thread.reasoning.measured":
+    "Nog geen redeneringsteks in hierdie Thread nie. 'n Telling daarvan het aangekom, en word bo die boodskapveld gewys terwyl 'n beurt loop.",
+  "thread.reasoning.absent":
+    "Geen redenering in hierdie Thread nie: nóg die teks nóg 'n telling het aangekom.",
+  "thread.reasoning.meter": "Redenering · ",
+  "thread.reasoning.tokens": "~{n} tokens",
+  "thread.composer.terminal":
+    "Skryf een reël. ⌘⏎ tik dit by die paneel se prompt sonder Return; jou shell se sleutelbindings geld.",
+  "thread.composer.reply": "Antwoord die agent… @ heg 'n lêer aan of rig tot 'n lewendige Thread",
+  "thread.composer.steer": "Stuur die lopende beurt. ⌘⏎ stuur dit daarin.",
+  "thread.composer.joins": "Die agent werk. ⌘⏎ stuur dit in dieselfde gesprek sonder om die beurt te stop.",
+  "thread.composer.start": "Beskryf 'n taak. @ heg 'n lêer aan of rig tot 'n lewendige Thread, ⌘⏎ stuur.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Boodskap aan {handle}",
+  "thread.composer.restStart": "Beskryf 'n taak vir 'n nuwe agent",
+  "thread.composer.restTerminal": "Skryf 'n reël vir hierdie paneel se prompt",
+  "thread.composer.sends": "om te stuur",
+  "thread.composer.interrupts": "om te onderbreek",
+  "thread.attachments.clear": "Maak skoon",
+  "thread.attachments.lead":
+    "{n, plural, one {# aanhangsel gaan saam met hierdie prompt} other {# aanhangsels gaan saam met hierdie prompt}}",
+  "thread.attachments.remove": "Verwyder",
+  "thread.held":
+    "{n, plural, one {Deur Tervin gehou. Gestuur wanneer hierdie beurt eindig.} other {Deur Tervin gehou. In volgorde gestuur, een per beurt, vanaf die einde van hierdie beurt. # wag.}}",
+  "thread.held.attachments": "{n, plural, one {# aanhangsel} other {# aanhangsels}}",
+  "thread.held.cancel": "Kanselleer",
+  "thread.held.cancel.why": "Laat vaar hierdie prompt. Niks is gestuur nie, dus word niks onderbreek nie.",
+  "thread.held.stopped":
+    "Deur Tervin gehou. Die eerste is nie gestuur nie, en niks hier gaan totdat jy dit weer stuur of dit kanselleer nie.",
+  "thread.held.unsent": "Die stuur daarvan het misluk: {reason}",
+  "thread.held.ended": "Die sessie het geëindig voordat dit gestuur kon word.",
+  "thread.held.again": "Stuur weer",
+  "thread.held.drop.why": "Verwyder hierdie prompt en wat daaraan aangeheg is.",
+  "thread.send.type": "Tik in die paneel",
+  "thread.send.working": "Werk tans…",
+  "thread.send.hold": "Hou",
+  "thread.send.send": "Stuur",
+  "thread.send.start": "Begin Thread",
+  "thread.send.stop": "Stop",
+  "threads.column.label": "Threads",
+  "threads.feedLost": "Hierdie venster hoor nie Thread-opdaterings nie, dus mag wat dit wys verouderd wees.",
+  "threads.feedLost.reload": "Herlaai",
+  "threads.rate": "{rate} tok/s",
+  "threads.rate.why":
+    "Gemeet tussen die laaste twee gebruiksmomentopnames wat hierdie runtime gestuur het. Nie 'n gemiddelde van die run nie.",
+  "threads.deadline.open": "wag vir jou antwoord",
+  "threads.deadline.open.why": "Die agent wag so lank as wat jy neem.",
+  "threads.deadline.hook": "sowat {n} sekondes gehou",
+  "threads.deadline.hook.why":
+    "'n Claude Code-hook: word sowat {n} sekondes gehou, en dan word die nutsdingoproep geweier. Die versoek bly hier, en jou antwoord word steeds aangeteken.",
+  "threads.deadline.passed": "nie betyds beantwoord nie",
+  "threads.kebab.pause": "Onderbreek",
+  "threads.kebab.kill": "Maak dood",
+  "threads.kebab.cleanup": "Ruim worktree op",
+  "threads.kebab.bundle": "Kopieer konteksbundel",
+  "threads.kebab.window": "Maak in nuwe venster oop",
+  "threads.kebab.split": "Maak in 'n verdeling oop",
+  "threads.kebab.resume": "Hervat",
+  "threads.kept.back":
+    "{n, plural, one {# agent het} other {# agente het}} aangegaan terwyl Tervin toe was. Wat {n, plural, one {dit} other {hulle}} intussen gevra het, is nie beantwoord nie, en word nou gevra.",
+  "threads.kept.unread":
+    "Tervin kon nie kyk vir agente wat aan die loop gehou is terwyl dit toe was nie, dus loop een dalk nog: {reason}",
+  "threads.resume.offer":
+    "Hervat, in sy kieslys, begin dit weer met sy runtime se eie hervatting, waar dit geloop het, onder die profiel, modus, Role en tokenperk op sy rekord. Tervin stuur dit geen prompt nie, en die beurt waarin dit was, word nie deur Tervin voortgesit nie.",
+  "threads.resume.unrecorded":
+    "Tervin het geen rekord van hoe hierdie Thread begin is nie, dus kan dit dit nie hervat nie: dit is begin voordat Tervin een gehou het, in 'n paneel gesien, in 'n houer laat loop, of gestop.",
+  "threads.resume.noSession":
+    "{runtime} het geen sessie-id vir hierdie Thread gerapporteer nie, dus is daar niks om te hervat nie.",
+  "threads.resume.done":
+    "Tervin het “{title}” weer met sy gestoorde sessie-id begin en geen prompt daaraan gestuur nie. Of sy runtime die sessie teruggeneem het, blyk wanneer dit antwoord.",
+  "threads.kebab.fork": "Vurk na 'n nuwe worktree",
+  "threads.fork.ask":
+    "Vurk dit? 'n Nuwe Thread kry 'n kopie van die gesprek en sy eie worktree, gesny by die laaste commit hier. Veranderings wat nie gecommit is nie, word nie oorgedra nie. Geen prompt word gestuur nie, en Tervin verander niks in hierdie Thread nie.",
+  "threads.fork.confirm": "Vurk",
+  "threads.fork.done":
+    "'n Vurk van “{title}” is in sy eie worktree begin. Veranderings wat nie gecommit is nie, is nie oorgedra nie, en geen prompt is gestuur nie.",
+  "threads.fork.from": "Gevurk van “{title}”",
+  "threads.fork.fromForgotten": "Gevurk van 'n Thread wat hierdie venster nie lys nie",
+  "threads.fork.off": "Vurk is af: {why}",
+  "threads.fork.busy": "'n beurt is aan die gang. Vurk hierdie Thread wanneer dit eindig.",
+  "threads.fork.task":
+    "hierdie Thread werk aan 'n Task, en een agent hou 'n Task op 'n slag. Kopieer konteksbundel, en plak dit dan in 'n nuwe Thread.",
+  "threads.fork.unrecorded":
+    "Tervin het geen rekord van 'n gesprek wat dit vir hierdie Thread kan kopieer nie. Kopieer konteksbundel, en plak dit dan in 'n nuwe Thread.",
+  "threads.fork.unseen":
+    "Tervin het nie gesien dat hierdie runtime 'n gesprek kopieer nie. Kopieer konteksbundel, en plak dit dan in 'n nuwe Thread.",
+  "threads.kebab.compact": "Verkort die gesprek",
+  "threads.compact.ask":
+    "Vra die agent om dit te verkort? Dit vervang die vroeëre deel van wat dit onthou met 'n opsomming wat dit skryf. Besonderhede kan verlore gaan, dit kan nie hier ontdoen word nie, en dit gebruik tokens. Hierdie tydlyn bly heel.",
+  "threads.compact.confirm": "Verkort",
+  "threads.compact.off": "Verkort is af: {why}",
+  "threads.compact.busy": "'n beurt is aan die gang. Verkort die gesprek wanneer dit eindig.",
+  "threads.compact.none": "Tervin hou geen sessie van hierdie Thread om te vra nie.",
+  "threads.compact.unseen": "Tervin weet van geen manier waarop hierdie runtime dit kan doen nie.",
+  "threads.kebab.reason.record":
+    "Tervin hou geen sessie vir hierdie Thread nie, dus is daar niks om te onderbreek of te beëindig nie. Tervin het ook geen opdrag wat 'n tweede venster op 'n Thread oopmaak nie.",
+  "threads.kebab.reason.window":
+    "Tervin het geen opdrag wat 'n tweede venster op 'n Thread oopmaak nie, dus doen Maak in nuwe venster oop nog niks nie.",
+  "threads.pause.none":
+    "Geen beurt was aan die gang teen die tyd dat Onderbreek gedruk is nie, dus is niks onderbreek nie.",
+  "threads.kebab.reason.idle":
+    "Geen beurt is aan die gang nie, dus is daar niks om te onderbreek nie. Tervin het ook geen opdrag wat 'n tweede venster op 'n Thread oopmaak nie.",
+  "threads.kebab.reason.both":
+    "Hierdie runtime het nie gerapporteer dat 'n beurt onderbreek kan word nie, en Tervin het geen opdrag wat 'n tweede venster op 'n Thread oopmaak nie.",
+  "threads.bundle.copied":
+    "Die inligtingstuk is op die knipbord. Niks is gestuur nie: plak dit waar jy ook al wil hê dit gelees moet word.",
+  "threads.bundle.refused":
+    "Die inligtingstuk is gebou en die knipbord het dit geweier, dus is niks gekopieer nie.",
+  "thread.model.label": "Model",
+  "thread.model.why": "Met watter model 'n Thread begin.{scope}",
+  "thread.effort.label": "Inspanning",
+  "thread.effort.why": "Hoeveel redenering om te bestee.{scope}",
+  "thread.effort.perModel":
+    "Hierdie runtime publiseer redeneringsvlakke per model. Kies 'n model om dié te sien wat dit aanvaar.",
 };
 
 export const READ: LanguageFile["READ"] = {};
