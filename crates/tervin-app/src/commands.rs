@@ -1467,6 +1467,14 @@ pub fn pane_places(
     }
 }
 
+/// The files the calling window holds an edit of that is not in them yet, whole each time (#1025).
+/// The edit itself stays in the window: quitting only has to name what it would lose.
+#[tauri::command]
+pub fn unsaved_files(state: State<'_, Arc<AppState>>, window: tauri::Window, paths: Vec<String>) {
+    let mut windows = state.unsaved_files.lock();
+    windows.insert(window.label().to_string(), paths);
+}
+
 /// Which pane the calling window's keyboard is in, or none: an agent paused there goes on, and one
 /// there is not paused (#1006).
 #[tauri::command]

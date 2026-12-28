@@ -4753,6 +4753,9 @@ The banner for a password question is decided here too, from the terminal's `sec
 second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
 A log out, restart or shut down is never asked about, and neither is an `e2e` build.
+It asks only when something runs or cannot be judged (#1025). Idle is what a shell on this machine said of
+itself, or, for a kept terminal no window has shown, that the shell is the program in front. Unsaved edits are
+the window's (`components/drafts.ts`), which sends their paths and not their text (`unsaved_files`).
 
 **`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
 draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and

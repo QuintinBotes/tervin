@@ -199,7 +199,8 @@ them again as they are, and says which sessions are live. A process of Tervin's 
 them. It starts with Tervin and never at login, it ends five minutes after nothing uses it, and if
 nothing connects to it for seven days it ends with the terminals in it. Agents Tervin started still end when it quits.
 
-- **Quitting** names the terminals that go on. "Quit and End Terminals" ends them all.
+- **Quitting** asks only when a command or an agent runs, when Tervin cannot tell, or when a file has unsaved
+  changes. The question names the terminals that go on, and "Quit and End Terminals" ends them all.
 - **Settings, Shell** lists them, also after a relaunch, with a Stop on each. The switch "Keep terminals
   running when Tervin quits" is there too, and applies from the next launch:
   off, new terminals end with Tervin and ones already kept stay until you stop them.

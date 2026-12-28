@@ -36,8 +36,8 @@ shell itself is in front, and where a window shows the pane, its shell reports c
 and it is on this machine. Everything else counts as running. `question` is `None` when nothing runs
 and nothing is unknown.
 
-An edit in Tervin's own file panel or notebook lives in the page and ends with it. The host did not know of one, and
-the question at quitting named terminals by accident only. New command: `unsaved_files(paths)`, sent
+An edit in Tervin's own file panel or notebook lives in the page and ends with it. The host did not know of one:
+the question that idle terminals always raised was the only thing in the way. New command: `unsaved_files(paths)`, sent
 by a window whenever the list changes and held per window, as `pane_places` is. Quitting names them.
 
 ## Not done

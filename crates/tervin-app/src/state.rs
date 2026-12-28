@@ -1244,6 +1244,8 @@ pub struct AppState {
     /// of [`PaneState`]: an attach replaces that record, and a place is the window's fact
     /// about its own layout, whichever path the pane's session arrived by.
     pub pane_places: Mutex<HashMap<String, Vec<crate::macos::notify::program::Place>>>,
+    /// The files each window holds an unsaved edit of, for the question at quitting (#1025).
+    pub unsaved_files: Mutex<HashMap<String, Vec<String>>>,
     /// Workspace windows the person closed in this run (#330). Their webview's last save
     /// is dropped, so a closed window is not offered again at the next launch.
     pub closed_windows: Mutex<HashSet<String>>,
@@ -1780,6 +1782,7 @@ impl AppState {
             pane_order: Mutex::new(()),
             program_banners: Mutex::new(HashMap::new()),
             pane_places: Mutex::new(HashMap::new()),
+            unsaved_files: Default::default(),
             closed_windows: Mutex::new(HashSet::new()),
             window_openings: Mutex::new(HashMap::new()),
             retained_scrollback: Mutex::new(HashMap::new()),

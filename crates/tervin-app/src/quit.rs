@@ -22,11 +22,18 @@ pub struct Running {
     pub terminals: Vec<String>,
     /// Which those are, in the same order.
     pub terminal_ids: Vec<PaneId>,
+    /// Whether something runs in one of `terminals`, or Tervin cannot tell. Idle ones go on as
+    /// they are, so they alone are no reason to ask (#1025).
+    pub terminals_busy: bool,
     /// The supervisor did not say what it holds, so `terminals` is only what this window knows.
     pub terminals_unread: bool,
-    /// Panes that would end and whose shell reports no commands, so nothing seen there is not
-    /// nothing running.
+    /// Panes that would end and that Tervin cannot see into: the shell reports no commands, or
+    /// the pane is on another machine. Nothing seen there is not nothing running.
     pub unseen: usize,
+    /// Panes whose supervisor this window lost. Whether they run is not known.
+    pub lost: usize,
+    /// Files with an edit in a window that is not in them yet.
+    pub unsaved: Vec<String>,
 }
 
 /// Most lines named under one heading. An alert does not scroll, and one taller than a small
@@ -53,20 +60,40 @@ pub enum Answer {
 /// The question, or `None` when quitting can just happen.
 pub fn question(running: &Running) -> Option<Question> {
     let mut parts = Vec::new();
+    if !running.unsaved.is_empty() {
+        parts.push(listed(
+            "Quitting loses unsaved changes in:",
+            &running.unsaved,
+        ));
+    }
     if !running.ends.is_empty() {
         parts.push(listed("Quitting ends:", &running.ends));
     }
     match running.unseen {
         0 => {}
         1 => parts.push(
-            "Quitting ends 1 pane without shell integration. Tervin cannot see whether \
-             anything runs in it."
+            "Quitting ends 1 pane without shell integration or on another machine. Tervin \
+             cannot see whether anything runs in it."
                 .to_string(),
         ),
         n => parts.push(format!(
-            "Quitting ends {n} panes without shell integration. Tervin cannot see whether \
-             anything runs in them."
+            "Quitting ends {n} panes without shell integration or on another machine. Tervin \
+             cannot see whether anything runs in them."
         )),
+    }
+    match running.lost {
+        0 => {}
+        1 => parts.push("Tervin lost sight of 1 terminal, which may still run.".to_string()),
+        n => parts.push(format!(
+            "Tervin lost sight of {n} terminals, which may still run."
+        )),
+    }
+    let asks = !parts.is_empty()
+        || running.terminals_busy
+        || running.terminals_unread
+        || !running.goes_on.is_empty();
+    if !asks {
+        return None;
     }
     if !running.terminals.is_empty() {
         parts.push(all_listed(
@@ -82,7 +109,7 @@ pub fn question(running: &Running) -> Option<Question> {
     if !running.goes_on.is_empty() {
         parts.push(listed("Going on without Tervin:", &running.goes_on));
     }
-    (!parts.is_empty()).then(|| Question {
+    Some(Question {
         title: "Quit Tervin?".to_string(),
         text: parts.join("\n\n"),
         ends_terminals: running.terminal_ids.clone(),
@@ -124,13 +151,20 @@ pub fn running(state: &AppState) -> Running {
         .panes
         .read()
         .iter()
-        // A pane whose supervisor was lost is out of this process's hands already.
-        .filter(|(_, pane)| !pane.exited && pane.supervisor_lost.is_none())
+        .filter(|(_, pane)| !pane.exited)
+        // Out of this process's hands already, and not known to have ended.
+        .filter(|(_, pane)| {
+            let lost = pane.supervisor_lost.is_some();
+            found.lost += usize::from(lost);
+            !lost
+        })
         .map(|(id, pane)| {
             (
                 id.clone(),
                 pane.builder.open_block_id().is_some(),
-                pane.builder.reports_commands(),
+                // Only its own shell, on this machine, can say that nothing runs.
+                pane.builder.reports_commands()
+                    && pane.builder.host() == crate::commands::LOCAL_HOST,
             )
         })
         .collect();
@@ -139,7 +173,7 @@ pub fn running(state: &AppState) -> Running {
         place.map_or((u32::MAX, 0), |p| (p.tab, p.pane))
     });
     let mut shown = Vec::new();
-    for (id, busy, reports) in panes {
+    for (id, busy, judged) in panes {
         let command = busy.then(|| {
             let command = state.running_command(&id);
             line(command.as_deref().unwrap_or("a command"))
@@ -151,8 +185,13 @@ pub fn running(state: &AppState) -> Running {
         };
         // tmux keeps its own panes; closing them here only lets go.
         if state.tmux_cc.holds(id.as_str()) {
-            found.goes_on.extend(command.map(placed));
+            let name = command.unwrap_or_else(|| "a tmux pane".to_string());
+            found.goes_on.push(placed(name));
         } else if state.terminals.keeps(&id) {
+            let ended = |kept: &Vec<crate::kept::Kept>| {
+                !kept.iter().any(|kept| kept.pane_id == id.as_str())
+            };
+            found.terminals_busy |= (busy || !judged) && !listed.as_ref().is_ok_and(ended);
             match &listed {
                 Ok(kept) => {
                     // Gone from the list is ended, whatever this window last heard.
@@ -171,7 +210,7 @@ pub fn running(state: &AppState) -> Running {
             shown.push(id);
         } else if let Some(command) = command {
             found.ends.push(placed(command));
-        } else if !reports {
+        } else if !judged {
             found.unseen += 1;
         }
     }
@@ -181,6 +220,7 @@ pub fn running(state: &AppState) -> Running {
                 if shown.iter().any(|id| id.as_str() == kept.pane_id) {
                     continue;
                 }
+                found.terminals_busy |= !kept.idle;
                 let name = format!("{} (not on screen)", kept.name());
                 found.terminals.push(name);
                 found.terminal_ids.push(PaneId::from_external(kept.pane_id));
@@ -191,6 +231,27 @@ pub fn running(state: &AppState) -> Running {
             found.terminals_unread = true;
         }
     }
+
+    // Two windows can hold an edit of one file.
+    let mut unsaved: Vec<String> = state
+        .unsaved_files
+        .lock()
+        .values()
+        .flatten()
+        .map(|path| {
+            // The folder too, because half of a project's files can be called `mod.rs`.
+            let path = std::path::Path::new(path);
+            let folder = path.parent().and_then(std::path::Path::file_name);
+            let short = folder
+                .into_iter()
+                .chain(path.file_name())
+                .collect::<std::path::PathBuf>();
+            line(&short.to_string_lossy())
+        })
+        .collect();
+    unsaved.sort();
+    unsaved.dedup();
+    found.unsaved = unsaved;
 
     let agents: Vec<_> = state
         .threads
@@ -449,15 +510,41 @@ mod tests {
         assert_eq!(
             asked.text,
             "Quitting ends:\n• cargo build (tab 1)\n• Codex in shop\n\n\
-             Quitting ends 1 pane without shell integration. Tervin cannot see whether \
-             anything runs in it.\n\n\
+             Quitting ends 1 pane without shell integration or on another machine. Tervin \
+             cannot see whether anything runs in it.\n\n\
              Going on without Tervin:\n• npm run dev (tab 2)"
         );
     }
 
     #[test]
+    fn idle_terminals_that_go_on_are_no_reason_to_ask_and_an_unsaved_file_is() {
+        let idle = || Running {
+            terminals: vec!["zsh in shop (tab 1)".into()],
+            terminal_ids: vec![PaneId::from_external("pane_1")],
+            ..Running::default()
+        };
+        assert_eq!(question(&idle()), None);
+        let asked = question(&Running {
+            unsaved: vec!["src/lib.rs".into()],
+            ..idle()
+        })
+        .expect("a question");
+        assert!(asked
+            .text
+            .starts_with("Quitting loses unsaved changes in:\n• src/lib.rs"));
+        // Asked for another reason, every terminal the third button ends is still named.
+        assert!(asked.text.contains("zsh in shop"));
+        let lost = question(&Running {
+            lost: 1,
+            ..Running::default()
+        });
+        assert!(lost.expect("a question").text.contains("lost sight of 1"));
+    }
+
+    #[test]
     fn terminals_that_keep_running_are_named_and_can_be_ended() {
         let asked = question(&Running {
+            terminals_busy: true,
             terminals: vec!["zsh in shop (tab 1)".into()],
             terminal_ids: vec![PaneId::from_external("pane_1")],
             ..Running::default()
@@ -472,6 +559,7 @@ mod tests {
         // The third button ends every one of them, so every one is named.
         let many = question(&Running {
             terminals: (0..20).map(|n| format!("build-{n}")).collect(),
+            terminals_busy: true,
             ..Running::default()
         })
         .expect("a question");

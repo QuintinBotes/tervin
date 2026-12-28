@@ -511,7 +511,14 @@ fn quitting_and_ending_the_terminals_ends_the_ones_named_and_no_other() {
     let state = tervin_app::state::AppState::with_terminals(sandbox.open()).unwrap();
     let (first, _) = sandbox.shell(&state.terminals);
     let (second, _) = sandbox.shell(&state.terminals);
-    let asked = question(&running(&state)).expect("two terminals go on");
+    // #1025: both shells are at their prompt.
+    assert_eq!(question(&running(&state)), None);
+    state.terminals.write(&second, b"sleep 600\n").unwrap();
+    until("the command is in front", || {
+        question(&running(&state)).is_some()
+    });
+    let asked = question(&running(&state)).expect("a command runs in one");
+    assert_eq!(asked.ends_terminals.len(), 2);
     let (after, _) = sandbox.shell(&state.terminals);
 
     agreed(Answer::Quit, &asked);

@@ -1,3 +1,5 @@
+import { unsavedFilesSet } from "../lib/api";
+
 /**
  * Edits that have been made and not yet written, by path.
  *
@@ -21,8 +23,55 @@
  *
  * In a module of its own because the explorer reads it too: a file it renames or moves to
  * the Trash can have an edit here with the panel closed.
+ *
+ * The host is told which files these are, because it is what asks before Tervin quits (#1025).
  */
-export const DRAFTS = new Map<string, string>();
+class Drafts extends Map<string, string> {
+  override set(path: string, text: string): this {
+    const known = this.has(path);
+    super.set(path, text);
+    if (!known) tellHost();
+    return this;
+  }
+  override delete(path: string): boolean {
+    const had = super.delete(path);
+    if (had) tellHost();
+    return had;
+  }
+  override clear(): void {
+    super.clear();
+    tellHost();
+  }
+}
+export const DRAFTS: Map<string, string> = new Drafts();
+
+/** Files edited somewhere that keeps its own text: a notebook, a spec. */
+const HELD = new Map<object, string>();
+
+/** `path` has an unsaved edit, until what this returns is called. */
+export function holdUnsaved(path: string): () => void {
+  const hold = {};
+  HELD.set(hold, path);
+  tellHost();
+  return () => {
+    HELD.delete(hold);
+    tellHost();
+  };
+}
+
+let telling = false;
+
+/** The whole list, once for everything that changes in one go: a rename is a set and a delete. */
+function tellHost(): void {
+  if (telling) return;
+  telling = true;
+  queueMicrotask(() => {
+    telling = false;
+    void unsavedFilesSet([...unsavedFiles(), ...HELD.values()]).catch(() => {});
+  });
+}
+// A page that was reloaded holds nothing, whatever the one before it said.
+tellHost();
 
 /**
  * What the file held when each edit began, or when Tervin last wrote it. An edit whose base is not what

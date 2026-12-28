@@ -198,6 +198,7 @@ pub fn waits_for_a_move(window: &tauri::Window) -> bool {
 
 fn forget_window(state: &crate::state::AppState, label: &str) {
     state.pane_places.lock().remove(label);
+    state.unsaved_files.lock().remove(label);
     state.agent_pause.looked_at(label, None);
     state.retained_scrollback.lock().remove(label);
     // Held across the read and the delete below, so no save of this window lands between.

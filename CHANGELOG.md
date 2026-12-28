@@ -27,6 +27,13 @@ marked superseded. Each entry below says what a person who used one of them does
   row that says it was refused; Settings, Tervin Rules lists those hosts. That is apart from who may write the clipboard.
 - After you refuse, that pane cannot ask again for a minute.
 
+### Quitting asks only when something runs
+
+- With only idle terminals open, Tervin quits at once. They go on, as before, unless you switched that off.
+- It still asks when a command or an agent runs, and when it cannot tell: a pane without shell integration, on another
+  machine, in tmux, or one it lost sight of. "Quit and End Terminals" is in that question; Settings, Shell ends idle ones.
+- It now also asks, and names them, when a file, a notebook or a spec has changes you have not saved. Before, those were lost.
+
 ### A list of what Tervin sent
 
 - Diagnostics, Requests, or "Requests Tervin made" in the command palette, lists every request Tervin itself sent off this Mac

@@ -1762,6 +1762,9 @@ export interface PanePlace {
 /** Every pane's place, replacing what the host last had. */
 export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
 
+/** Every file this window holds an unsaved edit of, replacing what the host last had. Quitting names them. */
+export const unsavedFilesSet = (paths: string[]) => invoke<void>("unsaved_files", { paths });
+
 /** One notice given since Tervin opened, in its own words. Mirrors `past_notices::Past`. */
 export interface PastNotice {
   id: number;

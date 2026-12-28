@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { holdUnsaved } from "../../components/drafts";
 import * as api from "../../lib/api";
 import { t } from "../../lib/strings";
 import { useHostRead } from "../review/useHostRead";
@@ -290,6 +291,9 @@ export function useSpecs(): SpecsView {
    * check draws the file as it is now and keeps the edit over it.
    */
   const draftBase = useRef<string | null>(null);
+  // Quitting names it (#1025).
+  const unsaved = draft !== null && detail && draft !== detail.text ? detail.summary.slug : null;
+  useEffect(() => (unsaved === null ? undefined : holdUnsaved(`.tervin/specs/${unsaved}.md`)), [unsaved]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   /**

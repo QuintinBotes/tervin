@@ -48,6 +48,8 @@ const PROC_FLAG_TRACED: u32 = 0x2;
 pub struct Doing {
     pub program: Option<String>,
     pub cwd: Option<String>,
+    /// Whether the program in front is the child itself, and not something it runs.
+    pub itself: bool,
 }
 
 /// What `child`'s terminal is doing, or nothing when that process is gone or its id was reused.
@@ -71,6 +73,7 @@ pub fn doing(child: &ChildProcess) -> Doing {
     Doing {
         program,
         cwd: paths.and_then(|paths| text(paths.pvi_cdir.vip_path.as_flattened())),
+        itself: front == child.pid,
     }
 }
 

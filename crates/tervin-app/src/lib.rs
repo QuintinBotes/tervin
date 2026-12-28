@@ -1545,6 +1545,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_resize,
             commands::pty_close,
             commands::pane_places,
+            commands::unsaved_files,
             clipboard_read::clipboard_read_answer,
             past_notices::notices_past,
             past_notices::notice_open,
