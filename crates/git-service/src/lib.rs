@@ -2024,7 +2024,26 @@ impl GitService {
             .collect())
     }
 
+    /// Refuses the whole of `paths` where one is unmerged: `add` would mark it resolved with its
+    /// markers in it, and it may have become so after the list a person pressed on was drawn.
     pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["ls-files", "-u", "-z", "--"];
+        args.extend(paths.iter().map(String::as_str));
+        let unmerged = self.run_exact(root, &args)?;
+        // `mode id stage TAB path`, once for each side.
+        let unmerged: std::collections::BTreeSet<&str> = utf8_records(&unmerged)?
+            .into_iter()
+            .filter_map(|entry| Some(entry.split_once('\t')?.1))
+            .collect();
+        if !unmerged.is_empty() {
+            return Err(GitError::Refused(format!(
+                "In conflict now: {}. Staging would mark that as resolved, so nothing was staged.",
+                unmerged.into_iter().collect::<Vec<_>>().join(", ")
+            )));
+        }
         // `add` runs a submodule's own programs to see whether it changed (see [`contained`]);
         // `update-index` only reads which commit it is at.
         let top = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -2737,6 +2756,37 @@ mod tests {
             .unwrap();
         svc().unstage(repo.path(), &named).unwrap();
         assert_eq!(staged(), ["private.txt"]);
+    }
+
+    #[test]
+    fn a_file_that_became_a_conflict_is_never_staged_as_resolved() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "first");
+        repo.commit_file("b.txt", "one\n", "second");
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.commit_file("a.txt", "theirs\n", "theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.commit_file("a.txt", "ours\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        repo.write("b.txt", "two\n");
+
+        let drawn = ["b.txt".to_string(), "a.txt".to_string()];
+        let why = svc().stage(repo.path(), &drawn).unwrap_err().to_string();
+        assert!(why.contains("a.txt") && !why.contains("b.txt"), "{why}");
+        let files = svc().status(repo.path()).unwrap().files;
+        let stages: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.stage)).collect();
+        assert!(
+            stages.contains(&("a.txt", StageState::Conflicted)),
+            "{stages:?}"
+        );
+        assert!(
+            stages.contains(&("b.txt", StageState::Unstaged)),
+            "{stages:?}"
+        );
+        svc().stage(repo.path(), &drawn[..1]).unwrap();
     }
 
     #[test]
