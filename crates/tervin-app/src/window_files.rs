@@ -72,7 +72,8 @@ impl AllFiles {
         paths
     }
 
-    /// Each file pane as `list-panes` prints it. `alive` is absent: there is no process to ask of.
+    /// Each file pane as `list-panes` prints it. `alive` is null, as wherever no
+    /// process was observed, so a reader from before there were kinds finds every field it reads.
     pub fn rows(&self) -> Vec<Value> {
         let all = self.0.lock();
         all.iter()
@@ -80,7 +81,7 @@ impl AllFiles {
                 files.panes.iter().map(move |pane| {
                     json!({
                         "id": pane.id, "kind": "file", "file": pane.path,
-                        "cwd": pane.cwd, "window": window,
+                        "cwd": pane.cwd, "window": window, "alive": null,
                     })
                 })
             })

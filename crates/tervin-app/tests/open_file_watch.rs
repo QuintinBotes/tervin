@@ -195,7 +195,8 @@ fn a_file_closed_or_saved_in_one_window_is_still_watched_in_the_other() {
     assert_eq!(settle(&second).len(), 1, "somebody else's, for this window");
 
     assert!(forget_file(&first, &name));
-    std::fs::write(&path, "three\n").expect("could not write");
+    // Back to what the second one opened, which is news to it alone.
+    std::fs::write(&path, "one\n").expect("could not write");
     assert!(settle(&first).is_empty());
     assert_eq!(settle(&second).len(), 1);
 }

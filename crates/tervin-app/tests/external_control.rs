@@ -8962,6 +8962,17 @@ fn block_answers(ws: &Workspace, client: &mut Client, answers: &mut contract::An
         panes.get_mut(&pane_id).unwrap().title = Some("t".into());
         panes.get_mut(&lost).unwrap().supervisor_lost = Some("gone".into());
     }
+    ws.state.window_files.told(
+        "main",
+        tervin_app::window_files::WindowFiles {
+            panes: vec![tervin_app::window_files::FilePane {
+                id: PaneId::new().to_string(),
+                path: "/p/notes.md".into(),
+                cwd: "/p".into(),
+            }],
+            unsaved: vec![],
+        },
+    );
     answers.add(
         "ctl list-panes",
         client.call(json!({ "verb": "list-panes" })),
