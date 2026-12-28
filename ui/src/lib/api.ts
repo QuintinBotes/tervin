@@ -730,8 +730,8 @@ export interface AgentProfile {
    * Absent on a profile that names none, which is why every read of it is guarded.
    */
   secrets_from_env?: string[];
-  /** A secret its agent uses by a local address and is never given (#916). Names only. */
-  secret_address?: SecretAddress | null;
+  /** Secrets its agent uses by a local address and is never given (#916, #1028). Names only. */
+  secret_addresses?: SecretAddress[];
   /** Whether a new Thread under it goes on when Tervin closes (#911). Absent is off. */
   keep_on_quit?: boolean;
   model?: string | null;
@@ -2639,29 +2639,36 @@ export const scfDecidingHeld = () => invoke<ScfDeciding>("scf_deciding_held");
 
 // --------------------------------------------- a secret by a local address (#916)
 
-/** Where the one secret goes, in names: never its value. */
+/** Where one secret goes, in names: never its value. */
 export interface SecretAddress {
   name: string;
   host: string;
   address_env: string;
 }
 
-/** Whether the host holds a value, and how many Threads can use it. Never the value. */
+/** One secret that is held or was used: `profile`'s for `host`. Never the value, a path or a query. */
 export interface SecretAddressState {
-  held_for: string | null;
+  profile: string;
+  host: string;
+  held: boolean;
   threads: number;
+  last: { at: string; thread: string; method: string; outcome: string | null } | null;
 }
 
-export const secretAddressState = () => invoke<SecretAddressState>("secret_address_state");
+export const secretAddressState = () => invoke<SecretAddressState[]>("secret_address_state");
 
-/** Put `route` on a profile and hold `value` in the host's memory. No command gives it back. */
-export const secretAddressSet = (profileId: string, route: SecretAddress, value: string) =>
-  invoke<SecretAddressState>("secret_address_set", { profileId, route, value });
+/**
+ * Put `route` on a profile and hold `value` in the host's memory. No command gives it back. `seen`
+ * is the profile as it was drawn, and one that has changed since is refused.
+ */
+export const secretAddressSet = (seen: AgentProfile, route: SecretAddress, value: string) =>
+  invoke<SecretAddressState[]>("secret_address_set", { seen, route, value });
 
-export const secretAddressForget = () => invoke<SecretAddressState>("secret_address_forget");
+export const secretAddressForget = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_forget", { profileId, host });
 
-export const secretAddressRemove = (profileId: string) =>
-  invoke<SecretAddressState>("secret_address_remove", { profileId });
+export const secretAddressRemove = (profileId: string, host: string) =>
+  invoke<SecretAddressState[]>("secret_address_remove", { profileId, host });
 
 // --------------------------------------------- the MCP servers in mcp.json (#1018)
 
@@ -7285,9 +7292,23 @@ export interface CopyRequest {
   name: string;
 }
 
-/** The `scp` command that makes a copy, as words, and the folder to make first. Runs nothing and reaches no host. */
-export const hostCopyPlan = (request: CopyRequest) =>
-  invoke<{ make: string | null; argv: string[]; notes: string[] }>("host_copy_plan", { request });
+/** A copy as words, the folder to make first, and for a whole folder every name it brings and leaves. */
+export interface CopyPlan {
+  make: string | null;
+  argv: string[];
+  /** What gives a folder its own name once it is whole; empty for anything else. */
+  then: string[];
+  notes: string[];
+  names: string[];
+  left_out: string[];
+}
+
+/** The `scp` command that makes a copy. Runs nothing and reaches no host. */
+export const hostCopyPlan = (request: CopyRequest) => invoke<CopyPlan>("host_copy_plan", { request });
+
+/** The `sftp` command for a whole folder (#1026). Asks the host for its names, and copies nothing. */
+export const hostCopyFolder = (request: CopyRequest, leaveOut: boolean) =>
+  invoke<CopyPlan>("host_copy_folder", { request, leaveOut });
 
 /** A machine on the person's tailnet: what `ssh` is given, and what Tailscale said of it. */
 export interface TailscaleMachine {

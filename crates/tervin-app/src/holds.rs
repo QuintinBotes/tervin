@@ -321,7 +321,7 @@ impl Held {
 
 /// Why a profile may not be kept running: its secret's address is Tervin's own, and ends with it.
 pub fn refuse_secret(profile: &AgentProfile) -> Result<()> {
-    if profile.keep_on_quit && profile.secret_address.is_some() {
+    if profile.keep_on_quit && !profile.secret_addresses.is_empty() {
         return Err(CommandError::new(
             "hold_secret",
             format!(

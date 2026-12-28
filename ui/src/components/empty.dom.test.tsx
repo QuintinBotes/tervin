@@ -1386,7 +1386,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/HostCopy.tsx": {
     sites: false,
-    because: "a form for one copy to or from one host, and it lists nothing",
+    because: "a form for one copy to or from one host. A folder's names are drawn only where there are some, and a folder with none is a refusal in words",
   },
   "components/KeptShells.tsx": {
     sites: false,

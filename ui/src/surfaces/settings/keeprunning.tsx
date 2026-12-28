@@ -42,7 +42,7 @@ export function KeepRunningGroup() {
         {profiles.map((p, at) => {
           const label = t("settings.keepRunning.switch", { name: p.name });
           const on = p.keep_on_quit === true;
-          return p.secret_address && !on ? (
+          return p.secret_addresses?.length && !on ? (
             <SwitchRow key={`${p.id}-${at}`} on={false} onChange={() => {}} label={label} disabled disabledReason={t("settings.keepRunning.secret")} />
           ) : (
             <SwitchRow key={`${p.id}-${at}`} on={on} onChange={(next) => keep(p, next)} label={label} />

@@ -50,6 +50,19 @@ marked superseded. Each entry below says what a person who used one of them does
 - Where Tervin asked `git`, `ssh`, `gh` or another program, the row says so. What those programs, agents and shells
   send by themselves is not in it, and the group says that too.
 
+### Copy a whole folder from a host
+
+- Connections, Copy files: "Folder from" brings a folder with everything in it. Tervin first asks the host for the names,
+  shows them all, and refuses when two would become one file on this Mac, naming them.
+- Links are refused unless you choose to leave them out. It goes into a new folder, so nothing here is replaced.
+
+### Several secrets for an agent, each for one site
+
+- Settings, Agents, "Secrets by a local address" takes up to eight on a profile, each for its own site and for reading only. The one
+  you had stays. Adding another does not ask you to paste the first again.
+- Each row says what it was last used for since Tervin opened, with Forget and Remove.
+- An answer that holds any of the secrets Tervin holds is withheld from the agent.
+
 ### Model endpoints
 
 - A failed turn no longer shows a key that is part of the endpoint's address. It names the host and port only.

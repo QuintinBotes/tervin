@@ -1025,11 +1025,12 @@ async fn a_profile_with_a_secret_by_a_local_address_is_refused_in_the_switch_and
     let world = world!();
     let mut profile = world.state.profile(Some("kept")).unwrap();
     assert!(holds::refuse_profile(&world.state, &profile).is_ok());
-    profile.secret_address = Some(
-        serde_json::from_value(json!({ "name": "EXAMPLE_TOKEN", "host": "api.example.com",
+    profile.secret_addresses =
+        vec![
+            serde_json::from_value(json!({ "name": "EXAMPLE_TOKEN", "host": "api.example.com",
             "address_env": "EXAMPLE_URL" }))
-        .unwrap(),
-    );
+            .unwrap(),
+        ];
     let refusal = holds::refuse_profile(&world.state, &profile).unwrap_err();
     assert_eq!(refusal.code, "hold_secret");
     assert!(refusal.message.contains("closes with Tervin"));

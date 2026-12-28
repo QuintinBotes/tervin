@@ -101,6 +101,20 @@ pub struct SecretAddress {
     pub address_env: String,
 }
 
+fn one_or_many<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<SecretAddress>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        One(SecretAddress),
+        Many(Vec<SecretAddress>),
+    }
+    Ok(match Option::<Written>::deserialize(from)? {
+        None => Vec::new(),
+        Some(Written::One(one)) => vec![one],
+        Some(Written::Many(many)) => many,
+    })
+}
+
 /// One configured agent the user can pick from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentProfile {
@@ -144,10 +158,16 @@ pub struct AgentProfile {
     /// Thread starts; see [`AgentProfile::missing_secrets`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets_from_env: Vec<String>,
-    /// A secret this profile's agent may use and is never given (#916). The app reads it at a
-    /// launch; [`Self::resolved_env`] does not, so nothing here hands the agent anything for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret_address: Option<SecretAddress>,
+    /// The secrets this profile's agent may use and is never given (#916, #1028), each for its own
+    /// site. The app reads them at a launch; [`Self::resolved_env`] does not, so nothing here hands
+    /// the agent anything for one. `secret_address`, one table, is how a file said it before #1028.
+    #[serde(
+        default,
+        alias = "secret_address",
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub secret_addresses: Vec<SecretAddress>,
     /// Whether an agent started by hand under this profile goes on when Tervin's window closes
     /// (#911). The app decides which launches can; absent is off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -177,7 +197,7 @@ impl AgentProfile {
             args: Vec::new(),
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
-            secret_address: None,
+            secret_addresses: Vec::new(),
             keep_on_quit: false,
             model: None,
             permission_mode: None,
@@ -226,7 +246,7 @@ impl AgentProfile {
             // usually has none. The registry resolves the name when it builds the
             // adapter; see [`crate::registry::RuntimeRegistry::apply_saved_endpoints`].
             secrets_from_env: Vec::new(),
-            secret_address: None,
+            secret_addresses: Vec::new(),
             keep_on_quit: false,
             model: None,
             permission_mode: None,
@@ -794,7 +814,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             args: Vec::new(),
             env: BTreeMap::new(),
             secrets_from_env: Vec::new(),
-            secret_address: None,
+            secret_addresses: Vec::new(),
             keep_on_quit: false,
             model: None,
             permission_mode: None,
@@ -824,7 +844,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
                     args: Vec::new(),
                     env: BTreeMap::new(),
                     secrets_from_env: Vec::new(),
-                    secret_address: None,
+                    secret_addresses: Vec::new(),
                     keep_on_quit: false,
                     model: None,
                     permission_mode: None,
@@ -954,7 +974,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             args,
             env,
             secrets_from_env,
-            secret_address: None,
+            secret_addresses: Vec::new(),
             keep_on_quit: false,
             model: None,
             permission_mode: None,
@@ -1010,7 +1030,7 @@ fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
                 args: Vec::new(),
                 env,
                 secrets_from_env: Vec::new(),
-                secret_address: None,
+                secret_addresses: Vec::new(),
                 keep_on_quit: false,
                 model: None,
                 permission_mode: None,
@@ -2407,5 +2427,24 @@ agent = "claude"
         // skips the rule with a warning (routing.rs,
         // a_rule_naming_a_runtime_no_profile_runs_is_skipped_with_a_warning).
         assert!(!config.profiles.iter().any(|p| p.runtime_id == "claude"));
+    }
+
+    #[test]
+    fn a_file_with_the_one_secret_address_of_before_is_read_and_written_as_a_list() {
+        let table = |name: &str| {
+            format!("[{name}]\nname = \"T\"\nhost = \"api.example.com\"\naddress_env = \"U\"\n")
+        };
+        let read = |routes: &str| {
+            let head = "id = \"a\"\nname = \"A\"\nruntime_id = \"r\"\nbinary = \"b\"\n";
+            toml::from_str::<AgentProfile>(&format!("{head}{routes}")).unwrap()
+        };
+        let old = read(&table("secret_address"));
+        assert_eq!(old.secret_addresses.len(), 1);
+        assert_eq!(old.secret_addresses[0].host, "api.example.com");
+        assert_eq!(read(&table("[secret_addresses]")), old);
+        let written = toml::to_string(&old).unwrap();
+        assert!(written.contains("[[secret_addresses]]"), "{written}");
+        assert_eq!(toml::from_str::<AgentProfile>(&written).unwrap(), old);
+        assert!(read("").secret_addresses.is_empty());
     }
 }

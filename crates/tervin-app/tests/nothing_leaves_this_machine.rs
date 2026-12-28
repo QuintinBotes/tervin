@@ -500,7 +500,18 @@ const OUTBOUND: &[Site] = &[
                   `PATH`, `SSH_AUTH_SOCK`, `TMPDIR` and `USER`, so a `SendEnv` in that config has \
                   nothing of Tervin's to send. Then control-mode commands and the bytes typed \
                   into that session's panes. `host_command` is the same spawn for a caller's \
-                  own words under the same rules; `remote.rs` is its one caller.",
+                  own words under the same rules; `remote.rs` and `copy_folder.rs` are its callers.",
+    },
+    Site {
+        path: "crates/session-manager/src/copy_folder.rs",
+        logs: Logs::Under(Feature::HostNames),
+        constructs: &["host_command("],
+        reaches: "the host behind one alias from the person's ssh config, once per press of Show \
+                  the command for a folder from it in Connections (#1026), through \
+                  `tmux_control::host_command` on a connection of its own with every forwarding \
+                  off. The copy itself is the person's own Return on an `sftp` line.",
+        carries: "a fixed line that changes into a folder and lists names with `find`, and on \
+                  standard input that folder's path as the person typed it. The names come back.",
     },
     Site {
         path: "crates/tervin-app/src/remote.rs",
@@ -707,12 +718,12 @@ const OUTBOUND: &[Site] = &[
         path: "crates/tervin-app/src/secret_address.rs",
         logs: Logs::Under(Feature::SecretAddress),
         constructs: &["reqwest", "TcpListener", "TcpStream", "connect_timeout"],
-        reaches: "the one site the person named for a secret in Settings, Agents, over HTTPS on \
+        reaches: "the one site the person named for each secret in Settings, Agents, over HTTPS on \
                   port 443, when an agent they started by hand asks its local address for \
                   something: `GET` and `HEAD` only, no redirect followed, no proxy used, sent \
                   once. The listener and the callers it takes are on `127.0.0.1`, and one that \
                   does not hold the launch's stand-in is refused.",
-        carries: "the secret, in `Authorization`, and what the agent chose: the path, the query, \
+        carries: "that site's secret, in `Authorization`, and what the agent chose: the path, the query, \
                   and five headers by name (`PASSED_ON`). No other header and no body.",
     },
     Site {
@@ -1290,7 +1301,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 39] = [
+    const NUMERAL: [&str; 40] = [
         "Zero",
         "One",
         "Two",
@@ -1330,6 +1341,7 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "Thirty-six",
         "Thirty-seven",
         "Thirty-eight",
+        "Thirty-nine",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

@@ -7330,7 +7330,7 @@ fn added_acp_agent(
         args,
         env: Default::default(),
         secrets_from_env: Vec::new(),
-        secret_address: None,
+        secret_addresses: Vec::new(),
         keep_on_quit: false,
         model: None,
         permission_mode: None,
@@ -10159,10 +10159,17 @@ pub fn execution_identity(profile: &AgentProfile) -> String {
         profile.env,
         secrets,
     ]);
-    // Added only where there is one, so a Thread recorded before #916 still resumes.
-    let facts = match &profile.secret_address {
-        Some(route) => serde_json::json!([facts, route]),
-        None => facts,
+    // Added only where there is one, so a Thread recorded before #916 still resumes, and one after
+    // the other, so one recorded with a single route before #1028 does.
+    let facts = match profile.secret_addresses.is_empty() {
+        true => facts,
+        false => {
+            let routes = profile
+                .secret_addresses
+                .iter()
+                .map(|r| serde_json::json!(r));
+            std::iter::once(facts).chain(routes).collect()
+        }
     };
     Sha256::digest(facts.to_string().as_bytes())
         .iter()
