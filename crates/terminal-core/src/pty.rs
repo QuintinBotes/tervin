@@ -211,7 +211,8 @@ fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
 }
 
 /// Whether a line is read unshown at the terminal `tty`, whose master another program holds, as
-/// tmux does. `None` where it cannot be read.
+/// tmux does. `None` where that cannot be told, as of a terminal that belongs to another account.
+/// One that is not there has nobody reading.
 ///
 /// Opened and closed each time: that program sees its pane end only once nothing has this open.
 pub fn reads_unechoed_line(tty: &std::path::Path) -> Option<bool> {
@@ -219,13 +220,16 @@ pub fn reads_unechoed_line(tty: &std::path::Path) -> Option<bool> {
     {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::OpenOptionsExt;
-        let tty = std::fs::OpenOptions::new()
+        let opened = std::fs::OpenOptions::new()
             .read(true)
             // Never this process's own terminal, and never a wait for one that is gone.
             .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
-            .open(tty)
-            .ok()?;
-        reading_unechoed_line(tty.as_raw_fd())
+            .open(tty);
+        match opened {
+            Ok(tty) => reading_unechoed_line(tty.as_raw_fd()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+            Err(_) => None,
+        }
     }
     #[cfg(not(unix))]
     {

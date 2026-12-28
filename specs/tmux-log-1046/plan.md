@@ -7,7 +7,7 @@ log. So a password typed at `sudo` could be read there afterwards with `tmux sho
 
 1. **When.** `list-panes` also gives each pane's terminal (`#{pane_tty}`). For a session on this Mac, each write opens that
    terminal, reads its settings and closes it again. Kept open, it would stop tmux from seeing the pane end. Only where it
-   reads a line and shows none of it (`terminal_core::pty`'s rule) does typing take the second way. All else is as before.
+   reads a line and shows none of it (`terminal_core::pty`'s rule), or cannot be read, does typing take the second way. All else is as before.
 2. **The second way** (`tmux_cc/unlogged.rs`). `tmux load-buffer -b <random name> -`, `paste-buffer -r`, `delete-buffer`, run as a
    program of its own, with the bytes on its standard input. The log then holds the three commands and the name.
    `-S` is added where tmux has it: tmux 3.8 otherwise rewrites Control-C and Backspace as `^C` and `^?`.

@@ -70,6 +70,7 @@ impl Tab {
         let stand_in = format!(
             "#!/bin/sh\ncase \"$*\" in *load-buffer*)\n\
              [ -e '{0}/refuse' ] && {{ echo 'no room' >&2; exit 1; }}\n\
+             [ -e '{0}/half' ] && {{ '{1}' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" -; echo 'stopped' >&2; exit 1; }}\n\
              [ -e '{0}/hang' ] && exec sleep 60;;\nesac\nexec '{1}' \"$@\"\n",
             dir.path().display(),
             tmux.display()
@@ -289,9 +290,14 @@ fn what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again() {
     };
     tab.types(b"b\r");
     tab.shows("%0", "Password:");
-    for (n, (fault, why)) in [("refuse", "no room"), ("hang", "did not answer")]
-        .into_iter()
-        .enumerate()
+    for (n, (fault, why)) in [
+        ("refuse", "no room"),
+        // Loaded, and not pasted.
+        ("half", "stopped"),
+        ("hang", "did not answer"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let fault = tab.dir.path().join(fault);
         std::fs::write(&fault, "").unwrap();
@@ -306,6 +312,7 @@ fn what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again() {
         assert_eq!(said.0, tab.pane().as_str());
         assert!(said.1.contains(why), "{said:?}");
         assert!(!said.1.contains("dummy"), "{said:?}");
+        assert_eq!(tab.tmux(&["list-buffers"]), "", "a buffer was left");
         std::fs::remove_file(fault).unwrap();
     }
     tab.types(b"dummy-again\r");
@@ -314,5 +321,25 @@ fn what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again() {
     assert_eq!(tab.out(0), "b\ndummy-again\na\nl\n");
     assert!(!tab.logged("dummy"));
     assert_eq!(tab.tmux(&["list-buffers"]), "");
-    assert_eq!(tab.not_typed().len(), 2);
+    assert_eq!(tab.not_typed().len(), 3);
+}
+
+#[test]
+fn a_terminal_that_cannot_be_read_is_taken_for_one_that_hides_what_is_typed() {
+    let _one = one_at_a_time();
+    // As `login` leaves it, which gives the terminal to the account it signs in.
+    let script = r#"stty -echo
+chmod 0 "$(tty)"
+printf 'Password:'
+read -r secret
+printf '%s\n' "$secret" > "$OUT.part"
+mv "$OUT.part" "$OUT"
+exec sleep 600"#;
+    let Some(tab) = Tab::running(&[script]) else {
+        return;
+    };
+    tab.shows("%0", "Password:");
+    tab.types(b"dummy-unread\r");
+    assert_eq!(tab.out(0), "dummy-unread\n");
+    assert!(!tab.logged("dummy"));
 }

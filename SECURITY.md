@@ -1170,7 +1170,7 @@ can reach your tmux socket can still type in any pane and read any screen, as be
 
 **What you type in a tmux tab is in tmux's message log for a while, and most passwords on this Mac are not** (#1046).
 tmux keeps each command it is sent, and typing is one, so any program that can reach the socket can read it later with
-`tmux show-messages`. While a pane's terminal on this Mac says that its program reads a line and shows none of it, as `sudo` does,
+`tmux show-messages`. While a pane's terminal on this Mac says that its program reads a line and shows none of it, as `sudo` does, or cannot be read,
 Tervin hands what you type to a second `tmux` on its standard input, which pastes it from a buffer with a random name and
 deletes that buffer (`a_password_typed_at_a_prompt_that_shows_nothing_is_not_in_tmuxs_log`). It is in no argument, no file and no
 log of Tervin's. If that fails it is not sent the logged way instead, and the window says so

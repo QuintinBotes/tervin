@@ -48,8 +48,9 @@ pub(super) struct Typed {
 pub(super) fn write(conn: &Arc<Connection>, pane: &str, data: &[u8]) -> Result<(), ControlError> {
     let hidden = conn.via.is_none() && {
         let tty = lock(&conn.panes).get(pane).map(|b| b.tty.clone());
+        // One that cannot be told may be reading a password.
         tty.is_some_and(|tty| {
-            terminal_core::pty::reads_unechoed_line(Path::new(&tty)) == Some(true)
+            terminal_core::pty::reads_unechoed_line(Path::new(&tty)) != Some(false)
         })
     };
     let mut waiting = lock(&conn.unlogged);
@@ -136,12 +137,16 @@ fn paste(conn: &Connection, pane: &str, bytes: Vec<u8>) -> Result<(), String> {
         into.extend(others.map(|(id, ..)| id.as_str()));
     }
     // tmux 3.8 rewrites control characters in a paste, Backspace among them, unless told not to.
-    let usage = conn.control.command("list-commands paste-buffer");
-    let raw = usage.is_ok_and(|usage| {
-        let usage = usage.text();
-        let flags = usage.split(['[', ']']).nth(1);
-        flags.is_some_and(|flags| flags.starts_with('-') && flags.contains('S'))
-    });
+    let raw = match conn.control.command("list-commands paste-buffer") {
+        Ok(usage) => {
+            let usage = usage.text();
+            let flags = usage.split(['[', ']']).nth(1);
+            flags.is_some_and(|flags| flags.starts_with('-') && flags.contains('S'))
+        }
+        // A tmux that cannot be asked about one command is older than the flag.
+        Err(ControlError::Refused(_)) => false,
+        Err(e) => return Err(e.to_string()),
+    };
 
     // Nobody can ask for a buffer whose name they cannot guess, short of listing them all.
     let name = format!("tervin-{}", uuid::Uuid::new_v4().simple());
