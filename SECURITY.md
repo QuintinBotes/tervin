@@ -1168,6 +1168,18 @@ else is attached or the cursor has moved since, which tmux checks as it types
 handed what any tmux pane prints, and no `ctl`, ledger row or checkpoint hears of its commands. Whoever
 can reach your tmux socket can still type in any pane and read any screen, as before Tervin.
 
+**What you type in a tmux tab is in tmux's message log for a while, and most passwords on this Mac are not** (#1046).
+tmux keeps each command it is sent, and typing is one, so any program that can reach the socket can read it later with
+`tmux show-messages`. While a pane's terminal on this Mac says that its program reads a line and shows none of it, as `sudo` does,
+Tervin hands what you type to a second `tmux` on its standard input, which pastes it from a buffer with a random name and
+deletes that buffer (`a_password_typed_at_a_prompt_that_shows_nothing_is_not_in_tmuxs_log`). It is in no argument, no file and no
+log of Tervin's. If that fails it is not sent the logged way instead, and the window says so
+(`what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again`). Still in the log: what you type before the question
+appears; everything in a tmux on a host, a password too, because its terminal cannot be read from here, which Connections says; and a
+password asked behind another terminal in the pane (an `ssh`, a container, a second tmux) or by a program that draws a star for
+each letter, because there the pane looks as it does under an editor. For the instant of the paste, a program on the socket that lists
+the buffers can read it, and so can a `paste-buffer-changed` hook of yours.
+
 **Closing a tab or a pane of a tmux session ends what runs in it** (#967), as closing any other does, and the
 question before it says that tmux ends it. Nothing else in Tervin ends a tmux pane: closing Tervin, Detach and a lost
 connection leave the session as it is (`a_pane_let_go_without_an_act_runs_on_and_is_not_drawn_again`). A Task's

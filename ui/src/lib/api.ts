@@ -7459,6 +7459,8 @@ export type TmuxCcEvent =
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
+  /** What was typed at a prompt that shows nothing may not have reached it. `reason` holds none of it. */
+  | { kind: "notTyped"; connectionId: string; paneId: string; reason: string }
   | {
       kind: "ended";
       connectionId: string;

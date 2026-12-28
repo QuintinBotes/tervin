@@ -247,6 +247,17 @@ describe("what the tmux side does on its own", () => {
     expect(s.panes["pane_c"]).toBeUndefined();
   });
 
+  it("what_a_hidden_prompt_may_not_have_got_is_said_in_the_window_that_draws_it", () => {
+    const lost = { kind: "notTyped", connectionId: "cc_1", reason: "tmux said: no room" } as const;
+    useWorkspace.getState().attachTmuxAsTabs(attached());
+    useWorkspace.getState().handleTmuxCcEvent({ ...lost, paneId: "pane_elsewhere" });
+    expect(useWorkspace.getState().notices).toEqual([]);
+    useWorkspace.getState().handleTmuxCcEvent({ ...lost, paneId: "pane_a" });
+    const [said] = useWorkspace.getState().notices;
+    expect(said).toContain("in work arrived: tmux said: no room");
+    expect(said).toContain("It was not sent again");
+  });
+
   it("the_stream_ending_marks_panes_as_lost_never_as_exited", () => {
     useWorkspace.getState().attachTmuxAsTabs(attached());
     useWorkspace.getState().handleTmuxCcEvent({

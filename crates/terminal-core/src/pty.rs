@@ -210,6 +210,30 @@ fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
     }
 }
 
+/// Whether a line is read unshown at the terminal `tty`, whose master another program holds, as
+/// tmux does. `None` where it cannot be read.
+///
+/// Opened and closed each time: that program sees its pane end only once nothing has this open.
+pub fn reads_unechoed_line(tty: &std::path::Path) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let tty = std::fs::OpenOptions::new()
+            .read(true)
+            // Never this process's own terminal, and never a wait for one that is gone.
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open(tty)
+            .ok()?;
+        reading_unechoed_line(tty.as_raw_fd())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tty;
+        None
+    }
+}
+
 /// Longest a synchronized-output frame may hold back a flush.
 ///
 /// An application that sets DEC 2026 and then blocks — or crashes before
