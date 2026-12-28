@@ -5690,6 +5690,507 @@ export const LINES: LanguageFile["LINES"] = {
   "commandPalette.triggersInSettings": "Truicir, i Socruithe",
   "commandPalette.terminalPalettesAndTheirEditor": "Pailéid an teirminéil agus a n-eagarthóir, i Socruithe",
   "commandPalette.renameTab": "Athainmnigh an cluaisín",
+  "commandPalette.thisTabTakesTheName":
+    "Glacann an cluaisín seo leis an ainm agus coinníonn sé é, is cuma cad a thugann an clár atá ann air féin. Athainmníonn Return é; dúnann Escape gan athainmniú. Chun an t-ainm a thabhairt ar ais don phána, athainmnigh an cluaisín sa stiall agus fág an réimse folamh.",
+  "commandPalette.newNameForThisTab": "Ainm nua don chluaisín seo",
+  "commandPalette.renamePane": "Athainmnigh an pána",
+  "commandPalette.inTheWellsHeader": "i gceanntásc an tobair",
+  "commandPalette.replaceThisTabWith": "Cuir {name} in ionad an chluaisín seo",
+  "commandPalette.saveThisTabAsA": "Sábháil an cluaisín seo mar leagan amach",
+  "commandPalette.theTabsAndPanesOf":
+    "Cluaisíní agus pánaí an chluaisín seo, sábháilte faoi ainm. Sábhálann Return; dúnann Escape gan sábháil.",
+  "commandPalette.nameForThisLayout": "Ainm don leagan amach seo",
+  "commandPalette.keyboardReference": "Tagairt mhéarchláir",
+  "commandPalette.welcomeToTervin": "Fáilte go Tervin",
+  "commandPalette.openSettings": "Oscail na socruithe",
+  "commandPalette.rebuildTheFileIndex": "Atóg innéacs na gcomhad",
+  "commandPalette.agent": "Gníomhaire: {name}",
+  "commandPalette.noRunnableCells": "gan chealla inrite",
+  "commandPalette.actsOnTheFocusedPane":
+    "Gníomhaíonn “{label}” ar an bpána faoi fhócas, agus níl ceann ar bith ann.",
+  "commandPalette.nothingInThisWindowAnswers": "Ní fhreagraíonn rud ar bith san fhuinneog seo do “{label}”.",
+  "commandPalette.commandOrSearch": "Ordú nó cuardach",
+  "commandPalette.nothingIsSentWhileThe": "Ní sheoltar rud ar bith fad atá an bosca folamh.",
+  "commandPalette.nothingMatchesAndThereIs":
+    "Ní mheaitseálann rud ar bith “{query}”, agus níl pána faoi fhócas ann lena chur ann.",
+  "commandPalette.nothingMatchesReturnTypesIt":
+    "Ní mheaitseálann rud ar bith “{query}”. Clóscríobhann Return é ag leid an phána faoi fhócas. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "commandPalette.thePaletteCoversWhatIs":
+    "Clúdaíonn an pailéad a bhfuil ag feitheamh leat, gníomhartha agus na cordaí atá ceangailte leo, dromchlaí, leagain amach, socruithe pánaí, cluaisíní, tascanna cúlra, próifílí gníomhairí, sreafaí oibre agus leabhair nótaí an tionscadail seo agus gach comhad, stair orduithe, ailiasanna, brainsí, na {rECENTCOMMITS} tiomantas is déanaí, óstaigh SSH agus naisc shábháilte. Níl ailt chabhrach ann: is í an tagairt mhéarchláir an t-aon doiciméad a sheolann Tervin.",
+  "commandPalette.namesTervinInItsMessage": "{shortSha} · ainmníonn sé Tervin ina theachtaireacht",
+  "completionMenu.shellCompletions": "Comhlánuithe blaoisce",
+  "completionMenu.askingYourShell": "Ag fiafraí de do bhlaosc…",
+  "completionMenu.of": "{n} as {n2}",
+  "completionMenu.noCompletionsCameFromYour": "Níor tháinig aon chomhlánú ó do bhlaosc, mar sin rith Tervin",
+  "completionMenu.andReadItsFlagsYou":
+    "agus léigh sé a roghanna. Chuir tusa é sin ar siúl i Socruithe. Níor sheol an fiafraí rud ar bith chuig an leid.",
+  "completionMenu.yourOwnShellsCompletionAnswered":
+    "D'fhreagair comhlánú do bhlaoisce féin, i gcomhadlann an phána seo; níor sheol an fiafraí rud ar bith chuig an leid. Ní sheolann Tervin sonraíochtaí comhlánaithe ar bith.",
+  "completionMenu.toMoveToInsertAccepting":
+    "↑↓ chun bogadh, ↵ chun ionsá. Má ghlacann tú le ceann, clóscríobhtar na carachtair atá ar iarraidh ag an leid. Ní sheoltar aon Return leo; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "completionMenu.close": "Dún",
+  "completionMenu.tervinRules": "Tervin Rules",
+  "completionMenu.commands": "{n} ordú",
+  "completionMenu.wholeLine": "an líne iomlán",
+  "completionMenu.tervinRulesCouldNotRead": "Níorbh fhéidir le Tervin Rules an líne seo a léamh: {failed}",
+  "completionMenu.aliasExpanded": "Ailias leathnaithe",
+  "completionMenu.tervinRulesFoundNoCommand": "Ní bhfuair Tervin Rules ordú ar bith le haicmiú sa líne seo.",
+  "completionMenu.tervinRulesGatesWhatAn":
+    "Cuireann Tervin Rules geata ar a n-iarrann gníomhaire a rith. Ní chuireann sé geata air seo: má bhrúnn tú Return, seoltar an líne chuig do bhlaosc. Is iad na leibhéil seo a léann an t-aicmitheoir, ní cinneadh a rinne aon duine faoi.",
+  "completionMenu.aLowGitCommandKeeps":
+    "Coinníonn ordú git íseal an stair chianda, d'athruithe ar chomhaid rianaithe agus na tiomantais is féidir lena reflog a aisghabháil, faoi do chumraíocht git. Is féidir leis comhaid neamhairde nó neamhrianaithe a fhorscríobh fós, leagan atá ar an stáitse amháin a chur in áit, iontráil stash a chuir sé i bhfeidhm a bhaint, agus tiomantais nach gcoinníonn ach oibríocht atá ar siúl a chaitheamh amach.",
+  "completionMenu.tervinDoesNotCompleteIn":
+    "Ní dhéanann Tervin comhlánú i bpána a ritheann tmux. Déanann Tab a bhlaoisce féin é.",
+  "completionMenu.tervinCannotReadThisPanes":
+    "Ní féidir le Tervin líne ordaithe an phána seo a léamh, mar sin níl rud ar bith le comhlánú. Níl comhtháthú blaoisce luchtaithe ann, rud is gnách i bpána a osclaíodh ar",
+  "completionMenu.orOnAShellTervin":
+    "nó ar bhlaosc ar dúradh le Tervin gan instealladh a dhéanamh inti. Léitear ordú atá thar níos mó ná ró amháin ar an gcaoi chéanna.",
+  "completionMenu.nothingIsTypedAtThe":
+    "Níl rud ar bith clóscríofa ag an leid. Clóscríobh cuid d'ordú, ansin brúigh arís é.",
+  "completionMenu.tervinCouldNotCompleteThis": "Níorbh fhéidir le Tervin an líne seo a chomhlánú: {reason}",
+  "completionMenu.yourShellWasAskedAnd":
+    "Fiafraíodh de do bhlaosc agus níor thairg sí rud ar bith don líne seo.",
+  "connectionsPanel.here": "Anseo",
+  "connectionsPanel.addAConnectionRenameIt":
+    "Cuir nasc leis, athainmnigh é, déan dearmad air. Is é seo an t-eagarthóir.",
+  "connectionsPanel.whileWorking": "Agus tú ag obair",
+  "connectionsPanel.opensTheSameListsTo":
+    "osclaíonn sé na liostaí céanna le roghnú astu. Níl ach ceann amháin de gach liosta ann, mar sin bíonn aon athrú a dhéantar anseo ann gan atosú.",
+  "connectionsPanel.lookingForShellsHostsSessions": "Ag lorg blaoscanna, óstach, seisiún agus gléasanna…",
+  "connectionsPanel.rename": "Athainmnigh",
+  "connectionsPanel.forget": "Déan dearmad",
+  "connectionsPanel.noneYet": "Ceann ar bith fós.",
+  "connectionsPanel.name": "ainm",
+  "connectionsPanel.onAnyConnectionBelowSaves":
+    "ar aon nasc thíos, sábhálann sé anseo é faoi ainm de do chuid féin.",
+  "connectionsPanel.noShellWasFoundOn": "Ní bhfuarthas blaosc ar bith ar an meaisín seo.",
+  "connectionsPanel.rescan": "Scan arís",
+  "connectionsPanel.belowLooksAgainIfIt":
+    "thíos, féachann sé arís; mura bhfaigheann sé ceann fós, níl rud ar bith ag Tervin le pána a oscailt leis.",
+  "connectionsPanel.readFromSshConfigTervin":
+    "Léite ó ~/.ssh/config. Lainseálann Tervin do ssh féin, mar sin oibríonn óstaigh léime agus seoladh ar aghaidh an ghníomhaire mar atá siad cumraithe.{sftp}",
+  "connectionsPanel.jumpsVia": "Léimeann trí {proxyJump}",
+  "connectionsPanel.via": "trí {proxyJump}",
+  "connectionsPanel.uses": "Úsáideann {identityFile}",
+  "connectionsPanel.key": "eochair",
+  "connectionsPanel.commandsRecordedOnInHistory": "Orduithe a taifeadadh ar {recordedName}, i Stair",
+  "connectionsPanel.history": "stair",
+  "connectionsPanel.runsMosh": "Ritheann: mosh {alias}",
+  "connectionsPanel.noHostsInSshConfig": "Níl óstach ar bith in ~/.ssh/config. Feictear",
+  "connectionsPanel.stanzaWithA": "alt le",
+  "connectionsPanel.underItAppearsHereTervin":
+    "faoi anseo; léann Tervin an comhad sin agus ní scríobhann sé riamh ann, mar sin cuir ceann ann agus",
+  "connectionsPanel.below": "thíos.",
+  "connectionsPanel.attached": "ceangailte",
+  "connectionsPanel.attachAsTabs": "Ceangail mar chluaisíní",
+  "connectionsPanel.detach": "Dícheangail",
+  "connectionsPanel.defaultDistribution": "dáileadh réamhshocraithe",
+  "connectionsPanel.secretsAreNeverShownTervin":
+    "Ní thaispeántar rúin riamh. Taifeadann Tervin an comhad céannachta a ainmníonn óstach, riamh a ábhar.",
+  "connectionsPanel.noneYetAnArrangementIs":
+    "Ceann ar bith fós. Is éard is socrú ann na cluaisíní agus na pánaí ina bhfuil tú, sábháilte faoi ainm, agus ní féidir rud ar bith atá oscailte anseo a athoscailt.",
+  "connectionsPanel.saveThisArrangement": "Sábháil an socrú seo",
+  "connectionsPanel.belowRecordsTheTabsAnd":
+    "thíos, taifeadann sé na cluaisíní agus na pánaí ina bhfuil tú, agus osclaíonn sé ar an gcaoi chéanna an chéad uair eile.",
+  "connectionsPanel.nothingOpenHereCanBe":
+    "Ní féidir rud ar bith atá oscailte anseo a athoscailt, mar sin níl rud ar bith le sábháil. Ní féidir pána ina bhfuil gníomhaire ag rith a atosú; tá a Thread i Stair.",
+  "connectionsPanel.canBeSaved": "Is féidir {describeArrangement} a shábháil.",
+  "connectionsPanel.launch": "Lainseáil",
+  "connectionsPanel.save": "Sábháil",
+  "connectionsPanel.cancel": "Cealaigh",
+  "connectionsPanel.commandFor": "Ordú do {title}",
+  "connectionsPanel.aCommandSavedHereIs":
+    "Clóscríobhtar ordú a shábháiltear anseo ar leid an phána sin nuair a osclaítear an socrú, agus an cúrsóir ina dhiaidh. Ní sheolann Tervin é.",
+  "connectionsPanel.in": "{p} in {t}",
+  "connectionsPanel.runs": "Ritheann: {preview}",
+  "connectionsPanel.startsIn": "Tosaíonn in",
+  "connectionsPanel.thisSessionStartsWhereverThe":
+    "Tosaíonn an seisiún seo cibé áit a chuireann an ceann eile thú, mar sin ní shocraíonn Tervin comhadlann dó.",
+  "connectionsPanel.sshIsRunningPidStop":
+    "Tá ssh ag rith (pid {pid}). Maraíonn Stop an próiseas sin; imíonn na seoltaí ar aghaidh leis.",
+  "connectionsPanel.stopsTheSshProcessCarrying":
+    "Stopann sé an próiseas ssh a iompraíonn seoltaí ar aghaidh {alias}",
+  "connectionsPanel.stop": "Stop",
+  "connectionsPanel.runsSshNOExitonforwardfailure": "Ritheann: ssh -N -o ExitOnForwardFailure=yes {alias}",
+  "connectionsPanel.startForwards": "Tosaigh na seoltaí ar aghaidh",
+  "connectionsPanel.aMultiplexedConnectionToIs": "Tá nasc ilphléacsaithe le {alias} oscailte cheana",
+  "connectionsPanel.connected": "ceangailte",
+  "connectionsPanel.msToConnect": "{connectMs} ms le ceangal",
+  "connectionsPanel.refused": "diúltaithe",
+  "connectionsPanel.noAnswer": "gan freagra",
+  "connectionsPanel.unknownName": "ainm anaithnid",
+  "connectionsPanel.notCheckable": "ní féidir a sheiceáil",
+  "connectionsPanel.someBlocks": "roinnt Block",
+  "connectionsPanel.blocksUnverified": "Blocks gan fíorú",
+  "connectionsPanel.noBlocks": "gan Block",
+  "connectionsPanel.isNotInTheAgent":
+    "Níl {path} sa ghníomhaire eochracha, mar sin iarrfaidh an ceangal a phasfhrása. Cuir leis é le: ssh-add --apple-use-keychain {path2}",
+  "connectionsPanel.keyNotLoaded": "eochair gan luchtú",
+  "connectionsPanel.keyNotCheckable": "ní féidir an eochair a sheiceáil",
+  "contextInspector.exit": "scoir {exitCode}",
+  "contextInspector.failing": "{failed} ag teip",
+  "contextInspector.passed": "{passed} rite",
+  "contextInspector.theInspectorFollowsTheThread":
+    "Leanann an t-iniúchóir an Thread faoi fhócas. Tosaigh ceann ar dhromchla na nGníomhairí, nó roghnaigh ceann ansin, agus feicfear anseo é.",
+  "contextInspector.nothingHasHappenedOnThis":
+    "Níor tharla rud ar bith ar an Thread seo fós. Tarraingítear anseo, de réir mar a tharlaíonn siad, gach comhad a léann sé, gach ordú a ritheann sé agus gach cead a iarrann sé.",
+  "contextInspector.noThreadInFocusSo": "Níl Thread faoi fhócas, mar sin níl gníomhaíocht le taispeáint.",
+  "contextInspector.theSurfaceSwitcherAbove": "Osclaíonn athraitheoir na ndromchlaí thuas",
+  "contextInspector.opensAgentsWhereAThread": "Gníomhairí, áit a dtosaíonn Thread.",
+  "describeCommand.thereIsNoPaneTo": "Níl aon phána ann le hordú a sheoladh chuige.",
+  "describeCommand.theFocusedPaneHasNo":
+    "Níl blaosc sa phána faoi fhócas ar féidir leis an bhfuinneog seo a shroichint, mar sin níor clóscríobhadh rud ar bith.",
+  "describeCommand.describeACommand": "Déan cur síos ar ordú",
+  "describeCommand.describeWhatTheCommandShould": "Déan cur síos ar a mba cheart don ordú a dhéanamh",
+  "describeCommand.lookingForModelEndpoints": "Ag lorg críochphointí samhla.",
+  "describeCommand.tervinCouldNotFindOut":
+    "Níorbh fhéidir le Tervin a fháil amach cé na críochphointí atá ag rith, mar sin ní féidir rud ar bith a fhiafraí fós.",
+  "describeCommand.lookAgain": "Féach arís",
+  "describeCommand.noModelEndpointIsAnswering":
+    "Níl aon chríochphointe samhla ag freagairt, mar sin níl rud ar bith le fiafraí agus ní sheoltar rud ar bith. Tosaigh freastalaí áitiúil amhail LM Studio nó Ollama, nó cuir críochphointe leis i Socruithe, Gníomhairí:",
+  "describeCommand.settingsInTheCommandPalette": "Socruithe sa phailéad orduithe",
+  "describeCommand.answeredBy": "Freagartha ag",
+  "describeCommand.sendsOnlyWhatYouTyped":
+    "Ní sheolann sé ach a chlóscríobh tú thuas, le treoir ag iarraidh líne amháin, chuig {displayName}, ag úsáid an chéad samhail a liostaíonn sé. Ní thairgtear anseo gníomhairí ar féidir leo gníomhú. Léadh an liosta nuair a osclaíodh an bosca seo.",
+  "describeCommand.asking": "Ag fiafraí de {displayName}.",
+  "describeCommand.didNotGiveALine": "Níor thug {displayName} líne: {reason}",
+  "describeCommand.enterAsksEnterFillsThe":
+    "Fiafraíonn Enter; líonann ⌘Enter an leid leis an líne mar théacs clóscríofa. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "describeCommand.noModelEndpointAnsweredSo":
+    "Níor fhreagair aon chríochphointe samhla, mar sin níl aon duine le fiafraí de.",
+  "describeCommand.typeWhatTheCommandShould": "Clóscríobh ar dtús cad ba cheart don ordú a dhéanamh.",
+  "describeCommand.alreadyAsking": "Tá {displayName} á fhiafraí cheana.",
+  "describeCommand.ask": "Fiafraigh",
+  "describeCommand.thereIsNoLineTo": "Níl líne le líonadh fós: fiafraigh ar dtús.",
+  "describeCommand.fillThePrompt": "Líon an leid",
+  "describeCommand.close": "Dún",
+  "directoryJump.thereIsNoPaneTo": "Níl pána ar bith ann a bhféadfaí a chomhadlann a athrú.",
+  "directoryJump.jumpToADirectory": "Léim go comhadlann",
+  "directoryJump.everyDirectoryAPaneHas": "Gach comhadlann a raibh pána inti",
+  "directoryJump.directoryQuery": "Iarratas comhadlainne",
+  "directoryJump.noDirectoryYouHaveVisited":
+    "Níl aon chomhadlann ar thug tú cuairt uirthi a mheaitseálann “{query}”.",
+  "directoryJump.directoriesAppearHereAsYou":
+    "Feictear comhadlanna anseo de réir mar a théann tú iontu le cd.",
+  "directoryJump.closeBelow": "Dún thíos",
+  "directoryJump.returnsToThePane": "filleann sé ar an bpána.",
+  "directoryJump.directories": "Comhadlanna",
+  "directoryJump.thisDirectoryNoLongerExists": "Níl an chomhadlann seo ann a thuilleadh",
+  "directoryJump.goneClickToForget": "imithe: cliceáil chun dearmad a dhéanamh",
+  "directoryJump.visits":
+    "{n, plural, one {# chuairt} two {# chuairt} few {# chuairt} many {# gcuairt} other {# cuairt}}",
+  "directoryJump.rankedByHowOftenYou":
+    "Rangaithe de réir cé chomh minic a théann tú ann agus cé chomh déanaí, ansin de réir a chlóscríobh tú. Líontar isteach",
+  "directoryJump.andLeavesTheReturnTo":
+    "agus fágtar an Return fút. Ní sheoltar aon Return leis; tá feidhm ag ceangail eochracha do bhlaoisce.",
+  "directoryJump.close": "Dún",
+  "fileExplorer.nothingHere": "Níl rud ar bith anseo.",
+  "fileExplorer.dotfilesAreHidden": "Tá comhaid phoncacha i bhfolach.",
+  "fileExplorer.dotfiles": "Comhaid phoncacha",
+  "fileExplorer.aboveListsThem": "thuas, liostaíonn sé iad.",
+  "fileExplorer.ignoredEntriesMayBeWithheld": "D'fhéadfaí iontrálacha neamhairde a choinneáil siar.",
+  "fileExplorer.ignored": "Neamhairde",
+  "fileExplorer.newTabInTheCommand": "Cluaisín nua sa phailéad orduithe",
+  "fileExplorer.opensAShellHere": "osclaíonn sé blaosc anseo.",
+  "gitPanel.thisProjectIsNotA": "Ní stór git é an tionscadal seo.",
+  "gitPanel.stageAll": "Cuir gach rud ar an stáitse",
+  "gitPanel.unstageAll": "Bain gach rud den stáitse",
+  "gitPanel.tervinNeverCommitsOnYour":
+    "Ní thiomnaíonn Tervin riamh thar do cheann. Taispeánann Review go beacht cad a athraíodh, agus tiomnaíonn agus seolann sé é nuair a bhrúnn tú.",
+  "gitPanel.conflicted": "I gcoinbhleacht",
+  "gitPanel.staged": "Ar an stáitse",
+  "gitPanel.unstaged": "Gan cur ar an stáitse",
+  "gitPanel.untracked": "Neamhrianaithe",
+  "gitPanel.detachedHead": "HEAD scoite",
+  "gitPanel.noBranch": "gan bhrainse",
+  "gitPanel.committingNowMeansSomethingDifferent":
+    "{operationInProgress}. Ciallaíonn tiomnú anois rud éigin difriúil ó ghnáth-thiomantas.",
+  "hostCopy.cancel": "Cealaigh",
+  "keptShells.cancel": "Cealaigh",
+  "keyReference.noActionAndNoChord":
+    "Ní mheaitseálann gníomh ná corda “{query}”. Liostaíonn sé seo ceangail Tervin féin; ní ceann díobh eochair a fhreagraíonn an bhlaosc.",
+  "launchModal.agentProfile": "Próifíl gníomhaire",
+  "launchModal.agentProfile2": "Próifíl gníomhaire{lane}",
+  "launchModal.selectAnAgentProfile": "Roghnaigh próifíl gníomhaire",
+  "launchModal.profiles": "Próifílí",
+  "launchModal.model": "Samhail",
+  "launchModal.thisRuntimePublishesNoModel":
+    "Ní fhoilsíonn an runtime seo liosta samhlacha. Úsáideann an lainseáil samhail na próifíle féin, nó réamhshocrú an runtime.",
+  "launchModal.model2": "Samhail{lane}",
+  "launchModal.selectAModel": "Roghnaigh samhail",
+  "launchModal.models": "Samhlacha",
+  "launchModal.effort": "Dua{lane}",
+  "launchModal.selectAnEffort": "Roghnaigh leibhéal dua",
+  "launchModal.efforts": "Leibhéil dua",
+  "launchModal.conversationalThisRuntimeWritesNo":
+    "Comhrá amháin: ní scríobhann an runtime seo comhaid ar bith.",
+  "launchModal.permissionMode": "· mód ceada {permissionMode}",
+  "launchModal.everyCheckHeld": "gach seiceáil ag seasamh",
+  "launchModal.observedAtThrough": "{level}, breathnaithe ag {evidence} trí {destination}",
+  "launchModal.configuredNotYetObserved": "cumraithe, gan bhreathnú fós: {note}",
+  "launchModal.configuredNotYetObserved2": "cumraithe, gan bhreathnú fós",
+  "launchModal.image": "Íomhá",
+  "launchModal.docker": "Docker",
+  "launchModal.network": "Líonra",
+  "launchModal.agentInTheImage": "Gníomhaire san íomhá",
+  "launchModal.whichPrinted": ", a chlóbhuail: {agentInImage}",
+  "launchModal.git": "Git",
+  "launchModal.gate": "Geata",
+  "launchModal.widensReach": "Leathnaíonn sé an raon",
+  "launchModal.isolationLevel": "Leibhéal leithlisithe",
+  "launchModal.asTheRulesSay": "mar a deir na Rules",
+  "launchModal.nowRunsIn": "Ritheann {name} {levelWord} anois, i {tier}",
+  "launchModal.noRoleIn": "gan Role, i {tier}",
+  "launchModal.thePermissionLevelPermissionMode":
+    "D'athraigh an leibhéal ceada, an mód ceada, na gléasadh nó an leithlisiú tar éis an réamhamharc seo a tharraingt: {held}. Léigh arís iad sula lainseálann tú.",
+  "launchModal.theLaunchAttemptIsStill": "Tá an iarracht lainseála fós ag filleadh.",
+  "launchModal.waitingForTheLaunchPreview": "Ag feitheamh le réamhamharc na lainseála.",
+  "launchModal.thePromptChangedAfterThis":
+    "D'athraigh an leid tar éis an réamhamharc seo a tharraingt. Léigh arís é sula lainseálann tú.",
+  "launchModal.theRolesToolsChangedAfter":
+    "D'athraigh uirlisí an Role tar éis an réamhamharc seo a tharraingt. Léigh arís iad sula lainseálann tú.",
+  "launchModal.startArenaRun": "Tosaigh rith Arena",
+  "launchModal.startAgentRun": "Tosaigh rith gníomhaire",
+  "launchModal.readPreviewAgain": "Léigh an réamhamharc arís",
+  "launchModal.startingTheReviewedLaunchAttempt": "Ag tosú na hiarrachta lainseála athbhreithnithe…",
+  "launchModal.readingTheLaunchPreview": "Ag léamh réamhamharc na lainseála…",
+  "launchModal.baseBranch": "Bun-bhrainse",
+  "launchModal.mainOrAnotherLocalBranch": "main nó brainse áitiúil eile",
+  "launchModal.lanes": "Lánaí",
+  "launchModal.eachLaneIsASeparate":
+    "Is gníomhaire ar leith é gach lána ag úsáid a chuóta féin, ina chóip oibre féin, agus seoltar an leid chéanna chuige. Roghnaíonn tú ceann i Review; coinnítear na cinn eile go dtí do bhreithiúnas.",
+  "launchModal.lane": "Lána {letter}",
+  "launchModal.lane2": ", lána {letter}",
+  "launchModal.roleRecordedOnTheTask": "Ról a taifeadadh ar an Task",
+  "launchModal.noRolesAreDefinedIn":
+    "Níl róil sainithe sa tionscadal seo, mar sin ní thaifeadann an lainseáil seo aon cheann. Sainíonn Socruithe → Ardleibhéal → Róil ceann.",
+  "launchModal.role": "Role",
+  "launchModal.selectABaseBranch": "Roghnaigh bun-bhrainse",
+  "launchModal.localBranches": "Brainsí áitiúla",
+  "launchModal.branch": "Brainse",
+  "launchModal.whereItRuns": "Cá ritheann sé",
+  "launchModal.thisMachine2": "An meaisín seo",
+  "launchModal.hostsInYourSshConfig": "Óstaigh i do chumraíocht ssh",
+  "launchModal.repositoryPathOn": "Conair an stóir ar {alias}",
+  "launchModal.nothingIsSentToUntil":
+    "Ní sheoltar rud ar bith chuig {alias} go mbrúnn tú Lainseáil gníomhaire.",
+  "launchModal.isolation": "Leithlisiú",
+  "launchModal.unavailable": "Níl ar fáil",
+  "launchModal.mounts": "Gléasadh: {mounts}",
+  "launchModal.codeGraph": "Graf an chóid",
+  "launchModal.giveThisAgentProofmeshsCode":
+    "Tabhair uirlisí graf cóid Proofmesh don ghníomhaire seo (inléite amháin, áitiúil)",
+  "launchModal.adds": "Cuireann leis: {adds}",
+  "launchModal.baseCommit": "Bun-tiomantas",
+  "launchModal.worktree": "Worktree",
+  "launchModal.mounts2": "Gléasadh",
+  "launchModal.none": "Ceann ar bith",
+  "launchModal.writesInTheWorktree": "Scríobhann sa worktree",
+  "launchModal.costBasis": "Bunús an chostais",
+  "launchModal.mergeApproval": "Faomhadh cumaisc",
+  "launchModal.host": "Óstach",
+  "launchModal.repositoryThere": "Stór ansin",
+  "launchModal.tmuxSession": "Seisiún tmux",
+  "launchModal.commandLine": "Líne ordaithe",
+  "launchModal.launchOnAHost": "Lainseáil ar óstach: {note}",
+  "launchModal.scriptSentToShOn": "Script a sheoltar chuig sh ar {alias}",
+  "launchModal.promptSentToEveryLane": "Leid a sheoltar chuig gach lána",
+  "launchModal.promptSentToTheAgent": "Leid a sheoltar chuig an ngníomhaire",
+  "launchModal.readTheNewPrompt": "Léigh an leid nua",
+  "launchModal.readTheNewTools": "Léigh na huirlisí nua",
+  "launchModal.readTheNewRestrictions": "Léigh na srianta nua",
+  "launchModal.cancel": "Cealaigh",
+  "launchModal.launchAgents": "Lainseáil {others} gníomhaire",
+  "launchModal.launchAgent": "Lainseáil gníomhaire",
+  "markdownView.viewing": "Ag féachaint ar {path}",
+  "markdownView.savedBytesTo": "Sábháladh {bytes} beart chuig {path}. {unformatted}",
+  "markdownView.thisFileIsEmpty": "Tá an comhad seo folamh.",
+  "markdownView.switchTo": "Athraigh go",
+  "markdownView.edit": "Eagar",
+  "markdownView.toPutTheFirstLine": "chun an chéad líne a chur ann.",
+  "markdownView.nothingCanBeAddedTo": "Ní féidir rud ar bith a chur leis anseo: {notWritable}",
+  "markdownView.imageNotLoaded": "[níor lódáladh an íomhá",
+  "notebook.isStillBeingSavedIt": "Tá {path} á shábháil fós. Osclaítear é nuair a bheidh sé sin déanta.",
+  "notebook.wroteBytesTo": "Scríobhadh {bytes} beart chuig {path}.",
+  "notebook.noRunsOutputWentInto": "Ní dheachaigh aschur aon rith isteach ann.",
+  "notebook.whatRunsPrintedIsIn":
+    "{n, plural, one {Tá an méid a chlóbhuail # rith} two {Tá an méid a chlóbhuail # rith} few {Tá an méid a chlóbhuail # rith} many {Tá an méid a chlóbhuail # rith} other {Tá an méid a chlóbhuail # rith}} sa chomhad.",
+  "notebook.recordedRunsAreNamedIn":
+    "{n, plural, one {Ainmnítear # rith taifeadta ann gan aschur, mar nach bhfuil ar an meaisín seo an méid a chlóbhuail sé.} two {Ainmnítear # rith taifeadta ann gan aschur, mar nach bhfuil ar an meaisín seo an méid a chlóbhuail siad.} few {Ainmnítear # rith taifeadta ann gan aschur, mar nach bhfuil ar an meaisín seo an méid a chlóbhuail siad.} many {Ainmnítear # rith taifeadta ann gan aschur, mar nach bhfuil ar an meaisín seo an méid a chlóbhuail siad.} other {Ainmnítear # rith taifeadta ann gan aschur, mar nach bhfuil ar an meaisín seo an méid a chlóbhuail siad.}}",
+  "notebook.thereIsNoPaneTo": "Níl pána ar bith ann le cill a rith ann.",
+  "notebook.thisCellReadsHereAnd":
+    "Léann an chill seo “{command}” anseo agus tá “{command2}” sa chomhad anois. Níor seoladh rud ar bith. Sábháil an leabhar nótaí seo, nó oscail arís é chun a bhfuil sa chomhad a fheiceáil.",
+  "notebook.notebooks": "Leabhair nótaí",
+  "notebook.tervinNotebooksIn": ".tervin/notebooks/ in {projectRoot}",
+  "notebook.close": "Dún",
+  "notebook.isStillBeingSavedSo":
+    "Tá {path} á shábháil fós, mar sin níor cruthaíodh leabhar nótaí den ainm sin.",
+  "notebook.readingThisProjectsNotebooks": "Ag léamh leabhair nótaí an tionscadail seo…",
+  "notebook.thisProjectHasNoNotebooks": "Níl leabhair nótaí ag an tionscadal seo.",
+  "notebook.newNotebook": "Leabhar nótaí nua",
+  "notebook.belowWritesOneAMarkdown": "thíos, scríobhann sé ceann: comhad markdown in",
+  "notebook.committedToTheRepositoryHolding":
+    ", tiomanta chuig an stór, ina bhfuil prós agus cealla ordaithe a ritear ceann ar cheann.",
+  "notebook.commands": "{n, plural, one {# ordú} two {# ordú} few {# ordú} many {# n-ordú} other {# ordú}}",
+  "notebook.runs": "{n, plural, one {# rith} two {# rith} few {# rith} many {# rith} other {# rith}}",
+  "notebook.recorded": "taifeadta",
+  "notebook.discoveryStoppedAtItsCap":
+    "Stop an fionnachtain ag a theorainn, mar sin is cuid é seo de a bhfuil ann seachas é ar fad.",
+  "notebook.newNotebookName": "Ainm an leabhair nótaí nua",
+  "notebook.typeANameFirst": "Clóscríobh ainm ar dtús.",
+  "notebook.thisNotebookHasNotBeen":
+    "Níor scríobhadh an leabhar nótaí seo fós. Ritear cill mar atá sí sa chomhad, mar sin sábháil ar dtús é.",
+  "notebook.hasNotFinishedTervinFollows":
+    "Níor chríochnaigh “{name}”. Leanann Tervin seicheamh amháin ag an am.",
+  "notebook.theFocusedPaneHasNo":
+    "Níl blaosc ag rith sa phána faoi fhócas, mar sin níl rud ar bith ann le hordú a sheoladh chuige.",
+  "notebook.olderRunReferencesWere":
+    "{n, plural, one {# tagairt rith níos sine} two {# thagairt rith níos sine} few {# thagairt rith níos sine} many {# dtagairt rith níos sine} other {# tagairt rith níos sine}}",
+  "notebook.droppedANotebookKeepsThe":
+    "fágtha ar lár: coinníonn leabhar nótaí an cúpla ceann is déanaí in aghaidh na cille. Tá na Blocks féin sa stair fós.",
+  "notebook.line": "Líne {line}: {detail}",
+  "notebook.thisNotebookIsEmpty": "Tá an leabhar nótaí seo folamh.",
+  "notebook.edit": "Eagar",
+  "notebook.belowAddsProseAndCommand":
+    "thíos, cuireann sé cealla próis agus ordaithe leis; is ordú amháin é cill, a ritear ceann ar cheann.",
+  "notebook.thisNotebookHasNotBeen2":
+    "Níor scríobhadh an leabhar nótaí seo fós. Is den chomhad é easpórtáil, mar sin sábháil ar dtús é.",
+  "notebook.exportToAFile": "Easpórtáil chuig comhad",
+  "notebook.includeWhatEachRunPrinted": "Cuir san áireamh a chlóbhuail gach rith",
+  "notebook.exportWritesTheMarkdownWhere":
+    "Scríobhann Easpórtáil an markdown san áit a dhíríonn tú air ar an meaisín seo. Ní sheoltar rud ar bith áit ar bith.",
+  "notebook.thisPutsWhatEachRun":
+    "Cuireann sé seo a chlóbhuail gach rith sa chomhad easpórtáilte. Is minic a bhíonn comhartha, ainm óstaigh nó comhadlann baile san aschur; ní bhíonn sé riamh sa leabhar nótaí tiomanta.",
+  "notebook.whatEachRunPrintedStays":
+    "Fanann a chlóbhuail gach rith i stair na mBlocks agus níl sé sa chomhad.",
+  "notebook.theExportIsTheFile":
+    "Is é an comhad ar an diosca an easpórtáil, mar sin níl rud ar bith gan sábháil anseo inti.",
+  "notebook.notWrittenYetSavingRecords":
+    "Gan scríobh fós. Taifeadann sábháil an prós agus tagairt do gach rith: id a Bhlock, a chód scoir agus an t-am. Riamh a aschur.",
+  "notebook.aCellIsPutTo":
+    "Cuirtear cill faoi bhráid Tervin Rules, clóscríobhtar ag leid an phána faoi fhócas í, agus seoltar í. Fanann a gclóbhuaileann sí i stair na mBlocks.",
+  "notebook.nothingHereDiffersFromThe": "Níl rud ar bith anseo difriúil ón gcomhad.",
+  "notebook.saving": "Ag sábháil…",
+  "notebook.save": "Sábháil",
+  "notebook.cancel": "Cealaigh",
+  "notebook.run": "Rith",
+  "notebook.ranJustNow": "Rith anois díreach: {status}",
+  "notebook.exit": "· scoir {exitCode}",
+  "notebook.notInTheFileUntil": ". Níl sé sa chomhad go sábhálann tú.",
+  "notebook.recordedHere": "Taifeadta anseo:",
+  "notebook.blockIsNotInThis":
+    "Níl Block {blockId} i stair an mheaisín seo, mar sin ní féidir a chlóbhuail sé a thaispeáint. D'fhéadfadh an rith a bheith déanta ar mheaisín eile agus tar éis teacht anseo leis an gcomhad.",
+  "notebook.showAllBytes": "Taispeáin na {outputBytes} beart ar fad",
+  "notebook.commandCell": "Cill ordaithe",
+  "notebook.runsRecorded":
+    "· {n, plural, one {# rith} two {# rith} few {# rith} many {# rith} other {# rith}} taifeadta",
+  "notebook.remove": "Bain",
+  "notebook.addProse": "Cuir prós leis",
+  "notebook.addCommandCell": "Cuir cill ordaithe leis",
+  "notebook.theFileIsMarkdownProse":
+    "Is markdown é an comhad: scríobhtar prós mar markdown agus is bloc fálaithe é gach cill ordaithe a mharcálann Tervin mar inrite. Fanann sé inléite in aon eagarthóir agus i bpull request.",
+  "paneTree.remote": "cianda",
+  "paneTree.processExitedClosesThisPane": "Tá deireadh leis an bpróiseas. Dúnann {closeChord} an pána seo.",
+  "paneTree.processExited": "Tá deireadh leis an bpróiseas.",
+  "paneTree.resizePanes": "Athraigh méid na bpánaí",
+  "partnerSheet.reported": "{command}: thuairiscigh sé {passed}",
+  "pasteHistory.thereIsNoPaneTo": "Níl pána ar bith ann le greamú ann.",
+  "pasteHistory.pasteHistory": "Stair ghreamaithe",
+  "pasteHistory.searchWhatYouCopiedOr": "Cuardaigh a chóipeáil nó a ghreamaigh tú anseo",
+  "pasteHistory.searchPasteHistory": "Cuardaigh stair ghreamaithe",
+  "pasteHistory.pasteHistoryIsSwitchedOff":
+    "Tá an stair ghreamaithe múchta i Socruithe, mar sin níl rud ar bith á choinneáil.",
+  "pasteHistory.settingsUnderMoreInThe": "Socruithe, faoi Tuilleadh sa bharra taoibh,",
+  "pasteHistory.opensTheSettingThatSwitches": "osclaíonn sé an socrú a chuireann ar siúl arís é.",
+  "pasteHistory.nothingYouCopiedOrPasted":
+    "Níl rud ar bith a chóipeáil nó a ghreamaigh tú anseo a mheaitseálann “{query}”.",
+  "pasteHistory.whatYouCopyOrPaste":
+    "Feictear anseo a chóipeálann nó a ghreamaíonn tú laistigh de Tervin. Ní fheictear rud ar bith a chóipeáiltear i bhfeidhmchlár eile: ní féidir le Tervin gearrthaisce an chórais a léamh, agus ní dhéanann sé faire uirthi.",
+  "pasteHistory.closeBelow": "Dún thíos",
+  "pasteHistory.returnsToThePane": "filleann sé ar an bpána.",
+  "pasteHistory.pasteHistoryEntries": "Iontrálacha na staire greamaithe",
+  "pasteHistory.enterPastesItAtThe":
+    "Greamaíonn Enter é ag leid an phána mar a dhéanfadh ⌘V. Ní sheoltar aon Return leis. Coinnithe sa chuimhne amháin, {pASTEHISTORYCAP} iontráil ar a mhéad, agus imithe nuair a scoireann Tervin.",
+  "pasteHistory.forgetEveryEntryNowRather": "Déan dearmad ar gach iontráil, anois seachas ag an scor",
+  "pasteHistory.clear": "Glan",
+  "pasteHistory.close": "Dún",
+  "pathComplete.couldNotCompletePaths": "Níorbh fhéidir conairí a chomhlánú: {error}",
+  "pathComplete.noFileMatchesTheIndex":
+    "Ní mheaitseálann aon chomhad “{query}”. Siúlann an t-innéacs an tionscadal oscailte agus géilleann sé do .gitignore.",
+  "pathComplete.typeToSearchTheProjects":
+    "Clóscríobh chun comhaid an tionscadail a chuardach. Siúlann an t-innéacs an tionscadal oscailte agus géilleann sé do .gitignore.",
+  "pathComplete.fileCompletions": "Comhlánuithe comhaid",
+  "projectInstructions.cursorRules": "Rialacha Cursor",
+  "projectInstructions.copilotInstructions": "Treoracha Copilot",
+  "projectInstructions.windsurfRules": "Rialacha Windsurf",
+  "projectInstructions.clineRules": "Rialacha Cline",
+  "projectInstructions.aLocalModel": "Samhail áitiúil",
+  "projectInstructions.couldNotReadTheProject": "Níorbh fhéidir an tionscadal a léamh: {error}",
+  "projectInstructions.lookingForInstructionFiles": "Ag lorg comhaid treoracha…",
+  "projectInstructions.instructionsInForce": "Treoracha i bhfeidhm",
+  "projectInstructions.readingAs": "Á léamh mar",
+  "projectInstructions.runtimeToReportReadershipFor": "Runtime le tuairisciú cé a léann dó",
+  "projectInstructions.noInstructionFilesHere": "Níl comhaid treoracha anseo.",
+  "projectInstructions.theNestedSearchWasCapped":
+    "Cuireadh teorainn leis an gcuardach neadaithe; d'fhéadfadh cinn eile a bheith níos doimhne sa chrann. Léann an chuid is mó de ghníomhairí AGENTS.md ag fréamh an tionscadail.",
+  "projectInstructions.anAgentsMdYouCommit":
+    "Léann an chuid is mó de ghníomhairí, Claude Code agus Codex san áireamh, AGENTS.md a thiomnaíonn tú ag fréamh an tionscadail; liostaíonn Tervin a bhfuil ann agus ní scríobhann sé aon chuid de.",
+  "projectInstructions.personalNotCommitted": "· pearsanta, gan tiomnú",
+  "projectInstructions.theNestedSearchWasCapped2":
+    "Cuireadh teorainn leis an gcuardach neadaithe, mar sin d'fhéadfadh níos mó ná é seo a bheith ann.",
+  "projectInstructions.mcpServers": "Freastalaithe MCP",
+  "projectInstructions.configuredInOtherToolsFiles":
+    "Cumraithe i gcomhaid uirlisí eile. Ainmneacha amháin: ní léann Tervin ordú ná timpeallacht freastalaí anseo.",
+  "projectInstructions.couldNotBeParsed": "níorbh fhéidir é a pharsáil: {error}",
+  "projectInstructions.noServersConfigured": "níl freastalaithe cumraithe",
+  "projectInstructions.couldBeAdopted": "D'fhéadfaí iad a ghlacadh",
+  "projectInstructions.tervinSuppliesMcpServersTo":
+    "Soláthraíonn Tervin freastalaithe MCP do ghníomhairí ACP, nach bhfuil cumraíocht dá gcuid féin acu. Cuireann cóipeáil ceann acu uirlisí le gníomhaire, mar sin ní ghlactar le rud ar bith go huathoibríoch: roghnaigh é faoi Socruithe, Gníomhairí, Freastalaithe MCP do ghníomhairí ACP.",
+  "projectInstructions.from": "ó {source}",
+  "projectInstructions.tervinAlreadyHasThisName": "· tá an t-ainm seo ag Tervin cheana",
+  "projectInstructions.ignoredIsPresent": "ligtear thar ceal é, tá {beside} ann",
+  "projectInstructions.readAfterWorkspaceTrust": "léite tar éis muinín sa spás oibre",
+  "projectInstructions.inForce": "i bhfeidhm",
+  "projectInstructions.afterTrust": "tar éis muiníne",
+  "projectInstructions.thisRuntimeDoesNotRead": "Ní léann an runtime seo an comhad seo.",
+  "projectInstructions.notRead": "gan léamh",
+  "projectInstructions.thisRuntimeReadsNoInstruction":
+    "Ní léann an runtime seo comhaid treoracha ar bith, mar sin is féidir le Tervin an téacs a chur ar aghaidh chuige. Ní go huathoibríoch: athraíonn sé a ndúradh leis an ngníomhaire.",
+  "projectInstructions.tervinCanPassIn": "Is féidir le Tervin é a chur ar aghaidh",
+  "projectInstructions.tervinHasNoVerifiedEntry":
+    "Níl iontráil fhíoraithe ag Tervin don runtime seo. D'fhéadfadh sé an comhad seo a léamh nó neamhaird a dhéanamh de, agus b'olca buille faoi thuairim ná é sin a rá.",
+  "projectInstructions.unknown": "anaithnid",
+  "projectInstructions.claudeCodeHardcodesClaudeMd":
+    "Tá aimsiú CLAUDE.md / AGENTS.md códaithe go crua i Claude Code (fíoraithe in 2.1.352)",
+  "projectInstructions.codexReadsAgentsMdAs": "Léann Codex AGENTS.md mar a chomhad treoracha",
+  "projectInstructions.museReadsAgentsMdOr":
+    "Léann Muse AGENTS.md, nó CLAUDE.md san áit nach bhfuil AGENTS.md taobh leis, agus ní léann ach tar éis duit muinín a chur sa spás oibre i Muse (breathnaithe in 1.5.5)",
+  "projectInstructions.geminiCliReadsGeminiMd": "Léann Gemini CLI GEMINI.md mar a chomhad comhthéacs",
+  "projectInstructions.cursorReadsCursorrulesAndCursor": "Léann Cursor .cursorrules agus .cursor/rules/",
+  "projectInstructions.copilotReadsGithubCopilotInstructions":
+    "Léann Copilot .github/copilot-instructions.md",
+  "projectInstructions.claudeCodeLoadsAgentsMd":
+    "Ní lódálann Claude Code AGENTS.md leis féin ach san áit nach bhfuil CLAUDE.md ná CLAUDE.local.md sa tionscadal (ó 2.1.277; fíoraithe in 2.1.352). Lódálann CLAUDE.md a iompórtálann @AGENTS.md, nó socrú instructionFiles Claude, é fós, agus ní léann Tervin ceachtar acu",
+  "projectInstructions.museReadsOneFilePer":
+    "Léann Muse comhad amháin in aghaidh an fhillteáin, agus tagann AGENTS.md roimh CLAUDE.md (breathnaithe in 1.5.5)",
+  "projectInstructions.yourHomeDirectorySoEvery": "do chomhadlann baile, mar sin gach tionscadal",
+  "projectInstructions.projectRoot": "fréamh an tionscadail",
+  "promptHistory.keptTheLastDaysOf":
+    "Coinníodh na {days} lá deireanacha de stair na ngníomhairí agus baineadh {n} imeacht níos sine. Scriostar sa chúlra iontrálacha iniúchta atá níos sine ná sin. Níor baineadh do na Blocks.",
+  "promptHistory.agentHistoryAndTheAudit":
+    "Coinneofar stair na ngníomhairí agus an loga iniúchta gan teorainn.",
+  "promptHistory.agentHistoryIsKeptFor":
+    "Coinnítear stair na ngníomhairí ar feadh {days} lá, agus ní raibh ceann ar bith sean go leor le baint. Scriostar sa chúlra iontrálacha iniúchta atá níos sine ná sin.",
+  "promptHistory.prompts": "Leideanna",
+  "promptHistory.searching": "Ag cuardach…",
+  "promptHistory.noMatches": "Níl toradh ar bith",
+  "promptHistory.nothingRecordedYet": "Níor taifeadadh rud ar bith fós",
+  "promptHistory.results":
+    "{n, plural, one {# toradh} two {# thoradh} few {# thoradh} many {# dtoradh} other {# toradh}}",
+  "promptHistory.searchWhatYouAskedAnd": "Cuardaigh a d'fhiafraigh tú, agus a d'fhreagair gníomhairí",
+  "promptHistory.searchPrompts": "Cuardaigh leideanna",
+  "promptHistory.nothingMatchesSearchCoversYour":
+    "Ní mheaitseálann rud ar bith “{query}”. Clúdaíonn an cuardach do leideanna agus a d'fhreagair gníomhairí.",
 };
 
 export const READ: LanguageFile["READ"] = {};
