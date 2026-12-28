@@ -4687,7 +4687,7 @@ mod tests {
         for line in
             include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl").lines()
         {
-            n.normalize(&serde_json::from_str(line).unwrap());
+            n.ingest(&serde_json::from_str(line).unwrap());
             most = most.max(n.background());
         }
         assert_eq!((most, n.background()), (1, 0));

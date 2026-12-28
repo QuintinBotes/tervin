@@ -121,9 +121,12 @@ fn read(thread: &ThreadId) -> std::result::Result<Option<Record>, String> {
     }
 }
 
+/// A record, or why its file cannot be read.
+type Readable = std::result::Result<Record, String>;
+
 /// Every record, by the Thread its file is named after, or why that one cannot be read. `Err` where
 /// the folder cannot be, which nothing may take for none.
-fn records() -> std::result::Result<Vec<(ThreadId, std::result::Result<Record, String>)>, String> {
+fn records() -> std::result::Result<Vec<(ThreadId, Readable)>, String> {
     let unlisted = |e: std::io::Error| format!("the agents that moved could not be listed: {e}");
     let listed = match std::fs::read_dir(dir()) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
