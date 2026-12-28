@@ -58,10 +58,10 @@ sh scripts/libghostty-vt.sh   # once, and after `cargo clean`: the library the p
 pnpm app                 # dev app, hot reload (tauri dev)
 pnpm app:build           # .app and .dmg
 
-# Optional, and worth doing before a session of Rust edits: the pseudo-terminals move
-# into a process the watcher's restart cannot take with it. The window still restarts
-# on every Rust edit; the shells in its panes no longer die with it. Needs a `tervin`
-# on your PATH, and it is that binary's protocol version the app then has to match.
+# The process that holds the pseudo-terminals, so that the watcher's restart cannot take the
+# shells with it. The app starts it at launch unless Settings, Shell says not to (#992); this
+# starts one by hand. Needs a `tervin` on your PATH, and it is that binary's protocol version
+# the app then has to match.
 tervin daemon start      # also: status, stop
 
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
@@ -380,13 +380,15 @@ Breaking one of these looks harmless and is not.
   because what a person's own line editor does with typed text is their configuration. The exception is not that some surfaces are
   trusted: it is that a picker's safeguard is *reading the line at your prompt*, and where
   the thing cannot be read there, the consent moves earlier and covers everything that will
-  be sent. Exactly one does that, and a second needs an argument this good:
-  `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose every line is listed
-  before it runs, rendered by the host. **Phase 3 added none**, which is worth saying because it
+  be sent. Two places do that, and a third needs an argument this good.
+  `ui/src/lib/steprunner.ts` sends a sequence whose every line is listed before it runs: a
+  workflow's, a notebook's, a trigger's own, a plugin's set-up, and since #985 the path of a
+  `.command` file whose whole text was shown. `crates/tervin-app/src/far_shell.rs` sends one line of Tervin's own, shown whole, once for
+  each press, to set up a shell inside a pane's (#994). **Phase 3 added none**, which is worth saying because it
   built a board that launches agents: a launch composes a `LaunchConfig` and never writes to a
   pane, so it is not on this path at all. `steprunner` appends the carriage return; nothing
-  else in `ui/src` does. A second exception existed until 2026-09-02, the remote
-  shell-integration installer, and it went with the installer; judge a new surface by the
+  else in `ui/src` does. An earlier exception, the remote shell-integration installer, went on
+  2026-09-02 with the installer; judge a new surface by the
   argument above rather than by precedent.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
@@ -494,8 +496,9 @@ only on something live and between one and two seconds, and nothing that runs on
 than 400ms: `a_class_starts_a_loop_only_on_something_live` and
 `nothing_that_runs_once_is_timed_longer_than_the_ceiling` in `motion.test.ts`.
 
-**Readouts are off by default and may hide only a readout.** Settings, Readouts, has four
-switches, token use, cost, machine load and tool versions, and all four start off. They never
+**Readouts are off by default and may hide only a readout.** Settings, Readouts, has seven
+switches, token use, cost, machine load, tool versions, and a pane's Python environment, Node
+version and Kubernetes context (#1010), and all seven start off. They never
 take anything waiting on you, a fault, a live region or a control. A lost daemon is the problem
 row's at the sidebar's foot, which no switch reaches:
 `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell and reads the sentence. The
