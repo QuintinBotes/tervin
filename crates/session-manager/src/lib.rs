@@ -539,7 +539,8 @@ pub fn list_wsl_distributions() -> Vec<WslDistribution> {
 /// words are the ones [`resolve`] writes: the last word of any other could be a command. An `ssh`
 /// typed at a prompt is the shell's, and is not listed.
 pub fn list_pane(program: &str, args: &[String]) {
-    if program != "ssh" {
+    // A terminal profile may write the whole path.
+    if std::path::Path::new(program).file_name() != Some("ssh".as_ref()) {
         return;
     }
     let alias = args.last().filter(|alias| {
@@ -813,12 +814,12 @@ mod tests {
         };
         list_pane("ssh", &ssh("someone@listed-box"));
         let typed = ["listed-box", "cat", "/a/secret"].map(String::from);
-        list_pane("ssh", &typed);
+        list_pane("/usr/bin/ssh", &typed);
         list_pane("zsh", &ssh("not-ssh"));
         let rows = tervin_core::requests::read().requests;
         let mine = rows.iter().filter(|row| row.feature == Feature::SshPane);
         let to: Vec<_> = mine.map(|row| row.to.as_deref()).collect();
-        assert_eq!(to, [None, Some("ssh://listed-box")]);
+        assert_eq!(to, [None, Some("listed-box")]);
     }
 
     #[test]

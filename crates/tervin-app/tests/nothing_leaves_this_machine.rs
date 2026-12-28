@@ -1351,11 +1351,22 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 fn every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing() {
     let read = |path: &str| {
         let text = fs::read_to_string(workspace_root().join(path)).expect(path);
-        // Without its spaces, so that where a line breaks says nothing.
+        // Without its comments, where a call says nothing, and its spaces, so that where a line
+        // breaks says nothing either.
         production_only(&text)
-            .split_whitespace()
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(str::split_whitespace)
             .collect::<String>()
     };
+    let lists = |text: &str, feature: Feature| {
+        text.match_indices(&format!("(Feature::{feature:?},"))
+            .any(|(at, _)| text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    assert!(
+        !lists("let_=(Feature::GitHub,1)", Feature::GitHub),
+        "no call"
+    );
     let mut under = BTreeSet::new();
     for site in OUTBOUND {
         match site.logs {
@@ -1363,7 +1374,7 @@ fn every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing() {
                 assert!(under.insert(feature), "two places list under {feature:?}");
                 // The first argument of a call, so that naming it somewhere is not enough.
                 assert!(
-                    read(site.path).contains(&format!("(Feature::{feature:?},")),
+                    lists(&read(site.path), feature),
                     "{} says its requests are listed under {feature:?}, and nothing in it lists \
                      one: send with `agent_runtime::listed::send`, or say what was asked with \
                      `tervin_core::requests::asked`",
@@ -1388,11 +1399,14 @@ fn every_outbound_place_lists_its_requests_or_says_why_it_lists_nothing() {
         }
         let text = read(&path);
         // `.send()` with nothing in it is reqwest's alone: a channel's takes what it sends.
-        let mut round: Vec<&str> = [".send()", "reqwest::get(", "reqwest::blocking"].to_vec();
+        let mut round = vec![".send()", "reqwest::get(", "reqwest::blocking"];
+        if path != "crates/tervin-core/src/requests.rs" {
+            // What a test turns on to have its own servers listed.
+            round.push("list_loopback_too");
+        }
         if text.contains("reqwest") || text.contains("listed::") {
             round.extend([
-                "client.execute(",
-                "http.execute(",
+                ".execute(",
                 ".chunk()",
                 ".bytes_stream()",
                 ".bytes().await",
@@ -1953,7 +1967,15 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
     }
 
     // --- and the list a person can read holds each of them once, with nothing of what they said.
-    let listed = listed_at(endpoint.base_url.trim_end_matches("/v1"));
+    // The server has the turn a moment before its client has the answer.
+    let mut listed = listed_at(endpoint.base_url.trim_end_matches("/v1"));
+    for _ in 0..500 {
+        if listed.iter().all(|r| r.received > Some(0)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        listed = listed_at(endpoint.base_url.trim_end_matches("/v1"));
+    }
     let count = |feature| listed.iter().filter(|r| r.feature == feature).count();
     assert_eq!(count(Feature::ModelIdentify), discovery_calls.len() - 1);
     assert_eq!(

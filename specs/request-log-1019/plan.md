@@ -38,4 +38,6 @@ A Requests group on Diagnostics: newest first, a filter by feature, Copy, and wh
 ## Not covered, and said
 
 Name lookups; what agents, shells and the asked programs send by themselves; a `tervin` command typed in a terminal, which is another
-process; a link opened in the browser from the window.
+process; a link opened in the browser from the window. A redirect the model endpoint client follows on the same host is one row,
+with its bytes sent not counted. An HTTP/2 request the server says it did not process is sent again by `reqwest`, which does not say so.
+The test sees one construct of a kind in a file, not a second one beside it.

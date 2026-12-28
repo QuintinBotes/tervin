@@ -106,6 +106,10 @@ async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
             listed.ended(Ended::NoConnection);
             return Reply::Unreached("the connection was refused or could not be made".into());
         }
+        Err(e) if e.is_builder() => {
+            listed.ended(Ended::NoConnection);
+            return Reply::Unreached("the request could not be built".into());
+        }
         Err(_) => {
             listed.ended(Ended::Failed);
             return Reply::Unreached("the request failed before an answer".into());
@@ -124,9 +128,14 @@ async fn send(request: reqwest::RequestBuilder, within: Duration) -> Reply {
                 }
             }
             Ok(None) => break,
-            Err(e) if e.is_timeout() => return Reply::NoAnswer,
-            // A body that stopped short is not an answer, whatever its status said.
-            Err(_) => return Reply::Unreached("the answer was cut off".into()),
+            Err(e) => {
+                listed.ended(Ended::CutOff);
+                // A body that stopped short is not an answer, whatever its status said.
+                return match e.is_timeout() {
+                    true => Reply::NoAnswer,
+                    false => Reply::Unreached("the answer was cut off".into()),
+                };
+            }
         }
     }
     Reply::Answered { status, body }

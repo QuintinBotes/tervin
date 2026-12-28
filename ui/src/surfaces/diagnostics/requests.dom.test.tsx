@@ -64,7 +64,7 @@ describe("the requests Tervin made", () => {
     await waitFor(() => expect(rows()).toHaveLength(4));
     expect(rows().map((cells) => cells.slice(1))).toEqual([
       ["Model endpoints", "https://models.example:443", "no connection", "0", "0"],
-      ["Orbit", "asked orbit; Tervin does not know which host it reached", "not seen by Tervin", "not counted", "not counted"],
+      ["Orbit", "asked orbit; Tervin does not know which host it reached, if any", "not seen by Tervin", "not counted", "not counted"],
       ["Git push", "asked git to reach ssh://github.com", "not seen by Tervin", "not counted", "not counted"],
       ["Model endpoints", "https://models.example:443", "answered", "120", "4096"],
     ]);
@@ -100,11 +100,16 @@ describe("the requests Tervin made", () => {
     expect(card().textContent).not.toContain("sent nothing");
   });
 
-  it("asking_for_the_group_brings_it_into_view_once", async () => {
+  it("asking_for_the_group_reads_it_again_and_brings_it_into_view_once", async () => {
+    const all = answer as api.Requests;
+    answer = { ...all, requests: [] };
     render(<DebugSurface />);
+    await waitFor(() => expect(card().textContent).toContain("sent nothing"));
+    answer = all;
     act(() => useWorkspace.getState().showRequests());
     await waitFor(() => expect(document.activeElement).toBe(card()));
     expect(scrolled).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(rows()).toHaveLength(4));
     expect(useWorkspace.getState()).toMatchObject({ surface: "diagnostics", wantedRequests: false });
   });
 });

@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { copyText } from "../../lib/cover";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { dayLabel } from "../../lib/time";
-
-/** Rows drawn at once: as many as one feature can hold, so choosing a feature always draws all of it. */
-const DRAWN = 200;
 
 const clock = (at: string) =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -33,6 +30,7 @@ const ENDED = {
   no_connection: "diagnostics.requests.ended.noConnection",
   timed_out: "diagnostics.requests.ended.timedOut",
   failed: "diagnostics.requests.ended.failed",
+  cut_off: "diagnostics.requests.ended.cutOff",
   stopped: "diagnostics.requests.ended.stopped",
   asked: "diagnostics.requests.ended.asked",
 } as const;
@@ -53,16 +51,28 @@ export function useRequests() {
   const [said, setSaid] = useState<string | null>(null);
   const wanted = useWorkspace((s) => s.wantedRequests);
 
+  /** The newest reading asked for: an older one that answers later is not drawn over it. */
+  const asked = useRef(0);
   const refresh = useCallback(() => {
     setSaid(null);
-    api.requestsRead().then((value) => setRead({ value }), (error: unknown) => setRead({ problem: describeError(error) }));
+    const mine = ++asked.current;
+    const draw = (next: typeof read) => {
+      if (mine === asked.current) setRead(next);
+    };
+    api.requestsRead().then((value) => draw({ value }), (error: unknown) => draw({ problem: describeError(error) }));
   }, []);
   useEffect(refresh, [refresh]);
+  const shown = useCallback(() => {
+    useWorkspace.getState().requestsShown();
+    // The group may have been on screen a while when it is asked for again.
+    refresh();
+  }, [refresh]);
 
   const held = read !== null && "value" in read ? read.value : null;
   const labels = useMemo(() => new Map(held?.features.map((f) => [f.feature, f.label])), [held]);
   const matching = held?.requests.filter((row) => feature === null || row.feature === feature) ?? [];
-  const rows = matching.slice(0, DRAWN).map((row) => ({
+  // As many as one feature can hold, so choosing a feature always draws all of it.
+  const rows = matching.slice(0, held?.kept).map((row) => ({
     key: row.id,
     at: row.at,
     when: `${dayLabel(row.at)} ${clock(row.at)}`,
@@ -98,6 +108,6 @@ export function useRequests() {
         : wrote ? t("diagnostics.requests.copied", { n: rows.length }) : t("pane.copy.refused"));
     },
     wanted,
-    shown: () => useWorkspace.getState().requestsShown(),
+    shown,
   };
 }

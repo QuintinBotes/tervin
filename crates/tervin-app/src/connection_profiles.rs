@@ -617,8 +617,8 @@ mod forward_tests {
         let second = forward_start_with(&script, alias);
         // The refused one asked `ssh` for nothing.
         let listed = tervin_core::requests::read().requests;
-        let to = Some(format!("ssh://{alias}"));
-        assert_eq!(listed.iter().filter(|row| row.to == to).count(), 1);
+        let to = |row: &&tervin_core::requests::Request| row.to.as_deref() == Some(alias);
+        assert_eq!(listed.iter().filter(to).count(), 1);
         let refusal = second.expect_err("a second start was not refused");
         assert!(
             refusal.contains("already running"),

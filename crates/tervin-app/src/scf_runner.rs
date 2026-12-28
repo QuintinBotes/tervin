@@ -1083,6 +1083,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!("register Tervin as a runner at {}", host_of(&url)),
                 base: &url,
                 path: "/runner/registrations".into(),
@@ -1127,7 +1128,14 @@ impl Host<'_> {
                 .as_str()
                 .is_some_and(|said| said.eq_ignore_ascii_case(id))
         };
-        let run = get(url, &format!("/agent/runs/{run_id}"), secret, &[secret]).await?;
+        let run = get(
+            Feature::ScfRunner,
+            url,
+            &format!("/agent/runs/{run_id}"),
+            secret,
+            &[secret],
+        )
+        .await?;
         if !named(&run, "run_id", run_id) {
             return Err(not_it("SCF did not answer with this run."));
         }
@@ -1140,7 +1148,14 @@ impl Host<'_> {
         let Some(task) = run["task_id"].as_str().and_then(|id| checked_id(id).ok()) else {
             return Err(not_it(NO_REPOSITORY));
         };
-        let about = get(url, &format!("/board/tasks/{task}"), secret, &[secret]).await?;
+        let about = get(
+            Feature::ScfRunner,
+            url,
+            &format!("/board/tasks/{task}"),
+            secret,
+            &[secret],
+        )
+        .await?;
         let targets = about["repo_targets"].as_array().map_or(&[][..], |t| t);
         let (true, [one]) = (named(&about, "id", task), targets) else {
             return Err(not_it(NO_REPOSITORY));
@@ -1230,6 +1245,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!("lease SCF run {run_id} at {}", host_of(&url)),
                 base: &url,
                 path: "/runner/leases".into(),
@@ -1694,6 +1710,7 @@ impl Host<'_> {
         let answer = act(
             self.store,
             Act {
+                feature: Feature::ScfRunner,
                 intent: format!(
                     "{what} SCF run {} at {}",
                     held.run_id,
@@ -1768,7 +1785,7 @@ impl Host<'_> {
         let held = self.runner.holding(task).ok().and_then(|held| held.token());
         let secrets = [Some(secret.as_str()), held.as_deref()];
         let secrets: Vec<&str> = secrets.into_iter().flatten().collect();
-        let read = get(&url, &path, &secret, &secrets).await;
+        let read = get(Feature::ScfRunner, &url, &path, &secret, &secrets).await;
         let read = read.and_then(|said| {
             let ours = said["run_id"].as_str();
             if ours.is_some_and(|id| id.eq_ignore_ascii_case(&lease.run_id)) {

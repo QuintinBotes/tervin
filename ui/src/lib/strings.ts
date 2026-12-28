@@ -4905,7 +4905,7 @@ export const STRINGS = {
   "diagnostics.search.mode.ftsWhy": "By words: {reason}",
   "diagnostics.requests": "Requests",
   "diagnostics.requests.line":
-    "What Tervin itself sent off this Mac since it was opened. Kept in memory only, and gone when Tervin quits. Sizes are of the body alone, not headers or encryption.",
+    "What Tervin itself sent off this Mac since it was opened. Kept in memory only, and gone when Tervin quits. Sizes are of the body alone, not headers or encryption, and what was sent is counted once an answer begins. A request that a server redirects on the same host is one row.",
   "diagnostics.requests.unseen":
     "Not in this list: what agents, shells and the programs Tervin asks send by themselves, name lookups, links you open in your browser, and a tervin command typed in a terminal. What stays on this Mac is left out.",
   "diagnostics.requests.filter": "Show requests for",
@@ -4924,7 +4924,7 @@ export const STRINGS = {
   "diagnostics.requests.sent": "Bytes sent",
   "diagnostics.requests.received": "Bytes read",
   "diagnostics.requests.asked": "asked {name} to reach {to}",
-  "diagnostics.requests.askedUnknown": "asked {name}; Tervin does not know which host it reached",
+  "diagnostics.requests.askedUnknown": "asked {name}; Tervin does not know which host it reached, if any",
   "diagnostics.requests.page": "{to}, for the page",
   "diagnostics.requests.proxied": "{to}, or the proxy set in Tervin's environment",
   "diagnostics.requests.unread.address": "an address Tervin could not read",
@@ -4935,6 +4935,7 @@ export const STRINGS = {
   "diagnostics.requests.ended.notStarted": "did not start",
   "diagnostics.requests.ended.timedOut": "no answer in time",
   "diagnostics.requests.ended.failed": "ended with no answer",
+  "diagnostics.requests.ended.cutOff": "the answer stopped part way",
   "diagnostics.requests.ended.stopped": "stopped",
   "diagnostics.requests.ended.asked": "not seen by Tervin",
   "diagnostics.requests.more": "The newest {shown} of {n}. Choose one kind to see all of its requests.",

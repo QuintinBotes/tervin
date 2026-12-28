@@ -1005,3 +1005,17 @@ async fn a_marker_left_beside_its_own_row_adds_no_second_row() {
     assert_eq!(w.store.all_runs().unwrap().len(), 2);
     assert_eq!(w.store.kv_get(&key).unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_cut_answer_is_not_listed_as_answered() {
+    requests::list_loopback_too();
+    let half = "HTTP/1.1 200 OK\r\ncontent-length: 90\r\n\r\n{\"st";
+    let server = serve(move |_, _| Act::Raw(half.into()));
+    post(&server, &json!({})).await;
+    let rows = requests::read().requests;
+    let row = rows
+        .iter()
+        .find(|row| row.to.as_deref() == Some(server.base.as_str()))
+        .expect("no row");
+    assert_eq!((row.ended, row.received), (Ended::CutOff, Some(4)));
+}

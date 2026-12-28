@@ -97,6 +97,8 @@ pub enum Ended {
     TimedOut,
     /// It ended without an answer Tervin could use.
     Failed,
+    /// An answer began and its body stopped part way.
+    CutOff,
     /// Tervin gave up on it, or a person did.
     Stopped,
     /// Another program was asked, and Tervin did not see what it did.
@@ -112,7 +114,8 @@ pub struct Request {
     pub to: Option<String>,
     pub by: By,
     pub ended: Ended,
-    /// The body handed over to be sent, in bytes; `None` is not counted. Never headers or TLS.
+    /// The body, in bytes, once an answer shows that it went; `None` is not counted. Never headers
+    /// or TLS.
     pub sent: Option<u64>,
     /// The body Tervin read, the same way.
     pub received: Option<u64>,
@@ -148,9 +151,9 @@ static LOG: Mutex<Log> = Mutex::new(Log {
 
 static LOOPBACK_TOO: AtomicBool = AtomicBool::new(false);
 
-/// For a test, whose servers are all on this machine. Nothing in the app calls this.
+/// For a test, whose servers are all on this machine. `nothing_leaves_this_machine.rs` fails if
+/// anything in the app calls this.
 #[doc(hidden)]
-#[cfg(debug_assertions)]
 pub fn list_loopback_too() {
     LOOPBACK_TOO.store(true, Ordering::Relaxed);
 }
@@ -160,7 +163,7 @@ pub fn is_loopback(host: &str) -> bool {
     use std::net::IpAddr;
     let name = host.strip_suffix('.').unwrap_or(host);
     name.eq_ignore_ascii_case("localhost")
-        || match host.trim_start_matches('[').trim_end_matches(']').parse() {
+        || match name.trim_start_matches('[').trim_end_matches(']').parse() {
             Ok(IpAddr::V4(ip)) => ip.is_loopback(),
             Ok(IpAddr::V6(ip)) => {
                 ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
@@ -178,10 +181,20 @@ enum Place {
     Unknown,
 }
 
+/// The longest name DNS has. It bounds a row, and so the whole list.
+const LONGEST_HOST: usize = 253;
+
 fn place(to: To<'_>) -> Place {
-    let named = |host: &str, shown: String| match is_loopback(host) {
-        true => Place::Here(Some(shown)),
-        false => Place::There(shown),
+    let named = |host: &str, shown: String| {
+        // An alias and a `HostName` are whatever a person's file says, a path or an account too.
+        let is_name = |b: u8| b.is_ascii_alphanumeric() || b".-_:".contains(&b);
+        if host.is_empty() || host.len() > LONGEST_HOST || !host.bytes().all(is_name) {
+            return Place::Unknown;
+        }
+        match is_loopback(host) {
+            true => Place::Here(Some(shown)),
+            false => Place::There(shown),
+        }
     };
     match to {
         To::Unknown => Place::Unknown,
@@ -221,13 +234,15 @@ fn place(to: To<'_>) -> Place {
             if !start.contains(':') {
                 return Place::Here(None);
             }
-            let host = start.rsplit_once('@').map_or(start, |(_, host)| host);
+            // Only before the first colon is an `@` the end of an account; after it, it is the folder's.
+            let account = start.split(':').next().and_then(|first| first.rfind('@'));
+            let host = account.map_or(start, |at| &start[at + 1..]);
             let (host, rest) = match host.strip_prefix('[').and_then(|h| h.split_once(']')) {
                 Some(inside) => inside,
                 None => host.split_once(':').unwrap_or((host, "")),
             };
             // `helper::address` is a program of the person's, which goes where it goes.
-            if host.is_empty() || (rest.starts_with(':') && !start.contains('[')) {
+            if rest.starts_with(':') && !start.contains('[') {
                 return Place::Unknown;
             }
             match host.contains(':') {
@@ -244,11 +259,12 @@ pub struct Listed {
     feature: Feature,
     /// `None` is one that is not listed.
     id: Option<u64>,
+    /// The size of its body, which is what was sent only once an answer begins.
+    size: Option<u64>,
 }
 
-fn add(feature: Feature, by: By, to: Option<String>, ended: Ended, sent: Option<u64>) -> Listed {
+fn add(feature: Feature, by: By, to: Option<String>, ended: Ended, size: Option<u64>) -> Listed {
     let received = matches!(by, By::Tervin | By::TervinMaybeProxied).then_some(0);
-    let at = crate::now();
     let mut log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
     let id = log.next;
     log.next += 1;
@@ -262,23 +278,29 @@ fn add(feature: Feature, by: By, to: Option<String>, ended: Ended, sent: Option<
         }
         kept.rows.push_back(Request {
             id,
-            at,
+            // Read with the lock held, so that the newest number is the latest time.
+            at: crate::now(),
             feature,
             to,
             by,
             ended,
-            sent,
+            sent: None,
             received,
         });
     }
     Listed {
         feature,
         id: Some(id),
+        size,
     }
 }
 
 /// A request that is about to go, with the size of its body.
-pub fn start(feature: Feature, by: By, to: To<'_>, sent: Option<u64>) -> Listed {
+pub fn start(feature: Feature, by: By, to: To<'_>, size: Option<u64>) -> Listed {
+    list(feature, by, to, Ended::Open, size)
+}
+
+fn list(feature: Feature, by: By, to: To<'_>, ended: Ended, size: Option<u64>) -> Listed {
     let to = match place(to) {
         Place::There(to) => Some(to),
         // A proxy is asked for a loopback address too, and it may be anywhere.
@@ -287,17 +309,21 @@ pub fn start(feature: Feature, by: By, to: To<'_>, sent: Option<u64>) -> Listed 
         {
             Some(to)
         }
-        Place::Here(_) => return Listed { feature, id: None },
+        Place::Here(_) => {
+            return Listed {
+                feature,
+                id: None,
+                size,
+            }
+        }
         Place::Unknown => None,
     };
-    add(feature, by, to, Ended::Open, sent)
+    add(feature, by, to, ended, size)
 }
 
 /// Another program was asked to reach `to`.
 pub fn asked(feature: Feature, name: &'static str, to: To<'_>) -> Listed {
-    let listed = start(feature, By::Program { name }, to, None);
-    listed.ended(Ended::Asked);
-    listed
+    list(feature, By::Program { name }, to, Ended::Asked, None)
 }
 
 impl Listed {
@@ -318,10 +344,18 @@ impl Listed {
     pub fn ended(&self, ended: Ended) {
         self.change(|row| {
             row.ended = ended;
-            if ended == Ended::NoConnection {
-                row.sent = row.sent.map(|_| 0);
+            match ended {
+                Ended::Answered => row.sent = self.size,
+                Ended::NoConnection => row.sent = self.size.map(|_| 0),
+                // Some of it may have gone and some not, and nothing here knows how much.
+                _ => {}
             }
         });
+    }
+
+    /// It went more than once, so the size of its body is not what was sent.
+    pub fn repeated(&self) {
+        self.change(|row| row.sent = None);
     }
 
     /// `more` bytes of the answer's body were read.
@@ -409,6 +443,8 @@ mod tests {
             ("git@github.com:me/private.git", "ssh://github.com"),
             ("github.com:me/private.git", "ssh://github.com"),
             ("git@[2001:db8::1]:me/x.git", "ssh://[2001:db8::1]"),
+            ("git@code.example:repo@private/x", "ssh://code.example"),
+            ("code.example:repo@private/x", "ssh://code.example"),
         ] {
             assert_eq!(place(To::Url(given)), there(shown), "{given}");
         }
@@ -422,6 +458,12 @@ mod tests {
         assert_eq!(place(To::At("tcp", "::2", 22)), there("tcp://[::2]:22"));
         assert_eq!(place(To::Alias("prod")), there("prod"));
         assert_eq!(place(To::Alias("me@prod")), there("prod"));
+        // Whatever a person's ssh file holds, a row is a host or nothing.
+        let long = "a".repeat(LONGEST_HOST + 1);
+        for odd in ["box/path?token=abc", "me@build.example/private", "", &long] {
+            assert_eq!(place(To::Alias(odd)), Place::Unknown, "{odd}");
+            assert_eq!(place(To::At("tcp", odd, 22)), Place::Unknown, "{odd}");
+        }
     }
 
     #[test]
@@ -430,6 +472,8 @@ mod tests {
             "http://127.0.0.1:1234/v1",
             "http://localhost:1/",
             "http://localhost.:1/",
+            "me@127.0.0.1.:x.git",
+            "me@127.0.0.1:repo@private/x.git",
             "http://[::1]:1/",
             "http://[::ffff:127.0.0.1]:1/",
             "me@localhost:x.git",
@@ -455,7 +499,8 @@ mod tests {
     fn a_row_says_how_it_ended_and_counts_only_what_was_counted() {
         let to = To::Url("https://example.com/");
         let one = start(Feature::Scf, By::Tervin, to, Some(12));
-        assert_eq!(rows(Feature::Scf)[0].ended, Ended::Open);
+        let row = &rows(Feature::Scf)[0];
+        assert_eq!((row.ended, row.sent), (Ended::Open, None));
         one.ended(Ended::Answered);
         one.received(5);
         one.received(7);
@@ -466,8 +511,10 @@ mod tests {
             (Ended::Answered, Some(12), Some(12))
         );
 
+        // How much of it had gone by then is not known.
         drop(start(Feature::Scf, By::Tervin, to, Some(12)));
-        assert_eq!(rows(Feature::Scf)[0].ended, Ended::Stopped);
+        let row = &rows(Feature::Scf)[0];
+        assert_eq!((row.ended, row.sent), (Ended::Stopped, None));
         start(Feature::Scf, By::Tervin, to, Some(12)).ended(Ended::NoConnection);
         assert_eq!(rows(Feature::Scf)[0].sent, Some(0));
 

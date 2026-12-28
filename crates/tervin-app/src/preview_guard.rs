@@ -551,14 +551,14 @@ mod tests {
         let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = server.local_addr().unwrap().port();
         const NAMES: &[(&str, &str)] = &[
-            ("good.test", "1.1.1.1,2606:4700:4700::1111"),
+            ("counted.test", "1.1.1.1,2606:4700:4700::1111"),
             ("loop.test", "127.0.0.1"),
             ("mixed.test", "1.1.1.1,10.0.0.1"),
             ("mapped.test", "::ffff:127.0.0.1"),
             ("nat.test", "64:ff9b::7f00:1"),
             ("link.test", "169.254.169.254"),
         ];
-        let (_, head) = ask_out(NAMES, port, "CONNECT good.test:443");
+        let (_, head) = ask_out(NAMES, port, "CONNECT counted.test:443");
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         server.accept().unwrap();
         server.set_nonblocking(true).unwrap();
@@ -588,7 +588,7 @@ mod tests {
                 .filter(|r| r.to.as_deref() == Some(host))
                 .count()
         };
-        assert_eq!(to("https://good.test:443"), 1);
+        assert_eq!(to("https://counted.test:443"), 1);
         assert_eq!(to("https://mixed.test:443"), 0);
         assert!(rows
             .iter()

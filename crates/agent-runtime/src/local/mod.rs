@@ -547,7 +547,8 @@ impl LocalModelRuntime {
         };
         match serde_json::from_slice::<Value>(&body) {
             Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
-            Err(_) => self.undecided("the reply was not JSON".to_string()),
+            // What `Response::json` said of it, before the body was counted here.
+            Err(_) => self.undecided("error decoding response body".to_string()),
         }
     }
 

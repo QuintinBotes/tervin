@@ -1005,13 +1005,14 @@ pub(crate) fn checked_id(id: &str) -> Result<&str, String> {
 
 /// Read one thing, or the sentence saying why it could not be.
 pub(crate) async fn get(
+    feature: Feature,
     base: &str,
     path: &str,
     token: &str,
     secrets: &[&str],
 ) -> Result<Value, (Outcome, String)> {
     match request(
-        Feature::Scf,
+        feature,
         reqwest::Method::GET,
         base,
         path,
@@ -1040,8 +1041,22 @@ async fn read_gate(
             .as_str()
             .is_some_and(|said| said.eq_ignore_ascii_case(id))
     };
-    let approval = get(base, &format!("/approvals/{id}"), token, secrets).await?;
-    let context = get(base, &format!("/approvals/{id}/context"), token, secrets).await?;
+    let approval = get(
+        Feature::Scf,
+        base,
+        &format!("/approvals/{id}"),
+        token,
+        secrets,
+    )
+    .await?;
+    let context = get(
+        Feature::Scf,
+        base,
+        &format!("/approvals/{id}/context"),
+        token,
+        secrets,
+    )
+    .await?;
     if !named(&approval, "id") || !named(&context, "approval_id") {
         return Err((
             Outcome::Failed,
@@ -1058,7 +1073,7 @@ async fn read_gate(
                 path.push_str(&format!("&{name}={value}"));
             }
         }
-        let list = get(base, &path, token, secrets).await?;
+        let list = get(Feature::Scf, base, &path, token, secrets).await?;
         let row = list
             .as_array()
             .and_then(|rows| rows.iter().find(|row| named(row, "id")));
@@ -1157,6 +1172,7 @@ pub enum SentState {
 
 /// One acting request, and where it goes.
 pub(crate) struct Act<'a> {
+    pub feature: Feature,
     /// The Ledger's words: ids and the host, never the text sent.
     pub intent: String,
     pub base: &'a str,
@@ -1190,7 +1206,7 @@ pub(crate) async fn act(
     };
     let post = reqwest::Method::POST;
     let answer = request(
-        Feature::Scf,
+        act.feature,
         post,
         act.base,
         &act.path,
@@ -1313,6 +1329,7 @@ pub async fn decide(
     let answer = act(
         store,
         Act {
+            feature: Feature::Scf,
             intent,
             base: &url,
             path: format!("/approvals/{id}/decision"),
@@ -1510,6 +1527,7 @@ pub async fn start(
     let answer = act(
         store,
         Act {
+            feature: Feature::Scf,
             intent: format!("start SCF run for {} at {}", task.key, host_of(&url)),
             base: &url,
             path: "/agent/runs".into(),

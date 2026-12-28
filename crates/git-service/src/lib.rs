@@ -1559,26 +1559,57 @@ impl GitService {
     /// but a transport or credential helper can still hang; callers must keep it
     /// off the UI thread, as with the rest of this service.
     pub fn fetch_if_remote(&self, root: &Path) -> Result<Fetched> {
-        let remotes = self.run(root, &["remote", "-v"])?;
+        let remotes = self.run(root, &["remote"])?;
         if remotes.trim().is_empty() {
             return Ok(Fetched::Skipped {
                 reason: "This repository has no remote to fetch.".to_string(),
             });
         }
-        // One row for each address, though `fetch --all` leaves out a remote its configuration skips.
+        self.list_fetch(root);
+        let args = ["fetch", "--all"];
+        check_write(&args, self.run_write(root, &args)?)?;
+        Ok(Fetched::Fetched)
+    }
+
+    /// One row for each address `fetch --all` is about to reach. Whatever cannot be read here is
+    /// left to the fetch, which goes ahead the same.
+    fn list_fetch(&self, root: &Path) {
+        let Ok(remotes) = self.run(root, &["remote", "-v"]) else {
+            asked(Feature::GitFetch, "git", To::Unknown);
+            return;
+        };
+        // Exits 1 where nothing is set, which is most repositories.
+        let skips = self
+            .run(
+                root,
+                &[
+                    "config",
+                    "--type=bool",
+                    "--get-regexp",
+                    r"^remote\..*\.(skipfetchall|skipdefaultupdate)$",
+                ],
+            )
+            .unwrap_or_default();
+        let skipped = |name: &str| {
+            let of = |key: &str| {
+                let line = format!("remote.{name}.{key} true");
+                skips.lines().any(|set| set == line)
+            };
+            of("skipfetchall") || of("skipdefaultupdate")
+        };
         let mut listed = Vec::new();
         for line in remotes.lines() {
-            let url = line
-                .split_once('\t')
-                .and_then(|(_, at)| at.split_once(" (fetch)"));
-            if let Some((url, _)) = url.filter(|(url, _)| !listed.contains(url)) {
+            let Some((name, at)) = line.split_once('\t') else {
+                continue;
+            };
+            let Some((url, _)) = at.rsplit_once(" (fetch)") else {
+                continue;
+            };
+            if !skipped(name) && !listed.contains(&url) {
                 asked(Feature::GitFetch, "git", To::Url(url));
                 listed.push(url);
             }
         }
-        let args = ["fetch", "--all"];
-        check_write(&args, self.run_write(root, &args)?)?;
-        Ok(Fetched::Fetched)
     }
 
     /// Squash `branch` into the current checkout, then commit the staged result.
@@ -4311,6 +4342,29 @@ mod tests {
     }
 
     #[test]
+    fn a_push_address_that_is_not_text_does_not_stop_a_fetch() {
+        use std::os::unix::ffi::OsStrExt;
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let upstream = TempRepo::new();
+        upstream.commit_file("a.txt", "a\n", "tip");
+        repo.git(&["remote", "add", "up", upstream.path().to_str().unwrap()]);
+        let set = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["config", "remote.up.pushurl"])
+            .arg(std::ffi::OsStr::from_bytes(b"../p\xff"))
+            .status()
+            .unwrap();
+        assert!(set.success());
+        assert_eq!(
+            svc().fetch_if_remote(repo.path()).unwrap(),
+            Fetched::Fetched
+        );
+    }
+
+    #[test]
     fn a_fetch_lists_the_host_git_was_asked_for_and_no_credential_or_path() {
         if !have_git() {
             return;
@@ -4326,6 +4380,9 @@ mod tests {
         let url = format!("http://{who}@127.0.0.1:{port}/team/private.git");
         repo.git(&["remote", "add", "origin", &url]);
         repo.git(&["remote", "add", "same", &url]);
+        let skipped = format!("http://127.0.0.2:{port}/x.git");
+        repo.git(&["remote", "add", "archive", &skipped]);
+        repo.git(&["config", "remote.archive.skipFetchAll", "yes"]);
 
         svc().fetch_if_remote(repo.path()).unwrap_err();
 
@@ -4333,6 +4390,10 @@ mod tests {
         let mut rows = tervin_core::requests::read().requests;
         let all = format!("{rows:?}");
         assert!(!all.contains("s3cret") && !all.contains("private"), "{all}");
+        assert!(
+            !all.contains("127.0.0.2"),
+            "git was not asked for it: {all}"
+        );
         rows.retain(|row| row.to.as_ref() == Some(&to));
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].feature, Feature::GitFetch);

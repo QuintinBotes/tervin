@@ -9464,7 +9464,7 @@ export interface RequestRow {
   /** Scheme, host and port, or a name from the ssh config; null where Tervin does not know. */
   to: string | null;
   by: { kind: "tervin" | "tervin_maybe_proxied" | "page" } | { kind: "program"; name: string };
-  ended: "open" | "answered" | "no_connection" | "timed_out" | "failed" | "stopped" | "asked";
+  ended: "open" | "answered" | "no_connection" | "timed_out" | "failed" | "cut_off" | "stopped" | "asked";
   /** Body bytes; null is not counted. */
   sent: number | null;
   received: number | null;
