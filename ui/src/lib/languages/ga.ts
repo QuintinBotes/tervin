@@ -3754,6 +3754,534 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.label.thisProjectSOwn": "Truicir an tionscadail seo féin",
   "triggers.label.yourTriggers": "Do thruicir",
   "triggers.placeholder.command": "cargo check --message-format short",
+  "triggers.placeholder.prompt": "Theip ar an tógáil seo. Faigh amach cén fáth.",
+  "triggers.placeholder.sample": "error[E0308]: mismatched types",
+  "triggers.title.offInFile": "Mhúch an comhad tiomnaithe an truicear seo.",
+  "settings.section.appearance": "Cé mhéad a mhíníonn Tervin é féin, agus an chuma atá air á dhéanamh.",
+  "settings.section.keys":
+    "An teaglaim atá i bhfeidhm do gach gníomh, agus na cinn a choinníonn an teirminéal dó féin.",
+  "settings.section.shell":
+    "An crúca a dhéanann Block de a gclóscríobhann tú, agus cé na blaoscanna anseo a iompraíonn é.",
+  "settings.label.variables": "Tacair athróg",
+  "settings.section.variables":
+    "Tacair ainmnithe athróg le cluaisín teirminéil a oscailt leo, le rúin i do Keychain.",
+  "settings.variables.hint":
+    "Oscail ceann ón áit seo nó ó phailéad na n-orduithe. Tosaíonn sé a dtosaíonn Teirminéal nua, do phróifíl réamhshocraithe teirminéil, leis an tacar. Ní fhaigheann pána a scoilteann tú uaidh an tacar.",
+  "settings.variables.whoReads":
+    "Is féidir le gach clár a ritheann tú sa chluaisín sin iad seo ar fad a léamh, na rúin freisin, agus is féidir le cláir eile de do chuid iad a chuardach fad atá sé ag rith. Cuireann ordú a chlónn ceann é in aschur an phána, a thaifeadann Tervin. Coinnítear na hathróga in variables.toml mar a chlóscríobhann tú iad. Coinnítear rún i do Keychain agus ní thaispeántar arís é.",
+  "settings.variables.new": "Tacar nua",
+  "settings.variables.name": "Ainm",
+  "settings.variables.plain": "Athróga, NAME=value ar gach líne. Ní d'fhocail faire: tá siad seo i gcomhad",
+  "settings.variables.line": "Níl líne {n} mar NAME=value.",
+  "settings.variables.twice": "Ainmníonn líne {n} athróg atá ann cheana.",
+  "settings.variables.secret": "Ainm athróg an rúin",
+  "settings.variables.secretName": "{name} (rún)",
+  "settings.variables.value": "Luach",
+  "settings.variables.replace": "Luach nua, nó folamh chun an ceann atá aige a choinneáil",
+  "settings.variables.addSecret": "Cuir rún leis",
+  "settings.variables.takeOut": "Tóg amach",
+  "settings.variables.save": "Sábháil",
+  "settings.variables.cancel": "Cealaigh",
+  "settings.variables.open": "Oscail cluaisín",
+  "settings.variables.open.named": "Oscail cluaisín le {name}",
+  "settings.variables.edit": "Cuir in eagar",
+  "settings.variables.edit.named": "Cuir {name} in eagar",
+  "settings.variables.delete": "Scrios",
+  "settings.variables.delete.named": "Scrios {name} agus a rúin",
+  "settings.section.terminals": "Bealach sábháilte chun teirminéal a oscailt: blaosc, óstach SSH, nó tmux.",
+  "settings.section.ledger":
+    "A sroicheann an glanadh ag tosú, a bhféadfaidh seiceáil séala a insint duit, agus cá háit ar féidir rian amháin a chóipeáil.",
+  "settings.section.agents":
+    "Aimsithe ar an meaisín seo ag lainseáil seachas cumraithe de láimh, agus is féidir aon rud a labhraíonn ACP a chur leis gan eisiúint.",
+  "launch.skills.named": "ainmnithe sa leid; lódálann an t-óstach é, ní sheolann Tervin aon chomhad dá chuid",
+  "thread.skills.toggle": "Scileanna",
+  "thread.skills.reading": "Ag léamh na gcomhadlann scileanna…",
+  "thread.skills.unread": "Níorbh fhéidir na comhadlanna scileanna a léamh: {reason}",
+  "thread.skills.unconfirmed":
+    "Níor dheimhnigh Tervin cá has a lódálann an t-óstach seo scileanna, mar sin ní mhaíonn sé ceann ar bith.",
+  "thread.skills.outside":
+    "Léadh fillteáin scileanna an tionscadail in {project}, ní i bhfillteán an Thread seo, mar sin ní mheaitseáiltear anseo ach do chuid féin.",
+  "thread.skills.none":
+    "Ní bhfuarthas scil ar bith san áit a bhfuil sé doiciméadaithe go lorgaíonn an t-óstach seo.",
+  "thread.skills.found": "aimsithe ar an diosca in {dirs}",
+  "thread.skills.reported": "tuairiscithe ag an óstach, agus aimsithe ar an diosca in {dirs}",
+  "thread.skills.reportedMany":
+    "tuairiscithe ag an óstach de réir ainm; tá an t-ainm sin ag {n} fillteán, agus ní dúirt sé cé acu",
+  "thread.skills.reportedOnly": "tuairiscithe ag an óstach, gan aimsiú ar an diosca",
+  "thread.skills.elsewhere": "ní i gcomhadlann a léann an t-óstach seo",
+  "settings.nav.agentSkills": "Scileanna",
+  "settings.section.agentSkills":
+    "Fillteáin scileanna a aimsíodh san áit a bhfuil sé doiciméadaithe go lorgaíonn gach óstach, léite agus gan rith riamh.",
+  "settings.agentSkills.hint":
+    "Ainmníonn gach ró an chomhadlann inar aimsíodh é agus na hóstaigh atá doiciméadaithe leis an gcomhadlann sin a léamh. Ní hionann aimsithe ansin agus lódáilte: fiafraigh den óstach cé acu a d'úsáid sé.",
+  "settings.agentSkills.reading": "Ag léamh na gcomhadlann scileanna…",
+  "settings.agentSkills.asWritten": "A fhillteán agus a frontmatter, mar atá scríofa",
+  "settings.agentSkills.unread": "Níorbh fhéidir na comhadlanna scileanna a léamh: {reason}",
+  "settings.agentSkills.user": "Do chuidse, in ~/{dir}",
+  "settings.agentSkills.project": "Cuid an tionscadail seo, in {dir}",
+  "settings.agentSkills.readBy": "doiciméadaithe go léann {hosts} é",
+  "settings.agentSkills.readByNone": "ní léann aon óstach a dheimhnigh Tervin an chomhadlann seo",
+  "settings.agentSkills.projectNotOffered":
+    "Ní thairgtear ar Role é: níl toiliú do scileanna tionscadail tógtha. D'fhéadfadh óstach é a lódáil ón tionscadal is cuma cad a shocraítear anseo.",
+  "settings.agentSkills.scripts":
+    "{n, plural, one {# script. Ní ritheann Tervin é.} two {# script. Ní ritheann Tervin ceann ar bith acu.} few {# script. Ní ritheann Tervin ceann ar bith acu.} many {# script. Ní ritheann Tervin ceann ar bith acu.} other {# script. Ní ritheann Tervin ceann ar bith acu.}}",
+  "settings.agentSkills.other": "Tá scil eile darb ainm {name} in {folder}.",
+  "settings.agentSkills.problems": "Gan liostú mar scileanna",
+  "settings.agentSkills.partial":
+    "Is liosta páirteach é seo: tá níos mó i gcomhadlann thíos ná mar a léann Tervin, nó níorbh fhéidir í a léamh.",
+  "settings.agentSkills.searched": "Lorgaíodh in",
+  "settings.agentSkills.state.absent": "níl sé ann",
+  "settings.agentSkills.state.read": "léite",
+  "settings.agentSkills.state.partial": "léite go páirteach, thar theorainn Tervin",
+  "settings.agentSkills.state.unreadable": "níorbh fhéidir a léamh: {detail}",
+  "settings.agentSkills.state.inside_project":
+    "laistigh den tionscadal seo, mar sin léite uair amháin, mar chuid an tionscadail",
+  "settings.section.bridge":
+    "A dtrasnaíonn idir Tervin agus runtime, agus a ndeir gach oiriúnaitheoir nach féidir leis a iompar.",
+  "settings.section.hosts": "Na naisc SSH a insíodh do Tervin, curtha in eagar anseo agus athraithe ó ⌘K.",
+  "settings.section.triggers": "A thosaíonn gan chlóscríobh; téann gach ceann trí Tervin Rules fós.",
+  "settings.section.rules":
+    "Conas a rangaítear riosca, a bhfreagraíonn an polasaí, agus an taifead ar an dá rud.",
+  "settings.section.macos":
+    "A ndéanann Tervin go dúchasach ar an meaisín seo, agus a ndéanann sé nach ndéanann.",
+  "settings.section.roles":
+    "Na rudaí ar féidir Task a lainseáil mar iad, sainithe in aghaidh an tionscadail, agus cad a chosnódh scriosadh ceann acu.",
+  "settings.section.boardRules":
+    "Nuair a bhogann Task go stádas amháin, bog go ceann eile é; ní lainseálann ná ní chríochnaíonn riail Task riamh.",
+  "settings.section.routines":
+    "Ag am ar na laethanta a roghnaíonn tú, lainseáil na Task atá réidh do ghníomhaire.",
+  "settings.section.checks":
+    "Na horduithe a ritheann an tionscadal seo ar bhrainse Task nuair a chríochnaíonn a ghníomhaire.",
+  "settings.section.reviewers":
+    "Cláir ar féidir le Review tacar athruithe a thabhairt dóibh, mar a ainmníonn do chomhad athbhreithneoirí iad, nach ndéanann Tervin ach a léamh.",
+  "settings.section.reviewVoice":
+    "Stór d'athbhreithneora cóid féin: a bhfuil taifeadta aige, agus na rialacha a mholann sé ó d'aiseolas.",
+  "settings.changes": "Stair na n-athruithe",
+  "settings.changes.line":
+    "Na hathruithe deireanacha ar do ghnáthshocruithe, agus bealach chun ceann a chur ar ais.",
+  "settings.changes.covers":
+    "Na {n} athrú deireanach ar chuma, leagan amach, léamha amach, cé mhéad a mhíníonn Tervin agus aicearraí méarchláir, coinnithe ar an meaisín seo.",
+  "settings.changes.leftOut":
+    "Ní thaifeadtar, agus ní chuirtear ar ais ón áit seo: rialacha agus faomhadh, scríobh chuig an ngearrthaisce, stair greamaithe, athoscailt an tseisiúin dheireanaigh, truicir, fógraí, gníomhairí agus a gceadanna, rialú seachtrach, nascóirí, comharthaí, próifílí teirminéil, do cheangail agus do phailéid féin, an dá aicearra a fhaomhann iarratas nó a athraíonn mód gníomhaire, agus an bhfuil an taiscéalaí comhad oscailte. Athraigh iad sin san áit a socraítear iad.",
+  "settings.changes.none": "Níl aon athruithe taifeadta fós.",
+  "settings.changes.unread":
+    "Níorbh fhéidir stair na n-athruithe a léamh, mar sin níl athruithe á dtaifeadadh san fhuinneog seo.",
+  "settings.changes.list": "Athruithe le déanaí",
+  "settings.changes.fromTo": "{before} go {after}",
+  "settings.changes.putBack": "Cuir ar ais",
+  "settings.changes.putBackNamed": "Cuir {name} ar ais, go {value}",
+  "settings.changes.movedOn": "Athraíodh arís ó shin. Is é {value} anois é.",
+  "settings.changes.done": "Tá {name} ar ais ag {value}.",
+  "settings.changes.refused.movedOn":
+    "Tá {name} athraithe arís ó shin, go {value}. Níor athraíodh rud ar bith.",
+  "settings.changes.refused.palette":
+    "Níl an pailéad {value} suiteáilte a thuilleadh. Níor athraíodh rud ar bith.",
+  "settings.changes.refused.chord":
+    "Ritheann {value} {rivals} anois. Athraigh an t-aicearra sin ar dtús, faoi Méarchlár. Níor athraíodh rud ar bith.",
+  "settings.changes.chord": "Aicearra: {name}",
+  "settings.changes.chord.none": "gan aicearra",
+  "settings.changes.chord.default": "an réamhshocrú ({value})",
+  "settings.changes.empty": "folamh",
+  "settings.changes.unset": "gan socrú i Tervin",
+  "settings.changes.name.gridLigatures": "Ligatúir i ngreille an teirminéil",
+  "settings.changes.name.inlineSuggestions": "Moltaí inlíne",
+  "settings.changes.name.commandColours": "Dathanna orduithe",
+  "settings.changes.name.hideSecrets": "Eochracha agus focail faire ar an scáileán",
+  "settings.changes.name.shellSuggestions": "Moltaí ó chomhlánuithe na blaoisce",
+  "settings.changes.name.completions": "Cathain a thaispeántar comhlánuithe",
+  "settings.changes.name.suggestionAcceptKey": "Eochair a ghlacann le moladh",
+  "settings.changes.name.graphemes": "Emoji tomhaiste de réir braisle graiféime",
+  "settings.changes.name.blocksEnabled": "Block",
+  "settings.changes.name.wordSeparators": "Carachtair a chuireann deireadh le focal",
+  "settings.changes.name.optionAsMeta": "Option mar Meta",
+  "settings.changes.name.tabBarPosition": "Suíomh na gcluaisíní",
+  "settings.changes.name.explorerSide": "Taobh an taiscéalaí comhad",
+  "settings.changes.name.explorerShowHidden": "Comhaid fholaithe sa taiscéalaí",
+  "settings.changes.name.explorerShowIgnored": "Comhaid neamhairdithe sa taiscéalaí",
+  "settings.changes.name.newButtonAction": "A osclaíonn Teirminéal nua agus an cnaipe +",
+  "settings.section.about":
+    "Cad é an leagan seo, cá gcoinníonn sé do shonraí, agus cá sroicheann sé an líonra.",
+  "settings.group.show": "Taispeáin {name}",
+  "settings.group.hide": "Folaigh {name}",
+  "settings.group.showLabel": "Taispeáin",
+  "settings.advanced.more": "Tuilleadh socruithe casta",
+  "settings.fold.terminal": "Cló an teirminéil agus tuilleadh",
+  "settings.fold.terminal.line":
+    "Pailéad, cló agus méid, cúrsóir, scrollback, ligatúir, rindreálaí, seisiún, stair greamaithe, inrochtaineacht, leagan amach agus eagarthóireacht leide.",
+  "settings.fold.approvals": "Tuilleadh socruithe faofa",
+  "settings.fold.approvals.line":
+    "Cé mhéad a mhíníonn Tervin, scríobh chuig an ngearrthaisce ó chláir, rialacha polasaí agus an loga iniúchta.",
+  "settings.group.hideLabel": "Folaigh",
+  "settings.retention.hint":
+    "Gearrann sé siar trascríbhinní gníomhaire, aschur sábháilte agus an loga iniúchta ag lainseáil; múchann náid é. Tá an ledger díolmhaithe: diúltaíonn an bunachar sonraí run séalaithe a scriosadh.",
+  "settings.retention.never": "Ní ghearrann sé siar choíche",
+  "settings.retention.days": "{n, plural, one {# lá} two {# lá} few {# lá} many {# lá} other {# lá}}",
+  "settings.retention.unread":
+    "Níorbh fhéidir le Tervin é a léamh. Ní scriosann fuinneog nach féidir leis í a léamh rud ar bith.",
+  "settings.retention.open": "Oscail Stair",
+  "settings.retention.route":
+    "Dúnann sé Socruithe agus osclaíonn sé Stair, áit a socraítear an tréimhse in aice leis na trascríbhinní a ghearrann sí siar.",
+  "settings.seal.hint":
+    "Ainmníonn sé an chéad ró nach n-aontaíonn leis an gceann roimhe, nó ró deireanach nach é an deireadh taifeadta é. Feictear cur isteach, ach níl sé sínithe: an rud ar féidir leis scríobh chuig an mbunachar sonraí seo is féidir leis gach ró ann a athshéalú freisin.",
+  "settings.seal.unread": "Níor chríochnaigh an siúl: {reason}. Níor athraigh rud ar bith faoin séala.",
+  "settings.export.hint":
+    "Ní easpórtálann aon bhealach an ledger mar aonad; is féidir rian amháin a chóipeáil in Run, mar Markdown nó mar ráiteas in-toto gan síniú. Léiríonn an séala cur isteach, agus is é cruthúnas an t-aon fhocal nach féidir cur síos a dhéanamh air leis.",
+  "settings.export.control": "Easpórtáil",
+  "settings.aboutKeyboard.hint":
+    "Na teaglamaí atá i bhfeidhm; tá gach gníomh sa rannán Méarchlár agus is ansin a athraítear iad.",
+  "settings.signature.refused":
+    "Gan síniú de réir cinnidh. Tá an checksum ag déanamh na hoibre a dhéanfadh síniú.",
+  "settings.signature.why":
+    "Cosnaíonn Developer ID $99 in aghaidh na bliana, mar sin foilsíonn gach eisiúint checksum agus diúltaíonn na bealaí suiteála d'íoslódáil nach meaitseálann. Deir SECURITY.md cad a chosnaíonn sé sin agus cad nach gcosnaíonn.",
+  "settings.phone": "Fón",
+  "settings.phone.line":
+    "Diúltaigh do ghníomhaire atá ag feitheamh ó d'fhón féin, nach féidir leis ceann a cheadú riamh.",
+  "settings.phone.switch": "Lig do m'fhón iarratais a dhiúltú",
+  "settings.phone.hint":
+    "Liostaíonn leathanach ar d'fhón na gníomhairí atá ag feitheamh agus is féidir leis iad a dhiúltú. Deir sé cén cineál gnímh é agus cé chomh rioscúil, agus ní deir sé an t-ordú, an teideal ná an tionscadal riamh. Fanann ceadú ar an Mac seo.",
+  "settings.phone.needs":
+    "Oibríonn sé fad atá Tervin oscailte agus an Mac seo ina dhúiseacht, thar do Tailscale féin. Agus https Tailscale ar siúl, tá ainm an Mhac seo poiblí i logaí na dteastas.",
+  "settings.phone.open": "Oscailte ar an Mac seo amháin, ag port {port}.",
+  "settings.phone.run":
+    "Rith é seo tú féin, uair amháin. Ní ritheann Tervin é. Glacann sé áit aon rud a fhreastalaíonn Tailscale ag an seoladh sin anois:",
+  "settings.phone.end":
+    "Chun deireadh a chur leis, rith {line}. Ní chuireann múchadh na lasca seo deireadh leis.",
+  "settings.phone.address": "Ansin oscail é seo ar d'fhón:",
+  "settings.phone.never":
+    "Níor shínigh aon fhón isteach fós, mar sin ní féidir le Tervin a rá an féidir le do cheannsa an Mac seo a shroichint.",
+  "settings.phone.seen":
+    "Shínigh sé isteach go deireanach {time}, mar sin d'fhéadfadh sé an Mac seo a shroichint an uair sin.",
+  "settings.phone.pair": "Péireáil fón",
+  "settings.phone.code": "Clóscríobh an cód seo ar d'fhón laistigh de dhá nóiméad. Oibríonn sé uair amháin.",
+  "settings.phone.yours": "An leatsa é seo?",
+  "settings.phone.asking": "Bhí an cód ar eolas ag fón a thugann {name} air féin agus rinne sé passkey.",
+  "settings.phone.login":
+    "Deir ceanntásc Tailscale {login}. Is féidir le clár eile ar an Mac seo é sin a scríobh freisin, mar sin ní cruthúnas é.",
+  "settings.phone.yes": "Is liom, péireáil é",
+  "settings.phone.no": "Ní liom",
+  "settings.phone.paired": "{name}, péireáilte {time}. Ní mór é a phéireáil arís tar éis 30 lá.",
+  "settings.phone.forget": "Déan dearmad ar an bhfón seo",
+  "settings.phone.lost":
+    "Má chaill tú é, bain de do chuntas Tailscale é freisin. Ní féidir le Tervin é sin a dhéanamh. Go dtí go mbrúnn tú Déan dearmad, oibríonn a passkey freisin ar do ghléasanna eile a roinneann é.",
+  "settings.newer": "Seiceáil le haghaidh leagan níos nuaí",
+  "settings.newer.hint":
+    "Iarrann sé ar api.github.com an eisiúint is déanaí de Tervin, uair sa lá fad atá Tervin oscailte agus ar Seiceáil anois. Ní sheoltar rud ar bith fút, faoin Mac seo ná faoin leagan seo; feiceann GitHub do sheoladh líonra.",
+  "settings.newer.check": "Seiceáil anois",
+  "settings.newer.checking": "Ag seiceáil…",
+  "settings.newer.notChecked": "Gan seiceáil fós.",
+  "settings.newer.newer": "Tá Tervin {latest} foilsithe. Deir an leagan seo {build}.",
+  "settings.newer.same":
+    "Níl eisiúint níos nuaí ann. Is é {latest} an ceann is déanaí, agus sin a deir an leagan seo faoi féin.",
+  "settings.newer.ahead":
+    "Níl eisiúint níos nuaí ann. Deir an leagan seo {build}, atá chun tosaigh ar an eisiúint is déanaí, {latest}.",
+  "settings.newer.failed": "Níorbh fhéidir seiceáil. {reason}",
+  "settings.newer.asked": "Fiafraíodh {time}.",
+  "settings.newer.numbers":
+    "Ní chuirtear i gcomparáid ach uimhreacha na leaganacha. Is féidir le leagan tógtha ón bhfoinse cód eile a bheith ann seachas an cód a deir a uimhir.",
+  "settings.newer.steps": "Ní shuiteálann Tervin é. Chun é a thógáil, i do chóip oibre de Tervin:",
+  "settings.newer.releases":
+    "Ansin scoir Tervin agus oscail an leagan nua. Tá na heisiúintí ag https://github.com/QuintinBotes/tervin/releases.",
+  "settings.newer.stops":
+    "Ní leanann Thread ar aghaidh nuair a scoireann Tervin: cailleann na gníomhairí a thosaigh sé ar an Mac seo a nasc leis, agus d'fhéadfadh ceann a dhéanann neamhaird de sin leanúint ag rith. Stoptar na cur ar aghaidh port, na geataí, na sidecars, na hathbhreithnithe agus na runanna comhpháirtí a thosaigh sé, agus leanann na blaoscanna ina phánaí orthu, mura bhfuil coinneáil teirminéal ag rith múchta. B'fhéidir nach mbeadh leagan nua in ann an próiseas a choinníonn iad a úsáid. Ainmníonn sé ansin iad agus fiafraíonn sé sula gcuireann sé deireadh le ceann ar bith.",
+  "settings.localFirst.hint":
+    "Ní sheolann Tervin mar ábhar babhta ach do leid agus na ceangaltáin a roghnaíonn tú.",
+  "settings.auditLog.hint":
+    "Taifeadann sé cad a iarradh, cad a cinneadh, cé a chinn, agus cad a rith. Scriostar iontrálacha atá níos sine ná socrú na staire.",
+  "settings.policyRules.hint":
+    "Is le Tervin an faomhadh, is cuma cén gníomhaire atá ag gníomhú. Tá faomhadh ceangailte leis an ngníomh beacht: ní fhaomhann faomhadh `rm -rf build` `rm -rf /` choíche.",
+  "settings.label.boardRules": "Rialacha boird",
+  "settings.boardRules.hint":
+    "10 mbogadh ar a mhéad in aghaidh na rialach tar éis athraithe amháin. Múchann riail a sháraíonn é í féin agus deir sí é sin anseo.",
+  "settings.label.routines": "Gnáthaimh",
+  "settings.routines.hint":
+    "Fad atá Tervin oscailte, lainseálann gnáthamh atá ar siúl Task an tionscadail seo atá réidh do ghníomhaire, 10 gcinn ar a mhéad in aghaidh an scaoilte, gan aon duine ag brú. Is féidir le gach ceann comharthaí íoctha a úsáid. Fanann a dteastaíonn d'fhaomhadh leat.",
+  "routines.unread":
+    "Níorbh fhéidir le Tervin gnáthaimh an tionscadail seo a léamh, mar sin níl aon cheann liostaithe. {problem}",
+  "routines.unreadable": "Ní scaoileann {name} riamh: níorbh fhéidir a sceideal a léamh. {why}",
+  "routines.line": "{name}: ag {at} ar {days}, lainseáil Task atá réidh do ghníomhaire le {agent}.",
+  "routines.name": "Ainm",
+  "routines.at": "Am, 24 uair an chloig",
+  "routines.days": "Laethanta",
+  "routines.agent": "Gníomhaire",
+  "routines.unmet": "{agent}: {why}",
+  "routines.change": "Athraigh",
+  "routines.change.off": "Sábháiltear athrú agus é múchta. Cuir ar siúl arís é óna ró.",
+  "routines.change.named": "Athraigh {name}",
+  "roles.level.ask": "fiafraíonn sé roimh athruithe",
+  "roles.level.plan": "plean amháin",
+  "settings.label.checks": "Seiceálacha",
+  "settings.checks.hint":
+    "Ritear san ord seo iad i worktree Task gach uair a chríochnaíonn a ghníomhaire, go dtí an chéad cheann nach n-éiríonn leis. Léann Rules gach ordú ar dtús, agus fanann ceann a dteastaíonn faomhadh uaidh leat.",
+  "settings.checks.noproject":
+    "Níor léadh an tionscadal oscailte fós, mar sin ní féidir a chuid seiceálacha a léamh.",
+  "settings.roleForm.instructions":
+    "Cumtha isteach sa leid lainseála a dtoilíonn tú léi; is é leid séalaithe an Ledger an taifead ar a rith.",
+  "settings.roleForm.skillsNoneLeft": "Ní bhfuarthas scil eile de do chuid le cur leis.",
+  "settings.roleForm.skillsProject": "Ní thairgtear scileanna tionscadail: níl toiliú dá mbearta tógtha.",
+  "settings.roleForm.skillsLaunch":
+    "Ainmníonn lainseáil gach ceann ina leid san áit a bhfuil sé doiciméadaithe go léann an t-óstach é, agus deir sí cén fáth nach ndéanann san áit nach bhfuil.",
+  "settings.roles.hint":
+    "Na rudaí a lainseáiltear Task mar iad: ainm, tíl, dath béime, agus an téacs dó. Sainithe in aghaidh an tionscadail, agus taifeadann lainseáil an ceann a roghnaíonn tú.",
+  "settings.roleForm.hint":
+    "Tá cruth na tíle ar cheann de chúig chruth an dearaidh agus is é a dhath dath béime an Role. Tarraingítear in aice leis an ainm é, mar sin ní hé an t-aon rud riamh a deir cén Role é seo.",
+  "settings.roles.held":
+    "Á choinneáil ag {live, plural, one {# Task ar an mbord} two {# Task ar an mbord} few {# Task ar an mbord} many {# Task ar an mbord} other {# Task ar an mbord}} agus {archived, plural, one {# Task cartlannaithe} two {# Task cartlannaithe} few {# Task cartlannaithe} many {# Task cartlannaithe} other {# Task cartlannaithe}}, comhairthe nuair a léadh an liosta seo.",
+  "settings.roles.unassign":
+    "Má scriostar é díshanntar é ó {live, plural, one {# Task ar an mbord} two {# Task ar an mbord} few {# Task ar an mbord} many {# Task ar an mbord} other {# Task ar an mbord}} agus {archived, plural, one {# Task cartlannaithe} two {# Task cartlannaithe} few {# Task cartlannaithe} many {# Task cartlannaithe} other {# Task cartlannaithe}}. Coinníonn gach ceann a bhrainse, a stádas agus a stair.",
+  "settings.roles.unassigned":
+    "Tá {name} imithe. Díshannadh é ó {live, plural, one {# Task ar an mbord} two {# Task ar an mbord} few {# Task ar an mbord} many {# Task ar an mbord} other {# Task ar an mbord}} agus {archived, plural, one {# Task cartlannaithe} two {# Task cartlannaithe} few {# Task cartlannaithe} many {# Task cartlannaithe} other {# Task cartlannaithe}}.",
+  "settings.roles.recount":
+    "Dúirt an liosta {live} ar an mbord agus {archived} cartlannaithe; is iad seo a chomhair an scriosadh.",
+  "settings.roles.unbound":
+    "Sainithe sular bhain Role le tionscadail ar leith, mar sin tairgtear é i ngach tionscadal agus is féidir le Task in aon cheann acu é a choinneáil. Má shábhálann tú anseo é ceanglaítear leis an gceann seo é.",
+  "settings.clipboard.hint":
+    "Is féidir le clár i bpána an ghearrthaisce a iarraidh le OSC 52, agus thar SSH is ar mheaisín eile atá an clár sin. Ainmníonn Fiafraigh an t-óstach agus an chéad líne sa ráille fógraí. Níl Ceadaigh anseo d'aon ghnó: chlúdódh sé gach pána agus óstach ag an am céanna. Freagraítear ceadú i gcónaí faoi mheaisín ainmnithe amháin, thíos. Is é an t-óstach cibé rud a thuairiscigh an bhlaosc trí OSC 7, mar sin cuimhnítear ar sheisiún ssh gan chomhtháthú blaoisce mar an meaisín seo seachas é féin.",
+  "settings.label.clipboardReadsFromPrograms": "Léamh na gearrthaisce ó chláir",
+  "settings.clipboardReads.hint":
+    "Fiafraíonn Tervin gach uair, leis an méid agus ní an téacs. Tar éis diúltaithe, ní féidir le pána fiafraí ar feadh nóiméid. Is féidir le hóstach fiafraí a luaithe a ligeann tú dó; is é ainm na blaoisce cianda féin a ainm, agus cailltear ssh a thosaigh script.",
+  "settings.clipboardReads.asks": "is féidir fiafraí",
+  "settings.acpAgent.hint":
+    "Faigheann aon ghníomhaire a labhraíonn an Agent Client Protocol geata ceada fíor anseo, mar go bhfiafraíonn sé de Tervin sula ngníomhaíonn sé. Tabhair an t-ordú a thosaíonn é sa mhód ACP.",
+  "settings.registry.read": "Léigh clárlann ACP ó cdn.agentclientprotocol.com",
+  "settings.registry.reading": "Ag léamh chlárlann ACP…",
+  "settings.registry.head":
+    "Léite {time} ó {url}. Foilsithe ag an tionscadal ACP. Ní ritheann ná ní fhíoraíonn léamh an liosta seo a chuid iontrálacha.",
+  "settings.registry.empty": "Ní liostaíonn an chlárlann aon ghníomhaire.",
+  "settings.registry.unreadable":
+    "{n, plural, one {Níorbh fhéidir iontráil amháin a léamh, nó bhí sí rómhór, agus níl sí liostaithe.} two {Níorbh fhéidir # iontráil a léamh, nó bhí siad rómhór, agus níl siad liostaithe.} few {Níorbh fhéidir # iontráil a léamh, nó bhí siad rómhór, agus níl siad liostaithe.} many {Níorbh fhéidir # n-iontráil a léamh, nó bhí siad rómhór, agus níl siad liostaithe.} other {Níorbh fhéidir # iontráil a léamh, nó bhí siad rómhór, agus níl siad liostaithe.}}",
+  "settings.registry.version": "Leagan foilsithe",
+  "settings.registry.choose": "Roghnaigh {kind}",
+  "settings.registry.chooseFor": "Roghnaigh {kind} do {name}",
+  "settings.registry.noDistribution": "Ní ainmníonn an chlárlann aon bhealach chun é a thosú.",
+  "settings.registry.unknownKind": "Ní féidir le Tervin an dáileadh seo a léamh:",
+  "settings.registry.command": "Ordú foilsithe:",
+  "settings.registry.npx":
+    "Nuair a lainseáiltear é, cuireann an t-ordú seo ar npm {package} a fháil agus a rith le do phribhléidí. Scipeálann `-y` deimhniú npm féin, mar is é an prótacal ionchur an ghníomhaire. D'fhéadfadh npm cóip atá ar an meaisín seo cheana a rith seachas ceann a fháil.",
+  "settings.registry.uvx":
+    "Nuair a lainseáiltear é, cuireann an t-ordú seo ar uv {package} a fháil agus a rith le do phribhléidí. D'fhéadfadh uv cóip atá ar an meaisín seo cheana a rith seachas ceann a fháil.",
+  "settings.registry.needsEnv":
+    "Teastaíonn ón iontráil seo athróga timpeallachta nach féidir leis an bhfoirm Cuir leis a iompar; socraigh in agents.toml í.",
+  "settings.registry.notTypable":
+    "Ní féidir ordú na hiontrála seo a chlóscríobh sa réimse líne ordaithe gan é a athrú; socraigh in agents.toml é.",
+  "settings.registry.notPinned":
+    "Ní ainmníonn an iontráil seo leagan amháin de phacáiste amháin, mar sin ní féidir le Tervin a rá cad a rithfeadh a hordú; socraigh in agents.toml í.",
+  "settings.registry.archive": "Cartlann fhoilsithe:",
+  "settings.registry.noArchive": "Ní fhoilsíonn an chlárlann cartlann don ardán seo, {platform}.",
+  "settings.registry.digest": "SHA-256 foilsithe na clárlainne:",
+  "settings.registry.noDigest": "Níor fhoilsigh an chlárlann SHA-256 dó.",
+  "settings.registry.install":
+    "Suiteáil é, ansin clóscríobh a chonair anseo. Ní íoslódálann Tervin rud ar bith.",
+  "settings.modelEndpoint.hint":
+    "Aon rud a labhraíonn canúint OpenAI ag seoladh nach ndéanann Tervin tóireadóireacht air cheana. Freagraíonn samhail ceisteanna agus iompraíonn sí comhthéacs idir gníomhairí; ní féidir léi orduithe a rith ná comhaid a chur in eagar.",
+  "settings.unclassified.hint":
+    "Aon rud a sheol runtime nárbh fhéidir le haon oiriúnaitheoir a shamhaltú, coinnítear agus comhairtear anseo é, ní chaitear amach é. Is é an teachtaireacht stóráilte a chonaic Tervin, ní an rud a rinne sé de.",
+  "settings.externalControl.hint":
+    "Múchta de réir réamhshocraithe. Ar siúl, freastalaíonn Tervin soicéad logánta do tervin ctl (pánaí a liostú, Block a léamh, téacs a chur ag leid, cluaisín a iarraidh, iarratais cheada choinnithe a liostú agus ceann a dhiúltú) agus freagraíonn sé dhá bhriathar AppleScript, cluaisín nua agus rith sreabhadh oibre; múchta, níl soicéad ann agus diúltaíonn an dá bhriathar i bhfocail a ainmníonn an lasc seo. Clóscríobhtar téacs a chuirtear ag leid gan Return agus gan charachtar rialaithe. Téann ordú a sheoltar le --submit trí Tervin Rules mar ghníomhaí seachtrach, cuirtear chugat anseo é má theastaíonn faomhadh uaidh, agus téann sé sa loga iniúchta ar aon chaoi. Freagraíonn trí airí inléite amháin an fhoclóra (líon pánaí, fréamh an tionscadail, leagan) ar aon chaoi agus ní féidir leo gníomhú. Is féidir le haon rud atá ag rith mar d'úsáideoir an soicéad a shroichint fad atá sé ar siúl; cinneann an rogha thíos cé na cláir sin a fhreagraíonn sé.",
+  "settings.ctlMode.spawned.why":
+    "Clár a tosaíodh i bpána Tervin amháin, seiceáilte ar gach iarratas, cluaisín nua agus rith sreabhadh oibre san áireamh. Is cúngú é seo, ní teorainn: is féidir le clár atá ag rith mar thusa clóscríobh isteach i bpána fós.",
+  "settings.ctlMode.sameUser.why":
+    "Freagraíonn Tervin gach clár a ritheann tú, áit ar bith ar an Mac seo, mar a rinne sé sula raibh an rogha seo ann, cluaisín nua agus rith sreabhadh oibre san áireamh. Ní féidir ach le sidecar agus na cláir a thosaíonn sé gníomhú faoina ainm.",
+  "settings.agentTeams.why":
+    "Múchta de réir réamhshocraithe. Ar siúl, deirtear le claude a thosaítear ag leid i bpána nua go bhfuil sé ag rith laistigh de tmux agus tugtar dó ionadaí Tervin dó, mar sin osclaíonn gach ball d'fhoireann gníomhaire mar scoilt, ceithre cinn ar a mhéad. Faomhann tú gach ball sula dtosaíonn sé, uair amháin an ceann, is cuma cad a cheadaíonn do rialacha. Ritheann aon ghlao tmux eile do tmux féin. Ní osclaíonn Claude Code pánaí ach nuair atá foirne gníomhaire ar siúl agus teammateMode socraithe mar auto ina shocruithe. Fad atá sé seo ar siúl, fillte do tmux atá a íomhánna, a fhógraí agus a chóipeanna agus b'fhéidir nach sroichfidís Tervin. Ní thugtar aon chuid de do bhlaosc ar mheaisín eile nó i gcoimeádán.",
+  "settings.agentTeams.needs":
+    "Tá rialú seachtrach múchta, mar sin coinníonn claude a fhoireann ina fhuinneog féin go dtí go gcuireann tú ar siúl é.",
+  "settings.mcpServer.hint":
+    "Múchta de réir réamhshocraithe. Ar siúl, is féidir le gníomhaire a ritheann `tervin mcp` a bhfuil rite ar an meaisín seo a léamh, cad a bhí gach Thread gníomhaire a dhéanamh go deireanach, agus a sheiceáil go n-aontaíonn séalaí an ledger fós. Ní dhéanann sé rud ar bith ar do mheaisín, agus níl aon bhealach ó chliant go blaosc. Ní sheolann sé aschur orduithe, ábhar comhad ná timpeallacht, agus taifeadtar gach freagra sa Ledger mar uirlis sheachtrach, ní mar thusa riamh.",
+  "settings.knowledge.hint":
+    "Múchta de réir réamhshocraithe, agus ní ach fad atá an freastalaí thuas ar siúl. Ar siúl, is féidir le gníomhaire a ritheann `tervin mcp` nóta faoina thionscadal a mholadh agus na nótaí a d'fhaomh tú a léamh. Ní féidir leis ceann a fhaomhadh trí Tervin: déanann tú é sin i nDiagnóisic, agus ní thaispeántar nóta d'aon ghníomhaire sula ndéanann tú é. Ritheann gníomhaire a lainseáiltear i Worktree mar thusa agus d'fhéadfadh sé ceann a mharcáil mar fhaofa i gcomhaid Tervin féin, mar sin seasann an gealltanas sin in aghaidh gníomhairí i gCoimeádán nó gVisor, fad nach sroicheann aon ghléasadh a shábháil tú don tionscadal fillteán sonraí Tervin. Ní sheolann sé ábhar comhad, agus taifeadtar gach freagra sa Ledger mar uirlis sheachtrach, ní mar thusa riamh.",
+  "settings.passages.hint":
+    "Múchta de réir réamhshocraithe, agus ní ach fad atá an dá lasc thuas ar siúl. Ar siúl, is féidir le gníomhaire a ritheann `tervin mcp` téacs tionscadail ar chuir tú cuardach ar siúl dó i nDiagnóisic a chuardach, agus tugtar dó na línte a aimsíonn sé: suas le 20 sliocht de chomhad gach uair, mar a bhí siad nuair a innéacsaíodh go deireanach iad. Is ábhar comhad é sin, ag dul chuig cibé gníomhaire a ritheann an freastalaí, mar sin is lasc dá cuid féin é. Múchta, freagraíonn an cuardach gan téacs. Taifeadtar gach cuardach sa Ledger mar uirlis sheachtrach, lena fhocail agus cé mhéad sliocht a chuaigh.",
+  "settings.completions.key":
+    "Fiafraíonn Tervin de bhlaosc cad a chomhlánaíonn an líne nuair a bhrúnn tú ⌘E, agus ní ag am ar bith eile. Is le do bhlaosc gach Tab.",
+  "settings.completions.tab":
+    "Fanann Tab suas le soicind fad a fhiafraíonn Tervin de bhlaosc a thosaíonn sé san fhillteán seo, gan líonra. Osclaíonn dhá fhreagra nó níos mó an roghchlár; murach sin faigheann do bhlaosc an Tab. Tugann Tab arís sa roghchlár do do bhlaosc é, a bhféadfadh a cumraíocht féin níos mó a bheith ar eolas aici. Ritheann do scripteanna comhlánaithe ag gach Tab den sórt sin, agus uair amháin eile nuair a fhaigheann do bhlaosc é.",
+  "settings.completions.typing":
+    "Nuair a stopann tú de chlóscríobh laistigh d'fhocal, fiafraíonn Tervin de bhlaosc a thosaíonn sé san fhillteán seo, gan líonra, agus liostaíonn sé na freagraí faoin líne. Ritheann do scripteanna comhlánaithe gan brú eochrach, agus is féidir leo cláir a rith ansin. Téann ↓ isteach sa liosta agus dúnann Escape é; ritheann Return do líne mura marcáil tú ró.",
+  "settings.completions.where":
+    "Fágtar Tab agus clóscríobh mar atá i gcláir lánscáileáin, ag ceisteanna focal faire, ar mheaisín eile, agus nuair a leanann téacs an cúrsóir nó nuair a tharraing do bhlaosc rud éigin faoin líne.",
+  "settings.completion.hint": "Cad nárbh fhéidir le Tervin a iarraidh ar do bhlaosc.",
+  "settings.mcpSessions.hint":
+    "Freastalaithe a thuairiscigh seisiún fad a bhí sé ag rith, leis an stádas a thuairiscigh sé. Ní léitear ó mcp.json é: ní bhíonn freastalaí atá cumraithe agus nár tosaíodh riamh ar an droichead.",
+  "settings.adapters.hint":
+    "Ró amháin in aghaidh an runtime, agus an tacaíocht MCP a fhógraíonn a oiriúnaitheoir: maíomh ón oiriúnaitheoir, ní breathnú.",
+  "settings.bypass.refused":
+    "As láthair d'aon ghnó. Ní féidir bealach aonchliceála chun gach seiceáil a dhíchumasú a thabhairt le chéile le rá leat gur féidir do ghníomhartha a athbhreithniú.",
+  "settings.bypass.why":
+    "Baineann Tervin é as liosta mód gach gníomhaire, deir sé é sin sa seisiún sin, agus diúltaíonn sé dó faoi gach litriú: bypass-permissions, bypass_all.",
+  "settings.discoveredRuntimes.hint":
+    "Gach gníomhaire a aithníonn Tervin, cé acu a bhfuil oiriúnaitheoir domhain aige nó nach bhfuil.",
+  "settings.breaker.none": "Níl ceann le húsáid",
+  "settings.breaker.link":
+    "Ní fhiafraíonn Tervin de `cb` ach nuair atá seisiún circuit-breaker oscailte, agus ansin seasann a dhiúltú is cuma cad a cheadaíonn do rialacha. Ní chuireann an breiseán `cb` ar aon PATH: nasc bin/cb circuit-breaker féin isteach i gcomhadlann atá air, nó diúltófar do gach gníomh faoi sheisiún oscailte.",
+  "settings.breaker.evals":
+    "Scóráil a mheastóireachtaí féin lámh an bhreiseáin níos measa i dtrí chás as cúig agus níos fearr i gceann ar bith (meán-delta -0.147), gan athscóráil ó shin.",
+  "settings.foundAgents.hint":
+    "Léite ó d'ailiasanna blaoisce agus ó do chomhadlanna cumraíochta, agus ní ghlactar le rud ar bith go huathoibríoch.",
+  "settings.agentProfiles.hint":
+    "Próifíl amháin in aghaidh na suiteála nó an chuntais, agus cinneann sí go hiomlán cén cuntas a ritheann: níl feidhm ag ailiasanna blaoisce, agus glantar CLAUDE_CONFIG_DIR timpeallachta, ní fhaightear le hoidhreacht riamh é.",
+  "settings.keepRunning.hint":
+    "Múchta go dtí go gcuireann tú ar siúl é. Leanann Thread nua Codex a thosaíonn tú i worktree dá chuid féin ar aghaidh ansin tar éis duit Tervin a scor, go dtí go n-osclaíonn tú arís é nó go mbíonn lá caite. Críochnaíonn aon Thread eile le Tervin, mar a dhéanann anois.",
+  "settings.keepRunning.asks":
+    "Fad atá Tervin dúnta ní fhreagraíonn sé rud ar bith: fanann a n-iarrann an gníomhaire, agus cuirtear chugat é nuair a osclaíonn tú Tervin. Leanann a ndéanann Codex gan fiafraí ar aghaidh gan aon duine ag faire: orduithe a cheadaíonn a bhosca gainimh, agus uirlisí ó do fhreastalaithe MCP féin, a ritheann lasmuigh den bhosca gainimh sin.",
+  "settings.keepRunning.risk":
+    "An riosca: d'fhéadfadh aon chlár a ritheann mar thusa a bheith in ann an gníomhaire a shroichint fad atá Tervin dúnta, agus a n-iarrann sé a fhaomhadh. Déanann seiceálacha Tervin é sin níos deacra agus ní choisceann siad é.",
+  "settings.keepRunning.limits":
+    "Ní fhacthas Tervin á dhéanamh seo le babhta fíor Codex, ná thar nuashonrú ar aip shuiteáilte. Leanann Tervin níos nuaí a chuirtear san áit a bhfuil an ceann seo leis an ngníomhaire. Ní féidir le ceann i bhfillteán eile leanúint leis ná é a stopadh. Ná hoscail ceann níos sine fad atá gníomhaire á choinneáil: b'fhéidir nach bhféadfadh sé ach é a stopadh, nó nach mbeadh a fhios aige go bhfuil sé ann.",
+  "settings.keepRunning.switch": "Coinnigh {name} ag rith nuair a dhúnann Tervin",
+  "settings.keepRunning.secret":
+    "Úsáideann an phróifíl seo rún trí sheoladh logánta, agus dúnann an seoladh sin le Tervin.",
+  "settings.keepRunning.none":
+    "Ní féidir aon cheann de do phróifílí gníomhaire a choinneáil: ní féidir ach Codex, trína app-server.",
+  "settings.secretAddress.hint":
+    "Ligeann sé do ghníomhaire léamh ó shuíomh le rún, gan Tervin an rún a thabhairt dó. Tá gach rún do shuíomh amháin. Múchta go dtí go socraíonn tú ceann anseo.",
+  "settings.secretAddress.route":
+    "Tugtar ionadaí do {profile} mar {name}, agus seoladh ar an Mac seo mar {address_env}. Téann iarratais chuig an seoladh sin go {host}.",
+  "settings.secretAddress.profile": "Próifíl an ghníomhaire",
+  "settings.secretAddress.name": "Athróg an rúin",
+  "settings.secretAddress.host": "An suíomh a dtéann sé chuige",
+  "settings.secretAddress.address": "Athróg don seoladh",
+  "settings.secretAddress.value": "An rún féin",
+  "settings.secretAddress.valueFor": "An rún féin, do {host}",
+  "settings.secretAddress.add": "Cuir rún leis",
+  "settings.secretAddress.row": "{host}, do {profile}",
+  "settings.secretAddress.last": "Úsáidte go deireanach: {method} ag {time} ag {thread}. {outcome}.",
+  "settings.secretAddress.noOutcome": "Gan freagra fós",
+  "settings.secretAddress.unused": "Gan úsáid ó osclaíodh Tervin.",
+  "settings.secretAddress.allows":
+    "Seolfaidh Tervin an rún chuig {host} amháin, thar HTTPS, mar Authorization: Bearer, agus chun léamh amháin (GET agus HEAD). Athraíonn suíomhanna áirithe rudaí ar léamh, agus ní féidir le Tervin é sin a insint.",
+  "settings.secretAddress.hold": "Coinnigh é go dtí go ndúnann Tervin",
+  "settings.secretAddress.held":
+    "Tá an rún á choinneáil sa chuimhne ag Tervin. {n, plural, one {Is féidir le Thread amháin} two {Is féidir le # Thread} few {Is féidir le # Thread} many {Is féidir le # Thread} other {Is féidir le # Thread}} é a úsáid anois.",
+  "settings.secretAddress.forget": "Déan dearmad ar an rún",
+  "settings.secretAddress.remove": "Bain",
+  "settings.secretAddress.partial":
+    "Tugann Tervin ionadaí faoi gach ainm. D'fhéadfaí cóip den luach in áit eile a aimsiú fós, agus is féidir le gníomhaire mí-úsáid a bhaint as a gceadaíonn an rún. Ní féidir ach le Thread a thosaíonn tú sa bhosca teachtaireachta nó a leanann tú ar aghaidh leis é a úsáid. Má athraítear an phróifíl déantar dearmad ar a rúin; ní dhéanann cur ceann eile leis é sin.",
+  "settings.mcp.hint":
+    "Tugann Tervin iad seo do ghníomhairí a labhraíonn ACP de réir mar a thosaíonn seisiún. Léann Claude Code agus Codex a gcumraíocht féin agus déanann siad a síniú isteach féin. Ní fhiafraítear ná ní osclaítear rud ar bith anseo go dtí go mbrúnn tú chuige.",
+  "settings.mcp.none": "Níl aon fhreastalaithe in {path}.",
+  "settings.mcp.kind": "Cineál",
+  "settings.mcp.kind.stdio": "clár",
+  "settings.mcp.kind.http": "HTTP",
+  "settings.mcp.kind.sse": "SSE, an cineál níos sine",
+  "settings.mcp.off": "múchta in mcp.json",
+  "settings.mcp.tokenFrom": "Léitear a chomhartha ó {name}.",
+  "settings.mcp.check": "Seiceáil",
+  "settings.mcp.checkFor": "Seiceáil {name}",
+  "settings.mcp.checking": "Ag fiafraí de {name}…",
+  "settings.mcp.answers": "Freagraíonn {name}, agus ní iarrann sé síniú isteach.",
+  "settings.mcp.answersSignedIn": "Freagraíonn {name} le do shíniú isteach.",
+  "settings.mcp.isOlder": "Labhraíonn {name} an cineál SSE níos sine agus deir mcp.json HTTP.",
+  "settings.mcp.setOlder": "Scríobh síos é mar SSE",
+  "settings.mcp.olderSet": "Tá {name} scríofa síos mar SSE.",
+  "settings.mcp.signedInAt": "Sínithe isteach le {issuer}, {time}.",
+  "settings.mcp.again": "Diúltaíodh don síniú isteach. Brúigh Seiceáil chun síniú isteach arís.",
+  "settings.mcp.unsaved":
+    "Níor ghlac do Keychain leis an gcomhartha athnuaite. Oibríonn sé go dtí go ndúnann Tervin, agus ansin síníonn tú isteach arís.",
+  "settings.mcp.signOut": "Sínigh amach",
+  "settings.mcp.signOutOf": "Sínigh amach as {name}",
+  "settings.mcp.signingOut": "Ag síniú amach…",
+  "settings.mcp.signedOut.yes": "Scriostar na comharthaí anseo agus cuirtear deireadh leo ag an tseirbhís.",
+  "settings.mcp.signedOut.notOffered":
+    "Scriostar na comharthaí anseo. Ní thairgeann an tseirbhís bealach ar bith chun deireadh a chur leo, mar sin rithfidh siad amach leo féin.",
+  "settings.mcp.signedOut.failed":
+    "Scriostar na comharthaí anseo. Níor dheimhnigh an tseirbhís gur chuir sí deireadh leo.",
+  "settings.mcp.signedOut.nothing": "Ní raibh comharthaí á gcoinneáil.",
+  "settings.mcp.left": "Sínithe isteach, agus níl sé in mcp.json a thuilleadh:",
+  "settings.mcp.remove": "Bain",
+  "settings.mcp.removeNamed": "Bain {name}",
+  "settings.mcp.removing": "Á bhaint {name}…",
+  "settings.mcp.removed":
+    "Tá {name} as mcp.json. Coinníonn gníomhaire atá ag rith anois é go dtí go gcríochnaíonn sé.",
+  "settings.mcp.saving": "Ag scríobh mcp.json…",
+  "settings.mcp.waiting": "Ag feitheamh leat sa bhrabhsálaí. Críochnaíonn sé seo tar éis cúig nóiméad.",
+  "settings.mcp.cancel": "Cealaigh an síniú isteach",
+  "settings.mcp.signedIn": "Sínithe isteach i {name}. Bíonn sé ag gníomhaire óna chéad seisiún eile.",
+  "settings.mcp.sheet.title": "Sínigh isteach i {name}",
+  "settings.mcp.sheet.server": "Téann an comhartha chuig",
+  "settings.mcp.sheet.issuer": "Síníonn isteach trí",
+  "settings.mcp.sheet.opens": "Osclaíonn do bhrabhsálaí",
+  "settings.mcp.sheet.exchanges": "Malartaithe ag",
+  "settings.mcp.sheet.registers": "Cláraíonn Tervin ag",
+  "settings.mcp.sheet.scopes": "Iarrann sé",
+  "settings.mcp.sheet.noScopes": "rud ar bith de réir ainm, mar sin cinneann an tseirbhís",
+  "settings.mcp.sheet.kept":
+    "Is é an freastalaí a d'ainmnigh na seoltaí seo, agus níor sheiceáil aon duine anseo cé atá taobh thiar díobh. Coinnítear an comhartha i do Keychain. Tugtar do ghníomhaire seoladh ar an Mac seo in ionad an chomhartha, agus is féidir leis a gceadaíonn an síniú isteach a úsáid.",
+  "settings.mcp.sheet.needsId":
+    "Aitheantas cliaint, a theastaíonn ón tseirbhís seo. Cláraigh http://127.0.0.1/callback ansin, le port ar bith",
+  "settings.mcp.sheet.ownId": "Aitheantas cliaint, má tá ceann de do chuid féin agat",
+  "settings.mcp.sheet.idFirst": "Tabhair aitheantas cliaint ar dtús.",
+  "settings.mcp.sheet.signIn": "Oscail an brabhsálaí agus sínigh isteach",
+  "settings.mcp.close": "Dún",
+  "settings.mcp.addOne": "Cuir freastalaí leis…",
+  "settings.mcp.form": "Cuir freastalaí MCP leis",
+  "settings.mcp.add": "Cuir le mcp.json",
+  "settings.mcp.added": "Tá {name} in mcp.json. Bíonn sé ag gníomhaire óna chéad seisiún eile.",
+  "settings.mcp.name": "Ainm",
+  "settings.mcp.command": "Clár",
+  "settings.mcp.args": "Argóintí, ceann ar gach líne",
+  "settings.mcp.envFrom": "Athróga a thugtar dó, de réir ainm",
+  "settings.mcp.url": "Seoladh",
+  "settings.mcp.tokenEnv": "Athróg ina bhfuil a chomhartha, má theastaíonn ceann uaidh",
+  "settings.mcp.willRun":
+    "Tosaíonn gníomhaire a labhraíonn ACP an clár seo le do rochtain, óna chéad seisiún eile.",
+  "settings.mcp.willReach":
+    "Is féidir le gníomhaire a labhraíonn ACP an freastalaí seo a úsáid óna chéad seisiún eile, má ghlacann sé le freastalaithe thar HTTP. Deirtear le ceann nach féidir leis gur fágadh ar lár é.",
+  "settings.mcp.hidden":
+    "Tá rud éigin san iontráil sin nach féidir leis na réimsí seo a thaispeáint, amhail carachtar folaithe nó argóint fholamh, mar sin níor líonadh isteach í.",
+  "settings.mcp.choose": "Roghnaigh ó liosta…",
+  "settings.mcp.unreviewed":
+    "Níl aon cheann de na freastalaithe seo athbhreithnithe ag aon duine ag Tervin. Líonann Úsáid an fhoirm, agus ní chuirtear rud ar bith leis go dtí go mbrúnn tú Cuir leis ansin.",
+  "settings.mcp.from.app": "Scríofa isteach i Tervin, gach ceann ó leathanach a fhoilsitheora féin:",
+  "settings.mcp.from.files":
+    "Ainmnithe i gcomhaid d'uirlisí eile. Taispeánann Úsáid an iontráil amháin sin, gan luachanna a hathróg ná a ceanntásc:",
+  "settings.mcp.from.noFiles": "Ní ainmníonn comhaid d'uirlisí eile freastalaí ar bith.",
+  "settings.mcp.from.registry":
+    "Ó chlárlann a gclóscríobhann tú a seoladh. Ní mholann Tervin ceann ar bith. Seolann léamh an t-iarratas agus na focail a chuardaíonn tú, agus rud ar bith eile.",
+  "settings.mcp.publisher": "Ó {name}:",
+  "settings.mcp.use": "Úsáid",
+  "settings.mcp.useNamed": "Úsáid {name}",
+  "settings.mcp.registry.address": "Seoladh na clárlainne",
+  "settings.mcp.registry.words": "Cuardaigh, más mian leat",
+  "settings.mcp.registry.read": "Léigh an chlárlann seo",
+  "settings.mcp.registry.reading": "Ag léamh na clárlainne…",
+  "settings.mcp.registry.head":
+    "{n, plural, one {Freastalaí amháin} two {# fhreastalaí} few {# fhreastalaí} many {# bhfreastalaí} other {# freastalaí}}, mar a bhí liostaithe ag",
+  "settings.mcp.registry.more": "Tá níos mó sa chlárlann ná an leathanach seo. Cuardaigh chun é a chúngú.",
+  "settings.mcp.registry.noWay":
+    "Níl rud ar bith anseo ar féidir le Tervin a scríobh síos mar chlár nó mar sheoladh amháin.",
+  "settings.routing.rules":
+    "{n, plural, one {# riail} two {# riail} few {# riail} many {# riail} other {# riail}}",
+  "settings.routing.off": "{n} múchta",
+  "settings.routing.default": "réamhshocrú {runtime}",
+  "settings.routing.refused":
+    "Is é sin atá lódáilte ag Tervin, agus ní a ndeir an comhad anois, nach féidir a úsáid: {problem}",
+  "settings.routing.open": "Oscail an comhad",
+  "settings.routing.outside": "{reason} Is é {path} é. Brúigh Oscail an comhad arís chun é a oscailt.",
+  "settings.projectInstructions.hint":
+    "Comhaid treoracha atá sa stór seo cheana, agus an ngéillfidh an runtime a roghnaíonn tú do gach ceann.",
+  "settings.terminalProfileForm.hint":
+    "Fág an clár folamh chun do bhlaosc logála isteach a úsáid; teastaíonn clár ó argóintí le haghaidh a dtabhairt dó.",
+  "settings.terminalProfiles.hint":
+    "Próifíl amháin in aghaidh an teirminéil ainmnithe: clár, argóintí, comhadlann, timpeallacht, cuma. Ní dhathaíonn téama a shocraítear anseo ach an pána sin agus fágann sé cróm na fuinneoige mar atá.",
+  "settings.helpCompletion.hint":
+    "Parsáil --help le haghaidh orduithe nach bhfuil comhlánuithe ag do bhlaosc dóibh. Múchta de réir réamhshocraithe, mar go ritheann sé an clár chun a bhratacha a léamh.",
+  "settings.aliases.hint":
+    "Léite ó do bhlaosc ionas go leathnaítear ailias sula rangaítear a riosca, agus go bhfeiceann tú cad a rithfidh i ndáiríre.",
+  "settings.supervisor.hint":
+    "Cén próiseas atá i seilbh bréagtheirminéil do phánaí: próiseas dá chuid féin sa chúlra, ar a dtugtar an deamhan, nó an fhuinneog seo nuair nárbh fhéidir é sin a úsáid. Coinníonn an deamhan pánaí ag rith tar éis d'fhuinneog tuairteáil, deir gach pána ar a fhianaise féin ar tháinig a sheisiún ar ais, agus ní thuairiscítear riamh go bhfuil pána a d'imigh a dheamhan scortha: níor breathnaigh rud ar bith é ag scor.",
+  "settings.pauseAgents": "Cuir gníomhairí díomhaoine ar sos",
+  "settings.pauseAgents.hint":
+    "Do ghníomhaire i bpána a insíonn cathain a chríochnaíonn a bhabhta, mar a dhéanann Claude Code. Ní fad atá sé ag obair ná ag feitheamh leat riamh. Ní dhéanann sé féin ná a fhreastalaithe MCP rud ar bith ansin go dtí go dtéann tú ann nó go gclóscríobhann tú.",
+  "settings.pauseAgents.never": "Choíche",
+  "settings.pauseAgents.after": "{n} nóim",
+  "settings.keepTerminals": "Teirminéil a leanann ag rith",
+  "settings.label.keepTerminals": "Coinnigh teirminéil ag rith nuair a scoireann Tervin",
+  "settings.keepTerminals.hint":
+    "Coinníonn próiseas de chuid Tervin féin iad, mar sin leanann siad ar aghaidh nuair a scoireann, a nuashonraíonn nó a thuairteálann tú. Tosaíonn sé le Tervin agus ní ag logáil isteach riamh. Mura gceanglaíonn rud ar bith leis ar feadh seacht lá, críochnaíonn sé leis na teirminéil atá ann.",
+  "settings.keepTerminals.next":
+    "Tá feidhm aige ag an gcéad lainseáil eile. Múchta, críochnaíonn teirminéil nua le Tervin, agus fanann na cinn atá coinnithe cheana go dtí go stopann tú iad.",
+  "settings.keepTerminals.needsRestore":
+    "Tá Athoscail an seisiún deireanach múchta, mar sin ní thiocfadh aon phána ar ais chucu.",
 };
 
 export const READ: LanguageFile["READ"] = {};
