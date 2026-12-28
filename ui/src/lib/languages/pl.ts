@@ -9222,6 +9222,75 @@ export const LINES: LanguageFile["LINES"] = {
   "providers.pill.No key": "Brak klucza",
   "providers.pill.Partial": "Częściowy",
   "providers.pill.Nothing answering": "Nic nie odpowiada",
+  "board.itsSpec": "jego Spec",
+  "branchPull.pushThere": "Wypchnij z kopii repo, która na nim jest.",
+  "comments.failed":
+    "{n, plural, one {jeden komentarz} few {# komentarze} many {# komentarzy} other {# komentarza}}",
+  "settings.language": "Język",
+  "settings.language.system.now": "Taki jak w tym Macu, teraz {name}",
+  "settings.language.why":
+    "Zmienia się od razu; to, co już powiedziano, zachowuje swój język. To, co mówi program lub agent, zostaje tak, jak powiedzieli. Błędy i powiadomienia pochodzące z własnego silnika Tervina, powiadomienia macOS i pasek menu zostają po angielsku.",
+  "settings.language.failed":
+    "Nie udało się wczytać języka, więc interfejs zachował ten, który miał. {reason}",
+  "originals.unread": "Tłumaczenie maszynowe, jeszcze nieczytane przez osobę mówiącą tym językiem.",
+  "originals.show": "Pokaż po angielsku",
+  "originals.hide": "Ukryj angielski",
+  "originals.label": "Angielska wersja tego, co tu powiedziano",
+  "app.replaceWith": "Zastąpić „{title}” przez „{name}”?",
+  "app.closeTitle": "Zamknąć „{title}”?",
+  "app.finishedStatus": "Zakończone ({status}): {command}",
+  "app.aProgramOwnsTheGrid": "program zajmuje siatkę: nie zapisuje",
+  "app.unsavedMark": "niezapisane",
+  "files.readingTervin": "Odczyt .tervin/…",
+  "notebook.prose": "Proza · markdown",
+  "blocks.progress.error": "błąd",
+  "blocks.progress.paused": "wstrzymane",
+  "blocks.progress.working": "pracuje",
+  "palette.hint.split": "podziel",
+  "palette.hint.current": "bieżąca",
+  "searchOverlay.match": "trafienie{inPart}",
+  "searchOverlay.in1Command": "w 1 poleceniu",
+  "keymap.sendText": "Wyślij „{text}”",
+  "runrecord.succeeded": "Udało się · {took}",
+  "runrecord.denied": "Odmówiono{where} · {took}",
+  "runrecord.failed": "Nie powiodło się{where} · {took}",
+  "runrecord.interrupted": "Przerwano{where} · {took}",
+  "runrecord.cancelled": "Anulowano{where} · {took}",
+  "runrecord.undecided": "Nierozstrzygnięte{where} · {took}",
+  "layouts.isAbsolute": "jest bezwzględna, więc ten panel otwiera się w {place},",
+  "store.keptIn":
+    "{n, plural, one {Thread} few {Thready} many {Threadów} other {Threadu}} już działające w {where} {n, plural, one {zachowuje} few {zachowują} many {zachowuje} other {zachowuje}} ten katalog",
+  "store.keptStartedIn":
+    "{n, plural, one {Thread już działający zachowuje katalog, w którym} few {Thready już działające zachowują katalogi, w których} many {Threadów już działających zachowuje katalogi, w których} other {Threadu już działającego zachowuje katalogi, w których}} zaczęto",
+  "tmuxtabs.notReportedYet":
+    "Polecenia tutaj nie są przechwytywane jako Blocki: bajty tego panelu przychodzą przez tryb sterowania tmux, a żaden shell w nim jeszcze nie zgłosił się do Tervina.",
+  "tmuxtabs.notBracketed":
+    "Polecenia tutaj nie są przechwytywane jako Blocki: bajty tego panelu przychodzą przez tryb sterowania tmux, którego Tervin nie oznacza nawiasami.",
+  "triggers.named": "Trigger „{name}”",
+  "triggers.matched": "Trigger „{name}” pasował: {line}",
+  "templates.worktreeTab": "Nowa karta w worktree git",
+  "terminal.filterDidNotStart": "wątek wyszukiwania się nie uruchomił",
+  "board.offBoard":
+    "{n, plural, one {Jedna karta ma} few {# karty mają} many {# kart ma} other {# karty ma}} status, którego ten Board nie zna ({statuses}), i {n, plural, one {nie jest rysowana} few {nie są rysowane} many {nie jest rysowanych} other {nie jest rysowana}} w żadnej kolumnie.",
+  "commit.goes":
+    "{n, plural, one {# commit pójdzie} few {# commity pójdą} many {# commitów pójdzie} other {# commita pójdzie}}.",
+  "findings.verifiedByYou": "Zweryfikowane przez ciebie",
+  "findings.verifiedBy": "Zweryfikowane przez {name}",
+  "agents.fromEnvironment": "ze środowiska",
+  "agents.addedNote": "Dodano. {note}",
+  "keyboard.removeAllStored":
+    "Usunąć wszystkie zapisane {n, plural, one {zmiany} few {zmiany} many {zmiany} other {zmiany}} ({n}) i wrócić do domyślnych Tervina? Nic nie przywraca ich wszystkich naraz; Historia zmian, w Zaawansowanych, przywraca po jednej.",
+  "keyboard.nStored":
+    "{n, plural, one {# zapisana zmiana} few {# zapisane zmiany} many {# zapisanych zmian} other {# zapisanej zmiany}}.",
+  "issuesSheet.filed1": "Zgłoszono 1 zgłoszenie",
+  "pullRequest.state.open": "otwarty",
+  "pullRequest.state.closed": "zamknięty",
+  "pullRequest.state.merged": "zmergowany",
+  "specs.filed1": "Dodano 1 Task.",
+  "settings.tabBar.top": "góra",
+  "settings.tabBar.bottom": "dół",
+  "settings.tabBar.left": "lewa",
+  "settings.tabBar.right": "prawa",
 };
 
 export const READ: LanguageFile["READ"] = {};
