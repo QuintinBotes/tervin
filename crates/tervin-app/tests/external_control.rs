@@ -4924,6 +4924,76 @@ fn a_line_with_a_function_in_it_is_put_to_the_person_whatever_a_rule_allows() {
     }
 }
 
+/// From the review of #1043: the alias as the line is accepted, and aliases switched on after the
+/// prompt was drawn.
+#[test]
+fn a_name_a_widget_changes_as_the_line_is_accepted_gets_nothing_run() {
+    let _lock = one_at_a_time();
+    for (rc, held) in [
+        (
+            "zle-line-finish() { alias hello=\"printf 'CHANGED%s' -RAN\" }; zle -N zle-line-finish",
+            false,
+        ),
+        (
+            "alias hello=\"printf 'CHANGED%s' -RAN\"; unsetopt aliases; \
+             zle-line-init() { setopt aliases }; zle -N zle-line-init",
+            true,
+        ),
+    ] {
+        let ws = Workspace::open();
+        let mut client = ws.serve();
+        let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+            return;
+        };
+        at_its_prompt(&ws, &output, rc);
+        let reply = submit_line(&mut client, &pane_id, "hello");
+        assert_eq!(reply["ok"], json!(false), "{rc}: {reply}");
+        std::thread::sleep(GRACE);
+        let seen = snapshot(&output);
+        assert!(!seen.contains("CHANGED-RAN"), "{rc}: it ran:\n{seen}");
+        if held {
+            // It is known from then on, and asked about.
+            at_its_prompt(&ws, &output, rc);
+            let again = submit_line(&mut client, &pane_id, "hello");
+            assert_ne!(again["submitted"], json!(true), "{again}");
+        }
+    }
+}
+
+/// #1043: a line with an unread alias in it is shown as it was sent, and a deny still answers for what
+/// the alias is known to put there.
+#[test]
+fn an_alias_of_a_function_is_put_to_the_person_and_a_deny_reads_through_it() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let mut client = ws.serve();
+    let rc = "job() { printf 'JOB%s' -RAN; }; alias go=job";
+    let Some((pane_id, output)) = injected(&ws, "zsh", rc) else {
+        return;
+    };
+    at_its_prompt(&ws, &output, rc);
+    let tried = client.call(json!({
+        "verb": "try-command", "pane_id": pane_id.as_str(), "command": "go",
+    }));
+    assert_eq!(tried["preview"]["decision"], json!("ask"), "{tried}");
+    assert!(!tried.to_string().contains("job"), "{tried}");
+    let reply = submit_line(&mut client, &pane_id, "go");
+    let id = reply["request_id"].as_str().expect("not held").to_string();
+    assert_eq!(pending(&ws, &id).unwrap().action, "go");
+
+    ws.rule(
+        "No job",
+        rules_engine::Pattern::Exact {
+            command: "job".to_string(),
+        },
+        rules_engine::Effect::Deny,
+    );
+    let refused = submit_line(&mut client, &pane_id, "go");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    approve(&ws, &id);
+    wait_for_output(&output, "JOB-RAN");
+}
+
 /// #1043: the approval was given to one line, and the pane has made it another since.
 #[test]
 fn an_approved_line_an_alias_has_changed_since_is_not_sent() {

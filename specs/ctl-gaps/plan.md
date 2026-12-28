@@ -13,8 +13,9 @@ Based on `agent-teams-1027`. One commit for each part.
      after the prompt is seen before the command is sent.
    - Tervin puts the pane's aliases into the line, not those it read at launch. Where what a name runs
      cannot be read (a function, an alias in a place Tervin does not expand, a shell that reports nothing:
-     bash, fish, Nushell, PowerShell), the line is put to the person each time, with that sentence. No
-     allow rule or earlier approval answers. A deny still denies.
+     bash, fish, Nushell, PowerShell), the line is put to the person each time, as it was sent, with
+     that sentence. No allow rule or earlier approval answers. A rule that denies the line as sent, or with the
+     aliases Tervin does know put in, still denies.
    - The line is read again after the pane's line is emptied, and is not sent where it reads differently.
 3. **`open-tab` holds a default profile that starts an agent**, through `heldIfAgent`, as `split-pane` does.
 4. **A save of `agents.toml` compares what the file says with what Tervin last read** in

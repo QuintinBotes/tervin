@@ -164,6 +164,7 @@ __tervin_report_env() {
 # Empty the line whatever keymap or cursor it is in, and say so, for Tervin to put the one line
 # that was decided on there (#936). Not in a continuation, whose first half is out of reach.
 __tervin_clear() {
+  __tervin_aliases_now
   emulate -L zsh
   [[ "$CONTEXT" == start ]] || return 0
   # Not `BUFFER=""`: after a vi operator that waits for its motion (`d`), zsh copies the old line
@@ -177,6 +178,16 @@ __tervin_clear() {
   __tervin_name_table
   __tervin_say_names
   __tervin_mark "7373;clear=done" 77
+}
+
+# Whether aliases are on, which a widget of yours can have changed since the prompt. Not under
+# `emulate`, which turns them on. One that were off then are named without what they stand for.
+__tervin_aliases_now() {
+  if [[ ! -o aliases ]]; then
+    __tervin_aliases_on=""
+  elif [[ -z "$__tervin_aliases_on" ]]; then
+    __tervin_aliases_on=keys
+  fi
 }
 
 typeset -gH +x __tervin_line="" __tervin_token="" __tervin_histchars="" __tervin_finishing=""
@@ -230,7 +241,10 @@ __tervin_finish() {
   if __tervin_give_back_finish; then
     { builtin zle zle-line-finish || : } always { TRY_BLOCK_ERROR=0 TRY_BLOCK_INTERRUPT=0 }
   fi
-  if [[ "$BUFFER" == "$__tervin_line" ]]; then
+  # The same words under names changed since the line was emptied are another line too (#1043).
+  __tervin_aliases_now
+  __tervin_name_table
+  if [[ "$BUFFER" == "$__tervin_line" && "$__tervin_table;$__tervin_other" == "$__tervin_names_said" ]]; then
     __tervin_mark "7373;clear=ran.$__tervin_token" 77
   else
     BUFFER=""

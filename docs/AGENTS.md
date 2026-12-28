@@ -2049,7 +2049,7 @@ Tervin put to you ended (below).
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
-project or your home, nothing else. A default terminal profile that starts an agent waits for your
+project or your home, nothing else. A default terminal profile Tervin can tell starts an agent waits for your
 press in the new tab.
 
 `split-pane` opens a pane beside the one its caller runs in, and only that one: Tervin finds it by

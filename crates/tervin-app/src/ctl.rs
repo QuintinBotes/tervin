@@ -379,7 +379,7 @@ enum Taken {
 }
 
 const NOT_TAKEN: &str = "the shell could not run exactly that line: it did not arrive whole, a \
-     widget of yours changed it, or a readonly variable of yours is in the way. Nothing ran";
+     widget of yours changed it or an alias, or a readonly variable of yours is in the way. Nothing ran";
 
 const UNKNOWN: &str = "the shell did not answer that it took the command, so Tervin cannot tell \
      whether it ran. Read the pane before you send it again";
@@ -519,20 +519,32 @@ const NAMES_UNKNOWN: &str =
      so what this line runs is not known: it is shown as it was sent.";
 
 /// A line as the rules read it.
+#[derive(Clone, PartialEq)]
 struct Reading {
     /// With the aliases of the pane put in: the risk of `deploy` is entirely the risk of what
-    /// `deploy` is aliased to.
+    /// `deploy` is aliased to. As it was sent where that is not certainly what runs.
     line: String,
-    /// Why that is not known to be what the shell runs. Then no rule and no earlier approval says
-    /// yes for the person, who reads this beside it, and a rule that denies still denies (#1043).
+    /// Why it is not. Then no rule and no earlier approval says yes for the person, who reads this
+    /// beside the line, and a rule that denies still denies (#1043).
     unread: Option<String>,
+    /// What the aliases Tervin does know make of an unread line, for a rule that denies that.
+    also: Option<String>,
 }
 
 /// `text` as the shell in `pane` would read it now.
 fn reading(deps: &CtlDeps, pane: &PaneRow, text: &str) -> Reading {
     let (names, unread) = pane_names(deps, pane, text);
+    let line = names.expand_command_line(text).expanded;
+    if unread.is_none() {
+        return Reading {
+            line,
+            unread,
+            also: None,
+        };
+    }
     Reading {
-        line: names.expand_command_line(text).expanded,
+        also: (line != text).then_some(line),
+        line: text.to_string(),
         unread,
     }
 }
@@ -549,18 +561,13 @@ fn pane_names(deps: &CtlDeps, pane: &PaneRow, text: &str) -> (ShellAliases, Opti
     }
 }
 
-/// Why a line read as `line` is not written to `pane_id` now, as the end of a sentence: its shell
-/// would read `text` as another. `unread`, the person was told it was not known.
-fn reads_otherwise(
-    deps: &CtlDeps,
-    pane_id: &str,
-    text: &str,
-    line: &str,
-    unread: bool,
-) -> Option<String> {
+/// Why a line read as `read` is not written to `pane_id` now, as the end of a sentence: its shell
+/// would read `text` as another.
+fn reads_otherwise(deps: &CtlDeps, pane_id: &str, text: &str, read: &Reading) -> Option<String> {
     let pane = (deps.panes)().into_iter().find(|p| p.id == pane_id)?;
     let now = reading(deps, &pane, text);
-    (now.line != line || (now.unread.is_some() && !unread)).then(|| {
+    let known = now.unread.is_none() || read.unread.is_some();
+    (now.line != read.line || now.also != read.also || !known).then(|| {
         format!("the aliases or functions of pane {pane_id} changed after Tervin read the line")
     })
 }
@@ -2979,9 +2986,17 @@ fn try_command(deps: &CtlDeps, command: &str, pane_id: Option<&str>, tool: &str)
     }
     let ctx = submit_context(deps, tool, &cwd, &host);
     let mut preview = crate::commands::preview_line(&deps.rules, &names, command, &ctx);
-    // As the submit answers it: put to the person whatever a rule allows (#1043).
-    if let ("allow", Some(why)) = (preview.decision, unread) {
-        (preview.decision, preview.reason, preview.rule) = ("ask", why, None);
+    // As the submit answers it: put to the person whatever a rule allows, and denied where either
+    // the line as sent or what is known of it is (#1043).
+    if let (Some(why), "allow" | "ask") = (unread, preview.decision) {
+        let sent = deps
+            .rules
+            .preview(command, &ctx, tervin_core::Answering::Policy);
+        if let Decision::Deny { reason, .. } = sent.decision {
+            (preview.decision, preview.reason, preview.rule) = ("deny", reason, sent.rule);
+        } else if preview.decision == "allow" {
+            (preview.decision, preview.reason, preview.rule) = ("ask", why, None);
+        }
     }
     // An alias is the person's, and what it expands to can carry what they keep out of an
     // agent's sight; the answer is given, the expanded text and its reading are not.
@@ -3189,6 +3204,13 @@ fn typed(
 
     let read = reading(deps, &pane, text);
     let effective = read.line.as_str();
+    if let Some(also) = &read.also {
+        let answer = deps.rules.preview(also, &ctx, answering);
+        if let Decision::Deny { reason, .. } = answer.decision {
+            audit(deps, &ctx.actor, also, "denied", &reason);
+            return error(reason);
+        }
+    }
     let (answering, said) = match &read.unread {
         Some(why) => (tervin_core::Answering::HumanOnce, format!("{why} ")),
         None => (answering, String::new()),
@@ -3247,9 +3269,7 @@ fn typed(
                 // Asked in order, because another dispatch's write can move the shell (#922).
                 if let Some(why) = ask::line_unfit(deps, pane_id, &pane.cwd, &pane.host)
                     .or_else(|| emptied.gone(deps, pane_id))
-                    .or_else(|| {
-                        reads_otherwise(deps, pane_id, text, effective, read.unread.is_some())
-                    })
+                    .or_else(|| reads_otherwise(deps, pane_id, text, &read))
                 {
                     drop(order);
                     let said = format!(
@@ -3359,7 +3379,7 @@ fn typed(
                     host: pane.host.clone(),
                     what: ask::What::Line {
                         text: text.to_string(),
-                        unread: read.unread.is_some(),
+                        read: read.clone(),
                     },
                 },
             ),

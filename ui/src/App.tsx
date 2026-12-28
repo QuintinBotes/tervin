@@ -941,7 +941,10 @@ export default function App() {
         // The tab first: a script that names no directory starts in the project, not beside a person.
         const tab = s.addTab();
         // Held as `split-pane`'s is: the script's yes is to a tab, not to starting an agent (#1043).
-        void heldIfAgent(makePane(p.cwd ?? undefined, "tab")).then((pane) => store().addPane(pane, tab));
+        void heldIfAgent(makePane(p.cwd ?? undefined, "tab")).then((pane) => {
+          // Closed meanwhile, it is not opened again.
+          if (store().tabs.some((t) => t.id === tab)) store().addPane(pane, tab);
+        });
       }),
       // Another window is saving a layout of every window, and asks what this one holds (#982).
       api.on<{ id: string }>(api.ARRANGEMENT_ASK_EVENT, ({ id }) => {

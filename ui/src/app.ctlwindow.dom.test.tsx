@@ -307,6 +307,26 @@ describe("a pane or tab verb from outside", () => {
     expect(request).toMatchObject({ program: null, cwd: "/asked" });
   });
 
+  it("a_tab_closed_before_its_pane_was_ready_is_not_opened_again", async () => {
+    await mountApp();
+    await panesReady(1);
+    let answer = (_: unknown) => {};
+    vi.spyOn(api, "agentsOverview").mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    useWorkspace.setState({
+      terminalProfiles: { default_profile: "p", profiles: [{ id: "p", name: "Agent" }] },
+      defaultTerminalLaunch: { program: "claude", args: [], env: [], cwd: null },
+    } as never);
+    const before = useWorkspace.getState().tabs.map((t) => t.id);
+    await act(async () => handlers.get(api.CTL_OPEN_TAB_EVENT)!({ cwd: "/asked" }));
+    const opened = useWorkspace.getState().tabs.find((t) => !before.includes(t.id))!;
+    await act(async () => useWorkspace.getState().closeTab(opened.id));
+    await act(async () => answer({ agent_programs: ["claude"] }));
+    await settle();
+    const s = useWorkspace.getState();
+    expect(s.tabs.map((t) => t.id)).toEqual(before);
+    expect(Object.values(s.panes).some((p) => p.cwd === "/asked")).toBe(false);
+  });
+
   it("a_pane_closed_before_its_shell_had_started_ends_that_shell", async () => {
     const { asker: from } = await asker();
     const closed = vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);

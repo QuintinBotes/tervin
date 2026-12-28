@@ -473,8 +473,8 @@ pub(super) struct Delivery {
 #[derive(Clone)]
 pub(super) enum What {
     /// A line typed as sent and run with a Return.
-    /// `unread`: the person was told that what it runs is not known (#1043).
-    Line { text: String, unread: bool },
+    /// `read`: as the rules read it, which it must still be when it is sent (#1043).
+    Line { text: String, read: super::Reading },
     /// Keys, or an act on the window (#556).
     Act(super::acting::Act),
     /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
@@ -664,7 +664,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         }
         line_unfit(deps, &d.pane_id, &d.cwd, &d.host)
     };
-    let (text, unread) = match &d.what {
+    let (text, read) = match &d.what {
         What::Attach {
             thread,
             preview,
@@ -711,7 +711,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             return;
         }
-        What::Line { text, unread } => (text, *unread),
+        What::Line { text, read } => (text, read),
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
                 return not_sent(why);
@@ -746,7 +746,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
-        let changed = || super::reads_otherwise(deps, &d.pane_id, text, &d.action, unread);
+        let changed = || super::reads_otherwise(deps, &d.pane_id, text, read);
         if let Some(why) = unfit()
             .or_else(|| emptied.gone(deps, &d.pane_id))
             .or_else(changed)
@@ -940,7 +940,11 @@ mod tests {
             host: "local".to_string(),
             what: What::Line {
                 text: "pwd".to_string(),
-                unread: false,
+                read: crate::ctl::Reading {
+                    line: "pwd".to_string(),
+                    unread: None,
+                    also: None,
+                },
             },
         }
     }
