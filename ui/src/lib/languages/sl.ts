@@ -8374,6 +8374,213 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.typeACommandLineTo": "Vtipkajte ukazno vrstico, ki jo želite najprej preizkusiti.",
   "about.theAgentNativeTerminalWorkspace": "Terminalski delovni prostor, narejen za agente.",
   "about.version": "Različica {version}",
+  "about.workspaceDatabaseBlocksEventsAnd":
+    "Baza delovnega prostora, Blocki, dogodki in revizijski dnevnik so shranjeni lokalno.",
+  "about.noTelemetryNoCloudSync": "Brez telemetrije. Brez sinhronizacije v oblak. Brez računa.",
+  "about.tervinItselfReachesTheNetwork":
+    "Tervin sam doseže omrežje le na mestih, ki jih navaja SECURITY.md, z vsebino pri vsakem. Agent, ki ga zaženete, je ločen program in se poveže s svojim ponudnikom. Za vsak strežnik MCP prek HTTP, ki ga omogočite, Tervin združljivemu agentu ACP da URL in glave, skupaj z morebitnim žetonom bearer. Agent se poveže s strežnikom.",
+  "agents.tervinDidNotFindThe": "Tervin ni našel {displayName}. Opomba spodaj pove, kako ga namestiti.",
+  "agents.tervinFoundReadyToStart":
+    "Tervin je našel {displayName}, pripravljen za zagon. Odkrivanje ne požene nobene poteze, zato to ni dokaz, da deluje.",
+  "agents.tervinFoundAndItIs":
+    "Tervin je našel {displayName} in ta ni pripravljen. Opomba spodaj pove, zakaj.",
+  "agents.duplicateId": "podvojen ID: {shadowedProfileNote}",
+  "agents.sharedAccount": "deljen račun",
+  "agents.aVariableShownAs": "Spremenljivka, prikazana kot",
+  "agents.isReadFromTheEnvironment":
+    ", se prebere iz okolja, v katerem je bil Tervin zagnan; Tervin njene vrednosti ne shrani. Če tam ni nastavljena, se Thread ne začne in pove, katera manjka.",
+  "agents.profilesLiveIn": "Profili so v",
+  "agents.theTervinConfigDirectory": "Tervinovi konfiguracijski mapi",
+  "agents.andAnEditThatDoes":
+    ", in sprememba, ki se ne razčleni, je sporočena, naloženi profili pa ostanejo v uporabi.",
+  "agents.mcpServersForAcpAgents": "Strežniki MCP za agente ACP so v",
+  "agents.readByEachSessionAs": ", ki jo vsaka seja prebere ob začetku.",
+  "agents.addProfile": "Dodaj profil",
+  "agents.lookingForInstalledAgents": "Iščem nameščene agente…",
+  "agents.tervinGates": "Tervin zapira",
+  "agents.observed2": "Opaženo",
+  "agents.theListsBelowAreThings":
+    "Spodnji seznami so to, kar se je zgodilo, in izvajalno okolje brez obojega manjka, namesto da bi bilo prikazano kot nič.",
+  "agents.supportedWhereARuntimeSupports":
+    "Podprto tam, kjer ga izvajalno okolje podpira, in nikjer zahtevano: lastna Tervinova zapora za dovoljenja, dogodki načrta in orodij ne potujejo prek MCP.",
+  "agents.channelRelay": "Posredovanje kanala {level}: {channelRelay}",
+  "agents.servers": "{n} strežnikov",
+  "agents.n1ToolInTheSession": "1 orodje v seji",
+  "agents.toolsInTheSession": "orodij v seji: {tools}",
+  "agents.mcpServersForAcpAgents2": "Strežniki MCP za agente ACP so nastavljeni v",
+  "agents.whichEachSessionReadsAs":
+    ", ki jo vsaka seja prebere ob začetku; strežnik se prikaže zgoraj, ko ga seja sporoči.",
+  "agents.notSupported": "ni podprto",
+  "agents.askingTheHostWhetherThe": "Sprašujem gostitelja, ali je strežnik MCP vklopljen…",
+  "agents.add": "Dodaj",
+  "agents.asAnMcpServerIn":
+    "kot strežnik MCP v nastavitvi agenta. Nič ne posluša, dokler ga agent ne zažene: brez vtičnice in brez vrat, samo stdin in stdout tega procesa.",
+  "agents.askingTheHostWhetherProject": "Sprašujem gostitelja, ali se ponujajo opombe o projektu…",
+  "agents.askingTheHostWhetherPassages": "Sprašujem gostitelja, ali se ponujajo odlomki projektnih datotek…",
+  "agents.askingTheHostWhetherExternal": "Sprašujem gostitelja, ali je zunanje upravljanje vklopljeno…",
+  "agents.noSocketIsBoundSo":
+    "Nobena vtičnica ni vezana, zato se tervin ctl nima s čim povezati. Glagola AppleScript še vedno odgovarjata programom, ki jih spodnja izbira dovoli. To izklopite, da ju zaprete, ali izklopite in znova vklopite, da znova poskusite z vtičnico.",
+  "agents.messages": "sporočil: {n}",
+  "agents.mostRecent": "Najnovejše, {row}",
+  "agents.hideMessage": "Skrij sporočilo",
+  "agents.showMessage": "Pokaži sporočilo",
+  "agents.noMessageBodyWasKept": "Telo sporočila ni bilo shranjeno",
+  "agents.partsOfThisMessageWere":
+    "Deli tega sporočila so bili pred shranjevanjem odstranjeni. Kar sledi, ni v celoti to, kar je izvajalno okolje poslalo.",
+  "agents.reading": "Berem…",
+  "agents.nothingIsStoredUnderThis":
+    "Pod kazalcem tega dogodka ni nič shranjeno. Ali prilagojevalnik zraven ni shranil telesa ali pa ga je hramba že odstranila.",
+  "agents.checking": "Preverjam…",
+  "agents.add2": "Dodaj",
+  "agents.theEndpointIsBeingChecked": "Končna točka se preverja.",
+  "agents.aNameAndAnAddress": "Potrebna sta ime in naslov.",
+  "agents.theNameAndAddressAre": "Ime in naslov sta zapisana v agents.toml, z",
+  "agents.addedIfYouLeaveIt":
+    ", dodanim, če ga izpustite, tako da končna točka preživi ponovni zagon. Tretje polje je ime spremenljivke okolja, ne ključ: njena vrednost se prebere iz okolja, v katerem je bil Tervin zagnan, in se nikoli ne zapiše na disk. Če ni nastavljena, vrstica Lokalno pod Ponudniki modelov to pove in jo imenuje.",
+  "agents.added": "Dodan {displayName}{discovery}.",
+  "agents.adding": "Dodajam…",
+  "agents.theAgentIsBeingAdded": "Agent se dodaja.",
+  "agents.aNameAndACommand": "Potrebna sta ime in ukaz.",
+  "appearance.block": "Blok",
+  "appearance.underline": "Podčrtaj",
+  "appearance.bar": "Črtica",
+  "appearance.full16ColourTerminalPalettes":
+    "Priloženih je {n} celih 16-barvnih terminalskih palet in vse, ki jih napišete. Zgornja tema jih ne spremeni.",
+  "appearance.weakest1": "najšibkejša {ratio}:1",
+  "appearance.newPalette": "Nova paleta",
+  "appearance.edit": "Uredi {name}",
+  "appearance.toChangeAPaletteYou": "Da spremenite paleto, ki ste jo napisali, jo najprej uporabite.",
+  "appearance.startsFromTheAppliedPalette":
+    "Začne z uporabljeno paleto; datoteko palete uvozite iz urejevalnika.{appliedIsCustom}",
+  "appearance.ifTheFourGlyphsAfter":
+    "Če se štirje znaki za puščicami pokažejo kot kvadratki, izbrana pisava ni Nerd Font.",
+  "appearance.sizePx": "Velikost · {fontSize}px",
+  "appearance.lineHeight": "Višina vrstice · {lineHeight}",
+  "appearance.dimInactivePanes": "Zatemni nedejavna podokna · {inactivePaneDim}",
+  "appearance.panesWithoutTheKeyboardFade":
+    "Podokna brez tipkovnice bledijo proti ozadju terminala in se ustavijo pri {round}%, da oznaka zvonca na robu ostane vidna.",
+  "appearance.scrollbackLines": "Zgodovina izpisa · {scrollback} vrstic",
+  "appearance.rowsEachPaneKeepsIn":
+    "Vrstice, ki jih vsako podokno drži v pomnilniku, dokler živi. Najdi in Išči povsod bereta vse.",
+  "appearance.measuredByGraphemeCluster": "Merjeno po grafemskih gručah",
+  "appearance.measuredOneCharacterAtA": "Merjeno po en znak naenkrat",
+  "appearance.drawsAFlagASkin": "Zastavo, odtenek kože ali družino ZWJ nariše kot en znak širine dveh celic.",
+  "appearance.commandColours": "Barve ukazov",
+  "appearance.colourTheCommandAsYou": "Obarvaj ukaz med tipkanjem",
+  "appearance.inZshAndBashUnless":
+    "V zsh in bash, razen če vaša lupina vrstico že barva. V zsh program, ki ne obstaja, dobi pikčasto podčrtanje; kjer Tervin tega ne more ugotoviti, ne nariše ničesar. Lupini se nič ne pošlje.",
+  "appearance.onForInterfaceText": "Vklopljene za besedilo vmesnika",
+  "appearance.off": "Izklopljeno",
+  "appearance.onInTheTerminalGrid": "Vklopljene v terminalski mreži",
+  "appearance.offInTheTerminalGrid": "Izklopljene v terminalski mreži",
+  "appearance.joinsAndTheLikeIn": "Združi => != in podobno v podoknih, kjer jih pisava nariše kot en znak.",
+  "appearance.reopeningTheLastSession": "Znova odpiram zadnjo sejo",
+  "appearance.startingWithOneEmptyPane": "Začenjam z enim praznim podoknom",
+  "appearance.inMemoryOnlyNeverOn":
+    "Samo v pomnilniku, nikoli na disku, omejeno na {pASTEHISTORYCAP} vnosov in izpraznjeno v hipu, ko to izklopite. To ni zgodovina sistemskega odložišča: te Tervin ne more brati.",
+  "appearance.keepingTheLast": "Hranim zadnjih {pASTEHISTORYCAP}",
+  "appearance.keepingNothing": "Ne hranim ničesar",
+  "appearance.motionFollowsSystemSettingsAccessibility":
+    "Gibanje sledi nastavitvi Sistemske nastavitve → Dostopnost → Zaslon → Zmanjšaj gibanje. Lastna animacija programa v terminalu ni prizadeta: Tervin njegovega izpisa ne ureja.",
+  "appearance.tabs": "Zavihki",
+  "appearance.newTerminal": "Nov terminal",
+  "appearance.newTab": "Nov zavihek",
+  "appearance.newPane": "Novo podokno",
+  "appearance.newWindow": "Novo okno",
+  "appearance.fileExplorer": "Raziskovalec datotek",
+  "appearance.left": "levo",
+  "appearance.right": "desno",
+  "appearance.clickingAFileOpensIt": "Klik na datoteko jo odpre v plošči.",
+  "appearance.copyPath": "Kopiraj pot",
+  "appearance.besideTheNameTypesThe":
+    "ob imenu vtipka pot v lupinskih narekovajih v poziv podokna v fokusu, brez Return.",
+  "appearance.theFallbackRecordHasBeen":
+    "Zapis o preklopu na rezervo je počiščen, upodabljalnik pa je še vedno pripet na {renderer}. Spodaj izberite Samodejno, da Tervin znova poskusi WebGL.",
+  "appearance.tryTheFastRendererAgain": "Znova poskusi hitri upodabljalnik",
+  "appearance.use": "Uporabi",
+  "appearance.untilTheyHaveBeenOut": "dokler niso minuto zunaj vidnega polja",
+  "appearance.rendererPinnedToPanesOpened":
+    "Upodabljalnik pripet na {renderer}. Podokna, odprta od zdaj, ga uporabljajo; že odprta obdržijo upodabljalnik, ki so ga pripela{mode}.",
+  "boardrules.tervinCouldNotReadThis":
+    "Tervin ni mogel prebrati pravil boarda tega projekta, zato ni navedeno nobeno. {unread}",
+  "boardrules.noBoardRulesInThis": "V tem projektu ni pravil boarda",
+  "boardrules.addRule": "Dodaj pravilo",
+  "boardrules.chooseTheTwoStatusesBelow":
+    "Spodaj izberite dve stanji; Dodaj pravilo shrani ta par, vklopljen.",
+  "boardrules.board": "board",
+  "boardrules.whenATaskMovesInto": "Ko se Task premakne v",
+  "boardrules.moveItTo": "ga premakni v",
+  "boardrules.moveItTo2": "Premakni ga v",
+  "checks.checkName": "Preverjanje {n}, ime",
+  "checks.checkCommand": "Preverjanje {n}, ukaz",
+  "checks.runCheckEarlier": "Poženi preverjanje {n} prej",
+  "checks.runEarlier": "Poženi prej",
+  "checks.removeCheck": "Odstrani preverjanje {n}",
+  "checks.remove": "Odstrani",
+  "checks.addCheck": "Dodaj preverjanje",
+  "checks.saveChecks": "Shrani preverjanja",
+  "fromotherterminals.on": "{name} na {keys}",
+  "hostdisconnect.wait": "Počakaj",
+  "hostdisconnect.pauseTheRun": "Začasno ustavi zagon",
+  "hostdisconnect.whileNoOneIsAttached": "Ko na zagon na {alias} ni nihče pripet",
+  "hostdisconnect.stopsTheAgentWithSigstop":
+    "Agenta ustavi s SIGSTOP, ko se odpne zadnji odjemalec, in ga ob pripenjanju nadaljuje; zahteva na poti se lahko izgubi. Zaprt pokrov šteje šele, ko gostitelj to opazi: morda po urah.",
+  "hostdisconnect.tervinSetsNothingThereWhere":
+    "Tervin tam ne nastavi ničesar: kjer CLI agenta vpraša, njegov poziv čaka v njegovem podoknu, dokler se znova ne pripnete. Njegove lastne nastavitve na gostitelju, ki jih Tervin ne bere, mu lahko dovolijo delovati brez vprašanja.",
+  "hostdisconnect.aStandingDenyOnlyPolicy":
+    "Stalna politika samo z zavrnitvami na gostitelju ni narejena: potrebuje pregledan načrt. Bila bi drugi ocenjevalec pravil na računalniku, ki ga Tervin ne nadzira.",
+  "integrations.gaveNoAnswer": "ni dal odgovora",
+  "isolation.worktree": "Delovno drevo",
+  "isolation.container": "Vsebnik",
+  "isolation.savingTheImagesIdIs": "Shranjevanje: ID slike se prebere iz dockerja.",
+  "isolation.checkingShortContainersStartAnd":
+    "Preverjanje: kratki vsebniki se zaženejo in odstranijo, v 75 sekundah.",
+  "isolation.noTerminalPaneIsOpen":
+    "Ni odprtega terminalskega podokna, v katerega bi vtipkali vrstico za gradnjo.",
+  "isolation.theFocusedPaneIsOn":
+    "Podokno v fokusu je na drugem računalniku in datoteke tega projekta tam ni.",
+  "isolation.thisProjectsPathHoldsA":
+    "Pot tega projekta vsebuje narekovaj ali poševnico nazaj, ki ju lupine različno obravnavajo, zato se vrstica ne vtipka.",
+  "isolation.theFocusedPaneHasNo": "Podokno v fokusu nima lupine za tipkanje.",
+  "isolation.readingDockerNoContainerIs": "Berem docker. Noben vsebnik se ne zažene.",
+  "isolation.defaultTier": "Privzeta raven",
+  "isolation.containerImage": "Slika vsebnika",
+  "isolation.imageTag": "Oznaka slike",
+  "isolation.mounts": "Priklopi",
+  "isolation.dockerAndRunsc": "docker in runsc",
+  "isolation.save": "Shrani",
+  "isolation.savedForThisProjectIn": "Shranjeno za ta projekt v isolation.toml.",
+  "isolation.theOpenProjectIsNot": "Odprti projekt še ni znan, zato ni kam shraniti.",
+  "isolation.checkTheImage": "Preveri sliko",
+  "isolation.runsTheChosenProfilesAgent":
+    "Požene agenta izbranega profila z --version, nato en opazovalni vsebnik, vsakega z zastavicami zagona. Nič se ne prenese.",
+  "isolation.profileToCheck": "Profil za preverjanje",
+  "isolation.selectAProfile": "Izberite profil",
+  "isolation.profiles": "Profili",
+  "isolation.selectAProfileToCheck": "Izberite profil, da preverite njegovega agenta v sliki.",
+  "isolation.check": "Preveri",
+  "isolation.saveRecordsYourConsentTo":
+    "Shrani zabeleži vaše soglasje točno za spodnje besedilo, SHA-256 {digest}, in pripne sliko {tag}.",
+  "isolation.thisProjectsOwnFileSha":
+    "Lastna datoteka tega projekta, SHA-256 {digest}. Preberite jo, zgradite in nato uporabite. Zgradi sliko vtipka vrstico docker v vaš terminal in ne pritisne Return.",
+  "isolation.buildImage": "Zgradi sliko",
+  "isolation.useThisFile": "Uporabi to datoteko",
+  "isolation.theTextOfTervinDockerfile": "Besedilo datoteke .tervin/Dockerfile",
+  "keyboard.commandsYouStoppedTervinSuggesting":
+    "Ukazi, ki ste jih Tervinu prenehali dovoliti predlagati, v vseh projektih.",
+  "keyboard.commandsNotSuggested": "Ukazi, ki se ne predlagajo",
+  "keyboard.suggestAgain": "Znova predlagaj {command}",
+  "keyboard.suggestAgain2": "Znova predlagaj",
+  "keyboard.eitherOptionKeySendsMeta":
+    "Katera koli tipka Option pošlje Meta, zato ⌥B v lupini skoči za besedo nazaj.",
+  "keyboard.leftOptionSendsMetaRight":
+    "Leva tipka Option pošlje Meta; desna vtipka znak, ki ga tja postavi vaša razporeditev.",
+  "keyboard.rightOptionSendsMetaLeft":
+    "Desna tipka Option pošlje Meta; leva vtipka znak, ki ga tja postavi vaša razporeditev.",
+  "keyboard.optionTypesTheCharacterYour":
+    "Option vtipka znak, ki ga tja postavi vaša razporeditev; nobena tipka ne pošlje Meta.",
+  "keyboard.pressTheChordForThe": "Pritisnite kombinacijo za sistemsko bližnjico. Escape prekliče.",
+  "keyboard.pressTheChordForThe2": "Pritisnite kombinacijo za hitri terminal. Escape prekliče.",
 };
 
 export const READ: LanguageFile["READ"] = {};
