@@ -570,7 +570,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit a ajouté {n, plural, one {# critère} other {# critères}} de son propre chef",
   "orbit.range": "Changements par plage {range}",
   "orbit.cut":
-    "Approuver et fusionner crée la branche {branch} au candidat {candidate} d’Orbit, la compacte dans {target} et supprime cette branche. Là où une autre approbation attend, ou si {target} a avancé, elle attend dans la file de fusion, dans une copie à elle.",
+    "Approuver et fusionner crée la branche {branch} au candidat {candidate} d’Orbit, la fusionne en squash dans {target} et supprime cette branche. Là où une autre approbation attend, ou si {target} a avancé, elle attend dans la file de fusion, dans une copie à elle.",
   "orbit.cut.delivered":
     "Orbit a laissé les mêmes fichiers sur la branche {branch}. Cette branche est à Orbit et est conservée.",
   "orbit.cut.kept":
@@ -583,7 +583,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.diff.failed": "Le diff du candidat d’Orbit n’a pas pu être lu : {why}",
   "orbit.diff.again": "Relire le diff du candidat",
   "orbit.diff.below":
-    "Le diff ci-dessous compare le candidat d’Orbit au commit d’où son run est parti : ce qu’Approuver et fusionner compacte. Le travail non commité dans cette copie n’y est pas.",
+    "Le diff ci-dessous compare le candidat d’Orbit au commit d’où son run est parti : ce qu’Approuver et fusionner fusionne en squash. Le travail non commité dans cette copie n’y est pas.",
   "orbit.diff.not":
     "Le diff ci-dessous montre les changements de l’arbre de travail et de l’index de cette copie, pas le candidat d’Orbit.",
   "orbit.verify": "Vérifier avec Orbit",
@@ -611,7 +611,7 @@ export const LINES: LanguageFile["LINES"] = {
   "waiting.kind.waiting": "en attente",
   "problem.count": "{n, plural, one {# problème} other {# problèmes}}",
   "problem.daemonLost":
-    "Tervin ne peut pas joindre le démon qui tient ces volets : {reason}. Il ne peut pas dire si leurs commandes s’exécutent encore.",
+    "Tervin ne peut pas joindre le daemon qui tient ces volets : {reason}. Il ne peut pas dire si leurs commandes s’exécutent encore.",
   "problem.deliveryFailed": "Une notification {channel} n’est pas arrivée : {outcome}",
   "problem.logErrors":
     "{n, plural, one {# erreur journalisée} other {# erreurs journalisées}} depuis votre dernière ouverture de Diagnostic",
@@ -1326,7 +1326,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.notConfirmed.notNow":
     "Il n’a pas été possible de répondre maintenant, rien n’a donc été décidé. L’action ne s’est pas exécutée et l’agent attend toujours. La notification dit pourquoi.",
   "approval.notConfirmed.unavailable":
-    "Tervin n’a pas pu demander d’empreinte digitale, rien n’a donc été décidé. L’action ne s’est pas exécutée et la demande attend toujours. Réglages → macOS → Sécurité et système dit ce que ce Mac a déclaré, et y désactiver « Exiger une empreinte digitale » permet d’y répondre de nouveau sur la feuille.",
+    "Tervin n’a pas pu demander d’empreinte digitale, rien n’a donc été décidé. L’action ne s’est pas exécutée et la demande attend toujours. Réglages → macOS → Sécurité et système dit ce que ce Mac a déclaré, et y désactiver « Exiger une empreinte » permet d’y répondre de nouveau sur la feuille.",
   "approval.notConfirmed.undelivered":
     "L’agent avait cessé d’attendre cette réponse, il ne l’a donc pas entendue et rien ne s’est exécuté à partir d’elle.",
   "approval.notConfirmed.onceOnly":
@@ -1441,7 +1441,7 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.interrupted.why":
     "Ce Thread n’a pas survécu au redémarrage. L’agent s’exécutait comme processus enfant de la fenêtre qui s’est fermée, il ne restait donc rien à quoi se rattacher. Il était {doing}{where}.",
   "deck.interrupted.in": " dans {cwd}",
-  "deck.providerGated": "gate du fournisseur",
+  "deck.providerGated": "sous gate du fournisseur",
   "deck.gate.why":
     "Tervin retient les actions de ce Thread et attend une réponse avant qu’elles s’exécutent.",
   "deck.cost.why": "Ce que ce runtime a déclaré avoir dépensé jusqu’ici.",
@@ -1753,7 +1753,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.worktree.keptDirty":
     "Thread terminé. Son worktree {path} a été conservé entier sur la branche {branch} avec {n, plural, one {# fichier non commité} other {# fichiers non commités}} : {reason}",
   "thread.refusedBy.rules": "arrêtée par Tervin Rules",
-  "thread.refusedBy.role": "refusée sous le role sous lequel il travaillait",
+  "thread.refusedBy.role": "refusée par le Role sous lequel il travaillait",
   "thread.refusedBy.runtime": "refusée par le runtime qui y travaillait",
   "thread.refusedBy.unattributed": "arrêtée par un gate que le briefing n’a pas nommé",
   "thread.briefing.chip": "briefing",
@@ -3420,7 +3420,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.hostPlugins.cancel": "Annuler",
   "settings.hostPlugins.noPane": "Il n’y a aucun volet où exécuter ceci.",
   "settings.diagnostics": "Diagnostic",
-  "settings.diagnostics.line": "Journaux, démon, index des chemins et versions des outils.",
+  "settings.diagnostics.line": "Journaux, daemon, index des chemins et versions des outils.",
   "settings.diagnostics.open": "Ouvrir Diagnostic",
   "settings.skills": "Skills du projet",
   "settings.skills.none":
@@ -3980,9 +3980,9 @@ export const LINES: LanguageFile["LINES"] = {
     "Chaque agent que Tervin reconnaît, qu’il ait ou non un adaptateur approfondi.",
   "settings.breaker.none": "Aucun à utiliser",
   "settings.breaker.link":
-    "Tervin interroge `cb` seulement là où une session de disjoncteur est ouverte, et son refus tient alors quoi qu’autorisent vos règles. Le plugin ne met `cb` dans aucun PATH : liez le bin/cb propre à circuit-breaker dans un répertoire qui y est, sinon chaque action sous une session ouverte est refusée.",
+    "Tervin interroge `cb` seulement là où une session de coupe-circuit est ouverte, et son refus tient alors quoi qu’autorisent vos règles. Le plugin ne met `cb` dans aucun PATH : liez le bin/cb propre à circuit-breaker dans un répertoire qui y est, sinon chaque action sous une session ouverte est refusée.",
   "settings.breaker.evals":
-    "Ses propres évaluations ont noté le volet du plugin pire sur trois cas sur cinq et meilleur sur aucun (écart moyen -0.147), sans nouvelle notation depuis.",
+    "Ses propres évaluations ont noté la variante avec le plugin moins bonne sur trois cas sur cinq et meilleure sur aucun (écart moyen -0.147), sans nouvelle notation depuis.",
   "settings.foundAgents.hint":
     "Lus dans les alias de votre shell et les répertoires de configuration, et rien n’est adopté automatiquement.",
   "settings.agentProfiles.hint":
@@ -4133,7 +4133,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.aliases.hint":
     "Lus dans votre shell pour qu’un alias soit développé avant que son risque soit classé, et que vous voyiez ce qui s’exécutera réellement.",
   "settings.supervisor.hint":
-    "Quel processus possède les pseudo-terminaux de vos volets : un processus à part en arrière-plan, appelé le démon, ou cette fenêtre là où il n’a pas pu être utilisé. Le démon garde les volets en cours même après le plantage d’une fenêtre, chaque volet dit d’après ses propres preuves si sa session est revenue, et un volet dont le démon a disparu n’est jamais signalé comme terminé : rien n’a observé sa sortie.",
+    "Quel processus possède les pseudo-terminaux de vos volets : un processus à part en arrière-plan, appelé le daemon, ou cette fenêtre là où il n’a pas pu être utilisé. Le daemon garde les volets en cours même après le plantage d’une fenêtre, chaque volet dit d’après ses propres preuves si sa session est revenue, et un volet dont le daemon a disparu n’est jamais signalé comme terminé : rien n’a observé sa sortie.",
   "settings.pauseAgents": "Mettre en pause les agents inactifs",
   "settings.pauseAgents.hint":
     "Pour un agent dans un volet qui dit quand son tour se termine, comme le fait Claude Code. Jamais pendant qu’il travaille ou vous attend. Lui et ses serveurs MCP ne font alors rien tant que vous n’y allez pas ou ne tapez pas.",
@@ -4764,16 +4764,16 @@ export const LINES: LanguageFile["LINES"] = {
     "Le travail est encore sur {host}. Appuyez sur Récupérer la branche sur la carte de la Task, lisez-le ici, puis approuvez.",
   "verdict.gate.observed":
     "Le gate a été observé, pas approuvé. Tervin a vu quelque chose que l’agent de cette Task a fait et n’a pas pu l’arrêter.",
-  "diagnostics.daemon": "Démon",
+  "diagnostics.daemon": "Daemon",
   "diagnostics.daemon.connected":
-    "Le démon à {socket} tient les volets de cette fenêtre, ils survivent donc à un redémarrage de la fenêtre.",
+    "Le daemon à {socket} tient les volets de cette fenêtre, ils survivent donc à un redémarrage de la fenêtre.",
   "diagnostics.daemon.window": "Cette fenêtre tient ses propres volets : {reason}",
   "diagnostics.daemon.lost":
-    "Cette fenêtre ne peut pas joindre le démon : {reason}. Elle ne sait pas si les processus de ces volets s’exécutent encore.",
-  "diagnostics.daemon.asking": "Demande de ses volets au démon à {socket}.",
-  "diagnostics.daemon.unreachable": "Le démon à {socket} n’a pas répondu à cette fenêtre : {reason}",
+    "Cette fenêtre ne peut pas joindre le daemon : {reason}. Elle ne sait pas si les processus de ces volets s’exécutent encore.",
+  "diagnostics.daemon.asking": "Demande de ses volets au daemon à {socket}.",
+  "diagnostics.daemon.unreachable": "Le daemon à {socket} n’a pas répondu à cette fenêtre : {reason}",
   "diagnostics.daemon.notAttached":
-    "{n, plural, one {# volet est} other {# volets sont}} vivants dans le démon et non attachés par cette fenêtre.",
+    "{n, plural, one {# volet est} other {# volets sont}} vivants dans le daemon et non attachés par cette fenêtre.",
   "diagnostics.renderer": "Moteur de rendu",
   "diagnostics.renderer.none": "Aucun volet ne dessine encore.",
   "diagnostics.renderer.fellBack": "Passé à {to} après qu’une exécution a cessé de répondre.",
@@ -4823,7 +4823,7 @@ export const LINES: LanguageFile["LINES"] = {
   "diagnostics.search.embedder.answered": "{model} à {host}, a répondu {when}",
   "diagnostics.search.embedder.chosen": "{model} à {host}",
   "diagnostics.search.embedder.local": "Sur cette machine : le texte du projet reste sur cette machine.",
-  "diagnostics.search.embedder.remote": "Distant : a reçu le texte de {folders}, auxquels vous avez dit oui.",
+  "diagnostics.search.embedder.remote": "Distant : reçoit le texte de {folders}, auxquels vous avez dit oui.",
   "diagnostics.search.embedder.address": "Adresse du service d’embedding",
   "diagnostics.search.embedder.model": "Modèle d’embedding",
   "diagnostics.search.embedder.key": "Variable de clé (facultatif)",
@@ -8448,7 +8448,7 @@ export const LINES: LanguageFile["LINES"] = {
   "agents.readByEachSessionAs": ", lus par chaque session à son démarrage.",
   "agents.addProfile": "Ajouter un profil",
   "agents.lookingForInstalledAgents": "Recherche des agents installés…",
-  "agents.tervinGates": "Tervin sous gate",
+  "agents.tervinGates": "Sous gate Tervin",
   "agents.observed2": "Observé",
   "agents.theListsBelowAreThings":
     "Les listes ci-dessous sont des choses qui se sont passées, et un runtime sans aucune des deux est absent plutôt que montré à zéro.",
@@ -8716,7 +8716,7 @@ export const LINES: LanguageFile["LINES"] = {
   "macos.thisMacReportsItCannot": "ce Mac dit ne pas pouvoir demander d’empreinte",
   "macos.notifyMe": "Me notifier",
   "macos.thisIsOnAndThis":
-    "Ceci est activé et ce Mac ne peut pas demander, chaque approbation High et Critical est donc refusée, pas confirmée. Rien n’a été exécuté et aucune demande n’a été perdue. Désactivez ceci pour y répondre de nouveau dans la fiche d’approbation.",
+    "Ceci est activé et ce Mac ne peut pas demander, chaque approbation High et Critical est donc refusée, pas confirmée. Rien n’a été exécuté et aucune demande n’a été perdue. Désactivez ceci pour y répondre de nouveau dans la feuille d’approbation.",
   "quickterminal.quickTerminalWindowOfThe": "Fenêtre du terminal rapide · {round}% de l’écran ({across})",
   "quickterminal.inForceAtTheNext":
     "En vigueur à la prochaine pression de sa touche. Elle ne couvre ni la barre de menus ni le Dock.",
@@ -9251,7 +9251,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Les Threads que ce projet a exécutés n’ont pas pu être lus, cette liste vide n’en est donc pas un décompte.",
   "threadsColumn.noAgentThreadsYet": "Aucun Thread d’agent pour l’instant.",
   "threadsColumn.noThreadMatches": "Aucun Thread ne correspond à {noMatchQuery}.",
-  "threadsColumn.providerGated": "filtré par le fournisseur",
+  "threadsColumn.providerGated": "sous gate du fournisseur",
   "panefacts.projectDirectory": "Répertoire du projet",
   "panefacts.theModeThisSessionReports": "Le mode que cette session signale.",
   "panefacts.detachedHead": "HEAD détaché.",
