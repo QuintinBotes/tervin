@@ -3890,9 +3890,36 @@ export const gitPush = (root: string | null, at: string, shown: PushOffer) => in
 export const gitCompare = (root: string | null, name: string) =>
   invoke<Compared>("git_compare", { root, with: name });
 
-/** Write one line of a file, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`. */
-export const gitEditLine = (path: string, shown: string, line: number, text: string, drawnIn: string, root?: string) =>
-  invoke<void>("git_edit_line", { path, shown, line, text, drawnIn, root: root ?? null });
+/** Put `lines` where `count` lines are from `first`, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`, and none of the `unsaved` ones. */
+export const gitEditLines = (path: string, shown: string, first: number, count: number, lines: string[], drawnIn: string, unsaved: string[], root?: string) =>
+  invoke<void>("git_edit_lines", { path, shown, first, count, lines, drawnIn, unsaved, root: root ?? null });
+
+/** Mirrors `BranchPullView` in `crates/tervin-app/src/pull_request/branch.rs`. */
+export interface BranchPullView {
+  /** The checkout it was read in, which a press sends back. */
+  at: string;
+  read_at: string;
+  repo: string | null;
+  here: string | null;
+  pushed: string[];
+  branch: string | null;
+  base: string | null;
+  /** `count` is null where this clone has not seen the base on `origin`. */
+  bringing: { head: string; unpushed: number; count: number | null; commits: string[]; title: string; body: string } | null;
+  existing: { number: number; url: string; title: string; state: PullRequestState; draft: boolean; base: string } | null;
+  create: { base: string; command: string } | null;
+  cannot: string | null;
+  problem: string | null;
+}
+
+/** What a pull request from a pushed branch would hold. Asks GitHub through `gh`; opens nothing. */
+export const gitPullOffer = (root: string | null, branch: string | null, base: string | null) =>
+  invoke<BranchPullView>("git_pull_offer", { root, branch, base });
+
+/** Open the pull request that was shown. One press, one `gh pr create`. */
+export const gitPullCreate = (root: string | null, at: string,
+  draft: { title: string; body: string; repo: string; branch: string; base: string; head: string }) =>
+  invoke<{ url: string; problem: string | null }>("git_pull_create", { root, at, draft });
 
 // ------------------------------------------------------------------ code map
 

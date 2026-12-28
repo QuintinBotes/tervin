@@ -463,6 +463,13 @@ no timer. Create and Merge are each a person's press in Review: the press goes t
 the person's own command, each carries what was on screen and is refused when the host finds
 something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
 either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+`pull_request/branch.rs` (#1016) opens one from any branch `origin` has: `git_pull_offer` reads it and
+`git_pull_create` is its one press, through the same argument list, scan, Rules, lock and Ledger row. What is
+pushed is what `git-service/src/pushed.rs` finds under `refs/remotes/origin/`, so a branch never pushed is not
+asked about on GitHub, and an `origin` pushed to another address than it is fetched from is refused. The
+pushed commit that was drawn is read again before Rules and after it. An unfinished Task whose branch it is
+has the pull request noted, in whichever folder of the repository its project is, or an Approve would squash
+what GitHub was just handed; a `gh` that failed is followed by one read of what GitHub lists.
 `tab_pull_request` (#974) reads the number and state for a side tab's folder, on the branch git reports
 there. The host refuses it unless the row `tabs.pullRequests` says `true`, which it reads again just before
 `gh` runs. It is a row of its own because a window writes the appearance record whole, and one with an old
@@ -2533,7 +2540,7 @@ finds; only a worktree Tervin holds is rebased, never with uncommitted changes, 
 agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
 answer carries.
 
-**Commit, push, compare and one edited line** (#988) are `git-service/src/publish.rs` and
+**Commit, push, compare and edited lines** (#988, #1016) are `git-service/src/publish.rs` and
 `tervin-app/src/review_commit.rs`. A commit takes the index and no path, held to the branch, the HEAD
 and the tree of the index that were drawn; the message goes on standard input. A push sends one commit
 by its full id to a branch of its own name on the remote that was drawn, with no `+` and no force in any
@@ -2542,8 +2549,11 @@ with the person's hooks and signing in force, unlike every read around them, for
 both go past publish-guard and Rules as the person's own command, both are one Run, and only a workspace
 window reaches them. A hook may change what a commit holds, so the commit is read back and what differs
 from the drawing is named rather than undone. A push that ended with neither a success nor a rejection is
-`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited line
-is written by Reject's own replacement, only over the blob the drawn diff ended at.
+`Unobserved`. A typed branch or commit reaches `rev-parse` alone, after `--end-of-options`. An edited run
+of neighbouring lines is written by Reject's own replacement, only over the blob the drawn diff ended at. It
+can come to more lines, fewer or none; a line typed back as it was keeps its own ending, and no line outside
+the run changes, but that a file with no newline after its last line stays so when that line is removed. The
+host refuses a file the file panel holds an unsaved edit of, by the file it is and not by its name.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
