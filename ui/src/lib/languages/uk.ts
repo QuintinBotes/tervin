@@ -1581,6 +1581,385 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.attachments.clear": "Очистити",
   "thread.attachments.lead":
     "З цим промптом {n, plural, one {надсилається # вкладення} few {надсилаються # вкладення} many {надсилаються # вкладень} other {надсилаються # вкладення}}",
+  "thread.attachments.remove": "Вилучити",
+  "thread.held":
+    "{n, plural, one {Утримується Tervin. Надсилається, коли цей хід закінчиться.} few {Утримується Tervin. Надсилаються по порядку, по одному за хід, починаючи, коли цей хід закінчиться. Чекає: #.} many {Утримується Tervin. Надсилаються по порядку, по одному за хід, починаючи, коли цей хід закінчиться. Чекає: #.} other {Утримується Tervin. Надсилаються по порядку, по одному за хід, починаючи, коли цей хід закінчиться. Чекає: #.}}",
+  "thread.held.attachments":
+    "{n, plural, one {# вкладення} few {# вкладення} many {# вкладень} other {# вкладення}}",
+  "thread.held.cancel": "Скасувати",
+  "thread.held.cancel.why": "Відкинути цей промпт. Нічого не надіслано, тож нічого не переривається.",
+  "thread.held.stopped":
+    "Утримується Tervin. Перший не надіслано, і ніщо звідси не піде, доки ви не надішлете його знову або не скасуєте.",
+  "thread.held.unsent": "Надіслати не вдалося: {reason}",
+  "thread.held.ended": "Сеанс завершився, перш ніж це можна було надіслати.",
+  "thread.held.again": "Надіслати знову",
+  "thread.held.drop.why": "Вилучити цей промпт і те, що до нього прикріплено.",
+  "thread.send.type": "Набрати в панель",
+  "thread.send.working": "Працює…",
+  "thread.send.hold": "Утримати",
+  "thread.send.send": "Надіслати",
+  "thread.send.start": "Почати Thread",
+  "thread.send.stop": "Зупинити",
+  "threads.column.label": "Threads",
+  "threads.feedLost": "Це вікно не чує оновлень Thread, тож показане може бути застарілим.",
+  "threads.feedLost.reload": "Перезавантажити",
+  "threads.rate": "{rate} ток/с",
+  "threads.rate.why":
+    "Виміряно між двома останніми знімками використання, які надіслав цей runtime. Не середнє за весь запуск.",
+  "threads.deadline.open": "чекає на вашу відповідь",
+  "threads.deadline.open.why": "Агент чекає стільки, скільки вам потрібно.",
+  "threads.deadline.hook": "затримано приблизно на {n} секунд",
+  "threads.deadline.hook.why":
+    "Хук Claude Code: затримано приблизно на {n} секунд, потім виклик інструмента відхиляється. Запит лишається тут, і вашу відповідь усе одно буде зафіксовано.",
+  "threads.deadline.passed": "не відповіли вчасно",
+  "threads.kebab.pause": "Призупинити",
+  "threads.kebab.kill": "Примусово завершити",
+  "threads.kebab.cleanup": "Прибрати worktree",
+  "threads.kebab.bundle": "Копіювати пакет контексту",
+  "threads.kebab.window": "Відкрити в новому вікні",
+  "threads.kebab.split": "Відкрити в поділі",
+  "threads.kebab.resume": "Продовжити",
+  "threads.kept.back":
+    "Поки Tervin був закритий, далі {n, plural, one {працював # агент} few {працювали # агенти} many {працювали # агентів} other {працював # агента}}. На те, що тим часом запитано, відповіді не було, і це запитують зараз.",
+  "threads.kept.unread":
+    "Tervin не зміг пошукати агентів, які лишалися запущеними, поки він був закритий, тож якийсь може ще працювати: {reason}",
+  "threads.resume.offer":
+    "«Продовжити» в його меню запускає його знову власним продовженням його runtime, там, де він виконувався, з профілем, режимом, Role та лімітом токенів із його запису. Tervin не надсилає йому жодного промпту, і хід, у якому він був, Tervin не продовжує.",
+  "threads.resume.unrecorded":
+    "Tervin не має запису, як запускали цей Thread, тож не може його продовжити: його запустили, перш ніж Tervin почав це зберігати, бачили в панелі, виконували в контейнері або зупинили.",
+  "threads.resume.noSession": "{runtime} не повідомив id сеансу для цього Thread, тож продовжувати нічого.",
+  "threads.resume.done":
+    "Tervin запустив “{title}” знову з його збереженим id сеансу й не надсилав йому промпту. Чи прийняв runtime сеанс назад, стане видно, коли він відповість.",
+  "threads.kebab.fork": "Відгалузити в новий worktree",
+  "threads.fork.ask":
+    "Відгалузити? Новий Thread отримає копію розмови та власний worktree, відрізаний від останнього коміту тут. Незакомічені зміни не переносяться. Промпт не надсилається, і Tervin нічого не змінює в цьому Thread.",
+  "threads.fork.confirm": "Відгалузити",
+  "threads.fork.done":
+    "Запущено відгалуження “{title}” у власному worktree. Незакомічені зміни не перенесено, і промпт не надсилався.",
+  "threads.fork.from": "Відгалужено від “{title}”",
+  "threads.fork.fromForgotten": "Відгалужено від Thread, якого це вікно не показує в списку",
+  "threads.fork.off": "Відгалуження вимкнено: {why}",
+  "threads.fork.busy": "триває хід. Відгалузьте цей Thread, коли він закінчиться.",
+  "threads.fork.task":
+    "цей Thread працює над Task, а Task тримає один агент за раз. Скопіюйте пакет контексту, тоді вставте його в новий Thread.",
+  "threads.fork.unrecorded":
+    "Tervin не має запису розмови, яку можна скопіювати для цього Thread. Скопіюйте пакет контексту, тоді вставте його в новий Thread.",
+  "threads.fork.unseen":
+    "Tervin не спостерігав, щоб цей runtime копіював розмову. Скопіюйте пакет контексту, тоді вставте його в новий Thread.",
+  "threads.kebab.compact": "Скоротити розмову",
+  "threads.compact.ask":
+    "Попросити агента скоротити її? Він замінить ранішу частину того, що пам'ятає, підсумком, який напише сам. Подробиці можуть загубитися, тут це не скасувати, і це витрачає токени. Ця хронологія лишається цілою.",
+  "threads.compact.confirm": "Скоротити",
+  "threads.compact.off": "Скорочення вимкнено: {why}",
+  "threads.compact.busy": "триває хід. Скоротіть розмову, коли він закінчиться.",
+  "threads.compact.none": "Tervin не тримає сеансу цього Thread, якого можна попросити.",
+  "threads.compact.unseen": "Tervin не знає, чи має цей runtime спосіб це зробити.",
+  "threads.kebab.reason.record":
+    "Tervin не тримає сеансу для цього Thread, тож призупиняти чи завершувати нічого. У Tervin також немає команди, яка відкриває друге вікно для Thread.",
+  "threads.kebab.reason.window":
+    "У Tervin немає команди, яка відкриває друге вікно для Thread, тож «Відкрити в новому вікні» поки нічого не робить.",
+  "threads.pause.none": "На момент натискання «Призупинити» жоден хід не тривав, тож нічого не призупинено.",
+  "threads.kebab.reason.idle":
+    "Жоден хід не триває, тож призупиняти нічого. У Tervin також немає команди, яка відкриває друге вікно для Thread.",
+  "threads.kebab.reason.both":
+    "Цей runtime не повідомляв, що хід можна перервати, а в Tervin немає команди, яка відкриває друге вікно для Thread.",
+  "threads.bundle.copied":
+    "Інструктаж у буфері обміну. Нічого не надіслано: вставте його там, де хочете, щоб його прочитали.",
+  "threads.bundle.refused":
+    "Інструктаж побудовано, а буфер обміну його не прийняв, тож нічого не скопійовано.",
+  "thread.model.label": "Модель",
+  "thread.model.why": "З якою моделлю стартує Thread.{scope}",
+  "thread.effort.label": "Зусилля",
+  "thread.effort.why": "Скільки міркувань витрачати.{scope}",
+  "thread.effort.perModel":
+    "Цей runtime публікує рівні міркування для кожної моделі. Виберіть модель, щоб побачити, які вона приймає.",
+  "thread.startMode.label": "Стартовий режим",
+  "thread.startMode.why": "У якому режимі стартує Thread.{scope}",
+  "thread.startMode.default": "Стартовий режим: типовий",
+  "thread.nextThread": "наступний Thread",
+  "thread.nextThread.why": "Це застосовується, коли стартує наступний Thread",
+  "thread.cwd.pinned.why": "Закріплено. Наступний Thread стартує тут.",
+  "thread.cwd.following.why": "Стежить за панеллю у фокусі. Клацніть, щоб набрати іншу теку.",
+  "thread.cwd.pinnedPrefix": "закріплено · ",
+  "thread.cwd.unpin": "відкріпити",
+  "thread.cwd.unpin.why": "Знову стежити за панеллю у фокусі",
+  "thread.cwd.label": "Тека для наступного Thread",
+  "thread.destination.running": "Цей промпт іде до Thread, який працює в {cwd}.",
+  "thread.destination.runningUnknown":
+    "Цей промпт іде до запущеного Thread, який не повідомив, у якій теці працює.",
+  "thread.destination.projectRoot":
+    "Наступний Thread спрямований у корінь проєкту. Tervin ще не прочитав, яка це тека.",
+  "thread.destination.shared": "Наступний Thread спрямований у {cwd} і редагує саму цю теку.",
+  "thread.destination.own":
+    "Наступний Thread спрямований у {cwd}. Чи редагує він цю теку, чи власну копію, буде сказано, коли він стартує.",
+  "thread.destination.addressed":
+    "{handle} звертається до Thread “{name}”. Цей промпт піде туди, а не до вибраного Thread, і Tervin перемкнеться на нього.",
+  "thread.mention.lead": "Звернутися до активного Thread",
+  "thread.mention.label": "Активні Thread",
+  "thread.subagent.noun": "субагент",
+  "thread.subagent.tools":
+    "{n, plural, one {# інструмент} few {# інструменти} many {# інструментів} other {# інструмента}}",
+  "thread.subagent.tokens": "{n, plural, one {# токен} few {# токени} many {# токенів} other {# токена}}",
+  "thread.subagent.tokensK": "{n} тис. токенів",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}с",
+  "thread.mode.label": "Режим",
+  "thread.mode.unnamed": "Режим",
+  "thread.mode.busy": "Чекаємо, доки агент прийме новий режим.",
+  "thread.mode.noProcess":
+    "Немає запущеного процесу, якому задати режим. Вибір поруч задає режим, у якому стартує наступний Thread.",
+  "thread.mode.why": "Як цей агент поводиться з дозволами",
+  "thread.mode.inert": "немає запущеного процесу, щоб задати",
+  "thread.mode.refused": "{modes} не пропонується",
+  "thread.mode.refused.why":
+    "Tervin не пропонує режиму, що вимикає всі перевірки дозволів одразу, бо продукт, який каже, що ваші дії можна переглянути, не може водночас давати вам один клік, який припиняє їх переглядати.",
+  "thread.end": "Завершити Thread",
+  "thread.end.why": "Закрити цей сеанс і вирішити, що буде з його worktree",
+  "thread.end.confirm": "Завершити? Незакомічену роботу в його worktree буде збережено.",
+  "thread.end.ending": "Завершуємо…",
+  "thread.end.cancel": "Скасувати",
+  "thread.worktree.none": "Thread завершено. Власного worktree він не мав, тож нічого не вилучено.",
+  "thread.worktree.removed":
+    "Thread завершено. Його worktree був чистий, тож {path} і гілка {branch} зникли.",
+  "thread.worktree.branchKept":
+    "Thread завершено. {path} вилучено; гілку {branch} збережено, бо git не дозволив її видалити ({reason}).",
+  "thread.worktree.kept":
+    "Thread завершено. Його worktree {path} збережено цілим на гілці {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread завершено. Його worktree {path} збережено цілим на гілці {branch}, у ньому {n, plural, one {# незакомічений файл} few {# незакомічені файли} many {# незакомічених файлів} other {# незакоміченого файлу}}: {reason}",
+  "thread.refusedBy.rules": "зупинено Tervin Rules",
+  "thread.refusedBy.role": "відмовлено за Role, під якою він працював",
+  "thread.refusedBy.runtime": "відмовлено runtime, який над цим працював",
+  "thread.refusedBy.unattributed": "зупинено гейтом, якого інструктаж не назвав",
+  "thread.briefing.chip": "інструктаж",
+  "thread.briefing.chip.why":
+    "Текст нижче — інструктаж, побудований із запису іншого Thread. Ще нічим не поділилися.",
+  "thread.briefing.source": "З “{title}” · {origin}",
+  "thread.briefing.source.why": "Узято з Thread “{title}”, який виконувався під {origin}.",
+  "thread.briefing.hop": ", який отримав це від {who}",
+  "thread.briefing.edited": "відредаговано",
+  "thread.briefing.edited.why":
+    "Інструктаж змінено після підготовки. Усе, що говорить ця смуга, стосується запису, з якого його побудовано, а той не змінився.",
+  "thread.briefing.summary":
+    "Він {summary}, скопійовано з власного запису того Thread, а не підсумовано. Ще нічим не поділилися.",
+  "thread.briefing.tests":
+    "Запуски тестів: спостережено Tervin — {observed}, як повідомив агент — {reported}.",
+  "thread.briefing.testsForeign":
+    "Запуски тестів: спостережено Tervin — {observed}, як повідомив агент — {reported}, виконано іншим інструментом і перенесено в його пакеті — {foreign}.",
+  "thread.briefing.refusals":
+    "{n, plural, one {Зупинено # дію, і вона йде разом з інструктажем:} few {Зупинено # дії, і вони йдуть разом з інструктажем:} many {Зупинено # дій, і вони йдуть разом з інструктажем:} other {Зупинено # дії, і вони йдуть разом з інструктажем:}}",
+  "thread.briefing.refusalsRefused":
+    "{n, plural, one {Відмовлено в # дії, і вона йде разом з інструктажем:} few {Відмовлено в # діях, і вони йдуть разом з інструктажем:} many {Відмовлено в # діях, і вони йдуть разом з інструктажем:} other {Відмовлено в # дії, і вони йдуть разом з інструктажем:}}",
+  "thread.briefing.refusalTo": ", до {who} перед цим Thread",
+  "thread.briefing.undrawn": "ще {n}, перелічено в інструктажі нижче.",
+  "thread.briefing.notPredictive":
+    "Ніщо з цього не каже, що наступного агента теж зупинять; інструктаж просить його не повторювати ці дії, не запитавши вас.",
+  "thread.briefing.omissions": "Не включено: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {# відмова в ньому походить} few {# відмови в ньому походять} many {# відмов у ньому походять} other {# відмови в ньому походять}} від {who}, перед цим Thread.",
+  "thread.briefing.carriedAgents": "агентів, які тримали це раніше: {n}",
+  "thread.handoff": "Передати",
+  "thread.handoff.preparing": "Готуємо…",
+  "thread.handoff.why":
+    "Відкрити запис цього Thread як пакет для іншого агента, щоб прочитати, відредагувати й надіслати. Нічого не надсилається, доки ви не натиснете «Надіслати» або «Запустити».",
+  "thread.hook.failed": "помилка (код виходу {code})",
+  "thread.hook.failedWith": "помилка (код виходу {code}): {message}",
+  "thread.hook.times": "разів: {n}",
+  "thread.hook.ran":
+    "{n, plural, one {# запуск хука завершено} few {# запуски хуків завершено} many {# запусків хуків завершено} other {# запуску хуків завершено}}",
+  "thread.hook.events": "Хук Tervin",
+  "thread.hook.event.fired": "спрацював",
+  "thread.hook.event.registered": "зареєстрований, ще не викликався",
+  "thread.hook.blocked": "дію заблокували: {n}",
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {Ще # проблема, про яку повідомив цей runtime.} few {Ще # проблеми, про які повідомив цей runtime.} many {Ще # проблем, про які повідомив цей runtime.} other {Ще # проблеми, про яку повідомив цей runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# інший рядок від цього runtime} few {# інші рядки від цього runtime} many {# інших рядків від цього runtime} other {# іншого рядка від цього runtime}}",
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+  "thread.event.repeated": "Це сталося {n} разів поспіль. Показаний час — перший.",
+  "thread.event.receipt.unedited": "пакет, який Tervin побудував і передав без редагування",
+  "handoff.title": "Передати",
+  "handoff.text": "Пакет, точно як буде надіслано",
+  "handoff.target": "Кому надіслати",
+  "handoff.target.launch": "Новий Thread на {name}",
+  "handoff.target.thread": "{title}, уже запущений",
+  "handoff.ask": "Прохання до наступного",
+  "handoff.askBlank": "Напишіть одну вказівку для наступного агента.",
+  "handoff.leftOut":
+    "Пропущено: по одному рядку, після будь-якого кроку, який Tervin застав іще незавершеним",
+  "handoff.preparing": "Готуємо пакет знову з вашими змінами.",
+  "handoff.rebuildFailed": "У пакеті немає ваших змін, тож його не можна надіслати.",
+  "handoff.prepareAgain": "Підготувати знову",
+  "handoff.lockedByEdit": "Текст відредаговано, тож прохання й пропущене змінюйте в самому тексті.",
+  "handoff.launch": "Запустити",
+  "handoff.send": "Надіслати",
+  "handoff.cancel": "Скасувати",
+  "handoff.close": "Закрити",
+  "handoff.sendingTo": "Надсилаємо: {where}",
+  "handoff.destinationGone":
+    "Вибраний вами Thread перестав приймати промпти. Виберіть, куди надіслати, ще раз.",
+  "handoff.prepareSuperseded":
+    "Пакет із {title} був готовий після того, як відкрилося інше вікно передачі, тож його не показано поверх. Натисніть «Передати» на {title} ще раз, щоб відкрити.",
+  "handoff.sendingNote":
+    "Надсилаємо. Закриття цього вікна не зупиняє надсилання; відповідь з'явиться сповіщенням.",
+  "handoff.sending": "Надсилання ще не повернулося.",
+  "handoff.empty": "Поле порожнє, тож надсилати нічого. Закрийте, щоб пакет лишився ненадісланим.",
+  "handoff.usedUp":
+    "Цей пакет використано. Закрийте це й натисніть «Передати» ще раз, щоб підготувати новий.",
+  "handoff.noDestination":
+    "Жоден профіль агента не налаштовано, і жоден запущений Thread не може прийняти промпт.",
+  "handoff.estimate": "приблизно {n} токенів із 2000",
+  "handoff.estimate.cut": "приблизно {n} токенів із 2000; вирізано: {cuts}",
+  "handoff.over":
+    "понад межу приблизно на {n} токенів; відмови, тести, перенесена історія, пропущене та прохання до наступного ніколи не вирізаються",
+  "handoff.newThread": "новий Thread",
+  "handoff.thatThread": "той Thread",
+  "handoff.sent.unedited":
+    "Передано пакет: {where}, без редагування. Чи прочитав його агент, повідомляти агентові.",
+  "handoff.sent.edited":
+    "Передано пакет: {where}, відредагованим перед надсиланням. Чи прочитав його агент, повідомляти агентові.",
+  "handoff.sent.queued": "Пакет поставлено в чергу: {where}. Tervin не може підтвердити, що він надійшов.",
+  "thread.event.receipt.edited": "пакет, який Tervin побудував, відредагований перед надсиланням",
+  "thread.event.risk.why": "Чому це позначено",
+  "thread.event.observed": "Tervin спостерігав цю дію, але не міг їй запобігти.",
+  "thread.attachment.selection": "виділення · символів: {n}",
+  "thread.attachment.block": "Block · {command}",
+  "thread.attachment.image": "зображення {kind}",
+  "staged.selection": "Виділений вивід термінала",
+  "staged.secrets":
+    "{n, plural, one {# значення в цьому тексті схоже} few {# значення в цьому тексті схожі} many {# значень у цьому тексті схожі} other {# значення в цьому тексті схоже}} на ключ, токен чи пароль. Надсилається як є. Tervin знаходить лише відомі йому форми.",
+  "staged.path":
+    "Надсилається лише шлях до файлу, а агент відкриває його сам, якщо може. Thread із власною копією проєкту отримує шлях до файлу там.",
+  "staged.picture": "Зображення надсилається повністю, з усім, що на ньому можна прочитати.",
+  "picture.alt": "Зображення, {size}",
+  "picture.kind": "Tervin прикріплює PNG або JPEG, а це зображення ні те, ні інше.",
+  "picture.large": "Зображення більше за {most} МБ.",
+  "picture.refused": "Цьому агентові зображення не надсилаються: {reason}",
+  "picture.unknown": "Tervin не знає, чи приймає цей агент зображення, тому не надсилає йому жодного.",
+  "picture.pathInstead": "Натомість записано шлях.",
+  "picture.terminal":
+    "Маршрут «Термінал» набирає текст у запрошенні. Виберіть «Агент», щоб прикріпити зображення.",
+  "picture.noPane": "У цій панелі не запущено оболонку, тож нічого не набрано.",
+  "picture.unseen":
+    "Зображення — це файл на цьому Mac. Якщо програма в цій панелі працює на іншій машині, вона не зможе відкрити цей шлях.",
+  "picture.title": "Скопіювати це зображення на {alias}?",
+  "picture.to": "Хост",
+  "picture.hostKeys": "Ключ хоста",
+  "picture.file": "Новий файл",
+  "picture.size": "Розмір",
+  "picture.runs": "Виконується там",
+  "picture.host.known":
+    "Ця панель зайшла на свій хост через ssh під назвою {alias}, а хост вище — це те, що ваша конфігурація ssh тепер робить із цієї назви. Якщо конфігурацію відтоді змінили, це інша машина. Tervin також не бачить, чи програма працює далі, на третій машині чи в контейнері.",
+  "picture.then":
+    "Тоді шлях набирається в цій панелі. Return разом із ним не надсилається; діють прив'язки клавіш вашої оболонки.",
+  "picture.left": "Ця панель уже не на тому хості, тож нічого не набрано.",
+  "picture.damaged": "Зображення пошкоджене, його не намалювати, тож воно не надсилається.",
+  "picture.moved":
+    "Ви перейшли до іншого Thread, поки читалося зображення, тож його не прикріплено. Прикріпіть ще раз.",
+  "picture.copy": "Скопіювати на {alias}",
+  "picture.copying": "Копіюємо на {alias}. На це дається дві хвилини.",
+  "picture.copied": "Зображення на {alias} тут: {path}.",
+  "thread.slash.lead": "Команди, про які повідомив {agent}. Вибір заповнює поле; нічого не надсилається.",
+  "thread.slash.label": "Власні команди агента",
+  "thread.slash.more": "ще {n}. Набирайте далі, щоб звузити.",
+  "thread.slash.unfit": "{n} не показано: у назві прихований символ або пробіл.",
+  "thread.at.lead": "Прикріпити. Перед надсиланням ви бачите текст і його розмір.",
+  "thread.at.label": "Команди, розмови, коміти та workflow",
+  "thread.at.commands": "команди",
+  "thread.at.conversations": "розмови",
+  "thread.at.commits": "коміти",
+  "thread.at.workflows": "workflow",
+  "thread.at.older": "Команди, запуску яких це вікно не бачило, є в Історії.",
+  "thread.at.reading": "Читаємо",
+  "thread.at.unread": "Не вдалося прочитати {kind}: {reason}",
+  "thread.at.staged": "{label} · {name} · {size}",
+  "thread.at.show": "Показати точний текст, який буде надіслано",
+  "thread.tasks.line": "Список завдань агента, повідомлений {at}: {count}.",
+  "thread.tasks.ended": "Агент зараз не працює, тож не оновлює цей список.",
+  "thread.tasks.prompted": "Не оновлювався після вашого останнього промпту.",
+  "thread.tasks.unstated": "без стану",
+  "thread.export.copy": "Копіювати як Markdown",
+  "thread.export.save": "Зберегти як Markdown",
+  "thread.export.why":
+    "Те, що Tervin записав із цієї розмови. Без міркувань, без того, що повернули команди й інструменти, і без прикріпленого тексту; про це кажуть перші рядки.",
+  "thread.export.copied": "Скопійовано байтів: {n}. Перші рядки кажуть, що пропущено.",
+  "thread.export.saved": "Записано байтів: {n} у {path}. Перші рядки кажуть, що пропущено.",
+  "thread.export.refused": "Буфер обміну не прийняв текст, тож нічого не скопійовано.",
+  "thread.export.failed": "Не вдалося експортувати розмову: {reason}",
+  "thread.observed.chip": "у панелі",
+  "thread.observed.chip.why": "Tervin не запускав цей сеанс",
+  "thread.observed.line":
+    "{agent} працює в панелі термінала. Tervin записує, що відбувається, але не може надіслати промпт чи відповісти на запит дозволу для сеансу, якого не запускав. Набирайте в самій панелі.",
+  "thread.observed.show": "Показати панель",
+  "thread.observed.show.why":
+    "Фокусує ту панель і показує термінал. Смуга там пропонує шлях назад до цього Thread.",
+  "debug.title": "Стрічка подій наживо",
+  "debug.jump": "Перейти в кінець",
+  "debug.jump.label": "Перейти в кінець, {behind}",
+  "debug.match": "Збіг",
+  "debug.match.label": "Текст для збігу",
+  "debug.counts": "{n, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}}",
+  "debug.counts.hidden": " · приховано фільтром: {n}",
+  "debug.source.thread": "Thread",
+  "debug.source.thread.hint":
+    "Лише потік подій агента, включно з подіями, які Tervin записав і не зміг прочитати",
+  "debug.source.adapter": "адаптер",
+  "debug.source.adapter.hint": "Лише те, що адаптер повідомив про себе",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Лише запуск і зупинка панелей",
+  "debug.filter.all": "Усі",
+  "debug.filter.all.why": "Кожен рядок, хоч якої важливості й звідки. Разом з ними очищає поле збігу.",
+  "debug.filter.severity.why":
+    "Лише рядки {severity}. Важливість зіставляється точно, а не як нижня межа, тож решту три приховано.",
+  "debug.filter.source.why": "{hint}. Пропонуються лише джерела, що видали хоч один рядок.",
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin зберіг тіло цієї події, а не вгадував; ніщо на цій поверхні його не відкриває.",
+  "debug.dock.groupedBySeverity": "згруповано за важливістю",
+  "debug.dock.ports": "порти {ports}",
+  "debug.dock.ports.more": "порти {ports} · ще {rest}",
+  "debug.dock.ports.why":
+    "Порти, які надрукували ці команди, прочитано з їхнього виводу. Tervin не питав систему, що слухає на них зараз.",
+  "debug.dock.scope":
+    "прочитано з {n, plural, one {# команди} few {# команд} many {# команд} other {# команди}}",
+  "debug.dock.scope.capped":
+    "прочитано з {n} {n, plural, one {команди} few {команд} many {команд} other {команди}} із {reporting}, що повідомили про нього",
+  "debug.dock.group.show": "Показати: {what}",
+  "debug.dock.group.hide": "Сховати: {what}",
+  "debug.diagnostic.open": "Відкрити {path} у Review. Review показує diff файлу, а не рядок {line}.",
+  "debug.diagnostic.noRoute": "{where}. Tervin не бачив цього шляху на диску, тож переходити нікуди.",
+  "debug.diagnostic.from": "{message}, з {command}",
+  "debug.diagnostic.route.opens": "Парсер бачив цей файл на диску, коли команда завершилася.",
+  "debug.diagnostic.route.dead": "Шлях, що не веде нікуди, — не те саме, що той, який веде.",
+  "debug.diagnostic.route.none": "Парсер не повідомив файлу для цього, тож шляху для пошуку немає.",
+  "palette.label": "Палітра команд",
+  "palette.placeholder": "Наберіть команду або пошук",
+  "palette.results": "Результати",
+  "palette.limit": "Лише",
+  "palette.limit.short": "Текст у файлах шукається від трьох символів.",
+  "palette.limit.empty":
+    "Жоден рядок типу {kind} не відповідає “{words}”. Поки його назва з двокрапкою стоїть на початку поля, шукають лише цей тип.",
+  "windowMove.tab.new": "Перемістити вкладку в нове вікно",
+  "windowMove.tabs.new": "Перемістити вкладки ({n}) у нове вікно",
+  "windowMove.tab.to": "Перемістити вкладку у {window}",
+  "windowMove.tabs.to": "Перемістити вкладки ({n}) у {window}",
+  "windowMove.pane.new": "Перемістити панель у нове вікно",
+  "windowMove.pane.to": "Перемістити панель у {window}",
+  "windowMove.window": "вікно {n}",
+  "windowMove.window.in": "вікно {n} ({folders})",
+  "windowMove.fileEditedThere":
+    "У тому вікні є власний незбережений текст для {path}. Спершу збережіть або відкиньте один із двох.",
+  "windowMove.typedSince":
+    "Текст, набраний у {path} під час переміщення, лишився в цьому вікні. Відкрийте файл тут, щоб побачити його.",
+  "windowMove.sending":
+    "Повідомлення цьому Thread у дорозі або утримується, і надсилає його саме це вікно. Перемістіть панель, коли воно піде.",
+  "windowMove.typedThere":
+    "У тому вікні є власне ненадіслане повідомлення цьому Thread. Спершу надішліть або очистіть одне з двох.",
+  "windowMove.attached":
+    "До наступного повідомлення цієї розмови щось прикріплено, і воно не може перейти разом. Спершу надішліть або відкріпіть.",
+  "windowMove.unsentKept":
+    "Це вікно лишається відкритим: у ньому є ненадіслане повідомлення. Відкрийте його Thread тут, щоб побачити.",
+  "windowMove.nothing": "Тут немає термінала, який можна перемістити.",
 };
 
 export const READ: LanguageFile["READ"] = {};
