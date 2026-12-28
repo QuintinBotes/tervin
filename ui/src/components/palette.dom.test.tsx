@@ -186,7 +186,7 @@ describe("the palette's four groups", () => {
     await ask("example.com");
     const sheet = await view.findByTestId("kept-sign-ins");
     expect(sheet.textContent).toContain("which is not a wall");
-    expect(document.activeElement?.textContent).toBe("Cancel");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
     expect(opened).not.toHaveBeenCalled();
     fireEvent.click(view.getByRole("button", { name: "Make the profile" }));
     expect(opened).toHaveBeenCalledExactlyOnceWith("example.com", true);
