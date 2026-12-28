@@ -213,8 +213,16 @@ fn a_line_outside_the_open_project_is_not_edited() {
     std::fs::create_dir(&inside).unwrap();
     let id = git(f.root(), &["hash-object", "a.txt"]);
     for path in ["a.txt", "inside/../a.txt"] {
-        let refused =
-            edit_lines(&f.presses.git, &inside, path, &id, (1, 1), &["x".into()]).unwrap_err();
+        let refused = edit_lines(
+            &f.presses.git,
+            &inside,
+            path,
+            &id,
+            (1, 1),
+            &["x".into()],
+            &[],
+        )
+        .unwrap_err();
         assert_eq!(refused.code, "outside_project", "{path}");
     }
     assert_eq!(
@@ -228,12 +236,43 @@ fn a_line_outside_the_open_project_is_not_edited() {
         &id,
         (1, 1),
         &["x".into()],
+        &[],
     )
     .unwrap();
     assert_eq!(
         std::fs::read_to_string(f.root().join("a.txt")).unwrap(),
         "x\n"
     );
+}
+
+#[test]
+fn a_file_with_an_unsaved_edit_in_the_file_panel_is_not_written() {
+    let Some(f) = fixture(None, false) else {
+        return;
+    };
+    let id = git(f.root(), &["hash-object", "a.txt"]);
+    let link = f.dir.path().join("link");
+    std::os::unix::fs::symlink(f.root(), &link).unwrap();
+    let write = |unsaved: &Path| {
+        let new = ["x".to_string()];
+        edit_lines(
+            &f.presses.git,
+            f.root(),
+            "a.txt",
+            &id,
+            (1, 1),
+            &new,
+            &[unsaved.into()],
+        )
+    };
+    for held in [f.root().join("a.txt"), link.join("a.txt")] {
+        assert_eq!(write(&held).unwrap_err().code, "unsaved_edit");
+    }
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("a.txt")).unwrap(),
+        "two\n"
+    );
+    write(&f.root().join("project/a.txt")).unwrap();
 }
 
 /// Two clones on one commit with one tree make the same offer.

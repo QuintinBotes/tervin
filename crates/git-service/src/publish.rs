@@ -713,7 +713,8 @@ impl GitService {
     }
 
     /// Put `new` in the place of `count` lines of `path` from line `first`, where the file is still
-    /// the blob `drawn` that the diff ended at. No line outside that run changes.
+    /// the blob `drawn` that the diff ended at. No line outside that run changes, but
+    /// that a file with no newline after its last line has none after the one that becomes the last.
     pub fn edit_lines(
         &self,
         root: &Path,
@@ -750,9 +751,28 @@ impl GitService {
                 .and_then(|to| lines.get(from..to))
                 .ok_or_else(crate::changed_since)?;
             let before = from.checked_sub(1).map(|at| lines[at]);
-            let run = replaced(run, new, before, from + count == lines.len())?;
-            Ok([lines[..from].concat(), run, lines[from + count..].concat()].concat())
+            let run = run
+                .iter()
+                .map(|line| parted(line))
+                .collect::<Result<Vec<_>>>()?;
+            let usual = usual_ending(&run, before);
+            let open = run.last().is_some_and(|line| line.1.is_empty());
+            let run = replaced(&run, new, usual, open);
+            let mut above = lines[..from].concat();
+            if open && new.is_empty() {
+                // The line above is the last one now, and the file has no newline after its last.
+                above.truncate(above.len() - before.map_or(0, |line| ending_of(line).len()));
+            }
+            Ok([above, run, lines[from + count..].concat()].concat())
         })
+    }
+}
+
+fn ending_of(line: &[u8]) -> &'static str {
+    match line {
+        _ if line.ends_with(b"\r\n") => "\r\n",
+        _ if line.ends_with(b"\n") => "\n",
+        _ => "",
     }
 }
 
@@ -763,56 +783,86 @@ fn parted(line: &[u8]) -> Result<(&str, &str)> {
             "A line here is not UTF-8, so what is drawn is not what it holds. Edit it in your editor.",
         )
     })?;
-    let body = line.strip_suffix('\n').unwrap_or(line);
-    let body = if body.len() < line.len() {
-        body.strip_suffix('\r').unwrap_or(body)
-    } else {
-        body
-    };
+    let (body, ending) = line.split_at(line.len() - ending_of(line.as_bytes()).len());
     if body.contains('\r') {
         return Err(refused(
             "A line here holds a carriage return of its own, which a text box would turn into a line break. Edit it in your editor.",
         ));
     }
-    Ok((body, &line[body.len()..]))
+    Ok((body, ending))
+}
+
+/// How a line ends where nothing nearer says: as the last of the `old` ones that has an ending.
+fn usual_ending<'a>(old: &[(&str, &'a str)], before: Option<&[u8]>) -> &'a str {
+    match old.iter().rev().find(|line| !line.1.is_empty()) {
+        Some(line) => line.1,
+        None if before.is_some_and(|line| line.ends_with(b"\r\n")) => "\r\n",
+        None => "\n",
+    }
+}
+
+/// The lines both have in the same order, as places in `old` and in `new`.
+///
+/// shortcut: it holds one number per pair of lines, so a run of some ten thousand with mixed endings
+/// takes hundreds of megabytes; walk it as git does (Myers) if anybody edits one.
+fn in_both(old: &[(&str, &str)], new: &[String]) -> Vec<(usize, usize)> {
+    let wide = new.len() + 1;
+    let mut most = vec![0u32; (old.len() + 1) * wide];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            most[i * wide + j] = if old[i].0 == new[j] {
+                most[(i + 1) * wide + j + 1] + 1
+            } else {
+                most[(i + 1) * wide + j].max(most[i * wide + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut both) = (0, 0, Vec::new());
+    while i < old.len() && j < new.len() {
+        if old[i].0 == new[j] {
+            both.push((i, j));
+            (i, j) = (i + 1, j + 1);
+        } else if most[(i + 1) * wide + j] >= most[i * wide + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    both
 }
 
 /// `new` with line endings: a line that is as it was keeps its own, and any other takes the one of
-/// the line in its place, else of the last of the `old` ones. `last` is a run that ends the file,
-/// which stays without a final newline where it had none.
-fn replaced(old: &[&[u8]], new: &[String], before: Option<&[u8]>, last: bool) -> Result<Vec<u8>> {
-    let old = old
-        .iter()
-        .map(|line| parted(line))
-        .collect::<Result<Vec<_>>>()?;
-    let least = old.len().min(new.len());
-    let head = (0..least).take_while(|&i| old[i].0 == new[i]).count();
-    let tail = (1..=least - head)
-        .take_while(|&i| old[old.len() - i].0 == new[new.len() - i])
-        .count();
-    let (kept, changed) = (new.len() - tail, old.len() - tail);
-    let crlf = |line: &[u8]| line.ends_with(b"\r\n");
-    let usual = match old.iter().rev().find(|line| !line.1.is_empty()) {
-        Some(line) => line.1,
-        None if before.is_some_and(crlf) => "\r\n",
-        None => "\n",
-    };
-    let open = last && old.last().is_some_and(|line| line.1.is_empty());
+/// the line in its place, else the `usual` one. `open` is a run that ends the file without a final
+/// newline, which stays so.
+fn replaced(old: &[(&str, &str)], new: &[String], usual: &str, open: bool) -> Vec<u8> {
+    let mut endings = vec![usual; new.len()];
+    // Which line kept which only matters where they do not all end alike.
+    if old.iter().any(|line| !matches!(line.1, "" | "\n")) && old.iter().any(|line| line.1 == "\n")
+    {
+        let (mut i, mut j) = (0, 0);
+        for (at, to) in in_both(old, new)
+            .into_iter()
+            .chain([(old.len(), new.len())])
+        {
+            for (ending, line) in endings[j..to].iter_mut().zip(&old[i..at]) {
+                *ending = line.1;
+            }
+            if let (Some(ending), Some(line)) = (endings.get_mut(to), old.get(at)) {
+                *ending = line.1;
+            }
+            (i, j) = (at + 1, to + 1);
+        }
+    }
     let mut out = String::new();
-    for (i, body) in new.iter().enumerate() {
-        let own = match i {
-            _ if i >= kept => old[i - kept + changed].1,
-            _ if i < changed => old[i].1,
-            _ => usual,
-        };
+    for (i, (body, ending)) in new.iter().zip(endings).enumerate() {
         out.push_str(body);
-        out.push_str(match own {
+        out.push_str(match ending {
             _ if open && i + 1 == new.len() => "",
             "" => usual,
-            own => own,
+            ending => ending,
         });
     }
-    Ok(out.into_bytes())
+    out.into_bytes()
 }
 
 fn short(sha: &str) -> &str {
@@ -1468,13 +1518,22 @@ mod tests {
             (mixed, (1, 3), &["a", "c"], "a\r\nc\r\nd\r\n"),
             (mixed, (2, 2), &["B", "C"], "a\r\nB\nC\r\nd\r\n"),
             (mixed, (2, 2), &[], "a\r\nd\r\n"),
+            // Two that stay between two that do not.
+            (
+                "a\r\nb\nc\r\n",
+                (1, 3),
+                &["x", "a", "b", "C"],
+                "x\r\na\r\nb\nC\r\n",
+            ),
             (mixed, (2, 1), &[""], "a\r\n\nc\r\nd\r\n"),
             // No final newline: it stays so, and what is no longer last gets the file's own ending.
             ("a\r\nb", (2, 1), &["b", "c"], "a\r\nb\r\nc"),
             ("a\nb", (1, 2), &["a"], "a"),
             ("b", (1, 1), &["b", "c"], "b\nc"),
-            // Only the lines that were opened: the one above keeps its newline.
-            ("a\nb", (2, 1), &[], "a\n"),
+            // Lines are what is between newlines: an empty last one is not the same as none.
+            ("a\nb", (2, 1), &[""], "a\n"),
+            ("a\r\nb", (2, 1), &[], "a"),
+            ("b", (1, 1), &[], ""),
         ] {
             assert_eq!(
                 edit(before, run, new).unwrap(),

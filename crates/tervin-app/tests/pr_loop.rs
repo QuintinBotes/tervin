@@ -1764,6 +1764,33 @@ async fn a_branch_that_moved_since_it_was_shown_even_while_rules_was_asked_is_no
     }
     assert!(f.asked.lock().unwrap().is_empty());
 
+    // `origin` was pointed elsewhere: the branch's name is not sent there to find that out.
+    let asked = f.calls().len();
+    git(
+        &f.root(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:other/repo.git",
+        ],
+    );
+    let elsewhere = from_feature(&head);
+    f.requests()
+        .create_from_branch(&f.root(), &elsewhere, &f.serial)
+        .await
+        .unwrap_err();
+    assert_eq!(f.calls().len(), asked);
+    git(
+        &f.root(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:owner/repo.git",
+        ],
+    );
+
     let mut requests = f.requests();
     let root = f.root();
     requests.permit = Arc::new(move |_| {
@@ -1811,4 +1838,59 @@ async fn a_tasks_branch_opened_from_review_is_known_to_its_task_before_an_approv
     f.verdict(Verdict::Approve, None)
         .await
         .expect_err("an Approve that never saw it must not squash the branch");
+}
+
+/// GitHub took it and the answer was lost: the stand-in fails, and lists it from then on.
+#[tokio::test]
+async fn a_create_that_failed_after_github_took_it_is_still_known_to_the_task() {
+    let Some(f) = Fixture::new() else { return };
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/task/change", BRANCH],
+    );
+    f.refuse("pr-create", 1, "connection reset");
+    let gh = f.dir.path().join("gh");
+    let script = std::fs::read_to_string(&gh).unwrap();
+    let open = f.dir.path().join("open");
+    std::fs::write(&open, f.listed("OPEN", &f.head)).unwrap();
+    let took = "[ \"$name\" = pr-create ] && /bin/cp \"$d/open\" \"$d/pr-list.out\"\n[ -f \"$d/$name.err\" ]";
+    std::fs::write(&gh, script.replacen("[ -f \"$d/$name.err\" ]", took, 1)).unwrap();
+
+    let shown = BranchDraft {
+        draft: draft(),
+        head: f.head.clone(),
+    };
+    let refused = f
+        .requests()
+        .create_from_branch(&f.root(), &shown, &f.serial)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("connection reset"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(f.board.pull_request(&f.task.id).unwrap().unwrap().number, 7);
+}
+
+/// One repository, two folders of it opened as projects.
+#[tokio::test]
+async fn a_task_of_another_folder_of_the_repository_is_told_too() {
+    let Some(f) = Fixture::new() else { return };
+    git(
+        &f.root(),
+        &["update-ref", "refs/remotes/origin/task/change", BRANCH],
+    );
+    let mut requests = f.requests();
+    requests.root = f.root().join("api");
+    std::fs::create_dir(&requests.root).unwrap();
+    let shown = BranchDraft {
+        draft: draft(),
+        head: f.head.clone(),
+    };
+    requests
+        .create_from_branch(&f.root(), &shown, &f.serial)
+        .await
+        .unwrap();
+    assert_eq!(f.board.pull_request(&f.task.id).unwrap().unwrap().number, 7);
 }

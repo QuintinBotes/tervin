@@ -3821,9 +3821,9 @@ export const gitPush = (root: string | null, at: string, shown: PushOffer) => in
 export const gitCompare = (root: string | null, name: string) =>
   invoke<Compared>("git_compare", { root, with: name });
 
-/** Put `lines` where `count` lines are from `first`, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`. */
-export const gitEditLines = (path: string, shown: string, first: number, count: number, lines: string[], drawnIn: string, root?: string) =>
-  invoke<void>("git_edit_lines", { path, shown, first, count, lines, drawnIn, root: root ?? null });
+/** Put `lines` where `count` lines are from `first`, refused unless the file is still the blob `shown` its diff ended at, in the project `drawnIn`, and none of the `unsaved` ones. */
+export const gitEditLines = (path: string, shown: string, first: number, count: number, lines: string[], drawnIn: string, unsaved: string[], root?: string) =>
+  invoke<void>("git_edit_lines", { path, shown, first, count, lines, drawnIn, unsaved, root: root ?? null });
 
 /** Mirrors `BranchPullView` in `crates/tervin-app/src/pull_request/branch.rs`. */
 export interface BranchPullView {

@@ -1,7 +1,6 @@
 /** The run of neighbouring lines open for editing in a diff, and what is typed for it (#988, #1016). */
 
 import type { Hunk } from "../../lib/api";
-import { unsavedUnder } from "../../components/drafts";
 
 export interface Run {
   first: number;
@@ -24,15 +23,3 @@ export function openedTo(hunks: Hunk[], run: Run | null, line: number): Run | nu
 
 export const named = ({ first, last }: { first: number; last: number }) =>
   first === last ? `Line ${first}` : `Lines ${first} to ${last}`;
-
-/**
- * Whether the file panel holds an edit nobody saved to `path`, which is from the top of the
- * repository `dir` is in: a project can be a folder further down.
- */
-export function unsavedIn(dir: string, path: string): boolean {
-  const parts = path.split("/");
-  return parts.some((_, n) => {
-    const above = parts.slice(0, n).join("/");
-    return (n === 0 || dir.endsWith(`/${above}`)) && unsavedUnder(`${dir}/${parts.slice(n).join("/")}`).length > 0;
-  });
-}

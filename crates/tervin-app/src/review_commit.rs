@@ -347,7 +347,7 @@ pub async fn git_compare(
 }
 
 /// Put `lines` in the place of `count` lines from line `first` of a file Review drew, where the file
-/// is still the blob `shown` it drew.
+/// is still the blob `shown` it drew and is none of the files the panel holds an `unsaved` edit of.
 #[tauri::command]
 #[allow(clippy::too_many_arguments, reason = "each is one field of the call")]
 pub async fn git_edit_lines(
@@ -359,6 +359,7 @@ pub async fn git_edit_lines(
     lines: Vec<String>,
     root: Option<String>,
     drawn_in: PathBuf,
+    unsaved: Vec<PathBuf>,
 ) -> Result<()> {
     let git = state.git.clone();
     let project = state.project_root();
@@ -368,12 +369,13 @@ pub async fn git_edit_lines(
     let threads = state.thread_worktrees();
     blocking(move || {
         let dir = review_root(root, &project, &threads)?;
-        edit_lines(&git, &dir, &path, &shown, (first, count), &lines)
+        edit_lines(&git, &dir, &path, &shown, (first, count), &lines, &unsaved)
     })
     .await
 }
 
 /// All of [`git_edit_lines`] after the confinement, so a test drives real repositories.
+#[allow(clippy::too_many_arguments, reason = "as the command's own")]
 pub fn edit_lines(
     git: &GitService,
     dir: &Path,
@@ -381,10 +383,23 @@ pub fn edit_lines(
     shown: &str,
     run: (usize, usize),
     lines: &[String],
+    unsaved: &[PathBuf],
 ) -> Result<()> {
     let Some((repo, within)) = review_scope(git, dir)? else {
         return Err(CommandError::new("no_repo", "Not a git repository."));
     };
     within_scope(&within, path)?;
+    // By the file it is and not by its name, which a link or a project further down spells otherwise.
+    if let Ok(file) = repo.join(path).canonicalize() {
+        if unsaved
+            .iter()
+            .any(|held| held.canonicalize().is_ok_and(|held| held == file))
+        {
+            return Err(CommandError::new(
+                "unsaved_edit",
+                "The file panel holds an edit of this file that is not saved. Save it or discard it there first.",
+            ));
+        }
+    }
     Ok(git.edit_lines(&repo, path, shown, run, lines)?)
 }

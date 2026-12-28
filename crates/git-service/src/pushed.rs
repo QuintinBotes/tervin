@@ -69,9 +69,20 @@ impl GitService {
             pushed: listed
                 .lines()
                 .filter_map(|line| line.strip_prefix('\t'))
+                // A name git holds in other bytes would be asked about as one it is not.
+                .filter(|name| !name.contains(char::REPLACEMENT_CHARACTER))
                 .map(str::to_string)
                 .collect(),
         })
+    }
+
+    /// What commits say, as they are stored and with nothing in it that a text box would drop.
+    fn printed(&self, root: &Path, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.run_exact(root, args)?)
+            .replace("\r\n", "\n")
+            .chars()
+            .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
+            .collect())
     }
 
     /// What a pull request from `branch` into `base` would bring, both as `origin` was last seen to
@@ -79,10 +90,12 @@ impl GitService {
     pub fn bringing(&self, root: &Path, branch: &str, base: &str) -> Result<Bringing> {
         let head = self.resolve_commit(root, &at_origin(branch))?;
         let count = |from: &str, not: &str| -> Result<u64> {
-            self.run(root, &["rev-list", "--count", from, &format!("^{not}")])?
-                .trim()
-                .parse()
-                .map_err(|_| std::io::Error::other("git did not answer with a count").into())
+            String::from_utf8_lossy(
+                &self.run_exact(root, &["rev-list", "--count", from, &format!("^{not}")])?,
+            )
+            .trim()
+            .parse()
+            .map_err(|_| std::io::Error::other("git did not answer with a count").into())
         };
         let unpushed = match self.resolve_commit(root, &format!("refs/heads/{branch}")) {
             Ok(local) => count(&local, &head)?,
@@ -101,7 +114,7 @@ impl GitService {
         };
         let total = count(&found.head, &base)?;
         found.count = Some(total);
-        let subjects = self.run_lossy(
+        let subjects = self.printed(
             root,
             &[
                 "log",
@@ -115,7 +128,7 @@ impl GitService {
         found.commits = subjects.lines().map(str::to_string).collect();
         if let [only] = found.commits.as_slice() {
             found.title = only.clone();
-            let body = self.run_lossy(
+            let body = self.printed(
                 root,
                 &[
                     "log",
@@ -180,6 +193,16 @@ mod tests {
         assert_eq!(found.here.as_deref(), Some("mine"));
         assert_eq!(found.pushed, ["main", "work"]);
 
+        // Two names git tells apart and a drawn one does not. Packed, as a disk here refuses the file.
+        let head = repo.read_git(&["rev-parse", "main"]);
+        let mut packed = format!("{head} refs/remotes/origin/topic-").into_bytes();
+        packed.extend(b"\xff\n");
+        std::fs::write(repo.path().join(".git/packed-refs"), packed).unwrap();
+        assert_eq!(
+            svc().origin_branches(repo.path()).unwrap().pushed,
+            ["main", "work"]
+        );
+
         repo.git(&[
             "remote",
             "set-url",
@@ -213,6 +236,14 @@ mod tests {
             ("work", "- Second\n- Not pushed")
         );
         assert_eq!(two.commits, ["Not pushed", "Second"]);
+
+        repo.commit_file("a.txt", "four\n", "Release\rnotes");
+        repo.git(&["update-ref", "refs/remotes/origin/work", "work"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "work~1"]);
+        // Another commit put in its place on this machine alone is not what `origin` has.
+        repo.git(&["replace", "work", "main"]);
+        let odd = svc().bringing(repo.path(), "work", "main").unwrap();
+        assert_eq!((odd.count, odd.title.as_str()), (Some(1), "Releasenotes"));
 
         let unseen = svc().bringing(repo.path(), "work", "release").unwrap();
         assert_eq!((unseen.count, unseen.title.as_str()), (None, "work"));

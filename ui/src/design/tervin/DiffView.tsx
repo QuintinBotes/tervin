@@ -79,7 +79,7 @@ function LinesBox({ run, edit }: { run: NonNullable<LineEdit["open"]>; edit: Lin
   const keys = useId();
   return (
     <div className="flex flex-col items-start gap-1.5 py-1">
-      <textarea autoFocus aria-label={run.name} aria-describedby={keys} value={run.text} wrap="off"
+      <textarea autoFocus aria-label={run.name} aria-describedby={keys} value={run.text} wrap="off" readOnly={edit.busy}
         spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
         rows={Math.min(20, run.text.split("\n").length)}
         onChange={(event) => edit.onText(event.target.value)}

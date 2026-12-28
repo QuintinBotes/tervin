@@ -537,6 +537,7 @@ const OUTBOUND: &[Site] = &[
                   the tabs or their settings change. \
                   Review's Pull request view (`pull_request/branch.rs`) reads when it is \
                   opened, refreshed, given another branch or its Create is pressed, and \
+                  while it is open when the window looks at its project again, and \
                   only about a branch this clone has seen on `origin`. \
                   Nothing else at startup and nothing on a timer.",
         carries: "on a read, the repository's name, the branch name of the Task, of \

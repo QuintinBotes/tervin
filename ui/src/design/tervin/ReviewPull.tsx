@@ -59,8 +59,8 @@ export function PullRows({ pull }: { pull: ReturnType<typeof useBranchPull> }) {
       {pull.onPush && <div><Button variant="outline" onClick={pull.onPush}>Commit and push</Button></div>}
       {create && (
         <section aria-label="New pull request" className="flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3">
-          <Input aria-label="Title" value={create.title} onChange={(event) => create.onTitle(event.target.value)} />
-          <EditBox label="Text" text={create.body} onText={create.onBody} />
+          <Input aria-label="Title" readOnly={pull.busy} value={create.title} onChange={(event) => create.onTitle(event.target.value)} />
+          <EditBox label="Text" text={create.body} readOnly={pull.busy} onText={create.onBody} />
           <p className="m-0 text-xs text-muted-foreground">
             Create runs this once, with the title and text above. It pushes nothing, and uncommitted work is not in it.
           </p>

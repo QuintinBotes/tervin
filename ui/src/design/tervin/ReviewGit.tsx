@@ -145,16 +145,19 @@ export function BreakerSection({ breaker }: { breaker: ReturnType<typeof useBrea
 }
 
 /** Text of several lines, as tall as it is up to a point. */
-export function EditBox({ label, text, onText, onLeave }: {
+export function EditBox({ label, text, onText, onLeave, readOnly }: {
   label: string;
   text: string;
   onText: (text: string) => void;
   onLeave?: () => void;
+  /** While what it holds is being sent, so nothing typed after the press is taken for sent. */
+  readOnly?: boolean;
 }) {
   return (
     <textarea
       aria-label={label}
       value={text}
+      readOnly={readOnly}
       rows={Math.min(16, text.split("\n").length + 1)}
       onChange={(event) => onText(event.target.value)}
       onBlur={onLeave}

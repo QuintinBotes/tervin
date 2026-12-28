@@ -66,14 +66,17 @@ impl PullRequests {
         base: Option<String>,
     ) -> Result<BranchPullView> {
         let _one = ONE.lock().await;
-        self.read_branch(at, branch, base).await
+        self.read_branch(at, branch, base, None).await
     }
 
+    /// `only` is the one repository that may be asked: a name drawn for one is not sent to another
+    /// that `origin` was pointed at since.
     async fn read_branch(
         &self,
         at: &Path,
         branch: Option<String>,
         base: Option<String>,
+        only: Option<&str>,
     ) -> Result<BranchPullView> {
         let mut view = BranchPullView {
             at: at.to_path_buf(),
@@ -106,6 +109,10 @@ impl PullRequests {
                 return Ok(view);
             }
         };
+        if only.is_some_and(|only| only != repo) {
+            view.cannot = Some(MOVED.into());
+            return Ok(view);
+        }
         (view.repo, view.here, view.pushed) = (Some(repo.clone()), here, pushed);
         let Some(branch) = branch.or_else(|| view.here.clone()) else {
             view.cannot =
@@ -206,14 +213,17 @@ impl PullRequests {
     async fn as_shown(&self, at: &Path, shown: &BranchDraft) -> Result<()> {
         let draft = &shown.draft;
         let now = self
-            .read_branch(at, Some(draft.branch.clone()), Some(draft.base.clone()))
+            .read_branch(
+                at,
+                Some(draft.branch.clone()),
+                Some(draft.base.clone()),
+                Some(&draft.repo),
+            )
             .await?;
         if let Some(why) = now.problem {
             return Err(CommandError::new("gh", why));
         }
-        let same = now.create.is_some()
-            && now.repo.as_ref() == Some(&draft.repo)
-            && now.bringing.is_some_and(|b| b.head == shown.head);
+        let same = now.create.is_some() && now.bringing.is_some_and(|b| b.head == shown.head);
         if same {
             return Ok(());
         }
@@ -227,7 +237,7 @@ impl PullRequests {
         shown: &BranchDraft,
         serial: &tokio::sync::Mutex<()>,
     ) -> Result<Created> {
-        self.scanned(&shown.draft).await?;
+        self.scanned(&shown.draft, at).await?;
         let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let command = shown.draft.command()?;
@@ -235,31 +245,30 @@ impl PullRequests {
         let gate = self.permitted(line(&command)).await?;
         // Again, because a rule that asks for a fingerprint can wait minutes for one.
         self.as_shown(at, shown).await?;
-        let (mut created, noted) = self.opened(&shown.draft, &command, gate).await?;
-        if let Some(noted) = noted {
-            let unnoted = self.note_holders(&shown.draft.branch, noted).await.err();
-            if let Some(e) = unnoted {
-                created.problem = Some(format!("The board could not record it: {}", e.message));
-            }
-        }
-        Ok(created)
+        let (made, noted) = self.opened(&shown.draft, &command, gate).await;
+        let unnoted = match noted {
+            Some(noted) => self.note_holders(&shown.draft.branch, noted).await.err(),
+            None => None,
+        };
+        made.map(|made| made.unrecorded(unnoted))
     }
 
     /// Tell the board about it for each unfinished Task whose branch this is, or an Approve would
-    /// squash what GitHub was just handed.
+    /// squash what GitHub was just handed. Two folders of one repository are two projects on the
+    /// board, with the same branches.
     async fn note_holders(&self, branch: &str, noted: TaskPullRequest) -> Result<()> {
-        let (board, project) = (self.board.clone(), project_key(&self.root));
+        let (board, git, root) = (self.board.clone(), self.git.clone(), self.root.clone());
         let branch = branch.to_string();
         blocking(move || {
             let tasks = board
-                .tasks(&tervin_work::TaskFilter {
-                    project_root: Some(project),
-                    ..Default::default()
-                })
+                .tasks(&tervin_work::TaskFilter::default())
                 .map_err(|e| CommandError::new("board_unreadable", e))?;
+            let shared = git.common_dir(&root);
             let holds = |task: &&Task| {
                 task.branch.as_ref() == Some(&branch)
                     && !matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled)
+                    && shared.is_some()
+                    && git.common_dir(Path::new(&task.project_root)) == shared
             };
             for task in tasks.iter().filter(holds) {
                 board
@@ -281,7 +290,7 @@ pub async fn git_pull_offer(
     base: Option<String>,
 ) -> Result<BranchPullView> {
     let at = at_checkout(&state, root, |_, checkout| Ok(checkout.path.clone())).await?;
-    crate::work::pull_requests(&state)
+    crate::work::pull_requests(&state, None)
         .await?
         .branch(&at, branch, base)
         .await
@@ -302,16 +311,17 @@ pub async fn git_pull_create(
             "A pull request is opened in Review, in Tervin's main window.",
         ));
     }
-    let requests = crate::work::pull_requests(&state).await?;
-    let now = at_checkout(&state, root, |_, checkout| Ok(checkout.path.clone())).await?;
+    let checkout = at_checkout(&state, root, |_, checkout| Ok(checkout.clone())).await?;
     // The open project is the process's, and another window can have moved it.
-    if now != at {
+    if checkout.path != at {
         return Err(CommandError::new(
             "another_project",
             "Another project was opened since this was shown, so nothing was sent. Refresh and read it again.",
         ));
     }
-    requests
+    // Under the rules of the checkout it was drawn in, as its commit and its push are.
+    crate::work::pull_requests(&state, Some(checkout))
+        .await?
         .create_from_branch(&at, &draft, &state.verdicts)
         .await
 }

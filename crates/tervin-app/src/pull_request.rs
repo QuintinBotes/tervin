@@ -678,6 +678,15 @@ pub struct Created {
     pub problem: Option<String>,
 }
 
+impl Created {
+    fn unrecorded(mut self, unnoted: Option<CommandError>) -> Self {
+        if let Some(e) = unnoted {
+            self.problem = Some(format!("The board could not record it: {}", e.message));
+        }
+        self
+    }
+}
+
 /// Why Create is not offered.
 enum NotOffered {
     Unread(String),
@@ -712,7 +721,7 @@ impl CreateDraft {
     /// The one command its Create runs, with the body on standard input.
     fn command(&self) -> Result<Vec<String>> {
         let title = self.title.trim();
-        if title.is_empty() || title.contains('\n') {
+        if title.is_empty() || title.contains(char::is_control) {
             return Err(CommandError::new(
                 "pull_request_title",
                 "A pull request needs a title of one line.",
@@ -1102,13 +1111,13 @@ impl PullRequests {
     }
 
     /// publish-guard's scan of the title and the body this would publish (spec 026 US1).
-    async fn scanned(&self, shown: &CreateDraft) -> Result<()> {
+    async fn scanned(&self, shown: &CreateDraft, at: &std::path::Path) -> Result<()> {
         let mut command = create_args(&shown.repo, &shown.base, &shown.branch, shown.title.trim());
         // Tervin sends the body on `gh`'s standard input, which a scan of the line cannot see.
         command.truncate(command.len() - 2);
         command.extend(["--body".to_string(), shown.body.clone()]);
         let input = serde_json::json!({ "command": line(&command) });
-        let (guard, cwd) = (self.publish_guard.clone(), self.root.display().to_string());
+        let (guard, cwd) = (self.publish_guard.clone(), at.display().to_string());
         let refused = blocking(move || {
             Ok(guard()
                 .and_then(|guard| guard.check("Bash", &input, &cwd, crate::publish_guard::BUDGET)))
@@ -1168,7 +1177,7 @@ impl PullRequests {
     ) -> Result<Created> {
         // Before any lock, because it can take a minute; what it read is what is sent, or the
         // comparison with what was shown below refuses.
-        self.scanned(shown).await?;
+        self.scanned(shown, &self.root).await?;
         let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let (_, repo, branch) = self.in_review(id).await?;
@@ -1185,51 +1194,64 @@ impl PullRequests {
             return Err(CommandError::new("pull_request_moved", MOVED));
         }
         let gate = self.permitted(line(&command)).await?;
-        let (mut created, noted) = self.opened(shown, &command, gate).await?;
-        if let Some(noted) = noted {
-            if let Err(e) = self.note(id, Some(noted)).await {
-                created.problem = Some(format!("The board could not record it: {}", e.message));
-            }
-        }
-        Ok(created)
+        let (made, noted) = self.opened(shown, &command, gate).await;
+        let unnoted = match noted {
+            Some(noted) => self.note(id, Some(noted)).await.err(),
+            None => None,
+        };
+        made.map(|made| made.unrecorded(unnoted))
     }
 
-    /// Run `command`, which is `shown`'s, once, and read which pull request `gh` says it opened.
+    /// Run `command`, which is `shown`'s, once, and find which pull request is open afterwards:
+    /// the one `gh` names, or where it names none, the one GitHub lists. A `gh` that failed can
+    /// have opened it, and an Approve waiting on this would squash the same branch.
     async fn opened(
         &self,
         shown: &CreateDraft,
         command: &[String],
         gate: Gate,
-    ) -> Result<(Created, Option<TaskPullRequest>)> {
+    ) -> (Result<Created>, Option<TaskPullRequest>) {
         let CreateDraft {
             repo, branch, base, ..
         } = shown;
         let intent = format!(
             "Open a pull request on github.com/{repo} from {branch} into {base}, through gh"
         );
-        let (printed, mut problem) = self
+        let made = self
             .write(command, shown.body.as_bytes(), intent, branch, gate)
-            .await?;
-        let printed = plain(&printed);
-        let url = printed
-            .lines()
-            .rev()
-            .map(str::trim)
-            .find(|l| l.starts_with("https://github.com/"));
-        let number = url.and_then(|url| url.rsplit_once("/pull/")?.1.parse().ok());
-        let noted = url.zip(number).map(|(url, number)| TaskPullRequest {
-            number,
-            url: url.to_string(),
-            state: PullRequestState::Open,
+            .await;
+        let mut noted = None;
+        let made = made.map(|(printed, problem)| {
+            let printed = plain(&printed);
+            let url = printed
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|l| l.starts_with("https://github.com/"));
+            let number = url.and_then(|url| url.rsplit_once("/pull/")?.1.parse().ok());
+            noted = url.zip(number).map(|(url, number)| TaskPullRequest {
+                number,
+                url: url.to_string(),
+                state: PullRequestState::Open,
+            });
+            Created {
+                url: url.unwrap_or_default().to_string(),
+                problem: match noted {
+                    Some(_) => problem,
+                    None => Some(format!(
+                        "gh printed no pull request address Tervin could read: {}",
+                        printed.trim()
+                    )),
+                },
+            }
         });
         if noted.is_none() {
-            problem = Some(format!(
-                "gh printed no pull request address Tervin could read: {}",
-                printed.trim()
-            ));
+            let listed = self.listed(repo, branch).await.ok().flatten();
+            noted = listed
+                .and_then(|pr| pr.noted().ok())
+                .filter(|pr| pr.state == PullRequestState::Open);
         }
-        let url = url.unwrap_or_default().to_string();
-        Ok((Created { url, problem }, noted))
+        (made, noted)
     }
 
     /// Merge the pull request the person was shown, at the commit they approved.

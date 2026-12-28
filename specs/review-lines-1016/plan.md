@@ -17,13 +17,15 @@ holds a Task's: the same `gh`, the same argument list, publish-guard scan, Rules
   to it, so the lines are the ones that were drawn. The write is Reject's own (`replace_drawn`), which
   keeps the mode and refuses a link. `.git` is refused.
 - A line that is typed back as it was keeps its own ending. A new or changed line takes the ending of the
-  line in its place, else of the last one opened. No line that was not opened is touched. A last line
-  without a newline stays without one.
+  line in its place, else of the last one opened. No line that was not opened is touched, with one
+  exception: a file with no newline after its last line stays so when that line is removed.
 - Refused: a line that is not UTF-8, or that holds a carriage return of its own, which a text box would
   turn into a line break.
 - In the window: Edit opens one line; every other line of that hunk then says "Edit to here" and takes the
   run up to itself, keeping what was typed. ⌘Return saves, Escape gives back, Remove lines removes them.
-  A file with an unsaved edit in this window's file panel is refused with its name.
+  The window names the files its file panel holds unsaved, and the host refuses one of them.
+- What is typed is kept under its project, checkout and file until it is saved or let go, and is read-only
+  while a save is out. Where the file changed since, it stays on screen as text.
 
 ## Pull request from a branch
 
@@ -32,11 +34,12 @@ holds a Task's: the same `gh`, the same argument list, publish-guard scan, Rules
 - An `origin` pushed to another address than it is fetched from is refused: what this clone holds under
   `origin/` may be the other repository's.
 - Head and base are chosen among the pushed branches; base starts at the repository's default, which `gh`
-  says. Title and text start from the pushed commits the base lacks, and are the person's to change.
+  says, and which may be one this clone has not fetched: the view then says it cannot name the commits. Title and text start from the pushed commits the base lacks, and are the person's to change.
 - An open pull request of the branch is shown in place of the draft. A merged one too, until the branch
   has moved on.
 - Create sends back the repository, branch, base and the pushed commit it showed. All are read again
   before Rules and again after, because a rule can wait minutes for a fingerprint.
+- Rules and publish-guard read it in the checkout it was drawn in.
 - It takes the lock every verdict takes. An unfinished Task whose branch it is gets the pull request noted
   on the board, so an Approve waiting on that lock finds it open.
 - Nothing in `ctl`, MCP, triggers, routines or agents reaches Create:

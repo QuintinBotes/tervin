@@ -9,8 +9,8 @@ import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/re
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { DRAFTS } from "../../components/drafts";
-import { unsavedIn } from "./lineedit";
 import { ReviewSurface } from "./ReviewSurface";
+import { useTyped } from "./typed";
 
 const BLOB = "b".repeat(40);
 const HEAD = "a".repeat(40);
@@ -63,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  useTyped.setState({ lines: {}, pulls: {} });
 });
 
 const open = async () => {
@@ -193,7 +194,7 @@ describe("Editing a line", () => {
     expect(edit).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() => expect(view.queryByLabelText("Line 2")).toBeNull());
-    expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 2, 1, ["\tnewer"], "/repo", undefined);
+    expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 2, 1, ["\tnewer"], "/repo", [], undefined);
     expect(vi.mocked(api.gitDiff).mock.calls.length).toBeGreaterThan(reads);
   });
 
@@ -209,7 +210,7 @@ describe("Editing a line", () => {
     // What the change took out is still drawn beside it.
     expect(view.getByTestId("diff").textContent).toContain("old");
     fireEvent.click(view.getByRole("button", { name: "Save lines" }));
-    await waitFor(() => expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 1, 2, ["first", "typed", "and more"], "/repo", undefined));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 1, 2, ["first", "typed", "and more"], "/repo", [], undefined));
   });
 
   it("an_empty_box_is_an_empty_line_and_removing_is_a_button_of_its_own", async () => {
@@ -218,31 +219,58 @@ describe("Editing a line", () => {
     fireEvent.click(view.getByRole("button", { name: "Edit line 2" }));
     fireEvent.change(view.getByLabelText("Line 2"), { target: { value: "" } });
     fireEvent.click(view.getByRole("button", { name: "Save line" }));
-    await waitFor(() => expect(edit).toHaveBeenLastCalledWith("a.txt", BLOB, 2, 1, [""], "/repo", undefined));
+    await waitFor(() => expect(edit).toHaveBeenLastCalledWith("a.txt", BLOB, 2, 1, [""], "/repo", [], undefined));
     cleanup();
     view = await drawn();
     fireEvent.click(view.getByRole("button", { name: "Edit line 2" }));
     fireEvent.click(view.getByRole("button", { name: "Remove line" }));
-    await waitFor(() => expect(edit).toHaveBeenLastCalledWith("a.txt", BLOB, 2, 1, [], "/repo", undefined));
+    await waitFor(() => expect(edit).toHaveBeenLastCalledWith("a.txt", BLOB, 2, 1, [], "/repo", [], undefined));
   });
 
-  it("a_file_with_an_unsaved_edit_in_the_file_panel_is_not_written", async () => {
+  it("the_host_is_told_which_files_the_file_panel_holds_unsaved", async () => {
     const edit = vi.spyOn(api, "gitEditLines").mockResolvedValue(undefined);
-    DRAFTS.set("/repo/a.txt", "half a thought");
+    DRAFTS.set("/repo/b.txt", "half a thought");
     try {
       const view = await drawn();
       fireEvent.click(view.getByRole("button", { name: "Edit line 2" }));
-      fireEvent.change(view.getByLabelText("Line 2"), { target: { value: "mine" } });
       fireEvent.click(view.getByRole("button", { name: "Save line" }));
-      await waitFor(() => expect(view.container.textContent).toContain("The file panel holds an edit of this file"));
-      expect(edit).not.toHaveBeenCalled();
-      expect((view.getByLabelText("Line 2") as HTMLTextAreaElement).value).toBe("mine");
-      // A project further down in its repository, whose diff names the file from the top.
-      expect(unsavedIn("/repo", "repo/a.txt")).toBe(true);
-      expect(unsavedIn("/repo", "b/a.txt")).toBe(false);
+      await waitFor(() => expect(edit).toHaveBeenCalledWith("a.txt", BLOB, 2, 1, ["\tnew"], "/repo", ["/repo/b.txt"], undefined));
     } finally {
       DRAFTS.clear();
     }
+  });
+
+  it("nothing_can_be_typed_after_the_save_until_it_is_answered", async () => {
+    let answer = () => {};
+    vi.spyOn(api, "gitEditLines").mockImplementation(() => new Promise<void>((done) => { answer = done; }));
+    const view = await drawn();
+    fireEvent.click(view.getByRole("button", { name: "Edit line 2" }));
+    fireEvent.click(view.getByRole("button", { name: "Save line" }));
+    await waitFor(() => expect(view.getByLabelText("Line 2")).toHaveProperty("readOnly", true));
+    answer();
+    await waitFor(() => expect(view.queryByLabelText("Line 2")).toBeNull());
+  });
+
+  it("what_is_typed_stays_with_its_own_file_and_its_own_project", async () => {
+    vi.spyOn(api, "gitDiff").mockImplementation(async () => [file("a.txt"), file("b.txt")]);
+    const view = render(<ReviewSurface />);
+    const type = async (text: string) => {
+      const edit = await view.findByRole("button", { name: "Edit line 2" });
+      await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+      fireEvent.click(edit);
+      fireEvent.change(view.getByLabelText("Line 2"), { target: { value: text } });
+    };
+    await type("for a");
+    useWorkspace.setState({ reviewFile: "b.txt" });
+    await waitFor(() => expect(view.queryByLabelText("Line 2")).toBeNull());
+    await type("for b");
+    useWorkspace.setState({ reviewFile: "a.txt" });
+    await waitFor(() => expect((view.getByLabelText("Line 2") as HTMLTextAreaElement).value).toBe("for a"));
+    // A clone with the same file in the same state.
+    useWorkspace.setState({ environment: { project_root: "/clone" } as Awaited<ReturnType<typeof api.environment>> });
+    await view.findByRole("button", { name: "Edit line 2" });
+    expect(view.queryByLabelText("Line 2")).toBeNull();
+    expect(view.container.textContent).not.toContain("for a");
   });
 
   it("what_was_typed_for_lines_that_changed_since_is_kept_on_screen_until_it_is_let_go", async () => {

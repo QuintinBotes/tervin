@@ -4,6 +4,7 @@ import { useWorkspace } from "../../lib/store";
 import { useCheckouts } from "./useGitHistory";
 import { useHostRead } from "./useHostRead";
 import { usePresses } from "./usePresses";
+import { keep, letGo, useTyped } from "./typed";
 import { short } from "./usePullRequest";
 
 const commits = (n: number) => `${n} ${n === 1 ? "commit" : "commits"}`;
@@ -18,9 +19,6 @@ export function useBranchPull() {
   // Null is what the host answers with: the branch the checkout is on, and the default one.
   const [branch, setBranch] = useState<string | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  // Null is the host's own start, until the person types.
-  const [title, setTitle] = useState<string | null>(null);
-  const [body, setBody] = useState<string | null>(null);
   const read = useHostRead(useMemo(() => () => api.gitPullOffer(root, branch, base), [root, branch, base]));
   const { busy, done, problem, act } = usePresses(read.again);
 
@@ -29,7 +27,10 @@ export function useBranchPull() {
   const into = view?.base ?? base;
   const bringing = view?.bringing ?? null;
   const existing = view?.existing ?? null;
-  const drawn = { title: title ?? bringing?.title ?? "", body: body ?? bringing?.body ?? "" };
+  // Under the branch it is about: another one's commits are what its own title and text start from.
+  const place = `${view?.repo ?? ""}\u0000${from ?? ""}`;
+  const typed = useTyped((s) => s.pulls[place]);
+  const drawn = { title: typed?.title ?? bringing?.title ?? "", body: typed?.body ?? bringing?.body ?? "" };
   const rows = (view?.pushed ?? []).map((name) => ({ id: name, label: name }));
   const here = view !== null && from !== null && from === view.here;
   const unseen = view !== null && from !== null && view.repo !== null && !view.pushed.includes(from);
@@ -46,11 +47,7 @@ export function useBranchPull() {
     branches: rows,
     from,
     into,
-    onFrom: (name: string) => {
-      // Another branch's commits are what its title and text start from.
-      if (name !== from) { setTitle(null); setBody(null); }
-      setBranch(name);
-    },
+    onFrom: setBranch,
     onInto: setBase,
     problem: read.problem ?? view?.problem ?? null,
     sentence: !view ? (read.problem ? null : "Reading this branch, and GitHub through gh.") : view.cannot,
@@ -73,9 +70,9 @@ export function useBranchPull() {
     onPush: here && (unseen || behind) ? () => showReview("commit", { root, path: null }) : null,
     create: !view?.create || !bringing ? null : {
       title: drawn.title,
-      onTitle: setTitle,
+      onTitle: (title: string) => keep("pulls", place, { ...typed, title }),
       body: drawn.body,
-      onBody: setBody,
+      onBody: (body: string) => keep("pulls", place, { ...typed, body }),
       command: view.create.command,
       ready: drawn.title.trim() !== "",
       label: busy ? "Opening the pull request" : "Create pull request",
@@ -84,8 +81,7 @@ export function useBranchPull() {
           title: drawn.title, body: drawn.body, repo: view.repo!, branch: from!, base: view.create!.base, head: bringing.head,
         });
         if (!made.url) throw new Error(made.problem ?? "gh did not say which pull request it opened.");
-        setTitle(null);
-        setBody(null);
+        letGo("pulls", place);
         return `Opened ${made.url}.${made.problem ? ` ${made.problem}` : ""}`;
       }),
     },

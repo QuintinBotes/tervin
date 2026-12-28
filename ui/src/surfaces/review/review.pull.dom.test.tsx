@@ -5,10 +5,11 @@
  */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
+import { useTyped } from "./typed";
 
 const HEAD = "a".repeat(40);
 const AT = "/repo";
@@ -27,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  useTyped.setState({ lines: {}, pulls: {} });
   useWorkspace.setState({ reviewView: "changes" });
 });
 
@@ -63,6 +65,12 @@ it("another_base_keeps_what_was_typed_and_another_branch_starts_from_its_own_com
   await choose("Branch to open it from", "other");
   await waitFor(() => expect(offer).toHaveBeenLastCalledWith(null, "other", "other"));
   await waitFor(() => expect(title()).toBe("From other"));
+  await choose("Branch to open it from", "work");
+  await waitFor(() => expect(title()).toBe("Mine"));
+  // Out to push what is missing, and back.
+  act(() => useWorkspace.setState({ reviewView: "compare" }));
+  act(() => useWorkspace.setState({ reviewView: "pull" }));
+  await waitFor(() => expect(title()).toBe("Mine"));
 });
 
 it("a_branch_that_is_not_pushed_has_no_create_and_goes_to_commit_and_push", async () => {
@@ -94,4 +102,23 @@ it("a_refused_create_is_an_alert_and_keeps_what_was_typed", async () => {
   fireEvent.click(drawn.getByRole("button", { name: "Create pull request" }));
   expect((await drawn.findByRole("alert")).textContent).toContain("Tervin Rules stopped it");
   expect((drawn.getByLabelText("Title") as HTMLInputElement).value).toBe("Mine");
+});
+
+it("a_refresh_after_the_checkout_went_to_another_branch_does_not_carry_the_text_over", async () => {
+  const offer = vi.spyOn(api, "gitPullOffer").mockResolvedValue(view);
+  const drawn = render(<ReviewSurface />);
+  fireEvent.change(await drawn.findByLabelText("Text"), { target: { value: "About work" } });
+  offer.mockResolvedValue({ ...view, here: "other", branch: "other", bringing: { ...view.bringing!, title: "Other", body: "Its own." } });
+  fireEvent.click(drawn.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect((drawn.getByLabelText("Title") as HTMLInputElement).value).toBe("Other"));
+  expect((drawn.getByLabelText("Text") as HTMLTextAreaElement).value).toBe("Its own.");
+});
+
+it("nothing_can_be_typed_after_the_press_until_it_is_answered", async () => {
+  vi.spyOn(api, "gitPullOffer").mockResolvedValue(view);
+  vi.spyOn(api, "gitPullCreate").mockReturnValue(new Promise(() => {}));
+  const drawn = render(<ReviewSurface />);
+  fireEvent.click(await drawn.findByRole("button", { name: "Create pull request" }));
+  await waitFor(() => expect(drawn.getByLabelText("Title")).toHaveProperty("readOnly", true));
+  expect(drawn.getByLabelText("Text")).toHaveProperty("readOnly", true);
 });
