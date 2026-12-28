@@ -979,6 +979,421 @@ export const LINES: LanguageFile["LINES"] = {
   "contributions.title": "Od stranskih programov",
   "contributions.none": "Noben stranski program ni prispeval ničesar.",
   "contributions.from": "Od stranskega programa {name}",
+  "contributions.badge": "Od stranskega programa {name}, o {target}",
+  "contributions.extension.title": "Kaj prikazuje",
+  "contributions.extension.from": "Od razširitve {name}",
+  "contributions.extension.badge": "Od razširitve {name}, o {target}",
+  "contributions.said": "{from}: {text}",
+  "contributions.said.warn": "{from}, kot opozorilo: {text}",
+  "contributions.more": "še {n} v Nastavitvah, Stranski programi",
+  "contributions.answer": "Odgovori na vprašanje {name}: {title}",
+  "form.asks": "{name} sprašuje",
+  "form.no_password": "Sem ne tipkajte gesla. To gre k {name}.",
+  "form.send": "Pošlji k {name}",
+  "form.decline": "Zavrni",
+  "form.choose": "Ni izbrano",
+  "form.required": "{label} potrebuje odgovor, preden se to lahko pošlje.",
+  "form.requiredMark": "(potrebuje odgovor)",
+  "form.whole": "{label} sprejme celo število.",
+  "form.number": "{label} sprejme število.",
+  "workspace.entry.panes":
+    " · {n, plural, one {# podokno} two {# podokni} few {# podokna} other {# podoken}}",
+  "workspace.tag.notRunning": "ne teče",
+  "workspace.tag.notRunning.why": "Ta sprožilec ne teče, zato se z ničimer ne ujema.",
+  "workspace.tag.offInFile": "izklopljen v datoteki",
+  "workspace.tag.offInFile.why": "Datoteka v commitu je ta sprožilec izklopila. Z ničimer se ne ujema.",
+  "workspace.tag.outputAttached": "izpis priložen",
+  "workspace.tag.outputAttached.why":
+    "Ta sprožilec zahteva, da se z njegovim pozivom pošlje izpis ukaza, v katerem se je ujel.",
+  "workspace.tag.noOutputAttached": "brez priloženega izpisa",
+  "workspace.tag.noOutputAttached.why":
+    "Ni zahteval priloge izpisa ujetega ukaza in to dejanje brez njega ne naredi ničesar.",
+  "workspace.tag.enabled": "omogočeno",
+  "workspace.tag.enabled.why": "Zajeto v spodaj zapisanem odgovoru.",
+  "workspace.tag.notEnabled": "ni omogočeno",
+  "workspace.tag.notEnabled.why":
+    "Tervin je to našel in mu ni bilo povedano, da se sme uporabljati. Sprožilec se še ujema; to dejanje se ne zgodi.",
+  "workspace.tag.found": "najdeno · ni omogočeno",
+  "workspace.tag.found.why": "Tervin je našel to datoteko in mu ni bilo povedano, da se sme uporabljati.",
+  "workspace.tag.matchingNow": "se ujema zdaj",
+  "workspace.tag.matchingNow.why":
+    "Prevedeno ob odprtju projekta in se ujema z izpisom tega projekta. Kaj odloči spodnji odgovor, velja za vsako dejanje posebej.",
+  "workspace.tag.unreadable": "ni bilo mogoče prebrati",
+  "workspace.tag.unreadable.why": "Tervin te datoteke ni mogel prebrati, zato tukaj ni ničesar za omogočiti.",
+  "workspace.action.runs": "Izvede",
+  "workspace.action.startsThread": "Začne Thread",
+  "workspace.action.highlight": "Označi vrstico",
+  "workspace.action.notify": "Sporoči",
+  "workspace.action.capture": "Zapiše na Block",
+  "workspace.active.highlight":
+    "Se ne izvede: nič v tej različici ne označi vrstice znotraj podokna. Sled ujemanja je opomba na njegovem Blocku.",
+  "workspace.active.notify":
+    "Že aktivno: ena vrstica v vaši vrstici obvestil z imenom tega sprožilca iz te datoteke. Nič ne izvede in nič ne pošlje.",
+  "workspace.active.capture": "Že aktivno: to nič ne izvede in nič ne pošlje.",
+  "workspace.reach.notebook.prose": "Samo besedilo: ta beležnica nima ukaznih celic.",
+  "workspace.reach.notebook.cells": "Ukazne celice, ki se zaganjajo po ena iz plošče Beležnice.",
+  "workspace.reach.savedCommands":
+    "Navedeni tukaj in neprevzeti: Shranjeni ukazi ponujajo tiste, ki ste jih shranili na tem računalniku. Omogočitev teh vanje ne doda.",
+  "workspace.reach.layout":
+    "Odpre se samo od tu, z Review: ta navede mapo in ukaz vsakega podokna in izpusti vse, kar datoteka imenuje za izvajanje, preden se kaj odpre, in nič se ne odpre, dokler tam ne pritisnete Odpri. Za branje mora biti ta mapa omogočena. Povezave → Konfiguracije zagona ponujajo le tiste, shranjene na tem računalniku.",
+  "workspace.layout.review": "Review",
+  "workspace.reach.sidecars":
+    "Programi, za katere ta projekt prosi Tervin, naj jih pusti teči. Omogočitev ne zažene nobenega: vsak se zažene šele, ko pritisnete Zaženi v Nastavitvah, Napredno, Stranski programi, ob vklopljenem zunanjem krmiljenju, in njegova ukazna vrstica še vedno gre k Tervin Rules. Kar stranski program pošilja po omrežju, je njegovo in Tervin tega ne spremlja.",
+  "workspace.reach.routing":
+    "Pravila, ki predlagajo, kateri agent dobi Task. Omogočitev dovoli, da vklopljena pravila izberejo agenta pred vašimi, med vašimi profili; pravilo imenuje izvajalno okolje in nič drugega ter nič ne izvede.",
+  "workspace.reach.policy":
+    "Omogočitev te mape jih ne zajema. Nastavitve, Odobritve povedo, katera od teh pravil veljajo, in tam se odobri pravilo, ki dovoljuje.",
+  "workspace.reach.policy.allows":
+    "{n, plural, one {# od njih dovoljuje in velja} two {# od njih dovoljujeta in veljata} few {# od njih dovoljujejo in veljajo} other {# od njih dovoljuje in velja}} le, dokler imate tam odobrene natanko te bajte datoteke.",
+  "workspace.routing.keywords": "ko Task pravi",
+  "workspace.routing.categories": "ali za kategorijo",
+  "workspace.routing.off.why": "Datoteka v commitu je to pravilo izklopila. Ne izbere ničesar.",
+  "workspace.routing.always": "nikoli samo od sebe: brez ključne besede ali kategorije",
+  "workspace.decision.rules":
+    "{lines} in {n, plural, one {# pravilo usmerjanja} two {# pravili usmerjanja} few {# pravila usmerjanja} other {# pravil usmerjanja}}",
+  "workspace.reach.triggers":
+    "Ti se zdaj ujemajo z izpisom tega projekta. Omogočitev zajema samo dejanji, ki zapustita podokno: izvedbo ukaza in začetek Threada s priloženim izpisom ujetega ukaza. Ukaz, ki ga izvede sprožilec, še vedno gre k Tervin Rules, kot tisti, ki ga vtipkate sami.",
+  "workspace.stale":
+    "Te datoteke so se spremenile, odkar ste jih omogočili {when}, zato tisti odgovor ne zajema več zgornjega. Nič od tod se ne izvede in ne zažene, dokler ni znova prebrano.",
+  "workspace.stale.matching":
+    " {n, plural, one {Njegov # sprožilec se še ujema} two {Njegova # sprožilca se še ujemata} few {Njegovi # sprožilci se še ujemajo} other {Njegovih # sprožilcev se še ujema}} z izpisom tega projekta, kar ne izvede ničesar.",
+  "workspace.unattended.lead": "Kaj omogočitev zažene brez vas: ",
+  "workspace.unattended.runs":
+    "{n, plural, one {# ukaz} two {# ukaza} few {# ukaze} other {# ukazov}}, ki jih izvede sprožilec tukaj",
+  "workspace.unattended.threads":
+    "{n, plural, one {# Thread} two {# Threada} few {# Threade} other {# Threadov}}, ki jih začne sprožilec tukaj",
+  "workspace.unattended.and": ", in ",
+  "workspace.unattended.rules":
+    ". Sprožilec se sproži, ko se vzorec ujame z izpisom tega projekta, ko ni nikogar zraven. Ukaz, ki ga izvede, se predloži Tervin Rules kot vsak drug: ustavijo, kar pravilo imenuje in kar razvrščevalnik šteje za tvegano, drugo pa dovolijo brez vprašanja.",
+  "workspace.unattended.output":
+    " Thread, ki zahteva tudi priložitev izpisa ujetega ukaza, ta izpis pošlje agentu, ki ga poganja; to je edina stvar v tej mapi, ki zapusti ta računalnik.",
+  "workspace.decision.lines":
+    "te {n, plural, one {# ukazne vrstice} two {# ukazni vrstici} few {# ukazne vrstice} other {# ukaznih vrstic}}",
+  "workspace.decision.above": "to zgoraj",
+  "workspace.decision.notPolicy": "{lines}, ne policy.yaml",
+  "workspace.decision.given":
+    "Omogočeno {when}, za natanko {lines}. Vsaka sprememba katere od njih vpraša znova.",
+  "workspace.decision.pending":
+    "Omogočitev zabeleži, da ste prebrali {lines}. Potek dela, celica beležnice in konfiguracija zagona se še vedno zaženejo ročno in vsak njihov korak gre k Tervin Rules; sprememba katere koli od teh datotek vpraša znova in ne podeduje tega odgovora.",
+  "workspace.decision.withdraw": "Umakni",
+  "workspace.decision.enable": "Omogoči za ta projekt",
+  "keymap.scope.global": "Povsod",
+  "keymap.scope.global.hint":
+    "Velja, kjerkoli je tipkovnica, tudi znotraj podokna. Kombinacija tukaj nikoli ne doseže terminala.",
+  "keymap.scope.terminal": "V podoknu terminala",
+  "keymap.scope.terminal.hint":
+    "Preveri se pred globalnimi vezavami, ko ima podokno fokus, zato vezava tukaj prekrije globalno enake oblike in ne trči z njo.",
+  "keymap.scope.overlay": "Ko je odprt prekrivni pogled",
+  "keymap.scope.overlay.hint":
+    "Paleta, iskanje, Nastavitve in drugo. Ti že držijo tipkovnico, zato je Escape tukaj vezava, gola črka pa še vedno ne.",
+  "keymap.scope.composer": "V polju za sporočilo agentu",
+  "keymap.scope.composer.hint": "Polje za poziv na površini Agenti.",
+  "keymap.scope.approval": "V podoknu, ki riše odobritev",
+  "keymap.scope.approval.hint":
+    "Podokno, katerega agent čaka na zahtevo, ki jo Tervin še lahko ustavi. Tudi tu delujejo tipke terminala. Vezana je le zavrnitev: dovoljenje zahteva pritisk na kartici.",
+  "keymap.none.searchNext":
+    "Nič je ne proži. Premikanje po zadetkih obstaja le v prekrivnem pogledu iskanja, z Enter in ⇧Enter.",
+  "keymap.none.searchPrev": "Nič je ne proži. ⇧Enter se v prekrivnem pogledu iskanja premika nazaj.",
+  "keymap.none.agentMode":
+    "Nič je ne proži in ni načina agenta za preklapljanje: Thread teče pod profilom agenta, ki ga odpre ⇧⌘P.",
+  "keymap.component.composerSend":
+    "Obravnava jo samo polje za sporočilo Threada; nova vezava tukaj je ne premakne. ⌘⏎ in ⌃⏎ oba pošljeta.",
+  "keymap.component.agentInterrupt":
+    "Obravnava jo samo polje za sporočilo Threada; nova vezava tukaj je ne premakne. Escape prekine potezo le v izvirnem načinu urejanja poziva in le, kjer izvajalno okolje pove, da je potezo mogoče prekiniti; v načinih vim in emacs to naredi ⌘.",
+  "keymap.component.composerRoute":
+    "Obravnava jo samo polje za sporočilo Threada; nova vezava tukaj je ne premakne. ⌘I in ⌃I preklopita pot, kontrolnik Agent | Terminal na polju za sporočilo pa je isto stikalo na klik.",
+  "keymap.sendText.empty": "Ni ničesar za poslati. Vpišite besedilo, vključno z ubežnimi zaporedji.",
+  "keymap.sendText.controlChar":
+    "Besedilo vsebuje dobesedni kontrolni znak, ki ga oznaka vezave ne more prikazati. Namesto tega ga zapišite kot \\r, \\n, \\t ali \\xHH.",
+  "keymap.tabGoto.hint": "Položaj zavihka v vrstici, štet od 1.",
+  "keymap.tabGoto.refusal": "Argument je položaj zavihka: celo število, šteto od 1.",
+  "keymap.hotkey.modifierOnly":
+    "To je sama modifikacijska tipka, kar je začetek kombinacije, ne pa kombinacija.",
+  "keymap.hotkey.noModifier":
+    "Globalno bližnjico brez modifikacijske tipke operacijski sistem drži za vse aplikacije, zato bi tipka nehala dosegati tisto, v kar tipkate. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin te tipke operacijskemu sistemu ne more poimenovati. Uporabite črko, števko, funkcijsko tipko, puščico ali ločilo.",
+  "keymap.advice.apple": "Dodajte Command, Control ali Option.",
+  "keymap.advice.other": "Dodajte Control ali Alt.",
+  "keymap.terminal.tab": "Tab dopolni besedo v zsh in fish.",
+  "keymap.terminal.escape": "Escape je pritisk tipke, od katerega sta odvisna vim in readline.",
+  "keymap.terminal.enter": "Enter izvede ukaz.",
+  "keymap.terminal.backspace": "Backspace ureja ukazno vrstico.",
+  "disclosure.note.guided": "En stavek v preprostem jeziku pod ukazom in nobenega drugega.",
+  "disclosure.note.standard": "Privzeto. Razlage, kjer jih površina ima.",
+  "disclosure.note.expert":
+    "Brez razlag in brez potrditev, ki niso povezane z varnostjo. Varnostne potrditve ostanejo: nobena raven v Tervinu jih ne odstrani.",
+  "disclosure.readsToday":
+    "Raven bere ena površina: v Guided ima Block pod ukazom en stavek, kjer ga ima Tervinov razvrščevalnik, in nobenega, kjer ga nima. Nič drugega se še ne spremeni. Expert ne odstrani nobenega besedila in nobena raven ne odstrani varnostne potrditve.",
+  "ledger.unread":
+    "Ledgerja ni bilo mogoče prebrati: to okno ni moglo vprašati, kar ne pove ničesar o tem, kaj se je izvedlo. {detail}",
+  "ledger.reading": "Berem Ledger…",
+  "ledger.actor.you": "Vi, pri pozivu na tem računalniku.",
+  "ledger.actor.agent": "Poteza agenta. Izvajalno okolje se je imenovalo {id}.",
+  "ledger.actor.trigger": "Sprožilec, ki ste ga nastavili, z imenom {name}.",
+  "ledger.actor.external":
+    "Nekaj zunaj Tervina, kar se je imenovalo {tool}. Vtičnica ne more dokazati, kdo se je nanjo povezal.",
+  "ledger.actor.sidecar":
+    "Stranski program {name} iz .tervin/ tega projekta, ki ga je zagnal Tervin: zahteva je nosila enkratno vrednost, ki mu jo je dal Tervin. Proces, ki teče z vašimi pravicami in prebere okolje stranskega programa, bi imel isto vrednost.",
+  "ledger.actor.extension":
+    "Program razširitve {id}, za katerega ste vi prosili, naj se zažene. O tem so odločili Tervin Rules in Tervin ne ustavi tega, kar program naredi sam.",
+  "ledger.actor.unresolved":
+    "Tervin ni mogel ugotoviti, kdo je to izvedel. Teklo je v podoknu, odprtem za Thread, in nobena pošiljka, ki jo je Tervin videl, se ni ujemala z njim.",
+  "ledger.actor.unreadable": "Akter, ki ga ta različica ne more prebrati. Kdo je to izvedel, tukaj ni znano.",
+  "ledger.gate.unreadable":
+    "Zapora, ki je ta različica ne more prebrati. Nič tukaj ne pove, ali je to lahko ustavila.",
+  "ledger.gate.held": "Tervin je to zadržal, preden se je izvedlo, in čakal na odgovor.",
+  "ledger.gate.observed": "Tervin je to videl in tega ni mogel ustaviti. Je zabeleženo, ne odobreno.",
+  "ledger.gate.ungated":
+    "O tem ni vprašalo nobeno pravilo, zato ga nič ni zadržalo. To ni isto kot dovoljenje.",
+  "ledger.column.stoppable":
+    "Ali je Tervin to zadržal, preden se je izvedlo, ali je le gledal, kako gre mimo.",
+  "ledger.when.unrecorded": "Tervin ni zabeležil, kdaj se je to začelo.",
+  "ledger.filter.notYou": "Agenti, sprožilci in karkoli zunaj Tervina.",
+  "ledger.filter.couldntStop": "Tervin jih je videl iti mimo in jih ne bi mogel preprečiti.",
+  "ledger.filter.stopped": "Zavrnjeno pred izvedbo ali ustavljeno na pol poti.",
+  "ledger.controls.label": "Zoži Ledger",
+  "ledger.search.label": "Zoži Ledger po besedilu",
+  "ledger.search.placeholder": "zožite po ukazu, kdo ga je izvedel, ali mapi",
+  "ledger.count": "prikazanih {shown} od {loaded} · najprej najnovejši",
+  "ledger.count.paged":
+    "prikazanih {shown} od {loaded} · najprej najnovejši · najnovejših {limit}, kolikor daleč sega ta seznam",
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Odpre Tervinov zapis seje agenta, pod katero je ta zagon shranjen: njene pozive, kaj je spremenila in kaj je bilo zavrnjeno.",
+  "ledger.thread.gone":
+    "Tega Threada ni več v tem delovnem prostoru. Hramba obrezuje zgodovino agentov in vrstica Ledgerja preživi to, kar imenuje.",
+  "ledger.back": "Nazaj na Ledger",
+  "ledger.seal.check": "Preveri pečat",
+  "ledger.seal.checking": "Preverjam…",
+  "ledger.seal.checkRunning": "pregled teče",
+  "ledger.seal.export": "Izvozi Ledger",
+  "ledger.seal.exportRefused":
+    "Nobena pot ne izvozi celotnega Ledgerja; eno sled lahko kopirate v Runih kot Markdown ali nepodpisano izjavo in-toto.",
+  "ledger.seal.state.checking": "preverjanje pečata",
+  "ledger.seal.detail.checking": "pregledujem vsako vrstico",
+  "ledger.seal.why.checking": "Nič ni preverjeno, dokler se pregled ne konča.",
+  "ledger.seal.state.unchecked": "pečat ni preverjen",
+  "ledger.seal.detail.unchecked": "nič ga ni pregledalo",
+  "ledger.seal.why.unchecked":
+    "Te datoteke v tem oknu ni nič preverilo. Nepreverjen pečat ni nepoškodovan pečat.",
+  "ledger.seal.state.intact": "pečat preverjen",
+  "ledger.seal.detail.empty": "Ledger je prazen",
+  "ledger.seal.detail.walked":
+    "{n, plural, one {# vrstica pregledana} two {# vrstici pregledani} few {# vrstice pregledane} other {# vrstic pregledanih}}",
+  "ledger.seal.why.intact": "Pečat vsake vrstice se ujema z vrstico pred njo.",
+  "ledger.seal.state.broken": "pečat zlomljen",
+  "ledger.seal.detail.broken": "vrstica {seq} se ne ujema",
+  "ledger.seal.why.broken": "Ena vrstica se ne ujema s svojim pečatom.",
+  "ledger.seal.state.unsealable": "pečata ni mogoče presoditi",
+  "ledger.seal.detail.unsealable": "vrstice {seq} ni mogoče zapečatiti",
+  "ledger.seal.why.unsealable":
+    "Ena vrstica vsebuje bajt, s katerim pečat ločuje polja, zato nič ne more povedati, ali je bila spremenjena.",
+  "ledger.seal.state.unreadable": "pečat neberljiv",
+  "ledger.seal.detail.unreadable": "vrstice {seq} ni mogoče prebrati",
+  "ledger.seal.why.unreadable":
+    "Ena vrstica ima zaporo, izid ali akterja, ki ga ta različica ne more prebrati, zato njenega pečata tukaj ni mogoče preveriti.",
+  "ledger.unreadable": "neberljivo",
+  "ledger.seal.state.endMismatch": "konec se ne ujema",
+  "ledger.seal.detail.endMismatch": "zadnja vrstica ni zabeleženi konec",
+  "ledger.seal.why.endMismatch":
+    "Vsaka prisotna vrstica se ujema s prejšnjo, zapis Ledgerja o njegovi zadnji vrstici pa manjka ali imenuje drug konec.",
+  "ledger.endMismatch.empty": "Konec se ne ujema: {detail}.",
+  "ledger.endMismatch":
+    "Konec se ne ujema: {detail}. {n, plural, one {# prisotna vrstica se potrdi.} two {# prisotni vrstici se potrdita.} few {# prisotne vrstice se potrdijo.} other {# prisotnih vrstic se potrdi.}}",
+  "ledger.intact.empty": "Ni nobene vrstice. Prazen Ledger je nepoškodovan.",
+  "ledger.intact.walked":
+    "{n, plural, one {Pregledan # zagon. Njegov pečat se ujema.} two {Pregledana oba od # zagonov. Vsak pečat se ujema z vrstico pred njo.} few {Pregledani vsi # zagoni. Vsak pečat se ujema z vrstico pred njo.} other {Pregledanih vseh # zagonov. Vsak pečat se ujema z vrstico pred njo.}}",
+  "ledger.row.seal": "Vrstica {seq}, pečat {hash}",
+  "ledger.intact.head":
+    "Zadnja pregledana vrstica je {seq}, pečat {hash}. Vrstic, odrezanih s konca skupaj z zapisom Ledgerja o njegovem koncu, od tu ne bi bilo mogoče ugotoviti.",
+  "ledger.broken":
+    "Vrstica {seq} se ne ujema: {detail} {n, plural, one {# vrstica pred njo se potrdi.} two {# vrstici pred njo se potrdita.} few {# vrstice pred njo se potrdijo.} other {# vrstic pred njo se potrdi.}}",
+  "ledger.unsealable":
+    "Vrstice {seq} ni mogoče zapečatiti: {detail} {n, plural, one {# vrstica pred njo se potrdi.} two {# vrstici pred njo se potrdita.} few {# vrstice pred njo se potrdijo.} other {# vrstic pred njo se potrdi.}}",
+  "ledger.row.refusal": "{by}: {detail}",
+  "ledger.row.refusal.why": "Kaj o tej zavrnitvi pravi revizijski dnevnik. Pečat tega ne zajema.",
+  "ledger.row.does":
+    "Vtipka to v poziv podokna v fokusu. Return se z njim ne pošlje; veljajo vezave tipk vaše lupine.",
+  "ledger.fill.noPane": "Nobeno podokno ni v fokusu, zato ukaza ni kam dati.",
+  "ledger.fill.noShell": "Podokno v fokusu nima lupine, ki bi jo to okno doseglo, zato nič ni bilo vtipkano.",
+  "ledger.nomatch.lead": "Noben zagon se ne ujema.",
+  "ledger.nomatch.way":
+    "{n, plural, one {Edina vrstica, ki jo je to okno naložilo, ni to.} two {Nobena od # vrstic, ki ju je to okno naložilo, ni to.} few {Nobena od # vrstic, ki jih je to okno naložilo, ni to.} other {Nobena od # vrstic, ki jih je to okno naložilo, ni to.}}",
+  "ledger.nomatch.clear": "Počisti iskanje in filtre",
+  "history.list.commands": "Zgodovina",
+  "history.list.prompts": "Pozivi",
+  "history.controls.label": "Išči in zoži zgodovino",
+  "history.count.noMatches": "Ni zadetkov",
+  "history.count.nothingCaptured": "Zajeto še ni nič",
+  "history.count.blocks": "{n, plural, one {# Block} two {# Blocka} few {# Blocki} other {# Blockov}}",
+  "history.count.shownOf": "{shown} od {matched} Blockov",
+  "history.count.running": "teče: {n}",
+  "history.count.searches": "išče po besedilu ukazov, izpisu in opombah",
+  "history.count.capped":
+    "najnovejših {n} zadetkov; poizvedba se tam ustavi, zato so lahko za njimi starejši",
+  "history.filter.all": "Vse",
+  "history.filter.all.hint": "Vsi ukazi, ki jih je vrnila poizvedba, brez zoženja z oznako",
+  "history.filter.failed": "Neuspeli",
+  "history.filter.failed.hint": "Samo ukazi, ki so se končali z neničelno kodo ali dali napake",
+  "history.filter.slow": "Počasni",
+  "history.filter.slow.hint":
+    "Samo ukazi, ki so trajali sekundo ali več, kjer trajanje v vrstici ni več v milisekundah",
+  "history.filter.noted": "Z opombo",
+  "history.filter.noted.hint": "Samo ukazi, na katere ste napisali opombo",
+  "history.filter.bookmarked": "Zaznamovani",
+  "history.filter.bookmarked.hint": "Ukazi, ki ste jih namenoma obdržali",
+  "history.filter.thisProject": "Ta projekt",
+  "history.filter.thisProject.hint": "Samo ukazi, izvedeni v trenutno odprtem projektu",
+  "history.filter.tag": "Pokaži samo Blocke z oznako {name}",
+  "history.filter.host": "Gostitelj",
+  "history.filter.host.hint":
+    "Samo ukazi, zabeleženi na enem računalniku. Block, za katerega gostitelj ni bil sporočen, je naveden kot neznan in ga tukaj ni mogoče izbrati.",
+  "history.filter.host.all": "Vsi gostitelji",
+  "history.search.placeholder": "Išči po ukazih, izpisu in opombah",
+  "history.search.label": "Išči po zgodovini",
+  "history.stat.blocks": "Blocki",
+  "history.stat.failures": "Neuspehi",
+  "history.stat.withTests": "Z rezultati testov",
+  "history.stat.outputStored": "Shranjen izpis",
+  "history.stat.truncated": "Skrajšano",
+  "history.stat.truncated.hint":
+    "Izpis je presegel vrstično omejitev in se prelil na disk. Razširitev vrstice pridobi vse.",
+  "history.notes":
+    "Išče se tudi po opombah. Odprite Block in napišite opombo in z izbranimi besedami ga pozneje najdete, tudi če jih v izpisu ni.",
+  "history.about.show": "Pokaži, kaj ti rezultati skupaj pomenijo",
+  "history.about.hide": "Skrij, kaj ti rezultati skupaj pomenijo",
+  "history.group.today": "Danes",
+  "history.group.yesterday": "Včeraj",
+  "history.group.noProject": "projekt ni zabeležen",
+  "history.group.why":
+    "Eno podokno, na eni veji, v enem dnevu. Ukaz, izveden drugje ali po polnoči, začne naslednjo skupino.",
+  "history.view.commands": "Ukazi",
+  "history.view.commands.hint": "Vsak ukaz, ki ste ga zagnali, z iskanjem po izpisu",
+  "history.view.prompts": "Pozivi",
+  "history.view.prompts.hint": "Vse, kar ste vprašali agenta in kaj je odgovoril",
+  "history.detail.narrow": "Okno je preozko za inšpektor, zato se vrstica odpre na seznamu.",
+  "history.detail.closed": "Inšpektor je zaprt, zato se vrstica odpre na seznamu.",
+  "history.detail.request": "Inšpektor drži zahtevo za dovoljenje, zato se vrstica odpre na seznamu.",
+  "block.noCommand": "(ukaz ni zabeležen)",
+  "block.noExitStatus": "izhodni status ni bil sporočen",
+  "block.noExitStatus.why": "Izvajalno okolje je sporočilo izid, ne pa izhodnega statusa",
+  "block.truncated.shell": "izpis skrajšan ob omejitvi zajema",
+  "block.truncated.agent": "samo izsek: omejen vzorec iz izvajalnega okolja, ne celoten dnevnik",
+  "host.unknown": "računalnik, ki ga Tervin ne more poimenovati",
+  "block.host.recorded": "Zabeleženo na {host}",
+  "block.host.unknown":
+    "Za ta Block ni bil zabeležen noben gostitelj. Tervin ne ve, na katerem računalniku je tekel, in ne predpostavlja, da na tem.",
+  "gate.stoppable": "mogoče ustaviti",
+  "gate.unstoppable": "ni mogoče ustaviti",
+  "inbox.label": "Odločitve, ki čakajo na vas",
+  "inbox.count":
+    "{n, plural, one {# odločitev čaka} two {# odločitvi čakata} few {# odločitve čakajo} other {# odločitev čaka}} na vas",
+  "inbox.order": "urejeno po tem, kaj dosežejo",
+  "inbox.held": "čaka {age}",
+  "inbox.gate.stoppable.why": "Tervin to dejanje drži in ga ne bo izvedel, dokler ne odgovorite.",
+  "inbox.gate.unstoppable.why":
+    "Tervin je to dejanje videl in ga ne more zadržati. Vaš odgovor se zabeleži ob njem.",
+  "inbox.reach.named":
+    "{n, plural, one {# imenovana pot, najširše} two {# imenovani poti, najširše} few {# imenovane poti, najširše} other {# imenovanih poti, najširše}}",
+  "inbox.reach.none": "Tervin tukaj ni našel poti, zato ni znano, kam seže.",
+  "inbox.reach.none.why":
+    "blast_radius v ukazni vrstici bere poti, ki jih imenuje. Ta zahteva nima nobene, ki bi jo lahko prebral.",
+  "inbox.observed": "Tervin tega ne bi mogel ustaviti; odgovor zabeleži, kar ste odločili.",
+  "inbox.tooLate":
+    "Agent na to ne čaka več. Vaš odgovor se še vedno zabeleži in še vedno ustvari dovoljenje, ki ga izberete.",
+  "inbox.detail": "Podrobnosti",
+  "inbox.detail.why": "Kategorije tveganja, stranski učinki, vse poti, ki jih imenuje, in kaj sledi.",
+  "inbox.detail.elsewhere":
+    "List odgovarja na zahtevo, ki je bila postavljena prva, ne na to. Na to odgovorite tukaj.",
+  "approval.notConfirmed.reEvaluate":
+    "Izvirna zahteva je bila zavrnjena. Urejeno lahko izvede samo tekoči potek dela, beležnica ali sprožilec in mora najprej prestati Tervin Rules.",
+  "approval.notConfirmed.unknown":
+    "Ne čaka več: na to je odgovorilo nekaj drugega. Tukaj ni bilo nič odločeno.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID tega ni potrdil, zato ni bilo nič odločeno. Dejanje se ni izvedlo in zahteva še čaka. Za ponovni poskus znova pritisnite isti odgovor.",
+  "approval.notConfirmed.notNow":
+    "Na to zdaj ni bilo mogoče odgovoriti, zato ni bilo nič odločeno. Dejanje se ni izvedlo in agent še čaka. Obvestilo pove, zakaj.",
+  "approval.notConfirmed.unavailable":
+    "Tervin ni mogel zahtevati prstnega odtisa, zato ni bilo nič odločeno. Dejanje se ni izvedlo in zahteva še čaka. Nastavitve → macOS → Varnost in sistem povedo, kaj je ta Mac sporočil, in če tam izklopite »Zahtevaj prstni odtis«, se na te spet odgovarja na listu.",
+  "approval.notConfirmed.undelivered":
+    "Agent je nehal čakati na ta odgovor, zato ga ni slišal in na njegovi podlagi se ni nič izvedlo.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin tega odgovora ni sprejel, zato ni bilo nič odločeno in zahteva še čaka.",
+  "approval.onceOnly":
+    "Ta agent na Tervinov odgovor ukrepa neposredno, zato je to eno zahtevo mogoče enkrat dovoliti ali zavrniti in iz nje ne nastane nič trajnega.",
+  "approval.where.inspector": "inšpektor",
+  "approval.where.queue": "vrsta",
+  "approval.risk": "tveganje: {level}",
+  "approval.position": "1 od {n}",
+  "approval.heading.required": "Potrebna je odobritev",
+  "approval.heading.observed": "Opaženo dejanje",
+  "approval.held": "Zadržano je do vašega odgovora. Zavrnitev zares zavrne.",
+  "approval.heldPast": "Bilo je zadržano do vašega odgovora, rok pa je potekel.",
+  "approval.observed": "Tervin tega ne bi mogel ustaviti in odgovor tega ne razveljavi.",
+  "approval.action.label": "vrstica, ki se bo izvedla",
+  "approval.action.claim": "kot se bo izvedla: spremenljivka se pokaže kot ona sama, nikoli njena vrednost",
+  "approval.action.writtenOut": "Izpisano, z vsakim nevidnim znakom poimenovanim:",
+  "approval.external.who": "zunanje orodje",
+  "inbox.attach.sheetOnly":
+    "Branje predogleda se priloži le na listu za odobritev, ki pokaže naslov, s katerega je bil vzet.",
+  "inbox.external.sheetOnly":
+    "Ukaz od zunaj se dovoli le na listu za odobritev, kjer je izpisan vsak njegov znak.",
+  "approval.external.claim":
+    "Ime je, kakor se orodje imenuje prek nadzorne vtičnice; Tervin ga ne more preveriti.",
+  "approval.external.onceOnly":
+    "Ukaz od zunaj se izvede le ob vašem odgovoru tukaj: enkrat, natanko kot je prikazan, ali sploh ne. Iz njega ne nastane nič trajnega.",
+  "approval.section.why": "Zakaj vas sprašujemo",
+  "approval.section.affects": "Na kaj vpliva",
+  "approval.section.sideEffects": "Pričakovani stranski učinki",
+  "approval.section.pointed": "Kam je usmerjeno",
+  "approval.leavesWorktree": "To seže zunaj kopije repozitorija, ki jo je dobil ta Thread.",
+  "approval.tooLate.lead": "Agent na to ne čaka več.",
+  "approval.tooLate.rest":
+    "Odgovor še vedno zabeleži vašo odločitev in ustvari dovoljenje, ki ga izberete, ne more pa ustaviti dejanja, ki je bilo že spuščeno.",
+  "approval.cannotStop.lead": "Tervin tega dejanja ne more ustaviti.",
+  "approval.cannotStop.rest":
+    "Izvaja ga lastno izvajalno okolje agenta, ki odloča o svojih dovoljenjih. Tervin ga je razvrstil in zabeležil in lahko ustavi cel Thread, vendar zavrnitev tukaj tega ne ustavi. To ni peskovnik.",
+  "approval.matchedRule": "Ujemajoče pravilo: {rule}",
+  "approval.deciding": "Zapisujem vašo odločitev…",
+  "approval.answerable.label": "Odgovoriti je mogoče iz",
+  "approval.answerable.window": "tega okna",
+  "approval.answerable.socket":
+    "tega okna in tervin ctl answer, ki lahko le zavrne (zunanje krmiljenje je vklopljeno)",
+  "approval.refusedVia": "Zavrnjeno prek {tool}.",
+  "approval.refusedVia.audit": "Revizija",
+  "approval.defer.held":
+    "Nič ni odločeno. Zahteva še čaka in dejanje ostane blokirano; odgovorite v: {where}.",
+  "approval.defer.observed":
+    "Nič ni odločeno. Zahteva še čaka in se premakne v: {where}. Tervin tega dejanja tako ali tako ne bi mogel ustaviti.",
+  "approval.defer.label": "Odgovori v: {where}",
+  "approval.edit.why":
+    "Zavrne izvirno vrstico. Urejeno lahko izvede samo tekoči potek dela, beležnica ali sprožilec in mora najprej prestati Tervin Rules. Zahteve agenta ni mogoče urejati: njegovemu izvajalnemu okolju ni mogoče predati drugega ukaza.",
+  "approval.edit.label": "Izvedi urejeno vrstico, če jo Tervin Rules dovolijo",
+  "approval.allowOnce": "Dovoli enkrat",
+  "approval.attachOnce": "Priloži enkrat",
+  "approval.refuseAttach": "Zavrni",
+  "approval.acknowledge": "Potrdi ogled",
+  "approval.allowTask": "Dovoli za ta task",
+  "approval.acknowledgeTask": "Potrdi ogled za ta task",
+  "approval.allowWorkspace": "Dovoli za ta delovni prostor",
+  "approval.acknowledgeWorkspace": "Potrdi ogled za ta delovni prostor",
+  "approval.workspace.why": "Velja samo za natanko to dejanje, ne za podobna",
+  "approval.dontRun": "Ne izvedi",
+  "approval.recordRefusal": "Zabeleži zavrnitev",
+  "approval.alwaysDeny": "Vedno zavrni to",
+  "approval.alwaysDeny.why":
+    "To zavrne in doda pravilo, ki to vrstico od zdaj zavrača, ne glede na presledke in na to, kdo vpraša. Odstranite ga lahko v Nastavitvah.",
+  "approval.alwaysDeny.name": "Vedno zavrnjeno iz odobritve",
+  "approval.alwaysDeny.reason": "Uporabnik to vedno zavrne.",
+  "deck.group.waiting": "Čaka na vas",
+  "deck.group.working": "Delajo",
+  "deck.group.failed": "Neuspeli",
+  "deck.group.done": "Končani",
+  "deck.group.idle": "Nedejavni ali neznani",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Kaj Tervin dela sam",
+  "deck.background.heading": "V ozadju · {n}",
 };
 
 export const READ: LanguageFile["READ"] = {};
