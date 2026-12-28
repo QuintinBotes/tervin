@@ -6174,6 +6174,296 @@ export const LINES: LanguageFile["LINES"] = {
   "searchOverlay.previous": "Προηγούμενη (⇧⏎)",
   "searchOverlay.nextMatch": "Επόμενη αντιστοιχία",
   "searchOverlay.next": "Επόμενη (⏎)",
+  "searchOverlay.closeFindInTerminal": "Κλείσιμο της εύρεσης στο terminal",
+  "searchOverlay.closeEsc": "Κλείσιμο (Esc)",
+  "terminalPane.onTheAlternateScreen": "στην εναλλακτική οθόνη",
+  "terminalPane.aPaneWasReattachedIts":
+    "Ένα πλαίσιο συνδέθηκε ξανά{boundary}. Η συνεδρία του εκτελείται ακόμη.",
+  "terminalPane.notEverythingCameBack": "Δεν επέστρεψαν όλα: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Τα Block συνεχίζουν στην επόμενη προτροπή του shell του. Μια εντολή που ήδη εκτελείται δεν καταγράφεται.",
+  "terminalPane.aCommandStartedInThis":
+    "Μια εντολή ξεκίνησε σε αυτό το πλαίσιο χωρίς σημάδι τέλους προτροπής πριν από αυτήν. Τα Block καταγράφονται ακόμη. Το πλαίσιο δεν μπορεί να τα σχεδιάσει και η γραμμή που πληκτρολογείτε δεν διαβάζεται.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Σχεδιάστηκε μια προτροπή εδώ και ακολούθησε έξοδος χωρίς σημάδι τέλους προτροπής ή εντολής ανάμεσά τους. Τίποτα σε αυτό το πλαίσιο δεν καταγράφεται ως Block.",
+  "terminalPane.theShellAtThisPrompt":
+    "Το shell σε αυτήν την προτροπή σημειώνει τις εντολές του, αλλά τα σημάδια δεν φέρουν την υπογραφή αυτού του πλαισίου, οπότε το Tervin δεν τα καταγράφει. Ανοίξτε ένα νέο πλαίσιο σε αυτόν τον υπολογιστή για Block.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Αυτό το shell τύπωσε το μυστικό που υπογράφει τα σημάδια του, οπότε το Tervin δεν καταγράφει τίποτα άλλο εδώ. Ανοίξτε ένα νέο πλαίσιο για Block.",
+  "terminalPane.sshConfigResolvesTo": "Το `~/.ssh/config` επιλύει το {target} σε {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Δεν σχηματίζονται Block σε αυτό το πλαίσιο: η `{command}` εκτελείται και δεν έχουν φτάσει σημάδια προτροπής από μέσα της.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal":
+    "Αυτό το πλαίσιο δεν έχει ακόμη terminal, οπότε δεν υπάρχει τίποτα να υποδειχθεί.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Η λειτουργία υποδείξεων δεν είναι διαθέσιμη όσο εκτελείται ένα πρόγραμμα πλήρους οθόνης: οι ετικέτες δεν μπορούν να σχεδιαστούν εκεί.",
+  "terminalPane.noLinkPathOrHash": "Δεν υπάρχει σύνδεσμος, διαδρομή ή hash στην οθόνη αυτού του πλαισίου.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Αυτό το πλαίσιο δεν έχει ακόμη terminal, οπότε δεν υπάρχει scrollback για μετακίνηση.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Το scrollback σε λειτουργία vi δεν είναι διαθέσιμο όσο εκτελείται ένα πρόγραμμα πλήρους οθόνης: η εναλλακτική οθόνη δεν κρατά scrollback.",
+  "terminalPane.theseRowsWereNotCaptured": "αυτές οι γραμμές δεν καταγράφηκαν",
+  "terminalPane.thisShell": "αυτό το shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Οι εντολές σε αυτό το πλαίσιο δεν θα καταγράφονται ως Block: το Tervin δεν έχει hook shell για το {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Χάθηκε η σύνδεση με τον επόπτη πλαισίων: {reason} Κάθε πλαίσιο που κρατούσε το λέει και προσφέρεται να ξαναψάξει τη συνεδρία του. Δεν αναφέρθηκε τίποτα ως τερματισμένο, επειδή δεν παρατηρήθηκε να τερματίζεται τίποτα.",
+  "terminalPane.interactiveSession": "διαδραστική συνεδρία",
+  "terminalPane.localPty": "τοπικό pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC πάνω από ssh",
+  "terminalPane.on": "στο {host}: {cwd}",
+  "terminalPane.alternateScreen": "εναλλακτική οθόνη",
+  "terminalPane.aProgramIsPaintingThe":
+    "Ένα πρόγραμμα ζωγραφίζει όλο το πλέγμα. Δεν καταγράφεται τίποτα όσο το κατέχει.",
+  "terminalPane.sessionEnded": "η συνεδρία τελείωσε",
+  "terminalPane.theProcessExitedNothingIs":
+    "Η διεργασία τερματίστηκε. Δεν καταγράφεται τίποτα μέχρι να ξεκινήσει νέα συνεδρία.",
+  "terminalPane.noSessionYet": "καμία συνεδρία ακόμη",
+  "terminalPane.tervinAskedForASession": "Το Tervin ζήτησε μια συνεδρία εδώ και δεν έχει απαντηθεί.",
+  "terminalPane.notRecordingCommands": "δεν καταγράφονται εντολές",
+  "terminalPane.somePromptMarks": "μερικά σημάδια προτροπής",
+  "terminalPane.shellIntegrationOn": "η ενσωμάτωση shell είναι ενεργή",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Το hook του Tervin είναι φορτωμένο εδώ, οπότε κάθε εντολή που αναφέρει γίνεται run.",
+  "terminalPane.running": "{running} εκτελούνται",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Αυτό το πλαίσιο φτάνει πέρα από αυτόν τον υπολογιστή. Το Tervin δεν εκκίνησε τη μεταφορά, οπότε δεν μπορεί να την κατονομάσει.",
+  "terminalPane.isRunningInThisPane":
+    "Το {runtimeId} εκτελείται σε αυτό το πλαίσιο. Αυτό ανοίγει την καταγραφή του από το Tervin, «{title}».",
+  "terminalPane.noBranch": "χωρίς branch",
+  "terminalPane.readingInputItDoesNot":
+    "Διαβάζει είσοδο που δεν εμφανίζει: η οθόνη δεν αποθηκεύεται, η μετάδοση κρατείται, η επικόλληση δεν διατηρείται",
+  "terminalPane.searchScrollback": "Αναζήτηση στο scrollback",
+  "terminalPane.noMatchFor": "Καμία αντιστοιχία για «{missed}»",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl μετακίνηση · w b λέξεις · gg G άκρα · / αναζήτηση · n επόμενη · v V επιλογή · y αντιγραφή · Esc έξοδος",
+  "terminalPane.finishedCommands": "· {finished} ολοκληρωμένες εντολές",
+  "terminalPane.recordingIsPausedThisProgram":
+    "Η καταγραφή είναι σε παύση: αυτό το πρόγραμμα κατέχει το πλέγμα",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Δεν υποκλέπτεται τίποτα όσο είναι επάνω, και η λίστα των run επιστρέφει όταν φύγει.",
+  "terminalPane.jumpToBottom": "Μετάβαση στο τέλος, {distance}",
+  "terminalPane.jumpToBottom2": "Μετάβαση στο τέλος",
+  "terminalPane.connecting": "Σύνδεση",
+  "terminalPane.disconnected": "Αποσυνδέθηκε",
+  "terminalPane.reconnect": "Νέα σύνδεση",
+  "terminalPane.controlModeEnded": "Η λειτουργία ελέγχου τελείωσε",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Τίποτα πιο πάνω δεν ενημερώνεται. {ended}",
+  "terminalPane.connections": "Συνδέσεις",
+  "terminalPane.startingANewSession": "Έναρξη νέας συνεδρίας",
+  "terminalPane.supervisorUnreachable": "Μη προσβάσιμος επόπτης",
+  "terminalPane.whateverWasRunningHereIs":
+    "Ό,τι εκτελούνταν εδώ δεν συνεχίζεται, και ίσως εκτελείται ακόμη όπου αυτό το παράθυρο δεν μπορεί να το δει.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Τίποτα πιο πάνω δεν ενημερώνεται. Η συνεδρία ίσως εκτελείται ακόμη όπου αυτό το παράθυρο δεν μπορεί να τη δει, οπότε δεν αναφέρεται τίποτα ως τερματισμένο. Η Επανασύνδεση τη ζητά από έναν επόπτη",
+  "terminalPane.startsAFreshShell": "ξεκινά ένα νέο shell",
+  "terminalPane.runs": "εκτελεί {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    ". Η Νέα συνεδρία {hostCommand}, αφήνοντας ό,τι εκτελούνταν εκεί που βρίσκεται.",
+  "terminalPane.reattach": "Επανασύνδεση",
+  "terminalPane.newSession": "Νέα συνεδρία",
+  "terminalPane.tervinNoLongerHasThe":
+    "Το Tervin δεν έχει πια την εντολή που έφτανε στον host, οπότε δεν μπορεί να συνδεθεί ξανά. Ανοίξτε ξανά τον host από τις Συνδέσεις.",
+  "terminalPane.ended": "Η {command} τελείωσε.",
+  "terminalPane.exitedWithStatus": "Η {command} τερματίστηκε με κατάσταση {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Η Νέα σύνδεση την εκτελεί ξανά: {nEWSESSION}",
+  "terminalPane.runningAgain": "Η {command} εκτελείται ξανά: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "ένα νέο shell στον host, κάτω από την έξοδο πιο πάνω. Η σύνδεση με το προηγούμενο τελείωσε, και τίποτα πιο πάνω δεν αποκαθίσταται.",
+  "terminalPane.copy": "Αντιγραφή",
+  "terminalPane.nothingSelected": "δεν έχει επιλεγεί τίποτα",
+  "terminalPane.paste": "Επικόλληση",
+  "terminalPane.selectAll": "Επιλογή όλων",
+  "terminalPane.select": "Επιλογή {kind}",
+  "terminalPane.openWithDefaultApplication": "Άνοιγμα με την προεπιλεγμένη εφαρμογή",
+  "terminalPane.sendSelectionToAgent": "Αποστολή επιλογής σε agent",
+  "terminalPane.searchInThisPane": "Αναζήτηση σε αυτό το πλαίσιο",
+  "terminalPane.renamePane": "Μετονομασία πλαισίου",
+  "terminalPane.clearTerminal": "Καθαρισμός terminal",
+  "terminalPane.movePaneToTab": "Μετακίνηση πλαισίου στην καρτέλα: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Επιβεβαίωση επικόλλησης",
+  "terminalPane.pasteLines": "Επικόλληση {lines} γραμμών;",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Η ενεργοποίηση του bracketed paste στο shell σας αφαιρεί αυτήν την ερώτηση.",
+  "terminalPane.cancel": "Ακύρωση",
+  "terminalPane.confirmOpeningAPathOutside": "Επιβεβαίωση ανοίγματος διαδρομής έξω από το έργο",
+  "terminalPane.openAPathOutsideThe": "Να ανοίξει διαδρομή έξω από το έργο;",
+  "terminalPane.opensInTheEditorYou": "Ανοίγει στο πρόγραμμα επεξεργασίας που επιλέξατε στις Ρυθμίσεις.",
+  "terminalPane.opensWithYourDefaultApplication":
+    "Ανοίγει με την προεπιλεγμένη σας εφαρμογή για αυτό το αρχείο.",
+  "terminalPane.open": "Άνοιγμα",
+  "themeEditor.defaultTextInTheWell": "Προεπιλεγμένο κείμενο στο πλαίσιο",
+  "themeEditor.cursor": "Δρομέας",
+  "themeEditor.copy": "{name} αντίγραφο",
+  "themeEditor.thisIsNotAPalette": "Αυτή δεν είναι ακόμη παλέτα.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Μια αποθηκευμένη παλέτα έχει ήδη το id {id}, και η αποθήκευση αυτής θα την αντικαθιστούσε. Δώστε σε αυτήν δικό της id ή ανοίξτε εκείνη την παλέτα και επεξεργαστείτε τη.",
+  "themeEditor.writtenTo": "Γράφτηκε στο {path}",
+  "themeEditor.theColoursOf": "τα χρώματα του {name}",
+  "themeEditor.into": "στο {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Φορτώθηκε {editing} από {picked}{editing2}. Δεν αποθηκεύεται τίποτα μέχρι να το αποθηκεύσετε.",
+  "themeEditor.editing": "Επεξεργασία του {name}",
+  "themeEditor.newPaletteFrom": "Νέα παλέτα από το {name}",
+  "themeEditor.cancel": "Ακύρωση",
+  "themeEditor.saveChanges": "Αποθήκευση αλλαγών",
+  "themeEditor.saveAndApply": "Αποθήκευση και εφαρμογή",
+  "themeEditor.name": "Όνομα",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Σχεδιασμένη για",
+  "themeEditor.aDarkBackground": "Σκοτεινό φόντο",
+  "themeEditor.aLightBackground": "Ανοιχτό φόντο",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Λέει με βάση τι επιλέχθηκαν αυτές οι αποχρώσεις. Μια παλέτα σχεδιασμένη για ανοιχτή σελίδα διαβάζεται αχνά στο σκοτεινό terminal.",
+  "themeEditor.note": "Σημείωση",
+  "themeEditor.oneLineOnWhatThis": "Μία γραμμή για τον σκοπό αυτής της παλέτας. Εμφανίζεται στον επιλογέα.",
+  "themeEditor.exportToAFile": "Εξαγωγή σε αρχείο",
+  "themeEditor.importFromAFile": "Εισαγωγή από αρχείο…",
+  "themeEditor.deleteConfirm": "Διαγραφή του {name} · επιβεβαίωση",
+  "themeEditor.keepIt": "Να μείνει",
+  "themeEditor.deletePalette": "Διαγραφή παλέτας",
+  "themeEditor.previewTerminal": "Προεπισκόπηση · terminal {name}",
+  "themeEditor.oneColourIsNotA":
+    "Ένα χρώμα δεν είναι ακόμη τιμή hex, οπότε αυτή είναι η τελευταία πλήρης παλέτα.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Η αντίθεση δεν μπορεί να μετρηθεί μέχρι κάθε χρώμα να είναι τιμή hex.",
+  "themeEditor.whatTheWellIsRead":
+    "αυτό μέσα από το οποίο διαβάζεται το πλαίσιο, όπου το WCAG AA είναι {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable":
+    "η έξοδος ενός προγράμματος, μη αναγνώσιμη κάτω από {aaLarge}:1",
+  "themeEditor.contrast": "Αντίθεση",
+  "themeEditor.aWarningNotABlock": "Προειδοποίηση, όχι φραγμός: η παλέτα αποθηκεύεται έτσι κι αλλιώς.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "το μαύρο ansi είναι ακριβώς το πλαίσιο, οπότε ένα πρόγραμμα που γεμίζει ένα μπλοκ με αυτό δεν ζωγραφίζει τίποτα",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · μετρήθηκε στο terminal {name2}, αυτό που ισχύει",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} θέσεις παλέτας στο terminal {name} · η πιο αδύναμη {name2} στο {ratio} · {n2} κάτω από το WCAG AA, κάτι συνηθισμένο για τις φωτεινές και τις αχνές θέσεις",
+  "themeEditor.ansiBlackAFillRather":
+    "μαύρο ansi · {ratio} · γέμισμα και όχι χρώμα κειμένου, οπότε μετριέται και δεν συνυπολογίζεται πιο πάνω",
+  "themeEditor.swatch": "δείγμα {key}",
+  "threadPanel.noThreadOpenDescribeA":
+    "Δεν υπάρχει ανοιχτό Thread. Περιγράψτε μια εργασία στο πεδίο μηνύματος πιο κάτω και στείλτε τη με",
+  "threadPanel.theSendButton": "το κουμπί Αποστολή",
+  "threadPanel.nothingHasHappenedOnThis": "Δεν έχει συμβεί ακόμη τίποτα σε αυτό το Thread.",
+  "threadPanel.typesThisAtTheFocused":
+    "Το πληκτρολογεί στην προτροπή του εστιασμένου πλαισίου. Δεν στέλνεται Return μαζί του. Ισχύουν οι συντομεύσεις πλήκτρων του shell σας.",
+  "threadPanel.plan": "Σχέδιο",
+  "threadPanel.resume": "Συνέχιση",
+  "threadPanel.tools": "Εργαλεία",
+  "threadPanel.edits": "Επεξεργασίες",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Κόστος",
+  "threadRecord.inProgress": "σε εξέλιξη",
+  "threadRecord.toDo": "προς εκτέλεση",
+  "tmuxSessions.detach": "Αποσύνδεση",
+  "tmuxSessions.cancel": "Ακύρωση",
+  "tmuxSessions.attachAsTabs": "Σύνδεση ως καρτέλες",
+  "triggers.newTrigger": "Νέο trigger",
+  "triggers.yourTriggersCouldNotBe": "Τα trigger σας δεν ήταν δυνατό να διαβαστούν: {unavailable}",
+  "triggers.readingYourTriggers": "Ανάγνωση των trigger σας…",
+  "triggers.tervinStoresUpToTriggers":
+    "Το Tervin αποθηκεύει έως {maxStored} trigger και αυτή η λίστα έχει ήδη {n}. Δεν προστέθηκε τίποτα.",
+  "triggers.theLastSaveIsStill":
+    "Η τελευταία Αποθήκευση δεν έχει γραφτεί ακόμη. Πατήστε ξανά Αποθήκευση μόλις γραφτεί.",
+  "triggers.nothingWasSaved": "Δεν αποθηκεύτηκε τίποτα. {blank}",
+  "triggers.nothingWasSaved2": "Δεν αποθηκεύτηκε τίποτα. {reason}",
+  "triggers.nothingWasSaved3": "Δεν αποθηκεύτηκε τίποτα. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Αποθηκεύτηκε. {n, plural, one {# trigger ταιριάζει} other {# trigger ταιριάζουν}} έξοδο τώρα.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Η λίστα δείχνει τώρα τη δική τους με τις αλλαγές σας από πάνω. Ελέγξτε τη και μετά Αποθήκευση.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} ταιριάζουν έξοδο τώρα, από {n} αποθηκευμένα εδώ και {n2} σε αυτό το έργο. Έως {maxEnabled} ενεργά trigger μεταγλωττίζονται ταυτόχρονα. Αποθηκεύονται έως {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} από αυτά είναι ενεργά και {maxEnabled} μεταγλωττίζονται ταυτόχρονα. Η αποθήκευση αυτής της λίστας αφήνει τα υπόλοιπα με όνομα και χωρίς να ταιριάζουν τίποτα.",
+  "triggers.youHaveNoTriggers": "Δεν έχετε trigger.",
+  "triggers.addATrigger": "Προσθήκη trigger",
+  "triggers.belowWritesAPatternAnd":
+    "πιο κάτω γράφει ένα μοτίβο και τίποτα άλλο: δεν εκτελείται και δεν στέλνεται τίποτα μέχρι να το ζητήσει μια ενέργεια.",
+  "triggers.save": "Αποθήκευση",
+  "triggers.changesHereAreNotSaved":
+    "Οι αλλαγές εδώ δεν έχουν αποθηκευτεί, και δεν ταιριάζουν τίποτα μέχρι να αποθηκευτούν.",
+  "triggers.isSwitchedOn": "Το {name} είναι ενεργό",
+  "triggers.close": "Κλείσιμο",
+  "triggers.edit": "Επεξεργασία",
+  "triggers.remove": "Αφαίρεση",
+  "triggers.tervinCouldNotPutThis": "Το Tervin δεν μπόρεσε να δώσει αυτό το μοτίβο στη μηχανή: {reason}",
+  "triggers.editing": "Επεξεργασία του «{name}»",
+  "triggers.name": "Όνομα",
+  "triggers.patternMatchedOneLineAt":
+    "Μοτίβο. Ταιριάζεται μία γραμμή κάθε φορά, με τις ακολουθίες διαφυγής ήδη αφαιρεμένες, οπότε τα",
+  "triggers.and": "και",
+  "triggers.areTheEndsOfThe": "είναι η αρχή και το τέλος της γραμμής.",
+  "triggers.sampleOutputPasteWhatA":
+    "Δείγμα εξόδου. Επικολλήστε όσα τύπωσε ένα πλαίσιο: αυτό το κείμενο σαρώνεται από τη μηχανή που τρέχει ένα πλαίσιο, χωρίς πλαίσιο, αρχείο ή διεργασία πίσω του.",
+  "triggers.whatAMatchDoesChosen":
+    "Τι κάνει μια αντιστοιχία, επιλεγμένο εδώ. Ένα trigger που δεν ζητά τίποτα από αυτά ταιριάζει σιωπηλά.",
+  "triggers.saySoInTheNotice": "Να αναφέρεται στη στήλη ειδοποιήσεων",
+  "triggers.oneLineNamingThisTrigger":
+    "Μία γραμμή που κατονομάζει αυτό το trigger και τη γραμμή που ταίριαξε, με μέτρηση αντί για επανάληψη όσο συνεχίζει να ταιριάζει.",
+  "triggers.noteTheMatchOnThe": "Σημείωση της αντιστοιχίας στο Block",
+  "triggers.writesTheMatchedLineOnto":
+    "Γράφει τη γραμμή που ταίριαξε στο Block όπου εκτελέστηκε η εντολή. Χρειάζεται Block: ένα πλαίσιο χωρίς ενσωμάτωση shell, ή που άνοιξε κατευθείαν σε άλλο μηχάνημα, ταιριάζεται και δεν έχει πού να γραφτεί σημείωση.",
+  "triggers.noOpenPaneIsForming":
+    "Κανένα ανοιχτό πλαίσιο δεν σχηματίζει Block τώρα, οπότε μια σημείωση δεν έχει πού να προσγειωθεί.",
+  "triggers.runACommand": "Εκτέλεση εντολής",
+  "triggers.waitsForTheMatchedCommand":
+    "Περιμένει να τελειώσει η εντολή που ταίριαξε και μετά τη θέτει στο Tervin Rules ως μη επιτηρούμενο δράστη: πληκτρολογείται στην προτροπή μόνο αν το επιτρέπει ένας κανόνας ή ένας άνθρωπος. Ένα trigger που εκτελεί ήδη κάτι δεν το ξεκινά ξανά, και μια αντιστοιχία σε πλαίσιο χωρίς όρια εντολών απορρίπτεται ονομαστικά.",
+  "triggers.startAThreadAboutThe": "Έναρξη Thread για την αντιστοιχία",
+  "triggers.waitsForTheMatchedCommand2":
+    "Περιμένει να τελειώσει η εντολή που ταίριαξε και μετά ξεκινά ένα Thread με το prompt σας και την έξοδο εκείνης της εντολής συνημμένη.",
+  "triggers.attachTheOutputOfThe": "Επισύναψη της εξόδου της εντολής που ταίριαξε",
+  "triggers.theOnlyThingOnThis":
+    "Το μόνο πράγμα σε αυτήν τη σελίδα που στέλνει κάτι έξω από αυτόν τον υπολογιστή, και η μόνη συγκατάθεση που υπάρχει για αυτό. Χωρίς αυτό δεν ξεκινά καθόλου Thread.",
+  "triggers.thisTriggerAlsoAsksTo": "Αυτό το trigger ζητά επίσης να {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Επικολλήστε έξοδο πιο πάνω για να δείτε ποιες γραμμές της ταιριάζει αυτό το μοτίβο.",
+  "triggers.thePatternCompiledAndMatched":
+    "Το μοτίβο μεταγλωττίστηκε και δεν ταίριαξε καμία γραμμή αυτού του δείγματος, κάτι διαφορετικό από ένα μοτίβο που δεν μπόρεσε να μεταγλωττιστεί.",
+  "triggers.matchingLines": "{n, plural, one {# γραμμή που ταιριάζει} other {# γραμμές που ταιριάζουν}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Οι αριθμοί είναι αυτοί που αριθμεί ένα Block, μετρώντας από την πρώτη γραμμή εξόδου.",
+  "triggers.lineCutToWhatThe": "γραμμή κομμένη σε όσα διαβάζει ο σαρωτής",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Βρέθηκαν ακόμη {suppressed} αντιστοιχίες και δεν εμφανίζονται. Ένα μοτίβο που φτάνει σε αυτόν τον αριθμό σε δείγμα που επικολλήσατε φτάνει και σε πραγματική έξοδο.",
+  "triggers.onlyTheHeadOfThis":
+    "Σαρώθηκε μόνο η αρχή αυτού του δείγματος. Το υπόλοιπο είναι μεγαλύτερο από όσα δοκιμάζει το Tervin με τη μία, οπότε δεν λέγεται τίποτα για αυτό προς καμία κατεύθυνση.",
+  "triggers.thisProjectHasNoCommitted": "Αυτό το έργο δεν έχει trigger με commit. Είναι ένα",
+  "triggers.inTheRepositoryWhichTervin": "στο repository, το οποίο το Tervin διαβάζει και δεν γράφει ποτέ.",
+  "triggers.openTheProjectDirectory": "Άνοιγμα του καταλόγου του έργου",
+  "triggers.showsWhereItGoes": "δείχνει πού πηγαίνει.",
+  "triggers.offInTheFile": "ανενεργό στο αρχείο",
+  "triggers.runs": "Εκτελεί: {command}",
+  "triggers.startsAThread": "Ξεκινά Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(η έξοδος της εντολής που ταίριαξε συνημμένη)",
+  "triggers.noOutputAttachedSoNothing": "(χωρίς συνημμένη έξοδο, οπότε δεν ξεκινά τίποτα)",
+  "triggers.asksToRunACommand":
+    "Το «{name}» ζητά να εκτελέσει εντολή και η γραμμή εντολής του είναι κενή. Μια κενή γραμμή εντολής πατά Return στην προτροπή όποιου πλαισίου ταίριαξε.",
+  "triggers.asksToStartAThread":
+    "Το «{name}» ζητά να ξεκινήσει Thread και το prompt του είναι κενό. Το prompt είναι όλα όσα θα στέλνονταν.",
+  "triggers.theNoteOnTheBlock": "τη σημείωση στο Block",
+  "triggers.theOutputItAttachesTo": "την έξοδο που επισυνάπτει σε Thread",
+  "triggers.thePromptItWouldType": "την προτροπή όπου θα πληκτρολογούσε την εντολή του",
+  "triggers.noOpenPaneIsForming2":
+    "Κανένα ανοιχτό πλαίσιο δεν σχηματίζει Block, οπότε {what} {n, plural, one {δεν έχει} other {δεν έχουν}} πού να στηριχθεί. Μια αντιστοιχία αναφέρεται και πάλι.",
+  "universalSearch.anyTime": "Οποτεδήποτε",
+  "universalSearch.pastDay": "Τελευταία ημέρα",
+  "universalSearch.pastWeek": "Τελευταία εβδομάδα",
+  "universalSearch.pastMonth": "Τελευταίος μήνας",
+  "universalSearch.and": "{controls} και {last}",
+  "universalSearch.blocks": "Block",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Κανένα Block δεν ταιριάζει με «{query}». Τα Block χρειάζονται ενσωμάτωση shell: εκτελέστε μια εντολή σε terminal και το κείμενο, η έξοδος και ο κωδικός εξόδου της αναζητούνται εδώ.",
+  "universalSearch.prompts": "Prompt",
+  "universalSearch.noPromptOrReplyMatches":
+    "Κανένα prompt ή απάντηση δεν ταιριάζει με «{query}». Ο συλλογισμός ενός agent μένει σκόπιμα εκτός ευρετηρίου, οπότε μια φράση που εμφανίστηκε μόνο εκεί δεν βρίσκεται.",
+  "universalSearch.files": "Αρχεία",
+  "universalSearch.noFileMatchesTheIndex":
+    "Κανένα αρχείο δεν ταιριάζει με «{query}». Το ευρετήριο διασχίζει το ανοιχτό έργο και σέβεται το .gitignore, οπότε ένα αρχείο έξω από τη ρίζα του έργου, ή που αγνοεί το git, δεν αναζητείται.",
+  "universalSearch.commits": "Commit",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Κανένα commit δεν ταιριάζει με «{query}». Αναζητούνται θέματα, ονόματα συντακτών και η αρχή ενός sha, στο πρόσφατο ιστορικό αυτού του repository.",
 };
 
 export const READ: LanguageFile["READ"] = {};
