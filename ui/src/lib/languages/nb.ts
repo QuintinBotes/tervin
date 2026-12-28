@@ -6056,6 +6056,260 @@ export const LINES: LanguageFile["LINES"] = {
   "terminalPane.connections": "Tilkoblinger",
   "terminalPane.startingANewSession": "Starter en ny økt",
   "terminalPane.supervisorUnreachable": "Paneltilsynet kan ikke nås",
+  "terminalPane.whateverWasRunningHereIs":
+    "Det som kjørte her, gjenopptas ikke, og kan fortsatt kjøre der dette vinduet ikke kan se det.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Ingenting ovenfor oppdateres. Økten kan fortsatt kjøre der dette vinduet ikke kan se den, så ingenting rapporteres som avsluttet. Koble til igjen ber et paneltilsyn om den",
+  "terminalPane.startsAFreshShell": "starter et nytt shell",
+  "terminalPane.runs": "kjører {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Ny økt {hostCommand}, det som kjørte, blir værende der det er.",
+  "terminalPane.reattach": "Koble til igjen",
+  "terminalPane.newSession": "Ny økt",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin har ikke lenger kommandoen som nådde verten, så det kan ikke koble til på nytt. Åpne verten igjen fra Tilkoblinger.",
+  "terminalPane.ended": "{command} avsluttet.",
+  "terminalPane.exitedWithStatus": "{command} avsluttet med status {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Koble til på nytt kjører den igjen: {nEWSESSION}",
+  "terminalPane.runningAgain": "Kjører {command} igjen: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "et nytt shell på verten, under utdataene ovenfor. Forbindelsen til det forrige er avsluttet, og ingenting ovenfor gjenopprettes.",
+  "terminalPane.copy": "Kopier",
+  "terminalPane.nothingSelected": "ingenting er markert",
+  "terminalPane.paste": "Lim inn",
+  "terminalPane.selectAll": "Marker alt",
+  "terminalPane.select": "Marker {kind}",
+  "terminalPane.openWithDefaultApplication": "Åpne med standardprogrammet",
+  "terminalPane.sendSelectionToAgent": "Send markeringen til agenten",
+  "terminalPane.searchInThisPane": "Søk i dette panelet",
+  "terminalPane.renamePane": "Gi panelet nytt navn",
+  "terminalPane.clearTerminal": "Tøm terminalen",
+  "terminalPane.movePaneToTab": "Flytt panelet til fane: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Bekreft innliming",
+  "terminalPane.pasteLines": "Lime inn {lines} linjer?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Slår du på bracketed paste i shellet, forsvinner dette spørsmålet.",
+  "terminalPane.cancel": "Avbryt",
+  "terminalPane.confirmOpeningAPathOutside": "Bekreft åpning av en sti utenfor prosjektet",
+  "terminalPane.openAPathOutsideThe": "Åpne en sti utenfor prosjektet?",
+  "terminalPane.opensInTheEditorYou": "Åpnes i redigeringsprogrammet du valgte i Innstillinger.",
+  "terminalPane.opensWithYourDefaultApplication": "Åpnes med standardprogrammet ditt for denne filen.",
+  "terminalPane.open": "Åpne",
+  "themeEditor.defaultTextInTheWell": "Standardtekst i brønnen",
+  "themeEditor.cursor": "Markør",
+  "themeEditor.copy": "Kopi av {name}",
+  "themeEditor.thisIsNotAPalette": "Dette er ikke en palett ennå.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "En lagret palett har allerede id-en {id}, og å lagre denne ville erstattet den. Gi denne sin egen id, eller åpne den paletten og rediger den.",
+  "themeEditor.writtenTo": "Skrevet til {path}",
+  "themeEditor.theColoursOf": "fargene i {name}",
+  "themeEditor.into": "inn i {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Lastet inn {editing} fra {picked}{editing2}. Ingenting lagres før du lagrer det.",
+  "themeEditor.editing": "Redigerer {name}",
+  "themeEditor.newPaletteFrom": "Ny palett fra {name}",
+  "themeEditor.cancel": "Avbryt",
+  "themeEditor.saveChanges": "Lagre endringer",
+  "themeEditor.saveAndApply": "Lagre og bruk",
+  "themeEditor.name": "Navn",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Tegnet for",
+  "themeEditor.aDarkBackground": "En mørk bakgrunn",
+  "themeEditor.aLightBackground": "En lys bakgrunn",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Sier hva disse fargetonene ble valgt mot. En palett tegnet for en lys side er svak å lese på den mørke terminalen.",
+  "themeEditor.note": "Notat",
+  "themeEditor.oneLineOnWhatThis": "Én linje om hva denne paletten er til. Vises i velgeren.",
+  "themeEditor.exportToAFile": "Eksporter til en fil",
+  "themeEditor.importFromAFile": "Importer fra en fil…",
+  "themeEditor.deleteConfirm": "Slett {name} · bekreft",
+  "themeEditor.keepIt": "Behold den",
+  "themeEditor.deletePalette": "Slett paletten",
+  "themeEditor.previewTerminal": "Forhåndsvisning · {name} terminal",
+  "themeEditor.oneColourIsNotA": "Én farge er ikke en hex-verdi ennå, så dette er den siste hele paletten.",
+  "themeEditor.contrastCannotBeMeasuredUntil": "Kontrasten kan ikke måles før hver farge er en hex-verdi.",
+  "themeEditor.whatTheWellIsRead": "det brønnen leses gjennom, der WCAG AA er {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "et programs egne utdata, uleselig under {aaLarge}:1",
+  "themeEditor.contrast": "Kontrast",
+  "themeEditor.aWarningNotABlock": "En advarsel, ikke en sperre: paletten lagres uansett.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi black er nøyaktig som brønnen, så et program som fyller en blokk med den, maler ingenting",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · målt på {name2}-terminalen, den som er i bruk",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "{n} palettplasser på {name}-terminalen · svakest er {name2} med {ratio} · {n2} under WCAG AA, noe som er vanlig for de lyse og dempede plassene",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi black · {ratio} · en fyllfarge og ikke en tekstfarge, så den måles og telles ikke ovenfor",
+  "themeEditor.swatch": "{key}-fargeprøve",
+  "threadPanel.noThreadOpenDescribeA":
+    "Ingen Thread er åpen. Beskriv en oppgave i meldingsfeltet nedenfor og send den med",
+  "threadPanel.theSendButton": "Send-knappen",
+  "threadPanel.nothingHasHappenedOnThis": "Ingenting har skjedd på denne Thread-en ennå.",
+  "threadPanel.typesThisAtTheFocused":
+    "Skriver dette ved prompten i panelet med fokus. Ingen Return sendes med; tastebindingene i shellet ditt gjelder.",
+  "threadPanel.plan": "Plan",
+  "threadPanel.resume": "Gjenoppta",
+  "threadPanel.tools": "Verktøy",
+  "threadPanel.edits": "Redigeringer",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Kostnad",
+  "threadRecord.inProgress": "pågår",
+  "threadRecord.toDo": "ikke startet",
+  "tmuxSessions.detach": "Koble fra",
+  "tmuxSessions.cancel": "Avbryt",
+  "tmuxSessions.attachAsTabs": "Koble til som faner",
+  "triggers.newTrigger": "Ny trigger",
+  "triggers.yourTriggersCouldNotBe": "Triggerne dine kunne ikke leses: {unavailable}",
+  "triggers.readingYourTriggers": "Leser triggerne dine…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin lagrer opptil {maxStored} triggere, og denne listen har allerede {n}. Ingenting ble lagt til.",
+  "triggers.theLastSaveIsStill": "Forrige lagring pågår fortsatt. Trykk Lagre igjen når den er ferdig.",
+  "triggers.nothingWasSaved": "Ingenting ble lagret. {blank}",
+  "triggers.nothingWasSaved2": "Ingenting ble lagret. {reason}",
+  "triggers.nothingWasSaved3": "Ingenting ble lagret. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Lagret. {n, plural, one {# trigger} other {# triggere}} matcher utdata nå.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Listen viser nå deres med endringene dine oppå; kontroller den, og lagre så.",
+  "triggers.matchingOutputNowOfStored":
+    "{inForce} matcher utdata nå, av {n} lagret her og {n2} i dette prosjektet. Opptil {maxEnabled} påslåtte triggere kompileres om gangen; opptil {maxStored} lagres.",
+  "triggers.ofTheseAreSwitchedOn":
+    "{enabled} av disse er slått på, og {maxEnabled} kompileres om gangen. Lagrer du denne listen, blir resten stående med navn uten å matche noe.",
+  "triggers.youHaveNoTriggers": "Du har ingen triggere.",
+  "triggers.addATrigger": "Legg til en trigger",
+  "triggers.belowWritesAPatternAnd":
+    "nedenfor skriver et mønster og ingenting annet: ingenting kjøres og ingenting sendes før en handling ber om det.",
+  "triggers.save": "Lagre",
+  "triggers.changesHereAreNotSaved": "Endringer her er ikke lagret, og matcher ingenting før de er det.",
+  "triggers.isSwitchedOn": "{name} er slått på",
+  "triggers.close": "Lukk",
+  "triggers.edit": "Rediger",
+  "triggers.remove": "Fjern",
+  "triggers.tervinCouldNotPutThis": "Tervin kunne ikke gi dette mønsteret til motoren: {reason}",
+  "triggers.editing": "Redigerer «{name}»",
+  "triggers.name": "Navn",
+  "triggers.patternMatchedOneLineAt":
+    "Mønster. Matches én linje om gangen, med escape-sekvenser allerede fjernet, så",
+  "triggers.and": "og",
+  "triggers.areTheEndsOfThe": "er endene på linjen.",
+  "triggers.sampleOutputPasteWhatA":
+    "Eksempelutdata. Lim inn det et panel skrev ut: denne teksten skannes av den samme motoren et panel kjører, uten panel, fil eller prosess bak.",
+  "triggers.whatAMatchDoesChosen":
+    "Hva et treff gjør, valgt her. En trigger som ikke ber om noe av det, matcher i stillhet.",
+  "triggers.saySoInTheNotice": "Si det i meldingsraden",
+  "triggers.oneLineNamingThisTrigger":
+    "Én linje som navngir denne triggeren og linjen den matchet, telt opp i stedet for gjentatt mens den fortsetter å matche.",
+  "triggers.noteTheMatchOnThe": "Noter treffet på Blocken",
+  "triggers.writesTheMatchedLineOnto":
+    "Skriver den matchede linjen på Blocken kommandoen kjørte i. Det krever en Block: et panel uten shell-integrasjon, eller ett som er åpnet rett inn på en annen maskin, matches og har ikke noe å skrive notatet på.",
+  "triggers.noOpenPaneIsForming":
+    "Ingen åpne paneler danner Blocks akkurat nå, så et notat har ikke noe å lande på.",
+  "triggers.runACommand": "Kjør en kommando",
+  "triggers.waitsForTheMatchedCommand":
+    "Venter til den matchede kommandoen er ferdig, og legger den så frem for Tervin Rules som en aktør uten tilsyn: den skrives ved prompten bare hvis en regel eller en person tillater det. En trigger som allerede kjører noe, starter det ikke på nytt, og et treff i et panel uten kommandogrenser avvises med navn.",
+  "triggers.startAThreadAboutThe": "Start en Thread om treffet",
+  "triggers.waitsForTheMatchedCommand2":
+    "Venter til den matchede kommandoen er ferdig, og starter så én Thread med prompten din og kommandoens utdata vedlagt.",
+  "triggers.attachTheOutputOfThe": "Legg ved utdataene fra kommandoen som matchet",
+  "triggers.theOnlyThingOnThis":
+    "Det eneste på denne siden som sender noe ut av denne maskinen, og det eneste samtykket som finnes til det. Uten det startes ingen Thread i det hele tatt.",
+  "triggers.thisTriggerAlsoAsksTo": "Denne triggeren ber også om å {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Lim inn utdata ovenfor for å se hvilke av linjene dette mønsteret matcher.",
+  "triggers.thePatternCompiledAndMatched":
+    "Mønsteret ble kompilert og matchet ingen linje i dette eksemplet, som er et annet svar enn et mønster som ikke kunne kompileres.",
+  "triggers.matchingLines": "{n, plural, one {# matchende linje} other {# matchende linjer}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numrene er de samme som en Block nummererer med, talt fra første linje med utdata.",
+  "triggers.lineCutToWhatThe": "linjen er kuttet til det skanneren leser",
+  "triggers.furtherMatchesWereFoundAnd":
+    "{suppressed} treff til ble funnet og ikke listet. Et mønster som når så langt i et innlimt eksempel, gjør det mot ekte utdata også.",
+  "triggers.onlyTheHeadOfThis":
+    "Bare begynnelsen av dette eksemplet ble skannet. Resten er lengre enn Tervin tester i én omgang, så ingenting hevdes om den verken i den ene eller andre retningen.",
+  "triggers.thisProjectHasNoCommitted": "Dette prosjektet har ingen committede triggere. De er en",
+  "triggers.inTheRepositoryWhichTervin": "i repoet, som Tervin leser og aldri skriver til.",
+  "triggers.openTheProjectDirectory": "Åpne prosjektmappen",
+  "triggers.showsWhereItGoes": "viser hvor den skal ligge.",
+  "triggers.offInTheFile": "av i filen",
+  "triggers.runs": "Kjører: {command}",
+  "triggers.startsAThread": "Starter en Thread: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(utdataene fra den matchede kommandoen er vedlagt)",
+  "triggers.noOutputAttachedSoNothing": "(ingen utdata er vedlagt, så ingenting starter)",
+  "triggers.asksToRunACommand":
+    "«{name}» ber om å kjøre en kommando, og kommandolinjen er tom. En tom kommandolinje trykker Return ved prompten i det panelet som matchet.",
+  "triggers.asksToStartAThread":
+    "«{name}» ber om å starte en Thread, og prompten er tom. Prompten er alt som ville blitt sendt.",
+  "triggers.theNoteOnTheBlock": "notatet på Blocken",
+  "triggers.theOutputItAttachesTo": "utdataene den legger ved en Thread",
+  "triggers.thePromptItWouldType": "prompten den ville skrevet kommandoen sin ved",
+  "triggers.noOpenPaneIsForming2":
+    "Ingen åpne paneler danner Blocks, så {what} {n, plural, one {har} other {har}} ingenting å feste seg til. Et treff rapporteres fortsatt.",
+  "universalSearch.anyTime": "Når som helst",
+  "universalSearch.pastDay": "Siste døgn",
+  "universalSearch.pastWeek": "Siste uke",
+  "universalSearch.pastMonth": "Siste måned",
+  "universalSearch.and": "{controls} og {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "{n, plural, one {Filteret} other {Filtrene}} {named} kunne ikke bygges: {reasons} {n, plural, one {Det mangler} other {De mangler}} her fordi en lesing feilet, ikke fordi det ikke er noe å velge mellom.",
+  "universalSearch.blocks": "Blocks",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Ingen Block matcher «{query}». Blocks krever shell-integrasjon: kjør en kommando i en terminal, så kan teksten, utdataene og sluttkoden søkes opp her.",
+  "universalSearch.prompts": "Prompter",
+  "universalSearch.noPromptOrReplyMatches":
+    "Ingen prompt eller svar matcher «{query}». En agents resonnering holdes med vilje utenfor indeksen, så en frase som bare sto der, kan ikke finnes.",
+  "universalSearch.files": "Filer",
+  "universalSearch.noFileMatchesTheIndex":
+    "Ingen fil matcher «{query}». Indeksen går gjennom det åpne prosjektet og respekterer .gitignore, så en fil utenfor prosjektroten, eller en git ignorerer, søkes det ikke i.",
+  "universalSearch.commits": "Commits",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Ingen commit matcher «{query}». Det søkes i emnelinjer, forfatternavn og starten på en sha, i den nyeste historikken til dette repoet.",
+  "universalSearch.sessions": "Økter",
+  "universalSearch.noSessionMatches": "Ingen økt matcher «{query}».",
+  "universalSearch.branch": "Branch",
+  "universalSearch.agent": "Agent",
+  "universalSearch.host": "Vert",
+  "universalSearch.tag": "Tag",
+  "universalSearch.thereIsNoFocusedPane": "Det er ikke noe panel med fokus å sette «{command}» inn i.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Denne utgaven vet ikke hva kilden «{source}» søker i, så den kan ikke si hva som ville matchet her. Verten er nyere enn dette grensesnittet.",
+  "universalSearch.typeToSearchWhatThe":
+    "Skriv for å søke i det de åpne panelene holder, kommandoene du har kjørt, promptene og svarene i hver Thread, navnene og teksten i filene i dette prosjektet og commits i dette repoet.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Blocks, prompter, filnavn og commits ble ikke søkt i.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter skriver en kommando ved prompten i panelet med fokus. Ingen Return sendes med; tastebindingene i shellet ditt gjelder. En prompt åpner sin Thread; en linje i scrollback åpner panelet den står i, og en linje i en fil åpner filen der.",
+  "universalSearch.searching": "Søker…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Bare det Threadene til {agent} har kjørt. En kommando du skrev i et vanlig panel, har ingen Thread, så den er ikke her selv om den matcher.",
+  "universalSearch.thereIsNoTableBehind":
+    "Det er ingen tabell bak disse, så dette er ikke det samme svaret som «ingenting matchet».",
+  "universalSearch.undrawn":
+    "Denne kilden rapporterte {n, plural, one {# treff} other {# treff}}, og denne utgaven kunne ikke tegne {n, plural, one {det} other {dem}}.",
+  "universalSearch.notSearched": "ikke søkt i",
+  "universalSearch.matches": "{n, plural, one {# treff} other {# treff}}",
+  "universalSearch.soFar": "{counted} så langt",
+  "universalSearch.theMostAskedFor": "{counted} · de mest etterspurte",
+  "universalSearch.aPaneThatHasClosed": "et panel som er lukket",
+  "universalSearch.and2": "{set} og {last}",
+  "universalSearch.open": "åpne",
+  "webPage.webPage": "nettside: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Først og fremst en terminal. Agenter kjører ved siden av shellet ditt, og Tervin fører logg over hva hver av dem gjorde.",
+  "welcome.whereAgentsAreStarted": "Hvor agenter startes",
+  "welcome.from": "Fra",
+  "welcome.agents": "Agenter",
+  "welcome.n3OrACardOn": "(⌘3) eller et kort på",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). En agent som startes der, kjører under Tervin Rules, i sitt eget git-worktree med mindre du velger prosjektmappen.",
+  "welcome.anAgentYouTypeInto": "En agent du selv skriver inn i et panel, for eksempel",
+  "welcome.isRecordedAsAThread":
+    ", registreres som en Thread, men er ikke gatet: Tervin ser hva den gjør og kan ikke stoppe den.",
+  "welcome.whatObservedMeans": "Hva «observert» betyr",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin så handlingen og kunne ikke stoppe den. Der en runtime venter på Tervins svar, sier grensesnittet godkjent eller avslått; der den ikke gjør det, sier det observert, aldri godkjent.",
+  "welcome.offUntilYouTurnThem": "Av til du slår dem på",
+  "welcome.externalControl": "Ekstern styring:",
 };
 
 export const READ: LanguageFile["READ"] = {};
