@@ -6,7 +6,7 @@ marks, no advertising. A sentence that says what Tervin does not know keeps sayi
 ## Stays as it is
 
 Tervin's own nouns, with their capital: Block, Thread, Rules (Tervin Rules), Ledger, Board, Review,
-Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode, Quick terminal.
+Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode.
 
 What Dutch developers say in English: agent, branch, checkpoint, clone, commit, diff, endpoint,
 gate, hook, hunk, merge, notebook, prompt, pull request, push, rebase, remote, repository, runtime,
@@ -25,6 +25,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | audit log | auditlog | |
 | change set | wijzigingenset | |
 | chord | toetscombinatie | |
+| composer | berichtveld | |
 | command | opdracht | the command line is "opdrachtregel" |
 | command palette | opdrachtenpalet | a colour palette is "kleurenpalet" |
 | deny, denied | weigeren, geweigerd | |
@@ -50,7 +51,10 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | seal | zegel | |
 | secret | geheim | |
 | session | sessie | |
-| sign in | inloggen | |
+| sign in | aanmelden | |
+| quick terminal | snelle terminal | |
+| save | bewaren | not "opslaan" |
+| scrollback | scrollback | what a pane holds; "uitvoer" is what a command printed |
 | split | splitsing, splitsen | |
 | turn | beurt | |
 | undo | ongedaan maken | |
