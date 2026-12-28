@@ -29,6 +29,7 @@ export const LANGUAGES = {
   es: { name: "Español", load: () => import("./languages/es") },
   fr: { name: "Français", load: () => import("./languages/fr") },
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
+  sl: { name: "Slovenščina", load: () => import("./languages/sl") },
   "zh-Hans": { name: "简体中文", load: () => import("./languages/zh-Hans") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
 
