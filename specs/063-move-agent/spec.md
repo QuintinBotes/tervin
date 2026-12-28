@@ -2,7 +2,7 @@
 
 **Feature Branch**: `designs-1228` (cut from `origin/v3-p4-models` at `d7773235`)
 **Created**: 2026-12-28
-**Status**: Draft for the owner. Nothing is built.
+**Status**: Accepted. The owner accepted every recommended answer on 2026-12-28. T001 is done (`seen.md`); how it is built is in `plan.md`.
 **Input**: issue #1035. It builds on spec 045 (a Task on another machine).
 
 ## In short
@@ -28,12 +28,15 @@ along. Once there, **Tervin cannot stop its commands or ask you about them**, an
 1. On a Task whose agent is resting: **Move to another machine…** While it works or waits for an answer the button is
    off and says why.
 2. They choose a machine from their own `ssh` settings and the project's folder there.
-3. The sheet shows, before anything is sent:
+3. **Check** asks that machine what it has. It is told the folder's path and nothing else. The sheet then shows, before
+   any of the work or the conversation is sent:
    - The machine and its key. **"There, Tervin cannot stop its commands or ask you about them. The agent's own
      questions will wait in its pane."**
    - What goes: commits not on the machine, changed files by name, new files by name, and sizes.
-   - The conversation, with its size: **"It holds everything the agent read or printed here, also any secret."**
-   - What stays: ignored files by name (such as `.env`), and any background command.
+   - The conversation, with its size: **"It holds everything the agent read or printed here, also any secret."** It is
+     one file, and for a larger one also the folder `<id>/` beside it (`subagents/`, `tool-results/`). Both go.
+   - What stays: ignored files by name (such as `.env`), any background command, and Claude Code's `file-history/`, so
+     `/rewind` there cannot bring files back from before the move.
    - Checks made there: git, tmux, the same version of Claude Code, room on the disk.
 4. **Move** or **Cancel**. Then each step is named: Stopping here. Packing. Sending. Checking there. Starting there.
 5. The Task then says "On build-1, not gated by Tervin", with its pane. The Mac's copy stays, marked **Moved**, and
@@ -105,7 +108,7 @@ Steps 1 to 6 can be taken back in full. Only step 7 can end in "not known".
 | Tervin or the Mac ends midway | The record is read at start; steps 1 to 6 are taken back | |
 | Something the agent started still runs here | Stopping reports what is left; the move stops | A process that left its group is not seen |
 | The person runs `claude --resume` by hand | Not prevented. The sheet says so | Two would write apart, in two copies |
-| The host lies, or is somebody else's | Its key is shown and compared. Tervin sends nothing before Move | **Everything sent is then that machine's to read.** So is the agent's sign-in there |
+| The host lies, or is somebody else's | Its key is shown and compared. Before Move it is told only the path of the folder | **Everything sent is then that machine's to read.** So is the agent's sign-in there |
 | A secret is in the conversation | Said before. Tervin does not claim to have searched it | |
 | The conversation names paths of this Mac | The agent is told, as its first message there, that its folder changed. The sheet shows that message | It may still try an old path |
 
@@ -149,8 +152,11 @@ conversation and sees the same three things. With the network cut at any step, i
 
 ## Not verified
 
-- Nothing was run, and no paid agent was started. That a conversation resumes in another folder on another machine is
-  **not** something Claude Code's documents promise; they describe resuming by path. T001 settles it.
-- Whether a conversation is only that one file. Claude Code may keep parts beside it; T001 looks.
+- That a conversation resumes in another folder was seen once, on one Mac, by its path (`seen.md`). On another machine
+  it was not tried, and Claude Code's documents do not promise it.
+- That Claude Code goes on in the file it is given when that file already lies at
+  `<config>/projects/<folder's name>/<id>.jsonl`, where the build puts it. Later turns were seen written as `<id>.jsonl`
+  beside the file given.
+- Whether a resume needs the folder `<id>/`. It is sent.
 - Moving a Codex conversation was not looked into far enough to say anything.
 - 045 has been seen only on the test server on this Mac, by its own words (`remote.rs:45-49`), not on a real host.
