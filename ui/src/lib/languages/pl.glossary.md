@@ -13,9 +13,9 @@ Plurals take `one`, `few`, `many` and `other`, each with its own case
 ## Stays as it is
 
 Tervin's own nouns, with their capital: Block, Thread, Rules (Tervin Rules), Ledger, Board, Review,
-Graph, Task, Spec, Role, Run, Launchpad, Sleepy Mode. Where Polish grammar needs a case or a plural,
+Graph, Task, Spec, Run, Launchpad, Sleepy Mode. Where Polish grammar needs a case or a plural,
 Block, Thread, Ledger, Board, Task, Spec and Run take the ending without an apostrophe
-(Threadu, Thready, Taska, Tasków, Blocki, na Boardzie). Rules, Role, Review and Graph do not change.
+(Threadu, Thready, Taska, Tasków, Blocki, na Boardzie). Rules, Review and Graph do not change. Role is the ordinary noun "rola", declined (roli, rolą, role).
 
 What Polish developers say in English: agent, branch, checkpoint, commit, diff, endpoint, hook,
 hunk, merge, notebook, prompt, pull request, push, rebase, runtime, scrollback, shell, stash, token,

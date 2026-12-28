@@ -131,8 +131,8 @@ export const LINES: LanguageFile["LINES"] = {
   "sideTab.clean": "bez zmian",
   "sideTab.files":
     "{n, plural, one {zmieniony # plik} few {zmienione # pliki} many {zmienionych # plików} other {zmienionego # pliku}}",
-  "sideTab.lines": "dodane linie: {added}, usunięte: {removed}",
-  "sideTab.linesNotCounted": "Linii nie policzono.",
+  "sideTab.lines": "dodane wiersze: {added}, usunięte: {removed}",
+  "sideTab.linesNotCounted": "Wierszy nie policzono.",
   "sideTab.moreAgents": "jeszcze {n}+",
   "sideTab.pull.open": "otwarty",
   "sideTab.pull.draft": "szkic",
@@ -143,14 +143,14 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.label.sideTabs": "Karty boczne",
   "settings.sideTab.folder": "Folder",
   "settings.sideTab.branch": "Branch",
-  "settings.sideTab.changes": "Zmienione linie",
+  "settings.sideTab.changes": "Zmienione wiersze",
   "settings.sideTab.agent": "Agent",
   "settings.sideTab.pull": "Pull request",
   "settings.sideTab.pull.hint":
     "Widać je, gdy karty są po lewej albo po prawej. Pull request pyta github.com przez twoje własne gh, podając nazwy repozytorium i brancha. Jest wyłączone, dopóki tego nie włączysz.",
   "settings.changes.name.sideTabFolder": "Folder w kartach bocznych",
   "settings.changes.name.sideTabBranch": "Branch w kartach bocznych",
-  "settings.changes.name.sideTabChanges": "Zmienione linie w kartach bocznych",
+  "settings.changes.name.sideTabChanges": "Zmienione wiersze w kartach bocznych",
   "settings.changes.name.sideTabAgent": "Agent w kartach bocznych",
   "tabMenu.pin": "Przypnij kartę",
   "tabMenu.unpin": "Odepnij kartę",
@@ -219,17 +219,17 @@ export const LINES: LanguageFile["LINES"] = {
   "farshell.offer": "Pokaż jego polecenia jako karty",
   "farshell.title": "Pokaż jako karty to, co uruchamia tutejszy shell",
   "farshell.sends":
-    "Tervin wpisuje tę linię, w całości tak, jak ją widzisz, i jeden Return do shella w środku",
+    "Tervin wpisuje ten wiersz, w całości tak, jak go widzisz, i jeden Return do shella w środku",
   "farshell.changes":
     "Zmienia ten shell do czasu jego zakończenia i nie tworzy tam żadnego pliku. Działa w bash 5.1 lub nowszym i w zsh. Druga połowa przypisuje tam klawisz, który Tervin naciska tylko wtedy, gdy otwierasz podpowiedzi.",
-  "farshell.history.bash": "bash dostaje polecenie, aby usunąć tę linię z historii.",
+  "farshell.history.bash": "bash dostaje polecenie, aby usunąć ten wiersz z historii.",
   "farshell.history.zsh":
-    "zsh zostawia tę linię w historii, którą może tam zapisać do swojego pliku historii, o ile nie ustawiono HIST_IGNORE_SPACE.",
+    "zsh zostawia ten wiersz w historii i może go tam zapisać do swojego pliku historii, o ile nie ustawiono HIST_IGNORE_SPACE.",
   "farshell.history.unknown":
-    "bash dostaje polecenie, aby usunąć tę linię z historii. zsh ją zostawia i może ją tam zapisać do swojego pliku historii, o ile nie ustawiono HIST_IGNORE_SPACE.",
+    "bash dostaje polecenie, aby usunąć ten wiersz z historii. zsh go zostawia i może go tam zapisać do swojego pliku historii, o ile nie ustawiono HIST_IGNORE_SPACE.",
   "farshell.word":
     "Karty pokazują potem to, co zgłasza ten shell. Tervin nie może tego sprawdzić i nie uruchamia tam żadnych kroków.",
-  "farshell.send": "Wyślij tę linię",
+  "farshell.send": "Wyślij ten wiersz",
   "farshell.again": "Spróbuj ponownie",
   "farshell.close": "Zamknij",
   "farshell.waiting": "Wysłano. Czekanie na odpowiedź shella, najwyżej {n} s.",
@@ -237,7 +237,7 @@ export const LINES: LanguageFile["LINES"] = {
   "farshell.asking": "Pytanie shella wewnątrz `{command}`…",
   "farshell.completes":
     "Shell wewnątrz `{command}` zaproponował to, na swojej maszynie. Tervin nie może tego sprawdzić. Zapytanie wysłało mu jeden klawisz i niczego nie wpisało.",
-  "farshell.none": "Shell wewnątrz `{command}` nie zaproponował niczego dla tej linii.",
+  "farshell.none": "Shell wewnątrz `{command}` nie zaproponował niczego dla tego wiersza.",
   "farshell.cut": "Jest ich więcej, niż czyta Tervin, więc części brakuje.",
   "farshell.left":
     "{n, plural, one {# nazwa wymaga cytowania i nie jest} few {# nazwy wymagają cytowania i nie są} many {# nazw wymaga cytowania i nie jest} other {# nazwy wymaga cytowania i nie jest}} na liście. Własny Tab tego shella potrafi ją wpisać.",
@@ -351,7 +351,7 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.command": "Polecenie",
   "partner.sendsTo": "Wysyła do",
   "partner.sends": "Wysyła",
-  "partner.allowedBy": "Zezwolenie z",
+  "partner.allowedBy": "Dozwolone przez",
   "partner.requested": "Zadanie dla partnera",
   "partner.confirm": "Wyślij do partnera",
   "partner.launching": "Uruchamianie stack-partner…",
@@ -363,7 +363,7 @@ export const LINES: LanguageFile["LINES"] = {
   "partner.observed": "Zaobserwowane przez Tervina",
   "partner.selfReported": "{agent}, przez stack-partner (zgłoszone przez niego samego): {text}",
   "partner.noAnswer": "Partner nie zostawił ustrukturyzowanej odpowiedzi.",
-  "partner.saidLast": "Ostatnia linia błędu {agent}: {line}",
+  "partner.saidLast": "Ostatni wiersz błędu {agent}: {line}",
   "partner.invalid": "last.json nie pasuje do schematu {schema} stack-partner: {violation}",
   "partner.stateDir":
     "Pliki: {path} (packet.md, events.jsonl, stderr.log; Tervin odczytał last.json, a gdy go brakowało, koniec stderr.log)",
@@ -1139,7 +1139,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.actor.sidecar":
     "Sidecar {name} z katalogu .tervin/ tego projektu, uruchomiony przez Tervina: żądanie niosło nonce, który dał mu Tervin. Proces działający jako ty, który odczytałby środowisko sidecara, miałby ten sam nonce.",
   "ledger.actor.extension":
-    "Program rozszerzenia {id}, o którego uruchomienie poproszono. Rozstrzygnęły o tym Tervin Rules, a Tervin nie zatrzymuje tego, co program robi sam.",
+    "Program rozszerzenia {id}, uruchamiany na twoją prośbę. Rozstrzygnęły o tym Tervin Rules, a Tervin nie zatrzymuje tego, co program robi sam.",
   "ledger.actor.unresolved":
     "Tervin nie potrafił stwierdzić, kto to uruchomił. Uruchomiło się w panelu otwartym dla Threadu i nie dopasowano do tego żadnego widzianego przez Tervina wysłania.",
   "ledger.actor.unreadable":
@@ -1446,11 +1446,11 @@ export const LINES: LanguageFile["LINES"] = {
   "deck.forget": "Zapomnij",
   "deck.forget.why": "Zapomnij „{title}”: oś czasu znika, jego Blocki zostają",
   "agents.role.none": "bez roli",
-  "agents.role.why": "Role, którą dostał Task, który uruchomił ten Thread, tak jak była przy uruchomieniu.",
+  "agents.role.why": "Rola, którą dostał Task, który uruchomił ten Thread, tak jak była przy uruchomieniu.",
   "agents.role.level.why":
-    "Role, pod którą uruchomiono ten Thread, i jej poziom uprawnień ustalony przy uruchomieniu. Poziom jest surowszy od twoich reguł, nigdy luźniejszy, i obejmuje działania, o które ten agent pyta Tervina.",
+    "Rola, pod którą uruchomiono ten Thread, i jej poziom uprawnień ustalony przy uruchomieniu. Poziom jest surowszy od twoich reguł, nigdy luźniejszy, i obejmuje działania, o które ten agent pyta Tervina.",
   "agents.role.none.why":
-    "Tego Threadu nie uruchomiono z Taska z Role, więc żadnej nie wskazano. Profil nazywa konfigurację, a identyfikator runtime'u program, i żadne z nich nie jest Role.",
+    "Tego Threadu nie uruchomiono z Taska z rolą, więc żadnej nie wskazano. Profil nazywa konfigurację, a identyfikator runtime'u program, i żadne z nich nie jest rolą.",
   "agents.spec.none": "brak specu",
   "agents.spec.none.why":
     "Nic w tej kompilacji nie pisze specu, więc żaden Thread nie ma do czego linkować. Powierzchnia Specs uzupełnia to w fazie 3.",
@@ -1637,7 +1637,7 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kept.unread":
     "Tervin nie mógł poszukać agentów działających, gdy był zamknięty, więc któryś może nadal działać: {reason}",
   "threads.resume.offer":
-    "Wznów, w jego menu, uruchamia go od nowa przez własne wznawianie runtime'u, tam, gdzie działał, z profilem, trybem, Role i limitem tokenów z jego zapisu. Tervin nie wysyła mu promptu, a tura, w której był, nie jest przez Tervina kontynuowana.",
+    "Wznów, w jego menu, uruchamia go od nowa przez własne wznawianie runtime'u, tam, gdzie działał, z profilem, trybem, rolą i limitem tokenów z jego zapisu. Tervin nie wysyła mu promptu, a tura, w której był, nie jest przez Tervina kontynuowana.",
   "threads.resume.unrecorded":
     "Tervin nie ma zapisu, jak uruchomiono ten Thread, więc nie może go wznowić: uruchomiono go, zanim Tervin zaczął go przechowywać, widziano go w panelu, działał w kontenerze albo został zatrzymany.",
   "threads.resume.noSession":
@@ -1761,7 +1761,7 @@ export const LINES: LanguageFile["LINES"] = {
   "thread.briefing.refusals":
     "{n, plural, one {Jedno działanie zatrzymano i idzie razem z briefingiem:} few {# działania zatrzymano i idą razem z briefingiem:} many {# działań zatrzymano i idą razem z briefingiem:} other {# działania zatrzymano i idą razem z briefingiem:}}",
   "thread.briefing.refusalsRefused":
-    "{n, plural, one {Jednego działania odmówiono i idzie razem z briefingiem:} few {# działaniom odmówiono i idą razem z briefingiem:} many {# działaniom odmówiono i idą razem z briefingiem:} other {# działania odmówiono i idą razem z briefingiem:}}",
+    "{n, plural, one {Jedno działanie dostało odmowę i idzie razem z briefingiem:} few {# działania dostały odmowę i idą razem z briefingiem:} many {# działań dostało odmowę i idzie razem z briefingiem:} other {# działania dostało odmowę i idzie razem z briefingiem:}}",
   "thread.briefing.refusalTo": ", dla {who} przed tym Threadem",
   "thread.briefing.undrawn": "jeszcze {n}, wymienione w briefingu poniżej.",
   "thread.briefing.notPredictive":
@@ -3678,7 +3678,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.agentSkills.readBy": "według dokumentacji czytany przez {hosts}",
   "settings.agentSkills.readByNone": "żaden host potwierdzony przez Tervina nie czyta tego katalogu",
   "settings.agentSkills.projectNotOffered":
-    "Nieoferowane dla Role: zgody na umiejętności projektu nie zbudowano. Host może je wczytać z projektu, cokolwiek tu postanowiono.",
+    "Nieoferowane dla roli: zgody na umiejętności projektu nie zbudowano. Host może je wczytać z projektu, cokolwiek tu postanowiono.",
   "settings.agentSkills.scripts":
     "{n, plural, one {# skrypt. Tervin go nie uruchamia.} few {# skrypty. Tervin żadnego z nich nie uruchamia.} many {# skryptów. Tervin żadnego z nich nie uruchamia.} other {# skryptu. Tervin żadnego z nich nie uruchamia.}}",
   "settings.agentSkills.other": "Inna umiejętność o nazwie {name} jest w {folder}.",
@@ -3843,7 +3843,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.hint":
     "Jako co uruchamiany jest Task: nazwa, kafelek, akcent i tekst. Definiowane dla każdego projektu, a uruchomienie zapisuje wybraną.",
   "settings.roleForm.hint":
-    "Kształt kafelka to jeden z pięciu z projektu graficznego, a jego kolor to akcent Role. Jest rysowany obok nazwy, więc nigdy nie jest jedyną rzeczą mówiącą, która to Role.",
+    "Kształt kafelka to jeden z pięciu z projektu graficznego, a jego kolor to akcent roli. Jest rysowany obok nazwy, więc nigdy nie jest jedyną rzeczą mówiącą, która to rola.",
   "settings.roles.held":
     "Trzyma ją {live, plural, one {# Task na Boardzie} few {# Taski na Boardzie} many {# Tasków na Boardzie} other {# Taska na Boardzie}} i {archived, plural, one {# zarchiwizowany Task} few {# zarchiwizowane Taski} many {# zarchiwizowanych Tasków} other {# zarchiwizowanego Taska}}, policzone przy odczycie tej listy.",
   "settings.roles.unassign":
@@ -3853,7 +3853,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.roles.recount":
     "Lista mówiła: {live} na Boardzie i {archived} zarchiwizowanych; to policzyło usunięcie.",
   "settings.roles.unbound":
-    "Zdefiniowana, zanim Role były przypisane do projektów, więc oferowana jest w każdym projekcie i mogą ją trzymać Taski w każdym z nich. Zapisanie tutaj wiąże ją z tym.",
+    "Zdefiniowana, zanim role były przypisane do projektów, więc oferowana jest w każdym projekcie i mogą ją trzymać Taski w każdym z nich. Zapisanie tutaj wiąże ją z tym.",
   "settings.clipboard.hint":
     "Program w panelu może poprosić o schowek przez OSC 52, a przez SSH ten program jest na innej maszynie. Zapytaj wymienia host i pierwszy wiersz na pasku powiadomień. Celowo nie ma tu Zezwól: obejmowałoby każdy panel i host naraz. O stałym zezwoleniu odpowiada się dla jednej wskazanej maszyny, poniżej. Host to to, co shell zgłosił przez OSC 7, więc sesja ssh bez integracji z shellem jest zapamiętana jako ta maszyna, a nie ona sama.",
   "settings.label.clipboardReadsFromPrograms": "Odczyty schowka przez programy",
@@ -4280,13 +4280,13 @@ export const LINES: LanguageFile["LINES"] = {
   "tasks.consent.unobserved":
     "Sekwencja zatrzymuje się na pierwszym nieudanym kroku, a panel z fokusem nie może zgłosić, co zrobił krok, więc nic nie jest do niego wysyłane.",
   "tasks.consent.ready":
-    "To własne wiersze pliku, razem z dziurami. Każdy trafia do Tervin Rules, jest wpisywany przy znaku zachęty panelu z fokusem i wysyłany, a run zatrzymuje się na pierwszym nieudanym kroku.",
+    "To własne wiersze pliku, razem z lukami. Każdy trafia do Tervin Rules, jest wpisywany przy znaku zachęty panelu z fokusem i wysyłany, a run zatrzymuje się na pierwszym nieudanym kroku.",
   "tasks.triggers.reading": "Odczytywanie twoich triggerów…",
   "tasks.triggers.inForce": "obowiązuje: {n}",
   "tasks.trigger.fromProject": "z .tervin/",
   "tasks.trigger.fromProject.why":
     "Zacommitowane do .tervin/triggers.toml tego projektu. Tervin czyta ten katalog i nigdy go nie zapisuje, więc tego nie można edytować tutaj ani w Ustawieniach.",
-  "tasks.trigger.neverMatched": "Nie dopasował od otwarcia tego okna",
+  "tasks.trigger.neverMatched": "Nie było trafienia od otwarcia tego okna",
   "tasks.trigger.lastMatched": "Ostatnio dopasował {at}",
   "tasks.background.count": "w tej sesji: {n}",
   "tasks.background.running": "działa: {n}",
@@ -4354,7 +4354,7 @@ export const LINES: LanguageFile["LINES"] = {
   "unknot.cut": "pokazane: {n}, ucięte limitem Unknot",
   "unknot.confidence": "pewność {value}",
   "unknot.mcp":
-    "wewnątrz runu Unknot serwery MCP spoza mcp.allowed_servers Unknot są odrzucane przez hooki Unknot",
+    "wewnątrz runu Unknot serwery MCP spoza mcp.allowed_servers Unknot dostają odmowę od hooków Unknot",
   "unknot.verdict":
     "Zatwierdzenie zmiany w Unknot jest osobne: `unknot approve {slice} --role <role> --as <you>` w panelu, w którym piszesz; ten slice jest {state} według unknot",
   "unknot.override": "Zatwierdź mimo Unknot",
@@ -4614,7 +4614,7 @@ export const LINES: LanguageFile["LINES"] = {
   "paneHead.agentCommands":
     "{n, plural, one {# polecenie działa} few {# polecenia działają} many {# poleceń działa} other {# polecenia działa}}",
   "decisions.gate.enforced_allow": "Zezwolone",
-  "decisions.gate.enforced_deny": "Odrzucone",
+  "decisions.gate.enforced_deny": "Odmówione",
   "decisions.gate.enforced_unanswered": "Bez odpowiedzi",
   "decisions.gate.observed": "Zaobserwowane",
   "decisions.gate.ungated": "Nie pytano",
@@ -4947,7 +4947,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Odtwarzanie z zapisanego śladu. Żaden model nie jest wywoływany i żaden plik nie jest zapisywany.",
   "graph.inspector.runtime": "Runtime",
   "graph.inspector.state": "Stan",
-  "graph.inspector.role": "Role",
+  "graph.inspector.role": "Rola",
   "graph.inspector.role.none": "Nie zapisano roli",
   "graph.inspector.task": "Task",
   "graph.inspector.task.none": "Żaden zapieczętowany Run nie nazywa Taska",
@@ -4976,7 +4976,7 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.handoffs": "Przekazania",
   "graph.inspector.handoffs.none": "nie zapisano",
   "graph.inspector.handoffs.packet": "zaczął od pakietu zbudowanego przez Tervina",
-  "graph.gate.refused": "odrzucone",
+  "graph.gate.refused": "odmówione",
   "graph.gate.allowed": "dozwolone",
   "graph.gate.observed": "zaobserwowane",
   "graph.gate.open": "decyzja otwarta",
@@ -5167,7 +5167,7 @@ export const LINES: LanguageFile["LINES"] = {
   "usage.routines.some":
     "{n, plural, one {# rutyna odpaliła lub pominęła datę} few {# rutyny odpaliły lub pominęły datę} many {# rutyn odpaliło lub pominęło datę} other {# rutyny odpaliło lub pominęło datę}} w tym okresie.",
   "usage.routines.count":
-    "odpalone: {fired}, pominięte: {missed}; uruchomione: {launched}, z nich wstrzymane na ciebie: {held}, nieudane: {failed}; odrzucone: {refused}, nie ruszyły: {notStarted}",
+    "odpalone: {fired}, pominięte: {missed}; uruchomione: {launched}, z nich wstrzymane na ciebie: {held}, nieudane: {failed}; odmówione: {refused}, nie ruszyły: {notStarted}",
   "usage.routines.unfinished":
     "{n, plural, one {# odpalenie nie ma zapisanego końca i nie jest liczone} few {# odpalenia nie mają zapisanego końca i nie są liczone} many {# odpaleń nie ma zapisanego końca i nie jest liczonych} other {# odpalenia nie ma zapisanego końca i nie jest liczone}} jako odpalone.",
   "usage.routines.unread":
@@ -5246,7 +5246,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approvalSheet.stoppable": "Można zatrzymać",
   "approvalSheet.afterwards": "Potem",
   "approvalSheet.tervinCannotUndoItYour":
-    "Tervin nie może tego cofnąć. Twoja odpowiedź trafia do dziennika audytu, w Ustawienia, Reguły.",
+    "Tervin nie może tego cofnąć. Twoja odpowiedź trafia do dziennika audytu, w Ustawieniach, w sekcji Reguły.",
   "approvalSheet.workingDirectory": "Katalog roboczy",
   "approvalSheet.host": "Host",
   "approvalSheet.whateverYouChooseGoesTo":
@@ -5781,7 +5781,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.newNotebook": "Nowy notebook",
   "notebook.belowWritesOneAMarkdown": "poniżej tworzy taki: plik markdown w",
   "notebook.committedToTheRepositoryHolding":
-    ", commitowany do repozytorium, z prozą i komórkami poleceń uruchamianymi po jednym.",
+    ", zacommitowany do repozytorium, z prozą i komórkami poleceń uruchamianymi po jednym.",
   "notebook.commands":
     "{n, plural, one {# polecenie} few {# polecenia} many {# poleceń} other {# polecenia}}",
   "notebook.runs": "{n, plural, one {# run} few {# runy} many {# runów} other {# runa}}",
@@ -5812,7 +5812,7 @@ export const LINES: LanguageFile["LINES"] = {
   "notebook.exportWritesTheMarkdownWhere":
     "Eksport zapisuje markdown tam, gdzie go skierujesz na tej maszynie. Nic nie jest nigdzie wysyłane.",
   "notebook.thisPutsWhatEachRun":
-    "To wstawia do eksportowanego pliku to, co wypisał każdy run. Wyjście często zawiera token, nazwę hosta albo katalog domowy; commitowany notebook nigdy go nie zawiera.",
+    "To wstawia do eksportowanego pliku to, co wypisał każdy run. Wyjście często zawiera token, nazwę hosta albo katalog domowy; zacommitowany notebook nigdy go nie zawiera.",
   "notebook.whatEachRunPrintedStays":
     "To, co wypisał każdy run, zostaje w historii Blocków i nie ma go w pliku.",
   "notebook.theExportIsTheFile":
@@ -5886,7 +5886,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Przeszukiwanie zagnieżdżone osiągnęło limit; głębiej w drzewie mogą być inne. Większość agentów czyta AGENTS.md w korzeniu projektu.",
   "projectInstructions.anAgentsMdYouCommit":
     "AGENTS.md, który commitujesz w korzeniu projektu, czyta większość agentów, w tym Claude Code i Codex; Tervin wymienia, co tam jest, i nic z tego nie zapisuje.",
-  "projectInstructions.personalNotCommitted": "· osobisty, niecommitowany",
+  "projectInstructions.personalNotCommitted": "· osobisty, niezacommitowany",
   "projectInstructions.theNestedSearchWasCapped2":
     "Przeszukiwanie zagnieżdżone osiągnęło limit, więc może być tego więcej.",
   "projectInstructions.mcpServers": "Serwery MCP",
@@ -6258,7 +6258,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Znaleziono jeszcze trafienia, których nie wymieniono: {suppressed}. Wzorzec, który dochodzi do tego na wklejonej próbce, dojdzie do tego i na prawdziwym wyjściu.",
   "triggers.onlyTheHeadOfThis":
     "Przeskanowano tylko początek tej próbki. Reszta jest dłuższa niż to, co Tervin testuje naraz, więc nic o niej nie twierdzi w żadną stronę.",
-  "triggers.thisProjectHasNoCommitted": "Ten projekt nie ma commitowanych triggerów. To są",
+  "triggers.thisProjectHasNoCommitted": "Ten projekt nie ma zacommitowanych triggerów. To są",
   "triggers.inTheRepositoryWhichTervin": "w repozytorium, które Tervin czyta i nigdy nie zapisuje.",
   "triggers.openTheProjectDirectory": "Otwórz katalog projektu",
   "triggers.showsWhereItGoes": "pokazuje, gdzie trafia.",
@@ -6415,7 +6415,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workflows.cancel": "Anuluj",
   "workspaceDirectory.readingThisProjectsTervinDirectory": "Odczyt katalogu .tervin/ tego projektu…",
   "workspaceDirectory.thisProjectHasNoTervin":
-    "Ten projekt nie ma katalogu .tervin/. To zwykły katalog commitowany do repozytorium, z workflow, notebookami, zapisanymi poleceniami i konfiguracjami uruchomienia, które dostaje każdy pracujący nad repozytorium.",
+    "Ten projekt nie ma katalogu .tervin/. To zwykły katalog zacommitowany do repozytorium, z workflow, notebookami, zapisanymi poleceniami i konfiguracjami uruchomienia, które dostaje każdy pracujący nad repozytorium.",
   "workspaceDirectory.thisProjectHasATervin":
     "Ten projekt ma katalog .tervin/ i jeszcze nic w nim nie ma. Workflow i triggery to pliki, które do niego commitujesz; notebooki pisze",
   "workspaceDirectory.newNotebook": "Nowy notebook",
@@ -6446,7 +6446,7 @@ export const LINES: LanguageFile["LINES"] = {
   "workspaceDirectory.eachCodePointDrawnAs":
     "Każdy punkt kodowy rysowany tu jako U+XXXX jest wpisywany jako sam znak.",
   "workspaceDirectory.droppedFromTheFileA":
-    "Pominięte z pliku: {dropped}. Commitowany układ nie może wybierać, co się uruchamia ani z czym, więc ten panel otwiera się jako shell logowania.",
+    "Pominięte z pliku: {dropped}. Zacommitowany układ nie może wybierać, co się uruchamia ani z czym, więc ten panel otwiera się jako shell logowania.",
   "workspaceDirectory.theNewWorktree": "nowy worktree",
   "workspaceDirectory.theFolderYouChose": "wybrany folder",
   "workspaceDirectory.readingTheLayoutWasRefused": "Odmówiono odczytu układu:",
@@ -6465,7 +6465,7 @@ export const LINES: LanguageFile["LINES"] = {
     "w trakcie sprawdzania po Otwórz, więc niczego nie otwarto. Poniższy przegląd jest odczytywany ponownie dla projektu, w którym jest okno.",
   "workspaceDirectory.nothingWasOpenedSinceThis2":
     "Niczego nie otwarto: od narysowania tego przeglądu {changed}. Poniższy przegląd jest odczytywany ponownie z tego, co jest teraz.",
-  "workspaceDirectory.reviewOfACommittedLayout": "Przegląd commitowanego układu",
+  "workspaceDirectory.reviewOfACommittedLayout": "Przegląd zacommitowanego układu",
   "workspaceDirectory.layout": "Układ",
   "workspaceDirectory.repositoryRoot": "Korzeń repozytorium",
   "workspaceDirectory.readingTheLayoutAndAsking":
@@ -6589,7 +6589,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewCommit.branches": "Branche",
   "reviewCommit.branchTagOrCommit": "Branch, tag lub commit",
   "reviewCommit.compare": "Porównaj",
-  "reviewCommit.committedHere": "Commitowane tutaj",
+  "reviewCommit.committedHere": "Zacommitowane tutaj",
   "reviewGit.overlap": "Nakładanie",
   "reviewGit.reach": "Zasięg",
   "reviewGit.confirm": "Potwierdź",
@@ -6622,7 +6622,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewPull.title": "Tytuł",
   "reviewPull.text": "Tekst",
   "reviewPull.createRunsThisOnceWith":
-    "Utwórz uruchamia to raz, z tytułem i tekstem powyżej. Niczego nie wypycha, a niecommitowana praca w nim nie jest.",
+    "Utwórz uruchamia to raz, z tytułem i tekstem powyżej. Niczego nie wypycha, a niezacommitowana praca w nim nie jest.",
   "reviewPull.writeATitleFirst": "Najpierw napisz tytuł.",
   "reviewRewrite.applyTo": "Zastosuj do",
   "reviewRewrite.notText": "To nie tekst.",
@@ -7196,8 +7196,8 @@ export const LINES: LanguageFile["LINES"] = {
     "To się nie zgadza, więc Tervin nie twierdzi, że edycje tego Threadu są odizolowane od twojego drzewa.",
   "placement.notInItsWorktree": "nie w swoim worktree",
   "placement.workingInItsOwnWorktree":
-    "Pracuje we własnym worktree na {branch}. Niecommitowane zmiany zostają, gdy ten Thread się zatrzymuje.",
-  "placement.itWasCheckedOutAt": "Wyciągnięto go przy HEAD, więc niecommitowana praca w nim nie jest.",
+    "Pracuje we własnym worktree na {branch}. Niezacommitowane zmiany zostają, gdy ten Thread się zatrzymuje.",
+  "placement.itWasCheckedOutAt": "Wyciągnięto go przy HEAD, więc niezacommitowana praca w nim nie jest.",
   "renderer.rendererPinnedToInSettings": "Renderer przypięty w ustawieniach do {forced}.",
   "renderer.thePreviousRunStoppedResponding":
     "Poprzednie uruchomienie przestało odpowiadać przy rendererze {attempted}, więc Tervin przełączył na {next}. Ustawienia → Wygląd może przypiąć renderer.",
@@ -7378,11 +7378,11 @@ export const LINES: LanguageFile["LINES"] = {
     "{rules} Reszta katalogu nie jest włączona, dopóki nie zostanie przeczytana ponownie.",
   "store.nothingFromItIsEnabled": "Nic z niego nie jest włączone, dopóki nie zostanie przeczytany ponownie.",
   "store.hasACommittedTervinDirectory":
-    "{projectRoot} ma commitowany katalog .tervin/, który zmienił się od włączenia: {files}, {commands}. {off}{matching} {read}",
+    "{projectRoot} ma zacommitowany katalog .tervin/, który zmienił się od włączenia: {files}, {commands}. {off}{matching} {read}",
   "store.theRestOfTheDirectory2": "{rules} Reszta katalogu nie jest włączona i nic się nie uruchomiło.",
   "store.nothingInItIsEnabled": "Nic w nim nie jest włączone i nic się nie uruchomiło.",
   "store.hasACommittedTervinDirectory2":
-    "{projectRoot} ma commitowany katalog .tervin/: {files}, {commands}. {off}{matching} {read}",
+    "{projectRoot} ma zacommitowany katalog .tervin/: {files}, {commands}. {off}{matching} {read}",
   "store.theProjectRootIsNow":
     "Korzeń projektu to teraz {root}; {kept}, a przeniesienie dotyczy następnego rozpoczętego Threadu.",
   "store.aFew": "kilka",
@@ -7490,7 +7490,7 @@ export const LINES: LanguageFile["LINES"] = {
   "triggers.aCommandThisTriggerAsked":
     "Polecenie, o którego uruchomienie prosił ten trigger, czeka na decyzję. Nic nie jest wysyłane, dopóki nie padnie odpowiedź, a trigger nie może jej udzielić sam sobie.",
   "triggers.off": "wyłączony",
-  "triggers.theCommittedFileSwitchedThis": "Commitowany plik wyłączył ten trigger.",
+  "triggers.theCommittedFileSwitchedThis": "Zacommitowany plik wyłączył ten trigger.",
   "triggers.notRunning": "nie działa",
   "triggers.inForce": "obowiązuje",
   "triggers.commandsItRuns":
@@ -7758,8 +7758,8 @@ export const LINES: LanguageFile["LINES"] = {
   "verdictBar.reading": "Odczyt",
   "verdictBar.hide": "Ukryj",
   "verdictBar.show": "Pokaż",
-  "verdictBar.whatCommitted": "{busy} co commitował {title}",
-  "verdictBar.nothingIsCommittedOnThis": "Na tym torze nic nie jest commitowane.",
+  "verdictBar.whatCommitted": "{busy} co zacommitował {title}",
+  "verdictBar.nothingIsCommittedOnThis": "Na tym torze nic nie jest zacommitowane.",
   "verdictBar.notText": "To nie tekst.",
   "verdictBar.pick": "Wybierz {title}",
   "verdictBar.taskVerdict": "Werdykt Taska",
@@ -7793,7 +7793,7 @@ export const LINES: LanguageFile["LINES"] = {
   "branchPull.ghDidNotSayWhich": "gh nie powiedział, który pull request otworzył.",
   "branchPull.opened": "Otwarto {url}.{made}",
   "breaker.showTheSessionOf": "Pokaż sesję {title}",
-  "breaker.theSessionInWhichHas": "Sesja w {root}, w którym nie ma niczego niecommitowanego do review.",
+  "breaker.theSessionInWhichHas": "Sesja w {root}, w którym nie ma niczego niezacommitowanego do review.",
   "breaker.backToTheCheckoutOn": "Wróć do checkoutu na ekranie",
   "breaker.circuitBreaker": "circuit-breaker, {state}: {words}.",
   "breaker.observedInBlock": "zaobserwowane w Blocku {seen}",
@@ -7842,7 +7842,7 @@ export const LINES: LanguageFile["LINES"] = {
   "changes.readingChanges": "Odczyt zmian.",
   "changes.yourProjectDirectory": "Twój katalog projektu",
   "changes.theDiffHasNotAnswered": "diff jeszcze nie odpowiedział",
-  "changes.noUncommittedChangesInYour": "W twoim katalogu projektu nie ma niecommitowanych zmian.",
+  "changes.noUncommittedChangesInYour": "W twoim katalogu projektu nie ma niezacommitowanych zmian.",
   "changes.editingFilesFillsThisList":
     "edytowanie plików wypełnia tę listę; Tervin nigdy nie commituje za ciebie",
   "changes.sendBackCarriesCommentsFrom":
@@ -7896,7 +7896,7 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.commit": "Commit",
   "commit.gitIsRunningWithYour":
     "git działa, z twoimi własnymi hookami i podpisywaniem. Tervin zatrzymuje go po 10 minutach.",
-  "commit.committedNothingWasPushed": "Scommitowano {commit}. Niczego nie wypchnięto.{made}",
+  "commit.committedNothingWasPushed": "Zacommitowano {commit}. Niczego nie wypchnięto.{made}",
   "commit.readingWhereThisBranchGoes": "Odczyt, dokąd idzie ten branch.",
   "commit.isFetchedFromAnotherAddress":
     "{remote} jest pobierany z innego adresu niż ten, do którego to idzie, więc ten klon nie może powiedzieć, co tam jest. {n, plural, one {# commit stąd nie jest} few {# commity stąd nie są} many {# commitów stąd nie jest} other {# commita stąd nie jest}} na tym, z którego pobiera.",
@@ -7918,9 +7918,9 @@ export const LINES: LanguageFile["LINES"] = {
   "commit.chooseABranchOrType": "Wybierz branch albo wpisz branch, tag lub commit.",
   "commit.readingWhatChangedSince": "Odczyt, co zmieniło się od {against}.",
   "commit.noFileCommittedHereDiffers":
-    "Żaden commitowany tu plik nie różni się od miejsca, w którym odszedł od {against}.",
+    "Żaden zacommitowany tu plik nie różni się od miejsca, w którym odszedł od {against}.",
   "commit.whatWasCommittedHereSince":
-    "Co tu commitowano od odejścia od {against}, przy {base}. Niecommitowana praca w tym nie jest.",
+    "Co tu zacommitowano od odejścia od {against}, przy {base}. Niezacommitowana praca w tym nie jest.",
   "conflicts.andMore": "{list} i jeszcze {n}",
   "conflicts.isMarkedResolved": "{path} oznaczono jako rozwiązany.",
   "conflicts.writtenStillHasSomethingTo": "Zapisano. {path} nadal ma coś do rozstrzygnięcia.",
@@ -7959,7 +7959,7 @@ export const LINES: LanguageFile["LINES"] = {
   "conflicts.abortThe": "Przerwij {word}",
   "conflicts.thisPutsBackToBefore":
     "To przywraca {checkout} do stanu sprzed {word}. Każde rozwiązanie przepada",
-  "conflicts.andSoIsAnythingUncommitted": ", a także wszystko niecommitowane w {lost}.",
+  "conflicts.andSoIsAnythingUncommitted": ", a także wszystko niezacommitowane w {lost}.",
   "conflicts.theWasAborted": "{word} przerwano.",
   "conflicts.whatYouTypedForWhich":
     "Co wpisano dla {path}, który się od tego czasu zmienił. Skopiuj to, aby użyć.",
@@ -8035,7 +8035,7 @@ export const LINES: LanguageFile["LINES"] = {
   "gitHistory.isEmpty": "{path} jest pusty.",
   "gitHistory.onlyItsFirst5000": "Czytane jest tylko pierwsze 5000 wierszy.",
   "gitHistory.asLastCommittedHereA":
-    "{path} tak, jak ostatnio tu commitowany; wiersz zmieniony od tego czasu nie jest oznaczony.{found}",
+    "{path} tak, jak ostatnio tu zacommitowany; wiersz zmieniony od tego czasu nie jest oznaczony.{found}",
   "overlap.whoseSessionCanContinue": "którego sesja może kontynuować",
   "overlap.notObservedRunningInThis": "niezaobserwowany jako działający w tym oknie",
   "overlap.overlapCouldNotBeRead": "Nie udało się odczytać nakładania: {problem}",
@@ -8088,7 +8088,7 @@ export const LINES: LanguageFile["LINES"] = {
   "pullRequest.pullRequestIsOpenApprove":
     "Pull request #{number} jest otwarty. Zatwierdź zapisuje werdykt na commicie {short} i zostawia branch w spokoju; Zmerguj jest poniżej, gdy ten commit jest zatwierdzony.",
   "pullRequest.uncommittedChangesInTheWorktree":
-    "Niecommitowane zmiany w worktree nie są częścią tego commita. Odrzuć i Odeślij zostawiają pull request otwarty na GitHubie.",
+    "Niezacommitowane zmiany w worktree nie są częścią tego commita. Odrzuć i Odeślij zostawiają pull request otwarty na GitHubie.",
   "pullRequest.githubMergedPullRequestApprove":
     "GitHub zmergował pull request #{number}. Zatwierdź oznacza Task jako Zrobione i nic tu nie merguje; worktree i branch zostają.",
   "pullRequest.theBranchHereIsAt":
@@ -8122,7 +8122,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reach.proofmeshCouldNotAnswer": "Proofmesh nie mógł odpowiedzieć: {problem}",
   "reach.commits": "Commity {base}..{head}.",
   "reach.uncommittedWorkHereIsNot":
-    "Niecommitowana praca tutaj nie jest objęta: Proofmesh czyta commity, więc zostanie sprawdzona, gdy agent ją zcommituje.",
+    "Niezacommitowana praca tutaj nie jest objęta: Proofmesh czyta commity, więc zostanie sprawdzona, gdy agent ją zacommituje.",
   "reach.whichChangedNeitherChangedNor":
     "{name} {relation} {onName} ({onPath}:{onLine}), który się zmienił; ani zmieniony, ani testowany. Podstawa: {basis}.",
   "reach.moreNotListed": "Nie wymieniono jeszcze: {n}.",
@@ -8147,7 +8147,7 @@ export const LINES: LanguageFile["LINES"] = {
   "reviewVoice.excerptsOfPastReviewsFrom":
     "Mogą z tym iść fragmenty wcześniejszych review z {store}: twoje i dowolne cudze lub z innych repozytoriów, które review-voice tam zsynchronizował. Review jest tam zapisywane pod {repository}.",
   "reviewVoice.uncommittedChangesAreNotReviewed":
-    "Niecommitowane zmiany nie są przeglądane. Nic nie jest publikowane na GitHubie i nie uruchamia się własnych poleceń repozytorium. Jego agenci działają w limitach review-voice, nie Tervin Rules.",
+    "Niezacommitowane zmiany nie są przeglądane. Nic nie jest publikowane na GitHubie i nie uruchamia się własnych poleceń repozytorium. Jego agenci działają w limitach review-voice, nie Tervin Rules.",
   "reviewVoice.reviewVoiceLeftOutA": "review-voice pominął dokument z konwencjami: {line}",
   "reviewVoice.reviewingAgainst": "Review {head} względem {base}, {floor}:{seconds}",
   "reviewVoice.reviewVoiceOnAgainst": "review-voice {version} na {short} względem {base}",
@@ -8221,7 +8221,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.changedSinceTheBase": "zmienione od bazy: {files}",
   "verdict.outsideThisProjectsDirectoryWhich":
     "poza katalogiem tego projektu: {outside}, a zatwierdzenie też to merguje",
-  "verdict.notCommittedWhichAnApproval": "niecommitowane: {uncommitted}, a tego zatwierdzenie nie merguje",
+  "verdict.notCommittedWhichAnApproval": "niezacommitowane: {uncommitted}, a tego zatwierdzenie nie merguje",
   "verdict.testsReportedInTheOutput2":
     "Testy zgłoszone w wyjściu {testsCommand}: udane {passed}, nieudane {failed}",
   "verdict.noTestRunObserved2": "Nie zaobserwowano runa testów",
@@ -8238,7 +8238,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.reconcileTheIncompleteLaunchBefore": "Uzgodnij niepełne uruchomienie przed Zatwierdź i zmerguj",
   "verdict.writeANoteBeforeSend": "Napisz notatkę przed Odeślij lub Odrzuć",
   "verdict.writeTheReasonForApproving": "Wpisz w notatce powód zatwierdzenia wbrew Unknot",
-  "verdict.approvedAtNothingIsMerged": "{key}: Zatwierdzone przy {head}. Nic nie zmergowano.",
+  "verdict.approvedAtNothingIsMerged": "{key}: Zatwierdzony przy {head}. Nic nie zmergowano.",
   "verdict.approvedGithubHadAlreadyMerged":
     "Zatwierdzone. GitHub już to zmergował; worktree i branch zostają.",
   "verdict.approvedAndSquashMergedThe": "Zatwierdzone i zmergowane przez squash; worktree i branch usunięto.",
@@ -8254,7 +8254,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.rejectNeedsNoPickIt":
     "Odrzuć nie wymaga wyboru: zatrzymuje każdy tor i trzyma ich worktree do archiwizacji Taska.",
   "verdict.anyVerdictStopsTheOther":
-    "Każdy werdykt zatrzymuje pozostałe tory. Zatwierdź usuwa potem ich worktree tam, gdzie nie ma nic niecommitowanego, i zachowuje ich branche. Pliki ignorowane przez git znikają z worktree.",
+    "Każdy werdykt zatrzymuje pozostałe tory. Zatwierdź usuwa potem ich worktree tam, gdzie nie ma nic niezacommitowanego, i zachowuje ich branche. Pliki ignorowane przez git znikają z worktree.",
   "verdict.reconcileTheIncompleteLaunchBefore2":
     "Uzgodnij niepełne uruchomienie przed Zatwierdź i zmerguj; brakuje zapisu jego brancha lub worktree.",
   "verdict.worktreeRejectKeepsItUntil":
@@ -8275,7 +8275,8 @@ export const LINES: LanguageFile["LINES"] = {
     "{landsOn}. Ustawień squash, merge lub rebase dla projektu jeszcze nie zbudowano.",
   "verdict.theCommitMessageUsesThe":
     "Wiadomość commita używa klucza i tytułu Taska oraz dostępnej atrybucji; edytowania jej tutaj jeszcze nie zbudowano.",
-  "verdict.theLanesConvergedEveryOne": "Tory się zeszły: każdy, który działał, commitował tę samą zawartość",
+  "verdict.theLanesConvergedEveryOne":
+    "Tory się zeszły: każdy, który działał, zacommitował tę samą zawartość",
   "verdict.taskAwaitingVerdict": "Task czeka na werdykt",
   "verdict.chooseATask": "Wybierz Task",
   "verdict.tasksInReview": "Taski w Review",
@@ -8322,10 +8323,10 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.thisPageReachedItsLimit": "; ta strona osiągnęła limit, więc może zostać więcej",
   "runs.rowsReadNewestFirst": "przeczytane wiersze: {n}, od najnowszego{runs}.",
   "runs.traceCopiedAsMarkdown": "Ślad skopiowano jako Markdown.",
-  "runs.theClipboardRefusedTheTrace": "Schowek odmówił śladu.",
+  "runs.theClipboardRefusedTheTrace": "Schowek nie przyjął śladu.",
   "runs.copiedAsAnUnsignedIn":
     "Skopiowano jako niepodpisane oświadczenie in-toto. To nie jest podpis: każdy, kto może przepisać cały plik, może przepisać razem z nim łańcuch.",
-  "runs.theClipboardRefusedTheStatement": "Schowek odmówił oświadczenia.",
+  "runs.theClipboardRefusedTheStatement": "Schowek nie przyjął oświadczenia.",
   "settings.typeACommandLineTo": "Najpierw wpisz wiersz polecenia do sprawdzenia.",
   "about.theAgentNativeTerminalWorkspace": "Obszar roboczy terminala z natywną obsługą agentów.",
   "about.version": "Wersja {version}",
@@ -8633,7 +8634,7 @@ export const LINES: LanguageFile["LINES"] = {
   "quickterminal.itStaysWhileAQuestion": "Zostaje, gdy otwarte jest jego własne pytanie.",
   "quickterminal.keepAboveOtherWindows": "Trzymaj nad innymi oknami",
   "reviewers.readFromTervinNeverWrites":
-    "Odczytane z {file}. Tervin nigdy nie zapisuje tego pliku; edytuj go sam na sam.",
+    "Odczytane z {file}. Tervin nigdy nie zapisuje tego pliku; edytuj go samodzielnie.",
   "reviewers.itNamesNoReviewer": "Nie wskazuje recenzenta.",
   "reviewers.anMcpToolCalledBy": "narzędzie MCP, wywoływane przez Thread Claude Code",
   "reviewvoice.savingThePath": "Zapisywanie ścieżki",
@@ -8934,7 +8935,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Ten katalog zawiera więcej plików Speców, niż Tervin wymienia, więc powyższe to ich część.",
   "specFiles.noSpecsInThisProject": "W tym projekcie nie ma jeszcze Speców.",
   "specFiles.aSpecIsACommitted":
-    "Spec to commitowany plik, więc pisze się go tam, gdzie resztę repozytorium, i dociera tu przy następnym odczycie",
+    "Spec to zacommitowany plik, więc pisze się go tam, gdzie resztę repozytorium, i dociera tu przy następnym odczycie",
   "specFiles.aSpecIsAMarkdown":
     "Spec to plik markdown z frontmatterem nad pięcioma sekcjami: Requirements, Acceptance criteria, Open questions, Constraints i Decisions.",
   "specFiles.specsInThisProject": "Specy w tym projekcie",
@@ -9044,7 +9045,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Agentowi to powiedziano, a odmowa idzie w briefingu, jeśli ta praca przenosi się do innego runtime'u.",
   "specs.specsAreTheFilesUnder": "Specy to pliki w .tervin/specs w tym projekcie i spec-kit w specs",
   "specs.tervinReadsThemAndWrites": "Tervin je czyta i zapisuje któryś tylko po naciśnięciu Zapisz",
-  "specs.itsOwnCopyOfThe": "{branch} · własna kopia repo; nie ma w niej twojej niecommitowanej pracy",
+  "specs.itsOwnCopyOfThe": "{branch} · własna kopia repo; nie ma w niej twojej niezacommitowanej pracy",
   "specs.itEditsTheFilesThere": "{path}; edytuje tam pliki bezpośrednio",
   "specs.whereItsEditsLandWas": "nie zapisano, gdzie lądują edycje tego Threadu",
   "specs.specs2": "Specy",
