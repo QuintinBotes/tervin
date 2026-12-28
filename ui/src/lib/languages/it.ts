@@ -2467,6 +2467,279 @@ export const LINES: LanguageFile["LINES"] = {
   "viewer.split": "Apri in una divisione",
   "viewer.split.why":
     "Mostra questo file in un riquadro accanto a quello con il focus. Una modifica non salvata va con esso.",
+  "viewer.save.otherView": "è aperto due volte qui, e il language server lavora con l'altro",
+  "threadPane.name": "Conversazione",
+  "threadPane.reading": "Lettura di questo Thread…",
+  "threadPane.missing":
+    "Questo Thread non è qui. È stato dimenticato, è invecchiato fuori dalla cronologia, o è stato registrato da un'altra copia di Tervin. Il riquadro è conservato: chiudilo quando hai finito.",
+  "threadPane.unread": "Non è stato possibile leggere questo Thread: {reason}",
+  "threadPane.again": "Rileggi",
+  "threadPane.deaf":
+    "Questo Thread ora non accetta messaggi: il suo agente non è in esecuzione. Ciò che digiti è conservato qui, e non viene inviato nulla.",
+  "threadPane.astray":
+    "Questo è rivolto a “{title}”, e questo riquadro invia solo al proprio Thread. Invialo dalla casella sotto i terminali, o togli il @nome.",
+  "threadPane.notTerminal":
+    "Questo riquadro mostra la conversazione di un agente, non un terminale. Dai prima il focus a un terminale.",
+  "threadPane.noFind":
+    "Trova funziona in un terminale o in un file, e questo riquadro mostra una conversazione.",
+  "pagePane.name": "Pagina web",
+  "pagePane.bar": "Questa pagina",
+  "pagePane.back": "Indietro",
+  "pagePane.forward": "Avanti",
+  "pagePane.reload": "Ricarica",
+  "pagePane.stop": "Ferma il caricamento",
+  "pagePane.opening": "Apertura…",
+  "pagePane.local": "Pagina web su questo Mac",
+  "pagePane.internet": "Pagina internet",
+  "pagePane.keys": "I tasti vanno alla pagina. ⌘L li riporta indietro",
+  "pagePane.hidden":
+    "La pagina è nascosta mentre qualcosa la copre, o mentre parte di questo riquadro è fuori vista. Premi Return qui per digitarci quando torna.",
+  "pagePane.gone": "La pagina si è chiusa. Non ne è stato conservato nulla.",
+  "pagePane.again": "Riaprila",
+  "pagePane.notKept":
+    "Tervin non annota dove sei andato su internet, quindi l'indirizzo di questa pagina qui non c'è più. Inseriscilo per riaprire la pagina.",
+  "pagePane.address": "Indirizzo",
+  "pagePane.open": "Apri",
+  "pagePane.notTerminal":
+    "Questo riquadro mostra una pagina web, non un terminale. Dai prima il focus a un terminale.",
+  "pagePane.noFind": "Trova funziona in un terminale o in un file, e questo riquadro mostra una pagina web.",
+  "previews.split": "Apri in una divisione",
+  "previews.split.why":
+    "Riapri questo indirizzo in un riquadro accanto a quello con il focus. Questa finestra resta.",
+  "filePane.unsaved": "Non salvato",
+  "filePane.kept":
+    "Il testo non salvato di {path} è conservato in questa finestra finché Tervin non si chiude. Riapri il file per salvarlo.",
+  "filePane.notTerminal":
+    "Questo riquadro mostra un file, non un terminale. Dai prima il focus a un terminale.",
+  "filePane.noFind": "Questo file non è aperto in un editor, quindi qui non c'è nulla in cui cercare.",
+  "viewer.closeAll": "{n, plural, one {Chiudi} other {Chiudi tutti e #}}",
+  "viewer.tabs.label": "File aperti in questo pannello",
+  "viewer.tabs.close": "Chiudi {name}",
+  "viewer.changed.reloaded": "Questo file è cambiato su disco e il pannello lo ha ricaricato.",
+  "viewer.changed.goneClean": "Questo file non è più su disco. Ecco cosa conteneva.",
+  "viewer.changed.gone": "Questo file non è più su disco. La tua modifica è ancora qui.",
+  "viewer.changed.conflict": "Questo file è cambiato su disco mentre lo modificavi.",
+  "viewer.changed.counts":
+    "{added, plural, one {# riga} other {# righe}} aggiunte e {removed, plural, one {# rimossa} other {# rimosse}} su disco.",
+  "viewer.changed.reading": "Lettura della versione su disco…",
+  "viewer.changed.others":
+    "{n, plural, one {# altro file aperto è cambiato su disco} other {# altri file aperti sono cambiati su disco}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin non osserva questo file, quindi non può dirti se cambia: {reason} Un salvataggio confronta comunque l'intero file e rifiuta comunque di sovrascrivere la modifica di qualcun altro.",
+  "viewer.keepMine": "Tieni la mia",
+  "viewer.keepMine.why":
+    "Tiene la tua modifica e rende la versione su disco quella che un salvataggio sostituirebbe. Nulla viene scritto finché non premi Salva.",
+  "viewer.takeTheirs": "Prendi la loro",
+  "viewer.takeTheirs.why": "Sostituisce la tua modifica con la versione su disco; ti verrà chiesta conferma",
+  "viewer.takeTheirs.ask":
+    "Prendere la versione su disco? La tua modifica va persa, e Tervin non può recuperarla.",
+  "viewer.takeTheirs.confirm": "Prendi la loro",
+  "viewer.takeTheirs.cancel": "Tieni la mia",
+  "viewer.compare": "Confronta",
+  "viewer.compare.close": "Torna al file",
+  "viewer.compare.why":
+    "Mostra la tua modifica e la versione su disco affiancate. Nessuna delle due viene scritta.",
+  "viewer.compare.mine": "La tua modifica",
+  "viewer.compare.theirs": "Su disco",
+  "viewer.reading": "Lettura…",
+  "viewer.mode.label": "Come viene mostrato questo file",
+  "viewer.mode.edit": "Modifica",
+  "viewer.mode.edit.why": "I caratteri nel file, in una casella in cui puoi digitare",
+  "viewer.mode.preview": "Anteprima",
+  "viewer.mode.preview.why": "Il documento che quei caratteri formano, compresa la tua modifica non salvata",
+  "viewer.discard.ask": "Scartare questa modifica? Tervin non può recuperarla.",
+  "viewer.discard.confirm": "Scarta",
+  "viewer.discard.cancel": "Conserva",
+  "viewer.discard": "Scarta la modifica",
+  "viewer.discard.why": "Butta via questa modifica; ti verrà chiesta conferma",
+  "viewer.state.edited": "Questa modifica non è ancora nel file.",
+  "viewer.state.saved": "Il file corrisponde a ciò che è sullo schermo.",
+  "viewer.save": "Salva",
+  "viewer.saving": "Salvataggio…",
+  "viewer.save.why": "Riscrivi in {path}, sostituendo ciò che c'è",
+  "viewer.save.nothing": "Non è stato cambiato ancora nulla",
+  "viewer.save.unformatted": "Non è stato formattato: {why}",
+  "viewer.autosave.done": "Salvato da sé.",
+  "viewer.autosave.held":
+    "Non si salva da sé, perché il file non è quello da cui questa modifica è partita o l'ultimo salvataggio è stato rifiutato. Premi Salva per provare.",
+  "viewer.picture.damaged": "L'immagine è danneggiata o di un tipo che questa finestra non sa disegnare.",
+  "viewer.pdf.page": "Pagina {page} di {pages}",
+  "viewer.pdf.previous": "Pagina precedente",
+  "viewer.pdf.next": "Pagina successiva",
+  "viewer.code.prompt": "Metti al prompt",
+  "viewer.code.prompt.why":
+    "Lo digita al prompt del riquadro con il focus e chiude questo pannello. Nessun Return viene inviato con esso; valgono le associazioni di tasti della tua shell.",
+  "viewer.code.noPane": "Non c'è un riquadro in cui digitarlo.",
+  "viewer.code.password":
+    "Il riquadro con il focus sta leggendo un input che non mostra, come una password, quindi lì non è stato digitato nulla.",
+  "viewer.code.noPrompt":
+    "Tervin non vede alcun prompt nel riquadro con il focus: un programma potrebbe stare leggendo lì, o la sua shell non dice dove sia il prompt. Non è stato digitato nulla.",
+  "viewer.code.lines":
+    "Questo blocco è di più di una riga, e una shell esegue ogni riga terminata da un'interruzione, quindi non è stato digitato nulla. Seleziona la riga che vuoi e copiala.",
+  "viewer.diagram.alt": "Un diagramma disegnato dal testo Mermaid in questo file, che Modifica mostra",
+  "viewer.diagram.broken": "Non disegnato, quindi ne è mostrato il testo. {why}",
+  "viewer.editable.label": "{name}, modificabile",
+  "viewer.refused.copyPath": "Copia percorso",
+  "viewer.refused.copyPath.why": "Copia {path} così puoi aprirlo altrove",
+  "viewer.find": "Trova",
+  "viewer.vim.missing":
+    "I tasti Vim sono attivi nelle Impostazioni e non si sono caricati, quindi questo editor non ne ha.",
+  "viewer.find.why": "Trova e sostituisci in questo file",
+  "viewer.language.none": "Testo semplice",
+  "viewer.language.none.why":
+    "Tervin non ha una grammatica per questo tipo di file, quindi non è colorato. Il file resta invariato in ogni caso.",
+  "viewer.language.why":
+    "Analizzato come {name}, scelto dal nome di questo file. Il colore è quell'analisi e nient'altro è stato controllato.",
+  "viewer.footer.editor":
+    "Una modifica non salvata è conservata mentre guardi altri file e mentre questo pannello è chiuso, e torna quando torna il file. Il colore è un'analisi: il nome del file sceglie una grammatica da una tabella fissa, un nome che non è in alcuna voce non è colorato, e Tervin non controlla se il file compili. Ciò che dice un language server che hai attivato è nella barra qui sopra.",
+  "viewer.footer.editor.press": "Nulla viene scritto finché non premi Salva.",
+  "viewer.footer.editor.autosave":
+    "Una modifica viene scritta un secondo dopo che smetti di digitare, mentre questo file è sullo schermo. Non lo è dove il file è cambiato su disco.",
+  "viewer.footer.picture": "Letto quando è stato aperto. Una modifica al file si vede quando lo riapri.",
+  "viewer.footer.svg":
+    "L'immagine che questo testo disegna. Nessuno script in essa viene eseguito, e nulla di ciò che nomina viene recuperato.",
+  "viewer.footer.pdf":
+    "Ogni pagina è disegnata come immagine. Link, note e campi dei moduli non sono disegnati, nulla nel file viene eseguito, e il suo testo qui non si può selezionare.",
+  "viewer.footer.rendered.edit": "la tua modifica non salvata",
+  "viewer.footer.rendered.file": "il testo proprio del file",
+  "viewer.footer.rendered":
+    "Renderizzato da {from}. L'HTML è mostrato come scritto anziché disegnato, le immagini sono nominate anziché recuperate, e un link si apre tramite Tervin (nel tuo browser, nel tuo editor o qui) e mai in questa finestra.",
+  "viewer.footer.plain":
+    "Nulla è colorato per linguaggio: in quale linguaggio sia un file sarebbe un'ipotesi dal suo nome, e Tervin non colora un'ipotesi.",
+  "viewer.footer.noEditor":
+    " Qui non c'è un editor: scrivere in questo file non era possibile, e il motivo è sopra.",
+  "viewer.noNewline": "Nessuna interruzione di riga a fine file.",
+  "lsp.label": "Language server",
+  "lsp.off": "Errori, hover e vai alla definizione da {server} sono disattivati per questo progetto.",
+  "lsp.absent": "Qui niente errori, hover o definizioni: {why}",
+  "lsp.idle": "{server} è attivo per questo progetto e non è in esecuzione.",
+  "lsp.starting": "{server} si sta avviando.",
+  "lsp.stopped": "{server} si è fermato, quindi nulla controlla questo file: {why}",
+  "lsp.waiting": "{server} è in esecuzione e non ha ancora risposto riguardo a questo testo.",
+  "lsp.busy": "Sta ancora lavorando: {what}.",
+  "lsp.nothing": "{server} non ha segnalato nulla su questo testo.",
+  "lsp.nothingYet": "{server} finora non ha segnalato nulla su questo testo.",
+  "lsp.counts":
+    "{server}: {errors, plural, one {# errore} other {# errori}}, {warnings, plural, one {# avvertimento} other {# avvertimenti}}, {notes, plural, one {# nota} other {# note}} in questo testo.",
+  "lsp.unnumbered":
+    "Non dice a quale modifica si riferiscano le sue segnalazioni, quindi possono riguardare una precedente.",
+  "lsp.notRead": "Il language server non ha ancora letto questo testo. Riprova tra un momento.",
+  "lsp.moved": "Il testo è cambiato mentre il language server rispondeva.",
+  "lsp.said": "{server} dice: {words}",
+  "lsp.refused": "{server} ha chiesto a Tervin di {what}. Tervin ha rifiutato.",
+  "lsp.severity.error": "Errore",
+  "lsp.severity.warning": "Avvertimento",
+  "lsp.severity.information": "Nota",
+  "lsp.severity.hint": "Suggerimento",
+  "lsp.list.show": "Mostra l'elenco",
+  "lsp.list.hide": "Nascondi l'elenco",
+  "lsp.list.more": "{n, plural, one {# altro non è} other {# altri non sono}} elencati.",
+  "lsp.describe": "Descrivi",
+  "lsp.describe.why": "Cosa dice il language server sul nome al cursore",
+  "lsp.describe.none": "Il language server non ha nulla da dire su questo punto.",
+  "lsp.define": "Vai alla definizione",
+  "lsp.define.why": "Apre dove è definito il nome al cursore ({key} nell'editor)",
+  "lsp.define.none": "Il language server non ha trovato alcuna definizione per questo punto.",
+  "lsp.define.closed": "Non aperto: {why}",
+  "lsp.format.none": "Tervin non ha un language server per questo tipo di file.",
+  "lsp.format.notRunning": "{server} non è in esecuzione per questo progetto.",
+  "lsp.format.cannot": "{server} dice di non formattare.",
+  "lsp.format.notYet": "Tervin non ha ancora cercato il language server di questo file.",
+  "lsp.format.outside": "{server} ha chiesto di cambiare righe che questo file non ha.",
+  "lsp.format.large": "Formattato, sarebbe più grande di quanto questo pannello salvi.",
+  "lsp.format.slow": "{server} non ha risposto in tempo.",
+  "lsp.look": "Controlla di nuovo",
+  "lsp.turnOn": "Attiva…",
+  "lsp.turnOff": "Disattiva",
+  "lsp.turnOff.why": "Lo ferma e dimentica il tuo sì per questo progetto",
+  "lsp.again": "Riavvia",
+  "lsp.consent.what":
+    "Avviare {server} per questo progetto? Tervin lo avvia ora, e ogni volta che apri un file che legge qui, finché non lo disattivi.",
+  "lsp.consent.program": "Programma",
+  "lsp.consent.real": "Che è",
+  "lsp.consent.args": "Argomenti",
+  "lsp.consent.noArgs": "nessuno",
+  "lsp.consent.folder": "Cartella",
+  "lsp.consent.can":
+    "Gira con i tuoi diritti: può eseguire il codice di questo progetto e usare la rete, e Tervin non lo osserva né lo ferma. Riceve il testo dei file che apri qui, modifiche non salvate comprese.",
+  "lsp.consent.yes": "Avvialo per questo progetto",
+  "lsp.consent.no": "Non ora",
+  "viewer.link.external": "Apre {url} nel tuo browser, o nell'app che hai scelto",
+  "viewer.link.here": "Apre {path} qui",
+  "viewer.link.anchor": "Si sposta a quel punto in questo documento",
+  "viewer.link.noOpener": "Non è stato possibile aprire {url}: questa build non ha un apritore.",
+  "review.count": "{n, plural, one {# set di modifiche} other {# set di modifiche}}",
+  "review.files": "{n, plural, one {# file} other {# file}}",
+  "review.filesChanged": "{n, plural, one {# file modificato} other {# file modificati}}",
+  "review.position": "File {i} di {n}",
+  "review.more": "{n, plural, one {Mostra # altro file} other {Mostra altri # file}}",
+  "review.scopeWord.uncommitted": "Senza commit",
+  "review.refresh": "Aggiorna",
+  "review.refresh.busy": "Aggiornamento",
+  "review.checkout.project": "La tua directory di progetto",
+  "review.notice.noChangeInScope": "{path} non ha modifiche senza commit. La Review mostra ciò che ne ha.",
+  "review.notice.worktreeGone":
+    "La copia del repo propria di quell'agente non è più aperta. La Review mostra la directory del progetto.",
+  "review.changedBy": "modificato da {who}",
+  "review.changedBy.none": "nessun agente ha dichiarato di averlo modificato",
+  "review.empty.worktree":
+    "Nessuna modifica senza commit in {branch}. Il lavoro che quell'agente ha già committato sul branch non è mostrato qui.",
+  "review.empty.committed":
+    "Nessuna modifica senza commit in {branch}. Ciò che il suo branch ha committato è sopra.",
+  "review.empty.project":
+    "Nemmeno alcuna copia del repo elencata qui ne ha. La copia di un Task non è in questo elenco: viene mostrata quando il Task è in review e scelto sopra. Tervin non fa mai commit per tuo conto.",
+  "review.acceptFile": "Accetta file",
+  "review.rejectFile": "Rifiuta file",
+  "review.acceptHunk": "Accetta hunk",
+  "review.rejectHunk": "Rifiuta hunk",
+  "review.reject.hunk.confirm":
+    "Scartare questo hunk di {path}? Non è in alcun commit né nell'indice, quindi Tervin non può recuperarlo.",
+  "review.acceptAll": "{n, plural, one {Accetta # file} other {Accetta tutti i # file}}",
+  "review.rejectAll": "Rifiuta tutto",
+  "review.reject.file.confirm":
+    "Scartare le modifiche di {path} non accettate? Non sono in alcun commit né nell'indice, quindi Tervin non può recuperarle.",
+  "review.reject.all.confirm":
+    "Scartare le modifiche non accettate in {n, plural, one {# file} other {# file}}? Non sono in alcun commit né nell'indice, quindi Tervin non può recuperarle.",
+  "review.reject.do": "Scarta",
+  "review.reject.cancel": "Annulla",
+  "review.applying": "Applicazione",
+  "review.applied": "{done} di {n, plural, one {# file} other {# file}} applicati.",
+  "review.failed": "{path} non è stato applicato: {reason}",
+  "review.changedSince":
+    "è cambiato dopo che la Review l'ha letto. Guardalo di nuovo prima di accettarlo o rifiutarlo.",
+  "review.nothingToAccept":
+    "Qui non si può accettare nulla: ogni modifica è nell'area di staging, o è in un file che Tervin non può mettere in staging.",
+  "review.accepted": "Ogni modifica a questo file è in staging.",
+  "review.cannot.untracked":
+    "git non traccia ancora questo file, quindi Tervin non può metterlo in staging né scartarlo. Usa git add, o eliminalo, in una shell.",
+  "review.cannot.outside":
+    "Tervin non ha creato questa copia del repo, quindi non vi mette in staging né scarta nulla. Usa git in una shell.",
+  "review.cannot.binary":
+    "Tervin non può mettere in staging né scartare un file binario. Usa git in una shell.",
+  "review.cannot.unmerged": "Questo file ha un conflitto di merge. Risolvilo sotto Conflitti, qui sopra.",
+  "review.binary": "{path} è un file binario. Tervin mostra che è cambiato, non come.",
+  "review.tests": "Test: {passed} passati, {failed} falliti",
+  "review.tests.skipped": ", {n} saltati",
+  "review.tests.from": "ultima esecuzione registrata da questo agente: {command}",
+  "review.tests.show": "Mostra test fallito",
+  "review.attribution.noMerge": "Tervin non unisce questi.",
+  "review.attribution.fileLevel":
+    "L'attribuzione è a livello di file: gli eventi nominano il file cambiato, non le righe.",
+  "review.attribution.fileLevel.overlap":
+    "L'attribuzione è a livello di file: gli eventi nominano il file cambiato, non le righe, quindi è lo stesso file e non necessariamente la stessa zona.",
+  "connections.forwards.idle": "Avvia apre un'unica connessione ssh che porta ogni inoltro dichiarato sopra.",
+  "connections.shortcut.palette": "Connessioni nella palette dei comandi",
+  "palette.id.fixed": "Fisso: è il nome del file e ciò che il workspace memorizza.",
+  "palette.id.new": "Il nome del file che un'esportazione scrive, e ciò che il workspace memorizza.",
+  "settings.acp.addedRunner":
+    "Aggiunto {name}. {runner} è stato trovato; aggiungere questo profilo non ha eseguito {package}.",
+  "settings.acp.replaces":
+    "Hai già un profilo a cui appartiene questo nome, {name}. Aggiungi lo sostituisce, con il suo comando, ambiente e impostazioni.",
+  "settings.acp.thePackage": "il pacchetto che nomina",
+  "settings.acp.unconfirmed": "Tervin non ha potuto confermare che il comando funzioni.",
+  "settings.binding.noChord":
+    "Registra prima una combinazione o una sequenza: l'associazione non ha nulla su cui scattare.",
+  "settings.binding.pressChord": "Premi la combinazione. Escape annulla.",
 };
 
 export const READ: LanguageFile["READ"] = {};
