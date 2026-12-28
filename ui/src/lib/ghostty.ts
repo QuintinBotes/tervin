@@ -30,6 +30,7 @@ import {
   reservedByTerminal,
   sameChord,
   type BindingOverrides,
+  type ChainedAction,
   type Chord,
   type CustomBinding,
   type KeyContext,
@@ -51,15 +52,27 @@ export const GHOSTTY_FIELDS = [
   "focusFollowsMouse",
   "terminalPaddingX",
   "terminalPaddingY",
+  "fontWeight",
+  "fontWeightBold",
+  "copyOnSelect",
+  "pasteOnClick",
+  "optionAsMeta",
+  "inactivePaneDim",
 ] as const;
 export type GhosttyField = (typeof GHOSTTY_FIELDS)[number];
+/** The fields a record from before #1004 can hold at their default without anyone having set them. */
+const LATER_FIELDS = GHOSTTY_FIELDS.slice(GHOSTTY_FIELDS.indexOf("fontWeight"));
 export const isGhosttyField = (field: string): field is GhosttyField =>
   (GHOSTTY_FIELDS as readonly string[]).includes(field);
 
 /** Whether this launch is the first on this machine. The host writes it (`FIRST_RUN_KEY`). */
 const FIRST_RUN_KEY = "firstRun";
-/** Set once the switch has been on: from then on the stored record holds only what was set in Tervin. */
+/**
+ * Set once the switch has been on: from then on the stored record holds only what was set in Tervin.
+ * `USED` since #1004, and "true" before, when the record still held `LATER_FIELDS` at their defaults.
+ */
 const USED_KEY = "ghosttyUsed";
+const USED = "2";
 
 /** Where a line is, and what is said about it. */
 export interface GhosttyNote {
@@ -78,7 +91,10 @@ export interface GhosttyKey {
   arg?: string;
   when: KeyContext;
   performable: boolean;
-  note: GhosttyNote;
+  /** What its `chain` lines add, in order. */
+  also?: ChainedAction[];
+  /** Its line, and its `chain` lines after it. */
+  notes: GhosttyNote[];
 }
 
 /** A config, read. */
@@ -124,6 +140,15 @@ export const GHOSTTY_OFF: GhosttyState = {
 /** `settings.toml`'s bounds, which are the controls' (`APPEARANCE` in `settings_file.rs`). */
 const FONT_SIZE = [9, 32] as const;
 const SCROLLBACK = [1_000, 100_000] as const;
+/** In percent: `MAX_INACTIVE_PANE_DIM`, which `store.ts` cannot hand to a module it imports. */
+const MOST_DIM = 50;
+
+/** The CSS weight each name of a font's style stands for. */
+const WEIGHTS: Record<string, number> = {
+  thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300,
+  regular: 400, normal: 400, book: 400, medium: 500, semibold: 600, demibold: 600,
+  bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900,
+};
 
 /** Characters that could close the stylesheet the DOM renderer writes a family into. */
 const NOT_A_FONT = /[;{}<>\\"\n\r]/;
@@ -146,6 +171,17 @@ const UNUSED_OPTIONS: Record<string, string> = {
   "cursor-color": "The cursor's colour is Tervin's own theme's.",
   "scrollback-limit": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
   "scrollback-limit-bytes": "It counts bytes and Tervin counts lines. scrollback-limit-lines is used.",
+  "mouse-reporting":
+    "Programs in a pane can use the mouse in Tervin, and Toggle mouse reporting keeps it from one pane at a time.",
+  "middle-click-action": "Settings, Appearance, Paste with a click has the middle button. Tervin pastes with one button.",
+  "unfocused-split-fill": "A dimmed pane fades toward the terminal's own background.",
+  "clipboard-read": "Tervin never lets a program read the clipboard.",
+  "clipboard-write": "Whether a program may write the clipboard is asked or refused in Tervin, and no file changes that.",
+  "clipboard-paste-protection": "Tervin's own question before a paste stays, whatever a file says.",
+  "clipboard-paste-bracketed-safe": "Tervin's own question before a paste stays, whatever a file says.",
+  "selection-word-chars": "Tervin has its own setting for it, which is not taken from Ghostty.",
+  "scroll-to-bottom": "Tervin has its own setting for it, which is not taken from Ghostty.",
+  "bell-features": "Tervin has its own settings for the bell, which are not taken from Ghostty.",
   "window-padding-balance": "Tervin leaves what is over from whole columns and rows at the right and the bottom.",
   "window-padding-color": "Tervin draws that space as the terminal's own background.",
 };
@@ -157,9 +193,58 @@ function within(value: number, [least, most]: readonly [number, number]): [numbe
   return [value, ""];
 }
 
-/** One option's value here with what was changed, or the reason it has none. */
-function valueOf(key: string, value: string): { value: string | number | boolean; note: string } | { why: string } {
+/**
+ * One option's value here with what was changed, or the reason it has none. `valid` is a value
+ * Ghostty takes and Tervin cannot, so the line before it is no longer in force either.
+ */
+function valueOf(
+  key: string,
+  value: string,
+): { value: string | number | boolean; note: string } | { why: string; valid?: true } {
   switch (key) {
+    case "font-style":
+    case "font-style-bold": {
+      const weight = WEIGHTS[value.toLowerCase().replace(/[\s_-]/g, "")];
+      // Not only truthy: a style called `constructor` finds something in any object.
+      return typeof weight === "number"
+        ? { value: weight, note: "" }
+        : { why: "Tervin takes only the name of a weight here, such as Light or SemiBold.", valid: true };
+    }
+    case "font-variation":
+    case "font-variation-bold": {
+      const [axis = "", amount = ""] = value.split("=").map((part) => part.trim());
+      if (axis !== "wght") return { why: "Of a font's axes Tervin sets the weight, wght, and no other." };
+      if (!/^\d+(\.\d*)?$/.test(amount)) return { why: "It is not a weight." };
+      const [weight, note] = within(Math.round(Number(amount)), LOOK_BOUNDS.fontWeight);
+      return { value: weight, note: note || "Of a font with fixed weights Tervin draws the nearest one." };
+    }
+    case "copy-on-select":
+      if (value === "clipboard") return { value: true, note: "" };
+      if (value === "both") return { value: true, note: "Tervin copies to the clipboard. It has no second one for selections." };
+      if (value === "none" || value === "false") return { value: false, note: "" };
+      // On macOS Ghostty keeps these in a pasteboard of its own, so the clipboard stays as it was.
+      return value === "true" || value === "primary"
+        ? { value: false, note: "Ghostty copies to a second clipboard here, which Tervin does not have, so nothing is copied." }
+        : { why: "It is not one of Ghostty's values." };
+    case "right-click-action":
+      if (value === "context-menu") return { value: "off", note: "" };
+      if (value === "paste") {
+        return { value: "right", note: "It asks first as ⌘V does, and not while a program uses the mouse." };
+      }
+      return ["copy", "copy-or-paste", "ignore"].includes(value)
+        ? { why: "A right-click opens the pane's menu in Tervin, or pastes.", valid: true }
+        : { why: "It is not one of Ghostty's values." };
+    case "macos-option-as-alt":
+      if (value === "left" || value === "right") return { value, note: "" };
+      return value === "true" || value === "false"
+        ? { value: value === "true" ? "both" : "none", note: "" }
+        : { why: "It is not one of Ghostty's values." };
+    case "unfocused-split-opacity": {
+      if (!/^(\d+(\.\d*)?|\.\d+)$/.test(value)) return { why: "It is not an opacity." };
+      const asked = Math.round(100 * (1 - Math.min(1, Number(value))));
+      const dim = Math.min(asked, MOST_DIM);
+      return { value: dim / 100, note: dim < asked ? `Dimmed by ${dim}%, the most Tervin allows.` : "" };
+    }
     case "font-size": {
       if (!/^\d+(\.\d*)?$/.test(value)) return { why: "It is not a size." };
       const [size, note] = within(Number(value), FONT_SIZE);
@@ -189,9 +274,9 @@ function valueOf(key: string, value: string): { value: string | number | boolean
     case "cursor-style":
       return ["block", "bar", "underline"].includes(value)
         ? { value, note: "" }
-        : { why: "Tervin draws a block, a bar or an underline." };
+        : { why: "Tervin draws a block, a bar or an underline.", valid: true };
     default:
-      return value in BOOLEANS ? { value: BOOLEANS[value]!, note: "" } : { why: "It is not true or false." };
+      return typeof BOOLEANS[value] === "boolean" ? { value: BOOLEANS[value]!, note: "" } : { why: "It is not true or false." };
   }
 }
 
@@ -204,6 +289,14 @@ const FIELD_OF: Record<string, Exclude<GhosttyField, "themeId" | "fontFamily">> 
   "focus-follows-mouse": "focusFollowsMouse",
   "window-padding-x": "terminalPaddingX",
   "window-padding-y": "terminalPaddingY",
+  "font-style": "fontWeight",
+  "font-variation": "fontWeight",
+  "font-style-bold": "fontWeightBold",
+  "font-variation-bold": "fontWeightBold",
+  "copy-on-select": "copyOnSelect",
+  "right-click-action": "pasteOnClick",
+  "macos-option-as-alt": "optionAsMeta",
+  "unfocused-split-opacity": "inactivePaneDim",
 };
 
 function noteOf(config: api.GhosttyConfig, { file, line, key, value, action }: api.GhosttyLine): GhosttyNote {
@@ -237,6 +330,7 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
     inForce.delete(slot);
   };
   const fonts: string[] = [];
+  const taken: Record<string, string | number | boolean> = {};
   const colours: Record<string, string> = {};
   const bindings: Bindings = { keys: new Map(), last: null };
 
@@ -272,7 +366,6 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
       else if (key === "palette") {
         for (const slot of Object.keys(colours)) if (slot.startsWith("palette ")) delete colours[slot];
       }
-      else if (field) delete read.values[field];
     } else if (key === "font-family") {
       if (NOT_A_FONT.test(value)) {
         refuse(note, "It holds a character a font's name cannot.");
@@ -287,17 +380,27 @@ export function readGhosttyConfig(config: api.GhosttyConfig, defaults: Appearanc
       const mine = valueOf(key, value);
       if ("why" in mine) {
         refuse(note, mine.why);
+        if (mine.valid) drop(key, REPLACED);
         continue;
       }
       drop(key, REPLACED);
       inForce.set(key, [{ ...note, why: mine.note }]);
-      Object.assign(read.values, { [field]: mine.value });
+      taken[key] = mine.value;
     }
   }
 
+  // Ghostty looks a style up in the font it is given, and has none to look in without one.
+  if (fonts.length === 0) {
+    for (const key of ["font-style", "font-style-bold"]) drop(key, "Ghostty uses it only with a font-family, and none is set.");
+  }
+  for (const key of ["font-variation", "font-variation-bold"]) {
+    if (inForce.has(key)) drop(key.replace("variation", "style"), `The ${key} line sets the weight.`);
+  }
   for (const [key, field] of Object.entries(FIELD_OF)) {
     const notes = inForce.get(key);
-    if (notes) read.sources[field] = notes;
+    if (!notes) continue;
+    read.sources[field] = notes;
+    Object.assign(read.values, { [field]: taken[key] });
   }
   if (fonts.length > 0) {
     // Tervin's own list behind it, so a font that is not installed is not a proportional one.
@@ -393,6 +496,7 @@ const ACTIONS: Record<string, string> = {
   toggle_command_palette: "palette.open",
   start_search: "search.open",
   clear_screen: "terminal.clear",
+  toggle_mouse_reporting: "terminal.mouse",
   select_all: "terminal.selectAll",
   reset_font_size: "terminal.zoomReset",
   "jump_to_prompt:-1": "block.prev",
@@ -404,6 +508,8 @@ const DIFFERS: Record<string, string> = {
   "move_tab:-1": "Tervin stops at the first tab, where Ghostty goes round to the last.",
   "move_tab:1": "Tervin stops at the last tab, where Ghostty goes round to the first.",
 };
+
+const NO_TABLES = "Tervin has no key tables, in which a key means something else until the table is left.";
 
 /** Actions that put something into the terminal. Never taken over, whatever they would send. */
 const TYPES = new Set([
@@ -440,6 +546,7 @@ function actionFor(action: string): { action: string; arg?: string; note?: strin
   }
   const divider = /^resize_split:(left|right|up|down),\d+$/.exec(action);
   if (divider) return { action: `pane.resize.${divider[1]}`, note: "Tervin's step is its own." };
+  if (/^(de)?activate_(all_)?key_table/.test(name)) return { why: NO_TABLES };
   if (name === "toggle_quick_terminal") {
     return { why: "Tervin's quick terminal has a system-wide key of its own, in Settings, Keyboard." };
   }
@@ -494,6 +601,12 @@ function chordOf(trigger: string): string | null {
   return key === null ? null : [...["mod", "ctrl", "alt", "shift"].filter((m) => modifiers.has(m)), key].join("+");
 }
 
+const NOT_PERFORMABLE =
+  "It asks for the key back when nothing happens, which Tervin does only for closing, moving and going to a tab or pane by number.";
+
+const whenOf = (action: string): KeyContext =>
+  DEFAULT_BINDINGS.find((b) => b.id === action)?.when ?? "global";
+
 interface Bindings {
   /** What is in force so far, by its chords. */
   keys: Map<string, GhosttyKey>;
@@ -511,7 +624,7 @@ function readKey(
 ): void {
   const { keys, last } = bindings;
   const drop = (written: string, why: string) => {
-    refuse(keys.get(written)!.note, why);
+    for (const line of keys.get(written)!.notes) refuse(line, why);
     keys.delete(written);
   };
   if (action === null) {
@@ -525,12 +638,31 @@ function readKey(
   const wrong = invalid(action);
   if (wrong) return refuse(note, wrong);
   if (trigger === "chain") {
-    // The key would do both in Ghostty. Doing the first alone is not what the config says.
-    if (last !== null && keys.has(last)) drop(last, "A chain line adds a second action to it, and Tervin runs one action for a key.");
-    return refuse(note, "Tervin runs one action for a key.");
+    const key = last === null ? undefined : keys.get(last);
+    if (!key) return refuse(note, "The key it adds an action to is not used.");
+    const mine = actionFor(action);
+    const why =
+      "why" in mine
+        ? mine.why
+        : (key.also?.at(-1) ?? key).action === "window.new"
+          ? "Tervin cannot go on in a window it has just opened."
+          : key.performable && !PERFORMABLE_ACTIONS.has(mine.action)
+            ? NOT_PERFORMABLE
+            : null;
+    if ("why" in mine || why !== null) {
+      // The key would do both in Ghostty. Doing the first alone is not what the config says.
+      drop(last!, "A chain line adds an action to it that Tervin cannot, and half of it is not what your config says.");
+      bindings.last = null;
+      return refuse(note, why!);
+    }
+    key.also = [...(key.also ?? []), { action: mine.action, ...(mine.arg ? { arg: mine.arg } : {}) }];
+    // A key works no wider than the narrowest of its actions.
+    if (whenOf(mine.action) === "terminal") key.when = "terminal";
+    key.notes.push({ ...note, why: mine.note ?? "It acts on the pane that has the keyboard by then." });
+    return;
   }
   bindings.last = null;
-  if (/^[^+>/]+\//.test(trigger)) return refuse(note, "Tervin has no key tables.");
+  if (/^[^+>/]+\//.test(trigger)) return refuse(note, NO_TABLES);
   let rest = trigger;
   let performable = false;
   let declined: string | null = null;
@@ -563,18 +695,18 @@ function readKey(
     return;
   }
   if (declined) return refuse(note, declined);
-  if (chords.length > 2) return refuse(note, "Tervin reads a sequence of two keys and no more.");
   const written = chords.join(" ");
   const parsed = unknown < 0 ? parseSequence(written) : null;
   if (!parsed) return refuse(note, "Tervin cannot name that key.");
+  if (chords.includes("escape", 1)) return refuse(note, "Escape lets go of a sequence in Tervin.");
   if (action === "ignore") return refuse(note, "Tervin has no action that does nothing.");
 
   const mine = actionFor(action);
   if ("why" in mine) return refuse(note, mine.why);
   if (performable && !PERFORMABLE_ACTIONS.has(mine.action)) {
-    return refuse(note, "It asks for the key back when nothing happens, which Tervin does only for closing, moving and going to a tab or pane by number.");
+    return refuse(note, NOT_PERFORMABLE);
   }
-  const when = DEFAULT_BINDINGS.find((b) => b.id === mine.action)?.when ?? "global";
+  const when = whenOf(mine.action);
   const reserved = reservedByTerminal(parsed[0]!, when);
   if (reserved && "refused" in reserved) return refuse(note, reserved.refused);
   keys.set(written, {
@@ -583,14 +715,14 @@ function readKey(
     ...(mine.arg ? { arg: mine.arg } : {}),
     when,
     performable,
-    note: { ...note, why: mine.note ?? "" },
+    notes: [{ ...note, why: mine.note ?? "" }],
   });
   bindings.last = written;
 }
 
 /** Whether pressing one of two bindings could be the start, or the whole, of the other. */
 function overlap(a: Chord[], b: Chord[]): boolean {
-  return sameChord(a[0]!, b[0]!) && (a.length === 1 || b.length === 1 || sameChord(a[1]!, b[1]!));
+  return a.every((chord, at) => at >= b.length || sameChord(chord, b[at]!));
 }
 
 /** The keys in force, with what each took from Tervin and which the person's own stopped. */
@@ -621,15 +753,17 @@ export function ghosttyLayer(
 
   keys.forEach((key, index) => {
     const chords = parseSequence(key.keys)!;
+    const refuse = (why: string) => out.unused.push(...key.notes.map((note) => ({ ...note, why })));
     const row: CustomBinding = { ...key, id: `${GHOSTTY_ROW}${index}` };
     const label = customBindingLabel(row);
-    if (key.action in overrides) {
-      out.unused.push({ ...key.note, why: `You chose the key for ${label} in Tervin.` });
+    // A key for several actions is no other key for the one that was chosen.
+    if (!key.also && key.action in overrides) {
+      refuse(`You chose the key for ${label} in Tervin.`);
       return;
     }
     const mine = chosen.find((c) => overlap(c.chords, chords));
     if (mine) {
-      out.unused.push({ ...key.note, why: `You gave ${formatChord(key.keys)} to ${mine.label} in Tervin.` });
+      refuse(`You gave ${formatChord(key.keys)} to ${mine.label} in Tervin.`);
       return;
     }
     const took: string[] = [];
@@ -639,7 +773,7 @@ export function ghosttyLayer(
       if (stock.id in overrides || (stock.when !== "global" && stock.when !== "terminal")) continue;
       const theirs = parseSequence(stock.keys);
       if (!theirs || !overlap(theirs, chords)) continue;
-      if (stock.id === key.action && theirs.length === chords.length) {
+      if (!key.also && stock.id === key.action && theirs.length === chords.length) {
         already = true;
         continue;
       }
@@ -721,7 +855,7 @@ export function ghosttyFromStored(ghostty: GhosttyState, stored: Record<string, 
 }
 
 /** Say that the stored record holds only what was set in Tervin, once it does. */
-export const storeUsed = () => api.settingsSet(USED_KEY, "true").catch(() => {});
+export const storeUsed = () => api.settingsSet(USED_KEY, USED).catch(() => {});
 
 /** The state after the person set these fields in Tervin, or gave one up as undefined. `own` is their record before. */
 export function keptInTervin(
@@ -796,8 +930,16 @@ export async function loadGhostty(host: GhosttyHost): Promise<void> {
     if (on) await storeUsed();
   };
   try {
-    if (get().ghostty.kept === null && (await api.settingsGet(USED_KEY)) === "true") {
-      set(ownAppearance(get()), ghosttyFromStored({ ...get().ghostty, kept: [] }, await stored()));
+    const used = get().ghostty.kept === null ? await api.settingsGet(USED_KEY) : null;
+    if (used) {
+      const record = await stored();
+      const older = used !== USED;
+      if (older) for (const field of LATER_FIELDS) if (record[field] === defaults[field]) delete record[field];
+      set(ownAppearance(get()), ghosttyFromStored({ ...get().ghostty, kept: [] }, record));
+      if (older) {
+        await store(record);
+        await storeUsed();
+      }
     }
     if (!get().ghostty.decided) {
       const { files } = await api.ghosttyConfig();

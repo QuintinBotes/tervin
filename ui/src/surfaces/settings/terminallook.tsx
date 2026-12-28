@@ -92,6 +92,8 @@ export function TerminalLook() {
             onChange={(fontWeightBold) => s.setAppearance({ fontWeightBold })}
           />
         </div>
+        <FromGhostty field="fontWeight" />
+        <FromGhostty field="fontWeightBold" />
       </Group>
       <Group label={`Letter spacing · ${a.letterSpacing} screen px`}>
         <input
@@ -197,6 +199,7 @@ export function TerminalMouse() {
           why={t(`settings.pasteOnClick.${a.pasteOnClick}`)}
         />
       </div>
+      <FromGhostty field="pasteOnClick" />
     </>
   );
 }

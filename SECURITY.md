@@ -1556,9 +1556,12 @@ reads regular files only, 256 KB each, 32 of them and 2,000 settings in all, the
 line's name only when Ghostty documents that option, and a value only for the few options Tervin uses.
 Every other line is a line number
 (`nothing_of_a_file_that_is_not_a_config_reaches_the_window`). A key binding can move a built-in action
-to another chord and never one you set yourself. It cannot type text, send an escape sequence or run
-a command, and what it would have typed stays in the host. It cannot take the key that refuses an
-agent's request.
+to another chord and never one you set yourself, or run several such actions. It cannot type text, send an escape
+sequence or run a command, also not as one part of several, and what it would have typed stays in the host. It cannot
+take the key that refuses an agent's request. The config can switch on copying what you select, and pasting
+with a right-click, which asks as any paste does. It cannot change what a program may do with the clipboard, the question
+before a paste, or who has the mouse
+(`nothing_in_a_config_changes_what_a_program_may_do_with_the_clipboard_or_the_mouse`).
 
 ### Triggers, which act with nobody at the keyboard
 

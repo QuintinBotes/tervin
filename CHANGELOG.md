@@ -185,8 +185,12 @@ marked superseded. Each entry below says what a person who used one of them does
 ### Tervin can use your Ghostty config
 
 - Settings, Appearance, Ghostty config has one switch. With it on, Tervin takes your font and size, your theme's
-  sixteen colours, cursor style and blink, scrollback lines, smallest contrast, padding and whether the pane under the
-  pointer takes the keyboard from the files Ghostty reads, and the keys for actions Tervin has too.
+  sixteen colours, cursor style and blink, scrollback lines, smallest contrast, padding, font weights, copy on select,
+  right-click paste, Option as Alt, dimming of the other panes and whether the pane under the pointer takes the keyboard
+  from the files Ghostty reads, and the keys for actions Tervin has too.
+- Its keys can be sequences of any length, and one key can do several things in turn (#1004). Key tables are not used.
+- A key that ends a sequence without completing one now sends the keys before it to the program too. Before, those
+  were lost. This is so for every sequence, tmux's Ctrl-b included.
 - What you set in Tervin wins. Settings shows the line each value and key came from, and lists every line it does
   not use with the reason. Of a padding written as two numbers it uses the first for both sides, and says so.
 - A key that would type or send something to the terminal is never taken over. Tervin never writes Ghostty's files.

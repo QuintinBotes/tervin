@@ -301,6 +301,14 @@ fn value_of(key: &str, value: &str) -> Result<Option<String>, String> {
         | "focus-follows-mouse"
         | "window-padding-x"
         | "window-padding-y"
+        | "font-style"
+        | "font-style-bold"
+        | "font-variation"
+        | "font-variation-bold"
+        | "copy-on-select"
+        | "right-click-action"
+        | "macos-option-as-alt"
+        | "unfocused-split-opacity"
         | "theme" => Some(value.to_string()),
         // Empty puts Ghostty's default back, for these as for any option.
         "palette" | "background" | "foreground" | "cursor-color" if value.is_empty() => {
@@ -582,6 +590,39 @@ mod tests {
         assert_eq!(m.values("window-padding-x"), ["8"]);
         assert_eq!(m.values("window-padding-y"), ["4,10"]);
         assert!(m.values("window-padding-balance").is_empty());
+    }
+
+    /// #1004. What a program may do with the clipboard and the mouse is not among them.
+    #[test]
+    fn weights_copying_option_right_click_and_dimming_reach_the_window() {
+        let m = machine();
+        let used = [
+            ("font-style", "Light"),
+            ("font-style-bold", "SemiBold"),
+            ("font-variation", "wght=350"),
+            ("font-variation-bold", "wght=650"),
+            ("copy-on-select", "clipboard"),
+            ("right-click-action", "paste"),
+            ("macos-option-as-alt", "left"),
+            ("unfocused-split-opacity", "0.7"),
+        ];
+        let withheld = [
+            "clipboard-write",
+            "clipboard-paste-protection",
+            "mouse-reporting",
+        ];
+        let text: String = used
+            .iter()
+            .map(|(key, value)| format!("{key} = {value}\n"))
+            .chain(withheld.iter().map(|key| format!("{key} = false\n")))
+            .collect();
+        m.write("xdg/ghostty/config", &text);
+        for (key, value) in used {
+            assert_eq!(m.values(key), [value], "{key}");
+        }
+        for key in withheld {
+            assert!(m.values(key).is_empty(), "{key}");
+        }
     }
 
     #[test]

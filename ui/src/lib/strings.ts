@@ -3087,7 +3087,7 @@ export const STRINGS = {
   "settings.ghostty": "Ghostty config",
   "settings.ghostty.switch": "Use my Ghostty config",
   "settings.ghostty.hint":
-    "Font, the theme's sixteen colours, cursor, scrollback in lines and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
+    "Font, the theme's sixteen colours, cursor, scrollback in lines, copying, dimming and keys, read from Ghostty's own files, which Tervin never writes. What you set in Tervin wins.",
   "settings.ghostty.none": "No Ghostty config was found.",
   "settings.ghostty.again": "Read it again",
   "settings.ghostty.values": "Settings in your Ghostty config",
@@ -4247,7 +4247,7 @@ export const STRINGS = {
     "Keystrokes typed in a member pane go to every member. A pane left out when it was switched on, or opened since, is not one. Panes in other tabs are unaffected.",
   "paneHead.keyPrefix": "{chord} pending",
   "paneHead.keyPrefix.why":
-    "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",
+    "{chord} starts a sequence of keys. Escape cancels it. A key that is not part of one goes to the pane, after the keys held here.",
   "paneHead.focused": "focused",
   // A zoom is never silent (spec 051, US4): what it hides, and what of that wants you.
   "paneHead.zoomed": "Zoomed · {n} hidden",

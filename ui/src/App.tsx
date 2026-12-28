@@ -77,6 +77,7 @@ import { useMasked } from "./lib/cover";
 import { programStatusLabel, t } from "./lib/strings";
 import { endPane, endTab, followed, newTmuxTab } from "./lib/tmuxtabs";
 import { splitBeside } from "./lib/ctlsplit";
+import { giveBack } from "./terminal/heldkeys";
 import { watchScreen } from "./terminal/sharedscreen";
 import { stepLayout } from "./lib/layoutundo";
 import { lineFromEvent } from "./lib/logfeed";
@@ -115,6 +116,7 @@ import {
   sendToWindow,
   serialisePane,
   stepPaneAccess,
+  paneTerminal,
   submitToPane,
   toggleScrollback,
   useAltScreen,
@@ -1283,8 +1285,13 @@ export default function App() {
   // its repeats must not deny the request drawn next, nor interrupt the agent once none is.
   const denyHeld = useRef(false);
 
+  // The keystrokes of the pending prefix, for the program where the sequence comes to nothing (#1004).
+  const heldKeys = useRef<KeyboardEvent[]>([]);
+  const givingBack = useRef(false);
+
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (givingBack.current) return;
       const store = useWorkspace.getState();
       // A modifier pressed again between repeats is not a fresh press of the chord.
       if (!e.repeat && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) denyHeld.current = false;
@@ -1349,13 +1356,12 @@ export default function App() {
       // actually resolve in.
       const context = keyContextFor(e.target as Element | null, store);
 
-      // The second half of a two-chord sequence, when a first half is pending. The
-      // prefix keystroke was consumed on the possibility of a sequence; this key
-      // settles it one way or the other, and the rail slot holding the prefix goes
-      // away with the answer.
+      // The next key of a sequence, when the keys before it are pending. They were consumed
+      // on the possibility of a sequence; this key completes one, goes on with a longer
+      // one, or settles that there is none.
       const pending = store.pendingKeyPrefix;
       if (pending !== null) {
-        // A modifier alone is the prefix still being held down, not the second chord:
+        // A modifier alone is the prefix still being held down, not the next chord:
         // ⌘K then ⌘B arrives as `k`, `Meta`, `b` when the hand re-presses Command
         // between them, and spending the prefix on the `Meta` would break every
         // sequence typed at normal speed.
@@ -1369,12 +1375,14 @@ export default function App() {
         // shell — keystrokes the first press was consumed on the promise of. Consumed
         // rather than merely ignored for that second reason: the press this belongs to
         // already called `preventDefault`, and half a press cannot reach the program.
-        const held = parseChord(pending);
+        const held = parseChord(pending.split(" ").at(-1)!);
         if (e.repeat && held && matchesChord(e, held)) {
           e.preventDefault();
           e.stopPropagation();
           return;
         }
+        const before = heldKeys.current;
+        heldKeys.current = [];
         store.setPendingKeyPrefix(null);
         // Bare Escape is the deliberate way out, so it is consumed rather than sent
         // on: a cancel that also reached the program would type an Escape nobody
@@ -1393,11 +1401,26 @@ export default function App() {
         if (denial || (completed && dispatchBinding(completed, pane))) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        const longer = completed ? null : keymap.prefixFor(e, context, pending);
+        if (longer !== null) {
+          heldKeys.current = [...before, e];
+          store.setPendingKeyPrefix(longer);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
         }
         // A key that completes no sequence falls through to the program — the
-        // load-bearing invariant, kept on the second key as much as the first — and
+        // load-bearing invariant, kept on every key of it, so the ones held go first — and
         // is deliberately not re-offered to `resolveBinding`: a broken sequence
         // aborting into some other action would fire a binding nobody meant to press.
+        givingBack.current = true;
+        try {
+          giveBack(e.target, pane ? paneTerminal(pane) : null, before);
+        } finally {
+          givingBack.current = false;
+        }
         return;
       }
 
@@ -1434,6 +1457,7 @@ export default function App() {
       // about its pending `g`).
       const prefix = keymap.prefixFor(e, context);
       if (prefix !== null) {
+        heldKeys.current = [e];
         store.setPendingKeyPrefix(prefix);
         e.preventDefault();
         e.stopPropagation();
@@ -4067,12 +4091,20 @@ export function runAction(action: string, pane: string | null, arg?: string): bo
  * Dispatch a resolved binding and say whether its keystroke is consumed.
  *
  * A stock binding consumes whenever the action is handled at all — `runAction`'s
- * contract, unchanged. A performable one consumes only when something happened.
+ * contract, unchanged. A performable one consumes only when something happened. One with
+ * several actions does each in turn, in the pane that has the keyboard by then, and consumes
+ * when any of them would.
  */
 function dispatchBinding(binding: KeyBinding, pane: string | null): boolean {
   const performable = binding.performable === true;
-  const outcome = dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable);
-  return performable ? outcome === "done" : outcome !== "unhandled";
+  const consumed = (outcome: ActionOutcome) => (performable ? outcome === "done" : outcome !== "unhandled");
+  let any = consumed(dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable));
+  for (const { action, arg } of binding.also ?? []) {
+    const { tabs, activeTabId } = useWorkspace.getState();
+    const now = tabs.find((tab) => tab.id === activeTabId)?.activePaneId ?? null;
+    any = consumed(dispatchAction(action, now, arg, performable)) || any;
+  }
+  return any;
 }
 
 /**

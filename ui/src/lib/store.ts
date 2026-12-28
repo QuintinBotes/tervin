@@ -2922,8 +2922,7 @@ interface WorkspaceState {
    */
   customKeybindings: CustomBinding[];
   /**
-   * The first chord of a two-chord sequence, pressed and waiting for its second, or
-   * null.
+   * The chords of a sequence pressed so far, waiting for the next, or null.
    *
    * In the store rather than in `App`'s handler state because the status rail has to
    * draw it: the prefix keystroke was consumed on the possibility of a sequence, and a

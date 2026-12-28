@@ -2770,10 +2770,13 @@ is beneath it in `ghostty`, and `ownAppearance` is what is written, so anything 
 compares settings reads that. Once the switch has been on, `storedRecord` leaves out every such field
 nobody set in Tervin, so one that is in the record or in `settings.toml` is the person's, also at the
 default. Its keys are laid under the person's own by `keymapInForce`, which is
-what every caller resolves against.
+what every caller resolves against. A sequence can be of any length: `App` holds its keys while a longer
+one is still possible, and `terminal/heldkeys.ts` gives them back to the program when none completes. A
+`chain` line adds an action to the row (`also`). Key tables are refused, because a table is a mode that
+stays on, with its own lookup and its own notice.
 
 **tmux's keys are a second set laid under in the same place** (#986). `ui/src/lib/tmuxkeys.ts` is a list of
-rows for the two-chord sequences the keymap already has, behind Ctrl-b, added by `keymapInForce` while
+rows for the sequences the keymap already has, behind Ctrl-b, added by `keymapInForce` while
 `tmuxKeys` is on, and the keys of tmux's own table that no action answers, which Settings lists.
 
 **Undoing a layout change goes back to a tree, never to a process** (#986). `ui/src/lib/layoutundo.ts` wraps

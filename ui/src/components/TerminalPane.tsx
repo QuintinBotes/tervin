@@ -7717,7 +7717,7 @@ function PaneHead({
   // renders that changed nothing.
   const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
   const zoomWaiting = useWorkspace((s) => zoomHides(s, paneId)?.waiting ?? 0);
-  // The held first half of a two-chord sequence belongs to the pane with the keyboard.
+  // The held keys of a sequence belong to the pane with the keyboard.
   const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
   const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
   const repo = usePaneRepo(cwd, remote);

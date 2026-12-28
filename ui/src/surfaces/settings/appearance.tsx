@@ -397,6 +397,7 @@ export function AppearanceSection() {
           aria-label={t("settings.field.dimInactivePanes")}
           onChange={(e) => s.setAppearance({ inactivePaneDim: Number(e.target.value) })}
         />
+        <FromGhostty field="inactivePaneDim" />
       </Group>
 
       {/* The other two thirds of 05.4, refused where the slider would be.
@@ -449,6 +450,7 @@ export function AppearanceSection() {
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
           label={t("settings.label.copyOnSelect")}
         />
+        <FromGhostty field="copyOnSelect" />
         <TerminalMouse />
         <SwitchRow
           on={a.scrollOnInput}
