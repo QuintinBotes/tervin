@@ -87,7 +87,7 @@ import { currentProjectFirst, projectName } from "../lib/layouts";
 import { goToSpace, moveTabsToSpace, renameSpace } from "../lib/asides";
 import { frontTab, spaceHere, spacesInUse, stripTabs } from "../lib/spaces";
 import { asksFirst } from "../lib/templates";
-import { openFileInSplit, showsFile } from "../lib/filepane";
+import { openFileInSplit, openThreadInSplit } from "../lib/filepane";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { EXTENSION_HANDLE } from "../design/themes";
 import { useMasked } from "../lib/cover";
@@ -835,6 +835,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           s.setSurface("agents");
         },
       });
+      out.push({
+        id: `thread.split.${thread.id}`,
+        label: t("palette.threadInSplit", { title: thread.title }),
+        category: "Agents",
+        run: () => openThreadInSplit(thread.id),
+      });
     }
     // One entry per named terminal, so opening a profile is a search rather than a
     // trip through Settings. Nothing is added when the user has none.
@@ -1074,7 +1080,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     if (
       s.broadcast &&
       addable !== null &&
-      !showsFile(s.panes, addable) &&
+      !s.panes[addable]?.content &&
       !s.broadcast.paneIds.includes(addable)
     ) {
       out.push({

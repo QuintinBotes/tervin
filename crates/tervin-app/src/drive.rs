@@ -89,6 +89,13 @@ pub fn issue(thread_id: &str) -> Option<String> {
     Some(token)
 }
 
+/// The token `thread_id` was launched with, by this Tervin: never a new one, which its agent would
+/// not hold.
+pub fn token_held(thread_id: &str) -> Option<String> {
+    let tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    tokens.get(thread_id).cloned()
+}
+
 /// What a Thread Tervin launches is started with, so its agent can find `tervin ctl` and hold
 /// its token: the binary, as a pane is given it, and the token. Nothing when no token could be
 /// made; the Thread then cannot drive, and says why when it tries.

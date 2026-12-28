@@ -1611,6 +1611,23 @@ export const farShellOffer = (paneId: string) => invoke<FarShellOffer>("far_shel
 export const farShellSetUp = (paneId: string, line: string) =>
   invoke<void>("far_shell_set_up", { paneId, line });
 
+/** What a shell that was set up offers for the line at its prompt (#1033). That machine's text. */
+export interface FarShellOffers {
+  /** The line as far as the cursor, as that shell has it. */
+  line: string;
+  /** Whole words, each going on from the line's last one. */
+  names: string[];
+  /** There were more than the host reads. */
+  cut: boolean;
+}
+
+/** Ask it. Rejects where its prompt does not have the keys, or it did not answer. */
+export const farShellComplete = (paneId: string) => invoke<FarShellOffers>("far_shell_complete", { paneId });
+
+/** Type the rest of a word it offered, with no Return. Rejects where the line changed since. */
+export const farShellFill = (paneId: string, rest: string) =>
+  invoke<void>("far_shell_fill", { paneId, rest });
+
 /** Everything one press of Copy does with a picture pasted into a pane that `ssh` took to a host (#979). */
 export interface PictureSheet {
   alias: string;
@@ -4679,11 +4696,17 @@ export const skillsList = () => invoke<SkillsView>("skills_list");
 export const projectInstructions = () =>
   invoke<ProjectInstructions>("project_instructions");
 
+/** `was` is what the save was made from: refused where Tervin holds something else by now (#1042). */
 export const agentsSaveProfiles = (
+  was: Pick<AgentsOverview, "profiles" | "default_profile">,
   profiles: AgentProfile[],
   defaultProfile: string | null,
 ) =>
-  invoke<string>("agents_save_profiles", { profiles, defaultProfile });
+  invoke<string>("agents_save_profiles", {
+    was: { profiles: was.profiles, default_profile: was.default_profile },
+    profiles,
+    defaultProfile,
+  });
 
 /**
  * Register an agent that speaks the Agent Client Protocol.
@@ -5342,6 +5365,42 @@ export const driveGrant = (previewId: number, threadId: string) =>
 
 export const driveStop = (previewId: number) =>
   invoke<void>("drive_stop", { previewId });
+
+/** A message one agent wrote for another, waiting for the person's Send (#1034). */
+export interface AgentLetter {
+  id: number;
+  thread_id: string;
+  /** The receiving agent in words, for a Thread this window does not list. */
+  to: string;
+  /** Who Tervin found wrote it, never what the caller called itself. */
+  author: string;
+  text: string;
+  at: string;
+  sending: boolean;
+  /** An earlier Send failed with nothing saying that it did not arrive. */
+  unsure: boolean;
+}
+
+/** The waiting messages changed. It carries nothing: read them again. */
+export const AGENT_LETTERS_EVENT = "agent://letters";
+
+export const agentLetters = () => invoke<AgentLetter[]>("agent_letters");
+
+/** The person's Send. The host frames it as another agent's words, and keeps one it could not send. */
+export const agentLetterSend = (id: number) => invoke<string[]>("agent_letter_send", { id });
+
+export const agentLetterDiscard = (id: number) => invoke<boolean>("agent_letter_discard", { id });
+
+/** The Thread that may read every agent and propose, or null. */
+export const assistantStatus = () => invoke<string | null>("assistant_status");
+
+export const assistantStart = (threadId: string) => invoke<void>("assistant_start", { threadId });
+
+/** Ends `threadId` and no other: another window can have chosen another since. */
+export const assistantStop = (threadId: string) => invoke<void>("assistant_stop", { threadId });
+
+/** Another Thread is the assistant, or none. It carries nothing: ask again. */
+export const ASSISTANT_EVENT = "agent://assistant";
 
 // ------------------------------------------------------ environment & settings
 
@@ -7459,6 +7518,8 @@ export type TmuxCcEvent =
   | { kind: "windowAdd"; connectionId: string; window: string }
   | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
   | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
+  /** What was typed at a prompt that shows nothing may not have reached it. `reason` holds none of it. */
+  | { kind: "notTyped"; connectionId: string; paneId: string; reason: string }
   | {
       kind: "ended";
       connectionId: string;
@@ -10640,15 +10701,11 @@ export const paneMoveParcel = (id: number) => invoke<ArrayBuffer>("pane_move_par
 export const paneMoveTake = (id: number, panes: [string, OutputChannel][]) =>
   invoke<string[]>("pane_move_take", { id, panes });
 
-/** A pane that shows a file, as `tervin ctl` lists it (#1029). */
-export interface FilePane {
-  id: string;
-  path: string;
-  cwd: string;
-}
+/** A pane that shows a file or a Thread's conversation, as `tervin ctl` lists it (#1029). */
+export type ContentPane = { id: string; cwd: string } & ({ path: string } | { thread: string });
 
-/** Every pane of this window that shows a file, and every file it holds unsaved text for. */
-export const windowFiles = (panes: FilePane[], unsaved: string[]) =>
+/** Every pane of this window that is no terminal, and every file it holds unsaved text for. */
+export const windowFiles = (panes: ContentPane[], unsaved: string[]) =>
   invoke<void>("window_files", { panes, unsaved });
 
 /** This window's last tab went to another one. */

@@ -33,6 +33,7 @@ import {
 } from "../../design/tervin/Agents";
 import { SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
+import { Assistant } from "./Assistant";
 import { Previews } from "./Previews";
 import { unknotStatus } from "../../lib/api";
 import { MapHeader } from "../../design/tervin/UnknotMap";
@@ -262,6 +263,7 @@ export function AgentsSurface() {
             </>
           )}
 
+          <Assistant />
           <Previews />
 
             {/* Below the agents and outside their table. The heading over those rows says

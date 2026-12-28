@@ -475,6 +475,7 @@ impl Follow {
                         tervin,
                         window: String::new(),
                         pid: pane.pid.clone(),
+                        tty: pane.tty.clone(),
                         sink: None,
                     }
                 });

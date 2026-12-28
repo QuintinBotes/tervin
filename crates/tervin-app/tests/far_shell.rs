@@ -14,7 +14,7 @@ use block_engine::{Block, BlockBuilder, BlockEvent};
 use session_manager::sshd_fixture::{SshdFixture, ALIAS};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tervin_app::far_shell::{offer, send, wait, ANSWER_WITHIN};
+use tervin_app::far_shell::{ask, fill, offer, send, wait, ANSWER_WITHIN};
 use tervin_app::state::{AppState, PaneState};
 use tervin_core::{PaneId, SessionId};
 
@@ -175,6 +175,27 @@ impl Pane {
         self.until(line, || self.seen.lock().unwrap().far.get(before).cloned())
     }
 
+    /// Type `line`, and give back what the shell says completes it.
+    fn completed(&self, line: &str) -> Vec<String> {
+        self.write(line);
+        let offers = ask(&self.state, &self.id, TIMEOUT).unwrap();
+        assert_eq!(offers.line, line);
+        offers.names
+    }
+
+    /// Drop the line, and wait for the prompt that comes after it.
+    fn cleared(&self) {
+        // zsh, with nothing of Tervin's in it too, may see a Control-C that comes right behind a key
+        // only at the next key, and loses that one.
+        std::thread::sleep(Duration::from_millis(200));
+        self.write("\x03");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    fn seen(&self) -> String {
+        self.seen.lock().unwrap().text.clone()
+    }
+
     fn refused(&self, why: &str) {
         // Past the time a pane has to be quiet, which is refused for a reason of its own.
         std::thread::sleep(Duration::from_millis(500));
@@ -303,6 +324,183 @@ fn nothing_is_sent_while_a_prompt_is_not_seen_waiting() {
     assert!(!seen.text.contains("__tervin_far") && !seen.text.contains("not-shown"));
 }
 
+#[test]
+fn a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind() {
+    let _one = one_at_a_time();
+    let Some(pane) = nested() else { return };
+    let early = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+    assert!(
+        early.code == "far_shell_not_set_up" || early.code == "far_shell_not_offered",
+        "{early:?}"
+    );
+    pane.set_up();
+    pane.far("mkdir there; cd there; touch alpha-one alpha-two 'alpha; touch ran'");
+
+    let from = pane.seen().len();
+    let names = pane.completed("ls alp");
+    assert!(names.contains(&"alpha-one".into()) && names.contains(&"alpha-two".into()));
+    // The question and its answer are one mark, and the letters typed are all else there is.
+    let drawn = pane.seen()[from..].to_string();
+    let (before, after) = drawn.split_once("\x1b]7373;offers=").expect("the answer");
+    let after = after.split_once('\x07').unwrap().1;
+    assert!(
+        !before.contains("alpha") && !after.contains("alpha"),
+        "{drawn:?}"
+    );
+    assert!(
+        !before.contains('\x07') && !after.contains('\x07'),
+        "a bell: {drawn:?}"
+    );
+
+    // Only what was offered may be typed, and the line is as it was left.
+    let other = fill(&pane.state, &pane.id, "ha-one; touch ran\r").unwrap_err();
+    assert_eq!(other.code, "far_shell_changed");
+    fill(&pane.state, &pane.id, "ha-one").unwrap();
+    let ran = pane.far("");
+    assert_eq!(
+        (ran.command.as_str(), ran.exit_code),
+        ("ls alpha-one", Some(0))
+    );
+
+    // One key more, and the answer is about another line.
+    assert!(!pane.completed("ls alpha-").is_empty());
+    pane.write("t");
+    let late = fill(&pane.state, &pane.id, "one").unwrap_err();
+    assert_eq!(late.code, "far_shell_changed");
+    pane.cleared();
+
+    // Neither the question nor what it loaded is in that shell afterwards.
+    let left = pane.far("echo ${functions[_main_complete]-none}; fc -l 1 | grep -c 'ls alpha'");
+    let left = left.output.inline_text().replace('\r', "");
+    assert_eq!(
+        left.trim(),
+        "none\n1",
+        "the line it completed, and nothing else"
+    );
+    let home = pane._home.path();
+    assert!(!home.join("there/ran").exists());
+    let dumped = std::fs::read_dir(home)
+        .unwrap()
+        .any(|file| file.unwrap().file_name().to_string_lossy().contains("comp"));
+    assert!(!dumped, "compsys wrote its dump file");
+}
+
+#[test]
+fn a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back() {
+    let _one = one_at_a_time();
+    let Some(pane) = nested() else { return };
+    pane.set_up();
+    pane.far("autoload -Uz compinit; compinit -D; _s() { echo at $(sh -c 'echo $PPID') >> $HOME/s; sleep 61 & sleep 61 }; compdef _s slow");
+    let running = || {
+        let said = pane.far("ps -axo args | grep -c '^sleep 6[1]'");
+        said.output.inline_text().trim().to_string()
+    };
+    pane.write("slow x");
+    let slow = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+    assert!(slow.message.contains("three seconds"), "{slow:?}");
+    // The line is still there, and nothing else is asked for it by itself.
+    pane.cleared();
+    assert_eq!(running(), "0");
+
+    pane.write("slow y");
+    let (state, id) = (Arc::clone(&pane.state), pane.id.clone());
+    let asked = std::thread::spawn(move || ask(&state, &id, TIMEOUT));
+    std::thread::sleep(Duration::from_millis(800));
+    let pressed = Instant::now();
+    pane.write("\x03");
+    let gone = asked.join().unwrap().unwrap_err();
+    assert_eq!(gone.code, "far_shell_changed");
+    // zsh keeps the line at the first and drops it at the second.
+    pane.cleared();
+    let ran = pane.far("(exit 7)");
+    assert_eq!(ran.exit_code, Some(7));
+    assert!(pressed.elapsed() < Duration::from_secs(20), "{pressed:?}");
+    // What it was running ends by itself.
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(running(), "0");
+}
+
+#[test]
+fn the_shell_keeps_what_it_had_and_offers_only_matches_for_the_line_as_it_stands() {
+    let _one = one_at_a_time();
+    let Some(pane) = nested() else { return };
+    pane.offered();
+    pane.write("k=mine; unsetopt monitor\r");
+    pane.cleared();
+    pane.set_up();
+    pane.far("autoload -Uz compinit; compinit -D; exec 8>&1; _s() { sleep 5; print still-here >&8 }; compdef _s slow; _p() { print chatter; compadd - cherry }; compdef _p pick; echo previous");
+    let fds = |pane: &Pane| {
+        let said = pane.far("echo $k $(print -l /dev/fd/*(N) | wc -l)");
+        said.output.inline_text().trim().to_string()
+    };
+    let before = fds(&pane);
+    assert!(before.starts_with("mine "), "{before}");
+
+    // What a function prints is no match, and quotes and a `!!` stay as they were typed.
+    assert_eq!(pane.completed("pick ch"), ["cherry"]);
+    pane.cleared();
+    pane.completed("echo !!");
+    pane.cleared();
+    pane.completed("ls \"/etc/host\"");
+    pane.cleared();
+    // Inside a word, and before a substitution: the line as a whole is what counts.
+    for (line, left) in [("ls /etc/hosts", 1), ("ls /etc/host $(true)", 8)] {
+        pane.write(line);
+        for _ in 0..left {
+            pane.write("\x1b[D");
+        }
+        let refused = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+        assert!(refused.message.contains("does not ask"), "{refused:?}");
+        pane.cleared();
+    }
+
+    // Stopped at three seconds without job control too, and nothing is held open afterwards.
+    pane.write("slow x");
+    let slow = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+    assert!(slow.message.contains("three seconds"), "{slow:?}");
+    pane.cleared();
+    pane.write("slow y");
+    let (state, id) = (Arc::clone(&pane.state), pane.id.clone());
+    let asked = std::thread::spawn(move || ask(&state, &id, TIMEOUT));
+    std::thread::sleep(Duration::from_millis(800));
+    pane.cleared();
+    pane.cleared();
+    asked.join().unwrap().unwrap_err();
+    std::thread::sleep(Duration::from_secs(5));
+    let said = pane.seen().matches("still-here").count();
+    assert_eq!(said, 1, "only the line that made the function names it");
+    assert_eq!(fds(&pane), before);
+}
+
+#[test]
+fn a_line_that_could_run_something_is_not_asked_about_and_a_program_is_sent_no_key() {
+    let _one = one_at_a_time();
+    let Some(pane) = nested() else { return };
+    pane.set_up();
+    for line in [
+        "ls $(touch $HOME/ran)/",
+        "ls `touch $HOME/ran`/",
+        "ls ${x:-a}/",
+    ] {
+        pane.write(line);
+        let refused = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+        assert!(refused.message.contains("does not ask"), "{refused:?}");
+        pane.cleared();
+    }
+    assert!(!pane._home.path().join("ran").exists());
+
+    pane.write("cat -v\r");
+    pane.until("cat", || {
+        let panes = pane.state.panes.read();
+        panes[&pane.id].builder.open_block_id().map(|_| ())
+    });
+    let busy = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+    assert_eq!(busy.code, "far_shell_busy");
+    pane.write("\x04");
+    pane.far("echo over");
+    assert!(!pane.seen().contains("^[[7376"), "cat was sent the key");
+}
+
 /// A program that says a line editor is reading, keeps what it is sent, and says nothing back until
 /// it is told to.
 const RECORDER: &str = r#"
@@ -381,6 +579,8 @@ fn a_shell_that_stops_at_a_name_nobody_set_is_set_up_too() {
     let pane = Pane::open(&argv, Some(&argv[..3]), None);
     pane.set_up();
     assert_eq!(pane.far("(exit 6)").exit_code, Some(6));
+    let names = pane.completed("ls /etc/host");
+    assert!(names.contains(&"/etc/hosts".into()), "{names:?}");
 }
 
 #[test]
@@ -411,6 +611,10 @@ fn a_shell_over_a_real_ssh_connection_reports_after_one_press() {
     assert_eq!(ran.host, format!("ssh {ALIAS}"));
     assert_eq!((ran.cwd.as_str(), ran.exit_code), ("", Some(0)));
     assert!(ran.output.inline_text().contains("over-42"));
+    let names = pane.completed("ls /etc/host");
+    assert!(names.contains(&"/etc/hosts".into()), "{names:?}");
+    fill(&pane.state, &pane.id, "s").unwrap();
+    assert_eq!(pane.far("").command, "ls /etc/hosts");
     let left: Vec<_> = std::fs::read_dir(far_home.path()).unwrap().collect();
     assert!(left.is_empty(), "a file was left there: {left:?}");
 }
@@ -448,6 +652,35 @@ fn bash_in_a_running_container_reports_after_one_press_and_forgets_the_line() {
         kept.contains("(exit 3)") && !kept.contains("far="),
         "{kept}"
     );
+    pane.far(
+        "_g() { COMPREPLY=($(compgen -W 'commit checkout' -- $2)); }; complete -F _g gitty; \
+         _s() { sleep 62 & sleep 62; }; complete -F _s slow",
+    );
+    assert_eq!(pane.completed("gitty com"), ["commit"]);
+    fill(&pane.state, &pane.id, "mit").unwrap();
+    assert_eq!(pane.far("").command, "gitty commit");
+    // File names are for a command that found nothing, and what a program prints is asked for whole.
+    pane.far(
+        "cd /etc; _n() { :; }; complete -o default -F _g fell; complete -o default -F _n back; \
+         complete -C 'printf %s\\\\n \"two words\"' prog; complete -W hosted -F _g both",
+    );
+    assert_eq!(pane.completed("fell c"), ["commit", "checkout"]);
+    pane.cleared();
+    assert!(pane.completed("back pass").contains(&"passwd".into()));
+    pane.cleared();
+    assert_eq!(pane.completed("prog two"), ["two words"]);
+    pane.cleared();
+    assert_eq!(pane.completed("both h"), ["hosted"]);
+    pane.cleared();
+    let names = pane.completed("ls /etc/pass");
+    assert!(names.contains(&"/etc/passwd".into()), "{names:?}");
+    pane.cleared();
+    pane.write("slow x");
+    let slow = ask(&pane.state, &pane.id, TIMEOUT).unwrap_err();
+    assert!(slow.message.contains("three seconds"), "{slow:?}");
+    pane.cleared();
+    let left = pane.far("ps | grep -v grep | grep 'sleep 62'; echo ${COMP_LINE-none}");
+    assert_eq!(left.output.inline_text().trim(), "none");
     // Ended here, so no shell is left in the container.
     pane.write("exit\r");
     std::thread::sleep(Duration::from_millis(500));

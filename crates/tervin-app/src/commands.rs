@@ -7330,16 +7330,14 @@ pub fn add_acp_agent(
         ));
     }
 
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
     let _changing = state.secret_address.changing();
     let mut config = state.profiles.read().clone();
     config.profiles.retain(|p| p.id != profile.id);
     config.profiles.push(profile);
+    // Before it is registered, so a refused save leaves no agent behind (#1042).
     crate::secret_address::put_in_force(state, config)?;
+    let arbiter = state.arbiter();
+    state.agents.write().add_acp_agent(spec, arbiter);
     Ok(runtime_id)
 }
 
@@ -7501,11 +7499,12 @@ pub async fn add_local_model(
             api_key,
             api_key_env,
         )?;
+        // Before it is registered, so a refused save leaves no endpoint behind (#1042).
+        crate::secret_address::put_in_force(state, added.config)?;
         state
             .agents
             .write()
             .add_saved_endpoint(&added.saved, added.api_key);
-        crate::secret_address::put_in_force(state, added.config)?;
         added.saved.id
     };
 
@@ -7612,9 +7611,28 @@ fn slug(name: &str) -> String {
     }
 }
 
+/// What a window showed when the person changed it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShownProfiles {
+    pub profiles: Vec<AgentProfile>,
+    pub default_profile: Option<String>,
+}
+
 #[tauri::command]
 pub fn agents_save_profiles(
     state: State<'_, Arc<AppState>>,
+    was: ShownProfiles,
+    profiles: Vec<AgentProfile>,
+    default_profile: Option<String>,
+) -> Result<String> {
+    save_profiles(&state, &was, profiles, default_profile)
+}
+
+/// `agents_save_profiles`'s body. The window sends the whole list, so one that has not heard of a
+/// change yet is refused (#1042): its list would undo it.
+pub fn save_profiles(
+    state: &AppState,
+    was: &ShownProfiles,
     profiles: Vec<AgentProfile>,
     default_profile: Option<String>,
 ) -> Result<String> {
@@ -7622,14 +7640,17 @@ pub fn agents_save_profiles(
     // only what it edits. Asking the live config for a copy of itself with new
     // profiles is what stops a profile save from erasing everything else in the file.
     for profile in &profiles {
-        crate::holds::refuse_profile(&state, profile)?;
+        crate::holds::refuse_profile(state, profile)?;
     }
     let _changing = state.secret_address.changing();
-    let config = state
-        .profiles
-        .read()
-        .replacing_profiles(profiles, default_profile);
-    let path = crate::secret_address::put_in_force(&state, config)?;
+    let config = {
+        let live = state.profiles.read();
+        if live.profiles != was.profiles || live.default_profile != was.default_profile {
+            return Err(crate::secret_address::profiles_changed());
+        }
+        live.replacing_profiles(profiles, default_profile)
+    };
+    let path = crate::secret_address::put_in_force(state, config)?;
     Ok(path.display().to_string())
 }
 
@@ -11102,7 +11123,32 @@ pub async fn thread_send(
     content: String,
     attachments: Vec<Attachment>,
 ) -> Result<Vec<String>> {
-    let session = session_for(&state, &thread_id)?;
+    send_prompt(state.inner(), thread_id, content, attachments).await
+}
+
+/// The code of a send that failed with nothing saying that the prompt did not arrive.
+pub(crate) const POSSIBLY_SENT: &str = "possibly_sent";
+
+/// `"send"` only where the runtime says that nothing was sent.
+fn send_code(e: &agent_runtime::RuntimeError) -> &'static str {
+    use agent_runtime::runtime::{Reached, RuntimeError};
+    match e {
+        RuntimeError::Dispatch {
+            reached: Reached::NotSent,
+            ..
+        } => "send",
+        _ => POSSIBLY_SENT,
+    }
+}
+
+/// [`thread_send`]'s body, which the person's Send on another agent's message runs too (#1034).
+pub(crate) async fn send_prompt(
+    state: &Arc<AppState>,
+    thread_id: String,
+    content: String,
+    attachments: Vec<Attachment>,
+) -> Result<Vec<String>> {
+    let session = session_for(state, &thread_id)?;
     let id = ThreadId::from_external(thread_id);
     crate::work::judge::refuse_more(&id)?;
     crate::clarify::refuse_more(&id)?;
@@ -11119,8 +11165,8 @@ pub async fn thread_send(
     notices.extend(said);
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
-        .map_err(|e| CommandError::new("send", e))?;
-    crate::gates::thread_sent(&state, &id);
+        .map_err(|e| CommandError::new(send_code(&e), e))?;
+    crate::gates::thread_sent(state, &id);
     Ok(notices)
 }
 
@@ -11327,24 +11373,42 @@ pub fn drive_sweep(state: &AppState) {
     );
 }
 
+/// The Threads observed in a pane that Tervin still hears from: a pane whose supervisor was lost
+/// tells nothing more, so nobody can say its agent runs.
+pub(crate) fn heard_in_panes(state: &AppState) -> Vec<ThreadId> {
+    let mut ids = state.pane_agents.threads();
+    ids.retain(|id| {
+        state.pane_agents.pane_for(id).is_some_and(|pane| {
+            (state.panes.read().get(&pane))
+                .is_some_and(|p| p.supervisor_lost.is_none() && !p.exited)
+        })
+    });
+    ids
+}
+
 /// The person lets one running Thread drive a new window on a preview's address (044 FR-003,
 /// security design D4 and D8). The only route to a session: no `ctl` verb, MCP tool or other
 /// command makes one, and `preview_drive.rs` holds that by reading the source. `drive.rs`
 /// records it before it takes effect, and refuses it if it cannot (D10).
 /// Why an approved preview action was not done: its approval could not be written down.
-/// Whether an approval is of a held `browser-act`, or a `browser-read` the person attaches, which
-/// is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
+/// Whether an approval is of a held `browser-act`, a `browser-read` the person attaches or what
+/// their assistant proposed (#1034), which is not done unrecorded (044 D10, 034 FR-008). The socket puts each as a tool call; a shell line
 /// that starts with the same word is a shell line, whose approval stands unrecorded as any
 /// other's (#587).
 fn browse_approval(action: &str, kind: rules_engine::ActionKind) -> bool {
     kind == rules_engine::ActionKind::ToolCall
-        && [crate::cli::VERB_BROWSER_ACT, crate::cli::VERB_BROWSER_READ]
-            .iter()
-            .any(|verb| action.starts_with(&format!("{verb} ")))
+        && [
+            crate::cli::VERB_BROWSER_ACT,
+            crate::cli::VERB_BROWSER_READ,
+            crate::cli::VERB_PROPOSE_SPLIT,
+            crate::cli::VERB_PROPOSE_STOP,
+        ]
+        .iter()
+        .any(|verb| action.starts_with(&format!("{verb} ")))
 }
 
 pub const BROWSE_NOT_RECORDED: &str =
-    "Tervin could not write your approval to the audit log, so the preview was not told.";
+    "Tervin could not write your approval to the audit log, so nothing was done.";
 
 #[tauri::command]
 pub async fn drive_grant(
@@ -20801,6 +20865,16 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_send_is_called_unsent_only_where_the_runtime_said_so() {
+        use agent_runtime::RuntimeError;
+        let not_sent = RuntimeError::not_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&not_sent), "send");
+        let maybe = RuntimeError::possibly_sent(RuntimeError::SessionEnded);
+        assert_eq!(send_code(&maybe), POSSIBLY_SENT);
+        assert_eq!(send_code(&RuntimeError::SessionEnded), POSSIBLY_SENT);
+    }
+
+    #[test]
     fn only_a_browser_act_or_read_request_is_held_to_its_approval_row() {
         use rules_engine::ActionKind;
         assert!(browse_approval(
@@ -20810,6 +20884,11 @@ mod tests {
         // An attach is not handed over on an approval the audit does not hold (034 FR-008).
         assert!(browse_approval(
             "browser-read screenshot at http://localhost:5173",
+            ActionKind::ToolCall
+        ));
+        assert!(browse_approval("propose-stop thr_1", ActionKind::ToolCall));
+        assert!(browse_approval(
+            "propose-split down --pane p /proj",
             ActionKind::ToolCall
         ));
         assert!(!browse_approval("browser-read --help", ActionKind::Command));

@@ -1937,7 +1937,7 @@ a running window.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: forty-four verbs over a local socket that a running
+`tervin ctl` is the scripting surface: forty-eight verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1954,7 +1954,8 @@ carrying a live sidecar nonce is the one other caller admitted by default, and o
 sidecar's process or a program it started (the same parent walk, to the process Tervin started
 for it), which *Any program running as you* does not widen; the audit row says so. Keep that connection open until
 the reply: a caller that has gone cannot be placed, and is refused. `browser-act` and `browser-read` are admitted by the token Tervin gave
-the Thread, from wherever its agent runs (see "Driving a preview"). A script run
+the Thread, from wherever its agent runs (see "Driving a preview"), and so are `message-agent` and the
+assistant's `list-agents`, `propose-split` and `propose-stop`. A script run
 from Terminal.app needs that wider choice. The audit row of each acting request says how its caller
 was judged. It is a narrowing, not a boundary: a program already running as you can type into a
 pane or change what a pane's shell reads at startup, and a connection two programs share is judged
@@ -1988,6 +1989,10 @@ tervin ctl expand-group --pane <pane-id>
 tervin ctl notify [--pane <pane-id>] <text>
 tervin ctl set-status [--pane <pane-id>] <text>
 tervin ctl launch-task <task>
+tervin ctl message-agent <thread-id> <text>
+tervin ctl list-agents
+tervin ctl propose-split --pane <pane-id> <right|down> [<directory>]
+tervin ctl propose-stop <thread-id>
 tervin ctl browser-act click <selector> --document <n>
 tervin ctl browser-read screenshot [--preview <n>]
 
@@ -2052,7 +2057,8 @@ Tervin put to you ended (below).
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
-project or your home, nothing else.
+project or your home, nothing else. A default terminal profile Tervin can tell starts an agent waits for your
+press in the new tab.
 
 `split-pane` opens a pane beside the one its caller runs in, and only that one: Tervin finds it by
 walking the caller's parent chain, and a request that names a pane, a text or a submit is refused.
@@ -2091,6 +2097,10 @@ checked again immediately before the line is written. A prompt still being drawn
 seconds at most. A submit Tervin never answers, or whose shell did not say that it took the line, exits 1 and prints `"submitted": null`: the line may
 have run. Exit 1 with nothing on stdout says it has not. So a program in a pane cannot submit to that pane: it runs the command itself, or
 asks `open-tab` for a shell. The limits are those of a workflow step, above.
+
+**The rules read the line with the pane's own aliases.** zsh tells Tervin the ones it has. Where what a name runs cannot be read, the
+line is put to you each time, whatever a rule allows, and the request says why: a shell function, an alias in an unusual place, and
+every line in bash, fish, Nushell and PowerShell, which do not tell Tervin their names. `try-command` with a pane answers the same.
 
 ### A command that needs your approval is put to you
 
@@ -2340,8 +2350,10 @@ group still shows the tab on screen and any tab that wants you.
 ### Windows
 
 Each row of `list-panes` has a `kind`. `terminal` is a shell or a program. `file` is a pane that shows
-a file (#1029), with its path in `file`; it takes no text and has no screen, and every verb that needs a
-terminal is refused with that reason.
+a file (#1029), with its path in `file`. `thread` is a pane that shows an agent's conversation, with the
+Thread's id in `thread`, as `list-threads` prints it: the agent does not run in that pane, and closing it
+stops nothing. Neither takes text or has a screen, and every verb that needs a terminal is refused with
+that reason.
 
 `list-windows` names each window that holds a pane, as `list-panes` does, and the ids of the panes in
 it. `focus-window` takes `--pane <pane-id>` as the tab verbs do and brings forward the window holding
@@ -2509,6 +2521,30 @@ is not recorded as refused: look in Tervin before asking again.
 ```sh
 $ tervin ctl launch-task task_0123456789abcdef0123456789abcdef
 {"ok":true,"done":true,"thread_id":"thr_…","detail":"Launched task … as Thread …."}
+```
+
+`message-agent <thread-id> <text>` leaves a message for an agent Tervin runs. It waits above that
+Thread's message box, in the Terminal and in Agents, and never in what you are typing. It names who wrote
+it as Tervin found them: a Thread by the token its agent was given, or the pane the program was started in.
+**Send** gives it to the agent with a sentence saying that another program wrote it and that you passed it
+on, and with every line quoted; **Discard** throws it away. Nothing else sends one, Tervin attaches no
+file it names, and it is gone when Tervin closes. A program in a pane can be any program there, your own shell
+included, so the name says the pane and no more. An agent that ignores the sentence can still take the
+message for yours.
+
+**The assistant** is one Thread you let see the others. Start a Thread as any other, then in Agents press
+**Choose an assistant**. Until you do there is none. It can then use `list-agents`, which gives every
+running agent in any project with its name, model, title, state, folder, branch and counts and the text of
+what it asks you to approve, and each open pane's id and folder, and `propose-split` and `propose-stop`, each of which you approve or deny every time, whatever your
+rules allow. Its first prompt is put in its message box for you to read and send, unless you
+had begun one there. What it reads goes to
+that agent's own provider. It ends when you stop it, when its Thread ends or when Tervin closes. It needs
+external control on, and is refused while *Any program running as you* is chosen, because an assistant
+could then use the socket as any program does.
+
+```sh
+$ tervin ctl message-agent thr_… "The tests pass on my branch"
+{"ok":true,"message_id":1,"sent":false,"detail":"Waits for the person above the message box of …"}
 ```
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs

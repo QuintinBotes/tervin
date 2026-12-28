@@ -176,3 +176,43 @@ fn in_process_ptys_answer_no_daemon() {
         }
     );
 }
+
+/// #1043: a daemon that finds nobody behind its socket removes the file, so a word of a message must
+/// never name one.
+#[test]
+fn a_hidden_flag_in_a_message_starts_nothing_and_deletes_nothing() {
+    let scratch = Scratch::new();
+    let notes = scratch.0.join("notes.txt");
+    std::fs::write(&notes, "kept").unwrap();
+    for flag in ["--tervin-daemon", "--tervin-hook"] {
+        let mut sent = Command::new(env!("CARGO_BIN_EXE_tervin"))
+            .args(["ctl", "send-text", "some-pane", "--", flag])
+            .arg(&notes)
+            .env("HOME", &scratch.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + PATIENCE;
+        let status = loop {
+            if let Some(status) = sent.try_wait().unwrap() {
+                break Some(status);
+            }
+            if Instant::now() > deadline {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let _ = sent.kill();
+        let _ = sent.wait();
+        assert_eq!(
+            std::fs::read_to_string(&notes).ok().as_deref(),
+            Some("kept"),
+            "{flag}"
+        );
+        // What `tervin ctl` ends with where no Tervin listens, or for words it does not take.
+        let code = status.and_then(|status| status.code());
+        assert!(matches!(code, Some(2 | 3)), "{flag}: {code:?}");
+    }
+}

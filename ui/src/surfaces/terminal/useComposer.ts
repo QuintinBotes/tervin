@@ -47,6 +47,7 @@ import { dropImages, imageLevel, imageRefusal, pasteImage } from "../../lib/imag
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import { usePromptMenus } from "../../components/PromptMenus";
+import { beginSend, draftSent, useIsSending } from "../../lib/threadsend";
 
 /**
  * Where the composer's next send goes.
@@ -326,6 +327,24 @@ export function addressedThread<T>(
   return null;
 }
 
+/**
+ * The Threads a mention can actually reach, which is narrower than the Threads on screen.
+ *
+ * `inFlight` is the design's `running || waiting` filter under the product's own name for
+ * it, and the heading says *live*. The other two conditions are the honesty rule rather
+ * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
+ * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
+ * observing in a pane rather than one it started, so it has no channel to send a prompt
+ * down. Listing either would offer an address that nothing can be delivered to.
+ */
+export const liveHandles = (threads: Record<string, ThreadView>) =>
+  mentionHandles(
+    Object.values(threads).filter(
+      (candidate) =>
+        inFlight(candidate.state) && !(candidate.storedOnly && !candidate.info) && !candidate.paneId,
+    ),
+  );
+
 export function useComposer() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -352,7 +371,6 @@ export function useComposer() {
     [setComposerDraft, threadId],
   );
 
-  const [busy, setBusy] = useState(false);
   /**
    * Where the next send goes: the user's own setting, and nothing else's.
    *
@@ -506,27 +524,7 @@ export function useComposer() {
     [pathQuery, prompt, setPrompt],
   );
 
-  /**
-   * The Threads a mention can actually reach, which is narrower than the Threads on screen.
-   *
-   * `inFlight` is the design's `running || waiting` filter under the product's own name for
-   * it, and the heading says *live*. The other two conditions are the honesty rule rather
-   * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
-   * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
-   * observing in a pane rather than one it started, so it has no channel to send a prompt
-   * down. Listing either would offer an address that nothing can be delivered to.
-   */
-  const live = useMemo(
-    () =>
-      Object.values(s.threads).filter(
-        (candidate) =>
-          inFlight(candidate.state) &&
-          !(candidate.storedOnly && !candidate.info) &&
-          !candidate.paneId,
-      ),
-    [s.threads],
-  );
-  const addressable = useMemo(() => mentionHandles(live), [live]);
+  const addressable = useMemo(() => liveHandles(s.threads), [s.threads]);
   const handles = useMemo(
     () => new Map(addressable.map(({ thread: found, handle }) => [handle, found])),
     [addressable],
@@ -678,6 +676,8 @@ export function useComposer() {
   );
   const elsewhere: ThreadView | null =
     addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+  // From any box in the window: two of them show one draft.
+  const busy = useIsSending(threadId, elsewhere?.id ?? threadId);
   /** What the agent this prompt goes to says of pictures (#979): the Thread's own answer, or the launch's. */
   const takesImages = imageLevel(elsewhere ?? (continuesThread ? thread : null), profile?.runtime_id);
   const noImages = imageRefusal(takesImages);
@@ -796,18 +796,20 @@ export function useComposer() {
      * sentence, and the text stays in the box because `setPrompt("")` is inside the `try`.
      */
     if (elsewhere) {
-      setBusy(true);
+      const sent = beginSend(threadId, elsewhere.id);
+      if (!sent) return;
       try {
-        const notices = await api.threadSend(elsewhere.id, text, attachmentsFor(text));
+        const attachments = attachmentsFor(text);
+        const notices = await api.threadSend(elsewhere.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
-        setPrompt("");
+        s.unstage(attachments);
+        draftSent(threadId, prompt);
         s.setActiveThread(elsewhere.id);
         void s.refreshThreadInfo(elsewhere.id);
       } catch (e) {
         s.pushNotice(describeError(e));
       } finally {
-        setBusy(false);
+        sent();
       }
       return;
     }
@@ -815,8 +817,9 @@ export function useComposer() {
     // A turn in flight on a runtime that says it would refuse a second one. The prompt is
     // held by Tervin, where both the holding and the release can be seen.
     if (holdsPrompt && thread) {
-      s.queuePrompt(thread.id, text, attachmentsFor(text));
-      s.clearAttachments();
+      const attachments = attachmentsFor(text);
+      s.queuePrompt(thread.id, text, attachments);
+      s.unstage(attachments);
       setPrompt("");
       return;
     }
@@ -825,13 +828,14 @@ export function useComposer() {
     // button's disabled state.
     if (turnActive && !steers) return;
 
-    setBusy(true);
+    const sent = beginSend(threadId);
+    if (!sent) return;
     try {
       const attachments = attachmentsFor(text);
       if (thread && continuesThread) {
         const notices = await api.threadSend(thread.id, text, attachments);
         for (const notice of notices) s.pushNotice(notice);
-        s.clearAttachments();
+        s.unstage(attachments);
       } else {
         const started = await api.threadStart({
           profile_id: profile?.id ?? null,
@@ -848,7 +852,7 @@ export function useComposer() {
           task_title: text.slice(0, 80),
           share_worktree: shareWorktree,
         });
-        s.clearAttachments();
+        s.unstage(attachments);
         s.upsertThread({
           id: started.thread_id,
           profileId: started.profile_id,
@@ -868,11 +872,11 @@ export function useComposer() {
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
-      setPrompt("");
+      draftSent(threadId, prompt);
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
-      setBusy(false);
+      sent();
     }
   }
 
@@ -1308,7 +1312,7 @@ export function useComposer() {
     attachmentsClear: t("thread.attachments.clear"),
     onAttachmentsClear: s.clearAttachments,
 
-    held: held.map((entry) => ({
+    held: held.map((entry, at) => ({
       id: entry.id,
       text: entry.text,
       why: turnLimit,
@@ -1316,9 +1320,14 @@ export function useComposer() {
       attachmentsLabel: t("thread.held.attachments", { n: entry.attachments.length }),
       onCancel: () => thread && s.cancelQueuedPrompt(thread.id, entry.id),
       cancel: t("thread.held.cancel"),
-      cancelWhy: t("thread.held.cancel.why"),
+      cancelWhy: t(entry.unsent ? "thread.held.drop.why" : "thread.held.cancel.why"),
+      unsent: entry.unsent ? t("thread.held.unsent", { reason: entry.unsent }) : null,
+      again: t("thread.held.again"),
+      // On the first alone: they go in order, so a later one cannot be sent before it.
+      onAgain: at === 0 && entry.unsent ? () => thread && void s.retryQueuedPrompts(thread.id) : null,
     })),
-    heldLine: held.length > 0 ? t("thread.held", { n: held.length }) : null,
+    heldLine:
+      held.length === 0 ? null : held[0]!.unsent ? t("thread.held.stopped") : t("thread.held", { n: held.length }),
 
     primary,
   };

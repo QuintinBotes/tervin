@@ -25,6 +25,7 @@
 pub mod agent_blocks;
 pub mod agent_pause;
 pub mod argument_choices;
+pub mod assistant;
 pub mod attach;
 pub mod block_watch;
 pub mod checkpoints;
@@ -76,6 +77,7 @@ mod known_programs;
 pub mod lane_findings;
 pub mod language_server;
 pub mod ledger;
+pub mod letters;
 pub mod login_item;
 pub mod macos;
 pub mod mcp_door;
@@ -1223,6 +1225,7 @@ pub fn run() -> anyhow::Result<()> {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             commands::drive_sweep(&state);
+            assistant::sweep(&state);
         });
     }
 
@@ -1554,6 +1557,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write_not_run,
             far_shell::far_shell_offer,
             far_shell::far_shell_set_up,
+            far_shell::far_shell_complete,
+            far_shell::far_shell_fill,
             runs_in::pane_runs_in,
             hand_over::dropped_image,
             hand_over::pane_image_offer,
@@ -1750,6 +1755,12 @@ pub fn run() -> anyhow::Result<()> {
             commands::agents_save_profiles,
             commands::thread_start,
             commands::thread_send,
+            letters::agent_letters,
+            letters::agent_letter_send,
+            letters::agent_letter_discard,
+            assistant::assistant_status,
+            assistant::assistant_start,
+            assistant::assistant_stop,
             commands::thread_interrupt,
             commands::preview_open,
             commands::internet_open,

@@ -1623,6 +1623,14 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "says 'No agent Threads yet.', the Agents surface's own words, and offers no route: " +
       "the panel is a view beside the Terminal, and Start agent is on the surface it mirrors.",
   },
+  "components/AgentLetters.tsx": {
+    sites: false,
+    because: "What other agents wrote, above the message box. With nothing waiting it draws nothing: nobody goes there to look for one.",
+  },
+  "surfaces/agents/Assistant.tsx": {
+    sites: false,
+    because: "One row that is always drawn: which Thread is the assistant, or that none is, with the button that changes it.",
+  },
   "surfaces/agents/Previews.tsx": {
     sites: false,
     because: "The group disappears when the last preview closes. Its sheet explains when Start is unavailable.",
@@ -1670,6 +1678,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/FilePane.tsx": {
     sites: false,
     because: "One file under a header. A file that is refused or empty is answered by `MarkdownView`'s viewer in it.",
+  },
+  "components/ThreadPane.tsx": {
+    sites: false,
+    because: "One Thread under a header. `ThreadPanel` answers an empty timeline; one that is not here or not read yet is a sentence of its own.",
   },
   "components/panehead.tsx": { sites: false, because: "What one pane's header says. It lists nothing." },
   "components/InnerTabs.tsx": {

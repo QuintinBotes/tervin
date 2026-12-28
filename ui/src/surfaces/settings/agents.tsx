@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AcpRegistry, ChosenEntry, lineFor, nameOf, wordsOf, type Chosen } from "./acpregistry";
 import { CLIP, ITEM, LIST, LabelledInput, Mark, NOTE } from "./bodyparts";
-import { KeepRunningGroup } from "./keeprunning";
+import { KeepRunningGroup, saveProfiles } from "./keeprunning";
 import { McpServersGroup } from "./mcpservers";
 import { SecretAddressGroup } from "./secretaddress";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
@@ -213,12 +213,7 @@ export function AgentsSection() {
                   // Never the checked one: the default resolves to the first profile under
                   // this id, which is the row above.
                   checked={!shadowed && agents?.default_profile === p.id}
-                  onChange={() =>
-                    void api
-                      .agentsSaveProfiles(agents?.profiles ?? [], p.id)
-                      .then(() => s.refreshAgents())
-                      .catch((e) => s.pushNotice(describeError(e)))
-                  }
+                  onChange={() => saveProfiles(agents!, agents!.profiles, p.id)}
                   aria-describedby={shadowed ? `shadowed-${key}` : undefined}
                   title={
                     shadowed
@@ -315,15 +310,8 @@ export function AgentsSection() {
                 <span className={`${CLIP} ${NOTE} min-h-0 flex-1`}>{c.source}</span>
                 <Button
                   size="sm"
-                  onClick={() =>
-                    void api
-                      .agentsSaveProfiles(
-                        [...(agents?.profiles ?? []), c.profile],
-                        agents?.default_profile ?? null,
-                      )
-                      .then(() => s.refreshAgents())
-                      .catch((e) => s.pushNotice(describeError(e)))
-                  }
+                  disabled={!agents}
+                  onClick={() => saveProfiles(agents!, [...agents!.profiles, c.profile], agents!.default_profile)}
                 >
                   Add profile
                 </Button>

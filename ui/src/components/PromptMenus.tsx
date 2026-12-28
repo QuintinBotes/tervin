@@ -36,6 +36,7 @@ const ROW =
 const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 /** Rows of each kind: four kinds stay above the file list without covering the pane. */
 const EACH = 3;
+const NONE: Record<string, unknown>[] = [];
 /** Slash rows drawn at once; the rest are counted, and typing narrows them. */
 const SLASH_ROWS = 12;
 
@@ -260,8 +261,8 @@ export function StagedAttachment({ attachment }: { attachment: Record<string, un
  * What a person has to know about the staged things before they go: that one holds a value shaped
  * like a secret, what of a file is sent, and why a picture will not go to this agent.
  */
-export function StagedNotes({ image }: { image: CapabilityLevel | undefined }) {
-  const staged = useWorkspace((s) => s.stagedAttachments);
+export function StagedNotes({ image, paneThread }: { image: CapabilityLevel | undefined; paneThread?: string }) {
+  const staged = useWorkspace((s) => (paneThread === undefined ? s.stagedAttachments : (s.paneAttachments[paneThread] ?? NONE)));
   const lines = useMemo(() => staged.flatMap((one) => sentText(one)?.split("\n") ?? []), [staged]);
   // Read whether or not covering is on: that is what is drawn, and this is about what is sent.
   const shapes = useMemo(() => findSecrets(lines), [lines]);
@@ -307,6 +308,7 @@ export function usePromptMenus({
   files,
   selected,
   setSelected,
+  paneThread,
 }: {
   prompt: string;
   setPrompt: (text: string) => void;
@@ -321,6 +323,8 @@ export function usePromptMenus({
   files: number;
   selected: number;
   setSelected: (next: (was: number) => number) => void;
+  /** The Thread of a box in a conversation pane, where what is picked is staged. */
+  paneThread?: string;
 }) {
   const stage = useWorkspace((s) => s.stageAttachment);
   const [slash, setSlash] = useState<string | null>(null);
@@ -399,7 +403,7 @@ export function usePromptMenus({
           // The `@word` was the search and not the prompt's words, so it goes with the pick.
           // Its end is counted and not read off the caret, which may have moved while it was read.
           const end = at.at + 1 + at.query.length;
-          stage(picked);
+          stage(picked, paneThread);
           closeAt();
           write(prompt.slice(0, at.at) + prompt.slice(end), at.at);
         }}

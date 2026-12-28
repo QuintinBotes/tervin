@@ -150,6 +150,9 @@ pub enum StoreError {
 
 type Result<T> = std::result::Result<T, StoreError>;
 
+/// Every saved workspace's id and JSON, and one `kv` value ([`Store::peek`]).
+pub type Peeked = (Vec<(String, String)>, Option<String>);
+
 /// The workspace database.
 pub struct Store {
     conn: parking_lot::Mutex<Connection>,
@@ -2102,6 +2105,26 @@ impl Store {
         Ok(out)
     }
 
+    /// What a Thread was asked, answered and closed since the last prompt sent to it, in insertion
+    /// order: a question of an earlier turn went with that turn.
+    pub fn question_events(&self, thread_id: &ThreadId) -> Result<Vec<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+               FROM events WHERE thread_id = ?1
+                 AND kind IN ('question.asked', 'question.answered', 'question.closed')
+                 AND rowid > COALESCE((SELECT MAX(rowid) FROM events
+                                       WHERE thread_id = ?1 AND kind = 'user.prompted'), 0)
+               ORDER BY rowid ASC"#,
+        )?;
+        let rows = stmt.query_map(params![thread_id.as_str()], |row| Ok(row_to_event(row)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
     /// What a Thread's agent said last: not its reasoning, and not a subagent's words.
     pub fn newest_report(&self, thread: &ThreadId) -> Result<Option<String>> {
         let conn = self.conn.lock();
@@ -3796,6 +3819,24 @@ impl Store {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
         Ok(())
+    }
+
+    /// Every saved workspace's id and JSON, and the value of one `kv` key, for a process that is
+    /// not the window. Read only: [`Store::open`] would bring the file up to date under a window
+    /// that has it open. A file a newer build wrote is refused, as there.
+    pub fn peek(path: &Path, key: &str) -> Result<Peeked> {
+        Self::refuse_if_newer(path)?;
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let mut stmt = conn.prepare("SELECT id, json FROM workspaces")?;
+        let saved = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let read = "SELECT value FROM kv WHERE key = ?1";
+        let value = conn
+            .query_row(read, params![key], |r| r.get(0))
+            .optional()?;
+        Ok((saved, value))
     }
 
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>> {

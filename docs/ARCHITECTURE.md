@@ -1017,6 +1017,17 @@ on are put back when it leaves, when the pane or the supervisor goes, on a panic
 a process to end; `SIGKILL` cannot be. It records no Block and refuses to run in a pane of Tervin's, and a pane Tervin shows at the same
 time takes the size of whichever asked last.
 
+**Without an id it draws tabs and splits** (#1031, macOS, `attach/tabs.rs`). `attach/arrange.rs` reads the arrangement from
+the window's saved session, read-only, and what was made from attach from `attach-tabs.json` in the data directory, which
+the window does not read; a kept pane in neither is a tab, and a line says so. Each pane's bytes go through a
+terminal of its own (`terminal-core/src/daemon/view.rs`, the supervisor's `Screen` again) and what is written out is that terminal's cells,
+filtered to printable text, `CSI m` and spaces, so no sequence of a pane reaches the outer terminal.
+`attach/keys.rs` holds the prefix and passes everything else on unchanged, a paste whole. A supervisor's `PaneStatus` says the
+pane's `size` and how many `watchers` it has, both optional, so an older one that sends neither still works: on leaving, a
+pane gets back the size it had unless somebody else has set another since, and a program's question is answered only
+with one watcher known. When a connection goes, the supervisor itself gives a pane that has its size the one a remaining
+connection last asked for (`a_pane_goes_back_to_the_size_of_who_is_still_there_whichever_viewer_leaves_first`).
+
 ### The registry did not move; it gained a second implementation
 
 `TerminalRegistry` still opens panes in-process. `AppState::terminals` is a `Terminals` enum over it
@@ -2733,6 +2744,19 @@ its own status (`the_command_that_led_to_the_shell_ends_with_its_own_status`). I
 running". `consume_with_marks` answers with the marks and the events of a chunk together, because a line given up between
 two calls would leave the window with a start and no card for it.
 
+**That shell answers for its own completions, to a key the line bound** (#1033). ⌘E there sends `far::ASK_KEY` and
+nothing else: a zsh widget or a bash `bind -x` command is no command, so there is no history entry and no card, and the
+shell says itself what its line is. The completions run in a child process that ends itself and all it started after
+three seconds, also after a Control-C, so what they load or set is not left in the shell; the child names its own process
+group and never group 0, which could be the person's shell. zsh gives it one only under `monitor`, which is set while it is asked. The answer is one mark. It is read only if it was asked for,
+at most 200 names, and it is dropped by anything written to the pane since or by a new prompt. `far_shell_fill` types
+the rest of a word only where it is, to the letter, one that was offered, under `pane_order`. A pane of
+tmux is refused both, because tmux can say where its cursor stands and not that its line is the same one
+(`a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind`,
+`a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back`). A line holding a substitution
+gets no completions run for it, because compsys expands a path while it completes it. The key is not sent after a key that may have
+run the line (`stays_in_the_line`) until a new prompt, because the mark that says a command started comes later than the next key can.
+
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant
 read where a line would run, so they cannot disagree. Empty is taken from the command line by
@@ -2822,6 +2846,7 @@ flags on it unsettled, and a value in small letters is taken for the value itsel
 
 **An alias is offered from what the pane's own shell said, and that shell expands it** (#1008). The zsh hook
 says its aliases, and its functions' names with nothing they stand for, in a signed `7373;aliases=` when they change, and `signed_marks` passes that to the window.
+`ctl::reading` reads a submitted line with the same list (#1043), for which the hook also names the global and suffix aliases in `other=`.
 The snapshot of `aliases.rs` is another shell's, taken at launch, and is not used. A press sends `ESC[7375~`,
 a key of the hook's, and no text: an erase is the line editor's to interpret. `ui/src/terminal/aliasoffer.ts`
 leaves out an alias whose text would not run the same once typed, `ls='ls -G'` among them. It is under
@@ -3287,6 +3312,14 @@ at a time. Commands sent as one are queued whole or refused whole. Input past th
 after it until what waits has gone, since a Return after a refused paste would run half a line. Sizes, questions and a
 detach have a bound of their own. A command whose time runs out while it still waits is taken back, so a window whose
 closing was reported as failed is not closed later. A detach nobody answers stops the client.
+
+**A line read without being shown is typed past tmux's message log** (`tmux_cc/unlogged.rs`, #1046), which keeps every `send-keys`.
+Each write to a pane of this Mac's tmux opens the pane's terminal, reads its settings and closes it: kept open, it would keep tmux from
+seeing the pane end. Where that says a password is read, the bytes go to a `tmux load-buffer - ; paste-buffer` of their own on standard
+input, from one thread per pane that lives while something waits. It first asks the control connection a question, whose answer
+comes after all that was typed there, and until it is done all typing in that pane goes behind it, so the order holds at both changes.
+A paste goes past copy mode, which a tab here does not draw, and into each synchronized pane. A failure drops what waits behind it, is
+said as `CcEvent::NotTyped`, and never falls back to `send-keys`.
 
 ### A saved connection is stored, and a row this version cannot read survives the write
 
@@ -5006,6 +5039,15 @@ are native `NSEvent`s handed to the web view, and what finds an element, focuses
 field's declared type runs in a `WKContentWorld` of Tervin's own, which page script cannot see;
 the console rows come from a page-world wrapper and are the page's word, as everything read is.
 
+**One agent and another** (#1034). `tervin ctl message-agent` keeps a message in
+`tervin-app/src/letters.rs`, in memory, and `agent_letter_send`, the person's press, is the one way on. The
+host writes the sentence that names the author, so no window can leave it out, and the text never enters a
+draft. `tervin-app/src/assistant.rs` holds the one Thread the person let see the others, bound to the
+token of that launch. `tervin-app/src/ctl/agents.rs` answers the four verbs: they are admitted by the
+launch token as `browser-act` is, `list-agents` is made of `disclosure.rs`'s rows and no others, and the two
+proposals go through `ctl/ask.rs` as `Answering::HumanOnce` under a session number no drive takes, which is
+how they are all withdrawn when the grant ends.
+
 **A read the person attaches goes outside every session** (spec 034 US3, `browse::read` and
 `browse::attach`). `tervin ctl browser-read` is admitted by the same token, and needs no session.
 `Previews::read` sends the read under session number 0, which no drive session takes and which the
@@ -5167,7 +5209,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `attach`, `ctl list-panes|send-text|run-command|read-block|wait-block|list-blocks|read-screen|wait-text|try-command|open-tab|split-pane|agent-team|list-threads|wait-thread|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer|request-status|send-key|focus-pane|focus-tab|list-windows|focus-window|list-settings|get-setting|close-pane|close-tab|rename-pane|rename-tab|group-tab|collapse-group|expand-group|notify|message-agent|list-agents|propose-split|propose-stop`, `route preview|run`, `extension new|check|pack`, `man`, `terminfo show|install`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs`, `extension_cli.rs` and `cli.rs` match on the table's own
@@ -6025,8 +6067,8 @@ prototype be deleted as a directory.
 
 ### What a pane holds is on its record, not in the tree
 
-A pane holds a terminal unless its record carries `content`, a union told apart by `kind` whose one
-member is `file`, with a path (#1029). The tree orders ids and knows nothing of it, so a split, a move,
+A pane holds a terminal unless its record carries `content`, a union told apart by `kind`: `file`, with a
+path, or `thread`, with the id of the Thread whose conversation it shows (#1029). The tree orders ids and knows nothing of it, so a split, a move,
 a zoom, a dock and a space needed no change. **A file pane has no session, and that is what keeps bytes
 from it**: every write goes through `handlesByPane` in the window and the pane registry in the host, and
 it is in neither. It has no fallback either, so a verb or a chord that needs a terminal says that the
@@ -6037,8 +6079,13 @@ One viewer, `FileViewer` in `components/MarkdownView.tsx`, is drawn by the file 
 `components/openfile.ts` and `components/drafts.ts`, outside both, so one file in two panes is one text
 and closing a pane does not end an edit. The session keeps the path and never the text.
 
-`tervin-app/src/window_files.rs` is the host's half: each window says which panes show files and which
-files hold unsaved text. `list-panes` prints the first with `kind` `file`, and `quit.rs` asks about the
+**A conversation is not the agent.** `components/ThreadPane.tsx` draws the Agents surface's `ThreadPanel` for
+one Thread, and closing it stops nothing. `Pane.threadId` is another thing, the agent seen running in that
+pane's own terminal, and stays null. One Thread can have a box in a pane, on Agents and under the
+terminals: they share a draft and one lock per box, in `lib/threadsend.ts`, so it is sent once.
+
+`tervin-app/src/window_files.rs` is the host's half: each window says which panes show a file or a Thread
+and which files hold unsaved text. `list-panes` prints the first with `kind` `file` or `thread`, and `quit.rs` asks about the
 second before Tervin quits or a later window closes, since either ends the memory the text is in.
 
 ### Pane layouts are tree functions
@@ -6107,7 +6154,7 @@ runs a sequence whose second step is meaningless until the first has run, so wai
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
 Nothing else in `ui/src` does. The other is `tervin-app/src/far_shell.rs` (#994): one line of Tervin's own, about
-a thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
+four thousand characters in somebody else's shell, where nobody can read it. The window shows it whole, one press
 sends it, and the host refuses any text but the one it showed and appends the Return itself. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in

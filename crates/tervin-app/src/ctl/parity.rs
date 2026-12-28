@@ -316,6 +316,26 @@ pub static PARITY: &[Row] = &[
         agent: Agent::Verb("launch-task"),
     },
     Row {
+        person: "Write to an agent Tervin started",
+        actions: &[],
+        agent: Agent::Verb("message-agent (the person sends it)"),
+    },
+    Row {
+        person: "See every agent and what each waits on",
+        actions: &[],
+        agent: Agent::Verb("list-agents (only the person's assistant)"),
+    },
+    Row {
+        person: "Open a pane beside any other",
+        actions: &[],
+        agent: Agent::Verb("propose-split (only the person's assistant; the person decides)"),
+    },
+    Row {
+        person: "Stop an agent's turn",
+        actions: &[],
+        agent: Agent::Verb("propose-stop (only the person's assistant; the person decides)"),
+    },
+    Row {
         person: "Click, type and read in a preview",
         actions: &[],
         agent: Agent::Verb("browser-act"),

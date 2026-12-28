@@ -415,6 +415,18 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     test: "an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out",
     source: "crates/tervin-app/src/tmux_cc.rs",
   },
+  {
+    where: "## Local attack surface",
+    claim: "a password typed in a tmux tab on this Mac is not in tmux's message log",
+    test: "a_password_typed_at_a_prompt_that_shows_nothing_is_not_in_tmuxs_log",
+    source: "crates/tervin-app/tests/tmux_hidden_typing.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "one tmux did not take is said, and is not sent the logged way instead",
+    test: "what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again",
+    source: "crates/tervin-app/tests/tmux_hidden_typing.rs",
+  },
 ];
 
 describe("SECURITY.md against the code it describes", () => {

@@ -9398,6 +9398,7 @@ mod tests {
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
             "tervin attach",
+            "tervin attach --prefix C-a",
             "tervin attach 019a2b",
             "/Applications/Tervin.app/Contents/MacOS/tervin attach 019a2b",
             "script -q /dev/null 'tervin attach 019a2b'",
@@ -9583,6 +9584,12 @@ mod tests {
             // Asked when typed; the socket hands the read over only after the person's
             // Attach once (spec 034 US3).
             "browser-read",
+            // Put to the person by the socket, whatever is answered here (#1034). `list-agents` is
+            // a read no review has placed among the reads.
+            "message-agent",
+            "list-agents",
+            "propose-split",
+            "propose-stop",
             // Sidecar-only verbs. Neither is among the shell reads reviewed for FR-037.
             "contribute",
             "read-form",

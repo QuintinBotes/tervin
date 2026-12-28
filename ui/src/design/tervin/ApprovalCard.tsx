@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { attachesARead, leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
-import { answerStillReaches, approvalsForThread, holdEndsIn, useWorkspace } from "@/lib/store";
+import { answerStillReaches, approvalsForThread, holdEndsIn, paneThread, useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
 import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
@@ -45,18 +45,28 @@ function waitedFor(createdAt: string, now: number): string {
   return t("approvalCard.age.hours", { n: Math.floor(minutes / 60) });
 }
 
-/** The requests held for the Thread this pane runs, one at a time, at the pane's foot. */
+/** The requests held for the Thread this pane runs or shows, one at a time, at the pane's foot. */
 export function PaneApproval({ paneId }: { paneId: string }) {
   // Two stable fields rather than the derived list, which is a new array every read.
   const pending = useWorkspace((s) => s.pendingApprovals);
-  const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
+  const threadId = useWorkspace((s) => paneThread(s.panes[paneId]));
+  // Only a terminal refuses typing meanwhile: a conversation's own box stays open.
+  const holdsKeys = useWorkspace((s) => !s.panes[paneId]?.content);
   const requests = approvalsForThread(pending, threadId);
   const request = requests[0];
   if (!request) return null;
-  return <ApprovalCard key={request.id} request={request} total={requests.length} />;
+  return <ApprovalCard key={request.id} request={request} total={requests.length} holdsKeys={holdsKeys} />;
 }
 
-export function ApprovalCard({ request, total }: { request: ApprovalRequest; total: number }) {
+export function ApprovalCard({
+  request,
+  total,
+  holdsKeys = true,
+}: {
+  request: ApprovalRequest;
+  total: number;
+  holdsKeys?: boolean;
+}) {
   const resolveApproval = useWorkspace((s) => s.resolveApproval);
   const alwaysDeny = useWorkspace((s) => s.alwaysDeny);
   const home = useWorkspace((s) => s.environment?.home ?? null);
@@ -105,7 +115,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
       <section
         aria-label={held ? t("approvalCard.heading") : t("approvalCard.headingObserved")}
         data-testid="approval-card"
-        className="overflow-hidden rounded-lg border-2 border-attention bg-terminal-card text-sm text-terminal-foreground"
+        className="shrink-0 overflow-hidden rounded-lg border-2 border-attention bg-terminal-card text-sm text-terminal-foreground"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-attention px-3.5 py-2 font-semibold text-attention-foreground">
           <Pause aria-hidden className="size-4" />
@@ -269,7 +279,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
       </section>
       <p className="font-mono text-xs text-terminal-muted" data-testid="approval-card-paused">
         {held ? `${t("approvalCard.paused", { agent })} ` : ""}
-        {t("approvalCard.keysHeld")}
+        {holdsKeys && t("approvalCard.keysHeld")}
       </p>
     </div>
   );

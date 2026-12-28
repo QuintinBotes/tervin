@@ -56,6 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LivePill } from "../../design/tervin/LivePill";
 import { RoleTile } from "../../design/tervin/roles";
+import { AgentLetters } from "../../components/AgentLetters";
 import { PathComplete } from "../../components/PathComplete";
 import { StagedAttachment, StagedNotes } from "../../components/PromptMenus";
 import { t } from "../../lib/strings";
@@ -136,6 +137,7 @@ export function Composer() {
   const composer = useComposer();
   const keymap = useKeymap();
   const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
+  const activeThreadId = useWorkspace((s) => s.activeThreadId);
   const reasonId = useId();
   const reason = composer.primary.reason;
   const stopNoteId = useId();
@@ -165,6 +167,9 @@ export function Composer() {
   ) : null;
 
   return (
+    <>
+    {/* A sibling, so a press on one of these does not unfold the box under it. */}
+    <AgentLetters threadId={activeThreadId} />
     <div
       className={`tv flex flex-none flex-col gap-2 border-t ${expanded ? "bg-card p-2" : "bg-background px-3 py-1.5"}`}
       data-testid="composer"
@@ -545,17 +550,32 @@ export function Composer() {
           <div className="text-xs text-muted-foreground">{composer.heldLine}</div>
           {composer.held.map((entry) => (
             <div key={entry.id} className="flex min-w-0 items-center gap-2">
-              <span
-                className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap"
-                data-testid="composer-queued-prompt"
-                title={entry.why ?? undefined}
-              >
-                {entry.text}
-              </span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {/* One that was not sent is drawn whole, so it can be read and copied. */}
+                <span
+                  className={
+                    entry.unsent
+                      ? "max-h-40 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+                      : "overflow-hidden text-ellipsis whitespace-nowrap"
+                  }
+                  data-testid="composer-queued-prompt"
+                  title={entry.unsent ? undefined : (entry.why ?? undefined)}
+                >
+                  {entry.text}
+                </span>
+                {entry.unsent && (
+                  <span className="text-xs text-destructive [overflow-wrap:anywhere]">{entry.unsent}</span>
+                )}
+              </div>
               {entry.attachments > 0 && (
                 <Badge variant="outline" data-testid="composer-queued-attachments">
                   {entry.attachmentsLabel}
                 </Badge>
+              )}
+              {entry.onAgain && (
+                <Button variant="outline" size="xs" onClick={entry.onAgain}>
+                  {entry.again}
+                </Button>
               )}
               <Button
                 variant="ghost"
@@ -622,5 +642,6 @@ export function Composer() {
       </>
       )}
     </div>
+    </>
   );
 }

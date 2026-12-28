@@ -198,6 +198,28 @@ const LIMITS: &[(&str, &str)] = &[
          the page wrote comes back labelled as the page's.",
     ),
     (
+        "message-agent",
+        "Only from a program in a pane or a Thread Tervin launched, and the person is shown which. It \
+         waits for the person's Send and is lost when Tervin closes. Only to a Thread Tervin runs: an \
+         agent started in a pane reads its terminal. At most 4,000 characters; four of yours, and \
+         eight for one Thread, may wait.",
+    ),
+    (
+        "list-agents",
+        "Only the Thread the person made the assistant, by its token, and not while the access mode \
+         is the wide one. A question's words are withheld unless the person widens agent replies. A form an MCP server asks the person to fill in is not listed.",
+    ),
+    (
+        "propose-split",
+        "Only the person's assistant. Always put to the person, whatever the rules allow; ask \
+         request-status what they said. The folder meets open-tab's rule.",
+    ),
+    (
+        "propose-stop",
+        "Only the person's assistant, about another Thread that Tervin runs and sees in a turn. Always put to the \
+         person. It interrupts a turn and never ends a Thread or answers what one asks.",
+    ),
+    (
         "agent-team",
         "For Claude Code's agent teams, and refused unless the person switched that on in \
          Settings, Bridge.",

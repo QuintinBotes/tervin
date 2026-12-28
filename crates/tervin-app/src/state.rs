@@ -862,7 +862,7 @@ const NOT_INHERITED_PREFIXES: [&str; 2] = ["npm_", "PNPM_"];
 /// is the set of variables the child would have inherited had the PTY been opened in
 /// this process, travelling over a socket in Tervin's own `0700` directory to reach the
 /// process that now opens it instead.
-fn app_environment() -> Vec<(String, String)> {
+pub(crate) fn app_environment() -> Vec<(String, String)> {
     std::env::vars_os()
         // A name or value that is not UTF-8 is left out rather than mangled. It crosses
         // as JSON, and a lossy conversion would hand the child a value this process does
@@ -1367,6 +1367,9 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// Set where a save found the file saying something else (#1042), so that the watcher reads it
+    /// again though its time and size are the ones it has read.
+    pub profiles_again: std::sync::atomic::AtomicBool,
     /// The terminal profiles in force.
     ///
     /// The same arrangement as `profiles` above and for the same reasons — loaded from
@@ -1539,6 +1542,10 @@ pub struct AppState {
     pub screens: Arc<crate::ctl::screen::Screens>,
     /// The panes scripts made with `tervin ctl split-pane`, for the most one may have.
     pub ctl_splits: Arc<crate::ctl::splits::Splits>,
+    /// Messages one agent wrote for another, waiting for the person's Send (#1034).
+    pub letters: Arc<crate::letters::Letters>,
+    /// The Thread the person let see every agent, if there is one (#1034).
+    pub assistant: Arc<crate::assistant::Assistant>,
     /// Live tmux control-mode connections, and the map from the pane ids they minted
     /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
     /// here before the PTY registry, which is what lets a control-mode pane share the
@@ -1673,7 +1680,7 @@ impl AppState {
             ),
         }
 
-        let (profiles, profile_error) = ProfileConfig::load();
+        let (mut profiles, profile_error) = ProfileConfig::load();
         if let Some(err) = profile_error {
             notices.push(err);
         }
@@ -1681,8 +1688,9 @@ impl AppState {
         // there, not even a link whose target is missing: that is the person's file on a
         // disk that is not mounted, and `load` has said it cannot be read (#532).
         if ProfileConfig::path().symlink_metadata().is_err() {
-            if let Err(e) = profiles.save() {
-                notices.push(format!("Could not write the agent profile file: {e}"));
+            match profiles.save() {
+                Ok(_) => profiles = profiles.as_written(),
+                Err(e) => notices.push(format!("Could not write the agent profile file: {e}")),
             }
         }
 
@@ -1854,6 +1862,7 @@ impl AppState {
             discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            profiles_again: std::sync::atomic::AtomicBool::new(false),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             handoff_snapshots,
@@ -1892,6 +1901,8 @@ impl AppState {
             thread_watch: Arc::default(),
             screens: Arc::default(),
             ctl_splits: Arc::default(),
+            letters: Arc::default(),
+            assistant: Arc::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
             moves: crate::pane_move::Moves::default(),
             // Off until something reads the stored setting and starts one — which is
@@ -2698,6 +2709,7 @@ impl AppState {
                 clear_key: pane.builder.line_clearing().0.map(str::to_string),
                 cleared: pane.builder.line_clearing().1,
                 taken: pane.builder.line_taken().map(str::to_string),
+                names: pane.builder.names(),
             })
             .collect()
     }

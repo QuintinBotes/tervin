@@ -605,6 +605,7 @@ mod scripting_dictionary {
                 screens: Arc::default(),
                 pane_children: Arc::new(|| Ok(Vec::new())),
                 launch_task: Arc::new(|_, _, _| ctl::Launched::NotStarted(String::new())),
+                agents: Default::default(),
                 driver: Arc::new(|_, _| None),
                 previews: Arc::new(tervin_app::drive::Previews::new(
                     std::path::PathBuf::new(),

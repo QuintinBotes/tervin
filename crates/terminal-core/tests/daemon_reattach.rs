@@ -153,7 +153,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false, .. }] if id == pane_id
                 )
             ),
             "a spawn is answered with the pane it opened and its child; saw {:?}",
@@ -177,7 +177,7 @@ impl Client {
                 self.controls.first(),
                 Some(ControlMessage::Panes { panes }) if matches!(
                     panes.as_slice(),
-                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false }] if id == pane_id
+                    [PaneStatus { pane_id: id, alive: true, child: Some(_), secure_input: false, .. }] if id == pane_id
                 )
             ),
             "an attach is answered before anything is replayed; saw {:?}",

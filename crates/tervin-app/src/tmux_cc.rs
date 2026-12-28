@@ -23,6 +23,7 @@
 
 pub mod cards;
 mod follow;
+mod unlogged;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,6 +78,14 @@ pub enum CcEvent {
         window: String,
         name: String,
     },
+    /// What was typed at a prompt that shows nothing may not have reached it (#1046). `reason` holds
+    /// none of it.
+    #[serde(rename_all = "camelCase")]
+    NotTyped {
+        connection_id: String,
+        pane_id: String,
+        reason: String,
+    },
     /// Control mode ended: `%exit`, or the stream simply stopping. Says nothing
     /// about any process in the session — none was observed — which is why the
     /// panes listed here are told "ended" and never "exited".
@@ -97,6 +106,7 @@ struct PaneBinding {
     tervin: PaneId,
     window: String,
     pid: String,
+    tty: String,
     /// `None` until `open_pane` binds one. Output before that is dropped, and
     /// deliberately: the bind itself starts with a `capture-pane` whose reply — in
     /// stream order — carries everything the screen showed at that moment, so the
@@ -120,6 +130,9 @@ pub struct Replay {
 }
 
 struct Connection {
+    id: String,
+    /// [`Attach::binary`].
+    binary: Option<std::path::PathBuf>,
     control: ControlMode,
     replay: Mutex<Option<Replay>>,
     /// tmux pane id (`%N`) → binding. An `Arc` of its own so the reader-thread
@@ -141,6 +154,9 @@ struct Connection {
     follow: Option<Arc<Follow>>,
     /// The host alias the session is on, or none for this machine ([`Attach::via`]).
     via: Option<String>,
+    /// What waits to be typed out of tmux's message log.
+    unlogged: unlogged::Waiting,
+    events: CcEventSink,
 }
 
 /// A window as the attach reports it to the UI.
@@ -513,6 +529,10 @@ impl TmuxCc {
                 redraw: AtomicBool::new(false),
                 follow: Some(Arc::clone(&follow)),
                 via: spec.via.clone(),
+                unlogged: Default::default(),
+                id: connection_id.clone(),
+                binary: spec.binary.clone(),
+                events: Arc::clone(&events),
             });
             follow.bind(&conn);
             lock(&self.connections).insert(connection_id, conn);
@@ -550,6 +570,7 @@ impl TmuxCc {
                         tervin,
                         window: p.window.clone(),
                         pid: p.pid.clone(),
+                        tty: p.tty.clone(),
                         sink: None,
                     },
                 );
@@ -568,6 +589,10 @@ impl TmuxCc {
                 redraw: AtomicBool::new(false),
                 follow: None,
                 via: spec.via.clone(),
+                unlogged: Default::default(),
+                id: connection_id.clone(),
+                binary: spec.binary.clone(),
+                events: Arc::clone(&events),
             }),
         );
 
@@ -682,13 +707,8 @@ impl TmuxCc {
     /// Route a write, if this pane is one of ours. `None` means it is not, and the
     /// caller's next stop is the PTY registry.
     pub fn write(&self, pane_id: &str, data: &[u8]) -> Option<Result<(), ControlError>> {
-        let (connection, tmux_pane) = {
-            let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
-            let r = routes.get(pane_id)?;
-            (r.connection.clone(), r.tmux_pane.clone())
-        };
-        let conn = lock(&self.connections).get(&connection).map(Arc::clone)?;
-        Some(conn.control.send_bytes(&tmux_pane, data))
+        let (conn, tmux_pane) = self.reach(pane_id)?;
+        Some(unlogged::write(&conn, &tmux_pane, data))
     }
 
     /// Route a resize the same way. Advisory: tmux's layout decides what it honours. A pane alone

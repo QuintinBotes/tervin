@@ -384,6 +384,13 @@ folder and never its arguments, which can hold a password
 could already reach every pane. It shows a kept terminal in another one, puts that one back when it
 leaves, and records nothing. It refuses to run in one of Tervin's own panes, whose Block would keep what the
 other one prints (`attach_does_not_run_where_tervin_would_record_what_the_other_terminal_prints`). An agent's own command that names it is classified as `tervin ctl` is.
+With tabs and splits (#1031) each pane is drawn by a terminal emulator, and only printable text, colours and spaces are written out:
+no title, clipboard write, query or mouse mode of a pane's program reaches the terminal it is shown in
+(`attach_draws_the_saved_tabs_and_splits_and_gives_each_terminal_its_size_back`). `tervin attach <id>` still passes a pane's
+bytes on as they are. A program's question is answered from that emulator with numbers only, never with text a
+program chose, and only if the supervisor, asked then, says no other client watches the pane. Closing a pane ends what its question
+named, and only a key typed after the question was drawn agrees to it; a paste stays with the pane it began in
+(`attach_ends_nothing_that_was_not_asked_about_on_screen_and_a_paste_stays_with_its_pane`).
 
 Its socket is `0600` inside the `0700` directory `tervin_core::paths::socket_dir()` returns, both
 set explicitly, and that has to be the whole of it, because a message on this socket *spawns a
@@ -690,6 +697,16 @@ the shell it came from, shows no directory of this Mac and makes no link to a fi
 command suggestions, `tervin ctl` or any decision of Tervin Rules. Whether a prompt is waiting is also read from what that machine prints, so a
 program there that imitates one can be sent the line, which holds nothing but its own text and that token.
 
+**That line also lets you ask that shell for completions** (#1033), on ⌘E and never by itself. Tervin sends it one key,
+which runs the completions you have there, as your Tab there would, in a process group that is ended after three seconds. What
+a completion moved to another group or session is not ended with it. They can do what your own completions do: some ask another
+machine or keep a cache of their own. A line that holds a backquote, `(` or `${`, or whose cursor is inside a word, is answered
+with nothing and runs none of them. The key goes only to a prompt that shell says it drew, and not after a key that could have run the line
+(`a_key_that_may_run_the_line_is_not_followed_by_the_question`); a person who bound another key to that is not seen. In a pane
+of tmux nothing is asked, because another client can change the line unseen. The names that come back are that machine's text: at most 200, none with a control character, and none
+listed that would need quoting. Choosing one types the rest of it there, with no Return, and only if nothing was typed in this pane since
+(`an_answer_counts_only_for_the_line_it_was_asked_about`, `what_was_offered_is_read_within_bounds_and_as_text`).
+
 **The directory is signed too, and encoded.** The hooks percent-encode every byte of the directory
 outside `A-Za-z0-9/._~-` in OSC 7, and write a host only when every byte is in `A-Za-z0-9._-`, as
 `localhost` otherwise, so neither can end the sequence and break a true mark
@@ -860,6 +877,28 @@ serves what a command printed: `read-block` reports a Block's command, directory
 exit code and the size of its output, and `list-blocks` only ids, commands, statuses, exit codes and
 start times.
 
+**What an agent can cause at another agent** (#1034). `message-agent` leaves text beside another Thread's
+message box, and the only thing that sends it is your press on Send, an IPC command no `ctl` verb, MCP tool
+or other command reaches (`only_a_press_in_the_window_sends_a_message_or_makes_an_assistant`). What you
+send is framed by the host as another program's words with every line quoted. That is a label and not a
+boundary: an agent can still obey it, so read it before you send it. The author shown is the Thread whose
+launch token the caller held, or the pane it was started in; the `tool` it states is never shown as that.
+Anything that can read a Thread's environment holds its token. A deny rule stops it, its two audit rows
+hold no text, and Tervin attaches no file it names; whether an agent then reads one is that agent's doing.
+
+**The assistant** is a running Thread you name in Agents, and none exists until you do. Its launch token
+then also reaches `list-agents`, `propose-split` and `propose-stop`. `list-agents` hands it the title, state,
+folder, branch, model, permission mode and counts of every running agent in every project, which is what `list-threads`
+serves of one, and the text of each request that waits for you, which is what `list-approvals` serves. A question an agent
+asked you is listed too, its words only where you widened agent replies.
+**A request can hold a secret, and what the assistant reads goes to its own provider.** A pane is its id and
+folder: no title, no output. Each proposal is put to you every time; no rule and no earlier approval answers
+it, none is done unrecorded, and nothing is done if the grant ended first, the pane moved, or the turn it would stop is
+over. In the default access mode its token reaches no `answer`,
+`send-text` or `read-screen`. Under *Any program running as you* it would be any program and could refuse
+another agent's request, so no assistant stands in that mode. An assistant is an agent with a shell of its
+own, bounded by its own runtime's permissions and not by this list.
+
 **`send-text` fills a prompt, and a payload that could run itself is refused whole.** Every
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`
@@ -903,10 +942,21 @@ not what the line held. A key pressed between the answer and the command, millis
 mode that takes every key, such as a search; then the command is left as text in that search, and does not run. A pane whose shell runs an older hook and has run no command since Tervin started is not known to be zsh or bash, and
 gets the keys below.
 
+**A submitted line is read with the aliases its own pane has now, not the ones Tervin read at launch** (#1043,
+`a_deny_answers_for_what_an_alias_changed_in_the_pane_runs_now`). In zsh the shell says them again as its line is emptied, and a line
+that would now read otherwise is not sent (`an_approved_line_an_alias_has_changed_since_is_not_sent`), nor run where a widget of yours changes a name as the line is accepted
+(`a_name_a_widget_changes_as_the_line_is_accepted_gets_nothing_run`). What a name runs cannot always be read: a function, an alias in a place Tervin
+does not put its text in, a name the shell works out as the line runs, and any name in bash, fish, Nushell and PowerShell, or in a zsh an older Tervin
+started, whose hooks do not say theirs. Such a line is put to you each
+time with that sentence, no allow rule and no earlier approval answers it, and a rule that denies it as sent, or with the aliases Tervin does know put in, still does
+(`an_alias_of_a_function_is_put_to_the_person_and_a_deny_reads_through_it`, `a_line_with_a_function_in_it_is_put_to_the_person_whatever_a_rule_allows`). A program that a name on your PATH starts is not looked
+into, and neither is a hook or a key binding your shell runs beside the line. Workflow steps and triggers still read the aliases of launch.
+
 **A third key in zsh, `ESC[7375~`, puts an alias's text in the place of its name** (#1008), when you press the offer. The widget
 reads your shell's own alias, changes the line and never accepts it
 (`the_expand_key_replaces_the_word_keeps_the_rest_and_runs_nothing`). For the offer the hook writes your aliases, names and values, and the
-names of your functions into the pane's output as a signed mark when they change, as it does each command line. So a key in an alias passes through the
+names of your functions, your global aliases and your suffix aliases into the pane's output as a signed mark when they change and when
+Tervin empties a line, as it does each command line. So a key in an alias passes through the
 pane's stream, unseen. A binding of yours on that key, in any keymap, is kept and turns the offer off; one that something makes
 after the prompt was drawn is not seen, and would get the key (the two older keys have the same limit). Tervin keeps the list in memory only, and covers a secret where it draws one with that setting on.
 
@@ -1055,6 +1105,8 @@ every external verb leaves whether it was allowed or refused
 (`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There is no
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
+A default terminal profile that Tervin can tell starts an agent is not started by it: its command waits in the
+new tab for your press (`a_tab_a_tool_opens_holds_a_default_profile_that_starts_an_agent`).
 
 **`split-pane` opens a pane beside its caller's own, never one it names** (#924, the owner's answer of
 2026-12-27). The pane is the one the caller's process descends from, read on that request; a caller
@@ -1167,6 +1219,18 @@ else is attached or the cursor has moved since, which tmux checks as it types
 (`a_shell_tmux_already_had_is_left_alone_until_its_line_is_pressed`). No trigger is
 handed what any tmux pane prints, and no `ctl`, ledger row or checkpoint hears of its commands. Whoever
 can reach your tmux socket can still type in any pane and read any screen, as before Tervin.
+
+**What you type in a tmux tab is in tmux's message log for a while, and most passwords on this Mac are not** (#1046).
+tmux keeps each command it is sent, and typing is one, so any program that can reach the socket can read it later with
+`tmux show-messages`. While a pane's terminal on this Mac says that its program reads a line and shows none of it, as `sudo` does, or cannot be read,
+Tervin hands what you type to a second `tmux` on its standard input, which pastes it from a buffer with a random name and
+deletes that buffer (`a_password_typed_at_a_prompt_that_shows_nothing_is_not_in_tmuxs_log`). It is in no argument, no file and no
+log of Tervin's. If that fails it is not sent the logged way instead, and the window says so
+(`what_tmux_did_not_take_is_said_and_is_neither_logged_nor_typed_again`). Still in the log: what you type before the question
+appears; everything in a tmux on a host, a password too, because its terminal cannot be read from here, which Connections says; and a
+password asked behind another terminal in the pane (an `ssh`, a container, a second tmux) or by a program that draws a star for
+each letter, because there the pane looks as it does under an editor. For the instant of the paste, a program on the socket that lists
+the buffers can read it, and so can a `paste-buffer-changed` hook of yours.
 
 **Closing a tab or a pane of a tmux session ends what runs in it** (#967), as closing any other does, and the
 question before it says that tmux ends it. Nothing else in Tervin ends a tmux pane: closing Tervin, Detach and a lost

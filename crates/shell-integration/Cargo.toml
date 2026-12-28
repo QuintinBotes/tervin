@@ -10,6 +10,8 @@ description = "Optional shell hooks (zsh, bash, fish, PowerShell, nushell) repor
 dirs = "6.0.0"
 serde.workspace = true
 thiserror.workspace = true
+# What a pane reports of its names travels in it.
+base64.workspace = true
 
 # `CapabilityLevel`, so a completion driver reports support in the same vocabulary as
 # everything else that has to be honest about what it can do — and so `Partial`
@@ -30,4 +32,3 @@ portable-pty = "0.9.0"
 [dev-dependencies]
 terminal-core.workspace = true
 tempfile = "3"
-base64.workspace = true

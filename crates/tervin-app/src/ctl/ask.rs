@@ -76,6 +76,8 @@ pub enum News<'a> {
     Asked(&'a ApprovalRequest, &'a str),
     /// One or more ended with nobody's answer, in this sentence.
     Ended(&'a str),
+    /// One agent left a message for another, and it waits for the person (#1034).
+    Letter { from: &'a str, to: &'a str },
     /// A `wait-text` began or ended on a pane, whose screens the window sends between the two.
     /// `wait` tells one from the next on the same pane, whose messages can cross.
     Watching {
@@ -473,7 +475,8 @@ pub(super) struct Delivery {
 #[derive(Clone)]
 pub(super) enum What {
     /// A line typed as sent and run with a Return.
-    Line { text: String },
+    /// `read`: as the rules read it, which it must still be when it is sent (#1043).
+    Line { text: String, read: super::Reading },
     /// Keys, or an act on the window (#556).
     Act(super::acting::Act),
     /// An action in the preview a Thread was let drive (spec 044), sent only to the session it
@@ -495,6 +498,12 @@ pub(super) enum What {
         preview: u64,
         site: String,
         taken: crate::drive::Answered,
+    },
+    /// What the person's assistant proposed (#1034), done only while it is still that.
+    Proposed {
+        assistant: tervin_core::ThreadId,
+        grant: u64,
+        proposal: super::agents::Proposal,
     },
 }
 
@@ -522,7 +531,7 @@ pub(super) fn put_to_person(
     let id = request.id.as_str().to_string();
     let refuse = |why: &str| refuse(deps, request, &delivery.action, why);
     // The sheet shows what the rules read; with an alias in between, the shell may run another.
-    if matches!(&delivery.what, What::Line { text } if *text != delivery.action) {
+    if matches!(&delivery.what, What::Line { text, .. } if *text != delivery.action) {
         return refuse(ALIASED);
     }
     // Off the socket's own runtime there is nothing to wait on the answer with.
@@ -531,6 +540,7 @@ pub(super) fn put_to_person(
     };
     let session = match &delivery.what {
         What::Browse { session, .. } => Some(*session),
+        What::Proposed { grant, .. } => Some(super::agents::session(*grant)),
         _ => None,
     };
     let attach = match &delivery.what {
@@ -663,7 +673,7 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         }
         line_unfit(deps, &d.pane_id, &d.cwd, &d.host)
     };
-    let text = match &d.what {
+    let (text, read) = match &d.what {
         What::Attach {
             thread,
             preview,
@@ -710,7 +720,21 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
             }
             return;
         }
-        What::Line { text } => text,
+        What::Proposed {
+            assistant,
+            grant,
+            proposal,
+        } => {
+            match super::agents::deliver(deps, d, (assistant, *grant), proposal) {
+                Ok(said) => {
+                    deps.asks
+                        .settle(id, State::Sending, State::Sent, Some(said));
+                }
+                Err(why) => not_sent(why),
+            }
+            return;
+        }
+        What::Line { text, read } => (text, read),
         What::Act(act) => {
             if let Some(why) = deps.nonces.retired() {
                 return not_sent(why);
@@ -745,7 +769,11 @@ fn deliver(deps: &CtlDeps, id: &str, d: &Delivery) {
         let _order = deps.origins.in_order();
         // Asked again once in order: the audit row can wait seconds for SQLite, and another
         // dispatch's write as long, and the shell can move meanwhile.
-        if let Some(why) = unfit().or_else(|| emptied.gone(deps, &d.pane_id)) {
+        let changed = || super::reads_otherwise(deps, &d.pane_id, text, read);
+        if let Some(why) = unfit()
+            .or_else(|| emptied.gone(deps, &d.pane_id))
+            .or_else(changed)
+        {
             drop(_order);
             return not_sent_but(why, emptied.sent);
         }
@@ -878,6 +906,7 @@ mod tests {
                     clear_key: None,
                     cleared: 0,
                     taken: None,
+                    names: Some(crate::ctl::NAMES_SAID.into()),
                 }]
             }),
             files: Arc::new(Vec::new),
@@ -912,6 +941,7 @@ mod tests {
             screens: Arc::default(),
             pane_children: Arc::new(|| Ok(Vec::new())),
             launch_task: Arc::new(|_, _, _| crate::ctl::Launched::NotStarted(String::new())),
+            agents: Default::default(),
             driver: Arc::new(|_, _| None),
             previews: Arc::new(crate::drive::Previews::new(
                 std::path::PathBuf::new(),
@@ -935,6 +965,11 @@ mod tests {
             host: "local".to_string(),
             what: What::Line {
                 text: "pwd".to_string(),
+                read: crate::ctl::Reading {
+                    line: "pwd".to_string(),
+                    unread: None,
+                    also: None,
+                },
             },
         }
     }
@@ -1366,6 +1401,7 @@ mod tests {
                 clear_key: None,
                 cleared: 0,
                 taken: None,
+                names: Some(crate::ctl::NAMES_SAID.into()),
             }]
         });
         deps.asks.open("r1", "pwd", None, None, later()).unwrap();

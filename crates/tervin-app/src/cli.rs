@@ -118,6 +118,12 @@ pub const VERB_LAUNCH_TASK: &str = "launch-task";
 pub const VERB_BROWSER_ACT: &str = "browser-act";
 /// A read of a preview the person attaches, once each (spec 034 US3).
 pub const VERB_BROWSER_READ: &str = "browser-read";
+/// A message left for the person to send to another agent (#1034).
+pub const VERB_MESSAGE_AGENT: &str = "message-agent";
+/// What the person's assistant reads and proposes (#1034); no other caller is answered.
+pub const VERB_LIST_AGENTS: &str = "list-agents";
+pub const VERB_PROPOSE_SPLIT: &str = "propose-split";
+pub const VERB_PROPOSE_STOP: &str = "propose-stop";
 
 /// What this surface offers and what is off (#560), and the stream of what happened (#559).
 pub const VERB_CAPABILITIES: &str = "capabilities";
@@ -148,6 +154,7 @@ pub const CTL_READING: &[&str] = &[
     VERB_DISCLOSURE,
     VERB_LIST_APPROVALS,
     VERB_REQUEST_STATUS,
+    VERB_LIST_AGENTS,
     VERB_CAPABILITIES,
     VERB_WATCH,
     // A sidecar reading the answer to its own form; `contribute` draws in the window, so it acts.
@@ -373,8 +380,10 @@ pub static DAEMON: WordSpec = WordSpec {
 /// No verbs: what follows it is the start of a terminal's id, which no table can list.
 pub static ATTACH: WordSpec = WordSpec {
     word: WORD_ATTACH,
-    sentence: "list the terminals that keep running, or show the one whose id starts with \
-               what follows in this terminal; Ctrl-Backslash and then d leaves it running",
+    sentence: "show the terminals that keep running in their tabs and splits; --prefix ctrl+a \
+               sets the key before each command, and that key and then ? lists them, d leaves. \
+               --list names them, and the start of an id shows one alone, which \
+               Ctrl-Backslash and then d leaves",
     verbs: &[],
 };
 
@@ -918,6 +927,64 @@ pub static CTL: WordSpec = WordSpec {
                 required: true,
             }],
             sentence: "list the previews open, by number and the site Tervin opened each on, or ask the person to attach one read of one: screenshot, snapshot or console; it is taken when asked, waits until the person answers in Tervin, and is handed over once, only if they attach it and the page still shows the same document; only a Thread Tervin launched can, by the token in TERVIN_DRIVE_TOKEN, and what comes back is labelled as written by the page",
+        },
+        VerbSpec {
+            verb: VERB_MESSAGE_AGENT,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<thread-id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<text>",
+                    required: true,
+                },
+            ],
+            sentence: "leave a message for another agent, above the message box of its Thread, \
+                       with the pane or the Thread that wrote it; the person sends it or \
+                       discards it, and nothing else does; at most 4,000 characters, and four \
+                       of yours may wait at once",
+        },
+        VerbSpec {
+            verb: VERB_LIST_AGENTS,
+            flags: &[],
+            operands: &[],
+            sentence: "list, as JSON, the agents running, what each is doing and the requests and \
+                       question it waits on, and the panes that are open; only for the Thread \
+                       the person made the assistant, by the token in TERVIN_DRIVE_TOKEN",
+        },
+        VerbSpec {
+            verb: VERB_PROPOSE_SPLIT,
+            flags: &[FlagSpec {
+                flag: PANE_FLAG,
+                value: "<pane-id>",
+                required: true,
+                sentence: "the pane the new one would stand beside",
+                grammar: "an id exactly as list-agents prints it",
+            }],
+            operands: &[
+                OperandSpec {
+                    value: "<right|down>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<directory>",
+                    required: false,
+                },
+            ],
+            sentence: "propose a shell beside a pane, in the directory of that pane when none is \
+                       given; it is always put to the person; only for the assistant",
+        },
+        VerbSpec {
+            verb: VERB_PROPOSE_STOP,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<thread-id>",
+                required: true,
+            }],
+            sentence: "propose to interrupt the turn of another agent, whose Thread stays; it is \
+                       always put to the person; only for the assistant",
         },
         VerbSpec {
             verb: VERB_CAPABILITIES,
@@ -2294,6 +2361,10 @@ mod tests {
                 VERB_LAUNCH_TASK,
                 VERB_BROWSER_ACT,
                 VERB_BROWSER_READ,
+                VERB_MESSAGE_AGENT,
+                VERB_LIST_AGENTS,
+                VERB_PROPOSE_SPLIT,
+                VERB_PROPOSE_STOP,
                 VERB_CAPABILITIES,
                 VERB_WATCH,
                 VERB_CONTRIBUTE,

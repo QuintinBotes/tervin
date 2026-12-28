@@ -121,8 +121,25 @@ export interface FileContent {
   path: string;
 }
 
+/**
+ * A pane that shows an agent's conversation, by its Thread's id: what was said is the Thread's, and
+ * is never kept here. Not `Pane.threadId`, which names the agent running in a pane's own terminal.
+ */
+export interface ThreadContent {
+  kind: "thread";
+  threadId: string;
+}
+
 /** What a pane shows where that is not a terminal, told apart by `kind` (#1029). */
-export type PaneContent = FileContent;
+export type PaneContent = FileContent | ThreadContent;
+
+/** The file this shows, or undefined for a conversation and for a terminal. */
+export const fileOf = (content: PaneContent | undefined): string | undefined =>
+  content?.kind === "file" ? content.path : undefined;
+
+/** The Thread whose conversation this shows, or undefined for a file and for a terminal. */
+export const conversationOf = (content: PaneContent | undefined): string | undefined =>
+  content?.kind === "thread" ? content.threadId : undefined;
 
 /**
  * `content` as read from disk. A kind this build does not know is a pane with a terminal, which is
@@ -131,8 +148,10 @@ export type PaneContent = FileContent;
  */
 function contentFrom(raw: unknown): { content?: PaneContent } {
   if (!raw || typeof raw !== "object") return {};
-  const { kind, path } = raw as Record<string, unknown>;
-  return kind === "file" && typeof path === "string" && path.startsWith("/") ? { content: { kind, path } } : {};
+  const { kind, path, threadId } = raw as Record<string, unknown>;
+  if (kind === "file" && typeof path === "string" && path.startsWith("/")) return { content: { kind, path } };
+  if (kind === "thread" && typeof threadId === "string" && threadId) return { content: { kind, threadId } };
+  return {};
 }
 
 /** One pane, as saved. Only what a fresh pane needs to be started the same way. */

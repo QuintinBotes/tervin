@@ -94,6 +94,12 @@ impl PaneAgents {
             .map(|s| s.pane_id.clone())
     }
 
+    /// Every Thread being observed in a pane.
+    pub fn threads(&self) -> Vec<ThreadId> {
+        let sessions = self.sessions.lock();
+        sessions.values().map(|s| s.thread_id.clone()).collect()
+    }
+
     /// Forget the sessions belonging to a pane that has closed.
     ///
     /// The Threads stay on disk — the conversation happened, and it is exactly what

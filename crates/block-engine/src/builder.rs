@@ -9,7 +9,7 @@
 //! command boundaries by scraping prompts guesses wrong on multi-line prompts,
 //! right-hand prompts, and reflow, and a wrong boundary is worse than none.
 
-use crate::far::{self, Far, FarAnswer, FarMark, FarRefusal};
+use crate::far::{self, Far, FarAnswer, FarMark, FarOffered, FarRefusal};
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
@@ -418,6 +418,8 @@ pub struct BlockBuilder {
     clear_key: Option<String>,
     /// See [`BlockBuilder::line_taken`].
     taken: Option<String>,
+    /// See [`BlockBuilder::names`].
+    names: Option<std::sync::Arc<str>>,
     cleared: u64,
     cwd: String,
     /// Whether the shell has reported `cwd` since its last prompt began.
@@ -540,6 +542,7 @@ impl BlockBuilder {
             may_be_inside: false,
             clear_key: None,
             taken: None,
+            names: None,
             cleared: 0,
             cwd,
             told_cwd: false,
@@ -710,6 +713,34 @@ impl BlockBuilder {
         }
     }
 
+    /// The key that asks a set-up shell what completes its line is about to be sent (#1033).
+    pub fn ask_far(&mut self) -> Result<(), FarRefusal> {
+        self.far.as_mut().ok_or(FarRefusal::NotSetUp)?.ask()
+    }
+
+    /// It was not sent.
+    pub fn far_not_asked(&mut self) {
+        if let Some(far) = &mut self.far {
+            far.not_asked();
+        }
+    }
+
+    /// What that shell answered, or `None` while it has not.
+    pub fn far_offered(&self) -> Result<Option<&FarOffered>, FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .offered_names()
+    }
+
+    /// Whether `rest` is the rest of a word it offered for the line as it stands.
+    pub fn may_fill_far(&self, rest: &str) -> Result<(), FarRefusal> {
+        self.far
+            .as_ref()
+            .ok_or(FarRefusal::NotSetUp)?
+            .may_fill(rest)
+    }
+
     /// [`Self::consume`], and the prompt marks in `chunk` that it believed of a set-up shell, as
     /// they were written after `133;`: see [`PtyChunk::signed_marks`]. In one call, because a line
     /// that was given up between the two would leave the window with a start and no card for it.
@@ -865,6 +896,12 @@ impl BlockBuilder {
         self.taken.as_deref()
     }
 
+    /// The aliases and functions the pane's own shell last said it has, as its whole signed
+    /// `7373;aliases=` mark (#1043). `None` where it never said.
+    pub fn names(&self) -> Option<std::sync::Arc<str>> {
+        self.names.clone()
+    }
+
     /// A Return is about to be written to the pane, by whoever. See [`Self::standing`].
     ///
     /// shortcut: one typed ahead, before the prompt that reads it is drawn, is not counted;
@@ -932,6 +969,10 @@ impl BlockBuilder {
         // will be governed by. Mid-chunk transitions are handled by the offsets
         // below.
         self.alternate_screen = chunk.alternate_screen;
+        let mut said = chunk.signed_marks.iter().rev();
+        if let Some(names) = said.find(|mark| mark.starts_with("7373;aliases=")) {
+            self.names = Some(names.as_str().into());
+        }
         // Where what the shell inside this pane's own printed begins.
         let mut far_from = 0;
 
@@ -1083,7 +1124,11 @@ impl BlockBuilder {
             }
             FarMark::Executed => self.start_far(events),
             FarMark::Finished(exit_code) => self.finish_command(exit_code, events),
-            FarMark::PromptEnd | FarMark::Command(_) | FarMark::Again(_) => {}
+            FarMark::PromptEnd
+            | FarMark::Command(_)
+            | FarMark::Again(_)
+            | FarMark::Asks
+            | FarMark::Offered(_) => {}
         }
         true
     }
