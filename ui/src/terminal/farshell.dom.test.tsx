@@ -247,6 +247,7 @@ describe("a shell inside a pane's own", () => {
       expect(screen.getByTestId("completion-empty").textContent).toContain("offered nothing for this line");
       cleanup();
       await menu(() => Promise.resolve({ line: "l", names: ["ls"], cut: false }));
+      expect(document.body.innerHTML, "beside a name").not.toContain("offered nothing");
       fill.mockRejectedValue({ code: "far_shell_changed", message: "The line changed." });
       fireEvent.keyDown(screen.getByTestId("completion-filter"), { key: "Enter" });
       await waitFor(() =>

@@ -14,13 +14,14 @@ marked superseded. Each entry below says what a person who used one of them does
 
 ### Completions from the shell on the other machine
 
-- In a pane where you pressed "Show its commands as cards" for a shell inside `ssh`, a container, another shell or your own tmux,
+- In a pane where you pressed "Show its commands as cards" for a shell inside `ssh`, a container or another shell,
   ⌘E now lists what that shell itself completes. The menu says the choices come from there. Choosing one types the rest of the word
   and presses no Return.
-- The line you are shown before that press is longer for it, about 3,800 characters instead of 1,450. It still works in that shell
+- The line you are shown before that press is longer for it, about 4,100 characters instead of 1,450. It still works in that shell
   only, until it ends, and creates no file there.
-- A completion that takes over three seconds there is stopped, and it says so. bash before 5.1 and other shells still cannot take the line.
-- Not yet: descriptions beside the names, and the settings "On Tab" and "while typing", which leave that shell's own Tab as it is.
+- A completion that takes over three seconds there is stopped, and it says so. Nothing is asked with the cursor inside a word, or for a line
+  that holds a backquote, `(` or `${`. bash before 5.1 and other shells still cannot take the line.
+- Not yet: a pane of a tmux session Tervin attached to, where another client can change the line unseen; descriptions beside the names; and the settings "On Tab" and "while typing", which leave that shell's own Tab as it is.
 
 ### Stage all stages only what is listed
 

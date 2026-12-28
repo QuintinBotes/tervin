@@ -47,41 +47,43 @@ const LINE: &str = concat!(
     r#"__tervin_far "7373;$k=$(__tervin_far_text "$e")"; __tervin_far "133;C"; }; "#,
     r#"PROMPT_COMMAND="__tervin_far_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; "#,
     r#"PS0="${PS0-}\$(__tervin_far_ran)"; export -n PROMPT_COMMAND PS0; fi; "#,
-    // The key that asks for completions (#1033): `far::ASK_KEY`. A line that holds a substitution,
-    // or a key in vi's command mode, is answered with `-s`; one that took too long with `-`. The
+    // The key that asks for completions (#1033): `far::ASK_KEY`. A line that holds a substitution or
+    // more than one row, a cursor inside a word, and vi's command mode are answered with `-s`; one
+    // that took too long with `-`. zsh would expand a `!!` before it completes, and gives a child a
+    // group of its own only under `monitor`, so both are set while it is asked. The last
     // `eval` is for bash 3.2 as `sh`, which cannot read `<(` and has to pass over all of this.
     r#"[ -z "${__tervin_far_open-}" ] || { "#,
     r#"__tf_work() { local x w p="${BASHPID-${sysparams[pid]-}}"; "#,
-    r#"{ sleep 3; [ -z "$p" ] || kill -9 -$p; } </dev/null >/dev/null 2>&1 & w=$!; "#,
-    r#"x="$(__tf_offers "$1" 2>/dev/null </dev/null | head -n 201 | head -c 9000)"; "#,
+    r#"{ sleep 3; [ -z "$p" ] || kill -9 -$p; } >/dev/null 2>&1 & w=$!; "#,
+    r#"x="$(__tf_offers "$1" 2>/dev/null </dev/null | head -n 201 | head -c 9001; echo .)"; "#,
     r#"kill -9 $w 2>/dev/null; __tervin_far_text "$x"; echo; }; "#,
-    r#"__tf_start() { if [ -n "${ZSH_VERSION-}" ]; then __tf_work "$1"; else set -m; __tf_work "$1" & fi; }; "#,
-    r#"__tf_answer() { local f x=-s; case "$2:$1" in vicmd:*|vi-command:*|*[\`\(]*|*\$\{*) ;; *) "#,
-    r#"eval "exec {f}< <(__tf_start \"\$1\")"; "#,
-    r#"IFS= read -r -t 4 -u $f x || x=-; exec {f}<&-;; esac; "#,
+    r#"__tf_answer() { local x=-s; case "${2:0:1}:$3:$1$2" in [^[:blank:]]:*|*:vicmd:*|*:vi-command:*|*[\`\([:cntrl:]]*|*\$\{*) ;; "#,
+    r#"*) eval "IFS= read -r -t 4 x < <(__tf_start \"\$1\") || x=-";; esac; "#,
     r#"__tervin_far "7373;offers=$(__tervin_far_text "$1"):$x"; }; "#,
-    r#"if [ -n "${ZSH_VERSION-}" ]; then zmodload zsh/system 2>/dev/null; "#,
+    r#"if [ -n "${ZSH_VERSION-}" ]; then zmodload zsh/system 2>/dev/null; __tf_start() { __tf_work "$1"; }; "#,
     r#"__tf_offers() { compadd() { "#,
     r#"case "${@[1,(i)(-|--)]}" in *-[OAD]\ *) builtin compadd "$@"; return;; esac; "#,
     r#"local -a h; local -A p; builtin compadd -A h "$@"; zparseopts -E P:=p p:=p; "#,
-    r#"[ ${#h} -gt 0 ] && print -rl -- "$IPREFIX${p[-P]-}${p[-p]-}"$^h; }; "#,
-    r#"[ -n "${functions[_main_complete]-}" ] || { autoload -Uz compinit; compinit -D -i; }; _main_complete; }; "#,
-    r#"__tf_in() { __tf_answer "$LBUFFER" "$KEYMAP"; compstate[insert]= compstate[list]=; }; "#,
-    r#"__tf_ask() { zle __tf_in; return 0; }; "#,
-    r#"zle -C __tf_in complete-word __tf_in && zle -N __tf_ask && "#,
-    r#"for k in emacs viins vicmd main; do bindkey -M $k "\e[7376~" __tf_ask; done && __tervin_far "7373;asks="; "#,
-    r#"else __tf_offers() { local o i c w p; set -f; unset IFS; COMP_WORDS=($1); set +f; "#,
+    r#"(( ${#h} )) && print -rlu 3 -- "$IPREFIX${p[-P]-}${p[-p]-}"$^h; }; "#,
+    r#"[ -n "${functions[_main_complete]-}" ] || { autoload -Uz compinit; compinit -D -i; }; _main_complete 3>&1 >/dev/null; }; "#,
+    r#"__tf_in() { __tf_answer "$l" "$RBUFFER" "$KEYMAP"; compstate[insert]= compstate[list]=; }; "#,
+    r#"__tf_ask() { setopt localoptions nobanghist monitor; local l="$PREBUFFER$LBUFFER"; zle __tf_in; return 0; }; "#,
+    r#"zle -C __tf_in complete-word __tf_in; zle -N __tf_ask; "#,
+    r#"for __tf in emacs viins vicmd main; do bindkey -M $__tf "\e[7376~" __tf_ask; done; "#,
+    r#"else __tf_start() { set -m; __tf_work "$1" & }; __tf_offers() { local o i c w p f g d x; local -a r; set -f; unset IFS; COMP_WORDS=($1); set +f; "#,
     r#"[[ "$1" == *[[:blank:]] ]] && COMP_WORDS+=(""); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); "#,
     r#"c="${COMP_WORDS[0]}" w="${COMP_WORDS[COMP_CWORD]}"; [ $COMP_CWORD -gt 0 ] || { compgen -c -- "$w"; return; }; "#,
     r#"p="${COMP_WORDS[COMP_CWORD-1]}" COMPREPLY=(); export COMP_LINE="$1" COMP_POINT=${#1} COMP_TYPE=9 COMP_KEY=9; "#,
-    r#"for i in 1 2; do o="$(complete -p -- "$c" || complete -p -D)"; o="${o#complete }"; "#,
-    r#"case "$o" in *"-F "*) i="${o#*-F }"; "${i%% *}" "$c" "$w" "$p" >/dev/null; [ $? = 124 ] || break;; "#,
-    r#"*"-C "*) i="${o#*-C }"; eval "${i%% *} \"\$c\" \"\$w\" \"\$p\""; break;; "") break;; "#,
-    r#"*) eval "compgen ${o% *} -- \"\$w\""; break;; esac; done; "#,
-    r#"[ ${#COMPREPLY[@]} = 0 ] || printf "%s\n" "${COMPREPLY[@]}"; "#,
-    r#"[[ "${o:-default}" == *default* ]] && compgen -f -- "$w"; }; "#,
-    r#"for k in emacs vi-insert vi-command; do "#,
-    r#"bind -m $k -x "\"\e[7376~\":__tf_answer \"\${READLINE_LINE:0:READLINE_POINT}\" $k"; done && __tervin_far "7373;asks="; fi; }; "#,
+    r#"for i in 1 2; do o="$(complete -p -- "$c" || complete -p -D)"; f= g= d= r=(); eval "set -- ${o:-x -o default x}"; shift; "#,
+    r#"while [ $# -gt 1 ]; do case "$1" in -F) f="$2"; shift;; -C) g="$2"; shift;; "#,
+    r#"-o) [[ "$2" == *default ]] && d=1; shift;; *) r+=("$1");; esac; shift; done; "#,
+    r#"[ -z "$f" ] || { "$f" "$c" "$w" "$p" >/dev/null; [ $? = 124 ] && continue; }; break; done; "#,
+    r#"x="$([ ${#COMPREPLY[@]} = 0 ] || printf "%s\n" "${COMPREPLY[@]}"; [ -z "$g" ] || eval "$g \"\$c\" \"\$w\" \"\$p\""; "#,
+    r#"[ ${#r[@]} = 0 ] || compgen "${r[@]}" -- "$w")"; "#,
+    r#"if [ -n "$x" ]; then printf "%s\n" "$x"; elif [ -n "$d" ]; then compgen -f -- "$w"; fi; }; "#,
+    r#"for __tf in emacs vi-insert vi-command; do "#,
+    r#"bind -m $__tf -x "\"\e[7376~\":__tf_answer \"\${READLINE_LINE:0:READLINE_POINT}\" \"\${READLINE_LINE:READLINE_POINT}\" $__tf"; done; fi && "#,
+    r#"__tervin_far "7373;asks="; }; "#,
     r#"[ -z "${BASH_VERSION-}" ] || case "$(history 1)" in *far=TOKEN*) history -d -1;; esac'"#,
 );
 
@@ -97,7 +99,7 @@ mod tests {
 
     #[test]
     fn the_line_is_one_visible_line_that_other_shells_pass_over() {
-        let line = line("0123abcd");
+        let line = line(&"0123abcd".repeat(4));
         assert!(line.bytes().all(|b| (0x20..0x7f).contains(&b)), "{line}");
         assert!(!line.contains("TOKEN"), "{line}");
         assert!(!line.replace("$!;", "").contains('!'), "{line}");

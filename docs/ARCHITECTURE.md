@@ -2732,13 +2732,14 @@ two calls would leave the window with a start and no card for it.
 nothing else: a zsh widget or a bash `bind -x` command is no command, so there is no history entry and no card, and the
 shell says itself what its line is. The completions run in a child process that ends itself and all it started after
 three seconds, also after a Control-C, so what they load or set is not left in the shell; the child names its own process
-group and never group 0, which could be the person's shell. The answer is one mark. It is read only if it was asked for,
+group and never group 0, which could be the person's shell. zsh gives it one only under `monitor`, which is set while it is asked. The answer is one mark. It is read only if it was asked for,
 at most 200 names, and it is dropped by anything written to the pane since or by a new prompt. `far_shell_fill` types
-the rest of a word only where it is, to the letter, one that was offered, under `pane_order`; in the person's tmux it is
-tmux that compares how the pane stood when it was asked
+the rest of a word only where it is, to the letter, one that was offered, under `pane_order`. A pane of
+tmux is refused both, because tmux can say where its cursor stands and not that its line is the same one
 (`a_set_up_shell_completes_its_own_line_and_nothing_is_run_drawn_or_left_behind`,
-`a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back`). A line holding a substitution is not
-asked about, because compsys expands a path while it completes it.
+`a_completion_that_does_not_end_is_stopped_and_control_c_gives_the_prompt_back`). A line holding a substitution
+gets no completions run for it, because compsys expands a path while it completes it. The key is not sent after a key that may have
+run the line (`stays_in_the_line`) until a new prompt, because the mark that says a command started comes later than the next key can.
 
 **`BlockBuilder::host` has three answers: `local`, a name a shell gave, and empty for "cannot tell"**
 (#932). It is the one place the window's `line_place`, `ctl`'s pane rows, a step, the clipboard and a grant

@@ -75,7 +75,7 @@ refused, because everything below looks a pane up in `panes`.
 | `ctl list-blocks`, `read-block` | Read the store by id. `ctl` hands out no id of a tmux pane or of a Block in one, so there is nothing new to ask for. One a person copies out of the window is answered, by `wait-block` too, as for any stored Block. |
 | A Task's finding, which a failed command in its checkout can verify | Included. The evidence is that the command ran and failed there, which its shell signed, and not who typed it. A set-up shell's Blocks are left out, as in #994. |
 | Line suggestions, command colours, a click in the line, a card's "put it back at the prompt" | Now work at a signed prompt. Each acts on the person's own key or click in that pane, and none sends a Return. |
-| Tab and ⌘E completions | Refused, as before, but ⌘E in a set-up shell, which answers for itself (#1033). |
+| Tab and ⌘E completions | Refused, as before. |
 | Ledger, origins, checkpoints, the long-command notice | Not told. Another client can type here, so "the person ran it" would be a guess. |
 | Agent status, clipboard, notices, titles, "runs in" | Not acted on, as before. |
 | Tervin Rules | They gate what Tervin sends. Nothing new is sent but the line of #994, by a press. |

@@ -65,7 +65,7 @@ export async function askSetUpShell(far: NonNullable<CompletionSubject["far"]>) 
   const notes = [cut && t("farshell.cut"), left > 0 && t("farshell.left", { n: left })].filter(Boolean).join(" ");
   const result: ShellCompletions = {
     candidates: plain.map((value) => ({ value, description: null })),
-    support: { level: "partial", note: notes || t("farshell.none", { command: far.command }) },
+    support: { level: "partial", note: notes || t(plain.length > 0 ? "farshell.completes" : "farshell.none", { command: far.command }) },
     help_program: null,
     options: [],
   };

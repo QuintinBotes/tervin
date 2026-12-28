@@ -29,7 +29,7 @@ const KEPT: usize = 8 * 1024;
 pub const ASK_KEY: &[u8] = b"\x1b[7376~";
 
 /// The most names read out of one answer, and the most bytes of them. The line has the shell stop
-/// at one more, and at these bytes: `set_up.rs`. A menu longer than this is not read.
+/// at one more of each: `set_up.rs`. A menu longer than this is not read.
 const MOST_OFFERS: usize = 200;
 const MOST_OFFERED: usize = 9000;
 
@@ -56,6 +56,8 @@ pub enum FarRefusal {
     NoKey,
     /// It was asked, and neither answered nor drew another prompt since.
     StillAsked,
+    /// A key was pressed that some line editor takes for a Return, and no prompt came after it.
+    MayHaveLeft,
     /// The line changed after it was asked, so the answer is not about this one.
     LineChanged,
 }
@@ -77,7 +79,8 @@ pub enum FarOffered {
     Offers(FarOffers),
     /// What completes it did not end in the time the line gives it.
     TooSlow,
-    /// A line that holds a substitution or more than one row, or vi's command mode.
+    /// A line that holds a substitution or more than one row, a cursor inside a word, or vi's
+    /// command mode.
     NotAsked,
 }
 
@@ -151,6 +154,8 @@ pub(crate) struct Far {
     pub pending: Option<String>,
     /// Its prompt was drawn, and no command started since.
     at_prompt: bool,
+    /// Something was written since that prompt that may have run the line: see [`stays_in_the_line`].
+    may_have_left: bool,
     /// The key was sent, and neither an answer nor another prompt came. One at a time, because an
     /// answer does not say which press it is for.
     owed: bool,
@@ -209,6 +214,7 @@ impl Far {
             echo: None,
             pending: None,
             at_prompt: false,
+            may_have_left: false,
             owed: false,
             asked: None,
         }
@@ -260,6 +266,7 @@ impl Far {
             return;
         }
         self.asked = None;
+        self.may_have_left |= !stays_in_the_line(data);
         // Before anything is echoed after it, the line is the prompt alone.
         if self.reading && !self.typed && self.mark.is_none() {
             self.mark = self.shell_mark();
@@ -354,6 +361,8 @@ impl Far {
                     Err(FarRefusal::FullScreen)
                 } else if !self.reading || !self.at_prompt {
                     Err(FarRefusal::NoPrompt)
+                } else if self.may_have_left {
+                    Err(FarRefusal::MayHaveLeft)
                 } else {
                     Ok(())
                 }
@@ -437,6 +446,7 @@ impl Far {
             FarMark::PromptEnd => {
                 self.echo = Some(Vec::new());
                 self.at_prompt = true;
+                self.may_have_left = false;
             }
             FarMark::Command(text) => self.pending = Some(text.clone()),
             FarMark::Again(text) => self.pending = self.typed_again(text),
@@ -463,6 +473,22 @@ impl Far {
 /// Whether `byte` ends the line being typed: a Return, or the Control-C that drops it.
 fn leaves_the_line(byte: u8) -> bool {
     matches!(byte, b'\r' | b'\n' | 0x03)
+}
+
+/// Whether `data` leaves the line at the prompt in every line editor's own keys: text, a paste, and
+/// the keys that move in a line or erase in it. The rest may run it, as Control-O and zsh's Escape-a
+/// do, and the mark that says so comes later than the next key can be pressed.
+/// shortcut: a person who bound one of these to run the line is not seen; it needs that shell to
+/// answer the key only while its editor reads.
+fn stays_in_the_line(data: &[u8]) -> bool {
+    match data {
+        [0x1b, b'[' | b'O', .., last] => matches!(last, b'A'..=b'D' | b'F' | b'H' | b'~'),
+        [0x1b, last] => matches!(last, b'b' | b'd' | b'f' | 0x7f),
+        // Control-A, B, E, F, H, I, K, U, W and Y.
+        _ => data
+            .iter()
+            .all(|&b| b >= 0x20 || matches!(b, 1 | 2 | 5 | 6 | 8 | 9 | 0x0b | 0x15 | 0x17 | 0x19)),
+    }
 }
 
 /// Whether something is typed and not sent once `data` is written, where `typed` was before it.
@@ -499,7 +525,8 @@ fn is_a_report(data: &[u8]) -> bool {
     match data {
         // Tervin's own key, which leaves the line as it is.
         ASK_KEY => true,
-        [0x1b, b']' | b'P', ..] => true,
+        // Whole, or it is Escape and a letter, which a line editor takes for a key.
+        [0x1b, b']' | b'P', .., 0x07] | [0x1b, b']' | b'P', .., 0x1b, b'\\'] => true,
         [0x1b, b'[', .., last] => matches!(last, b'c' | b'n' | b'R' | b'y' | b't' | b'I' | b'O'),
         _ => false,
     }
@@ -548,7 +575,8 @@ fn last_word(line: &str) -> &str {
     line.rsplit(' ').next().unwrap_or_default()
 }
 
-/// Read `<line>:<names>`. A name with a control character is left out, as is one that does not go
+/// Read `<line>:<names>`. The names end in a `.`, for the shell drops the newlines at the end, and
+/// what is past the bytes that are read would be lost with them. A name with a control character is left out, as is one that does not go
 /// on from the line's last word: neither can be typed.
 fn offered_names(value: &str) -> Option<FarOffered> {
     let (line, names) = value.split_once(':')?;
@@ -561,15 +589,17 @@ fn offered_names(value: &str) -> Option<FarOffered> {
         _ => {}
     }
     let text = decoded(names)?;
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    let cut = lines.len() > MOST_OFFERS || text.len() >= MOST_OFFERED;
-    if cut {
-        // The last one may be the head of a longer name.
-        lines.truncate(MOST_OFFERS.min(lines.len() - 1));
-    }
+    let (mut room, mut cut) = (MOST_OFFERED, false);
     let word = last_word(&line);
     let mut names: Vec<String> = Vec::new();
-    for name in lines {
+    let lines = text.strip_suffix('.')?.split_terminator('\n');
+    for (n, name) in lines.enumerate() {
+        // Also the head of a longer name, which is the last where the shell stopped.
+        if n == MOST_OFFERS || name.len() >= room {
+            cut = true;
+            break;
+        }
+        room -= name.len() + 1;
         let goes_on = name.len() > word.len() && name.starts_with(word);
         if goes_on && !name.chars().any(char::is_control) && !names.iter().any(|n| n == name) {
             names.push(name.to_string());
@@ -768,7 +798,7 @@ mod tests {
     fn answer(line: &str, names: &str) -> String {
         use base64::Engine as _;
         let b64 = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
-        format!("7373;offers={}:{}", b64(line), b64(names))
+        format!("7373;offers={}:{}", b64(line), b64(&format!("{names}\n.")))
     }
 
     /// A shell that was set up, at its prompt.
@@ -856,6 +886,43 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_may_run_the_line_is_not_followed_by_the_question() {
+        for (key, may) in [
+            ("git ch", true),
+            ("\x1b[D", true),
+            ("\x1bOC", true),
+            ("\x1b[200~git\x1b[201~", true),
+            ("\x7f", true),
+            ("\x1b[?1;2c", true),
+            ("\x0f", false),
+            ("\x18", false),
+            ("\x1ba", false),
+            ("\x1b[13u", false),
+            ("\x1bOM", false),
+        ] {
+            let mut far = asking();
+            far.written(key.as_bytes());
+            let is = if may {
+                Ok(())
+            } else {
+                Err(FarRefusal::MayHaveLeft)
+            };
+            assert_eq!(far.ask(), is, "{key:?}");
+            far.read("133;A").unwrap();
+            far.read("133;B").unwrap();
+            assert_eq!(far.ask(), Ok(()), "{key:?}, and a new prompt");
+        }
+        // Escape and a letter is a key, though a report begins the same.
+        for key in ["\x1bP", "\x1b]"] {
+            let mut far = asking();
+            far.ask().unwrap();
+            far.read(&answer("git ch", "checkout")).unwrap();
+            far.written(key.as_bytes());
+            assert_eq!(far.offered_names(), Err(FarRefusal::LineChanged), "{key:?}");
+        }
+    }
+
+    #[test]
     fn what_was_offered_is_read_within_bounds_and_as_text() {
         let read = |line: &str, names: &str| {
             let mut far = asking();
@@ -874,9 +941,14 @@ mod tests {
         assert_eq!((many.names.len(), many.cut), (200, true));
         let exact = offers("ls a", &all[..200].join("\n"));
         assert_eq!((exact.names.len(), exact.cut), (200, false));
-        let long = format!("a1\n{}", "a".repeat(MOST_OFFERED));
-        let long = offers("ls a", &long[..MOST_OFFERED]);
-        assert_eq!((long.names, long.cut), (vec!["a1".to_string()], true));
+        // `a1`, `a` and two newlines are the five bytes beside the rest of the second name.
+        for (more, kept, cut) in [(0, 2, false), (1, 1, true), (500, 1, true)] {
+            let long = format!("a1\na{}", "b".repeat(MOST_OFFERED - 5 + more));
+            let long = offers("ls a", &long);
+            assert_eq!((long.names.len(), long.cut), (kept, cut), "{more}");
+        }
+        let first = offers("ls a", &"a".repeat(MOST_OFFERED + 500));
+        assert_eq!((first.names.len(), first.cut), (0, true));
         assert_eq!(read("ls \\\na", "ab"), FarOffered::NotAsked);
 
         for (names, is) in [("-", FarOffered::TooSlow), ("-s", FarOffered::NotAsked)] {
@@ -885,7 +957,13 @@ mod tests {
                 Some(FarMark::Offered(is))
             );
         }
-        for broken in ["7373;offers=", "7373;offers=bHM=", "7373;offers=%:%"] {
+        // The last holds names without the end that says all of them came.
+        for broken in [
+            "7373;offers=",
+            "7373;offers=bHM=",
+            "7373;offers=%:%",
+            "7373;offers=bHM=:bHM=",
+        ] {
             assert_eq!(parse_mark(broken), None);
         }
     }

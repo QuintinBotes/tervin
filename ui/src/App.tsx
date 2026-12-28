@@ -4716,8 +4716,9 @@ export function dispatchAction(
     // control `docs/DESIGN.md` rejects by name.
     case "completion.open": {
       if (!pane) return "unhandled";
-      // A set-up shell inside the pane's own says itself what its line is (#1033).
-      const far = setUpShell(backendPaneId(pane));
+      // A set-up shell inside the pane's own says itself what its line is (#1033). Not in tmux,
+      // where another client's typing is not seen: the host refuses it.
+      const far = s.panes[pane]?.tmuxCc ? undefined : setUpShell(backendPaneId(pane));
       s.setCompletionMenu({
         paneId: pane,
         far,
