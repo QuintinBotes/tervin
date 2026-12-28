@@ -732,7 +732,8 @@ pub fn abandon(state: &AppState, thread: &ThreadId) {
 // ------------------------------------------------------------------ who may touch one
 
 /// Refuse `what` where a held agent may still be on `thread`, on `session` or in `folder` and is
-/// not this window's, and where that agent leaves for or is on another machine (#1035). **Blocking**: the store and the process table.
+/// not this window's, and where that agent leaves for or is on another machine (#1035). **Blocking**: the store and the
+/// process table.
 pub fn refuse(
     state: &AppState,
     what: &str,
@@ -1436,6 +1437,8 @@ pub async fn stop(state: &AppState, thread: &ThreadId) -> Result<()> {
     let refused = |said: String| CommandError::new("thread_stop", said);
     let id = thread.clone();
     let found = blocking(move || {
+        // A Stop forgets how it was started, which is what a move that fails is carried on by.
+        crate::remote::moving::refuse_forget(Some(&id), "it is not stopped here")?;
         let record = read(&id).map_err(|why| {
             CommandError::new("thread_stop", unreadable(&why, "it is not stopped"))
         })?;

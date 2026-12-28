@@ -764,6 +764,7 @@ export function useBoard(scf = false): BoardView {
   /** Why the agent of a card is not moved now, where this window sees it at work. */
   const moveOff = ({ task }: api.TaskCard): string | null => {
     const thread = task.thread_id === null ? undefined : threads[task.thread_id];
+    if (thread && thread.runtimeId !== "claude-code") return t("move.off.agent");
     const glyph = thread ? boardGlyph(thread, pendingApprovals) : null;
     if (glyph === "waitingApproval" || glyph === "waitingAnswer") return t("move.off.waiting");
     return glyph === "running" || glyph === "observed" ? t("move.off.working") : null;

@@ -909,8 +909,8 @@ function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
 }
 
 describe("moving an agent to another machine", () => {
-  const held = (state: string) => useWorkspace.setState({
-    threads: { thr: { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state, events: [], capabilities: null, permissions: null, info: null } as never },
+  const held = (state: string, runtimeId = "claude-code") => useWorkspace.setState({
+    threads: { thr: { id: "thr", profileId: "p", runtimeId, title: "x", state, events: [], capabilities: null, permissions: null, info: null } as never },
   });
   const row = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
     .find((one) => one.textContent === "Move to another machine…");
@@ -922,6 +922,10 @@ describe("moving an agent to another machine", () => {
     openMenu(view, "a");
     expect(row()?.getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector('[role="menu"]')!.textContent).toContain("Its agent is working. Move it once it is at rest");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    act(() => held("completed", "codex"));
+    openMenu(view, "a");
+    expect(document.querySelector('[role="menu"]')!.textContent).toContain("Only a Claude Code agent can be moved");
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     act(() => held("completed"));
     openMenu(view, "b");
@@ -1776,7 +1780,7 @@ describe("a Task on a host (spec 045)", () => {
   });
 
   it("a_move_nobody_heard_the_end_of_is_said_on_the_card_with_what_carrying_on_risks", async () => {
-    const words = "Not known whether it started on build-box. It is started in neither place.";
+    const words = "Not known whether it started on build-box. It may run there.";
     const entry = onHost("m", "Tervin is not connected to build-box");
     const gave = vi.spyOn(api, "agentMoveGiveUp").mockResolvedValue(undefined);
     vi.spyOn(api, "remoteReconnect").mockResolvedValue({ heard: "missing", report: "It did not start on build-box.", attached: null });

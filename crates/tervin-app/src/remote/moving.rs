@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 
 use session_manager::tmux_control::host_argv;
+use terminal_core::process::ChildProcess;
 use tervin_core::thread::{LaunchRecord, Thread};
 use tervin_core::work::Holder;
 use tervin_core::TaskId;
@@ -49,6 +50,9 @@ pub enum At {
     Starting,
     /// The host said that it started.
     Moved,
+    /// Nothing was moved, and [`Record::processes`] of the agent that was stopped may still run.
+    /// They are what a second move has to see gone, which has no session left to find them by.
+    Ending,
 }
 
 /// One move, as its file holds it.
@@ -72,6 +76,12 @@ pub struct Record {
     /// Whether anything was sent, so there is something to delete there.
     pub sent: bool,
     pub counts: Counts,
+    /// The agent, first, and what it started, until all of it was seen gone.
+    #[serde(default)]
+    pub processes: Vec<ChildProcess>,
+    /// How it was started there, without its message, so that it is resumed as the same one.
+    #[serde(default)]
+    pub start: Vec<String>,
 }
 
 /// What an audit row may say of a move: numbers, and no name of a file.
@@ -164,11 +174,35 @@ impl Record {
         }
     }
 
-    /// Why nothing here may touch or start the agent, so `what`.
+    /// The mark in its folder there that says this move made it, and nobody else.
+    fn mark(&self) -> String {
+        format!("by-{}", self.there.as_str())
+    }
+
+    /// Why nothing here may touch or start the agent, so `what`, where that is so.
+    fn refuses(&self, what: &str) -> Option<String> {
+        let runs = |one: &&ChildProcess| crate::language_server::still_there(one);
+        match self.at {
+            At::Ending => self.processes.first().filter(runs).map(|one| {
+                format!(
+                    "This agent was stopped and its process {} still runs, so {what}. End that first.",
+                    one.pid
+                )
+            }),
+            _ => Some(self.said(what)),
+        }
+    }
+
+    /// Something it or its agent started that still runs here.
+    fn survivor(&self) -> Option<&ChildProcess> {
+        let mut processes = self.processes.iter();
+        processes.find(|one| crate::language_server::still_there(one))
+    }
+
     fn said(&self, what: &str) -> String {
         let alias = &self.run.alias;
         match self.at {
-            At::Leaving => format!("This agent is being moved to {alias}, so {what}."),
+            At::Leaving | At::Ending => format!("This agent is being moved to {alias}, so {what}."),
             At::Starting => format!(
                 "Not known whether this agent started on {alias}, so {what}. Press Reconnect on \
                  its Task to ask {alias}."
@@ -216,10 +250,37 @@ pub(crate) fn refusal(
             .as_ref()
             .is_ok_and(|r| session.is_some_and(|s| s.eq_ignore_ascii_case(&r.conversation)));
         if thread == Some(&id) || ran_as.contains(&id) || same || inside {
-            return refused(match &record {
-                Ok(record) => record.said(what),
-                Err(why) => unreadable(why, what),
-            });
+            let why = match &record {
+                Ok(record) => record.refuses(what),
+                Err(why) => Some(unreadable(why, what)),
+            };
+            if let Some(why) = why {
+                return refused(why);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a launch in `folder` whose profile's own `args` would go on with a conversation that left:
+/// the ids Tervin compares are not told of those.
+pub(crate) fn refuse_profile(args: &[String], folder: &Path) -> Result<()> {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.into());
+    let latest = args.iter().any(|arg| arg == "-c" || arg == "--continue");
+    let what = "a profile that resumes it is not started";
+    let found = records().map_err(|why| CommandError::new("agent_moved", why))?;
+    for record in found.into_iter().filter_map(|(_, record)| record.ok()) {
+        let id = record.conversation.to_ascii_lowercase();
+        let own = record.worktree.canonicalize();
+        let inside = folder.starts_with(own.as_ref().unwrap_or(&record.worktree));
+        if args
+            .iter()
+            .any(|arg| arg.to_ascii_lowercase().contains(&id))
+            || (latest && inside)
+        {
+            if let Some(why) = record.refuses(what) {
+                return Err(CommandError::new("agent_moved", why));
+            }
         }
     }
     Ok(())
@@ -229,7 +290,7 @@ pub(crate) fn refusal(
 /// of the agent here if its machine never comes back.
 pub(crate) fn holding(thread: &ThreadId, what: &str) -> Option<String> {
     match read(thread) {
-        Ok(record) => record.map(|record| record.said(what)),
+        Ok(record) => record.and_then(|record| record.refuses(what)),
         Err(why) => Some(unreadable(&why, what)),
     }
 }
@@ -247,7 +308,11 @@ pub(crate) fn refuse_forget(thread: Option<&ThreadId>, what: &str) -> Result<()>
                 }
                 match record {
                     Ok(record) if record.at == At::Moved => {}
-                    Ok(record) => return refused(record.said(what)),
+                    Ok(record) => {
+                        if let Some(why) = record.refuses(what) {
+                            return refused(why);
+                        }
+                    }
                     Err(why) => return refused(unreadable(&why, what)),
                 }
             }
@@ -261,13 +326,33 @@ pub(crate) fn threads() -> std::result::Result<Vec<ThreadId>, String> {
     Ok(records()?.into_iter().map(|(id, _)| id).collect())
 }
 
-/// The move of `task` whose run there is `session`, or of any run of it.
-fn of(task: &TaskId, session: Option<&str>) -> std::result::Result<Option<Record>, String> {
+/// The first record of `task` that is `so`. A Task whose agents moved one after another has several.
+fn of(task: &TaskId, so: impl Fn(&Record) -> bool) -> std::result::Result<Option<Record>, String> {
     let found = records()?.into_iter().filter_map(|(_, record)| record.ok());
-    let mut ours = found.filter(|r| {
-        r.at != At::Leaving && &r.task == task && session.is_none_or(|s| s == r.run.session)
-    });
+    let mut ours = found.filter(|record| &record.task == task && so(record));
     Ok(ours.next())
+}
+
+/// The move of `task` nobody heard the end of.
+fn open(task: &TaskId) -> std::result::Result<Option<Record>, String> {
+    of(task, |record| record.at == At::Starting)
+}
+
+/// How the agent of a run that was moved there is started again: where it ran, under what, and in
+/// its own conversation. `None` for a run that was launched there.
+pub(super) fn again(task: &TaskId, session: &str) -> Option<Vec<String>> {
+    let ours = |r: &Record| r.at == At::Moved && r.run.session == session && !r.start.is_empty();
+    of(task, ours).ok()?.map(|record| record.start)
+}
+
+/// How a Reconnect reaches the run of `task`. One that was moved there was promised a connection
+/// that forwards nothing.
+pub fn way_back(board: &Board, task: &TaskId) -> Result<Ssh> {
+    let run = board.remote_run(task)?;
+    Ok(match run.and_then(|run| card(task, &run.session)) {
+        Some(_) => shell::ssh(),
+        None => Ssh::default(),
+    })
 }
 
 /// Refuse what would take a Task's card away, or put another run on it, while nobody knows whether
@@ -280,7 +365,7 @@ pub(crate) fn refuse_unsettled(task: &TaskId) -> Result<()> {
     };
     for (_, record) in found {
         if let Ok(record) = &record {
-            if record.at != At::Moved && &record.task == task {
+            if !matches!(record.at, At::Moved | At::Ending) && &record.task == task {
                 return refused(record.said("nothing else is done with its Task"));
             }
         }
@@ -298,11 +383,15 @@ pub struct MovedCard {
 
 /// The card's words for the run `session` of `task`, where a move put it there.
 pub(super) fn card(task: &TaskId, session: &str) -> Option<MovedCard> {
-    let record = of(task, Some(session)).ok()??;
+    let ours = |r: &Record| matches!(r.at, At::Starting | At::Moved) && r.run.session == session;
+    let record = of(task, ours).ok()??;
     let alias = &record.run.alias;
     let unknown = record.at == At::Starting;
     let words = match unknown {
-        true => format!("Not known whether it started on {alias}. It is started in neither place."),
+        true => format!(
+            "Not known whether it started on {alias}. It may run there. Tervin starts it in neither \
+             place until {alias} answers."
+        ),
         false => format!(
             "The copy on this Mac is marked Moved and is not started here. It stays at {}.",
             record.worktree.display()
@@ -331,14 +420,27 @@ pub fn settle_left(board: &Board, store: &block_engine::Store) {
             continue;
         };
         // The board names the run there before the host is sent what starts it.
-        let gone_there = match board.remote_run(&record.task) {
-            Ok(run) => run.is_some_and(|run| run.session == record.run.session),
+        // A Task that is gone says nothing, and only the Thread's own row being back is an answer.
+        let at_home = board.task(&record.task).and_then(|task| {
+            let home = task.is_some_and(|task| task.thread_id.as_ref() == Some(&record.thread));
+            Ok(home && board.remote_run(&record.task)?.is_none())
+        });
+        let gone_there = match at_home {
+            Ok(home) => !home,
             Err(e) => {
                 tracing::warn!("a move cut short was not settled: {e}");
                 continue;
             }
         };
         if record.at == At::Moved || (record.at == At::Starting && gone_there) {
+            continue;
+        }
+        if record.survivor().is_some() {
+            let mut record = record;
+            record.at = At::Ending;
+            if let Err(e) = record.write() {
+                tracing::warn!("a move cut short was not written down: {}", e.message);
+            }
             continue;
         }
         if record.sent {
@@ -380,40 +482,66 @@ fn left_on(store: &block_engine::Store, alias: &str) -> Result<Vec<Record>> {
     Ok(found)
 }
 
-/// Delete on the host what `record` made there and nothing started in. Whether it said so.
-fn clear_there(record: &Record, ssh: &Ssh) -> bool {
+/// Delete on the host what `record` made there and nothing started in. Whether nothing of it is
+/// left. `now` is that it was made a moment ago; later, only what is still as it was made goes,
+/// because a person may have found it and gone on in it.
+fn clear_there(record: &Record, now: bool, ssh: &Ssh) -> bool {
     let cleared = check_host_key(&record.run, ssh)
-        .and_then(|()| talk(&record.run.alias, &clearing(record), ssh, limit(ssh)));
-    matches!(cleared, Ok(said) if reported(&said.heard) == Some("cleared"))
+        .and_then(|()| talk(&record.run.alias, &clearing(record, now), ssh, limit(ssh)));
+    matches!(cleared, Ok(said) if matches!(reported(&said.heard), Some("cleared" | "not ours")))
 }
 
-/// `made` and `talked` are marks the restore leaves once it made the worktree and the place for the
-/// conversation: without one, whatever has that name is not Tervin's. `started` is made here too, so
-/// a start that is still on its way finds it taken, and `failed` beside it lets a clearing that was cut
-/// short be done again.
-fn clearing(record: &Record) -> String {
+/// What a worktree and a conversation there hold, as one digest each: written down once they are
+/// whole, and compared before they are deleted.
+const STATES: &str = r#"if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum='shasum -a 256'; fi
+tree() { ( cd "$worktree" && { git rev-parse HEAD; git status --porcelain --no-renames --untracked-files=all --ignored; git diff --no-ext-diff --no-textconv --binary HEAD; git ls-files -o -z | xargs -0 $sum; } 2>&1 | $sum ); }
+said() { { find "$talk/$id.jsonl" "$talk/$id"; find "$talk/$id.jsonl" "$talk/$id" -type f -exec $sum {} +; } 2>&1 | LC_ALL=C sort | $sum; }
+"#;
+
+/// The mark named after the Thread there is made with the folder: without it, the folder is not
+/// Tervin's and nothing is touched. `made` and `talked` say the same of the worktree and the
+/// conversation. `started` is made here too, so a start that is still on its way finds it taken, and
+/// `failed` beside it lets a clearing that was cut short be done again.
+fn clearing(record: &Record, now: bool) -> String {
     format!(
-        "echo\n\
-         set -u\n\
-         {{\n\
-         {names}\
-         if [ -d \"$folder\" ]; then if mkdir \"$folder/started\" 2>/dev/null; then : > \"$folder/failed\"; elif [ ! -e \"$folder/failed\" ]; then echo 'tervin: may run'; exit 0; fi; fi\n\
-         if [ -e \"$folder/made\" ]; then\n\
-         git -C \"$repo\" worktree remove --force \"$worktree\" >&2\n\
-         [ \"$(git -C \"$repo\" rev-parse -q --verify \"refs/heads/$branch\")\" = \"$head\" ] && git -C \"$repo\" branch -q -D \"$branch\" >&2\n\
-         fi\n\
-         if [ -e \"$folder/talked\" ]; then rm -rf \"$talk/$id.jsonl\" \"$talk/$id\"; rmdir \"$talk\" 2>/dev/null; fi\n\
-         rm -rf \"$folder\"\n\
-         [ -e \"$folder\" ] || echo 'tervin: cleared'\n\
-         exit 0\n\
-         }}\n",
+        r#"echo
+set -u
+{{
+{names}{STATES}now={now}
+[ -e "$folder" ] || {{ echo 'tervin: cleared'; exit 0; }}
+[ -e "$folder/$mark" ] || {{ echo 'tervin: not ours'; exit 0; }}
+if mkdir "$folder/started" 2>/dev/null; then : > "$folder/failed"; elif [ ! -e "$folder/failed" ]; then echo 'tervin: may run'; exit 0; fi
+kept=
+same() {{
+[ "$now" = true ] && return 0
+if [ -f "$folder/$1" ]; then [ "$("$1")" = "$(cat "$folder/$1")" ]; return; fi
+[ "$1" = tree ] && ( cd "$worktree" && [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain --untracked-files=all --ignored 2>&1)" ] )
+}}
+if [ -e "$folder/made" ]; then
+if [ -e "$worktree" ] && same tree; then git -C "$repo" worktree remove --force "$worktree" >&2; fi
+if [ -e "$worktree" ]; then kept=1
+elif [ "$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch")" = "$head" ]; then git -C "$repo" branch -q -D "$branch" >&2 || kept=1
+fi
+fi
+if [ -e "$folder/talked" ]; then
+if same said; then rm -rf "$talk/$id.jsonl" "$talk/$id"; rmdir "$talk" 2>/dev/null; fi
+if [ -e "$talk/$id.jsonl" ] || [ -e "$talk/$id" ]; then kept=1; fi
+fi
+if [ -n "$kept" ]; then rm -rf "$folder/pack" "$folder/pack.tar"; echo 'tervin: kept'; exit 0; fi
+rm -rf "$folder"
+[ -e "$folder" ] || echo 'tervin: cleared'
+exit 0
+}}
+"#,
         names = names(record),
     )
 }
 
 /// The words every script about a move starts with.
 fn names(record: &Record) -> String {
+    let mark = record.mark();
     let pairs = [
+        ("mark", &mark),
         ("repo", &record.run.repo),
         ("worktree", &record.run.worktree),
         ("session", &record.run.session),
@@ -486,6 +614,8 @@ struct Plan {
     path: String,
     config: String,
     left: Vec<Record>,
+    /// The bytes free there.
+    room: u64,
 }
 
 fn cannot(why: impl std::fmt::Display) -> CommandError {
@@ -523,14 +653,17 @@ fn resting(state: &AppState, thread: &ThreadId) -> Result<()> {
     }
 }
 
-/// The first line `program --version` says, as Claude Code gives its version.
-fn version_here(profile: &agent_runtime::AgentProfile) -> Option<String> {
-    let mut command = Command::new(binaries::locate(&profile.binary).path()?);
-    command
-        .args(&profile.args)
-        .arg("--version")
-        .stdin(Stdio::null());
-    for (name, value) in profile.resolved_env() {
+/// The version of the program a resume here would run, found and asked as a launch does it.
+pub fn version_here(profile: &agent_runtime::AgentProfile, cwd: &Path) -> Option<String> {
+    let env = profile.resolved_env();
+    let binary = match profile.binary.trim() {
+        "" => "claude",
+        binary => binary,
+    };
+    let mut command = Command::new(binaries::spawn_name_for(binary, &env));
+    command.args(&profile.args).arg("--version");
+    command.current_dir(cwd).stdin(Stdio::null());
+    for (name, value) in env {
         match value.is_empty() {
             true => command.env_remove(name),
             false => command.env(name, value),
@@ -541,6 +674,13 @@ fn version_here(profile: &agent_runtime::AgentProfile) -> Option<String> {
         binaries::run_bounded(&mut command, Duration::from_secs(10), 64 * 1024).ok()?;
     status.success().then_some(())?;
     agent_runtime::claude::version_in(&stdout)
+}
+
+fn no_room(alias: &str, bytes: u64) -> CommandError {
+    cannot(format!(
+        "{alias} has too little room for this: it needs {} MB.",
+        bytes * ROOM / 1_000_000 + 1
+    ))
 }
 
 /// What a host said of itself, by [`asking`]'s words.
@@ -640,6 +780,13 @@ fn compose(
     let profile = state.profile(Some(&launch.profile_id)).ok_or_else(|| {
         cannot("The profile this agent ran under is gone, so it could not carry on here either.")
     })?;
+    if crate::commands::execution_identity(&profile) != launch.identity {
+        return Err(cannot(
+            "The profile this agent ran under has changed since, so it could not carry on here if \
+             the move failed.",
+        ));
+    }
+    crate::commands::resume_placement(&state.git, &thread, &launch)?;
     let env = profile.resolved_env();
     let env = env
         .iter()
@@ -666,7 +813,7 @@ fn compose(
              not know where to put it on another machine.",
         ));
     }
-    let version = version_here(&profile)
+    let version = version_here(&profile, &cwd_here)
         .ok_or_else(|| cannot("The Claude Code on this Mac did not say its version."))?;
     let work = Work::read(&state.git, &root)?;
     let talk = Talk::read(&conversation)?.shown();
@@ -709,13 +856,9 @@ fn compose(
         )));
     }
     let bytes = work.bytes() + talk.bytes + talk.beside_bytes;
+    pack::within_limit(bytes)?;
     let room = (found.get("room").parse::<u64>().ok()).map(|kilobytes| kilobytes * 1024);
-    if room.is_none_or(|room| room < bytes * ROOM) {
-        return Err(cannot(format!(
-            "{alias} has too little room for this: it needs {} MB.",
-            bytes * ROOM / 1_000_000 + 1
-        )));
-    }
+    let room = (room.filter(|room| *room >= bytes * ROOM)).ok_or_else(|| no_room(alias, bytes))?;
     let known = state.git.commits_in_common(&root, &found.refs)?;
     if known.is_empty() {
         return Err(cannot(format!(
@@ -841,6 +984,13 @@ fn compose(
         head,
         sent: false,
         counts,
+        processes: Vec::new(),
+        start: started_as(
+            &cwd,
+            found.get("path"),
+            &config,
+            &command[..command.len() - 1],
+        ),
     };
     Ok(Plan {
         sheet,
@@ -852,6 +1002,7 @@ fn compose(
         path: found.get("path").to_string(),
         config,
         left,
+        room,
     })
 }
 
@@ -870,6 +1021,12 @@ fn movable(state: &AppState, task: &Task) -> Result<(Thread, LaunchRecord, PathB
         return Err(cannot("This Task has no agent with a worktree of its own."));
     };
     refusal("it is not moved again", Some(id), None, &[], None)?;
+    if let Some(one) = read(id).ok().flatten().as_ref().and_then(Record::survivor) {
+        return Err(cannot(format!(
+            "Something this agent started still runs here (process {}). End that first.",
+            one.pid
+        )));
+    }
     if board
         .arena(&task.id)?
         .is_some_and(|arena| arena.closed_at.is_none())
@@ -1040,7 +1197,7 @@ pub fn go(
         .inspect_err(|_| audit(store, &plan.record, "not moved"))?;
 
     match carry(state, &mut plan, ssh, tell) {
-        Err(e) => return Err(take_back(state, &plan.record, ssh, e)),
+        Err(e) => return Err(take_back(state, &plan.record, true, ssh, e)),
         Ok(()) => tell(Step::Starting),
     }
     let started = start(&plan, disconnect(store, alias), ssh);
@@ -1049,7 +1206,7 @@ pub fn go(
         Err(Unsent::Unsure(_)) => (plan.record, false),
         Err(Unsent::Refused(e)) => {
             return Err(match put_back(&state.work, &plan.record) {
-                Ok(()) => take_back(state, &plan.record, ssh, e),
+                Ok(_) => take_back(state, &plan.record, true, ssh, e),
                 // It did not start, and the board still names a run there, which Reconnect settles.
                 Err(also) => CommandError::new(&e.code, format!("{} {}", e.message, also.message)),
             });
@@ -1064,7 +1221,8 @@ pub fn go(
     let words = match known {
         true => format!("On {alias}, {NOT_GATED}."),
         false => format!(
-            "Not known whether it started on {alias}. It is started in neither place. Press \
+            "Not known whether it started on {alias}. It may run there. Tervin starts it in neither \
+             place until {alias} answers. Press \
              Reconnect on its Task to ask {alias}."
         ),
     };
@@ -1083,29 +1241,57 @@ fn stop_here(
     let _ordered = state.verdicts.blocking_lock();
     let thread = &record.thread;
     resting(state, thread)?;
+    let session = (state.threads.read().get(thread)).map(|runtime| runtime.session.clone());
+    let pid = session.and_then(|session| session.process_id());
+    let mut leaving = record.clone();
+    if let Some(pid) = pid {
+        leaving.processes = terminal_core::process::read(pid).into_iter().collect();
+        leaving
+            .processes
+            .extend(crate::language_server::descendants(pid as i32));
+    }
     {
         let _turn = crate::holds::turn()?;
         refusal("it is not moved again", Some(thread), None, &[], None)?;
-        record.write()?;
+        // A Stop or a Forget since the sheet was composed took away what it would carry on by.
+        let row = state.store.get_thread(thread)?;
+        if !row.is_some_and(|row| {
+            row.launch.is_some() && row.resume_id.as_deref() == Some(&record.conversation)
+        }) {
+            return Err(cannot(
+                "This agent was stopped or forgotten meanwhile. Nothing was moved.",
+            ));
+        }
+        leaving.write()?;
     }
     tell(Step::Stopping);
     let stopped = (|| {
-        let session = (state.threads.read().get(thread)).map(|runtime| runtime.session.clone());
-        let pid = session.and_then(|session| session.process_id());
-        let started = pid.map(|pid| crate::language_server::descendants(pid as i32));
         state.secret_address.end(thread);
         bridge.block_on(crate::work::stop_before_retirement(
             crate::work::verdict_host(state),
             thread,
         ))?;
         state.rules.clear_task_grants(thread);
-        gone(started.unwrap_or_default())?;
+        gone(leaving.processes.clone())?;
         // Its own is stopped, so whatever else was started for the Task is another.
         bridge.block_on(crate::work::refuse_beside(state, &record.task, &[]))?;
         let doing = format!("moving this Task's agent to {}", record.run.alias);
         crate::work::hold_task_alone(&state.work, &record.task, &doing)
     })();
-    stopped.map_err(|e| CommandError::new(&e.code, format!("{} {}", e.message, unwritten(record))))
+    stopped.map_err(|e| {
+        let left = match leaving.survivor() {
+            None => unwritten(record),
+            // Kept, so that a second move still knows what has to be gone.
+            Some(_) => {
+                leaving.at = At::Ending;
+                match leaving.write() {
+                    Ok(()) => "Nothing was moved.".into(),
+                    Err(e) => format!("Nothing was moved. {}", e.message),
+                }
+            }
+        };
+        CommandError::new(&e.code, format!("{} {left}", e.message))
+    })
 }
 
 /// Take the record of a move away, and what to say of that.
@@ -1120,7 +1306,7 @@ fn unwritten(record: &Record) -> String {
 }
 
 /// Wait for what the agent `started` to end with it.
-fn gone(mut started: Vec<terminal_core::process::ChildProcess>) -> Result<()> {
+fn gone(mut started: Vec<ChildProcess>) -> Result<()> {
     let deadline = std::time::Instant::now() + ENDS_WITH_IT;
     loop {
         started.retain(crate::language_server::still_there);
@@ -1131,8 +1317,8 @@ fn gone(mut started: Vec<terminal_core::process::ChildProcess>) -> Result<()> {
             return Err(CommandError::new(
                 "move_still_running",
                 format!(
-                    "The agent stopped, and something it started is still running here (process \
-                     {}). End that first. You can carry on here.",
+                    "The agent was stopped, and it or something it started still runs here (process \
+                     {}). End that first. Then you can move it, or carry on here.",
                     one.pid
                 ),
             ));
@@ -1155,10 +1341,13 @@ fn carry(state: &AppState, plan: &mut Plan, ssh: &Ssh, tell: &dyn Fn(Step)) -> R
         },
         &packs(&plan.record.thread),
     )?;
+    if plan.room < packed.bytes * ROOM {
+        return Err(no_room(&plan.record.run.alias, packed.bytes));
+    }
     tell(Step::Sending);
     check_host_key(&plan.record.run, ssh)?;
     for left in &plan.left {
-        if clear_there(left, ssh) {
+        if clear_there(left, false, ssh) {
             state
                 .store
                 .kv_delete(&format!("{LEFT_KEY}{}", left.run.session))?;
@@ -1192,10 +1381,10 @@ fn carry(state: &AppState, plan: &mut Plan, ssh: &Ssh, tell: &dyn Fn(Step)) -> R
     Ok(())
 }
 
-/// Makes the folder `$1` in `$2` and the pack in it, from standard input. No quote, backslash or
+/// Makes the folder `$1` in `$2`, the mark `$3` that it is this move's, and the pack in it, from standard input. No quote, backslash or
 /// `!`, which `host_argv` refuses: nothing here splits, because `IFS` is empty.
 const SEND: &str = "umask 077; IFS=; set -f; set -C; \
-    mkdir -p $2 && mkdir $1 && cat > $1/pack.tar && echo tervin: sent";
+    mkdir -p $2 && mkdir $1 && : > $1/$3 && cat > $1/pack.tar && echo tervin: sent";
 
 fn send(record: &Record, packed: &pack::Packed, ssh: &Ssh) -> Result<()> {
     let alias = &record.run.alias;
@@ -1204,7 +1393,8 @@ fn send(record: &Record, packed: &pack::Packed, ssh: &Ssh) -> Result<()> {
         ..ssh.clone()
     };
     let above = format!("{}/.git/tervin-moves", record.run.repo);
-    let words = ["sh", "-c", SEND, "sh", &record.folder, &above];
+    let mark = record.mark();
+    let words = ["sh", "-c", SEND, "sh", &record.folder, &above, &mark];
     let file = std::fs::File::open(&packed.file)?;
     let answer = ssh.output_from(alias, &words, file.into())?;
     let said = String::from_utf8_lossy(&answer.stderr);
@@ -1237,6 +1427,8 @@ fn restore(plan: &Plan, sha256: &str, ssh: &Ssh) -> Result<()> {
          [ \"$(sum < pack.tar | cut -c 1-64)\" = \"$want\" ] || no 'What arrived is not what was sent.'\n\
          mkdir pack && tar -xmof pack.tar -C pack || no 'It could not be unpacked.'\n\
          pack=$folder/pack\n\
+         for f in work.tar work.sums work.links work.runs work.removed talk.sums; do [ -f \"$pack/$f\" ] || no 'A part of it is missing.'; done\n\
+         [ -s \"$pack/talk.sums\" ] || no 'A part of it is missing.'\n\
          if [ -f \"$pack/commits.bundle\" ]; then git -C \"$repo\" bundle unbundle \"$pack/commits.bundle\" >/dev/null || no 'The commits could not be read.'; fi\n\
          [ ! -e \"$worktree\" ] && ! git -C \"$repo\" rev-parse -q --verify \"refs/heads/$branch\" >/dev/null || no 'A worktree or a branch of that name is there.'\n\
          : > made\n\
@@ -1256,6 +1448,8 @@ fn restore(plan: &Plan, sha256: &str, ssh: &Ssh) -> Result<()> {
          mkdir -p \"$talk\" && cp -R \"$pack/talk/.\" \"$talk/\" && cd \"$talk\" || no 'The conversation could not be put in place.'\n\
          sums \"$pack/talk.sums\" || no 'The conversation is not what was sent.'\n\
          ! tmux has-session -t \"=$session\" 2>/dev/null || no 'A tmux session of that name is there.'\n\
+         {STATES}\
+         tree > \"$folder/tree\" && said > \"$folder/said\" || no 'What was put there could not be written down.'\n\
          echo 'tervin: whole'\n\
          exit 0\n\
          }}\n",
@@ -1277,7 +1471,21 @@ fn restore(plan: &Plan, sha256: &str, ssh: &Ssh) -> Result<()> {
     }
 }
 
-/// The one step that can start it. The part after [`READY`] is one command to the host's `sh`, so it
+/// `words` in `cwd`, under what the checked `claude` ran under: tmux gives a pane the environment its
+/// server was started in, which can be another.
+fn started_as(cwd: &str, path: &str, config: &str, words: &[String]) -> Vec<String> {
+    let run = "cd \"$1\" || exit 1; PATH=$2; export PATH; \
+               if [ -n \"$3\" ]; then CLAUDE_CONFIG_DIR=$3; export CLAUDE_CONFIG_DIR; \
+               else unset CLAUDE_CONFIG_DIR; fi; shift 3; \"$@\"; exit $?";
+    let mut argv = ["sh", "-c", run, "sh", cwd, path, config]
+        .map(str::to_string)
+        .to_vec();
+    argv.extend_from_slice(words);
+    argv
+}
+
+/// The one step that can start it. Only tmux's own word that it has no such session is a start that
+/// failed; any other answer is not known. The part after [`READY`] is one command to the host's `sh`, so it
 /// is run whole or, where the connection broke inside it, not at all; and it goes on without the
 /// connection, so a mark is not left half made.
 fn start(plan: &Plan, disconnect: Disconnect, ssh: &Ssh) -> std::result::Result<(), Unsent> {
@@ -1287,14 +1495,8 @@ fn start(plan: &Plan, disconnect: Disconnect, ssh: &Ssh) -> std::result::Result<
         Disconnect::Pause => pause_hooks(),
         _ => String::new(),
     };
-    // What the checked `claude` ran under, because tmux gives a pane the environment its server was
-    // started in, which can be another.
-    let run = "cd \"$1\" || exit 1; PATH=$2; export PATH; \
-               if [ -n \"$3\" ]; then CLAUDE_CONFIG_DIR=$3; export CLAUDE_CONFIG_DIR; \
-               else unset CLAUDE_CONFIG_DIR; fi; shift 3; \"$@\"; exit $?";
-    let mut argv = vec!["sh", "-c", run, "sh", &plan.cwd, &plan.path, &plan.config];
-    argv.extend(plan.words.iter().map(String::as_str));
-    let argv: Vec<String> = argv.into_iter().map(tmux_word).collect();
+    let argv = started_as(&plan.cwd, &plan.path, &plan.config, &plan.words);
+    let argv: Vec<String> = argv.iter().map(|word| tmux_word(word)).collect();
     let script = format!(
         "echo\n\
          set -u\n\
@@ -1309,8 +1511,10 @@ fn start(plan: &Plan, disconnect: Disconnect, ssh: &Ssh) -> std::result::Result<
          rm -rf \"$folder/pack\" \"$folder/pack.tar\"\n\
          echo 'tervin: launched'\n\
          else\n\
-         : > \"$folder/failed\"\n\
-         echo 'tervin: no session'\n\
+         case \"$(tmux has-session -t \"=$session\" 2>&1)\" in\n\
+         *\"can't find session: \"*|*'no server running on '*|*'(No such file or directory)'*) : > \"$folder/failed\"; echo 'tervin: no session';;\n\
+         *) echo 'tervin: unsure';;\n\
+         esac\n\
          fi\n\
          exit 0\n\
          }}\n",
@@ -1350,28 +1554,34 @@ fn arrived(state: &AppState, record: &mut Record) {
     }
 }
 
-/// Give the Task back to its Thread here.
-fn put_back(board: &Board, record: &Record) -> Result<()> {
+/// Give the Task back to its Thread here. `false` is that it went on to something else since, and
+/// is that one's.
+fn put_back(board: &Board, record: &Record) -> Result<bool> {
     HEARD.lock().remove(&record.task);
-    // One that went on to something else since is that one's.
-    let _ = board
+    board
         .move_back(&record.task, &record.there, &record.home())
         .map_err(|e| {
             CommandError::new(
                 "move_board",
                 format!("The Task could not be given back to its agent here: {e}. Press Reconnect on it to try again."),
             )
-        })?;
-    Ok(())
+        })
 }
 
 /// End a move that started nothing there: `e` with what is so now.
-fn take_back(state: &AppState, record: &Record, ssh: &Ssh, e: CommandError) -> CommandError {
+fn take_back(
+    state: &AppState,
+    record: &Record,
+    now: bool,
+    ssh: &Ssh,
+    e: CommandError,
+) -> CommandError {
     let mut said = e.message;
-    if record.sent && !clear_there(record, ssh) {
+    if record.sent && !clear_there(record, now, ssh) {
         leave(&state.store, record);
         said.push_str(&format!(
-            " What was sent may still be on {} in {}. The next sheet for {} deletes it.",
+            " What was sent may still be on {} in {}. The next move to {} deletes it, where nothing \
+             in it was changed since.",
             record.run.alias, record.folder, record.run.alias
         ));
     }
@@ -1388,13 +1598,12 @@ fn take_back(state: &AppState, record: &Record, ssh: &Ssh, e: CommandError) -> C
 /// Ask the host how the move of `task` ended, where that is not known. `Some` is that it did not
 /// start there and the agent can carry on here; `None` is that nothing is open. Blocking.
 pub fn settle(state: &AppState, task: &TaskId, ssh: &Ssh) -> Result<Option<String>> {
-    let open = |found: Option<Record>| found.filter(|record| record.at == At::Starting);
     let unread = |why: String| CommandError::new("agent_moved", why);
-    if open(of(task, None).map_err(unread)?).is_none() {
+    if open(task).map_err(unread)?.is_none() {
         return Ok(None);
     }
     let _held = crate::work::hold_task_alone(&state.work, task, "asking how a move ended")?;
-    let Some(mut record) = open(of(task, None).map_err(unread)?) else {
+    let Some(mut record) = open(task).map_err(unread)? else {
         return Ok(None);
     };
     check_host_key(&record.run, ssh)?;
@@ -1420,10 +1629,12 @@ pub fn settle(state: &AppState, task: &TaskId, ssh: &Ssh) -> Result<Option<Strin
             Ok(None)
         }
         Some("not started") => {
-            put_back(&state.work, &record)?;
-            let why =
-                CommandError::new("move_not_started", format!("It did not start on {alias}."));
-            Ok(Some(take_back(state, &record, ssh, why).message))
+            let mut why = format!("It did not start on {alias}.");
+            if !put_back(&state.work, &record)? {
+                why.push_str(" Its Task has gone on to something else, and this agent is a Thread of its own now.");
+            }
+            let why = CommandError::new("move_not_started", why);
+            Ok(Some(take_back(state, &record, false, ssh, why).message))
         }
         Some("not said") => Err(CommandError::new(
             "move_unknown",
@@ -1440,9 +1651,8 @@ pub fn settle(state: &AppState, task: &TaskId, ssh: &Ssh) -> Result<Option<Strin
 /// (FR-004). Contacts nobody. Blocking.
 pub fn give_up(state: &AppState, task: &TaskId) -> Result<()> {
     let _held = crate::work::hold_task_alone(&state.work, task, "giving a move up")?;
-    let record = of(task, None)
+    let record = open(task)
         .map_err(|why| CommandError::new("agent_moved", why))?
-        .filter(|record| record.at == At::Starting)
         .ok_or_else(|| cannot("Nothing about this Task's move is open."))?;
     put_back(&state.work, &record)?;
     leave(&state.store, &record);

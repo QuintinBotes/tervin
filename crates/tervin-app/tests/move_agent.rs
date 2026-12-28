@@ -22,9 +22,9 @@ use tervin_app::commands::{
     ThreadStartRequest,
 };
 use tervin_app::remote::moving::{self, At, Counts, Record, Sheet, Step, Went};
-use tervin_app::remote::Ssh;
+use tervin_app::remote::{self, Ssh};
 use tervin_app::state::{AppState, ThreadRuntime};
-use tervin_app::work::TaskDraft;
+use tervin_app::work::{delete_task, move_task, TaskDraft};
 use tervin_core::{TaskId, ThreadId};
 use tervin_work::status::TaskStatus;
 use tervin_work::RemoteRun;
@@ -81,7 +81,7 @@ def runs(pid):
     except OSError:
         return False
 with open('HERE/there.log', 'a') as out:
-    out.write(json.dumps({'argv': args, 'cwd': os.getcwd(), 'config': config, 'before': before,
+    out.write(json.dumps({'pid': os.getpid(), 'argv': args, 'cwd': os.getcwd(), 'config': config, 'before': before,
         'here_runs': runs(int(open('HERE/pid').read()))}) + '\n')
 add({'type': 'user', 'message': args[-1]})
 print('the word is ' + before.split('remember the word ')[1].split('"')[0], flush=True)
@@ -358,10 +358,8 @@ fn record_file(thread: &ThreadId) -> PathBuf {
     moves.join(format!("{}.json", thread.as_str()))
 }
 
-/// A Thread launched as the composer launches one and given to a Task, as the board's launch does.
-async fn launched(state: &Arc<AppState>, project: &Path) -> (TaskId, ThreadId, PathBuf) {
-    let resolved = resolve_launch(state, Some("cc"), None, None).unwrap();
-    let mut request = ThreadStartRequest {
+fn a_request(project: &Path) -> ThreadStartRequest {
+    ThreadStartRequest {
         profile_id: Some("cc".into()),
         cwd: Some(project.display().to_string()),
         prompt: String::new(),
@@ -376,7 +374,13 @@ async fn launched(state: &Arc<AppState>, project: &Path) -> (TaskId, ThreadId, P
         read_only: false,
         fork_of: None,
         by_hand: false,
-    };
+    }
+}
+
+/// A Thread launched as the composer launches one and given to a Task, as the board's launch does.
+async fn launched(state: &Arc<AppState>, project: &Path) -> (TaskId, ThreadId, PathBuf) {
+    let resolved = resolve_launch(state, Some("cc"), None, None).unwrap();
+    let mut request = a_request(project);
     let runtime = resolved.runtime.as_ref();
     let starting = start_thread_agent(state, &resolved.profile, runtime, &mut request, None);
     let started = tokio::time::timeout(LAUNCH, starting).await;
@@ -458,6 +462,8 @@ fn a_record(world: &World, at: At) -> Record {
         head: "0".into(),
         sent: false,
         counts: Counts::default(),
+        processes: Vec::new(),
+        start: Vec::new(),
     }
 }
 
@@ -494,6 +500,76 @@ fn an_agent_that_is_leaving_or_moved_is_never_started_here() {
     }
     let now = std::fs::read_to_string(world.at().join("pid")).unwrap();
     assert_eq!(now, pid, "an agent was started");
+
+    // A profile whose own arguments resume that conversation is no way around it.
+    let resolved = resolve_launch(&world.state, Some("cc"), None, None).unwrap();
+    let mut profile = resolved.profile.clone();
+    profile.args = vec!["--resume".into(), format!("/x/{CONVERSATION}.jsonl")];
+    let mut request = a_request(&world.at().join("project"));
+    let starting = start_thread_agent(
+        &world.state,
+        &profile,
+        resolved.runtime.as_ref(),
+        &mut request,
+        None,
+    );
+    std::fs::write(&file, &written[2]).unwrap();
+    let refused = world.rt.block_on(starting);
+    assert_eq!(refused.err().unwrap().code, "agent_moved");
+
+    // Nor is its Task moved, deleted or its agent stopped while nobody knows.
+    std::fs::write(&file, &written[1]).unwrap();
+    let project = world.at().join("project").display().to_string();
+    let unknown = |code: String| assert_eq!(code, "move_unknown");
+    let board = &world.state.work;
+    let review = TaskStatus::InReview;
+    unknown(
+        move_task(board, &project, &world.task, review, None)
+            .unwrap_err()
+            .code,
+    );
+    let records = world.at().join("containers");
+    let deleted = delete_task(board, &project, &world.task, &Default::default(), &records);
+    unknown(deleted.unwrap_err().code);
+    let host = tervin_app::work::VerdictHost {
+        board: board.clone(),
+        git: world.state.git.clone(),
+        root: world.at().join("project"),
+        threads: &world.state.threads,
+        worktrees: &world.state.worktrees,
+        serial: &world.state.verdicts,
+        containers: &world.state.containers,
+        orbit: world.at().join("orbit"),
+    };
+    let back = tervin_work::Verdict::SendBack;
+    let verdict = tervin_app::work::decide_verdict(
+        host,
+        &world.task,
+        None,
+        back,
+        Some("no"),
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    unknown(world.rt.block_on(verdict).unwrap_err().code);
+    let stop = tervin_app::holds::stop(&world.state, &world.thread);
+    assert_eq!(world.rt.block_on(stop).unwrap_err().code, "agent_moved");
+
+    // Tervin ended while it stopped the agent, and that process still runs: it is found again.
+    let mut old = Command::new("/bin/sleep").arg("600").spawn().unwrap();
+    let mut leaving = a_record(&world, At::Leaving);
+    leaving.processes = vec![terminal_core::process::read(old.id()).unwrap()];
+    std::fs::write(&file, serde_json::to_vec(&leaving).unwrap()).unwrap();
+    moving::settle_left(board, &world.state.store);
+    let still = world.resume().unwrap_err();
+    assert!(still.message.contains("still runs"), "{}", still.message);
+    old.kill().unwrap();
+    old.wait().unwrap();
+    moving::settle_left(board, &world.state.store);
+    assert!(world.record().is_none());
 
     // Tervin opened again takes back one that was leaving, which nothing there can have started,
     // and leaves one the host may have started as it is.
@@ -535,6 +611,19 @@ fn an_agent_is_stopped_here_before_it_starts_there() {
         (&vec!["old.txt".into()], &vec!["secrets.txt".into()])
     );
     assert_eq!(sheet.conversation.beside, 1);
+    assert!(
+        !moving::way_back(&world.state.work, &world.task)
+            .unwrap()
+            .own
+    );
+    // The version is asked of the program a launch would find, by the profile's own PATH.
+    let profile = serde_json::json!({
+        "id": "p", "name": "P", "runtime_id": "claude-code", "binary": "claude",
+        "env": { "PATH": world.at().display().to_string() },
+    });
+    let profile = serde_json::from_value(profile).unwrap();
+    let version = moving::version_here(&profile, &world.here);
+    assert_eq!(version.as_deref(), Some("2.1.358"));
     // Looking changed nothing there, and the agent still runs here.
     world.nothing_there();
     assert!(world.state.threads.read().contains_key(&world.thread));
@@ -562,6 +651,12 @@ fn an_agent_is_stopped_here_before_it_starts_there() {
         assert_eq!(read(&tree), read(&world.here), "{name}");
     }
     assert!(!tree.join("old.txt").exists() && !tree.join("secrets.txt").exists());
+    // Reached again as it was moved, over a connection that forwards nothing.
+    assert!(
+        moving::way_back(&world.state.work, &world.task)
+            .unwrap()
+            .own
+    );
     // The conversation is where Claude Code there keeps that folder's, with what is beside it.
     let folder = agent_runtime::claude::project_folder(&run.worktree).unwrap();
     let talk = world.config.join("projects").join(folder);
@@ -609,11 +704,68 @@ fn an_agent_is_stopped_here_before_it_starts_there() {
             assert!(!row.contains(never), "{row}");
         }
     }
+
+    // It ends there, and is resumed there in its own conversation and folder, not in the latest.
+    // SAFETY: the stand-in this test started, by the id it wrote down itself.
+    unsafe { libc::kill(there[0]["pid"].as_i64().unwrap() as i32, libc::SIGKILL) };
+    let reconnect = || {
+        let (board, cc) = (&world.state.work, &world.state.tmux_cc);
+        let events: tervin_app::tmux_cc::CcEventSink = Arc::new(|_| {});
+        remote::reconnect(board, cc, &world.task, &world.ssh(), 80, 24, events).unwrap()
+    };
+    until("tmux says it ended", || {
+        reconnect().heard == remote::Heard::Ended
+    });
+    let store = &world.state.store;
+    remote::offer_resume(store, &world.task, |_| {
+        Some(tervin_core::CapabilityLevel::Supported)
+    });
+    remote::resume(&world.state.work, store, &world.task, &world.ssh()).unwrap();
+    until("the agent there again", || world.there().len() == 2);
+    let again = world.there().remove(1);
+    assert_eq!(again["cwd"], run.worktree.as_str());
+    let words = [
+        "--resume",
+        file.to_str().unwrap(),
+        "--permission-mode",
+        "default",
+    ];
+    assert_eq!(again["argv"], serde_json::json!(words));
 }
 
 #[test]
 fn one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here() {
     let Some(world) = World::start() else { return };
+    // Another version there, or a profile that is another agent by now, moves nothing.
+    let repo = world.repo.display().to_string();
+    let refused = || {
+        let answer = moving::check(&world.state, &world.task, ALIAS, &repo, &world.ssh());
+        answer.expect_err("a sheet was made").message
+    };
+    let claude = std::fs::read_to_string(world.bin.join("claude")).unwrap();
+    program(
+        &world.bin.join("claude"),
+        &claude.replace("2.1.358", "2.1.357"),
+    );
+    let said = refused();
+    assert!(
+        said.contains("2.1.357") && said.contains("2.1.358"),
+        "{said}"
+    );
+    program(&world.bin.join("claude"), &claude);
+    let row = world
+        .state
+        .store
+        .get_thread(&world.thread)
+        .unwrap()
+        .unwrap();
+    let mut other = row.clone();
+    other.launch.as_mut().unwrap().identity = "another".into();
+    world.state.store.upsert_thread(&other).unwrap();
+    let said = refused();
+    assert!(said.contains("has changed since"), "{said}");
+    world.state.store.upsert_thread(&row).unwrap();
+
     // Something written after the sheet was read is not sent, and the agent is not even stopped.
     let sheet = world.check();
     std::fs::write(world.here.join("late.txt"), "late\n").unwrap();
@@ -645,7 +797,14 @@ fn one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here() {
             "tmux does not start it",
             Wrapped(
                 "tmux",
-                "case $1 in new-session|has-session) exit 1;; esac; exec REAL \"$@\"",
+                "case $1 in new-session) exit 1;; esac; exec REAL \"$@\"",
+            ),
+        ),
+        (
+            "a list is lost with the file it names",
+            Wrapped(
+                "tar",
+                "REAL \"$@\" || exit; case \"$*\" in *work.tar) rm README;; *) rm pack/work.sums;; esac",
             ),
         ),
     ] {
@@ -666,22 +825,43 @@ fn one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here() {
         world.unwrap(name);
     }
 
+    // A folder of that name that Tervin did not make is not written in, and not deleted.
+    let sheet = world.check();
+    let theirs = sheet.crosses.iter().find_map(|line| {
+        let (_, rest) = line.split_once("packed in ")?;
+        Some(PathBuf::from(rest.split_once(',')?.0))
+    });
+    let theirs = theirs.expect("the folder is on the sheet");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("keep.txt"), "mine\n").unwrap();
+    world.go(&sheet, &world.ssh()).0.expect_err("it is taken");
+    assert_eq!(std::fs::read_dir(&theirs).unwrap().count(), 1);
+    assert!(theirs.join("keep.txt").is_file());
+    std::fs::remove_dir_all(&theirs).unwrap();
+
     // The machine goes away after it was asked: what could not be deleted there is named, and the
-    // next sheet for it deletes it.
+    // next move to it deletes that, but not one a person went on in.
     world.wrap(Wrapped(
         "git",
-        "case \"$*\" in *worktree*) kill -9 $PPID;; esac; exec REAL \"$@\"",
+        "case \"$*\" in *'worktree add'*) REAL \"$@\"; kill -9 $PPID;; *'worktree remove'*) kill -9 $PPID;; *) exec REAL \"$@\";; esac",
     ));
-    let (went, _) = world.go(&world.check(), &world.ssh());
-    let e = went.expect_err("the machine went away");
-    assert!(e.message.contains("may still be on"), "{}", e.message);
-    world.at_home();
+    for _ in 0..2 {
+        let (went, _) = world.go(&world.check(), &world.ssh());
+        let e = went.expect_err("the machine went away");
+        assert!(e.message.contains("may still be on"), "{}", e.message);
+        world.at_home();
+    }
     world.unwrap("git");
     let sheet = world.check();
-    assert_eq!(sheet.left.len(), 1);
+    let [found, untouched] = &sheet.left[..] else {
+        panic!("{:?}", sheet.left);
+    };
+    let tree = |folder: &str| PathBuf::from(folder.replace("tervin-moves", "tervin-worktrees"));
+    std::fs::write(tree(found).join("mine.txt"), "mine\n").unwrap();
     let (went, _) = world.go(&sheet, &world.ssh());
     assert!(went.expect("moved").known);
-    assert!(!Path::new(&sheet.left[0]).exists());
+    assert!(!Path::new(untouched).exists() && !tree(untouched).exists());
+    assert!(Path::new(found).exists() && tree(found).join("mine.txt").is_file());
 }
 
 #[test]
@@ -711,6 +891,34 @@ fn a_lost_answer_starts_neither_side() {
     moving::give_up(&world.state, &world.task).unwrap();
     world.at_home();
     world.resume().expect("it carries on here");
+}
+
+#[test]
+fn a_tmux_that_does_not_say_is_not_a_start_that_failed() {
+    let Some(world) = World::start() else { return };
+    let sheet = world.check();
+    world.wrap(Wrapped(
+        "tmux",
+        "case $1 in new-session) REAL \"$@\"; exit 1;; has-session) echo 'lost server' >&2; exit 1;; esac; exec REAL \"$@\"",
+    ));
+    // Asked before the start whether a session of that name is there, it has to say no.
+    let (went, _) = world.go(&sheet, &world.ssh());
+    assert!(!went.expect("not a failure").known);
+    assert_eq!(world.resume().unwrap_err().code, "agent_moved");
+    world.unwrap("tmux");
+    // What an older move of this Task left says nothing about this one.
+    for older in ["thread_0", "thread_z"].map(ThreadId::from_external) {
+        let record = Record {
+            thread: older.clone(),
+            ..a_record(&world, At::Moved)
+        };
+        std::fs::write(record_file(&older), serde_json::to_vec(&record).unwrap()).unwrap();
+    }
+    assert_eq!(
+        moving::settle(&world.state, &world.task, &world.ssh()).unwrap(),
+        None
+    );
+    assert_eq!(world.record().map(|r| r.at), Some(At::Moved));
 }
 
 #[test]

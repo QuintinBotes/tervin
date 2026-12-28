@@ -63,12 +63,11 @@ impl GitService {
         };
         let modules = self.index(root, &mut work)?;
         let mut seen = BTreeSet::new();
-        for file in status.files {
+        let (ignored, files): (Vec<_>, Vec<_>) =
+            (status.files.into_iter()).partition(|file| file.stage == StageState::Ignored);
+        work.ignored = ignored.into_iter().map(|file| file.path).collect();
+        for file in files {
             let path = file.path;
-            if file.stage == StageState::Ignored {
-                work.ignored.push(path);
-                continue;
-            }
             if file.stage == StageState::Conflicted {
                 return refused(format!("{path} has a conflict. Settle it first."));
             }
@@ -93,6 +92,14 @@ impl GitService {
                 file.index_change == Some(ChangeKind::Added) || file.stage == StageState::Untracked;
             match std::fs::symlink_metadata(root.join(&path)) {
                 Ok(on_disk) if on_disk.is_dir() => work.removed.push(path),
+                // Staged as removed, and the one on disk is ignored now: a secret taken out of git.
+                Ok(_)
+                    if work.ignored.iter().any(|i| {
+                        *i == path || (i.ends_with('/') && path.starts_with(i.as_str()))
+                    }) =>
+                {
+                    work.removed.push(path)
+                }
                 Ok(_) if added => work.new.push(path),
                 Ok(_) => work.changed.push(path),
                 Err(e) if absent(&e) => work.removed.push(path),
@@ -115,13 +122,7 @@ impl GitService {
             let on_disk = root.join(path);
             if facts.split(' ').nth(1) == Some("160000") {
                 if on_disk.join(".git").exists() {
-                    let raw =
-                        self.run_bytes(&on_disk, &["status", "--porcelain", "-z"], &[&on_disk])?;
-                    if !raw.is_empty() {
-                        return Err(GitError::Refused(format!(
-                            "The submodule {path} has changes, which are not carried. Commit or remove them first."
-                        )));
-                    }
+                    self.unchanged(&on_disk, path)?;
                     work.submodules = true;
                 }
                 modules.insert(path.to_string());
@@ -132,6 +133,26 @@ impl GitService {
             }
         }
         Ok(modules)
+    }
+
+    /// Refuse a submodule, or one inside it, that holds a change: a status does not look into those.
+    fn unchanged(&self, root: &Path, name: &str) -> Result<()> {
+        let asked = ["status", "--porcelain", "--untracked-files=all", "-z"];
+        if !self.run_bytes(root, &asked, &[root])?.is_empty() {
+            return Err(GitError::Refused(format!(
+                "The submodule {name} has changes, which are not carried. Commit or remove them first."
+            )));
+        }
+        let listed = self.run_bytes(root, &["ls-files", "-s", "-z"], &[root])?;
+        for record in utf8_records(&listed)? {
+            if let Some((facts, path)) = record.split_once('\t') {
+                let inner = root.join(path);
+                if facts.starts_with("160000 ") && inner.join(".git").exists() {
+                    self.unchanged(&inner, &format!("{name}/{path}"))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Those of `named`, commits another clone has, that are here too.
@@ -164,13 +185,29 @@ impl GitService {
         })
     }
 
-    /// Write those commits to `file`, for a clone that holds `known`. The worktree's HEAD is what
-    /// is bundled, because a bundle takes a name and not an id.
-    pub fn bundle_head(&self, root: &Path, file: &Path, known: &[String]) -> Result<()> {
+    /// Write the commits `head` has to `file`, for a clone that holds `known`. The worktree's HEAD is
+    /// what is bundled, because a bundle takes a name and not an id, so it is read back: one that
+    /// moved on meanwhile is refused.
+    pub fn bundle_head(
+        &self,
+        root: &Path,
+        file: &Path,
+        head: &str,
+        known: &[String],
+    ) -> Result<()> {
         let mut args = vec!["bundle", "create", "-q", path_arg(file)?, "HEAD", "--not"];
         args.extend(known.iter().map(String::as_str));
-        self.run_bytes_within(root, &args, &[root], BUNDLE_LIMIT)
-            .map(drop)
+        self.run_bytes_within(root, &args, &[root], BUNDLE_LIMIT)?;
+        let said = self.run_exact(root, &["bundle", "list-heads", path_arg(file)?])?;
+        let tips: Vec<String> = (String::from_utf8_lossy(&said).lines())
+            .filter_map(|line| line.split(' ').next().map(str::to_string))
+            .collect();
+        match tips == [head] {
+            true => Ok(()),
+            false => Err(GitError::Refused(
+                "Something was committed in this worktree meanwhile.".into(),
+            )),
+        }
     }
 }
 
@@ -214,10 +251,53 @@ mod tests {
         assert_eq!(work.ignored, [".env", "build/"]);
         assert_eq!(work.hidden, ["hidden.txt"]);
 
+        // A secret taken out of git, and ignored now, is a removal: what is on disk stays here.
+        write(".gitignore", ".env\nbuild/\nkept.txt\n");
+        write("kept.txt", "a new secret\n");
+        repo.git(&["rm", "-q", "--cached", "kept.txt"]);
+        let work = svc().carried(repo.path()).unwrap();
+        assert!(work.ignored.contains(&"kept.txt".into()));
+        assert!(work.removed.contains(&"kept.txt".into()), "{work:?}");
+        assert!(!work.changed.contains(&"kept.txt".into()), "{work:?}");
+
+        // A bundle holds what was agreed to, and not what was committed since.
+        let agreed = work.head;
+        let file = repo.path().join("build/bundle");
+        svc().bundle_head(repo.path(), &file, &agreed, &[]).unwrap();
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "later"]);
+        svc()
+            .bundle_head(repo.path(), &file, &agreed, &[])
+            .unwrap_err();
+
         let inner = repo.path().join("inner");
         std::fs::create_dir(&inner).unwrap();
         git_in(&inner, &["init", "-q"]);
         let why = svc().carried(repo.path()).unwrap_err().to_string();
         assert!(why.contains("inner/"), "{why}");
+
+        // A change two submodules down, which no status of the ones above it says.
+        let deep = inner.join("deep");
+        std::fs::create_dir(&deep).unwrap();
+        git_in(&deep, &["init", "-q"]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t.invalid",
+            "commit",
+            "-qm",
+            "x",
+        ];
+        std::fs::write(deep.join("f"), "one\n").unwrap();
+        for at in [&deep, &inner] {
+            git_in(at, &["add", "."]);
+            git_in(at, &commit);
+        }
+        repo.git(&["add", "inner"]);
+        repo.git(&["commit", "-q", "-m", "inner"]);
+        assert!(svc().carried(repo.path()).unwrap().submodules);
+        std::fs::write(deep.join("f"), "two\n").unwrap();
+        let why = svc().carried(repo.path()).unwrap_err().to_string();
+        assert!(why.contains("inner/deep"), "{why}");
     }
 }

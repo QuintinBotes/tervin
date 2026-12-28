@@ -28,6 +28,9 @@ not read a new column's meaning. **A record that cannot be read refuses**, for t
 | `leaving` | before the agent is stopped | nothing starts, resumes, forks, prunes or removes it. Found at a start with nobody at work on it, it is taken back: nothing can have started there |
 | `starting` | before the host is sent what starts it | the same, and shown as "Not known whether it started". Never taken back by a start of Tervin |
 | `moved` | once the host said it started | the Mac's copy is kept, marked Moved, and never started here |
+| `ending` | where the agent was stopped, nothing was moved, and something it started still runs | it is not moved again until that is gone, and not started here while its own process runs |
+
+It also holds the agent's process and what it started, with their start times, until all of it was seen gone.
 
 ## The Task
 
@@ -55,14 +58,15 @@ nothing where something else has the Task by then.
    `tmux new-session`. A name exists once, so whoever makes `started` decides: the start, or a later "it did not start".
 8. Write `moved`. Delete the packed files on both sides.
 
-Anything that fails before 7 is undone on both sides. What could not be deleted there is named, and offered for deletion
-on the next sheet for that machine.
+Anything that fails before 7 is undone on both sides. What could not be deleted there is named, and
+the next move to that machine deletes it: only where the folder has this move's own mark, and only what is still as it was
+made, because a person may have found it and gone on in it.
 
 ## A lost answer
 
 **Reconnect** first asks for the folder. If it can make `started` itself, no start came before it and none can come
 after it: the move is taken back and the agent can carry on here. A session, or the mark the start leaves behind, says
-moved. `started` alone, with neither, is still not known. "Carry on here anyway" is the person's own word (FR-004).
+moved. The start says "failed" only where tmux itself says it has no such session. `started` alone, with neither, is still not known. "Carry on here anyway" is the person's own word (FR-004).
 
 ## What crosses
 

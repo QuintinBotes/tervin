@@ -2678,11 +2678,13 @@ pub async fn task_move(
 }
 
 /// Refuse what would take a Task's branch from under a leased SCF run, or give it to an agent
-/// SCF would not hear of (#328).
+/// SCF would not hear of (#328), and what would take a Task from an agent that is on its way to
+/// another machine, or may be there (spec 063).
 pub(crate) fn not_leased(store: &block_engine::Store, board: &Board, task: &TaskId) -> Result<()> {
     crate::scf_runner::reconcile(store, board);
     crate::scf_runner::refusal(store, task)
-        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))
+        .map_or(Ok(()), |why| Err(CommandError::new("scf_lease", why)))?;
+    crate::remote::moving::refuse_unsettled(task)
 }
 
 /// Take a card off the board, keeping everything it recorded.
@@ -2693,7 +2695,6 @@ pub async fn task_archive(
 ) -> Result<Answered<TaskCard>> {
     let id = TaskId::from_external(task_id);
     not_leased(&state.store, &state.work, &id)?;
-    crate::remote::moving::refuse_unsettled(&id)?;
     archive_answer(verdict_host(&state), &id).await
 }
 
@@ -2719,7 +2720,6 @@ pub async fn task_delete(
     let app = Arc::clone(&state);
     blocking(move || {
         not_leased(&store, &board, &id)?;
-        crate::remote::moving::refuse_unsettled(&id)?;
         let went = delete_task(&board, &project, &id, &live, &records)?;
         crate::scf::unlink(&store, &id);
         crate::scf_runner::unlink(&store, &id);
@@ -3870,6 +3870,8 @@ pub async fn decide_verdict(
     let (named, drawn) = (head.map(str::to_owned), shown.cloned());
     let (task, override_line, cut, _noting) = blocking(move || {
         let task = task_row(&board, &project, &task_id)?;
+        // A verdict takes the Task from its Thread, which a settled move gives it back to.
+        crate::remote::moving::refuse_unsettled(&task_id)?;
         merge_queue::refuse_landed(&board, &checkout, Path::new(&task.project_root), &task)?;
         // An old gate must not stop the Thread of the next review cycle.
         if let Some(id) = requested_gate {
@@ -7185,6 +7187,7 @@ pub fn move_task(
     note: Option<&str>,
 ) -> Result<TaskCard> {
     let task = task_row(board, project, id)?;
+    crate::remote::moving::refuse_unsettled(&task.id)?;
     let moved = board
         // `MoveActor::Person` and not a parameter: see the command above.
         .move_task(&task.id, to, &MoveActor::Person, note, tervin_core::now())
@@ -7234,6 +7237,7 @@ pub fn delete_task(
     let _held = hold_task(board, &task_row(board, project, id)?.id)?;
     // Read under the hold, so a launch another Tervin finished claiming before it is seen.
     let task = task_row(board, project, id)?;
+    crate::remote::moving::refuse_unsettled(&task.id)?;
     let claimed = task.thread_id.is_some() || arena::open_arena(board, &task.id)?.is_some();
     crate::containers::quarantine(records, &task.id, claimed)?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
@@ -11691,11 +11695,12 @@ pub async fn remote_reconnect(
         let events: crate::tmux_cc::CcEventSink = std::sync::Arc::new(move |event| {
             let _ = app.emit("tmuxcc://event", &event);
         });
+        let ssh = crate::remote::moving::way_back(&state.work, &task.id)?;
         let back = crate::remote::reconnect(
             &state.work,
             &state.tmux_cc,
             &task.id,
-            &crate::remote::Ssh::default(),
+            &ssh,
             cols,
             rows,
             events,
@@ -11786,6 +11791,7 @@ pub async fn launch_prepared(
         ));
     }
     crate::remote::moving::refuse_unsettled(&prepared.task.id)?;
+    crate::remote::moving::refuse_profile(&prepared.profile.args, Path::new(""))?;
     if prepared.view.host.is_some() {
         return launch_on_host(state, prepared, crate::remote::Ssh::default()).await;
     }

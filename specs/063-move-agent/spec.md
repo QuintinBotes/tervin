@@ -127,13 +127,13 @@ record goes on the Task's row. Plan and Codex review first.
 
 | Task | Test that holds it |
 |---|---|
-| T001 Trial by the owner's leave, since it is a paid run: does a conversation copied to another machine and folder resume by its path? | Written in `seen.md`. If not, the work stops |
-| T002 The record and its refusals | `an_agent_that_is_leaving_or_moved_is_never_started_here` |
-| T003 Pack | `a_pack_holds_uncommitted_and_new_files_and_names_the_ignored_ones`; `a_file_that_changes_while_packing_is_never_sent_half` |
-| T004 Send and check there | `one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here` |
-| T005 Start there | `an_agent_is_stopped_here_before_it_starts_there`; `a_lost_answer_starts_neither_side` |
-| T006 Reconnect settles it | `the_hosts_answer_settles_a_move_nobody_heard_the_end_of` |
-| T007 The sheet | `the_sheet_says_tervin_cannot_stop_its_commands_before_anything_is_sent` |
+| T001 (done) Trial by the owner's leave, since it is a paid run: does a conversation copied to another machine and folder resume by its path? | Written in `seen.md`. If not, the work stops |
+| T002 (built) The record and its refusals | `an_agent_that_is_leaving_or_moved_is_never_started_here` |
+| T003 (built) Pack | `a_pack_holds_uncommitted_and_new_files_and_names_the_ignored_ones`; `a_file_that_changes_while_packing_is_never_sent_half` |
+| T004 (built) Send and check there | `one_missing_piece_moves_nothing_and_the_agent_can_carry_on_here` |
+| T005 (built) Start there | `an_agent_is_stopped_here_before_it_starts_there`; `a_lost_answer_starts_neither_side` |
+| T006 (built) Reconnect settles it | `the_hosts_answer_settles_a_move_nobody_heard_the_end_of` |
+| T007 (built) The sheet | `the_sheet_says_tervin_cannot_stop_its_commands_before_anything_is_sent` |
 
 Tests use a stand-in for the agent and a real `sshd`, git and tmux, as 045's do.
 

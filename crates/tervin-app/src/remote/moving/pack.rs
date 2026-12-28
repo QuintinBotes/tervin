@@ -153,7 +153,18 @@ impl Talk {
             return Err(in_the_way("The conversation's file has no name.".into()));
         };
         let mut names = Vec::new();
-        let mut folders = vec![folder.join(id)];
+        let beside = folder.join(id);
+        // A link there would take along files that are no part of the conversation.
+        let linked = |path: &Path| {
+            in_the_way(format!(
+                "{} is a link, which is not followed.",
+                path.display()
+            ))
+        };
+        if std::fs::symlink_metadata(&beside).is_ok_and(|facts| facts.is_symlink()) {
+            return Err(linked(&beside));
+        }
+        let mut folders = vec![beside];
         while let Some(dir) = folders.pop() {
             let listed = match std::fs::read_dir(&dir) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -162,7 +173,11 @@ impl Talk {
             for entry in listed {
                 let entry = entry.map_err(|e| unread(&dir, e))?;
                 let path = entry.path();
-                if entry.file_type().map_err(|e| unread(&path, e))?.is_dir() {
+                let kind = entry.file_type().map_err(|e| unread(&path, e))?;
+                if kind.is_symlink() {
+                    return Err(linked(&path));
+                }
+                if kind.is_dir() {
                     folders.push(path);
                     continue;
                 }
@@ -307,9 +322,17 @@ fn pack_with(from: &Source<'_>, under: &Path, mut between: impl FnMut()) -> Resu
             .map_err(|e| CommandError::new("move_pack", e))?;
         if beyond > 0 {
             (from.git)
-                .bundle_head(from.root, &dir.join("commits.bundle"), from.known)
+                .bundle_head(
+                    from.root,
+                    &dir.join("commits.bundle"),
+                    &work.carried.head,
+                    from.known,
+                )
                 .map_err(|e| CommandError::new("move_pack", e))?;
         }
+        let shown = talk.shown();
+        let bundle = std::fs::metadata(dir.join("commits.bundle")).map_or(0, |file| file.len());
+        within_limit(work.bytes() + shown.bytes + shown.beside_bytes + bundle)?;
         write_lists(dir, &work, &talk).map_err(failed)?;
         let names: Vec<String> = work
             .files
@@ -433,12 +456,7 @@ fn entries<'a>(
             _ => in_the_way(format!("{name} could not be read: {e}")),
         })?;
         total += entry.bytes();
-        if total > TOTAL_LIMIT {
-            return Err(in_the_way(format!(
-                "The files are together larger than {} MB, the most a move sends.",
-                TOTAL_LIMIT / 1024 / 1024
-            )));
-        }
+        within_limit(total)?;
         found.push(entry);
     }
     Ok(found)
@@ -517,6 +535,16 @@ fn plain_name(name: &str) -> Result<()> {
     match name.contains('\\') || name.chars().any(char::is_control) {
         true => Err(in_the_way(format!(
             "{name:?} has a backslash or a control character in its name, which is not carried."
+        ))),
+        false => Ok(()),
+    }
+}
+
+pub(super) fn within_limit(bytes: u64) -> Result<()> {
+    match bytes > TOTAL_LIMIT {
+        true => Err(in_the_way(format!(
+            "The files are together larger than {} MB, the most a move sends.",
+            TOTAL_LIMIT / 1024 / 1024
         ))),
         false => Ok(()),
     }
@@ -671,6 +699,19 @@ mod tests {
         let staged = packed.file.parent().unwrap().to_path_buf();
         drop(packed);
         assert!(!staged.exists(), "the packed conversation was left behind");
+
+        // A link beside the conversation would take along files that are no part of it.
+        let beside = made.talk.with_extension("");
+        for link in [beside.join("elsewhere"), beside.clone()] {
+            if link == beside {
+                std::fs::remove_dir_all(&beside).unwrap();
+            }
+            std::os::unix::fs::symlink(&made.root, &link).unwrap();
+            assert!(Talk::read(&made.talk)
+                .unwrap_err()
+                .message
+                .contains("is a link"));
+        }
     }
 
     #[test]
