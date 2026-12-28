@@ -2172,6 +2172,320 @@ export const LINES: LanguageFile["LINES"] = {
   "search.text.heading": "Teksts failos",
   "search.text.none": "Neviena no nolasīto failu rindām neatbilst „{query}”.",
   "search.text.none.yet": "Atbilstību vēl nav.",
+  "search.text.reading": "Līdz šim nolasīts: {n, plural, zero {# failu} one {# fails} other {# faili}}.",
+  "search.text.read": "Nolasīts: {n, plural, zero {# failu} one {# fails} other {# faili}}.",
+  "search.text.scope": "Failus, ko git ignorē, un slēptos failus, piemēram, .env, nemeklē.",
+  "search.text.matches":
+    "Tas apstājās pie {n} atbilstībām. Izvēlieties tikai „Teksts failos”, lai iegūtu līdz {most}.",
+  "search.text.matches.all": "Tas apstājās pie {n} atbilstībām, tāpēc to var būt vairāk.",
+  "search.text.time": "Pēc 20 sekundēm beidzās laiks, tāpēc pārējais netika nolasīts.",
+  "search.text.cut":
+    "{n, plural, zero {# failiem ir} one {# failam ir} other {# failiem ir}} vairāk atbilstošu rindu, nekā parādīts.",
+  "search.text.left": "Izlaists: {left}.",
+  "search.text.left.large": "{n, plural, zero {# failu} one {# fails} other {# faili}}, lielāki par 4 MB",
+  "search.text.left.binary":
+    "{n, plural, zero {# failu, kas nav} one {# fails, kas nav} other {# faili, kas nav}} UTF-8 teksts",
+  "search.text.left.unreadable":
+    "{n, plural, zero {# failu vai mapju} one {# fails vai mape} other {# faili vai mapes}}, ko nevarēja nolasīt",
+  "search.text.left.deep": "saturs {n, plural, zero {# mapēs} one {# mapē} other {# mapēs}} 24 līmeņus dziļi",
+  "search.text.left.lines": "{n, plural, zero {# rindu} one {# rinda} other {# rindas}}, garākas par 64 KB",
+  "search.text.filtered":
+    "Nemeklēts: faila teksts neko nepasaka par to, kas to rakstījis, kur un kad. {n, plural, zero {Iestatīti} one {Iestatīts} other {Iestatīti}}: {named}. Notīriet, lai atkal meklētu failos.",
+  "search.scrollback.bound":
+    "Pārmeklēts: {panes, plural, zero {# rūšu} one {# rūts} other {# rūtis}}, jaunākā rinda pirmā, ne vairāk kā {rows} atbilstošas rindas rūtī. Cilnei, ko neesat atvēruši, nav termināļa, ko meklēt. {find}",
+  "search.scrollback.secret":
+    "{n, plural, zero {# rūšu lasa ievadi, ko nerāda, piemēram, paroli, un netika} one {# rūts lasa ievadi, ko nerāda, piemēram, paroli, un netika} other {# rūtis lasa ievadi, ko nerāda, piemēram, paroli, un netika}} pārmeklētas.",
+  "search.scrollback.inPart":
+    "{n, plural, zero {# garu komandu} one {# gara komanda} other {# garas komandas}} pārmeklēta daļēji. Block meklē to izdrukātajā.",
+  "search.scrollback.regex":
+    "Nemeklēts: atvērtajos terminālos meklē tikai vienkāršu tekstu, jo regulārā izteiksme varētu aizkavēt logu. {find}",
+  "search.scrollback.filtered":
+    "Nemeklēts: rūts patur tekstu un neko par tā izcelsmi (ne zaru, ne datoru, ne izejas statusu, ne aģentu). {n, plural, zero {Iestatīti} one {Iestatīts} other {Iestatīti}}: {named}. Notīriet, lai atkal meklētu atvērtajās rūtīs.",
+  "search.scrollback.heading": "Ritināšanas vēsture visās rūtīs",
+  "search.scrollback.none":
+    "Nevienai rūtij vēl nav termināļa, tāpēc nav ritināšanas vēstures, ko meklēt. Cilne, kas nekad nav bijusi ekrānā, nav palaidusi čaulu.",
+  "search.scrollback.empty":
+    "Neviena no atvērtajos terminālos nolasītajām rindām neatbilst „{query}”. Tas, ko komanda izdrukāja aizvērtā rūtī, ir sadaļā Block.",
+  "search.scrollback.covered":
+    "Šī rinda ir pabeigtas komandas kartītē, kas nav redzama, kamēr darbojošais aizņem visu rūti.",
+  "search.scrollback.closed": "Šī rūts ir aizvērta, tāpēc tās ritināšanas vēstures tur vairs nav.",
+  "search.scrollback.gone":
+    "Šīs rindas rūtī vairs nav: to notīrīja vai tā izritināta ārpus tā, ko rūts patur.",
+  "search.scrollback.find": "{chord} meklē rūtī jūsu priekšā un visā tajā.",
+  "search.scrollback.findUnbound": "„Meklēt terminālī” meklē rūtī jūsu priekšā un visā tajā.",
+  "search.prompt.noThread": "Tas pierakstīts bez Thread, tāpēc nav ko atvērt.",
+  "keys.label": "Tastatūras uzziņa",
+  "keys.title": "Taustiņi",
+  "keys.filter": "Filtrēt pēc darbības vai taustiņiem",
+  "keys.filter.label": "Filtrēt īsinājumtaustiņus",
+  "keys.line": "Ja uz nospiedienu nekas neatbild, rinda pasaka, kāpēc.",
+  "keys.notBound": "Nav piesaistīts",
+  "keys.unbound":
+    "Atsaistīts Iestatījumos, sadaļā Tastatūra. Atiestatiet tur rindu, lai atgrieztu noklusējumu.",
+  "keys.unreadable":
+    "Saglabāts ar taustiņiem, ko šis būvējums nevar nolasīt. Iestatījumi, sadaļa Tastatūra, to uzskaita.",
+  "keys.footer":
+    "Jums spēkā esošās kombinācijas, arī noklusējumi. Kombinācija, uz ko Tervin neatbild, nonāk rūts programmā neskarta.",
+  "keys.settings": "Atvērt Iestatījumus",
+  "keys.close": "Aizvērt",
+  "explorer.label": "Faili",
+  "explorer.root.none": "Nav direktorijas",
+  "explorer.dotfiles.show": "Punktfaili",
+  "explorer.dotfiles.hide": "Paslēpt punktfailus",
+  "explorer.dotfiles.show.why": "Rādīt punktfailus",
+  "explorer.dotfiles.hide.why": "Paslēpt punktfailus",
+  "explorer.ignored.show": "Ignorētie",
+  "explorer.ignored.hide": "Paslēpt ignorētos",
+  "explorer.ignored.show.why": "Rādīt gitignore ierakstus",
+  "explorer.ignored.hide.why": "Paslēpt gitignore ierakstus",
+  "explorer.ignored.mark": "ignorēts",
+  "explorer.reveal": "Parādīt",
+  "explorer.reveal.why": "Parādīt {name} programmā Finder",
+  "explorer.reveal.outside": "{reason} Nospiediet vēlreiz, lai tomēr parādītu.",
+  "explorer.refresh": "Atsvaidzināt",
+  "explorer.refresh.why": "Nolasīt vēlreiz katru atvērto direktoriju",
+  "explorer.refresh.notice":
+    "Nolasīt vēlreiz katru atvērto direktoriju. Novērotāja nav, tāpēc tas arī nolasa vēlreiz, kad logs saņem fokusu.",
+  "explorer.reading": "Nolasa…",
+  "explorer.symlink": "{path} (simbolsaite)",
+  "explorer.search.placeholder": "Meklēt failus",
+  "explorer.search.label": "Meklēt failus pēc nosaukuma un atvērtos failus pēc satura",
+  "explorer.search.clear": "Notīrīt",
+  "explorer.search.clear.why": "Notīrīt meklēšanu un atkal rādīt koku",
+  "explorer.search.searching": "Meklē…",
+  "explorer.search.paths": "Ceļi",
+  "explorer.search.content": "Atvērtajos failos",
+  "explorer.search.paths.none":
+    "Neviens ceļš neatbilst, indeksēts: {count} {n, plural, zero {failu} one {fails} other {faili}}.",
+  "explorer.search.paths.unindexed": "Neviens ceļš neatbilst. Šai direktorijai failu indekss nav izveidots.",
+  "explorer.search.truncated":
+    "Indekss apstājās pie {count} ierakstiem un neaptvēra visus failus. Pārbūvējiet to no Uzdevumiem.",
+  "explorer.search.content.none":
+    "Neviens teksts neatbilst, {n, plural, zero {# atvērtajos failos} one {# atvērtajā failā} other {# atvērtajos failos}}.",
+  "explorer.search.content.empty":
+    "Neviens fails nav atvērts, tāpēc nav teksta, ko meklēt. Faila atvēršana to pievieno šeit.",
+  "explorer.search.content.refused": "{name} netika pārmeklēts. {reason}",
+  "explorer.search.content.line": "rinda {line}",
+  "explorer.search.content.more":
+    "{n, plural, zero {vēl # atbilstību šajā failā} one {vēl # atbilstība šajā failā} other {vēl # atbilstības šajā failā}}",
+  "pane.copy.refused":
+    "Starpliktuve atteica ierakstu, tāpēc nekas netika nokopēts. Atlase joprojām ir, un Command-C to nokopē.",
+  "pane.paste.elsewhere": "Nekas netika ielīmēts: rūts bija citā vietā, kad starpliktuve bija nolasīta.",
+  "pane.paste.refused": "Starpliktuvi nevarēja nolasīt, tāpēc nekas netika ielīmēts. Command-V to ielīmē.",
+  "pane.copy.joined": "Kopēt ar apvienotām rindām",
+  "pane.copy.joined.done":
+    "{n, plural, zero {Nokopēts, izņemot # rindas pārtraukumus.} one {Nokopēts, izņemot # rindas pārtraukumu.} other {Nokopēts, izņemot # rindas pārtraukumus.}}",
+  "pane.copy.joined.none":
+    "Nekas netika nokopēts: neviena atlasītā rinda nebija pārtraukta pie rūts malas. Command-C nokopē atlasi, kāda tā ir.",
+  "cover.word": "[aizsegts]",
+  "cover.spoken": "aizsegts",
+  "cover.press": "Aizsegta vērtība. Nospiediet, lai to rādītu 10 sekundes.",
+  "cover.none": "Šīs rūts ekrānā nav aizsegtu vērtību.",
+  "cover.copy.title": "Kopēt aizsegtu vērtību?",
+  "cover.copy.body":
+    "Tajā, ko kopējat vai saglabājat, ir vērtība, kas ekrānā ir aizsegta, vai rinda, ko jūsu pašu paraugi nav nolasījuši. Tas tiek ierakstīts, kā programma to izdrukāja, kur citas programmas to var nolasīt.",
+  "cover.copy.yes": "Kopēt",
+  "cover.copy.no": "Nekopēt",
+  "cover.pattern.invalid":
+    "Paraugs {pattern} nav regulāra izteiksme, ko Tervin var nolasīt, tāpēc tas neko neaizsedz.",
+  "cover.pattern.stopped":
+    "Paraugs {pattern} darbojās ilgāk par 2 sekundēm un tika apturēts. Tas neko neaizsedz, līdz to mainīsiet vai pārstartēsiet Tervin.",
+  "cover.pattern.unavailable":
+    "Paraugu {pattern} nevarēja palaist, tāpēc tas neko neaizsedz, līdz to mainīsiet vai pārstartēsiet Tervin.",
+  "cover.settings.switch": "Aizsegt atslēgas, tokenus un paroles",
+  "cover.settings.switch.hint":
+    "Terminālī, pilnekrāna programmās, komandu kartītēs, Vēsturē, meklēšanā un kopētajā tekstā. Nospiediens parāda vienu uz 10 sekundēm, un kopēšana vispirms jautā.",
+  "cover.settings.hint":
+    "Tas maina to, kas tiek zīmēts, un neko citu. Programma vērtību izdrukāja, tā joprojām tiek pierakstīta Vēsturē, un aģenti un skripti to lasa kā iepriekš. Vērtību atrod pēc tās formas, tāpēc paraugs var kādu palaist garām. Apstiprinājumi, aģentu Thread, Review un failu redaktors netiek aizsegti.",
+  "cover.settings.patterns":
+    "Jūsu pašu paraugi · pa vienai regulārajai izteiksmei rindā, glabā kā vienkāršu tekstu, tāpēc rakstiet vērtības formu, nevis pašu vērtību",
+  "dictation.off":
+    "Diktēšana ir izslēgta, tāpēc mikrofons netika atvērts. Ieslēdziet to Iestatījumos, Izskats, Diktēšana.",
+  "dictation.nowhere": "Diktējiet virsmā Terminālis, ziņojuma laukā vai rūts uzvednē.",
+  "dictation.noPrompt":
+    "Šī rūts nav uzvednē, ko Tervin redz, un programma vārdus lasa kā taustiņus, tāpēc nekas netika ierakstīts. Diktējiet ziņojuma laukā, izlasiet un tad nospiediet „Ierakstīt”.",
+  "dictation.password":
+    "Šī rūts lasa kaut ko, ko nerāda, piemēram, paroli. Mikrofons ir izslēgts, un nekas netika ierakstīts.",
+  "dictation.gone": "Tur nav nekā, kurā diktēt, tāpēc nekas netika ierakstīts.",
+  "dictation.paneGone": "Rūts, kurā diktējāt, ir beigusies. Mikrofons ir izslēgts, un vārdi netika paturēti.",
+  "dictation.limit": "Mikrofons aizveras pēc divām minūtēm. Nospiediet vēlreiz, lai turpinātu.",
+  "dictation.microphone": "Mikrofons apstājās pats, kā tad, kad noņem austiņas.",
+  "dictation.failed": "macOS pārstāja klausīties: {reason}",
+  "dictation.nothing": "Vārdi netika dzirdēti.",
+  "dictation.unheard": "Šis logs nevarēja dzirdēt atpazinēja atbildes, tāpēc mikrofons netika atvērts.",
+  "dictation.stillOn":
+    "Tervin nevarēja aizvērt mikrofonu: {reason}. Tas aizveras pats divas minūtes pēc atvēršanas.",
+  "dictation.mark.asking": "Atver mikrofonu",
+  "dictation.mark.on": "Mikrofons ieslēgts",
+  "dictation.mark.closing": "Mikrofons izslēgts, pēdējie vārdi",
+  "dictation.mark.composer": "ziņojuma laukam",
+  "dictation.mark.pane": "šīs rūts uzvednei",
+  "dictation.mark.stop": "Apturēt",
+  "dictation.mark.discard": "Atmest",
+  "dictation.mark.cancel": "Atcelt",
+  "dictation.button": "Diktēt",
+  "dictation.button.stop": "Pārstāt diktēt",
+  "dictation.settings": "Diktēšana",
+  "dictation.settings.hint":
+    "macOS pārvērš runu tekstā šajā Mac. Valodu, ko tas var atpazīt, tikai nosūtot skaņu Apple, atsaka. Tervin nepatur skaņu un neko nelejupielādē.",
+  "dictation.settings.programs":
+    "macOS pirmo reizi jautā divreiz. Kad tas ļauj Tervin izmantot mikrofonu, to var izmantot arī programma rūtī, ieskaitot aģentu, un macOS vairs nejautā.",
+  "dictation.settings.switch": "Piedāvāt diktēšanu",
+  "dictation.settings.switch.hint":
+    "Nospiediens atver mikrofonu, un otrs nospiediens, Escape vai divas minūtes to aizver. Vārdi gaida ziņojuma laukā vai uzvednē un netiek nosūtīti.",
+  "dictation.settings.language": "Diktēšanas valoda",
+  "dictation.settings.language.why":
+    "Tikai valodas, ko macOS atpazīst šajā Mac. Pievienojiet tādu Sistēmas iestatījumos, Tastatūra, Diktēšana.",
+  "dictation.settings.own": "Šī Mac valoda",
+  "dictation.settings.absent": "{language} (šajā Mac nav)",
+  "dictation.settings.elsewhere":
+    "{n, plural, zero {Izlaistas vēl # valodas} one {Izlaista vēl # valoda} other {Izlaistas vēl # valodas}}, jo macOS skaņu nosūtītu Apple.",
+  "pane.mouse.keep": "Neļaut šeit programmām izmantot peli",
+  "pane.mouse.give": "Ļaut šeit programmām izmantot peli",
+  "pane.mouse.kept": "Programmas šajā rūtī vairs nesaņem peli: velkot atlasa tekstu.",
+  "pane.mouse.given": "Programmas šajā rūtī atkal saņem peli, kad to prasa.",
+  "pane.mouse.none": "Šeit nav termināļa, kura peli varētu mainīt.",
+  "pane.duplicate.noCommand":
+    "Nekas netika dublēts. Tervin vairs nav komandas, kas sasniedz šīs rūts resursdatoru, un čaula šeit būtu šajā datorā.",
+  "pane.link.remoteFile":
+    "Šis fails ir rūts resursdatorā. Tervin neko neatvēra, jo tas pats ceļš šajā datorā ir cits fails.",
+  "pane.attachScreen": "Ļaut aģentam vienreiz nolasīt vai vērot šo ekrānu",
+  "pane.attachScreen.noTerminal": "Šajā rūtī nav aktīva termināļa, ko nolasīt.",
+  "pane.attachScreen.done":
+    "Piecu minūšu laikā aģents var vienreiz iegūt šo ekrānu ar tervin ctl read-screen vai vienreiz vērot rūti, gaidot tekstu ar wait-text, kam pasaka tikai jā vai nē.",
+  "pane.watchScreen.began":
+    "Aģents vēro rūti, ko pievienojāt, gaidot tekstu. Tās izvēlnē ir „Atņemt šo ekrānu”.",
+  "pane.takeScreenBack": "Atņemt šo ekrānu",
+  "pane.takeScreenBack.done": "Neviens aģents tagad nevar nolasīt vai vērot šo ekrānu.",
+  "pane.takeScreenBack.late":
+    "Nebija ko atņemt: aģents to jau bija izmantojis vai bija pagājušas piecas minūtes.",
+  "explorer.copyPath": "Kopēt ceļu",
+  "explorer.menu.label": "Darbības ar {name}",
+  "explorer.menu.open": "Atvērt",
+  "explorer.menu.insert": "Ielikt ceļu terminālī",
+  "explorer.menu.agent": "Pievienot aģenta uzvednei",
+  "explorer.menu.file": "Jauns fails",
+  "explorer.menu.folder": "Jauna mape",
+  "explorer.menu.rename": "Pārdēvēt",
+  "explorer.menu.trash": "Pārvietot uz Miskasti",
+  "explorer.new": "Jauns",
+  "explorer.new.why": "Izveidot failu vai mapi mapē {name}.",
+  "explorer.change.name": "Nosaukums",
+  "explorer.change.cancel": "Atcelt",
+  "explorer.change.keep": "Paturēt",
+  "explorer.change.file.title": "Jauns fails mapē",
+  "explorer.change.file.go": "Izveidot failu",
+  "explorer.change.folder.title": "Jauna mape mapē",
+  "explorer.change.folder.go": "Izveidot mapi",
+  "explorer.change.rename.title": "Pārdēvēt",
+  "explorer.change.rename.go": "Pārdēvēt",
+  "explorer.change.trash.title": "Pārvietot uz Miskasti:",
+  "explorer.change.trash.go": "Pārvietot uz Miskasti",
+  "explorer.change.trash.folder": "un visu, kas tajā.",
+  "explorer.change.trash.unsaved":
+    "{n, plural, zero {Šeit ir # nesaglabātu labojumu, un tie arī aiziet. Tie nav nevienā failā, tāpēc Tervin nevar tos atgūt.} one {Šeit ir # nesaglabāts labojums, un tas arī aiziet. Tas nav nevienā failā, tāpēc Tervin nevar to atgūt.} other {Šeit ir # nesaglabāti labojumi, un tie arī aiziet. Tie nav nevienā failā, tāpēc Tervin nevar tos atgūt.}}",
+  "explorer.change.rename.unsaved":
+    "{n, plural, zero {Šeit ir # nesaglabātu labojumu. Tie pāriet uz jauno nosaukumu kopā ar failiem un joprojām nav saglabāti.} one {Šeit ir # nesaglabāts labojums. Tas pāriet uz jauno nosaukumu kopā ar failu un joprojām nav saglabāts.} other {Šeit ir # nesaglabāti labojumi. Tie pāriet uz jauno nosaukumu kopā ar failiem un joprojām nav saglabāti.}}",
+  "explorer.change.busy": "Prasīts, un gaida atbildi.",
+  "explorer.change.needsName": "Vispirms ierakstiet jaunu nosaukumu.",
+  "explorer.change.reads": "Nosaukumā ir slēpta rakstzīme:",
+  "explorer.change.editLeft":
+    "Tervin joprojām patur nesaglabātu labojumu zem {path}, kur tagad nav faila. Izveidojiet failu ar šo nosaukumu un atveriet to, lai labojumu atgūtu.",
+  "explorer.change.editThere":
+    "Nekas netika pārdēvēts. Tervin joprojām patur nesaglabātu labojumu ar šo nosaukumu, un šis to aizstātu.",
+  "explorer.menu.insert.nopane": "Neviena rūts nav atvērta, tāpēc nav, kur ierakstīt ceļu.",
+  "explorer.copyPath.why": "Kopēt ceļu uz {name}.",
+  "explorer.copyPath.done": "Nokopēts {path}.",
+  "explorer.copyPath.refused":
+    "Starpliktuve atteica ierakstu, tāpēc nekas netika nokopēts. Ceļš ir šīs rindas paskaidrē.",
+  "explorer.footer.click":
+    "Klikšķis atver failu panelī: markdown noformēts, attēls vai PDF parādīts, viss pārējais kā paša teksts, rediģējams tur, kur Tervin to var ierakstīt.",
+  "explorer.footer.menu":
+    "Ar labo pogu noklikšķiniet uz rindas vai nospiediet Shift-F10, lai atvērtu, kopētu, ieliktu, parādītu, izveidotu, pārdēvētu vai izmestu. Ielikšana ieraksta ceļu uzvednē bez Return.",
+  "viewer.document": "Dokuments",
+  "viewer.file": "Fails",
+  "viewer.picture": "Attēls",
+  "viewer.bytes": " · {n} baiti",
+  "viewer.back": "Atpakaļ",
+  "viewer.split": "Atvērt sadalījumā",
+  "viewer.split.why": "Parādīt šo failu rūtī blakus fokusētajai. Nesaglabāts labojums iet līdzi.",
+  "viewer.save.otherView": "tas šeit ir atvērts divreiz, un valodas serveris strādā ar otru",
+  "threadPane.name": "Saruna",
+  "threadPane.reading": "Nolasa šo Thread…",
+  "threadPane.missing":
+    "Šī Thread šeit nav. Tas tika aizmirsts, novecoja un izkrita no vēstures vai to pierakstīja cita Tervin kopija. Rūts tiek paturēta: aizveriet to, kad esat pabeiguši.",
+  "threadPane.unread": "Šo Thread nevarēja nolasīt: {reason}",
+  "threadPane.again": "Nolasīt vēlreiz",
+  "threadPane.deaf":
+    "Šis Thread tagad nepieņem ziņojumus: tā aģents nedarbojas. Jūsu rakstītais tiek paturēts šeit, un nekas netiek nosūtīts.",
+  "threadPane.astray":
+    "Tas adresēts „{title}”, un šī rūts sūta tikai savam Thread. Nosūtiet to no lauka zem termināļiem vai izņemiet @nosaukumu.",
+  "threadPane.notTerminal": "Šī rūts rāda aģenta sarunu, nevis termināli. Vispirms fokusējiet termināli.",
+  "threadPane.noFind": "Meklēšana darbojas terminālī vai failā, un šī rūts rāda sarunu.",
+  "pagePane.name": "Tīmekļa lapa",
+  "pagePane.bar": "Šī lapa",
+  "pagePane.back": "Atpakaļ",
+  "pagePane.forward": "Uz priekšu",
+  "pagePane.reload": "Pārlādēt",
+  "pagePane.stop": "Apturēt ielādi",
+  "pagePane.opening": "Atver…",
+  "pagePane.local": "Tīmekļa lapa šajā Mac",
+  "pagePane.internet": "Interneta lapa",
+  "pagePane.keys": "Taustiņi iet uz lapu. ⌘L tos atgriež",
+  "pagePane.hidden":
+    "Lapa ir paslēpta, kamēr kaut kas ir virs tās vai kamēr daļa no šīs rūts nav redzama. Nospiediet šeit Return, lai tajā rakstītu, kad tā atgriezusies.",
+  "pagePane.gone": "Lapa ir aizvērta. Nekas no tās netika paturēts.",
+  "pagePane.again": "Atvērt vēlreiz",
+  "pagePane.notKept":
+    "Tervin nepieraksta, kur devāties internetā, tāpēc šīs lapas adreses šeit vairs nav. Ievadiet to, lai atvērtu lapu vēlreiz.",
+  "pagePane.address": "Adrese",
+  "pagePane.open": "Atvērt",
+  "pagePane.notTerminal": "Šī rūts rāda tīmekļa lapu, nevis termināli. Vispirms fokusējiet termināli.",
+  "pagePane.noFind": "Meklēšana darbojas terminālī vai failā, un šī rūts rāda tīmekļa lapu.",
+  "previews.split": "Atvērt sadalījumā",
+  "previews.split.why": "Atvērt šo adresi vēlreiz rūtī blakus fokusētajai. Šis logs paliek.",
+  "filePane.unsaved": "Nesaglabāts",
+  "filePane.kept":
+    "{path} nesaglabātais teksts tiek paturēts šajā logā, līdz Tervin tiek aizvērts. Atveriet failu vēlreiz, lai to saglabātu.",
+  "filePane.notTerminal": "Šī rūts rāda failu, nevis termināli. Vispirms fokusējiet termināli.",
+  "filePane.noFind": "Šis fails nav atvērts redaktorā, tāpēc šeit nav ko meklēt.",
+  "viewer.closeAll": "{n, plural, zero {Aizvērt visus #} one {Aizvērt #} other {Aizvērt visus #}}",
+  "viewer.tabs.label": "Šajā panelī atvērtie faili",
+  "viewer.tabs.close": "Aizvērt {name}",
+  "viewer.changed.reloaded": "Šis fails diskā mainījās, un panelis to pārlādēja.",
+  "viewer.changed.goneClean": "Šī faila diskā vairs nav. Tajā bija šis.",
+  "viewer.changed.gone": "Šī faila diskā vairs nav. Jūsu labojums joprojām ir šeit.",
+  "viewer.changed.conflict": "Šis fails diskā mainījās, kamēr to rediģējāt.",
+  "viewer.changed.counts":
+    "Diskā {added, plural, zero {pievienotas # rindas} one {pievienota # rinda} other {pievienotas # rindas}} un {removed, plural, zero {noņemtas # rindas} one {noņemta # rinda} other {noņemtas # rindas}}.",
+  "viewer.changed.reading": "Nolasa diska versiju…",
+  "viewer.changed.others":
+    "{n, plural, zero {Vēl # atvērtu failu diskā mainījušies} one {Vēl # atvērts fails diskā mainījies} other {Vēl # atvērti faili diskā mainījušies}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin šo failu nenovēro, tāpēc nevar jums pateikt, vai tas mainās: {reason} Saglabāšana joprojām salīdzina visu failu un joprojām atsakās pārrakstīt kāda cita labojumu.",
+  "viewer.keepMine": "Paturēt manu",
+  "viewer.keepMine.why":
+    "Patur jūsu labojumu un padara diska versiju par to, ko saglabāšana aizstātu. Nekas netiek ierakstīts, līdz nospiežat „Saglabāt”.",
+  "viewer.takeTheirs": "Ņemt viņu",
+  "viewer.takeTheirs.why": "Aizstāj jūsu labojumu ar diska versiju; jums prasīs apstiprināt",
+  "viewer.takeTheirs.ask": "Ņemt diska versiju? Jūsu labojums pazūd, un Tervin to nevar atgūt.",
+  "viewer.takeTheirs.confirm": "Ņemt viņu",
+  "viewer.takeTheirs.cancel": "Paturēt manu",
+  "viewer.compare": "Salīdzināt",
+  "viewer.compare.close": "Atpakaļ uz failu",
+  "viewer.compare.why": "Parāda jūsu labojumu un diska versiju blakus. Neviena netiek ierakstīta.",
+  "viewer.compare.mine": "Jūsu labojums",
+  "viewer.compare.theirs": "Diskā",
+  "viewer.reading": "Nolasa…",
+  "viewer.mode.label": "Kā šis fails tiek rādīts",
+  "viewer.mode.edit": "Rediģēt",
+  "viewer.mode.edit.why": "Faila rakstzīmes laukā, kurā varat rakstīt",
+  "viewer.mode.preview": "Priekšskatījums",
+  "viewer.mode.preview.why": "Dokuments, ko veido šīs rakstzīmes, ieskaitot jūsu nesaglabāto labojumu",
+  "viewer.discard.ask": "Atmest šo labojumu? Tervin to nevar atgūt.",
+  "viewer.discard.confirm": "Atmest",
+  "viewer.discard.cancel": "Paturēt",
+  "viewer.discard": "Atmest labojumu",
 };
 
 export const READ: LanguageFile["READ"] = {};
