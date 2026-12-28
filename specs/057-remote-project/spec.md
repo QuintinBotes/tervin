@@ -4,7 +4,8 @@
 **Created**: 2026-12-26
 **Status**: Approved by the owner on 2026-12-26 with the recommended answers to Q1 to Q9. Slice 1 is built, see
 [plan.md](plan.md) and [tasks.md](tasks.md); slice 2 is built for a kept shell, less what
-[its plan](../remote-read-931/plan.md) leaves out; slices 3 to 5 are not.
+[its plan](../remote-read-931/plan.md) leaves out; slice 3 is built for the Board, less what
+[its plan](../remote-board-931/plan.md) leaves out; slices 4 and 5 are not.
 **Input**: issue #931: "Open a whole project on a remote machine." What cmux does is read from its shipped
 guide, not tried, and no code was copied.
 
@@ -90,7 +91,8 @@ it, for as long as a pane on `<host>` has focus. `<host>` is the alias.
 | Git status and diff, Review (reading) | 2 | "Review reads this Mac's checkout. Fetch a branch from `<host>` to review it here." |
 | Text and file search | 2, on a press, never indexed | "Search covers this Mac. Use `rg` or `grep` in the pane on `<host>`." |
 | Editing a file; stage, commit, merge | later | "Tervin does not write on `<host>`. Use the shell there." |
-| Board and Specs | 3 | "This Board belongs to the project on this Mac." A Task can already run on a host (045) |
+| Board | 3, built | The host and the folder stand above the list. Reached while a kept shell there has focus |
+| Specs | no | "This Board belongs to the project on this Mac." A Spec is read from a folder here |
 | Agents as Threads | no | "An agent here runs in the shell. Tervin does not gate or record it." |
 | Rules rating, approvals | with the first thing Tervin itself runs there | Said on the approval: the machine, the folder there, and that aliases there were not read |
 | Agent waiting, notifications | no | "Tervin cannot see when an agent on `<host>` is waiting." |

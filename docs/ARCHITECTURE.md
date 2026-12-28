@@ -3323,6 +3323,13 @@ say anything for ever. `git diff` writes the index whatever `GIT_OPTIONAL_LOCKS`
 `diff.autoRefreshIndex=false`, and a longer `diff.submodule` starts a second `git diff` without the options that keep
 programs off, hence `--submodule=short`. A path from there is relative to that folder and is never joined to `project_root`.
 
+`tervin-app/src/remote/board.rs` is the Board of that shell's folder (spec 057, slice 3). Its Tasks are rows of the same
+board, and the column that names a project holds `host:` and a SHA-256 of the alias and the folder. That is not a path, so every
+command that compares it with the open project refuses such a Task as it stood. The seven commands here take a kept shell's
+session and look the alias and folder up; none takes either from the window. The commit a run starts from is `read.rs`'s
+status answer, asked on the press of Launch and held in this process, and the launch itself is `remote.rs`'s, over the shell's kind of
+connection. The Run stores `HEAD` and the commit, because the branch's name is text read there.
+
 A session attached from Connections is followed (`Attach::follow`, #967): this Mac's, one started here with
 `Attach::create_in`, or one `tervin-app/src/remote/sessions.rs` listed on a host. tmux is the authority on how it
 stands. Each line that may have changed it makes `tmux_cc/follow.rs` ask again, one question at a time, and what

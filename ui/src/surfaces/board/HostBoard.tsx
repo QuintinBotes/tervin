@@ -31,8 +31,8 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
   const [filing, setFiling] = useState(false);
   const [launching, setLaunching] = useState<api.TaskCard | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
-  /** The Task a press is still being answered for. */
-  const [busy, setBusy] = useState<string | null>(null);
+  /** The Task a press is still being answered for, and whether that press asked the host. */
+  const [busy, setBusy] = useState<{ id: string; reaching: boolean } | null>(null);
   const reads = useRef(0);
 
   const read = useCallback(async () => {
@@ -54,9 +54,9 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
   }, [read]);
 
   /** One press about one Task, then the rows as they are now. */
-  async function act(card: api.TaskCard, press: () => Promise<string | null | void>): Promise<boolean> {
+  async function act(card: api.TaskCard, press: () => Promise<string | null | void>, reaching = false): Promise<boolean> {
     if (busy) return false;
-    setBusy(card.task.id);
+    setBusy({ id: card.task.id, reaching });
     let done = true;
     try {
       const said = await press();
@@ -81,7 +81,7 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
       useWorkspace.getState().attachTmuxAsTabs(back.attached, host);
       // The run's tab has the focus now, and it is not the kept shell this Board is drawn for.
       useWorkspace.getState().setSurface("terminal");
-    });
+    }, true);
 
   return (
     <SurfaceFrame
@@ -98,13 +98,23 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
         <p className="m-0 text-pretty">{t("hostBoard.about", { host })}</p>
       </div>
       {problem !== null ? (
-        <Empty absent={t("board.theBoardCouldNotBe")} route={{ kind: "control", label: t("board.readTheBoardAgain"), onPress: () => void read() }}>
-          <p className="m-0 text-xs text-muted-foreground">{problem}</p>
-        </Empty>
+        <div data-testid="host-board-unreadable" className="flex-none">
+          <Empty
+            absent={t("board.theBoardCouldNotBe")}
+            route={{ kind: "control", label: t("board.readTheBoardAgain"), onPress: () => void read() }}
+          >
+            <p className="m-0 text-xs text-muted-foreground">{problem}</p>
+          </Empty>
+        </div>
       ) : board === null ? (
         <p role="status" className="m-0 text-xs text-muted-foreground">{t("hostBoard.reading")}</p>
       ) : board.cards.length === 0 ? (
-        <Empty absent={t("hostBoard.none")} route={{ kind: "control", label: t("board.newTask"), onPress: () => setFiling(true) }} />
+        <div data-testid="host-board-empty" className="flex-none">
+          <Empty
+            absent={t("hostBoard.none")}
+            route={{ kind: "control", label: t("board.newTask"), onPress: () => setFiling(true) }}
+          />
+        </div>
       ) : (
         <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-4">
           {DRAWN_COLUMNS.map((column) => {
@@ -120,7 +130,8 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
                     key={card.task.id}
                     card={card}
                     host={host}
-                    busy={busy === card.task.id}
+                    busy={busy !== null}
+                    reaching={busy?.id === card.task.id && busy.reaching}
                     onLaunch={() => setLaunching(card)}
                     onReconnect={() => void reconnect(card)}
                     onStep={(what) => void step(card, what)}
@@ -151,10 +162,11 @@ export function HostBoard({ session, host, onMac }: { session: string; host: str
   );
 }
 
-function Card({ card, host, busy, onLaunch, onReconnect, onStep, onAsk }: {
+function Card({ card, host, busy, reaching, onLaunch, onReconnect, onStep, onAsk }: {
   card: api.TaskCard;
   host: string;
   busy: boolean;
+  reaching: boolean;
   onLaunch: () => void;
   onReconnect: () => void;
   onStep: (step: "review" | "done") => void;
@@ -184,7 +196,7 @@ function Card({ card, host, busy, onLaunch, onReconnect, onStep, onAsk }: {
       )}
       <div className="flex flex-wrap gap-2">
         {task.status === "ready_for_agent" && press(t("hostBoard.launch", { host }), onLaunch)}
-        {remote && press(t("board.reconnect"), onReconnect)}
+        {remote && press(t(reaching ? "host.reconnecting" : "board.reconnect"), onReconnect)}
         {task.status === "in_progress" && press(t("hostBoard.review"), () => onStep("review"))}
         {task.status === "in_review" && (
           <>
