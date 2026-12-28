@@ -5098,6 +5098,281 @@ export const LINES: LanguageFile["LINES"] = {
   "graph.inspector.role": "Ρόλος",
   "graph.inspector.role.none": "Δεν έχει καταγραφεί ρόλος",
   "graph.inspector.task": "Task",
+  "graph.inspector.task.none": "Κανένα σφραγισμένο Run δεν κατονομάζει Task",
+  "graph.inspector.unreported": "δεν αναφέρεται από αυτό το runtime",
+  "graph.inspector.finish": "Αιτία τερματισμού",
+  "graph.inspector.finish.running": "εκτελείται ακόμη",
+  "graph.inspector.ledger": "Καθολικό",
+  "graph.inspector.ledger.pending": "εκκρεμεί",
+  "graph.inspector.command": "Εντολή",
+  "graph.inspector.result": "Αποτέλεσμα",
+  "graph.inspector.exit": "Κωδικός εξόδου",
+  "graph.inspector.subagent": "Subagent",
+  "graph.inspector.tokens": "Token",
+  "graph.inspector.tokens.in": "{n} εισόδου",
+  "graph.inspector.tokens.out": "{n} εξόδου",
+  "graph.inspector.tokens.totals": "{totals}, ο τελευταίος γύρος πριν από {ago}",
+  "graph.inspector.elapsed": "Χρόνος που πέρασε",
+  "graph.inspector.cost": "Κόστος",
+  "graph.inspector.cost.usd": "${usd}",
+  "graph.caption.progress": "σε εξέλιξη",
+  "graph.track.cut":
+    "{title}: φορτώθηκαν μόνο οι νεότερες κλήσεις εργαλείων του. Οι παλιότερες δεν είναι σε αυτό το γράφημα",
+  "graph.meter": "{tokens} token στον τελευταίο γύρο, πριν από {ago}",
+  "graph.meter.undated": "{tokens} token στον τελευταίο γύρο",
+  "graph.meter.none": "δεν αναφέρθηκαν token",
+  "graph.inspector.handoffs": "Handoff",
+  "graph.inspector.handoffs.none": "δεν καταγράφηκε κανένα",
+  "graph.inspector.handoffs.packet": "ξεκίνησε από πακέτο που έχτισε το Tervin",
+  "graph.gate.refused": "αρνήθηκε",
+  "graph.gate.allowed": "επιτράπηκε",
+  "graph.gate.observed": "παρατηρήθηκε",
+  "graph.gate.open": "ανοιχτή απόφαση",
+  "graph.gate.unanswered": "δεν καταγράφηκε ετυμηγορία",
+  "graph.tool.held": "σας περιμένει",
+  "graph.inspector.action": "Ενέργεια",
+  "graph.inspector.verdict": "Ετυμηγορία",
+  "graph.inspector.authority": "Αποφασίστηκε από",
+  "graph.inspector.answered": "Απαντήθηκε σε",
+  "graph.inspector.deadline": "Προθεσμία",
+  "graph.inspector.flag": "Σήμανση",
+  "graph.inspector.agents": "Agent",
+  "graph.inspector.mode": "Προεπιλεγμένη λειτουργία",
+  "graph.inspector.filter": "Φιλτράρισμα agent κατά ρόλο",
+  "graph.flag.stalled": "Ο {name} δεν έχει παραγάγει έξοδο για {for}. Δεν απέτυχε τίποτα.",
+  "graph.flag.stalled.tool":
+    "Ο {name} δεν έχει παραγάγει έξοδο για {for}. Δεν απέτυχε τίποτα. Περιμένει ένα εργαλείο που δεν περιμένει τίποτα.",
+  "graph.flag.bottleneck":
+    "Το {tag} είναι ανοιχτό για {for}, {n} φορές τη μεγαλύτερη κλήση που ολοκληρώθηκε.",
+  "graph.flag.bottleneck.only":
+    "Το {tag} είναι ανοιχτό για {for}, και καμία κλήση σε αυτό το Thread δεν έχει ολοκληρωθεί για σύγκριση.",
+  "graph.flag.waiting":
+    "Ο {role} έχει ανοιχτή απόφαση. Η δουλειά πίσω από αυτόν τον ρόλο δεν προχωρά μέχρι να απαντήσετε.",
+  "graph.role.agents": "{n, plural, one {# agent} other {# agent}}",
+  "graph.role.waiting": "{n} σε αναμονή",
+  "graph.role.handoffs": "{n, plural, one {# handoff} other {# handoff}}",
+  "graph.meter.roles": "{tokens} token στον τελευταίο γύρο, αναφέρουν {k} από {m}",
+  "graph.alerts.label": "Σημάνσεις",
+  "graph.alerts.trace":
+    "{n, plural, one {# κόμβος χρειάζεται μια ματιά} other {# κόμβοι χρειάζονται μια ματιά}}",
+  "graph.alerts.threads":
+    "{n, plural, one {# Thread χρειάζεται μια ματιά} other {# Thread χρειάζονται μια ματιά}}",
+  "graph.alerts.roles":
+    "{n, plural, one {# ρόλος χρειάζεται μια ματιά} other {# ρόλοι χρειάζονται μια ματιά}}",
+  "graph.filter.trace": "Μόνο με σήμανση",
+  "graph.filter.trace.on": "Εμφάνιση {n} με σήμανση",
+  "graph.filter.trace.tip": "Ξεθώριασμα κάθε κόμβου που δεν έχει σημάνει το Tervin",
+  "graph.filter.waiting": "Μόνο σε αναμονή",
+  "graph.filter.waiting.on": "Εμφάνιση όσων περιμένουν",
+  "graph.filter.threads.tip": "Ξεθώριασμα κάθε Thread που δεν σας περιμένει",
+  "graph.filter.roles.tip": "Ξεθώριασμα κάθε ρόλου όπου δεν σας περιμένει τίποτα",
+  "graph.legend.label": "Ρόλοι",
+  "graph.note.trace": "Μια στήλη ανά Thread, με τη σειρά που συνέβησαν τα πράγματα μέσα του.",
+  "graph.note.threads":
+    "Ένα πλαίσιο είναι ένα Spec, και μια γραμμή είναι ένα handoff που κατέγραψε το Tervin.",
+  "graph.note.roles": "Μια γραμμή μετρά τα handoff που καταγράφηκαν μεταξύ των Thread δύο ρόλων.",
+  "graph.inspector.request": "Αίτημα, {verdict}",
+  "graph.readout.live": "ζωντανά, {span} ως τώρα",
+  "graph.readout.at": "{at} από {span}",
+  "graph.track.gap":
+    "Καταγράφεται από τις {time}. Τα προηγούμενα συμβάντα δεν κρατήθηκαν από αυτό το παράθυρο",
+  "agents.role.on": "Εμφάνιση των Thread που εκκινήθηκαν ως {name}",
+  "agents.role.clear": "Εμφάνιση κάθε Thread",
+  "usage.note":
+    "Οι εκτιμήσεις χρησιμοποιούν τις τιμές σύντομου context. Τα μεγαλύτερα αιτήματα ίσως κοστίζουν περισσότερο.",
+  "usage.agents": "Agent σε αυτό το παράθυρο",
+  "usage.agents.about":
+    "Κάθε Thread δείχνει τα νεότερα ποσά token και κόστους που κρατά, με την ώρα κάθε αναφοράς. Όταν το runtime δεν αναφέρει χρήματα, μπορεί να εκτιμηθεί το πλήρες τρέχον σύνολο για ένα μοντέλο της λίστας. Ένα Thread από προηγούμενη εκκίνηση μετριέται μόλις ανοίξει το χρονολόγιό του.",
+  "usage.column.agent": "Agent",
+  "usage.column.reports": "Αναφορές",
+  "usage.column.tokens": "Token",
+  "usage.column.cost": "Κόστος",
+  "usage.cell.noTokens": "δεν αναφέρθηκαν token",
+  "usage.cell.noCost": "δεν αναφέρθηκε κόστος",
+  "usage.cell.estimated": "{usd} εκτίμηση με τιμές της {date}",
+  "usage.reports": "{n, plural, one {# αναφορά} other {# αναφορές}}",
+  "usage.reports.newest": "η νεότερη {at}",
+  "usage.at": "στις {time}",
+  "usage.at.untimed": "σε ώρα που δεν διαβάστηκε",
+  "usage.cost.none": "Κανένας agent σε αυτό το παράθυρο δεν έχει αναφέρει κόστος.",
+  "usage.cost.some":
+    "{usd} αναφέρθηκαν από {priced} από {agents, plural, one {# agent} other {# agent}} σε αυτό το παράθυρο.",
+  "usage.cost.all":
+    "{usd} αναφέρθηκαν από {agents, plural, one {τον έναν agent} other {όλους τους # agent}} σε αυτό το παράθυρο.",
+  "usage.work": "Ανά Task, branch και pull request",
+  "usage.work.about":
+    "Όσα ανέφεραν οι agent σε αυτό το έργο, από το ιστορικό agent που κρατείται σε αυτόν τον Mac. Μια συνομιλία μετριέται μία φορά όσες φορές κι αν συνεχίστηκε: ένα τρέχον σύνολο με τη μεγαλύτερη αναφορά του, και αθροίζονται μόνο οι αναφορές ενός γύρου. Pull request είναι αυτό που ανέφερε τελευταίο το GitHub για το branch ενός Task, και παραλείπεται όπου το Task έτρεξε σε περισσότερα από ένα.",
+  "usage.work.reading": "Ανάγνωση όσων ανέφεραν οι agent…",
+  "usage.work.unread": "Όσα ανέφεραν οι agent δεν ήταν δυνατό να διαβαστούν: {problem}",
+  "usage.work.none":
+    "Καμία συνομιλία στο ιστορικό που κρατείται σε αυτόν τον Mac δεν μπόρεσε να μετρηθεί για αυτό το έργο.",
+  "usage.work.tasks": "Task",
+  "usage.work.branches": "Branch",
+  "usage.work.pullRequests": "Pull request",
+  "usage.work.conversations": "Συνομιλίες",
+  "usage.work.notLinked": "Χωρίς σύνδεση",
+  "usage.work.more": "{titles} και {n} ακόμη",
+  "usage.work.all": "αναφέρθηκε από {n, plural, one {τον agent} other {όλες τις # συνομιλίες}}",
+  "usage.work.some": "ελλιπές: αναφέρθηκαν {reported} από {n} συνομιλίες",
+  "usage.work.partial":
+    "ελλιπές: {partial, plural, one {# συνομιλία μπορεί να χρησιμοποίησε} other {# συνομιλίες μπορεί να χρησιμοποίησαν}} περισσότερα από όσα αναφέρθηκαν",
+  "usage.work.somePartial":
+    "ελλιπές: αναφέρθηκαν {reported} από {n} συνομιλίες, και {partial} από αυτές μπορεί να χρησιμοποίησαν περισσότερα",
+  "usage.work.unplaced":
+    "{n, plural, one {# Thread δεν μετριέται εδώ, επειδή το έργο του δεν καταγράφηκε} other {# Thread δεν μετριούνται εδώ, επειδή το έργο τους δεν καταγράφηκε}}.",
+  "usage.work.shared":
+    "{n, plural, one {# συνομιλία εκτελέστηκε επίσης έξω από αυτό το έργο, ή εκεί όπου το έργο δεν καταγράφηκε, και δεν μετριέται εδώ} other {# συνομιλίες εκτελέστηκαν επίσης έξω από αυτό το έργο, ή εκεί όπου το έργο δεν καταγράφηκε, και δεν μετριούνται εδώ}}: όσα αναφέρθηκαν δεν μπορούν να χωριστούν.",
+  "usage.work.forked":
+    "{n, plural, one {# συνομιλία που μετριέται εδώ διακλαδώθηκε, μεταφέρθηκε σε νέα συνεδρία ή συνέχισε από Thread που δεν είναι πια στο ιστορικό} other {# συνομιλίες που μετριούνται εδώ διακλαδώθηκαν, μεταφέρθηκαν σε νέα συνεδρία ή συνέχισαν από Thread που δεν είναι πια στο ιστορικό}}. Δεν είναι γνωστό αν το μεταγενέστερο τρέχον σύνολο περιλαμβάνει το προηγούμενο, οπότε τα δύο δεν αθροίζονται: μετριέται μόνο το μεγαλύτερο, και το ποσό σημειώνεται ελλιπές.",
+  "usage.work.unreadable":
+    "{n, plural, one {# αποθηκευμένο Thread} other {# αποθηκευμένα Thread}} δεν ήταν δυνατό να διαβαστούν.",
+  "usage.work.unreadableLinks":
+    "{n, plural, one {# εγγραφή Task ή pull request} other {# εγγραφές Task ή pull request}} δεν ήταν δυνατό να διαβαστούν, οπότε δεν συνδέεται τίποτα με {n, plural, one {αυτήν} other {αυτές}} εδώ.",
+  "usage.gates": "Αποτελέσματα gate",
+  "usage.gates.all":
+    "{n, plural, one {Το ένα run} other {Και τα # run}} στο καθολικό αυτού του υπολογιστή, κατά το τι στάθηκε ανάμεσα σε καθένα και την εκτέλεσή του.",
+  "usage.gates.newest":
+    "Τα νεότερα {n} run στο καθολικό αυτού του υπολογιστή, κατά το τι στάθηκε ανάμεσα σε καθένα και την εκτέλεσή του. Τυχόν παλιότερα run είναι στο Ιστορικό.",
+  "usage.gates.count": "{count} από {n}",
+  "usage.gates.unknown":
+    "Μια λέξη gate που δεν ξέρει αυτή η έκδοση μετριέται ως μη αναγνώσιμη, ποτέ ως ένα από τα gate πιο πάνω.",
+  "usage.gates.reading": "Ανάγνωση του καθολικού…",
+  "usage.board": "Στο board αυτού του έργου",
+  "usage.board.about":
+    "Οι τελευταίες 30 τοπικές ημέρες, μαζί με τη σημερινή ως τώρα. Μια γραμμή που δεν καταγράφει έργο μετριέται χωριστά, όποτε κι αν γράφτηκε, επειδή δεν μπορεί να τοποθετηθεί σε κανένα.",
+  "usage.board.reading": "Ανάγνωση του board…",
+  "usage.board.unread": "Το board δεν ήταν δυνατό να διαβαστεί: {problem}",
+  "usage.verdicts": "Αποτελέσματα ετυμηγοριών",
+  "usage.verdicts.total":
+    "{n, plural, one {# ετυμηγορία καταγράφηκε} other {# ετυμηγορίες καταγράφηκαν}} στο διάστημα. Είναι αποφάσεις που είναι ακόμη αποθηκευμένες: ένα Task που επιστράφηκε και μετά εγκρίθηκε είναι μία από κάθε είδος, και οι ετυμηγορίες ενός διαγραμμένου Task φεύγουν μαζί του.",
+  "usage.verdicts.none": "Δεν καταγράφηκε ετυμηγορία στο διάστημα.",
+  "usage.verdicts.approve": "Έγκριση",
+  "usage.verdicts.sendBack": "Επιστροφή",
+  "usage.verdicts.reject": "Απόρριψη",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# ετυμηγορία σε αυτό το board δεν ήταν δυνατό να διαβαστεί και δεν ανήκει} other {# ετυμηγορίες σε αυτό το board δεν ήταν δυνατό να διαβαστούν και δεν ανήκουν}} σε κανένα αποτέλεσμα.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# ετυμηγορία σε Task που δεν καταγράφει έργο δεν μετριέται, όποτε κι αν δόθηκε: δεν μπορεί} other {# ετυμηγορίες σε Task που δεν καταγράφουν έργο δεν μετριούνται, όποτε κι αν δόθηκαν: δεν μπορούν}} να τοποθετηθεί σε έργο.",
+  "usage.waits": "Πόσο περίμεναν τα gate",
+  "usage.waits.about":
+    "Τα gate αξιολόγησης του board, καθένα στο διάστημα κατά το πότε ζητήθηκε. Ένα αίτημα άδειας από agent δεν είναι ένα από αυτά.",
+  "usage.waits.median":
+    "Διάμεση αναμονή {wait}, σε {answered} απαντημένα από {requests, plural, one {# αίτημα gate} other {# αιτήματα gate}} που έγιναν στο διάστημα.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# αίτημα gate έγινε} other {# αιτήματα gate έγιναν}} στο διάστημα, κανένα με αναμονή που απαντήθηκε, οπότε δεν υπάρχει διάμεσος.",
+  "usage.waits.none": "Δεν ζητήθηκε gate στο διάστημα.",
+  "usage.waits.open": "{n, plural, one {# είναι} other {# είναι}} ακόμη ανοιχτά.",
+  "usage.waits.negative":
+    "{n, plural, one {# απαντήθηκε πριν ζητηθεί και δεν μετριέται} other {# απαντήθηκαν πριν ζητηθούν και δεν μετριούνται}} σε καμία διάμεσο.",
+  "usage.waits.unreadable":
+    "{n, plural, one {# gate σε αυτό το board δεν ήταν δυνατό να διαβαστεί} other {# gate σε αυτό το board δεν ήταν δυνατό να διαβαστούν}}.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate δεν καταγράφει έργο και δεν μετριέται, όποτε κι αν ζητήθηκε: δεν μπορεί} other {# gate δεν καταγράφουν έργο και δεν μετριούνται, όποτε κι αν ζητήθηκαν: δεν μπορούν}} να τοποθετηθεί σε έργο.",
+  "verdicts.title": "Ετυμηγορίες",
+  "verdicts.reading": "Ανάγνωση των ετυμηγοριών του board…",
+  "verdicts.none":
+    "Δεν έχει αποθηκευτεί ετυμηγορία για το board αυτού του έργου. Η ετυμηγορία δίνεται στο Review, σε ένα Task που περιμένει εκεί.",
+  "verdicts.noneListed": "Καμία ετυμηγορία στο board αυτού του έργου δεν μπόρεσε να εμφανιστεί.",
+  "verdicts.total":
+    "{n, plural, one {# ετυμηγορία} other {# ετυμηγορίες}} στο board αυτού του έργου, οι νεότερες πρώτες.",
+  "verdicts.capped": "Οι νεότερες {shown} από {n} ετυμηγορίες στο board αυτού του έργου.",
+  "verdicts.unreadable":
+    "{n, plural, one {# ετυμηγορία δεν ήταν δυνατό να διαβαστεί και δεν εμφανίζεται} other {# ετυμηγορίες δεν ήταν δυνατό να διαβαστούν και δεν εμφανίζονται}}.",
+  "verdicts.unscoped":
+    "{n, plural, one {# ετυμηγορία είναι σε Task που δεν καταγράφει έργο και δεν εμφανίζεται} other {# ετυμηγορίες είναι σε Task που δεν καταγράφουν έργο και δεν εμφανίζονται}}.",
+  "verdicts.search": "Αναζήτηση ετυμηγοριών",
+  "verdicts.search.placeholder": "Αναζήτηση κατά Task, αποτέλεσμα, σημείωση ή ποιος",
+  "verdicts.matching": "{k} από {n} ταιριάζουν",
+  "verdicts.noMatch": "Καμία ετυμηγορία δεν ταιριάζει με αυτήν την αναζήτηση.",
+  "verdicts.noMatch.capped":
+    "Καμία από τις νεότερες {shown} ετυμηγορίες δεν ταιριάζει με αυτήν την αναζήτηση.",
+  "verdicts.outcome.approve": "Εγκρίθηκε",
+  "verdicts.outcome.sendBack": "Επιστράφηκε",
+  "verdicts.outcome.reject": "Απορρίφθηκε",
+  "verdicts.who.person": "Εσείς",
+  "verdicts.note.none": "χωρίς σημείωση",
+  "verdicts.column.task": "Task",
+  "verdicts.column.outcome": "Ετυμηγορία",
+  "verdicts.column.note": "Σημείωση",
+  "verdicts.column.who": "Από",
+  "verdicts.column.when": "Πότε",
+  "usage.cycles": "Πόσο χρόνο πήραν τα Task",
+  "usage.cycles.about":
+    "Κάθε Task από την πρώτη μετακίνησή του σε Σε εξέλιξη ως την πρώτη μετακίνησή του σε Έγιναν, στο διάστημα κατά το πότε ολοκληρώθηκε πρώτη φορά.",
+  "usage.cycles.median":
+    "Διάμεσος {time} από την πρώτη εκκίνηση ως την πρώτη ολοκλήρωση, σε {n, plural, one {# Task} other {# Task}} που ολοκληρώθηκαν πρώτη φορά στο διάστημα. Η Επιστροφή δεν μηδενίζει το ρολόι.",
+  "usage.cycles.none": "Κανένα Task δεν ολοκληρώθηκε πρώτη φορά στο διάστημα.",
+  "usage.cycles.noMedian":
+    "{n, plural, one {# Task ολοκληρώθηκε} other {# Task ολοκληρώθηκαν}} πρώτη φορά στο διάστημα, κανένα αφού ξεκίνησε, οπότε δεν υπάρχει διάμεσος.",
+  "usage.cycles.unstarted":
+    "{n, plural, one {# ολοκληρώθηκε χωρίς να έχει πρώτα ξεκινήσει και δεν έχει} other {# ολοκληρώθηκαν χωρίς να έχουν πρώτα ξεκινήσει και δεν έχουν}} χρόνο.",
+  "usage.cycles.unreadable":
+    "{n, plural, one {# Task σε αυτό το board έχει} other {# Task σε αυτό το board έχουν}} μια μετακίνηση που δεν ήταν δυνατό να διαβαστεί.",
+  "usage.cycles.unscoped":
+    "{n, plural, one {# Task δεν καταγράφει έργο και δεν μετριέται: δεν μπορεί} other {# Task δεν καταγράφουν έργο και δεν μετριούνται: δεν μπορούν}} να τοποθετηθεί σε έργο.",
+  "usage.routines": "Τι έκαναν οι ρουτίνες",
+  "usage.routines.about":
+    "Κατά την ημερομηνία που μια ρουτίνα εκτελέστηκε ή χάθηκε. Από όσα εκκίνησε, το πόσα κρατούνται για εσάς ή απέτυχαν διαβάζεται τώρα, και ένα αίτημα δεν διατηρείται μετά από επανεκκίνηση.",
+  "usage.routines.none": "Καμία ρουτίνα δεν εκτελέστηκε σε αυτό το διάστημα.",
+  "usage.routines.some":
+    "{n, plural, one {# ρουτίνα εκτέλεσε ή έχασε} other {# ρουτίνες εκτέλεσαν ή έχασαν}} μια ημερομηνία σε αυτό το διάστημα.",
+  "usage.routines.count":
+    "{fired} εκτελέσεις, {missed} χαμένες. {launched} εκκινήσεις, από αυτές {held} κρατούνται για εσάς και {failed} απέτυχαν. {refused} απορρίφθηκαν με άρνηση, {notStarted} δεν ξεκίνησαν",
+  "usage.routines.unfinished":
+    "{n, plural, one {# εκτέλεση δεν έχει καταγεγραμμένο τέλος} other {# εκτελέσεις δεν έχουν καταγεγραμμένο τέλος}} και {n, plural, one {δεν μετριέται} other {δεν μετριούνται}} ως εκτέλεση.",
+  "usage.routines.unread":
+    "{n, plural, one {# εκκινημένο Thread} other {# εκκινημένα Thread}} δεν ήταν δυνατό να διαβαστούν, οπότε δεν είναι γνωστό αν {n, plural, one {κρατείται ή απέτυχε} other {κρατούνται ή απέτυχαν}}.",
+  "usage.notDrawn": "Δεν σχεδιάζονται ακόμη",
+  "usage.notDrawn.days": "Κόστος και token ανά ημέρα",
+  "usage.notDrawn.days.why":
+    "Δεν λέει κάθε αποθηκευμένη αναφορά χρήσης αν τα ποσά της είναι τρέχον σύνολο ή ενός γύρου, και ένα τρέχον σύνολο δεν λέει πού βρισκόταν όταν άρχισε μια ημέρα, οπότε αυτές οι αναφορές δεν μπορούν να αθροιστούν αξιόπιστα ανά ημέρα.",
+  "usage.notDrawn.waits": "Πόσο περίμεναν τα αιτήματα άδειας των agent",
+  "usage.notDrawn.waits.why":
+    "Η αναμονή έγκρισης δεν καταγράφεται: καμία απάντηση δεν συνδέεται με τη στιγμή που ζητήθηκε το αίτημά της.",
+  "usage.notDrawn.where":
+    "Γιατί δεν υπολογίζεται το καθένα, και τι θα το άλλαζε, είναι στο specs/011-overview-insights/review-gate.md.",
+  "app.terminal": "Terminal",
+  "app.board": "Board",
+  "app.agents": "Agents",
+  "app.review": "Review",
+  "app.history": "Ιστορικό",
+  "app.graph": "Graph",
+  "app.usage": "Χρήση",
+  "app.diagnostics": "Διαγνωστικά",
+  "app.settings": "Ρυθμίσεις",
+  "app.thisShellEnds": "Αυτό το shell τερματίζεται:",
+  "app.theseShellsEnd": "Αυτά τα shell τερματίζονται:",
+  "app.cancel": "Ακύρωση",
+  "app.closePane": "Κλείσιμο πλαισίου",
+  "app.replaceTab": "Αντικατάσταση καρτέλας",
+  "app.repository": "Repository",
+  "app.connections": "Συνδέσεις",
+  "app.close": "Κλείσιμο",
+  "app.finishedInAPaneYou": "Η {command} τελείωσε ({status}) σε πλαίσιο που δεν κοιτάτε",
+  "app.andMore": ", και {others} ακόμη",
+  "app.changeSetsToReview": "{n, plural, one {# σύνολο αλλαγών} other {# σύνολα αλλαγών}} προς αξιολόγηση",
+  "app.commandsStillRunningOldest": "{n} εντολές εκτελούνται ακόμη, παλιότερη: {masked}",
+  "app.stillRunning": "Εκτελείται ακόμη: {masked}",
+  "app.aPaneInThisTab": "Ένα πλαίσιο σε αυτήν την καρτέλα τερμάτισε",
+  "app.expandGroup": "Ανάπτυξη ομάδας",
+  "app.collapseGroup": "Σύμπτυξη ομάδας",
+  "app.tabs": "· {members} καρτέλες",
+  "app.groupName": "Όνομα ομάδας",
+  "app.tabName": "Όνομα καρτέλας",
+  "app.colour": "Χρώμα: {colour}",
+  "app.renamed": "{shown} · μετονομάστηκε",
+  "app.named": "με όνομα",
+  "app.close2": "Κλείσιμο {shown}",
+  "app.closeTab": "Κλείσιμο καρτέλας",
+  "app.ownsTheGridNotRecording": "κατέχει το πλέγμα: δεν γίνεται καταγραφή",
+  "app.notFormingRuns": "δεν σχηματίζονται run",
+  "app.recordingRunsNotDrawingThem": "καταγράφονται run, χωρίς να σχεδιάζονται",
+  "app.recordingEveryLine": "καταγράφεται κάθε γραμμή",
+  "app.moreForAllOfThem": "{dropped} ακόμη · {referenceChord} για όλα",
+  "app.moreInSettingsUnderKeyboard": "{dropped} ακόμη στις Ρυθμίσεις, στο Πληκτρολόγιο",
+  "app.hide": "Απόκρυψη",
+  "app.cacheRead": "ανάγνωση cache",
+  "app.cacheWrite": "εγγραφή cache",
 };
 
 export const READ: LanguageFile["READ"] = {};
