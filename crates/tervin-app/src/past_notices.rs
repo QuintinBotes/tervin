@@ -267,7 +267,8 @@ pub async fn notice_open(state: App<'_>, app: tauri::AppHandle, id: u64) -> Resu
     .await
 }
 
-fn leads_to(state: &AppState, source: &Source) -> Opened {
+/// Whether a press can still get somewhere, decided now and not when the notice was given.
+pub fn leads_to(state: &AppState, source: &Source) -> Opened {
     let shown = source.pane.as_ref().is_some_and(|pane| {
         let panes = state.panes.read();
         panes.get(pane).is_some_and(|held| {
@@ -308,7 +309,8 @@ fn mutes(state: &AppState) -> Mutes {
 /// One change at a time, or two windows would each write back the list they read.
 static CHANGING: Mutex<()> = Mutex::new(());
 
-fn set_muted(state: &AppState, project: &str, on: bool) -> Result<()> {
+/// `project` is a `consent_key`, which is what every other folder a person decided about is kept by.
+pub fn set_muted(state: &AppState, project: &str, on: bool) -> Result<()> {
     let _one = CHANGING.lock();
     let mut muted = muted_projects(&state.store);
     muted.retain(|kept| kept != project);

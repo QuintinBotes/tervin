@@ -2711,8 +2711,8 @@ the watch adds there is only *when* the user learns the file is broken.
 
 **`settings.toml` is the fourth, and it writes rows rather than holding a value** (#333).
 `tervin-app/src/settings_file.rs` reads the person's preferences (the appearance record's fields,
-keybinding overrides, the disclosure level, where the quick terminal opens, and three things about notices: the
-length worth one, the sounds and the Dock bounce) into the `kv` rows the
+keybinding overrides, the disclosure level, where the quick terminal opens, and four things about notices: the
+length worth one, which kinds make a sound, that sound with its volume, and the Dock bounce) into the `kv` rows the
 window already reads, at launch before the window does and on every save after, and the window reads
 them again on `config://reloaded`. A file with any line it cannot read applies nothing and names each
 line. A change in the window is written back field by field with `toml_edit`, so comments and order
@@ -2721,7 +2721,7 @@ overwrites the other; a missing file is written whole from the store, and one th
 The file reaches the store only through the two lists in that module, so the rules and their switches,
 Touch ID, the Bridge, consent to a project, what may leave the machine, agents' permissions, clipboard
 writes and grants, the paste history, whether pane output is saved to disk, the chords that answer
-or change what an agent may do, quiet hours and the switches that turn a notice on or off cannot be set from it: a program or a cloned
+or change what an agent may do, quiet hours, a mute and the switches that turn a notice on or off cannot be set from it: a program or a cloned
 dotfiles repository can write a file. Naming one there is refused by name. Removing a line from the
 file does not reset its setting; the row keeps what it last held.
 
@@ -4530,6 +4530,20 @@ The banner for a password question is decided here too, from the terminal's `sec
 second later. `quit.rs` adds `applicationShouldTerminate:` to tao's delegate class, because that is where
 the menu, its key and the Dock's Quit meet, and asks with an `NSAlert`, which works with every window hidden.
 A log out, restart or shut down is never asked about, and neither is an `e2e` build.
+
+**`past_notices.rs` lists what `deliver` was given, and a mute is asked there and nowhere the window
+draws** (#1011). The last twenty of each kind are held in memory only, because they hold commands and
+what programs said. A press sends the entry's number, and the host answers with the pane, the Thread, or that it is gone.
+A tab's mute comes with its panes in `pane_places` and is saved with the session; a project's is a row of folders on this Mac,
+which covers the linked worktrees too. A muted notice is listed, marked, and gets no banner, sound or bounce. The waiting slot,
+the live regions and the marks on tabs never ask, so a mute cannot hide an agent that waits. A saved or
+committed layout, `settings.toml` and `.tervin/` cannot mute anything.
+
+`notice_sound.rs` plays a chosen sound with `NSSound`. A notification takes a volume only as a critical alert,
+which needs Apple's entitlement, so macOS's default sound stays on the notification with no volume offered. Any
+other is played after macOS took the notice, when its settings let Tervin make a sound; a Focus does not
+silence it, and Settings says so. A file of the person's own is copied into the data directory. Where a sound cannot be
+played, the Mac's alert sound is, and the window says why.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

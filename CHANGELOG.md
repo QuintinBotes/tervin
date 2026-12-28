@@ -12,6 +12,15 @@ were doors onto other people's file formats or other people's machines, and one 
 way this program used to reach anybody else. The document that planned Tervin v2 is
 marked superseded. Each entry below says what a person who used one of them does instead.
 
+### Past notices, a sound of your own, and muting a tab or a project
+
+- Settings, Notifications lists the last twenty notices of each kind since Tervin opened. Press one to go to its pane or
+  Thread; Tervin says so when that is gone. "Past notices" in the command palette goes there.
+- Choose which sound a notice makes: macOS's default, one of the sounds your Mac has, or a file of your own, which Tervin
+  copies. Any but the default has a volume. Tervin plays those itself, so a Focus does not silence them.
+- Mute a tab from its menu, or a project from Settings or the palette: no macOS banner, sound or bounce from it. The tab says
+  that it is muted, and an agent that waits for you is shown and announced in the window as before.
+
 ### Hand a command, a picture or a file to an agent
 
 - A finished command's card and a file in the file tree have **Attach to an agent prompt**. It is put beside the prompt,

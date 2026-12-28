@@ -24,7 +24,11 @@ export function NoticeSoundRows() {
   if (!sound) return null;
 
   const change = (next: Promise<api.NoticeSound>) =>
-    void next.then(setSound, say).finally(() => setDragged(null));
+    void next
+      // Refused, so what is drawn goes back to what is kept.
+      .catch((e) => (say(e), api.noticeSound()))
+      .then(setSound, say)
+      .finally(() => setDragged(null));
   const names: Record<string, string> = {
     default: t("notices.which.default"),
     ...Object.fromEntries(sound.system.map((name) => [name, name])),
@@ -32,8 +36,10 @@ export function NoticeSoundRows() {
   };
   const volume = dragged ?? sound.volume;
   const saveVolume = () => {
-    if (dragged !== null && dragged !== sound.volume)
-      change(api.noticeSoundSave({ name: sound.name, volume: dragged }));
+    if (dragged === null || dragged === sound.volume) return;
+    // Taken as saved now, or leaving the slider would save what letting go of it just did.
+    setSound({ ...sound, volume: dragged });
+    change(api.noticeSoundSave({ name: sound.name, volume: dragged }));
   };
 
   return (
