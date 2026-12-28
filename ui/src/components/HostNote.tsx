@@ -7,9 +7,9 @@ import { t } from "../lib/strings";
 /**
  * Above what shows this Mac while the focused pane is on another machine (spec 057, US3): the
  * two can hold the same path, and nothing else on the surface says which one is drawn. Where the
- * pane is a shell kept there, it offers that machine's files and Git instead.
+ * pane is a shell kept there, it offers that machine's files, Git or Board instead.
  */
-export function HostNote({ of }: { of: "files" | "git" | "review" }) {
+export function HostNote({ of }: { of: "files" | "git" | "review" | "board" }) {
   const host = useWorkspace(focusedHost);
   const session = useWorkspace(focusedKept);
   if (!host) return null;
@@ -22,6 +22,10 @@ export function HostNote({ of }: { of: "files" | "git" | "review" }) {
           variant="outline"
           className="mt-1.5"
           onClick={() => {
+            if (of === "board") {
+              useWorkspace.getState().showBoard("tasks");
+              return holdHost(session, { board: true });
+            }
             holdHost(session, { at: "sheet", problem: null, view: of === "files" ? "files" : "changes" });
             if (of === "review") useWorkspace.getState().setRepositoryColumn(true);
           }}

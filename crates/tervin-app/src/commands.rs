@@ -2691,7 +2691,7 @@ use crate::remote::shell::{self, Kept, Sheet};
 /// Where a control-mode connection says what it did: a window renamed, a split made, the stream
 /// ending. JSON is fine here: these are parsed protocol facts, never terminal bytes, which travel
 /// on the per-pane channel.
-fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
+pub(crate) fn tmux_cc_events(app: AppHandle) -> crate::tmux_cc::CcEventSink {
     Arc::new(move |event| {
         let _ = app.emit("tmuxcc://event", &event);
         // After it, so the window has let go of the pane's running command and does not announce it

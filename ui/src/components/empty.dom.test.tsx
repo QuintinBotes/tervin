@@ -1647,6 +1647,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.
   "surfaces/board/BoardSurface.tsx": { sites: true },
+  "surfaces/board/HostBoard.tsx": { sites: true },
   "surfaces/board/ScfView.tsx": {
     sites: false,
     because: "One read's answer: no rows is said in one sentence under the line naming where and when SCF was read.",

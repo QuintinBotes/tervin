@@ -32,6 +32,7 @@ use tervin_work::{RemoteRun, Store as Board, Task};
 use crate::commands::{CommandError, Result};
 use crate::work::PreparedLaunch;
 
+pub mod board;
 pub mod moving;
 pub mod picture;
 pub mod read;

@@ -30,7 +30,7 @@ launch, reconnects to its run, and ends it: to Review, sent back, rejected, done
 | 1 | A folder there is one id, `host:` and a SHA-256 of the alias and the folder, in the column that holds a project. No schema step | FR-001: the path is not in it. Every existing Task command compares that column with the open project, so each refuses such a Task without a change |
 | 2 | The Board is reached only through a kept shell's row, by its session. The host looks the alias and folder up; the window never sends them | A window cannot name a machine or a path. Forgotten shell: the Tasks stay stored and are drawn again when a shell is opened in the same folder of the same alias |
 | 3 | Seven commands of its own in `remote/board.rs`. The commands of this Mac's Board are not given a second meaning | A command with no remote form refuses, as it did |
-| 4 | The commit is what slice 2's status read reports, asked for on the press of Launch, under slice 2's yes. It is held in this process with its time; the window never sends one | No new script. A preview then redraws without a connection |
+| 4 | The commit is what slice 2's status read reports, asked for on the press of Launch, under slice 2's yes. It is held in this process; the window never sends one | No new script. A preview then redraws without a connection |
 | 5 | The folder must be the top of its repository, on some commit. Otherwise a sentence, and nothing is sent | 045 makes its worktree in `<folder>/.git` |
 | 6 | The branch's name there is shown and not stored: the Run says `HEAD` and the commit | Q7. The commit itself is what the launch sends, and 045 records it |
 | 7 | The launch goes over a kept shell's connection: its own, forwarding nothing. Its host key must be one recorded when that shell was opened | Stricter than 045's |
@@ -51,7 +51,7 @@ Out of scope and unchanged: Rules, any line typed in a remote shell (FR-010, sli
 
 ## Tests
 
-Over the loopback `sshd` and real `tmux` (`tests/remote_board.rs`): a Task filed for a folder there is on that Board
+Over the loopback `sshd` and real `tmux` (`task_on_host.rs`, in `support/host_board.rs`): a Task filed for a folder there is on that Board
 and on no other; its row holds no path; nothing connects until Launch; the launch runs in a worktree of that folder at
 the commit reported; the bytes sent are the bytes shown; a folder inside a repository, a repository with no commit,
 and a changed host key are each refused with nothing made there; each way out of Review. In the window: the Board

@@ -28,6 +28,9 @@ use tervin_core::TaskId;
 mod other_tervin;
 use other_tervin::OtherTervin;
 
+#[path = "support/host_board.rs"]
+mod host_board;
+
 /// What the host is given besides the repository.
 #[derive(Clone, Copy)]
 pub struct Options {

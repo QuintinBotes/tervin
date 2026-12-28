@@ -268,6 +268,8 @@ impl PullRequests {
                 task.branch.as_ref() == Some(&branch)
                     && !matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled)
                     && shared.is_some()
+                    // A folder on another machine is an id and no path (`remote/board.rs`).
+                    && Path::new(&task.project_root).is_absolute()
                     && git.common_dir(Path::new(&task.project_root)) == shared
             };
             for task in tasks.iter().filter(holds) {
