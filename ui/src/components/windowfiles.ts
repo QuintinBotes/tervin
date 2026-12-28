@@ -26,7 +26,8 @@ const AGAIN_MS = 1000;
  * person can close the window right after the first character.
  */
 function tellHost(): () => void {
-  let told = "[][]";
+  // Nothing yet, so an empty answer is told too: after a reload the host still has the old page's.
+  let told = "";
   let again: ReturnType<typeof setTimeout> | undefined;
   const tell = () => {
     const panes = filePanes(useWorkspace.getState().panes);

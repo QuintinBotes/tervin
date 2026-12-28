@@ -355,6 +355,11 @@ describe("text that is not saved", () => {
     await waitFor(() => expect(api.windowFiles).toHaveBeenLastCalledWith([pane], []));
   });
 
+  it("is_told_to_the_host_to_be_none_when_the_page_starts_for_a_reload_leaves_the_old_list", async () => {
+    await open();
+    expect(vi.mocked(api.windowFiles).mock.calls[0]).toEqual([[], []]);
+  });
+
   it("is_told_to_the_host_in_the_turn_it_is_typed_and_again_after_a_failure", async () => {
     const { path } = await open();
     const { editor } = await split(path);
