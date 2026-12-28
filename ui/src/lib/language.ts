@@ -25,6 +25,7 @@ export interface LanguageFile {
 /** Every language there is beside English: its own name for itself, and its file. */
 export const LANGUAGES = {
   nl: { name: "Nederlands", load: () => import("./languages/nl") },
+  es: { name: "Español", load: () => import("./languages/es") },
 } satisfies Record<string, { name: string; load: () => Promise<LanguageFile> }>;
 
 type Tag = keyof typeof LANGUAGES;

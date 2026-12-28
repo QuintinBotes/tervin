@@ -14,7 +14,7 @@ el Ledger, el Board, el Review, el Graph, la Task, la Spec, el Role, el Run.
 
 What developers who speak Spanish say in English: checkpoint, commit, diff, endpoint, gate, hook,
 host, hunk, merge, notebook, prompt, pull request, push, rebase, runtime, scrollback, shell, stash,
-token, trigger, upstream, workflow, worktree. Verbs: hacer commit, hacer push, hacer merge, hacer
+sidecar, token, trigger, upstream, workflow, worktree. Verbs: hacer commit, hacer push, hacer merge, hacer
 rebase, preparar (to stage).
 
 Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting names in files.
@@ -30,7 +30,7 @@ Names of products, commands, paths, keys (Return, Escape, ⌘K) and setting name
 | audit log | registro de auditoría | |
 | branch | rama | |
 | change set | conjunto de cambios | |
-| chord | combinación de teclas | |
+| chord | atajo | "binding" is "asignación" |
 | clone | clon, clonar | |
 | composer | cuadro de mensaje | |
 | command | comando | |

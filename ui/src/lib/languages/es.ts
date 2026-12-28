@@ -574,7 +574,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.own": "Orbit añadió {n, plural, one {# criterio propio} other {# criterios propios}}",
   "orbit.range": "Cambios por rango {range}",
   "orbit.cut":
-    "Aprobar y fusionar crea la rama {branch} en el candidato {candidate} de Orbit, lo aplasta en {target} y elimina esa rama. Si hay otra aprobación esperando, o {target} ha avanzado, espera en la cola de fusión en una copia de trabajo propia.",
+    "Aprobar y fusionar crea la rama {branch} en el candidato {candidate} de Orbit, la fusiona con squash en {target} y elimina esa rama. Si hay otra aprobación esperando, o {target} ha avanzado, espera en la cola de fusión en una copia de trabajo propia.",
   "orbit.cut.delivered":
     "Orbit dejó los mismos archivos en la rama {branch}. Esa rama es de Orbit y se conserva.",
   "orbit.cut.kept": "El worktree anterior de la Task, {path}, no es lo que se fusiona, y se conserva.",
@@ -586,7 +586,7 @@ export const LINES: LanguageFile["LINES"] = {
   "orbit.diff.failed": "No se pudo leer el diff del candidato de Orbit: {why}",
   "orbit.diff.again": "Volver a leer el diff del candidato",
   "orbit.diff.below":
-    "El diff de abajo es el candidato de Orbit frente al commit desde el que partió su ejecución: lo que Aprobar y fusionar aplasta. El trabajo sin commit de esta copia de trabajo no está incluido.",
+    "El diff de abajo es el candidato de Orbit frente al commit desde el que partió su ejecución: lo que Aprobar y fusionar junta con squash. El trabajo sin commit de esta copia de trabajo no está incluido.",
   "orbit.diff.not":
     "El diff de abajo son los cambios del árbol de trabajo y del índice de esta copia de trabajo, no el candidato de Orbit.",
   "orbit.verify": "Verificar con Orbit",
@@ -972,7 +972,7 @@ export const LINES: LanguageFile["LINES"] = {
   "extensions.notice": "La extensión {id} no está en uso. {why} La tienes en Ajustes, Avanzado, Extensiones.",
   "sidecars.unread": "Tervin no pudo leer los sidecars de este proyecto: {why}",
   "sidecars.none": "{project} no declara ningún sidecar.",
-  "sidecars.held": "Tervin Rules preguntó por el inicio de {name}. Responde en el panel de aprobación.",
+  "sidecars.held": "Tervin Rules preguntó por el inicio de {name}. Responde en la hoja de aprobación.",
   "sidecars.cwd": "Se ejecuta en {cwd}",
   "sidecars.file": "{path}, un archivo de este repositorio, SHA-256 {sha}…",
   "sidecars.start": "Iniciar",
@@ -1102,12 +1102,12 @@ export const LINES: LanguageFile["LINES"] = {
   "keymap.component.composerSend":
     "Lo gestiona el propio cuadro de mensaje del Thread; reasignarlo aquí no lo mueve. ⌘⏎ y ⌃⏎ envían los dos.",
   "keymap.component.agentInterrupt":
-    "Lo gestiona el propio cuadro de mensaje del Thread; reasignarlo aquí no lo mueve. Escape interrumpe el turno solo en el modo nativo de edición del prompt, y solo donde el runtime dice que un turno se puede interrumpir; en los modos vim y emacs lo hace ⌘.",
+    "Lo gestiona el propio cuadro de mensaje del Thread; reasignarlo aquí no lo mueve. Escape interrumpe el turno solo en el modo nativo de edición del prompt, y solo donde el runtime dice que un turno se puede interrumpir; en los modos vim y emacs se usa ⌘. para ello.",
   "keymap.component.composerRoute":
     "Lo gestiona el propio cuadro de mensaje del Thread; reasignarlo aquí no lo mueve. ⌘I y ⌃I cambian los dos la ruta, y el control Agent | Terminal del cuadro de mensaje es el mismo cambio con un clic.",
   "keymap.sendText.empty": "No hay nada que enviar. Escribe el texto, con sus secuencias de escape.",
   "keymap.sendText.controlChar":
-    "El texto contiene un carácter de control literal, que la etiqueta de la asignación no puede mostrar. Escríbelo como \\r, \n, \\t o \\xHH.",
+    "El texto contiene un carácter de control literal, que la etiqueta de la asignación no puede mostrar. Escríbelo como \\r, \\n, \\t o \\xHH.",
   "keymap.tabGoto.hint": "La posición de la pestaña en la barra, contando desde 1.",
   "keymap.tabGoto.refusal": "El argumento es una posición de pestaña: un número entero, contando desde 1.",
   "keymap.hotkey.modifierOnly": "Eso es un modificador solo, que es el comienzo de un atajo y no un atajo.",
@@ -1172,7 +1172,7 @@ export const LINES: LanguageFile["LINES"] = {
   "ledger.seal.checkRunning": "el recorrido está en curso",
   "ledger.seal.export": "Exportar el Ledger",
   "ledger.seal.exportRefused":
-    "No hay ninguna vía que exporte el Ledger entero; en Run se puede copiar una traza, como Markdown o como declaración in-toto sin firmar.",
+    "No hay ninguna vía que exporte el Ledger entero; en Runs se puede copiar una traza, como Markdown o como declaración in-toto sin firmar.",
   "ledger.seal.state.checking": "comprobando el sello",
   "ledger.seal.detail.checking": "recorriendo cada fila",
   "ledger.seal.why.checking": "No se ha verificado nada hasta que termine el recorrido.",
@@ -1310,7 +1310,7 @@ export const LINES: LanguageFile["LINES"] = {
   "inbox.detail": "Detalle",
   "inbox.detail.why": "Categorías de riesgo, efectos secundarios, cada ruta que nombra y lo que sigue.",
   "inbox.detail.elsewhere":
-    "El panel de aprobación responde a la solicitud que se hizo primero, no a esta. Respóndela aquí.",
+    "La hoja de aprobación responde a la solicitud que se hizo primero, no a esta. Respóndela aquí.",
   "approval.notConfirmed.reEvaluate":
     "La solicitud original se denegó. Solo un workflow, un notebook o un trigger en ejecución puede ejecutar la edición, y antes debe pasar por Tervin Rules.",
   "approval.notConfirmed.unknown": "Ya no está pendiente: otra cosa la respondió. Aquí no se decidió nada.",
@@ -1319,7 +1319,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.notConfirmed.notNow":
     "Esto no se pudo responder ahora, así que no se decidió nada. La acción no se ha ejecutado y el agente sigue esperando. El aviso dice por qué.",
   "approval.notConfirmed.unavailable":
-    "Tervin no pudo pedir una huella, así que no se decidió nada. La acción no se ha ejecutado y la solicitud sigue esperando. Ajustes → macOS → Seguridad y sistema dice qué informó este Mac, y al desactivar allí “Exigir huella” estas se vuelven a responder en el panel de aprobación.",
+    "Tervin no pudo pedir una huella, así que no se decidió nada. La acción no se ha ejecutado y la solicitud sigue esperando. Ajustes → macOS → Seguridad y sistema dice qué informó este Mac, y al desactivar allí “Exigir huella” estas se vuelven a responder en la hoja de aprobación.",
   "approval.notConfirmed.undelivered":
     "El agente había dejado de esperar esta respuesta, así que no la recibió y nada se ejecutó con ella.",
   "approval.notConfirmed.onceOnly":
@@ -1340,9 +1340,9 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.action.writtenOut": "Escrito por extenso, con cada carácter invisible nombrado:",
   "approval.external.who": "herramienta externa",
   "inbox.attach.sheetOnly":
-    "La lectura de una vista previa se adjunta solo en el panel de aprobación, que muestra la dirección de la que se tomó.",
+    "La lectura de una vista previa se adjunta solo en la hoja de aprobación, que muestra la dirección de la que se tomó.",
   "inbox.external.sheetOnly":
-    "Un comando de fuera se permite solo en el panel de aprobación, donde cada uno de sus caracteres está escrito por extenso.",
+    "Un comando de fuera se permite solo en la hoja de aprobación, donde cada uno de sus caracteres está escrito por extenso.",
   "approval.external.claim":
     "El nombre es como la herramienta se llama a sí misma por el socket de control; Tervin no puede comprobarlo.",
   "approval.external.onceOnly":
@@ -1378,7 +1378,7 @@ export const LINES: LanguageFile["LINES"] = {
   "approval.attachOnce": "Adjuntar una vez",
   "approval.refuseAttach": "Rechazar",
   "approval.acknowledge": "Darse por enterado",
-  "approval.allowTask": "Permitir para esta task",
+  "approval.allowTask": "Permitir para esta tarea",
   "approval.acknowledgeTask": "Darse por enterado para esta task",
   "approval.allowWorkspace": "Permitir para este espacio de trabajo",
   "approval.acknowledgeWorkspace": "Darse por enterado para este espacio de trabajo",
@@ -1679,8 +1679,9 @@ export const LINES: LanguageFile["LINES"] = {
   "threads.kebab.reason.both":
     "Este runtime no ha informado de que un turno se pueda interrumpir, y Tervin no tiene un comando que abra una segunda ventana sobre un Thread.",
   "threads.bundle.copied":
-    "El resumen está en el portapapeles. No se envió nada: pégalo donde quieras que se lea.",
-  "threads.bundle.refused": "El resumen se creó y el portapapeles lo rechazó, así que no se copió nada.",
+    "El informe de relevo está en el portapapeles. No se envió nada: pégalo donde quieras que se lea.",
+  "threads.bundle.refused":
+    "El informe de relevo se creó y el portapapeles lo rechazó, así que no se copió nada.",
   "thread.model.label": "Modelo",
   "thread.model.why": "Con qué modelo se inicia un Thread.{scope}",
   "thread.effort.label": "Esfuerzo",
@@ -3768,7 +3769,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Cuánto explica Tervin, escrituras de programas en el portapapeles, reglas de la política y el registro de auditoría.",
   "settings.group.hideLabel": "Ocultar",
   "settings.retention.hint":
-    "Depura las transcripciones de los agentes, la salida guardada y el registro de auditoría al arrancar; cero lo desactiva. El Ledger está exento: la base de datos se niega a eliminar una ejecución sellada.",
+    "Depura las transcripciones de los agentes, la salida guardada y el registro de auditoría al arrancar; cero lo desactiva. El Ledger está exento: la base de datos se niega a eliminar un Run sellado.",
   "settings.retention.never": "Nunca depura",
   "settings.retention.days": "{n, plural, one {# día} other {# días}}",
   "settings.retention.unread": "Tervin no pudo leerlo. Una ventana que no puede leerlo no elimina nada.",
@@ -3779,7 +3780,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Nombra la primera fila que no concuerda con la anterior, o una última fila que no es el final registrado. Deja ver las manipulaciones, pero no está firmado: quien pueda escribir en esta base de datos puede también volver a sellar todas sus filas.",
   "settings.seal.unread": "El recorrido no terminó: {reason}. Nada cambió en el sello.",
   "settings.export.hint":
-    "No hay ninguna vía que exporte el Ledger entero; en Run se puede copiar una traza, como Markdown o como declaración in-toto sin firmar. El sello deja ver las manipulaciones, y prueba es la única palabra con la que no se puede describir.",
+    "No hay ninguna vía que exporte el Ledger entero; en Runs se puede copiar una traza, como Markdown o como declaración in-toto sin firmar. El sello deja ver las manipulaciones, y prueba es la única palabra con la que no se puede describir.",
   "settings.export.control": "Exportar",
   "settings.aboutKeyboard.hint":
     "Los atajos en vigor; la sección Teclado tiene todas las acciones y es donde se cambian.",
@@ -6728,7 +6729,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runs.recordedRunRowAndSeal": "Fila del Run registrada y sello",
   "runs.findingsItLeftOnA": "Hallazgos que dejó en una Task",
   "runs.theSidecarsClaimsKeptOn":
-    "Las afirmaciones del proceso auxiliar, guardadas en la Task bajo De los revisores en Review. El sello no las cubre.",
+    "Las afirmaciones del sidecar, guardadas en la Task bajo De los revisores en Review. El sello no las cubre.",
   "runs.onlyTheFirst200Are": "Solo se leen los primeros 200.",
   "runs.onTask": "{path}:{line} ({side}){kept}: {text} {state}, en la Task {taskId}.",
   "runs.namedBlock": "Block nombrado",
@@ -7080,12 +7081,12 @@ export const LINES: LanguageFile["LINES"] = {
     "\\u{hex} es la mitad de un par sustituto, que ninguna secuencia de bytes UTF-8 puede llevar sola. Escribe el propio carácter.",
   "keymap.theTextEndsInA": "El texto termina en una barra invertida suelta. Escribe \\\\ para una literal.",
   "keymap.isNotAnEscapeThis":
-    "\\{next} no es un escape que lea este campo. La lista completa: \\\\, \\r, \n, \\t, \\xHH y \\uXXXX.",
+    "\\{next} no es un escape que lea este campo. La lista completa: \\\\, \\r, \\n, \\t, \\xHH y \\uXXXX.",
   "keymap.goToATabBy": "Ir a una pestaña por su posición",
   "keymap.goToTab": "Ir a la pestaña {arg}",
   "keymap.sendTextToThePane": "Enviar texto al panel",
   "keymap.theTextAsItWill":
-    "El texto tal como se enviará, con cada byte visible: caracteres literales más \\\\, \\r, \n, \\t, \\xHH (00-7F) y \\uXXXX. No se añade nada, así que una asignación pensada para pulsar Return termina en \\r.",
+    "El texto tal como se enviará, con cada byte visible: caracteres literales más \\\\, \\r, \\n, \\t, \\xHH (00-7F) y \\uXXXX. No se añade nada, así que una asignación pensada para pulsar Return termina en \\r.",
   "keymap.then": "después {label}",
   "keymap.movesToTheStartOf": "va al principio de la línea",
   "keymap.interruptsTheRunningCommand": "interrumpe el comando en ejecución",
@@ -8015,7 +8016,7 @@ export const LINES: LanguageFile["LINES"] = {
   "findings.thatWasNotRecorded": "Eso no se registró: {reason}",
   "findings.shortenedByTervin": "Acortado por Tervin: {cut}.",
   "findings.listedUnderItsFileTervin":
-    "Listado bajo su archivo: Tervin no pudo situarlo en los cambios de esta Task cuando el proceso auxiliar lo nombró.",
+    "Listado bajo su archivo: Tervin no pudo situarlo en los cambios de esta Task cuando el sidecar lo nombró.",
   "findings.readItsOwnDiffSo":
     "{reviewer} leyó su propio diff, así que esto no se sitúa en el dibujado aquí.",
   "findings.orItsHunkIsOver": ", o su hunk supera los 64 KiB",
@@ -8274,7 +8275,7 @@ export const LINES: LanguageFile["LINES"] = {
     "Rechazado y cancelado; cualquier worktree se conserva hasta que se archive.",
   "verdict.sentBackToInProgress": "Devuelto a En curso con la nota como el siguiente prompt.",
   "verdict.sentBackToReadyFor":
-    "Devuelto a Listo para un agente con la nota adjunta. En esta ventana no hay ningún Thread al que enviar un prompt.",
+    "Devuelto a Lista para un agente con la nota adjunta. En esta ventana no hay ningún Thread al que enviar un prompt.",
   "verdict.itsCardSaysWhatBecame": "Su tarjeta dice qué pasó con los otros carriles.",
   "verdict.pickTheLaneThisVerdict":
     "Elige el carril del que trata este veredicto. Su trabajo pasa a ser el de la Task y la elección se hace una sola vez.",
@@ -8292,7 +8293,7 @@ export const LINES: LanguageFile["LINES"] = {
   "verdict.aRunningThreadWasObserved":
     "En la última actualización se observó en esta ventana un Thread en marcha. Devolver vuelve a comprobar antes de enviar esta nota; {github}Rechazar le pide que se detenga.",
   "verdict.noThreadToPromptWas":
-    "En la última actualización no se observó en esta ventana ningún Thread al que enviar un prompt. Devolver vuelve a comprobar y adjunta la nota a Listo para un agente si no hay ninguno en marcha.",
+    "En la última actualización no se observó en esta ventana ningún Thread al que enviar un prompt. Devolver vuelve a comprobar y adjunta la nota a Lista para un agente si no hay ninguno en marcha.",
   "verdict.threadLivenessCoversThisWindow":
     "La actividad de los Threads solo abarca esta ventana; aquí no se observa un Thread bajo un daemon que esta ventana no inició.",
   "verdict.squashIntoAsReviewLast": "Squash en {landsOn}, tal como lo leyó Review por última vez",
@@ -8330,7 +8331,7 @@ export const LINES: LanguageFile["LINES"] = {
   "runCheckpoints.tervinHoldsNoCheckpointOf":
     "Tervin no tiene ningún checkpoint de los comandos de este Thread. Solo se toman para un agente con una copia propia del repositorio, y desaparecen cuando se elimina esa copia.",
   "runs.you": "Tú",
-  "runs.sidecarTervinStarted": "{name} (proceso auxiliar que inició Tervin)",
+  "runs.sidecarTervinStarted": "{name} (sidecar que inició Tervin)",
   "runs.extensionsProgram": "{id} (programa de la extensión)",
   "runs.notKnown": "desconocido",
   "runs.anActorThisBuildCannot": "un actor que esta compilación no puede leer",
@@ -8767,7 +8768,7 @@ export const LINES: LanguageFile["LINES"] = {
   "rules.tervinCouldNotReadIts":
     "Tervin no pudo leer sus reglas de política, así que no se lista ninguna. Esto no dice nada sobre qué reglas están en vigor: el motor tiene su propia copia. {rules}",
   "rules.tervinCouldNotSaveThese":
-    "Tervin no pudo guardar esto en el registro de auditoría, y esta lista se pierde cuando Tervin se cierra. Una aprobación que dio una persona se mantuvo; una permisión sobre la que Tervin habría actuado por sí solo se rechazó. {set}",
+    "Tervin no pudo guardar esto en el registro de auditoría, y esta lista se pierde cuando Tervin se cierra. Una aprobación que dio una persona se mantuvo; una autorización sobre la que Tervin habría actuado por sí solo se rechazó. {set}",
   "rules.tervinCouldNotReadThe":
     "Tervin no pudo leer el registro de auditoría, así que aquí no se muestra nada de él. Las entradas las escribe el motor de reglas y no se pierden por una lectura fallida. {audit}",
   "rules.readingTheAuditLog": "Leyendo el registro de auditoría…",
@@ -8862,7 +8863,7 @@ export const LINES: LanguageFile["LINES"] = {
   "settings.keyboard": "Teclado",
   "settings.shellIntegration": "Integración con la shell",
   "settings.hosts": "Hosts",
-  "settings.sidecars": "Procesos auxiliares",
+  "settings.sidecars": "Sidecars",
   "settings.extensions": "Extensiones",
   "settings.ledger": "Ledger",
   "settings.about": "Acerca de",
