@@ -7359,6 +7359,231 @@ export const LINES: LanguageFile["LINES"] = {
     "Oddajanje zadržuje: podokno, ki ga zajema, bere vnos, ki ga ne izpisuje (poziv za geslo), zato nič, kar vtipkate, ne doseže drugih. Nadaljuje se, ko je na poziv odgovorjeno.",
   "store.aShell": "lupina",
   "store.n1PaneRunningAnAgent": "izpuščeno je bilo 1 podokno z agentom: {agents}.",
+  "store.panesRunningAnAgentWere": "izpuščenih je bilo podoken z agenti: {n} ({agents}).",
+  "store.n1PaneOnTheAlternate": "izpuščeno je bilo 1 podokno na nadomestnem zaslonu: {fullScreen}.",
+  "store.panesOnTheAlternateScreen": "izpuščenih je bilo podoken na nadomestnem zaslonu: {n} ({fullScreen}).",
+  "store.thisMachine": "ta računalnik",
+  "store.theWindowIsTooNarrow":
+    "Okno je preozko, da bi inšpektor postavili ob terminal, ne da bi terminal zožili pod 80 stolpcev. Razširite okno in inšpektor se vrne, če je bil odprt.",
+  "store.theAgentsSurfaceIsThe":
+    "Površina Agenti je Thread, zato inšpektor ob njej nima česa dodati. Odpre se na vsaki drugi površini.",
+  "store.sWorktreeIsNotOn":
+    "Delovnega drevesa za {title}, {worktree}, ni več na disku, zato tam ni bil odprt noben terminal. {reason}",
+  "store.nothingToDetachThisPane": "Nič za odcepiti: to podokno je edino v svojem zavihku.",
+  "store.broadcastNeedsASecondPane":
+    "Oddajanje potrebuje v tem zavihku drugo podokno: zajema podokna, ki so odprta, ko ga vklopite, pozneje odprta pa se ne pridružijo.",
+  "store.broadcastWasNotSwitchedOn":
+    "Oddajanje ni bilo vklopljeno: potrebuje vsaj dve podokni, ki ju ne izpusti, ta zavihek pa ima {n}. {leftOut}",
+  "store.whatYouTypeInThis": "Kar vtipkate v to podokno, doseže le to.",
+  "store.focusOneAndChooseIn": "Dajte eno v fokus in v paleti izberite »{add}«, da ga dodate.",
+  "store.moreWereAlsoRefused": "zavrnjenih je bilo še {n}.",
+  "store.customPalettesLoadedRefused":
+    "{n, plural, one {Naložena # lastna paleta} two {Naloženi # lastni paleti} few {Naložene # lastne palete} other {Naloženih # lastnih palet}}. Zavrnjeno: {first}.{more}",
+  "store.moreWereAlsoBroughtForward": "naprej je bilo prinesenih še {n}.",
+  "store.theStoredWindowThemeIs":
+    "Shranjena tema okna {jSON} ni ena od tem te različice, zato je okno temno. Temo izberite v Nastavitvah → Videz.",
+  "store.theStoredTerminalPaletteIs":
+    "Shranjena terminalska paleta {jSON} tu ni nameščena, zato so podokna narisana v {findPalette}. Zamenjavo izberite v Nastavitvah → Videz.",
+  "store.tervinCouldNotReadWhat":
+    "Tervin ni mogel prebrati, katero delo v ozadju je opravil v tej seji, zato ga Deck ne navaja nič. {reason}",
+  "store.aProgramOnAskedTo":
+    "Program na {where} je prosil za zapis {bytes} bajtov v odložišče. Pisanje v odložišče je nastavljeno na Zavrni, zato ni bilo nič zapisano.",
+  "store.aProgramOnWroteTo":
+    "Program na {where} je pisal v odložišče. Temu gostitelju vedno dovolite; to razveljavite v Nastavitvah → Tervin Rules.",
+  "store.aProgramOnAskedTo2":
+    "Program na {where} je prosil za zapis {bytes} bajtov v odložišče. Temu gostitelju dovolite, vendar je sistem zapis zavrnil, zato je odložišče nespremenjeno. Da se zapis izvede, mora biti okno v fokusu.",
+  "store.theClipboardWriteFromWas":
+    "Zapis v odložišče z {host} je bil dovoljen, vendar ga je sistem zavrnil, zato je odložišče nespremenjeno. Spletni pogled vanj ne more pisati, dokler njegovo okno ni v fokusu.",
+  "store.thereIsNoTerminalProfile": "Terminalskega profila z imenom {id} ni.",
+  "store.couldNotBeRead": "{name} ni bilo mogoče prebrati: {reason}",
+  "store.isStoredAsALaunch":
+    "{name} je shranjen kot zagonska nastavitev in to ni več. Pozabite ga in razporeditev shranite znova.",
+  "store.aLaunchConfigurationNeedsA": "Zagonska nastavitev potrebuje ime.",
+  "store.thereIsNothingHereThat":
+    "Tu ni ničesar, kar bi se dalo znova odpreti, zato ni kaj shraniti. Podokna z agentom ni mogoče znova zagnati; njegov Thread je v Zgodovini.",
+  "store.describesNoPaneThatCan":
+    "»{name}« ne opisuje nobenega podokna, ki bi ga bilo mogoče odpreti, zato se ni nič odprlo.",
+  "store.tervinCouldNotReadIts":
+    "Tervin ni mogel prebrati svojih čakajočih zahtev za dovoljenje, zato ena, ki čaka, morda ni na zaslonu, ena, na katero je bilo odgovorjeno drugje, pa morda še je. {reason}",
+  "store.backTo": "Nazaj na {title}",
+  "store.thePane": "podokno",
+  "store.backTo2": "Nazaj na {panes}",
+  "store.theSessionEndedBeforeA":
+    "Seja se je končala, preden je bilo mogoče poslati zadržani poziv. Hranjen je nad poljem za sporočilo: »{summarise}«",
+  "store.theSessionEndedBeforeHeld":
+    "Seja se je končala, preden so bili poslani zadržani pozivi (število: {n}). Hranjeni so nad poljem za sporočilo.",
+  "store.sendingAHeldPromptFailed": "Pošiljanje zadržanega poziva ni uspelo: {unsent} (»{summarise}«)",
+  "store.hasNoWindowsToAttach": "»{session}« nima oken za pripenjanje, zato se ni nič odprlo.",
+  "store.aTmuxSession": "seja tmux",
+  "store.tmuxAddedAWindowTo":
+    "tmux je v {session} dodal okno, ki tu ni prikazano. Odpnite in znova pripnite, da ga vidite kot zavihek.",
+  "store.tmuxControlModeEnded": "nadzorni način tmux se je končal",
+  "store.controlModeToEnded": "Nadzorni način za {session} se je končal. {ended}",
+  "store.files": "{n, plural, one {# datoteka} two {# datoteki} few {# datoteke} other {# datotek}}",
+  "store.commands": "{n, plural, one {# ukaz} two {# ukaza} few {# ukazi} other {# ukazov}}",
+  "store.openProjectDirectoryInThe": "V paleti ukazov odprite »Projektna mapa«, da jo preberete.",
+  "store.itsTriggersAreAlreadyMatching":
+    "{n, plural, one {Njen # sprožilec se že ujema} two {Njena # sprožilca se že ujemata} few {Njeni # sprožilci se že ujemajo} other {Njenih # sprožilcev se že ujema}} z izpisom tega projekta, kar ne požene ničesar; omogočitev tam obsega ukaze, ki jih poganjajo, in Thready, ki jih začnejo.",
+  "store.itsPolicyYamlHas1":
+    "Njen policy.yaml ima 1 pravilo, ki zavrača ali vpraša, in ne čaka, da bi bila ta mapa omogočena. Nastavitve, Odobritve povedo, ali velja.",
+  "store.itsPolicyYamlHasRules":
+    "Njen policy.yaml ima {restricting} pravil, ki zavračajo ali vprašajo in ne čakajo, da bi bila ta mapa omogočena. Nastavitve, Odobritve povedo, katera veljajo.",
+  "store.theRestOfTheDirectory": "{rules} Ostalo iz mape ni omogočeno, dokler ni znova prebrana.",
+  "store.nothingFromItIsEnabled": "Nič iz nje ni omogočeno, dokler ni znova prebrana.",
+  "store.hasACommittedTervinDirectory":
+    "{projectRoot} ima commitano mapo .tervin/, ki se je spremenila, odkar ste jo omogočili: {files}, {commands}. {off}{matching} {read}",
+  "store.theRestOfTheDirectory2": "{rules} Ostalo iz mape ni omogočeno in nič ni teklo.",
+  "store.nothingInItIsEnabled": "Nič v njej ni omogočeno in nič ni teklo.",
+  "store.hasACommittedTervinDirectory2":
+    "{projectRoot} ima commitano mapo .tervin/: {files}, {commands}. {off}{matching} {read}",
+  "store.theProjectRootIsNow":
+    "Koren projekta je zdaj {root}; {kept}, premik pa velja za naslednji začeti Thread.",
+  "store.aFew": "nekaj",
+  "tasklist.inProgress": "v teku",
+  "tasklist.toDo": "za narediti",
+  "tasklist.withNoStateGiven": "brez navedenega stanja",
+  "templates.opensinIsNeitherFolderNor": "`opensIn` ni niti `folder` niti `worktree`",
+  "templates.questionsIsNotAList": "`questions` ni seznam največ {mAXQUESTIONS} vprašanj",
+  "templates.question": "vprašanje {index} {why}",
+  "templates.isNotAQuestion": "ni vprašanje",
+  "templates.hasNoUsableName": "nima uporabnega `name`",
+  "templates.hasTheNameOfAn": "ima ime prejšnjega",
+  "templates.hasAKindTervinDoes": "ima `kind`, ki ga Tervin ne pozna",
+  "templates.hasAChoicesCommandWhich": "ima `choices_command`, ki ga vprašanje postavitve ne sme imeti",
+  "templates.hasAThatIsNot": "ima `{key}`, ki ni navadno besedilo",
+  "templates.hasChoicesThatAreNot": "ima `choices`, ki niso seznam navadnega besedila",
+  "templates.didNotSayWhatIt": "{silent} ni povedal, kaj vsebuje.",
+  "templates.aLayoutHoldsAtMost":
+    "Postavitev vsebuje največ {mAXLAYOUTWINDOWS} oken, zato ni bila shranjena.",
+  "templates.thisLayoutsSoItWas": "V tej postavitvi: {problem}, zato ni bila shranjena.",
+  "terminalimage.thePictureIsDamagedAnd": "Slika je poškodovana in je ni mogoče narisati.",
+  "terminalimage.thisWindowCouldNotDraw": "To okno slike ni moglo narisati.",
+  "threadstate.tervinCanSeeWhatThis":
+    "Tervin vidi, kaj ta Thread počne, vendar ga ne more ustaviti, zato je to zapis in ne zapora.",
+  "threadstate.scfsGatesDecideThisRun":
+    "O tem zagonu odločajo zapore SCF. Odgovorite nanje v SCF ali na Boardu, SCF, Odobritve; usmerjajte ga v SCF.",
+  "threadstate.structured": "Strukturirano",
+  "threadstate.enhancedCli": "Izboljšan CLI",
+  "threadstate.genericTerminal": "Splošni terminal",
+  "threadstate.answers": "Odgovarja",
+  "threadstate.cannotAct": "ne more delovati",
+  "toastverbs.view": "Ogled",
+  "toastverbs.review": "Review",
+  "toastverbs.terminal": "Terminal",
+  "toastverbs.auditLog": "Revizijski dnevnik",
+  "toastverbs.refusedRecordedInTheAudit": "Zavrnjeno. Zabeleženo v reviziji.",
+  "toastverbs.verdictRequestedOn": "Zahtevana razsodba o {title}",
+  "triggers.notEnabled": "ni omogočen",
+  "triggers.projectDirectoryShowsWhatIs": "Projektna mapa pokaže, kaj je v njej in kaj obsega omogočitev.",
+  "triggers.enabledForFilesThatHave": "omogočen za datoteke, ki so se od takrat spremenile",
+  "triggers.enabledButForOtherFiles":
+    "omogočen, vendar za druge datoteke kot tiste, iz katerih je bil ta sprožilec prebran",
+  "triggers.tervinLoadsTheEnabledOnes": "Tervin omogočene naloži sam v nekaj sekundah.",
+  "triggers.runACommand2": "požene ukaz",
+  "triggers.runCommands": "požene ukaze ({run})",
+  "triggers.startAThread": "začne Thread",
+  "triggers.startThreads": "začne Thready ({startThread})",
+  "triggers.triggerMatchedAndItComes":
+    "Sprožilec »{triggerName}« se je ujel in prihaja iz mape .tervin/ tega projekta, ki je {because}. Zahteval je: {asked}. Tervin tega ni naredil.",
+  "triggers.noOtherTriggerRunsA":
+    "Noben drug sprožilec v tem podoknu namesto njega ne požene ukaza, dokler se ukaz, v katerem se je ujel, ne konča.",
+  "triggers.triggerMatchedAgainWhileIt":
+    "Sprožilec »{triggerName}« se je znova ujel, medtem ko je še čakal, da se konča ukaz, v katerem se je ujel, zato `{first}` ni bil poslan dvakrat. En ukaz se požene za ujeti ukaz in ne eden za vsako njegovo vrstico.",
+  "triggers.triggerMatchedAgainWhileThe":
+    "Sprožilec »{triggerName}« se je znova ujel, medtem ko je ukaz, ki ga je pognal nazadnje, še tekel, zato `{first}` ni bil pognan drugič.",
+  "triggers.triggerMatchedAgainWithinSeconds":
+    "Sprožilec »{triggerName}« se je znova ujel v {round} sekundah po lastnem zagonu, zato `{first}` ni bil znova pognan. To prepreči, da bi se sprožilec prožil na izpis ukaza, ki ga je sam pognal.",
+  "triggers.triggerMatchedInAPane":
+    "Sprožilec »{triggerName}« se je ujel v podoknu, ki ni več odprto, zato `{first}` ni bil pognan.",
+  "triggers.triggerMatchedAndThatPane":
+    "Sprožilec »{triggerName}« se je ujel, to podokno pa je pridržano za sprožilec iz .tervin/ tega projekta, katerega ukaz je bil zadržan, dokler se ukaz, v katerem se je ujel, ne konča, zato `{first}` ni bil poslan namesto njega.",
+  "triggers.triggerMatchedAndTervinIs":
+    "Sprožilec »{triggerName}« se je ujel in Tervin v pozivu tega podokna že nekaj poganja, zato `{first}` ni bil poslan.",
+  "triggers.triggerMatchedAndThePane":
+    "Sprožilec »{triggerName}« se je ujel in podokno, v katerem se je ujel, ni sporočilo meje ukaza: podokno znotraj `ssh` ali tako, katerega lupina nima Tervinove integracije. Tervin ne more ugotoviti, ali je to podokno pri pozivu, zato `{first}` vanj ni bil vtipkan.",
+  "triggers.triggerWaitedMinutesAndDid":
+    "Sprožilec »{triggerName}« je čakal {round} minut in ni videl, da bi ukaz, v katerem se je ujel, prišel do poziva, zato `{first}` ni bil poslan. Tervin ukaz sprožilca vtipka v poziv in nikamor drugam.",
+  "triggers.triggerCouldNotWatchFor":
+    "Sprožilec »{triggerName}« ni mogel spremljati, ali se ukaz, v katerem se je ujel, konča, zato `{first}` ni bil poslan: {reason}",
+  "triggers.triggerMatchedInAPane2":
+    "Sprožilec »{triggerName}« se je ujel v podoknu, ki je bilo zaprto, preden se je ukaz, v katerem se je ujel, končal, zato `{first}` ni bil pognan.",
+  "triggers.triggerWaitedForTheCommand":
+    "Sprožilec »{triggerName}« je čakal, da se konča ukaz, v katerem se je ujel, takrat pa je Tervin v pozivu tega podokna že poganjal nekaj drugega, zato `{first}` ni bil poslan.",
+  "triggers.triggerCouldNotBeRun":
+    "Sprožilca »{triggerName}« ni bilo mogoče pognati: {reason} Ali je `{first}` prišel do podokna, ni znano.",
+  "triggers.triggerAsksToStartA":
+    "Sprožilec »{triggerName}« zahteva začetek Threada in ne zahteva, da se pripne izpis, s katerim se je ujel, zato se ni nič začelo in nič ni zapustilo tega računalnika. To dejanje pripne izpis ukaza, v katerem se je ujel, in to le pri sprožilcu, ki to zahteva.",
+  "triggers.triggerAsksToStartA2":
+    "Sprožilec »{triggerName}« zahteva začetek Threada s pripetim izpisom ujetega ukaza, podokno, v katerem se je ujel, pa ni sporočilo meje ukaza: podokno znotraj `ssh` ali tako, katerega lupina nima Tervinove integracije. Ni shranjenega izpisa za pripenjanje, zato se noben Thread ni začel.",
+  "triggers.triggerMatchedAgainWhileIt2":
+    "Sprožilec »{triggerName}« se je znova ujel, medtem ko je že čakal, da se konča ukaz, v katerem se je ujel. Za ta ukaz se začne en Thread in ne eden za vsako ujeto vrstico.",
+  "triggers.triggerStartedAThreadLess":
+    "Sprožilec »{triggerName}« je začel Thread pred manj kot {round} sekundami, zato za ta ukaz ni začel drugega. To prepreči, da bi zanka spodletelih ukazov postala agent za vsakega.",
+  "triggers.triggerWaitedMinutesAndDid2":
+    "Sprožilec »{triggerName}« je čakal {round} minut in ni videl, da bi se ukaz, v katerem se je ujel, končal, zato se noben Thread ni začel in nič ni bilo poslano.",
+  "triggers.triggerCouldNotWatchFor2":
+    "Sprožilec »{triggerName}« ni mogel spremljati, ali se ukaz, v katerem se je ujel, konča, zato se noben Thread ni začel: {reason}",
+  "triggers.triggerCouldNotReadThe":
+    "Sprožilec »{triggerName}« ni mogel prebrati izpisa ukaza `{command}`, zato se noben Thread ni začel: {reason}",
+  "triggers.triggerStartedAThreadWith":
+    "Sprožilec »{triggerName}« je začel Thread s pripetim izpisom ukaza `{command}`.",
+  "triggers.triggerCouldNotStartA":
+    "Sprožilec »{triggerName}« ni mogel začeti Threada za `{command}`: {reason}",
+  "triggers.triggerHasMatchedLinesThe": "Sprožilec »{name}« se je ujel z vrsticami: {n}. Najnovejša: {line}",
+  "triggers.markTheMatchedLine": "označi ujeto vrstico",
+  "triggers.saySoInTheNotice2": "sporoči v traku obvestil",
+  "triggers.noteTheMatchOnThe2": "zabeleži ujemanje na Blocku",
+  "triggers.runACommand3": "požene ukaz",
+  "triggers.startAThread2": "začne Thread",
+  "triggers.notPerformed": "{highlight} (ni izvedeno)",
+  "triggers.withTheOutputAttached": "{startThread} s pripetim izpisom",
+  "triggers.notStartedNoOutputAttached": "{startThread} (ni začet: izpis ni pripet)",
+  "triggers.nothingThisTriggerMatchesIn": "nič: ta sprožilec se ujema tiho",
+  "triggers.whenOutputMatches": "ko se izpis ujema z /{pattern}/ · {trigger}",
+  "triggers.waiting": "čaka",
+  "triggers.aCommandThisTriggerAsked":
+    "Ukaz, ki ga je ta sprožilec prosil pognati, čaka na odločitev. Nič se ne pošlje, dokler nanjo ni odgovorjeno, odgovoriti nanjo pa ni nekaj, kar bi sprožilec lahko naredil zase.",
+  "triggers.off": "izklopljen",
+  "triggers.theCommittedFileSwitchedThis": "Commitana datoteka je ta sprožilec izklopila.",
+  "triggers.notRunning": "ne teče",
+  "triggers.inForce": "v veljavi",
+  "triggers.commandsItRuns":
+    "{n, plural, one {# ukaz} two {# ukaza} few {# ukazi} other {# ukazov}}, ki jih požene",
+  "triggers.threadsItStarts":
+    "{n, plural, one {# Thread} two {# Threada} few {# Thready} other {# Threadov}}, ki jih začne",
+  "triggers.withheldThisProjectsTervinIs":
+    "Zadržano: {held}. Mapa .tervin/ tega projekta je odobrena, ta sprožilec pa je bil prebran iz drugih datotek kot odobrenih, ki jih Tervin naloži sam v nekaj sekundah. Vzorec se zdaj ujema, kar ne požene ničesar.",
+  "triggers.offUntilThisProjectsTervin":
+    "Izklopljeno, dokler mapa .tervin/ tega projekta ni{again} odobrena: {held}. Vzorec se zdaj ujema, kar ne požene ničesar.",
+  "viewport.linesBelow":
+    "{n, plural, one {# vrstica} two {# vrstici} few {# vrstice} other {# vrstic}} spodaj",
+  "dictationMark.esc": "esc",
+  "sidebar.tervin": "Tervin",
+  "toastHost.notices": "Obvestila",
+  "toastHost.dismiss": "Opusti",
+  "agents.answerTo": "Odgovor na: {question}",
+  "agents.howThisWasSettled": "Kako je bilo to poravnano",
+  "agents.resolve": "Razreši",
+  "agents.nothingIsWaitingOnYou": "Nič ne čaka na vas.",
+  "agents.readingTheThreadsThisProject": "Berem Thready, ki jih je ta projekt pognal.",
+  "agents.theThreadsThisProjectHas":
+    "Threadov, ki jih je ta projekt pognal, ni bilo mogoče prebrati, zato ta prazni seznam ni njihovo število.",
+  "agents.noAgentThreadsYet": "Še ni Threadov agentov.",
+  "previews.previews": "Predogledi",
+  "previews.isDrivingThisPage": "{name} upravlja to stran",
+  "previews.noAgentIsDrivingThis": "Noben agent ne upravlja te strani",
+  "previews.lastAction": "Zadnje dejanje: {last}",
+  "previews.stopDrivingAndCloseThis": "Nehaj upravljati in zapri ta predogled",
+  "previews.stop": "Ustavi",
+  "previews.letAnAgentDrive": "Dovoli agentu upravljanje",
+  "agents.you": "Vi",
+  "agents.observed": "{label} · opaženo",
+  "agents.approved": "Odobreno.",
+  "agents.startAgentAbove": "Zaženi agenta zgoraj",
+  "agents.startsOne": "zažene enega.",
+  "agents.historyUnderMoreInThe": "Zgodovina, pod Več v stranski vrstici,",
+  "agents.holdsThemUnderDecisions": "jih drži pod Odločitvami.",
+  "agents.agents": "Agenti",
 };
 
 export const READ: LanguageFile["READ"] = {};
