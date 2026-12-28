@@ -6051,6 +6051,399 @@ export const LINES: LanguageFile["LINES"] = {
     "Trinti agentų įvykius ir audito įrašus, senesnius nei dienų: {days}",
   "promptHistory.thisCoversAgentHistorySaved":
     "Tai apima agentų istoriją, įrašytą skydelių išvestį ir audito žurnalą. Komandos ir jų Block blokuose įrašyta išvestis išsaugomos.",
+  "proofmeshFresh.proofmeshReadingHowCurrentIts":
+    "Proofmesh: skaitoma, kiek naujas yra jo momentinis vaizdas.",
+  "proofmeshFresh.stopKeepingItFresh": "Nebeatnaujinti",
+  "proofmeshFresh.keepItFresh": "Nuolat atnaujinti",
+  "proofmeshFresh.runs": "Vykdoma: {command}",
+  "proofmeshFresh.proofmeshSaid": "Proofmesh pranešė: {last}",
+  "savedCommands.thereIsNoPaneTo": "Nėra skydelio, į kurį būtų galima nusiųsti komandą.",
+  "savedCommands.fillIn": "Užpildykite {name}",
+  "savedCommands.saveACommand": "Įrašyti komandą",
+  "savedCommands.savedCommands": "Įrašytos komandos",
+  "savedCommands.searchSavedCommands": "Ieškoti įrašytų komandų",
+  "savedCommands.searchSavedCommands2": "Ieškokite įrašytų komandų",
+  "savedCommands.nothingSavedMatches": "Niekas iš įrašytų neatitinka „{query}“.",
+  "savedCommands.nothingSavedYet": "Kol kas nieko neįrašyta.",
+  "savedCommands.belowWritesOneWithThe": "apačioje tokią sukuria, įvardijant kintančias dalis:",
+  "savedCommands.toFill": "liko užpildyti: {n}",
+  "savedCommands.forgetThisCommand": "Pamiršti šią komandą",
+  "savedCommands.forget": "Pamiršti",
+  "savedCommands.enterFillsThePromptWith":
+    "Enter įrašo komandą į komandų raginimą kaip įvestą tekstą. Kartu su ja nesiunčiamas Return; galioja jūsų shell klavišų susiejimai.",
+  "savedCommands.close": "Užverti",
+  "savedCommands.thisIsWhatWillBe": "Štai kas bus įvesta",
+  "savedCommands.notFilledInOneWith":
+    "neužpildyta: {unfilled}. Turintis numatytąją reikšmę siunčiamas su ja; neturintis siunčiamas kaip vietos žymeklis, taip, kaip parašyta.",
+  "savedCommands.itIsTypedIntoThe": "Įvedama į skydelį be Return; galioja jūsų shell klavišų susiejimai.",
+  "savedCommands.back": "Atgal",
+  "savedCommands.typeIntoThePane": "Įvesti į skydelį",
+  "savedCommands.name": "Vardas",
+  "savedCommands.commandNameThePartsThat": "Komanda. Įvardykite kintančias dalis:",
+  "savedCommands.or": "arba",
+  "savedCommands.whatItDoesOptional": "Ką ji daro (neprivaloma)",
+  "savedCommands.noPartsToFillIn": "Nėra dalių, kurias reikėtų užpildyti; ji eina tiesiai į skydelį.",
+  "savedCommands.youWillBeAskedFor": "Jūsų bus paklausta: {unique}",
+  "savedCommands.save": "Įrašyti",
+  "savedPrompts.noPromptIsKeptYet": "Kol kas neišsaugota jokia užklausa.",
+  "savedPrompts.keepAPrompt": "Išsaugoti užklausą",
+  "savedPrompts.belowWritesOneWithThe": "apačioje tokią sukuria, įvardijant kintančias dalis:",
+  "searchOverlay.n1LongCommand": "1 ilga komanda",
+  "searchOverlay.longCommands": "ilgų komandų: {inPart}",
+  "searchOverlay.searchedInPart": ", ieškota iš dalies: {result}",
+  "searchOverlay.noMatch": "atitikmenų nėra{inPart}",
+  "searchOverlay.inCommands": "komandose: {commands}",
+  "searchOverlay.andOnScreen": "{commands} ir ekrane",
+  "searchOverlay.regularExpression": "Reguliarusis reiškinys",
+  "searchOverlay.findInScrollback": "Ieškoti slinkties istorijoje",
+  "searchOverlay.findInTerminal": "Ieškoti terminale",
+  "searchOverlay.noPane": "nėra skydelio",
+  "searchOverlay.matchCase": "Skirti didžiąsias ir mažąsias raides",
+  "searchOverlay.wholeWord": "Tik visas žodis",
+  "searchOverlay.previousMatch": "Ankstesnis atitikmuo",
+  "searchOverlay.previous": "Ankstesnis (⇧⏎)",
+  "searchOverlay.nextMatch": "Kitas atitikmuo",
+  "searchOverlay.next": "Kitas (⏎)",
+  "searchOverlay.closeFindInTerminal": "Užverti paiešką terminale",
+  "searchOverlay.closeEsc": "Užverti (Esc)",
+  "terminalPane.onTheAlternateScreen": "alternatyviajame ekrane",
+  "terminalPane.aPaneWasReattachedIts": "Skydelis vėl prijungtas{boundary}; jo seansas tebeveikia.",
+  "terminalPane.notEverythingCameBack": "Grįžo ne viskas: {missing}.",
+  "terminalPane.blocksResumeAtItsShells":
+    "Block blokai vėl kuriami nuo kito shell raginimo; jau vykdoma komanda neįrašoma.",
+  "terminalPane.aCommandStartedInThis":
+    "Šiame skydelyje komanda pradėta be raginimo pabaigos žymės prieš ją. Block blokai vis dar įrašomi; šulinys negali jų nupiešti, o jūsų įvedamos eilutės negalima perskaityti.",
+  "terminalPane.aPromptWasDrawnHere":
+    "Čia buvo nubraižytas raginimas, o po jo sekė išvestis be raginimo pabaigos ar komandos žymės tarp jų. Niekas šiame skydelyje neįrašoma kaip Block blokas.",
+  "terminalPane.theShellAtThisPrompt":
+    "Shell prie šio raginimo žymi savo komandas, bet žymos neturi šio skydelio parašo, todėl Tervin jų neįrašo. Atverkite naują skydelį šiame kompiuteryje, kad būtų Block blokai.",
+  "terminalPane.thisShellPrintedTheSecret":
+    "Šis shell išspausdino paslaptį, kuria pasirašomos jo žymos, todėl Tervin čia daugiau nieko neįrašo. Atverkite naują skydelį, kad būtų Block blokai.",
+  "terminalPane.sshConfigResolvesTo": "`~/.ssh/config` pakeičia {target} į {configuredTarget}.",
+  "terminalPane.blocksAreNotFormingIn":
+    "Šiame skydelyje Block blokai nesiformuoja: veikia `{command}`, o iš jos vidaus negauta jokių raginimo žymų.{resolved}",
+  "terminalPane.thisPaneHasNoTerminal": "Šis skydelis dar neturi terminalo, todėl nėra ko pažymėti.",
+  "terminalPane.hintModeIsNotAvailable":
+    "Nuorodų žymėjimo režimas neveikia, kol veikia viso ekrano programa: ten žymų nupiešti negalima.",
+  "terminalPane.noLinkPathOrHash": "Šio skydelio ekrane nėra nuorodos, kelio ar hash.",
+  "terminalPane.thisPaneHasNoTerminal2":
+    "Šis skydelis dar neturi terminalo, todėl nėra slinkties istorijos, po kurią judėti.",
+  "terminalPane.viModeScrollbackIsNot":
+    "Slinkties istorijos vi režimas neveikia, kol veikia viso ekrano programa: alternatyvusis ekranas slinkties istorijos neturi.",
+  "terminalPane.theseRowsWereNotCaptured": "šios eilutės neužfiksuotos",
+  "terminalPane.thisShell": "šis shell",
+  "terminalPane.commandsInThisPaneWill":
+    "Komandos šiame skydelyje nebus fiksuojamos kaip Block blokai: Tervin neturi shell hook kabliuko, skirto {shell}.",
+  "terminalPane.lostTheConnectionToThe":
+    "Prarastas ryšys su skydelių prižiūrėtoju: {reason} Kiekvienas jo laikytas skydelis tai praneša ir siūlo vėl ieškoti savo seanso; apie nieką nepranešta kaip apie pasibaigusį, nes niekas nepastebėtas baigiantis.",
+  "terminalPane.interactiveSession": "interaktyvus seansas",
+  "terminalPane.localPty": "vietinis pty",
+  "terminalPane.tmuxCcOverSsh": "tmux -CC per ssh",
+  "terminalPane.on": "serveryje {host}: {cwd}",
+  "terminalPane.alternateScreen": "alternatyvusis ekranas",
+  "terminalPane.aProgramIsPaintingThe": "Programa piešia visą tinklelį; kol ji jį laiko, niekas neįrašoma.",
+  "terminalPane.sessionEnded": "seansas baigtas",
+  "terminalPane.theProcessExitedNothingIs":
+    "Procesas baigėsi; niekas neįrašoma, kol neprasidės naujas seansas.",
+  "terminalPane.noSessionYet": "seanso dar nėra",
+  "terminalPane.tervinAskedForASession": "Tervin paprašė čia seanso ir negavo atsakymo.",
+  "terminalPane.notRecordingCommands": "komandos neįrašomos",
+  "terminalPane.somePromptMarks": "kai kurios raginimo žymos",
+  "terminalPane.shellIntegrationOn": "shell integracija įjungta",
+  "terminalPane.tervinsHookIsLoadedHere":
+    "Čia įkeltas Tervin hook kabliukas, todėl kiekviena jo pranešta komanda tampa paleidimu.",
+  "terminalPane.running": "vykdoma: {running}",
+  "terminalPane.thisPaneReachesBeyondThis":
+    "Šis skydelis pasiekia už šio kompiuterio ribų. Tervin nepaleido perdavimo kanalo, todėl negali jo įvardyti.",
+  "terminalPane.isRunningInThisPane":
+    "{runtimeId} veikia šiame skydelyje. Tai atveria Tervin įrašą apie jį, „{title}“.",
+  "terminalPane.noBranch": "nėra šakos",
+  "terminalPane.readingInputItDoesNot":
+    "Skaitoma įvestis, kurios programa nerodo: ekranas neįrašomas, transliavimas sulaikytas, įklijavimas nesaugomas",
+  "terminalPane.searchScrollback": "Ieškoti slinkties istorijoje",
+  "terminalPane.noMatchFor": "Nėra atitikmens „{missed}“",
+  "terminalPane.hjklMoveWBWords":
+    "hjkl judėti · w b žodžiai · gg G galai · / ieškoti · n kitas · v V žymėti · y kopijuoti · Esc išeiti",
+  "terminalPane.finishedCommands": "· baigtų komandų: {finished}",
+  "terminalPane.recordingIsPausedThisProgram": "Įrašymas pristabdytas: tinklelis priklauso šiai programai",
+  "terminalPane.nothingIsInterceptedWhileThis":
+    "Kol tai rodoma, niekas neperimama, o paleidimų sąrašas grįžta, kai tai dingsta.",
+  "terminalPane.jumpToBottom": "Šokti į apačią, {distance}",
+  "terminalPane.jumpToBottom2": "Šokti į apačią",
+  "terminalPane.connecting": "Jungiamasi",
+  "terminalPane.disconnected": "Atjungta",
+  "terminalPane.reconnect": "Prisijungti iš naujo",
+  "terminalPane.controlModeEnded": "Valdymo režimas baigėsi",
+  "terminalPane.nothingAboveIsUpdating": "{reason} Niekas viršuje nebeatsinaujina. {ended}",
+  "terminalPane.connections": "Ryšiai",
+  "terminalPane.startingANewSession": "Pradedamas naujas seansas",
+  "terminalPane.supervisorUnreachable": "Prižiūrėtojas nepasiekiamas",
+  "terminalPane.whateverWasRunningHereIs":
+    "Kas čia veikė, neatnaujinama ir gali tebeveikti ten, kur šis langas nemato.",
+  "terminalPane.nothingAboveIsUpdatingThe":
+    "{reason} Niekas viršuje nebeatsinaujina. Seansas gali tebeveikti ten, kur šis langas nemato, todėl apie nieką nepranešama kaip apie pasibaigusį. Prijungimas iš naujo prašo jo prižiūrėtojo",
+  "terminalPane.startsAFreshShell": "paleidžia naują shell",
+  "terminalPane.runs": "vykdo {hostCommand}",
+  "terminalPane.newSessionLeavingWhateverWas":
+    "; Naujas seansas {hostCommand}, paliekant tai, kas veikė, ten, kur yra.",
+  "terminalPane.reattach": "Prijungti iš naujo",
+  "terminalPane.newSession": "Naujas seansas",
+  "terminalPane.tervinNoLongerHasThe":
+    "Tervin nebeturi komandos, kuria buvo pasiektas serveris, todėl negali prisijungti iš naujo. Atverkite serverį dar kartą iš „Ryšių“.",
+  "terminalPane.ended": "{command} baigėsi.",
+  "terminalPane.exitedWithStatus": "{command} baigėsi su kodu {exitCode}.",
+  "terminalPane.reconnectRunsItAgain": "{ended} Prisijungus iš naujo ji vykdoma dar kartą: {nEWSESSION}",
+  "terminalPane.runningAgain": "{command} vykdoma iš naujo: {nEWSESSION}",
+  "terminalPane.aNewShellOnThe":
+    "naujas shell serveryje, po viršuje esančia išvestimi. Ryšys su ankstesniuoju baigėsi, ir niekas viršuje neatkuriama.",
+  "terminalPane.copy": "Kopijuoti",
+  "terminalPane.nothingSelected": "niekas nepažymėta",
+  "terminalPane.paste": "Įklijuoti",
+  "terminalPane.selectAll": "Pažymėti viską",
+  "terminalPane.select": "Pažymėti: {kind}",
+  "terminalPane.openWithDefaultApplication": "Atverti numatytąja programa",
+  "terminalPane.sendSelectionToAgent": "Siųsti pažymėtą tekstą agentui",
+  "terminalPane.searchInThisPane": "Ieškoti šiame skydelyje",
+  "terminalPane.renamePane": "Pervadinti skydelį",
+  "terminalPane.clearTerminal": "Išvalyti terminalą",
+  "terminalPane.movePaneToTab": "Perkelti skydelį į kortelę: {tabDisplayTitle}",
+  "terminalPane.confirmPaste": "Patvirtinkite įklijavimą",
+  "terminalPane.pasteLines": "Įklijuoti eilutes ({lines})?",
+  "terminalPane.enablingBracketedPasteInYour":
+    "Įjungus aptvertąjį įklijavimą savo shell, šis klausimas išnyksta.",
+  "terminalPane.cancel": "Atšaukti",
+  "terminalPane.confirmOpeningAPathOutside": "Patvirtinkite kelio už projekto ribų atvėrimą",
+  "terminalPane.openAPathOutsideThe": "Atverti kelią už projekto ribų?",
+  "terminalPane.opensInTheEditorYou": "Atsiveria rengyklėje, kurią pasirinkote „Nustatymuose“.",
+  "terminalPane.opensWithYourDefaultApplication": "Atsiveria numatytąja šio failo programa.",
+  "terminalPane.open": "Atverti",
+  "themeEditor.defaultTextInTheWell": "Numatytasis tekstas šulinyje",
+  "themeEditor.cursor": "Žymeklis",
+  "themeEditor.copy": "{name} kopija",
+  "themeEditor.thisIsNotAPalette": "Tai dar nėra paletė.",
+  "themeEditor.aSavedPaletteAlreadyHas":
+    "Įrašyta paletė jau turi id {id}, ir įrašius šią ji būtų pakeista. Suteikite šiai savo id arba atverkite tą paletę ir ją redaguokite.",
+  "themeEditor.writtenTo": "Įrašyta į {path}",
+  "themeEditor.theColoursOf": "{name} spalvos",
+  "themeEditor.into": "į {name}",
+  "themeEditor.loadedFromNothingIsSaved":
+    "{read}Įkelta {editing} iš {picked}{editing2}. Niekas neįrašoma, kol neįrašote.",
+  "themeEditor.editing": "Redaguojama {name}",
+  "themeEditor.newPaletteFrom": "Nauja paletė iš {name}",
+  "themeEditor.cancel": "Atšaukti",
+  "themeEditor.saveChanges": "Įrašyti pakeitimus",
+  "themeEditor.saveAndApply": "Įrašyti ir pritaikyti",
+  "themeEditor.name": "Vardas",
+  "themeEditor.id": "Id",
+  "themeEditor.drawnFor": "Skirta",
+  "themeEditor.aDarkBackground": "Tamsiam fonui",
+  "themeEditor.aLightBackground": "Šviesiam fonui",
+  "themeEditor.saysWhatTheseHuesWere":
+    "Nurodo, kokiam fonui parinkti šie atspalviai. Šviesiam puslapiui skirta paletė tamsiame terminale sunkiai įskaitoma.",
+  "themeEditor.note": "Pastaba",
+  "themeEditor.oneLineOnWhatThis": "Viena eilutė apie tai, kam ši paletė skirta. Rodoma pasirinkiklyje.",
+  "themeEditor.exportToAFile": "Eksportuoti į failą",
+  "themeEditor.importFromAFile": "Importuoti iš failo…",
+  "themeEditor.deleteConfirm": "Ištrinti {name} · patvirtinti",
+  "themeEditor.keepIt": "Palikti",
+  "themeEditor.deletePalette": "Ištrinti paletę",
+  "themeEditor.previewTerminal": "Peržiūra · {name} terminalas",
+  "themeEditor.oneColourIsNotA": "Viena spalva dar nėra hex reikšmė, todėl rodoma paskutinė pilna paletė.",
+  "themeEditor.contrastCannotBeMeasuredUntil":
+    "Kontrasto negalima išmatuoti, kol kiekviena spalva nėra hex reikšmė.",
+  "themeEditor.whatTheWellIsRead": "per ką skaitomas šulinys, kur WCAG AA yra {aa}:1",
+  "themeEditor.aProgramsOwnOutputUnreadable": "pačios programos išvestis, neįskaitoma žemiau {aaLarge}:1",
+  "themeEditor.contrast": "Kontrastas",
+  "themeEditor.aWarningNotABlock": "Įspėjimas, o ne draudimas: paletė įrašoma bet kuriuo atveju.",
+  "themeEditor.ansiBlackIsExactlyThe":
+    "ansi juoda yra tiksliai šulinio spalva, todėl programa, užpildanti ja plotą, nieko nenupiešia",
+  "themeEditor.measuredOnTheTerminalThe":
+    "{name} · {ratio} · {ratio2} · matuota {name2} terminale, kuris šiuo metu galioja",
+  "themeEditor.paletteSlotsOnTheTerminal":
+    "paletės vietų {name} terminale: {n} · silpniausia {name2}, {ratio} · žemiau WCAG AA: {n2}, o tai įprasta šviesioms ir blankioms vietoms",
+  "themeEditor.ansiBlackAFillRather":
+    "ansi juoda · {ratio} · tai užpildas, o ne teksto spalva, todėl ji išmatuota, bet viršuje neskaičiuojama",
+  "themeEditor.swatch": "{key} pavyzdys",
+  "threadPanel.noThreadOpenDescribeA":
+    "Neatverta jokia Thread gija. Žemiau esančiame rašymo langelyje aprašykite užduotį ir nusiųskite ją",
+  "threadPanel.theSendButton": "siuntimo mygtuku",
+  "threadPanel.nothingHasHappenedOnThis": "Šioje Thread gijoje dar nieko neįvyko.",
+  "threadPanel.typesThisAtTheFocused":
+    "Įveda tai į skydelio, į kurį sutelktas dėmesys, raginimą. Kartu nesiunčiamas Return; galioja jūsų shell klavišų susiejimai.",
+  "threadPanel.plan": "Planas",
+  "threadPanel.resume": "Tęsti",
+  "threadPanel.tools": "Įrankiai",
+  "threadPanel.edits": "Pakeitimai",
+  "threadPanel.gate": "Gate",
+  "threadPanel.cost": "Kaina",
+  "threadRecord.inProgress": "vykdoma",
+  "threadRecord.toDo": "atlikti",
+  "tmuxSessions.detach": "Atsijungti",
+  "tmuxSessions.cancel": "Atšaukti",
+  "tmuxSessions.attachAsTabs": "Prijungti kaip korteles",
+  "triggers.newTrigger": "Naujas trigger",
+  "triggers.yourTriggersCouldNotBe": "Nepavyko perskaityti jūsų trigger sąrašo: {unavailable}",
+  "triggers.readingYourTriggers": "Skaitomi jūsų trigger…",
+  "triggers.tervinStoresUpToTriggers":
+    "Tervin saugo iki {maxStored} trigger, o šiame sąraše jau yra {n}. Nieko nepridėta.",
+  "triggers.theLastSaveIsStill":
+    "Paskutinis įrašymas dar vyksta. Kai baigsis, paspauskite „Įrašyti“ dar kartą.",
+  "triggers.nothingWasSaved": "Nieko neįrašyta. {blank}",
+  "triggers.nothingWasSaved2": "Nieko neįrašyta. {reason}",
+  "triggers.nothingWasSaved3": "Nieko neįrašyta. {aboutTrigger}",
+  "triggers.savedTriggersMatchingOutputNow":
+    "Įrašyta. Dabar išvestį tikrina: {n, plural, one {# trigger} few {# trigger} many {# trigger} other {# trigger}}.",
+  "triggers.theListNowShowsTheirs":
+    "{reason} Dabar sąraše rodomas jų variantas su jūsų pakeitimais ant viršaus; patikrinkite jį ir įrašykite.",
+  "triggers.matchingOutputNowOfStored":
+    "Dabar išvestį tikrina: {inForce}, iš {n} čia įrašytų ir {n2} šiame projekte. Vienu metu sukompiliuojama iki {maxEnabled} įjungtų trigger; įrašoma iki {maxStored}.",
+  "triggers.ofTheseAreSwitchedOn":
+    "Iš jų įjungta: {enabled}, o vienu metu sukompiliuojama {maxEnabled}. Įrašius šį sąrašą, likę lieka įvardyti, bet niekam nesutampa.",
+  "triggers.youHaveNoTriggers": "Neturite jokių trigger.",
+  "triggers.addATrigger": "Pridėti trigger",
+  "triggers.belowWritesAPatternAnd":
+    "apačioje įrašo šabloną ir nieko daugiau: niekas nevykdoma ir niekas nesiunčiama, kol to nepaprašo veiksmas.",
+  "triggers.save": "Įrašyti",
+  "triggers.changesHereAreNotSaved":
+    "Čia atlikti pakeitimai neįrašyti ir niekam nesutampa, kol nebus įrašyti.",
+  "triggers.isSwitchedOn": "{name} įjungtas",
+  "triggers.close": "Užverti",
+  "triggers.edit": "Redaguoti",
+  "triggers.remove": "Pašalinti",
+  "triggers.tervinCouldNotPutThis": "Tervin negalėjo perduoti šio šablono varikliui: {reason}",
+  "triggers.editing": "Redaguojama „{name}“",
+  "triggers.name": "Vardas",
+  "triggers.patternMatchedOneLineAt":
+    "Šablonas. Lyginamas po vieną eilutę, valdymo sekos jau pašalintos, todėl",
+  "triggers.and": "ir",
+  "triggers.areTheEndsOfThe": "žymi eilutės galus.",
+  "triggers.sampleOutputPasteWhatA":
+    "Pavyzdinė išvestis. Įklijuokite tai, ką išvedė skydelis: šį tekstą peržiūri variklis, kurį naudoja skydelis, be skydelio, be failo ir be proceso už jo.",
+  "triggers.whatAMatchDoesChosen":
+    "Ką daro sutapimas, pasirenkama čia. Trigger, kuris nieko iš to neprašo, sutampa tyliai.",
+  "triggers.saySoInTheNotice": "Pranešti pranešimų juostoje",
+  "triggers.oneLineNamingThisTrigger":
+    "Viena eilutė, įvardijanti šį trigger ir eilutę, kuriai jis sutapo; kol jis sutampa toliau, ji skaičiuojama, o ne kartojama.",
+  "triggers.noteTheMatchOnThe": "Pažymėti sutapimą Block bloke",
+  "triggers.writesTheMatchedLineOnto":
+    "Įrašo sutapusią eilutę į Block bloką, kuriame vyko komanda. Tam reikia Block bloko: skydeliui be shell integracijos arba atvertam tiesiai į kitą kompiuterį sutapimas pranešamas, bet pastabai nėra kur atsirasti.",
+  "triggers.noOpenPaneIsForming":
+    "Šiuo metu nė vienas atviras skydelis nekuria Block blokų, todėl pastabai nėra kur atsidurti.",
+  "triggers.runACommand": "Vykdyti komandą",
+  "triggers.waitsForTheMatchedCommand":
+    "Palaukia, kol sutapusi komanda baigsis, tada pateikia ją Tervin Rules kaip neprižiūrimą vykdytoją: ji įvedama raginime tik tada, jei tai leidžia taisyklė arba žmogus. Jau ką nors vykdantis trigger to nepradeda dar kartą, o sutapimas skydelyje be komandų ribų atmetamas nurodant priežastį.",
+  "triggers.startAThreadAboutThe": "Pradėti Thread giją apie sutapimą",
+  "triggers.waitsForTheMatchedCommand2":
+    "Palaukia, kol sutapusi komanda baigsis, tada pradeda vieną Thread giją su jūsų užklausa ir pridėta tos komandos išvestimi.",
+  "triggers.attachTheOutputOfThe": "Pridėti sutapusios komandos išvestį",
+  "triggers.theOnlyThingOnThis":
+    "Vienintelis dalykas šiame puslapyje, kuris ką nors siunčia už šio kompiuterio ribų, ir vienintelis sutikimas tam. Be jo jokia Thread gija nepradedama.",
+  "triggers.thisTriggerAlsoAsksTo": "Šis trigger taip pat prašo: {kept}.",
+  "triggers.pasteOutputAboveToSee":
+    "Įklijuokite viršuje išvestį, kad pamatytumėte, kurioms jos eilutėms tinka šis šablonas.",
+  "triggers.thePatternCompiledAndMatched":
+    "Šablonas sukompiliuotas ir netiko nė vienai šio pavyzdžio eilutei, o tai kitoks atsakymas nei šablono, kurio nepavyko sukompiliuoti.",
+  "triggers.matchingLines":
+    "{n, plural, one {# sutampanti eilutė} few {# sutampančios eilutės} many {# sutampančios eilutės} other {# sutampančių eilučių}}",
+  "triggers.theNumbersAreTheOnes":
+    ". Numeriai yra tie patys, kuriuos numeruoja Block blokas, skaičiuojant nuo pirmos išvesties eilutės.",
+  "triggers.lineCutToWhatThe": "eilutė apkarpyta iki to, ką perskaito skaitytuvas",
+  "triggers.furtherMatchesWereFoundAnd":
+    "Rasta dar neišvardytų sutapimų: {suppressed}. Šablonas, kuris tiek pasiekia įklijuotame pavyzdyje, tiek pat pasieks ir su tikra išvestimi.",
+  "triggers.onlyTheHeadOfThis":
+    "Peržiūrėta tik šio pavyzdžio pradžia. Likusi dalis ilgesnė, nei Tervin patikrina vienu kartu, todėl apie ją nieko neteigiama.",
+  "triggers.thisProjectHasNoCommitted": "Šiame projekte nėra į commit įtrauktų trigger. Jie yra",
+  "triggers.inTheRepositoryWhichTervin": "repozitorijoje, kurią Tervin skaito ir niekada į ją nerašo.",
+  "triggers.openTheProjectDirectory": "Atverti projekto katalogą",
+  "triggers.showsWhereItGoes": "parodo, kur jis turi būti.",
+  "triggers.offInTheFile": "faile išjungta",
+  "triggers.runs": "Vykdoma: {command}",
+  "triggers.startsAThread": "Pradeda Thread giją: {prompt}",
+  "triggers.matchedCommandsOutputAttached": "(pridėta sutapusios komandos išvestis)",
+  "triggers.noOutputAttachedSoNothing": "(išvestis nepridėta, todėl niekas nepradedama)",
+  "triggers.asksToRunACommand":
+    "„{name}“ prašo vykdyti komandą, o jos komandos eilutė tuščia. Tuščia komandos eilutė paspaudžia Return to skydelio raginime, kuriame sutapo.",
+  "triggers.asksToStartAThread":
+    "„{name}“ prašo pradėti Thread giją, o jos užklausa tuščia. Užklausa yra viskas, kas būtų išsiųsta.",
+  "triggers.theNoteOnTheBlock": "pastaba Block bloke",
+  "triggers.theOutputItAttachesTo": "išvestis, kurią jis prideda prie Thread gijos",
+  "triggers.thePromptItWouldType": "raginimas, kuriame jis įvestų savo komandą",
+  "triggers.noOpenPaneIsForming2":
+    "Nė vienas atviras skydelis nekuria Block blokų, todėl {what} {n, plural, one {neturi} few {neturi} many {neturi} other {neturi}} prie ko prisitvirtinti. Apie sutapimą vis tiek pranešama.",
+  "universalSearch.anyTime": "Bet kada",
+  "universalSearch.pastDay": "Pastaroji para",
+  "universalSearch.pastWeek": "Pastaroji savaitė",
+  "universalSearch.pastMonth": "Pastarasis mėnuo",
+  "universalSearch.and": "{controls} ir {last}",
+  "universalSearch.theFiltersCouldNotBe":
+    "Nepavyko sudaryti {n, plural, one {filtro} few {filtrų} many {filtro} other {filtrų}} {named}: {reasons} {n, plural, one {Jo} few {Jų} many {Jų} other {Jų}} čia nėra, nes nepavyko skaityti, o ne todėl, kad nėra iš ko rinktis.",
+  "universalSearch.blocks": "Block blokai",
+  "universalSearch.noBlockMatchesBlocksNeed":
+    "Nė vienas Block blokas neatitinka „{query}“. Block blokams reikia shell integracijos: įvykdykite komandą terminale, ir jos tekstą, išvestį bei išėjimo kodą bus galima rasti čia.",
+  "universalSearch.prompts": "Užklausos",
+  "universalSearch.noPromptOrReplyMatches":
+    "Nė viena užklausa ar atsakymas neatitinka „{query}“. Agento samprotavimai tyčia neįtraukti į indeksą, todėl tik juose pasirodžiusios frazės rasti negalima.",
+  "universalSearch.files": "Failai",
+  "universalSearch.noFileMatchesTheIndex":
+    "Nė vienas failas neatitinka „{query}“. Indeksas apima atvertą projektą ir paiso .gitignore, todėl failas už projekto šaknies ribų arba git ignoruojamas failas neperžiūrimas.",
+  "universalSearch.commits": "Commit įrašai",
+  "universalSearch.noCommitMatchesSubjectsAuthor":
+    "Nė vienas commit neatitinka „{query}“. Ieškoma temose, autorių varduose ir sha pradžioje, šios repozitorijos naujausioje istorijoje.",
+  "universalSearch.sessions": "Seansai",
+  "universalSearch.noSessionMatches": "Nė vienas seansas neatitinka „{query}“.",
+  "universalSearch.branch": "Šaka",
+  "universalSearch.agent": "Agentas",
+  "universalSearch.host": "Serveris",
+  "universalSearch.tag": "Žyma",
+  "universalSearch.thereIsNoFocusedPane":
+    "Nėra skydelio, į kurį sutelktas dėmesys, kad būtų galima įrašyti „{command}“.",
+  "universalSearch.thisBuildDoesNotKnow":
+    "Ši versija nežino, kur ieško šaltinis „{source}“, todėl negali pasakyti, kas čia atitiktų. Pagrindinė programa naujesnė už šią sąsają.",
+  "universalSearch.typeToSearchWhatThe":
+    "Rašykite, kad ieškotumėte to, ką laiko atviri skydeliai, jūsų vykdytų komandų, kiekvienos Thread gijos užklausų ir atsakymų, šio projekto failų vardų ir teksto bei šios repozitorijos commit įrašų.",
+  "universalSearch.blocksPromptsFileNamesAnd":
+    "{failure} Block blokuose, užklausose, failų varduose ir commit įrašuose neieškota.",
+  "universalSearch.enterTypesACommandAt":
+    "Enter įveda komandą į skydelio, į kurį sutelktas dėmesys, raginimą. Kartu nesiunčiamas Return; galioja jūsų shell klavišų susiejimai. Užklausa atveria savo Thread giją; slinkties istorijos eilutė atveria skydelį, kuriame ji yra, o failo eilutė atveria failą toje vietoje.",
+  "universalSearch.searching": "Ieškoma…",
+  "universalSearch.onlyWhatSThreadsRan":
+    "Tik tai, ką įvykdė {agent} Thread gijos. Komanda, kurią įvedėte paprastame skydelyje, neturi Thread gijos, todėl jos čia nėra, net jei ji atitinka.",
+  "universalSearch.thereIsNoTableBehind":
+    "Už šių nėra jokios lentelės, todėl tai ne tas pats atsakymas kaip „niekas neatitiko“.",
+  "universalSearch.undrawn":
+    "Šis šaltinis pranešė apie {n, plural, one {# atitikmenį} few {# atitikmenis} many {# atitikmens} other {# atitikmenų}}, o ši versija negalėjo {n, plural, one {jo} few {jų} many {jų} other {jų}} parodyti.",
+  "universalSearch.notSearched": "neieškota",
+  "universalSearch.matches":
+    "{n, plural, one {# atitikmuo} few {# atitikmenys} many {# atitikmens} other {# atitikmenų}}",
+  "universalSearch.soFar": "kol kas {counted}",
+  "universalSearch.theMostAskedFor": "{counted} · dažniausiai prašytas",
+  "universalSearch.aPaneThatHasClosed": "užvertas skydelis",
+  "universalSearch.and2": "{set} ir {last}",
+  "universalSearch.open": "atverta",
+  "webPage.webPage": "tinklalapis: {site}",
+  "welcome.aTerminalFirstAgentsRun":
+    "Pirmiausia terminalas. Agentai veikia šalia jūsų shell, o Tervin įrašo, ką kiekvienas iš jų padarė.",
+  "welcome.whereAgentsAreStarted": "Kur paleidžiami agentai",
+  "welcome.from": "Iš",
+  "welcome.agents": "Agentų",
+  "welcome.n3OrACardOn": "(⌘3) arba kortelės srityje",
+  "welcome.board": "Board",
+  "welcome.n2AnAgentStartedThere":
+    "(⌘2). Ten paleistas agentas veikia pagal Tervin Rules savo git worktree, nebent pasirinktumėte projekto katalogą.",
+  "welcome.anAgentYouTypeInto": "Agentas, kurį patys įvedate į skydelį, pavyzdžiui,",
+  "welcome.isRecordedAsAThread":
+    ", įrašomas kaip Thread gija, bet per gate nepraeina: Tervin mato, ką jis daro, ir negali jo sustabdyti.",
+  "welcome.whatObservedMeans": "Ką reiškia „pastebėta“",
+  "welcome.tervinSawTheActionAnd":
+    "Tervin matė veiksmą ir negalėjo jo sustabdyti. Kai runtime laukia Tervin atsakymo, sąsajoje rašoma „patvirtinta“ arba „uždrausta“; kai nelaukia, rašoma „pastebėta“, niekada „patvirtinta“.",
+  "welcome.offUntilYouTurnThem": "Išjungta, kol neįjungsite",
+  "welcome.externalControl": "Išorinis valdymas:",
+  "welcome.andApplescriptSettingsBridge": "ir AppleScript („Nustatymai“ › „Tiltas“)",
+  "welcome.andProjectFilesOverMcp":
+    ", ir projekto failai per MCP, kiekvienas su atskiru jungikliu („Nustatymai“ › „Tiltas“)",
+  "welcome.touchIdInFrontOf": "Touch ID prieš „High“ ir „Critical“ patvirtinimus",
+  "welcome.bannersRaisedByAProgram":
+    "Skydelyje veikiančios programos rodomi pranešimų skydeliai („Nustatymai“ › „Pranešimai“)",
 };
 
 export const READ: LanguageFile["READ"] = {};
