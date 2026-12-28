@@ -1290,6 +1290,385 @@ export const LINES: LanguageFile["LINES"] = {
   "block.noCommand": "(kein Befehl erfasst)",
   "block.noExitStatus": "kein Exit-Status gemeldet",
   "block.noExitStatus.why": "Die Runtime hat das Ergebnis gemeldet, aber keinen Exit-Status",
+  "block.truncated.shell": "Ausgabe am Erfassungslimit gekürzt",
+  "block.truncated.agent": "nur Auszug: eine begrenzte Stichprobe der Runtime, nicht das volle Protokoll",
+  "host.unknown": "ein Rechner, den Tervin nicht benennen kann",
+  "block.host.recorded": "Auf {host} erfasst",
+  "block.host.unknown":
+    "Für diesen Block wurde kein Host erfasst. Tervin weiß nicht, auf welchem Rechner er lief, und nimmt nicht diesen an.",
+  "gate.stoppable": "stoppbar",
+  "gate.unstoppable": "nicht stoppbar",
+  "inbox.label": "Entscheidungen, die auf dich warten",
+  "inbox.count": "{n, plural, one {# Entscheidung wartet auf dich} other {# Entscheidungen warten auf dich}}",
+  "inbox.order": "nach Reichweite sortiert",
+  "inbox.held": "wartet {age}",
+  "inbox.gate.stoppable.why": "Tervin hält diese Aktion an und führt sie nicht aus, bis du antwortest.",
+  "inbox.gate.unstoppable.why":
+    "Tervin hat diese Aktion gesehen und kann sie nicht anhalten. Deine Antwort wird dazu festgehalten.",
+  "inbox.reach.named":
+    "{n, plural, one {# genannter Pfad, der weiteste} other {# genannte Pfade, der weiteste}}",
+  "inbox.reach.none": "Tervin hat hier keine Pfade gefunden, wie weit es reicht, ist also nicht bekannt.",
+  "inbox.reach.none.why":
+    "blast_radius liest eine Befehlszeile auf die genannten Pfade. Diese Anfrage enthält keine, die es lesen konnte.",
+  "inbox.observed": "Tervin hätte das nicht stoppen können; Antworten hält fest, was du entschieden hast.",
+  "inbox.tooLate":
+    "Der Agent wartet darauf nicht mehr. Deine Antwort wird trotzdem festgehalten und erzeugt jede Freigabe, die du wählst.",
+  "inbox.detail": "Details",
+  "inbox.detail.why": "Risikokategorien, Nebeneffekte, jeder genannte Pfad und was folgt.",
+  "inbox.detail.elsewhere":
+    "Das Blatt beantwortet die zuerst gestellte Anfrage, nicht diese. Antworte stattdessen hier.",
+  "approval.notConfirmed.reEvaluate":
+    "Die ursprüngliche Anfrage wurde abgelehnt. Nur ein laufender Workflow, ein Notebook oder ein Trigger kann die Änderung ausführen, und sie muss zuerst Tervin Rules bestehen.",
+  "approval.notConfirmed.unknown":
+    "Nicht mehr offen: Etwas anderes hat geantwortet. Hier wurde nichts entschieden.",
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID hat das nicht bestätigt, deshalb wurde nichts entschieden. Die Aktion ist nicht gelaufen und die Anfrage wartet noch. Drücke dieselbe Antwort erneut.",
+  "approval.notConfirmed.notNow":
+    "Das konnte jetzt nicht beantwortet werden, deshalb wurde nichts entschieden. Die Aktion ist nicht gelaufen und der Agent wartet noch. Die Meldung sagt, warum.",
+  "approval.notConfirmed.unavailable":
+    "Tervin konnte nicht nach einem Fingerabdruck fragen, deshalb wurde nichts entschieden. Die Aktion ist nicht gelaufen und die Anfrage wartet noch. Einstellungen → macOS → Sicherheit und System sagt, was dieser Mac gemeldet hat, und wenn du dort „Fingerabdruck verlangen“ ausschaltest, werden diese wieder im Blatt beantwortet.",
+  "approval.notConfirmed.undelivered":
+    "Der Agent hatte aufgehört, auf diese Antwort zu warten, deshalb hat er sie nicht gehört und nichts lief darauf.",
+  "approval.notConfirmed.onceOnly":
+    "Tervin hat diese Antwort nicht angenommen, deshalb wurde nichts entschieden, und die Anfrage wartet noch.",
+  "approval.onceOnly":
+    "Dieser Agent handelt direkt auf Tervins Antwort, deshalb kann diese eine Anfrage einmal erlaubt oder abgelehnt werden, und nichts Dauerhaftes entsteht daraus.",
+  "approval.where.inspector": "dem Inspektor",
+  "approval.where.queue": "der Warteschlange",
+  "approval.risk": "{level} Risiko",
+  "approval.position": "1 von {n}",
+  "approval.heading.required": "Genehmigung nötig",
+  "approval.heading.observed": "Aktion beobachtet",
+  "approval.held": "Sie wartet auf deine Antwort. Ablehnen lehnt wirklich ab.",
+  "approval.heldPast": "Sie wartete auf deine Antwort, und ihre Frist ist abgelaufen.",
+  "approval.observed": "Tervin hätte das nicht stoppen können, und Antworten macht es nicht rückgängig.",
+  "approval.action.label": "die Zeile, die ausgeführt wird",
+  "approval.action.claim": "so wie sie laufen wird: Eine Variable steht als sie selbst da, nie als ihr Wert",
+  "approval.action.writtenOut": "Ausgeschrieben, jedes unsichtbare Zeichen benannt:",
+  "approval.external.who": "externes Tool",
+  "inbox.attach.sheetOnly":
+    "Ein Lesen einer Vorschau wird nur auf dem Genehmigungsblatt angehängt, das die Adresse zeigt, von der es stammt.",
+  "inbox.external.sheetOnly":
+    "Ein Befehl von außen wird nur auf dem Genehmigungsblatt erlaubt, wo jedes Zeichen darin ausgeschrieben ist.",
+  "approval.external.claim":
+    "Der Name ist, wie sich das Tool über den Steuerungs-Socket selbst nennt; Tervin kann ihn nicht prüfen.",
+  "approval.external.onceOnly":
+    "Ein Befehl von außen läuft nur auf deine Antwort hier: einmal, genau wie gezeigt, oder gar nicht. Nichts Dauerhaftes entsteht daraus.",
+  "approval.section.why": "Warum du gefragt wirst",
+  "approval.section.affects": "Was betroffen ist",
+  "approval.section.sideEffects": "Erwartete Nebeneffekte",
+  "approval.section.pointed": "Worauf das zeigt",
+  "approval.leavesWorktree": "Das reicht außerhalb der Kopie des Repos, die dieser Thread bekommen hat.",
+  "approval.tooLate.lead": "Der Agent wartet darauf nicht mehr.",
+  "approval.tooLate.rest":
+    "Antworten hält deine Entscheidung trotzdem fest und erzeugt jede Freigabe, die du wählst, kann aber die schon freigelassene Aktion nicht stoppen.",
+  "approval.cannotStop.lead": "Tervin kann diese Aktion nicht stoppen.",
+  "approval.cannotStop.rest":
+    "Die eigene Runtime des Agenten führt sie aus und entscheidet über ihre Berechtigungen. Tervin hat sie eingestuft und erfasst und kann den ganzen Thread stoppen, aber Ablehnen hier stoppt diese nicht. Das ist keine Sandbox.",
+  "approval.matchedRule": "Passende Regel: {rule}",
+  "approval.deciding": "Entscheidung wird festgehalten…",
+  "approval.answerable.label": "Beantwortbar von",
+  "approval.answerable.window": "diesem Fenster",
+  "approval.answerable.socket":
+    "diesem Fenster und tervin ctl answer, das nur ablehnen kann (externe Steuerung ist an)",
+  "approval.refusedVia": "Über {tool} abgelehnt.",
+  "approval.refusedVia.audit": "Audit",
+  "approval.defer.held":
+    "Nichts ist entschieden. Die Anfrage bleibt offen und die Aktion blockiert; du beantwortest sie in {where}.",
+  "approval.defer.observed":
+    "Nichts ist entschieden. Die Anfrage bleibt offen und wandert nach {where}. Tervin hätte diese Aktion so oder so nicht stoppen können.",
+  "approval.defer.label": "In {where} antworten",
+  "approval.edit.why":
+    "Lehnt die ursprüngliche Zeile ab. Nur ein laufender Workflow, ein Notebook oder ein Trigger kann die Änderung ausführen, und sie muss zuerst Tervin Rules bestehen. Die Anfrage eines Agenten lässt sich nicht bearbeiten: Seine Runtime bietet keinen Weg, ihm einen anderen Befehl zu geben.",
+  "approval.edit.label": "Geänderte Zeile ausführen, wenn Tervin Rules sie erlauben",
+  "approval.allowOnce": "Einmal erlauben",
+  "approval.attachOnce": "Einmal anhängen",
+  "approval.refuseAttach": "Ablehnen",
+  "approval.acknowledge": "Zur Kenntnis nehmen",
+  "approval.allowTask": "Für diesen Task erlauben",
+  "approval.acknowledgeTask": "Für diesen Task zur Kenntnis nehmen",
+  "approval.allowWorkspace": "Für diesen Workspace erlauben",
+  "approval.acknowledgeWorkspace": "Für diesen Workspace zur Kenntnis nehmen",
+  "approval.workspace.why": "Gilt nur für genau diese Aktion, nicht für ähnliche",
+  "approval.dontRun": "Nicht ausführen",
+  "approval.recordRefusal": "Ablehnung festhalten",
+  "approval.alwaysDeny": "Immer ablehnen",
+  "approval.alwaysDeny.why":
+    "Lehnt das ab und fügt eine Regel hinzu, die diese Zeile ab jetzt ablehnt, egal wie sie mit Leerzeichen gesetzt ist und wer fragt. Du kannst sie in den Einstellungen entfernen.",
+  "approval.alwaysDeny.name": "Immer abgelehnt aus einer Genehmigung",
+  "approval.alwaysDeny.reason": "Der Nutzer lehnt das immer ab.",
+  "deck.group.waiting": "Wartet auf dich",
+  "deck.group.working": "Arbeitet",
+  "deck.group.failed": "Fehlgeschlagen",
+  "deck.group.done": "Fertig",
+  "deck.group.idle": "Untätig oder unbekannt",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "Was Tervin selbst tut",
+  "deck.background.heading": "Hintergrund · {n}",
+  "deck.background.line": "Nichts davon ist ein Agent, und nichts davon wartet auf dich.",
+  "deck.heading.reading": "Lese, was dieses Projekt ausgeführt hat",
+  "deck.heading.unread": "Was dieses Projekt ausgeführt hat, konnte nicht gelesen werden",
+  "deck.heading.none": "Noch keine Agenten",
+  "deck.heading.waiting":
+    "{waiting} von {total, plural, one {# Agent} other {# Agenten}} {waiting, plural, one {braucht} other {brauchen}} dich",
+  "deck.heading.calm":
+    "{n, plural, one {# Agent, keiner wartet auf dich} other {# Agenten, keiner wartet auf dich}}",
+  "deck.newThread.why": "Einen Thread starten und laufende weiterlaufen lassen",
+  "deck.newThread.whyChord": "Einen Thread starten und laufende weiterlaufen lassen ({chord})",
+  "deck.forgetAll": "Verlauf leeren",
+  "deck.forgetAll.why": "Jeden erfassten Thread vergessen. Blocks werden nicht angefasst.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {# erfassten Thread vergessen? Seine Zeitleiste verschwindet; die von ihm erzeugten Blocks bleiben.} other {# erfasste Threads vergessen? Ihre Zeitleisten verschwinden; die von ihnen erzeugten Blocks bleiben.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Jeden erfassten Thread vergessen, {n} oder mehr? Ihre Zeitleisten verschwinden; die von ihnen erzeugten Blocks bleiben.",
+  "deck.forgetAll.do": "Vergessen",
+  "deck.forgetAll.cancel": "Abbrechen",
+  "deck.filter.placeholder": "Nach Titel, Runtime oder Verzeichnis filtern",
+  "deck.filter.label": "Threads filtern",
+  "deck.filter.count": "{shown} von {total}",
+  "deck.filter.clear": "Leeren",
+  "deck.filter.clear.why": "Wieder alle Threads zeigen",
+  "deck.decisions": "{n, plural, one {# Entscheidung} other {# Entscheidungen}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# Entscheidung} other {# Entscheidungen}} in {threads, plural, one {# wartendem Thread} other {# wartenden Threads}}, auch solche, die zu keinem Thread gehören",
+  "deck.rename": "Umbenennen",
+  "deck.rename.label": "{title} umbenennen",
+  "deck.rename.why": "„{title}“ einen eigenen Namen geben",
+  "deck.title.why": "{title}\nDoppelklick zum Umbenennen",
+  "deck.age.why": "Seit dem letzten Ereignis dieses Thread",
+  "deck.interrupted": "hat den Neustart nicht überlebt · war {doing}",
+  "deck.interrupted.why":
+    "Dieser Thread hat den Neustart nicht überlebt. Der Agent lief als Kind des geschlossenen Fensters, es gab also nichts zum Wiederverbinden. Er war {doing}{where}.",
+  "deck.interrupted.in": " in {cwd}",
+  "deck.providerGated": "Anbieter-Gate",
+  "deck.gate.why": "Tervin hält die Aktionen dieses Thread an und wartet auf eine Antwort, bevor sie laufen.",
+  "deck.cost.why": "Was diese Runtime bisher als Ausgaben gemeldet hat.",
+  "deck.cost.none": "nicht gemeldet",
+  "deck.cost.none.why":
+    "Kein Kosten-Snapshot ist angekommen. Eine Runtime, die ihre Runden nicht bepreist, sendet keinen, und ein gespeicherter Thread hat keine Ereignisse, bis er geöffnet wird.",
+  "deck.plan": "Plan",
+  "deck.plan.why": "Plan dieses Thread öffnen",
+  "deck.forget": "Vergessen",
+  "deck.forget.why": "„{title}“ vergessen: Die Zeitleiste verschwindet, seine Blocks bleiben",
+  "agents.role.none": "keine Role",
+  "agents.role.why": "Die Role, die der Task, der diesen Thread gestartet hat, beim Start hatte.",
+  "agents.role.level.why":
+    "Die Role, unter der dieser Thread gestartet wurde, und ihre Berechtigungsstufe, die beim Start festgelegt wurde. Die Stufe ist strenger als deine Regeln, nie lockerer, und deckt die Aktionen ab, nach denen dieser Agent Tervin fragt.",
+  "agents.role.none.why":
+    "Dieser Thread wurde nicht aus einem Task mit Role gestartet, deshalb ist keine genannt. Ein Profil nennt eine Konfiguration und eine Runtime-ID ein Programm, und keines ist eine Role.",
+  "agents.spec.none": "keine Spec",
+  "agents.spec.none.why":
+    "Nichts in diesem Build schreibt eine Spec, deshalb hat kein Thread eine zum Verlinken. Die Specs-Ansicht füllt das in Phase 3.",
+  "agents.duration.why":
+    "Zwischen dem ersten, was dieser Thread beim Tun gesehen wurde, und dem letzten. Das Letzte eines laufenden Thread ist nicht fertig, deshalb zählt es hoch.",
+  "agents.duration.none.why":
+    "An diesem Thread wurde nichts beobachtet, es gibt also keine zwei Enden zum Messen. Ein aus der Datenbank gelesener Thread hat keine Ereignisse, bis er geöffnet wird.",
+  "agents.isolation.worktree": "Worktree",
+  "agents.isolation.container": "Container",
+  "agents.isolation.gvisor": "gVisor",
+  "agents.isolation.shared": "Geteilt",
+  "agents.absent": "nicht erfasst",
+  "agents.isolation.none.why":
+    "Tervin hat diesen Thread nicht platziert, wo seine Änderungen landen, hat Tervin also nicht entscheiden sehen.",
+  "agents.kebab.terminal": "Im Terminal öffnen",
+  "agents.timeline.close": "Alle Agenten",
+  "agents.timeline.close.why":
+    "Wieder alle Agenten zeigen. „{title}“ läuft weiter, bleibt ausgewählt, und das Eingabefeld unten sendet weiter an ihn.",
+  "agents.inbox.way": "Deine Antworten werden im Verlauf festgehalten.",
+  "agents.start": "Agent starten",
+  "agents.group.waiting": "Wartet auf dich",
+  "agents.group.running": "Läuft",
+  "agents.group.finished": "Fertig",
+  "agents.flagged": "Markiert, weil {reason}",
+  "agents.openTerminal": "Im Terminal öffnen",
+  "agents.openPane": "Sein Pane öffnen",
+  "agents.answerTerminal": "Im Terminal antworten",
+  "agents.open": "Öffnen",
+  "agents.stop": "Stoppen",
+  "agents.running.for": "läuft {span}",
+  "agents.pinned.label": "Agenten, neben dem Terminal angeheftet",
+  "agents.pinned.title": "Agents",
+  "agents.pinned.word": "Angeheftet",
+  "agents.pinned.close": "Angeheftetes Agents-Panel schließen",
+  "agents.pinned.narrow":
+    "Das Agents-Panel ist angeheftet und wird nicht gezeichnet: Daneben hätte das Terminal weniger als 80 Spalten. Verbreitere das Fenster, um es zu sehen.",
+  "agents.pinned.none": "Noch keine Agent-Threads.",
+  "agents.stop.why": "Die laufende Runde stoppen. Die Sitzung bleibt offen.",
+  "agents.reviewChanges": "Änderungen prüfen",
+  "agents.reviewChanges.why":
+    "Tervin hat diesem Agenten einen eigenen Worktree gegeben; das Review liest ihn.",
+  "agents.terminal": "Terminal öffnen",
+  "agents.terminal.why":
+    "Eine eigene Shell im Worktree dieses Agenten. Was du dort ausführst, ist deins und zählt nicht für den Agenten.",
+  "agents.outside": "Nicht von Tervin gestartet",
+  "agents.outside.note":
+    "Tervin sieht die Befehle dieses Agenten, kann sie aber weder pausieren noch stoppen.",
+  "agents.observedAt": "beobachtet {time}",
+  "agents.question.absent":
+    "Tervin hat keine offene Frage von diesem Agenten, kann die Antworten hier also nicht zeichnen. Fragt er, steht die Frage in seinem Terminal.",
+  "agents.question.mayEnd": "Solange du eine Frage nicht anfängst, kann {agent} sie unbeantwortet beenden.",
+  "agents.question.pickSeveral": "Mehrere sind wählbar und werden zusammen gesendet.",
+  "agents.question.send": "Antwort senden",
+  "agents.question.sent": "Gewählt: {answer}. {agent} hat das noch nicht bestätigt.",
+  "agents.question.together":
+    "Zusammen gestellte Fragen werden zusammen beantwortet, sobald jede eine Antwort hat.",
+  "agents.question.timedOut": "abgelaufen, unbeantwortet",
+  "agents.approval.elsewhere":
+    "Tervin hält diese Anfrage nicht an, sie lässt sich also hier nicht beantworten. Der Agent fragt in seinem Terminal.",
+  "agents.review.elsewhere": "Der Agent hat um ein Review gebeten. Wovon, sagt sein Terminal.",
+  "agents.rebuild": "Index neu aufbauen",
+  "agents.rebuild.why":
+    "Das Projekt erneut durchgehen. Die Zeile, die darunter erscheint, sagt, was gefunden wurde oder warum es stoppte.",
+  "thread.profile.shadowed":
+    "Zwei Profile sind unter der ID „{id}“ gespeichert, und alles, was ein Profil auflöst, nimmt das erste, deshalb lässt sich diese Zeile weder wählen noch starten. Gib einem eine andere ID.",
+  "thread.profile.shadowedIn":
+    "Zwei Profile sind unter der ID „{id}“ gespeichert, und alles, was ein Profil auflöst, nimmt das erste, deshalb lässt sich diese Zeile weder wählen noch starten. Gib einem in {path} eine andere ID.",
+  "thread.fill.multiline":
+    "Der Text hat mehrere Zeilen, und ein Pane führt jede Zeile aus, die ein Umbruch beendet, deshalb wurde nichts eingefügt und nichts ausgeführt. Sende ihn stattdessen an einen Agenten: ⌘I wechselt die Route.",
+  "thread.fill.noPane": "Kein Pane hat den Fokus, es gibt kein Ziel.",
+  "thread.fill.noShell":
+    "Das fokussierte Pane hat keine Shell, die dieses Fenster erreicht, deshalb wurde nichts eingefügt.",
+  "thread.turnLimit.unstated":
+    "Diese Runtime meldet, dass schon eine Runde läuft. Sie hat nicht gesagt, warum eine zweite abgelehnt wird.",
+  "thread.turnLimit.held":
+    "{reason} Tervin behält deinen nächsten Prompt und sendet ihn, wenn diese Runde endet.",
+  "thread.held.overCap":
+    "Tervin konnte {count, plural, one {# Ereignis} other {# Ereignisse}} nicht behalten, die für „{title}“ ankamen, bevor dieses Fenster den Thread registriert hatte. Seine Zeitleiste hier hat sie nicht.",
+  "thread.held.evicted":
+    "Für mehr als {max} Threads, die dieses Fenster noch nicht registriert hatte, kamen Ereignisse an, und das älteste wurde verworfen, um Platz zu schaffen. Die Zeitleiste dieses Thread hier hat sie nicht.",
+  "thread.return.why": "Geht zurück zu der Ansicht, dem Thread und dem Pane, von denen du kamst.",
+  "thread.interrupt": "Unterbrechen",
+  "thread.interrupt.why":
+    "Die laufende Runde stoppen. Die Sitzung bleibt offen und kann einen weiteren Prompt bekommen.",
+  "thread.interrupt.failed": "Die Runde wurde nicht unterbrochen, sie läuft also noch: {reason}",
+  "thread.route.line": "Route: {rule} · {runtime} · Profil {profile}",
+  "thread.route.good": "Gut",
+  "thread.route.wrongAgent": "Falscher Agent",
+  "thread.route.failed": "Fehlgeschlagen",
+  "thread.route.rateFailed": "Die Bewertung wurde nicht gespeichert: {reason}",
+  "thread.none": "Kein Thread läuft",
+  "thread.timeline.label": "Thread-Zeitleiste",
+  "thread.earlier.count.one": "1 früheres Ereignis wird nicht gezeigt.",
+  "thread.earlier.count": "{n} frühere Ereignisse werden nicht gezeigt.",
+  "thread.earlier.show": "Frühere Ereignisse zeigen",
+  "thread.earlier.asking": "Lese frühere Ereignisse",
+  "thread.earlier.none": "Es gibt keine früheren Ereignisse.",
+  "thread.earlier.unreadable.one": "1 gespeichertes Ereignis konnte nicht gelesen werden.",
+  "thread.earlier.unreadable": "{n} gespeicherte Ereignisse konnten nicht gelesen werden.",
+  "thread.perms.tervin": "Tervin Rules prüfen diesen Thread",
+  "thread.perms.provider": "Genehmigungen des Anbieters",
+  "thread.protocol.acp": "Spricht ACP v{version}, wie der Agent beim Sitzungsstart geantwortet hat.",
+  "thread.route.label": "Senden an",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminal",
+  "thread.route.agent.why": "Den Text als Prompt an den Agenten senden. ⌘I wechselt die Route.",
+  "thread.route.terminal.why":
+    "Tippt den Text an den Prompt des fokussierten Pane. Kein Return wird mitgesendet; die Tastenbelegungen deiner Shell gelten. ⌘I wechselt die Route.",
+  "thread.profile.label": "Agent-Profil",
+  "thread.profile.why": "Welcher Agent und welches Konto",
+  "thread.profile.shadowedTag": " · zweites Profil unter dieser ID",
+  "thread.profile.sensitive": "Dieses Profil nutzt ein Arbeits- oder geteiltes Konto",
+  "thread.profile.badge": "{badge}-Konto",
+  "thread.profile.badge.shared": "geteilt",
+  "thread.profile.none": "Kein Agent-Profil konfiguriert",
+  "thread.share": "Projektordner teilen",
+  "thread.share.why":
+    "Ein Thread bekommt standardmäßig einen eigenen git-Worktree, damit Agenten sich nicht in die Dateien kommen. Teilen richtet ihn auf das Verzeichnis, in dem du arbeitest, wo nicht committete Arbeit liegt.",
+  "thread.appliesToNext": " Gilt für den nächsten Thread, nicht den laufenden.",
+  "thread.vim.why": "Escape für den Normalmodus, i zum Einfügen",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "EINFÜGEN",
+  "thread.reasoning.show": "Reasoning zeigen",
+  "thread.reasoning.hide": "Reasoning ausblenden",
+  "thread.reasoning.why": "Reasoning bleibt standardmäßig eingeklappt",
+  "thread.reasoning.measured":
+    "Noch kein Reasoning-Text in diesem Thread. Eine Zahl dazu ist angekommen und steht über dem Eingabefeld, während eine Runde läuft.",
+  "thread.reasoning.absent": "Kein Reasoning in diesem Thread: Weder Text noch Zahl sind angekommen.",
+  "thread.reasoning.meter": "Reasoning · ",
+  "thread.reasoning.tokens": "~{n} Token",
+  "thread.composer.terminal":
+    "Schreibe eine Zeile. ⌘⏎ tippt sie ohne Return an den Prompt des Pane; die Tastenbelegungen deiner Shell gelten.",
+  "thread.composer.reply":
+    "Dem Agenten antworten… @ hängt eine Datei an oder spricht einen laufenden Thread an",
+  "thread.composer.steer": "Die laufende Runde lenken. ⌘⏎ sendet das hinein.",
+  "thread.composer.joins":
+    "Der Agent arbeitet. ⌘⏎ sendet das in dieselbe Unterhaltung, ohne die Runde zu stoppen.",
+  "thread.composer.start":
+    "Beschreibe eine Aufgabe. @ hängt eine Datei an oder spricht einen laufenden Thread an, ⌘⏎ sendet.",
+  "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Nachricht an {handle}",
+  "thread.composer.restStart": "Aufgabe für neuen Agenten beschreiben",
+  "thread.composer.restTerminal": "Zeile für den Prompt dieses Pane schreiben",
+  "thread.composer.sends": "sendet",
+  "thread.composer.interrupts": "unterbricht",
+  "thread.attachments.clear": "Leeren",
+  "thread.attachments.lead":
+    "{n, plural, one {# Anhang geht mit diesem Prompt} other {# Anhänge gehen mit diesem Prompt}}",
+  "thread.attachments.remove": "Entfernen",
+  "thread.held":
+    "{n, plural, one {Von Tervin behalten. Gesendet, wenn diese Runde endet.} other {Von Tervin behalten. Der Reihe nach gesendet, eines je Runde, ab dem Ende dieser Runde. # warten.}}",
+  "thread.held.attachments": "{n, plural, one {# Anhang} other {# Anhänge}}",
+  "thread.held.cancel": "Abbrechen",
+  "thread.held.cancel.why": "Diesen Prompt verwerfen. Nichts wurde gesendet, also wird nichts unterbrochen.",
+  "thread.held.stopped":
+    "Von Tervin behalten. Der erste wurde nicht gesendet, und nichts hier geht raus, bis du ihn erneut sendest oder abbrichst.",
+  "thread.held.unsent": "Senden fehlgeschlagen: {reason}",
+  "thread.held.ended": "Die Sitzung endete, bevor er gesendet werden konnte.",
+  "thread.held.again": "Erneut senden",
+  "thread.held.drop.why": "Diesen Prompt und seine Anhänge entfernen.",
+  "thread.send.type": "Ins Pane tippen",
+  "thread.send.working": "Arbeitet…",
+  "thread.send.hold": "Behalten",
+  "thread.send.send": "Senden",
+  "thread.send.start": "Thread starten",
+  "thread.send.stop": "Stoppen",
+  "threads.column.label": "Threads",
+  "threads.feedLost": "Dieses Fenster hört keine Thread-Updates, was es zeigt, kann also veraltet sein.",
+  "threads.feedLost.reload": "Neu laden",
+  "threads.rate": "{rate} Token/s",
+  "threads.rate.why":
+    "Zwischen den letzten zwei Nutzungs-Snapshots dieser Runtime gemessen. Kein Durchschnitt des Laufs.",
+  "threads.deadline.open": "wartet auf deine Antwort",
+  "threads.deadline.open.why": "Der Agent wartet, so lange du brauchst.",
+  "threads.deadline.hook": "etwa {n} Sekunden angehalten",
+  "threads.deadline.hook.why":
+    "Ein Claude-Code-Hook: etwa {n} Sekunden angehalten, dann wird der Tool-Aufruf abgelehnt. Die Anfrage bleibt hier, und deine Antwort wird trotzdem festgehalten.",
+  "threads.deadline.passed": "nicht rechtzeitig beantwortet",
+  "threads.kebab.pause": "Pausieren",
+  "threads.kebab.kill": "Beenden",
+  "threads.kebab.cleanup": "Worktree aufräumen",
+  "threads.kebab.bundle": "Kontext-Bundle kopieren",
+  "threads.kebab.window": "In neuem Fenster öffnen",
+  "threads.kebab.split": "In Teilung öffnen",
+  "threads.kebab.resume": "Fortsetzen",
+  "threads.kept.back":
+    "{n, plural, one {# Agent lief} other {# Agenten liefen}} weiter, während Tervin geschlossen war. Was {n, plural, one {er} other {sie}} inzwischen gefragt {n, plural, one {hat} other {haben}}, wurde nicht beantwortet und wird jetzt gefragt.",
+  "threads.kept.unread":
+    "Tervin konnte nicht nach Agenten suchen, die während seiner Schließung weiterliefen, einer läuft also vielleicht noch: {reason}",
+  "threads.resume.offer":
+    "„Fortsetzen“ im Menü startet ihn mit dem Resume seiner Runtime erneut, wo er lief, unter Profil, Modus, Role und Token-Limit seines Eintrags. Tervin sendet ihm keinen Prompt, und die laufende Runde wird von Tervin nicht fortgesetzt.",
+  "threads.resume.unrecorded":
+    "Tervin hat nicht erfasst, wie dieser Thread gestartet wurde, und kann ihn deshalb nicht fortsetzen: Er wurde gestartet, bevor Tervin das speicherte, in einem Pane gesehen, in einem Container ausgeführt oder gestoppt.",
+  "threads.resume.noSession":
+    "{runtime} hat für diesen Thread keine Sitzungs-ID gemeldet, es gibt also nichts fortzusetzen.",
+  "threads.resume.done":
+    "Tervin hat „{title}“ mit seiner gespeicherten Sitzungs-ID erneut gestartet und ihm keinen Prompt gesendet. Ob seine Runtime die Sitzung zurückgenommen hat, zeigt sich, wenn sie antwortet.",
+  "threads.kebab.fork": "In neuen Worktree forken",
+  "threads.fork.ask":
+    "Forken? Ein neuer Thread bekommt eine Kopie der Unterhaltung und einen eigenen Worktree, abgezweigt beim letzten Commit hier. Nicht committete Änderungen werden nicht mitgenommen. Kein Prompt wird gesendet, und Tervin ändert nichts an diesem Thread.",
+  "threads.fork.confirm": "Forken",
+  "threads.fork.done":
+    "Fork von „{title}“ in eigenem Worktree gestartet. Nicht committete Änderungen wurden nicht mitgenommen, und kein Prompt wurde gesendet.",
+  "threads.fork.from": "Geforkt von „{title}“",
+  "threads.fork.fromForgotten": "Geforkt von einem Thread, den dieses Fenster nicht listet",
+  "threads.fork.off": "Fork ist aus: {why}",
+  "threads.fork.busy": "eine Runde läuft. Forke diesen Thread, wenn sie endet.",
+  "threads.fork.task":
+    "dieser Thread arbeitet an einem Task, und ein Agent hält einen Task zur Zeit. Kontext-Bundle kopieren und in einen neuen Thread einfügen.",
+  "threads.fork.unrecorded":
+    "Tervin hat keine kopierbare Aufzeichnung einer Unterhaltung zu diesem Thread. Kontext-Bundle kopieren und in einen neuen Thread einfügen.",
+  "threads.fork.unseen":
+    "Tervin hat diese Runtime keine Unterhaltung kopieren sehen. Kontext-Bundle kopieren und in einen neuen Thread einfügen.",
 };
 
 export const READ: LanguageFile["READ"] = {};
